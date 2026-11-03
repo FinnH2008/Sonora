@@ -1,0 +1,110 @@
+# Sonora Operations, Backup & Restore, Database Migration & Observability Guide
+
+This guide covers day-2 operations for self-hosting **Sonora**: online backups, disaster recovery, database migrations, container upgrades, structured logging, and optional Prometheus metrics.
+
+---
+
+## 1. Persistent Data Layout
+
+In a standard Docker Compose deployment, Sonora stores all persistent state in a single read-write volume (`/data`) and mounts your audio collection read-only (`/music:ro`):
+
+| Path (Container)                     | Environment Variable  | Contents                                                                                                      | Backup Priority                           |
+| :----------------------------------- | :-------------------- | :------------------------------------------------------------------------------------------------------------ | :---------------------------------------- |
+| `/data/sonora.db` (+ `-wal`, `-shm`) | `DATABASE_PATH`       | SQLite database (users, sessions, API keys, playlists, favorites, play history, catalog, settings, audit log) | **Critical**                              |
+| `/data/covers/`                      | `COVER_CACHE_DIR`     | Extracted album/track cover art and `256px`/`512px` JPEG thumbnails                                           | **Recommended** (regenerated on rescan)   |
+| `/data/transcode-cache/`             | `TRANSCODE_CACHE_DIR` | LRU cache of transcoded `.opus`/`.mp3`/`.m4a` streams                                                         | **Ephemeral** (safe to omit from backups) |
+| `/music/`                            | `MEDIA_ROOT`          | Master audio files (mounted `:ro`)                                                                            | **Critical** (managed on host NAS/disk)   |
+
+---
+
+## 2. Backup & Restore Procedures
+
+### 2.1 Online Hot Backup (Zero Downtime)
+
+Because Sonora configures SQLite in `WAL` (Write-Ahead Logging) mode (`PRAGMA journal_mode = WAL`), **never copy `sonora.db` alone with `cp` while the server is writing** without checkpointing or using SQLite's online backup API.
+
+#### Option A: Using `sqlite3 .backup` (Recommended Online Backup)
+
+```bash
+mkdir -p backups
+docker compose exec -T sonora node -e '
+  const Database = require("better-sqlite3");
+  const db = new Database(process.env.DATABASE_PATH || "/data/sonora.db", { readonly: true });
+  db.backup("/data/sonora-backup.db").then(() => {
+    db.close();
+    console.log("Backup complete");
+  });
+'
+docker compose cp sonora:/data/sonora-backup.db "./backups/sonora-$(date +%Y%m%d-%H%M%S).db"
+```
+
+#### Option B: Cold Snapshot Backup
+
+```bash
+docker compose stop sonora
+tar -czf "sonora-data-$(date +%Y%m%d).tar.gz" ./data/sonora.db ./data/covers
+docker compose start sonora
+```
+
+### 2.2 Restore Procedure
+
+1. Stop the running Sonora container:
+   ```bash
+   docker compose down
+   ```
+2. Remove any stale `-wal` and `-shm` files before replacing `sonora.db`:
+   ```bash
+   rm -f ./data/sonora.db-wal ./data/sonora.db-shm
+   cp ./backups/sonora-YYYYMMDD-HHMMSS.db ./data/sonora.db
+   ```
+3. Start the container and verify health:
+   ```bash
+   docker compose up -d
+   curl -fsS http://localhost:3000/healthz
+   ```
+
+---
+
+## 3. Database Migrations & Container Upgrade Guide
+
+### 3.1 Forward-Only SQL Migrations (`@sonora/db`)
+
+- Migrations live in `packages/db/src/index.ts` and are tracked in the `_migrations` table (`id`, `name`, `applied_at`).
+- On startup, Sonora wraps each unapplied migration in an atomic SQLite transaction (`BEGIN IMMEDIATE ... COMMIT`).
+- If any migration fails, the transaction rolls back cleanly and the server exits before accepting HTTP traffic.
+
+### 3.2 Upgrading Sonora to a New Release
+
+1. Take an online backup of `sonora.db` (see Section 2.1).
+2. Pull the new image tag (or git tag) and recreate the container:
+   ```bash
+   docker compose pull
+   docker compose up -d
+   ```
+3. Inspect startup logs to confirm migrations and health check:
+   ```bash
+   docker compose logs --tail=50 sonora
+   curl -fsS http://localhost:3000/healthz
+   ```
+
+---
+
+## 4. Observability: Structured Logs & Prometheus Metrics
+
+### 4.1 Structured JSON Logs (`Pino`)
+
+- Controlled via `LOG_LEVEL` (`fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`; default `info`).
+- Sensitive headers (`authorization`, `cookie`, `x-api-key`, `set-cookie`) are automatically redacted as `"[REDACTED]"`.
+
+### 4.2 Optional Prometheus Metrics (`GET /metrics`)
+
+- Disabled by default (`METRICS_ENABLED="false"`).
+- Set `METRICS_ENABLED="true"` in `.env` or `docker-compose.yml` to expose `GET /metrics` in Prometheus text format (`0.0.4`):
+  - `sonora_info{app_name="Sonora"} 1`
+  - `sonora_users_total`
+  - `sonora_libraries_total`
+  - `sonora_tracks_active_total`
+  - `sonora_albums_total`
+  - `sonora_artists_total`
+  - `sonora_scan_runs_total`
+  - `sonora_http_requests_total{method="GET",status_class="2xx"}`

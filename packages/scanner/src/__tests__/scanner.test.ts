@@ -1,0 +1,290 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ValidationError } from '@sonora/core';
+import {
+  createDatabase,
+  createRepositories,
+  runMigrations,
+  type SonoraRepositories,
+  type SqliteDatabase,
+} from '@sonora/db';
+import {
+  BackgroundScanManager,
+  createSyntheticPngBuffer,
+  resolveSafeMediaPath,
+  scanLibrary,
+  writeSyntheticAudioFile,
+} from '../index.js';
+
+describe('@sonora/scanner', () => {
+  let tempRoot: string;
+  let mediaRoot: string;
+  let coverCacheDir: string;
+  let db: SqliteDatabase;
+  let repos: SonoraRepositories;
+
+  beforeEach(() => {
+    tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'sonora-scanner-'));
+    mediaRoot = path.join(tempRoot, 'music');
+    coverCacheDir = path.join(tempRoot, 'covers');
+    fs.mkdirSync(mediaRoot, { recursive: true });
+    fs.mkdirSync(coverCacheDir, { recursive: true });
+
+    db = createDatabase(':memory:');
+    runMigrations(db);
+    repos = createRepositories(db);
+  });
+
+  afterEach(() => {
+    db.close();
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  });
+
+  it('resolves safe nested media paths and rejects path traversal or null bytes', () => {
+    const resolved = resolveSafeMediaPath(
+      mediaRoot,
+      'artist/album/01-track.flac',
+    );
+    expect(
+      resolved.endsWith(path.join('music', 'artist', 'album', '01-track.flac')),
+    ).toBe(true);
+
+    expect(() => resolveSafeMediaPath(mediaRoot, '../etc/passwd')).toThrow(
+      ValidationError,
+    );
+    expect(() =>
+      resolveSafeMediaPath(mediaRoot, 'artist/../../../secret.txt'),
+    ).toThrow(ValidationError);
+    expect(() => resolveSafeMediaPath(mediaRoot, 'track\0.mp3')).toThrow(
+      ValidationError,
+    );
+    expect(() => resolveSafeMediaPath(mediaRoot, '/etc/passwd')).toThrow(
+      ValidationError,
+    );
+  });
+
+  it('scans a multi-disc, multi-artist fixture library with embedded/fallback covers, then changes nothing on second scan', async () => {
+    const library = repos.libraries.createLibrary({
+      name: 'Fixture Library',
+      rootPath: mediaRoot,
+    });
+
+    const pngBytes = createSyntheticPngBuffer();
+
+    // Disc 1 Track 1 with embedded cover art, multi-artist, MusicBrainz IDs, and ReplayGain
+    const track1Path = path.join(
+      mediaRoot,
+      'Nils Frahm',
+      'Late Night Tales',
+      'Disc 1',
+      '01 - Opening Theme.wav',
+    );
+    writeSyntheticAudioFile(track1Path, {
+      title: 'Opening Theme',
+      artists: ['Nils Frahm', 'Ólafur Arnalds'],
+      albumArtist: 'Nils Frahm',
+      composer: 'Nils Frahm',
+      album: 'Late Night Tales',
+      trackNumber: 1,
+      discNumber: 1,
+      year: 2024,
+      genres: ['Ambient', 'Modern Classical'],
+      mbAlbumId: 'mbid-album-lnt',
+      mbReleaseGroupId: 'mbid-rg-lnt',
+      mbArtistId: 'mbid-artist-nf',
+      mbTrackId: 'mbid-track-01',
+      replaygainTrackGainDb: -6.25,
+      replaygainTrackPeak: 0.941,
+      replaygainAlbumGainDb: -5.9,
+      replaygainAlbumPeak: 0.985,
+      pictureBytes: pngBytes,
+      pictureMimeType: 'image/png',
+    });
+
+    // Disc 2 Track 1 with folder.jpg fallback cover
+    const disc2Dir = path.join(
+      mediaRoot,
+      'Nils Frahm',
+      'Late Night Tales',
+      'Disc 2',
+    );
+    fs.mkdirSync(disc2Dir, { recursive: true });
+    fs.writeFileSync(path.join(disc2Dir, 'folder.png'), pngBytes);
+
+    const track2Path = path.join(disc2Dir, '01 -Encore Epilogue.wav');
+    writeSyntheticAudioFile(track2Path, {
+      title: 'Encore Epilogue',
+      artists: ['Nils Frahm'],
+      albumArtist: 'Nils Frahm',
+      album: 'Late Night Tales',
+      trackNumber: 1,
+      discNumber: 2,
+      year: 2024,
+      genres: ['Ambient'],
+      mbAlbumId: 'mbid-album-lnt',
+    });
+
+    const firstRun = await scanLibrary(repos, library.id, { coverCacheDir });
+    expect(firstRun.status).toBe('completed');
+    expect(firstRun.filesScanned).toBe(2);
+    expect(firstRun.tracksAdded).toBe(2);
+    expect(firstRun.tracksUpdated).toBe(0);
+    expect(firstRun.tracksMoved).toBe(0);
+    expect(firstRun.tracksSoftDeleted).toBe(0);
+    expect(firstRun.errorCount).toBe(0);
+
+    const activeTracks = repos.catalog.listActiveTracks();
+    expect(activeTracks).toHaveLength(2);
+
+    const disc1Track = activeTracks.find((t) => t.discNumber === 1);
+    const disc2Track = activeTracks.find((t) => t.discNumber === 2);
+    expect(disc1Track?.title).toBe('Opening Theme');
+    expect(disc1Track?.replaygainTrackGain).toBeCloseTo(-6.25, 2);
+    expect(disc1Track?.coverArtPath).not.toBeNull();
+    expect(disc2Track?.title).toBe('Encore Epilogue');
+    expect(disc2Track?.coverArtPath).not.toBeNull();
+
+    // Verify cover cache files were created (original + 256 + 512)
+    const cachedFiles = fs.readdirSync(coverCacheDir);
+    expect(cachedFiles.some((f) => f.includes('-orig'))).toBe(true);
+    expect(cachedFiles.some((f) => f.endsWith('-256.jpg'))).toBe(true);
+    expect(cachedFiles.some((f) => f.endsWith('-512.jpg'))).toBe(true);
+
+    // Verify multi-artist credits on disc1Track
+    if (disc1Track) {
+      const credits = repos.catalog.getTrackArtists(disc1Track.id);
+      expect(credits.map((c) => `${c.artistName}:${c.role}`)).toEqual([
+        'Nils Frahm:main',
+        'Ólafur Arnalds:featured',
+        'Nils Frahm:composer',
+      ]);
+    }
+
+    // Second scan on unchanged library must make zero changes
+    const secondRun = await scanLibrary(repos, library.id, { coverCacheDir });
+    expect(secondRun.status).toBe('completed');
+    expect(secondRun.filesScanned).toBe(2);
+    expect(secondRun.tracksAdded).toBe(0);
+    expect(secondRun.tracksUpdated).toBe(0);
+    expect(secondRun.tracksMoved).toBe(0);
+    expect(secondRun.tracksSoftDeleted).toBe(0);
+    expect(secondRun.errorCount).toBe(0);
+  });
+
+  it('detects incremental file edits, moved files, and soft-deleted files across rescans', async () => {
+    const library = repos.libraries.createLibrary({
+      name: 'Incremental Library',
+      rootPath: mediaRoot,
+    });
+
+    const fileA = path.join(mediaRoot, 'Alpha', '01 - First.wav');
+    const fileB = path.join(mediaRoot, 'Alpha', '02 - Second.wav');
+
+    writeSyntheticAudioFile(fileA, {
+      title: 'First Original',
+      artists: ['Alpha Artist'],
+      album: 'Alpha Album',
+      trackNumber: 1,
+      frequencyHz: 440,
+    });
+    writeSyntheticAudioFile(fileB, {
+      title: 'Second Movable',
+      artists: ['Alpha Artist'],
+      album: 'Alpha Album',
+      trackNumber: 2,
+      frequencyHz: 550,
+    });
+
+    const initialScan = await scanLibrary(repos, library.id, { coverCacheDir });
+    expect(initialScan.tracksAdded).toBe(2);
+
+    const tracksBefore = repos.catalog.listActiveTracks();
+    const trackA = tracksBefore.find((t) => t.trackNumber === 1);
+    const trackB = tracksBefore.find((t) => t.trackNumber === 2);
+    expect(trackA?.title).toBe('First Original');
+    expect(trackB?.title).toBe('Second Movable');
+
+    // 1. Modify fileA tags and bump mtime -> should trigger tracksUpdated: 1
+    writeSyntheticAudioFile(fileA, {
+      title: 'First Remastered',
+      artists: ['Alpha Artist'],
+      album: 'Alpha Album',
+      trackNumber: 1,
+      frequencyHz: 440,
+    });
+    const futureDate = new Date(Date.now() + 10_000);
+    fs.utimesSync(fileA, futureDate, futureDate);
+
+    // 2. Move fileB to a new directory without altering its bytes -> should trigger tracksMoved: 1
+    const movedFileB = path.join(mediaRoot, 'MovedFolder', '02 - Second.wav');
+    fs.mkdirSync(path.dirname(movedFileB), { recursive: true });
+    fs.renameSync(fileB, movedFileB);
+
+    const secondScan = await scanLibrary(repos, library.id, { coverCacheDir });
+    expect(secondScan.tracksAdded).toBe(0);
+    expect(secondScan.tracksUpdated).toBe(1);
+    expect(secondScan.tracksMoved).toBe(1);
+    expect(secondScan.tracksSoftDeleted).toBe(0);
+
+    // Verify trackB kept its original ID and updated its path
+    if (trackB && trackA) {
+      const updatedTrackA = repos.catalog.getTrackById(trackA.id);
+      const movedTrackB = repos.catalog.getTrackById(trackB.id);
+      expect(updatedTrackA.title).toBe('First Remastered');
+      expect(movedTrackB.filePath).toBe('MovedFolder/02 - Second.wav');
+      expect(movedTrackB.deletedAt).toBeNull();
+    }
+
+    // 3. Delete movedFileB from disk -> should trigger tracksSoftDeleted: 1
+    fs.unlinkSync(movedFileB);
+    const thirdScan = await scanLibrary(repos, library.id, { coverCacheDir });
+    expect(thirdScan.tracksAdded).toBe(0);
+    expect(thirdScan.tracksUpdated).toBe(0);
+    expect(thirdScan.tracksMoved).toBe(0);
+    expect(thirdScan.tracksSoftDeleted).toBe(1);
+
+    expect(repos.catalog.listActiveTracks()).toHaveLength(1);
+    if (trackB) {
+      const softDeletedB = repos.catalog.getTrackById(trackB.id);
+      expect(softDeletedB.deletedAt).not.toBeNull();
+    }
+  });
+
+  it('handles corrupt files, symlink loops, and background progress reporting without crashing', async () => {
+    const library = repos.libraries.createLibrary({
+      name: 'Resilience Library',
+      rootPath: mediaRoot,
+    });
+
+    // Valid audio file
+    writeSyntheticAudioFile(path.join(mediaRoot, 'valid.wav'), {
+      title: 'Valid Track',
+      artists: ['Resilient Artist'],
+      album: 'Resilient Album',
+    });
+
+    // Corrupt audio file (invalid random bytes with .mp3 extension)
+    fs.writeFileSync(
+      path.join(mediaRoot, 'corrupt.mp3'),
+      Buffer.from('not-a-valid-audio-stream', 'utf8'),
+    );
+
+    // Recursive symlink loop pointing back to mediaRoot
+    const loopLink = path.join(mediaRoot, 'recursive-loop');
+    fs.symlinkSync(mediaRoot, loopLink, 'dir');
+
+    const manager = new BackgroundScanManager(repos, coverCacheDir);
+    const scanRun = await manager.triggerScan(library.id);
+
+    expect(scanRun.status).toBe('completed');
+    expect(scanRun.tracksAdded).toBe(1);
+    expect(scanRun.errorCount).toBe(1);
+    expect(scanRun.errors[0]?.filePath).toBe('corrupt.mp3');
+
+    const latestProgress = manager.getProgress(library.id);
+    expect(latestProgress?.status).toBe('completed');
+    expect(latestProgress?.tracksAdded).toBe(1);
+  });
+});

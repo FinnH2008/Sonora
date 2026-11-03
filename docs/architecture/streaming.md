@@ -1,0 +1,53 @@
+# Audio Streaming & Transcoding Architecture (`@sonora/server`)
+
+## 1. Overview
+
+Sonora provides authenticated audio streaming via `GET /api/stream/:trackId` (and `HEAD /api/stream/:trackId`). The endpoint supports both bit-perfect direct file streaming with RFC 9110 HTTP Range semantics and optional on-the-fly `ffmpeg` transcoding backed by an on-disk LRU cache.
+
+## 2. Authentication & Path Containment
+
+- **Authentication**: Requests must present a valid `sonora_session` `HttpOnly` cookie, `Authorization: Bearer <key>`, `X-API-Key: <key>`, or `?apiKey=<key>` query parameter (for HTML5 `<audio>` media elements).
+- **Soft-Delete & Path-Traversal Defense**:
+  - Soft-deleted tracks (`deleted_at IS NOT NULL`) return `404 Not Found`.
+  - Before opening any audio file, `verifySafeLibraryFilePath` resolves both the track's `filePath` and its parent library's `rootPath` via `fs.realpathSync` and verifies strict directory containment. Any symlink escape or `..` traversal throws `403 Forbidden`.
+
+## 3. Direct Play, Conditional Caching & HTTP Byte Ranges
+
+When `?format=raw` (the default):
+
+- **Headers**:
+  - `Content-Type`: Canonical MIME type (`audio/flac`, `audio/mpeg`, `audio/mp4`, `audio/ogg`, `audio/opus`, `audio/wav`).
+  - `Accept-Ranges: bytes`
+  - `ETag`: `"<fileSha256>-<fileSizeBytes>"`
+  - `Last-Modified`: UTC timestamp derived from `fileMtimeMs`.
+  - `X-Sonora-Duration-Seconds`: Track duration in seconds.
+  - ReplayGain metadata headers when present on the track:
+    - `X-ReplayGain-Track-Gain` (e.g. `-6.50 dB`)
+    - `X-ReplayGain-Track-Peak` (e.g. `0.988550`)
+    - `X-ReplayGain-Album-Gain` (e.g. `-5.20 dB`)
+    - `X-ReplayGain-Album-Peak` (e.g. `0.995000`)
+- **Conditional Requests**:
+  - When no `Range` header is present, `If-None-Match` and `If-Modified-Since` are evaluated and return `304 Not Modified` on match.
+- **HTTP Byte Ranges (`parseHttpByteRange`)**:
+  - Supports `Range: bytes=<start>-<end>`, open-ended `bytes=<start>-`, and suffix ranges `bytes=-<suffixLength>`.
+  - Valid ranges return `206 Partial Content` with `Content-Range: bytes <start>-<end>/<total>` and `Content-Length: <end - start + 1>`, streaming only the requested slice via `fs.createReadStream(path, { start, end })`.
+  - Out-of-bounds, negative, or multi-part ranges throw `RangeNotSatisfiableError`, returning `416 Range Not Satisfiable` with `Content-Range: bytes */<total>`.
+
+## 4. Transcoding (`ffmpeg`) & Bounded Concurrency
+
+Clients can request on-the-fly transcoding via `?format=opus|mp3|aac&maxBitrate=<32..320>`:
+
+- **Profiles**:
+  - `opus`: `libopus` in Ogg container (`audio/ogg; codecs=opus`, default `128k` VBR).
+  - `mp3`: `libmp3lame` (`audio/mpeg`, default `192k`).
+  - `aac`: `aac` in fragmented MP4 (`audio/mp4`, default `128k`, `-movflags frag_keyframe+empty_moov+default_base_moof`).
+- **Command Injection Prevention**: `buildFfmpegArgs` returns an explicit `string[]` passed to `child_process.spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe'] })` (`shell: false`). All source metadata tags and embedded cover video streams (`-vn -map_metadata -1`) are stripped from transcoded streams.
+- **Bounded Concurrency (`AsyncSemaphore`)**: Concurrent `ffmpeg` processes are capped by `MAX_CONCURRENT_TRANSCODES` (default `2`). Additional requests queue asynchronously until a slot opens.
+- **Disconnect Cleanup**: If the HTTP client aborts or closes the socket before `ffmpeg` finishes, `liveHandle.abort()` sends `SIGTERM` (followed by `SIGKILL` after 500 ms if needed), deletes the partial `.tmp` file, and immediately releases the concurrency slot.
+
+## 5. On-Disk LRU Transcode Cache (`TranscodeCache`)
+
+- **Cache Key**: `sha256("${track.fileSha256}:${format}:${bitrateKbps}")`.
+- **Atomic Write**: During a live transcode (`X-Sonora-Transcode-Cache: MISS`), stdout chunks are teed to a `.tmp` file in `TRANSCODE_CACHE_DIR`. Only when `ffmpeg` exits cleanly with code `0` is the `.tmp` file atomically renamed to `<key>.<ext>` and registered in the LRU index.
+- **Seekable Cache Hits**: Subsequent requests (`X-Sonora-Transcode-Cache: HIT`) are served directly from the cached file on disk via `serveSeekableFile`, enabling full `206 Partial Content` byte-range seeking and `304 Not Modified` caching on transcoded audio.
+- **LRU Eviction**: Whenever a new entry causes `totalSizeBytes` to exceed `TRANSCODE_CACHE_MAX_BYTES` (default 512 MiB), least-recently-accessed files are evicted and unlinked until total size is within budget.

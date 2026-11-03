@@ -1,0 +1,31 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node", "vite/client"],
+    "paths": {
+      "@sonora/core": ["./packages/core/src/index.ts"],
+      "@sonora/db": ["./packages/db/src/index.ts"],
+      "@sonora/scanner": ["./packages/scanner/src/index.ts"],
+      "@sonora/subsonic": ["./packages/subsonic/src/index.ts"],
+      "@sonora/server": ["./packages/server/src/index.ts"]
+    }
+  },
+  "include": [
+    "packages/*/src/**/*.ts",
+    "packages/*/src/**/*.tsx",
+    "vitest.config.ts",
+    "vite.config.ts"
+  ],
+  "references": [
+    { "path": "./packages/core" },
+    { "path": "./packages/db" },
+    { "path": "./packages/scanner" },
+    { "path": "./packages/subsonic" },
+    { "path": "./packages/server" },
+    { "path": "./packages/web" }
+  ],
+  "exclude": ["**/dist", "**/node_modules"]
+}

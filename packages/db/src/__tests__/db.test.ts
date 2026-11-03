@@ -1,0 +1,142 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { DatabaseError, ValidationError } from '@sonora/core';
+import {
+  checkDatabaseHealth,
+  createDatabase,
+  createRepositories,
+  DEFAULT_MIGRATIONS_DIR,
+  listAppliedMigrations,
+  runMigrations,
+  validateDatabasePath,
+} from '../index.js';
+
+describe('@sonora/db migrations', () => {
+  it('applies forward-only migrations 001, 002, 003, and 004 against an empty database', () => {
+    const db = createDatabase(':memory:');
+    const applied = runMigrations(db);
+
+    expect(applied).toEqual([
+      '001_initial.sql',
+      '002_domain_schema.sql',
+      '003_track_audio_features.sql',
+      '004_smart_playlists_and_ratings.sql',
+    ]);
+    expect(checkDatabaseHealth(db)).toBe(true);
+
+    const records = listAppliedMigrations(db);
+    expect(records.map((r) => r.name)).toEqual([
+      '001_initial.sql',
+      '002_domain_schema.sql',
+      '003_track_audio_features.sql',
+      '004_smart_playlists_and_ratings.sql',
+    ]);
+
+    const userTables = db
+      .prepare<[], { name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'tracks_fts%' ORDER BY name ASC",
+      )
+      .all()
+      .map((row) => row.name);
+
+    expect(userTables).toEqual([
+      '_migrations',
+      'album_artists',
+      'albums',
+      'api_keys',
+      'artists',
+      'audit_log',
+      'favorites',
+      'genres',
+      'invitations',
+      'libraries',
+      'play_history',
+      'playlist_tracks',
+      'playlists',
+      'roles',
+      'scan_runs',
+      'sessions',
+      'settings',
+      'smart_playlists',
+      'track_artists',
+      'track_audio_features',
+      'track_genres',
+      'tracks',
+      'user_track_ratings',
+      'users',
+    ]);
+
+    const repos = createRepositories(db);
+    const roles = repos.roles.listRoles();
+    expect(roles.map((r) => r.name)).toEqual(['admin', 'user']);
+
+    db.close();
+  });
+
+  it('applies incremental migrations cleanly against a pre-seeded database and remains idempotent', () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sonora-mig-'));
+    try {
+      const sql001 = fs.readFileSync(
+        path.join(DEFAULT_MIGRATIONS_DIR, '001_initial.sql'),
+        'utf8',
+      );
+      fs.writeFileSync(path.join(tempDir, '001_initial.sql'), sql001);
+
+      const db = createDatabase(':memory:');
+      const step1 = runMigrations(db, tempDir);
+      expect(step1).toEqual(['001_initial.sql']);
+
+      const sql002 = fs.readFileSync(
+        path.join(DEFAULT_MIGRATIONS_DIR, '002_domain_schema.sql'),
+        'utf8',
+      );
+      fs.writeFileSync(path.join(tempDir, '002_domain_schema.sql'), sql002);
+
+      const step2 = runMigrations(db, tempDir);
+      expect(step2).toEqual(['002_domain_schema.sql']);
+
+      // Seed data after 002 and verify re-running migrations preserves seeded rows
+      const repos = createRepositories(db);
+      const admin = repos.users.createUser({
+        username: 'seed_admin',
+        passwordHash: '$argon2id$v=19$m=19456,t=2,p=1$salt$hash',
+        roleName: 'admin',
+      });
+
+      const step3 = runMigrations(db, tempDir);
+      expect(step3).toEqual([]);
+      expect(repos.users.getUserById(admin.id).username).toBe('seed_admin');
+
+      db.close();
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('enforces foreign key constraints at the SQLite engine level', () => {
+    const db = createDatabase(':memory:');
+    runMigrations(db);
+    const repos = createRepositories(db);
+
+    expect(() =>
+      repos.sessions.createSession({
+        userId: 'non-existent-user-id',
+        tokenHash: 'hash123',
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      }),
+    ).toThrow(DatabaseError);
+
+    db.close();
+  });
+
+  it('rejects database paths with path traversal segments or null bytes', () => {
+    expect(() => validateDatabasePath('../outside.db')).toThrow(
+      ValidationError,
+    );
+    expect(() => validateDatabasePath('data/\0bad.db')).toThrow(
+      ValidationError,
+    );
+  });
+});

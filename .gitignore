@@ -1,0 +1,16 @@
+node_modules/
+build/
+dist/
+coverage/
+data/
+music/
+*.db
+*.db-shm
+*.db-wal
+*.tsbuildinfo
+.playwright-cli/
+.DS_Store
+*.log
+.env*
+!.env.example
+

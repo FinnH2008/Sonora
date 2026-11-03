@@ -1,0 +1,11 @@
+node_modules
+dist
+dist-types
+packages/*/dist
+packages/*/dist-types
+data
+music
+.playwright-cli
+.aistudio
+pnpm-lock.yaml
+package-lock.json

@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Lint, Typecheck, Test & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install
+
+      - name: Check formatting
+        run: pnpm format:check
+
+      - name: Lint all packages
+        run: pnpm lint
+
+      - name: Typecheck all packages
+        run: pnpm typecheck
+
+      - name: Run unit and integration tests
+        run: pnpm test
+
+      - name: Build all packages
+        run: pnpm build
+
+  security-and-licenses:
+    name: Advisory & AGPL-Compatible License Checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install
+
+      - name: Run pnpm security audit
+        run: pnpm audit --audit-level=high
+
+      - name: Check transitive dependency licenses
+        run: >-
+          npx --yes license-checker --production --onlyAllow
+          "MIT;ISC;BSD-2-Clause;BSD-3-Clause;Apache-2.0;0BSD;BlueOak-1.0.0;CC0-1.0;CC-BY-4.0;Unlicense;AGPL-3.0-only;AGPL-3.0-or-later;MPL-2.0;Python-2.0"
+
+  docker:
+    name: Multi-Stage Docker Build & Smoke Check
+    runs-on: ubuntu-latest
+    needs: [quality, security-and-licenses]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build -t sonora:ci .
+
+      - name: Run container and verify /healthz
+        run: |
+          docker run -d --name sonora-smoke -p 3000:3000 sonora:ci
+          for i in $(seq 1 15); do
+            if curl -fsS http://127.0.0.1:3000/healthz | grep -q '"status":"ok"'; then
+              docker rm -f sonora-smoke
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs sonora-smoke
+          docker rm -f sonora-smoke
+          exit 1

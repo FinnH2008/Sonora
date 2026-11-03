@@ -1,0 +1,1518 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Sonora REST API",
+    "version": "1.0.0",
+    "description": "Native REST API v1 for Sonora multi-user audio streaming server.",
+    "license": {
+      "name": "GNU Affero General Public License v3.0 only",
+      "identifier": "AGPL-3.0-only"
+    }
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "Current instance"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "sessionCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "sonora_session"
+      },
+      "bearerApiKey": {
+        "type": "http",
+        "scheme": "bearer"
+      },
+      "headerApiKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key"
+      }
+    },
+    "schemas": {
+      "ErrorResponse": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": ["code", "message"],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "Artist": {
+        "type": "object",
+        "required": ["id", "name", "normalizedName", "createdAt", "updatedAt"],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "normalizedName": {
+            "type": "string"
+          },
+          "sortName": {
+            "type": ["string", "null"]
+          },
+          "mbid": {
+            "type": ["string", "null"]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Album": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "normalizedTitle",
+          "isCompilation",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "normalizedTitle": {
+            "type": "string"
+          },
+          "sortTitle": {
+            "type": ["string", "null"]
+          },
+          "albumArtistId": {
+            "type": ["string", "null"]
+          },
+          "releaseYear": {
+            "type": ["integer", "null"]
+          },
+          "isCompilation": {
+            "type": "boolean"
+          },
+          "mbid": {
+            "type": ["string", "null"]
+          },
+          "mbReleaseGroupId": {
+            "type": ["string", "null"]
+          },
+          "coverArtPath": {
+            "type": ["string", "null"]
+          },
+          "replaygainAlbumGain": {
+            "type": ["number", "null"]
+          },
+          "replaygainAlbumPeak": {
+            "type": ["number", "null"]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Track": {
+        "type": "object",
+        "required": [
+          "id",
+          "libraryId",
+          "title",
+          "discNumber",
+          "durationMs",
+          "filePath",
+          "fileSizeBytes",
+          "fileMtimeMs",
+          "fileHashSha256",
+          "codec",
+          "container",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "libraryId": {
+            "type": "string"
+          },
+          "albumId": {
+            "type": ["string", "null"]
+          },
+          "primaryArtistId": {
+            "type": ["string", "null"]
+          },
+          "title": {
+            "type": "string"
+          },
+          "trackNumber": {
+            "type": ["integer", "null"]
+          },
+          "discNumber": {
+            "type": "integer"
+          },
+          "durationMs": {
+            "type": "integer"
+          },
+          "filePath": {
+            "type": "string"
+          },
+          "fileSizeBytes": {
+            "type": "integer"
+          },
+          "fileMtimeMs": {
+            "type": "integer"
+          },
+          "fileHashSha256": {
+            "type": "string"
+          },
+          "codec": {
+            "type": "string",
+            "enum": ["flac", "mp3", "aac", "vorbis", "opus", "wav"]
+          },
+          "container": {
+            "type": "string"
+          },
+          "bitrateKbps": {
+            "type": ["integer", "null"]
+          },
+          "sampleRateHz": {
+            "type": ["integer", "null"]
+          },
+          "channels": {
+            "type": ["integer", "null"]
+          },
+          "bitsPerSample": {
+            "type": ["integer", "null"]
+          },
+          "mbid": {
+            "type": ["string", "null"]
+          },
+          "mbReleaseTrackId": {
+            "type": ["string", "null"]
+          },
+          "replaygainTrackGain": {
+            "type": ["number", "null"]
+          },
+          "replaygainTrackPeak": {
+            "type": ["number", "null"]
+          },
+          "replaygainAlbumGain": {
+            "type": ["number", "null"]
+          },
+          "replaygainAlbumPeak": {
+            "type": ["number", "null"]
+          },
+          "coverArtPath": {
+            "type": ["string", "null"]
+          },
+          "deletedAt": {
+            "type": ["string", "null"]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Playlist": {
+        "type": "object",
+        "required": [
+          "id",
+          "ownerUserId",
+          "name",
+          "isPublic",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "ownerUserId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": ["string", "null"]
+          },
+          "isPublic": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "GenreSummary": {
+        "type": "object",
+        "required": ["id", "name", "trackCount"],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "trackCount": {
+            "type": "integer"
+          }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/api/v1/openapi.json": {
+      "get": {
+        "operationId": "getOpenApiSpec",
+        "summary": "Retrieve OpenAPI 3.1.0 specification",
+        "responses": {
+          "200": {
+            "description": "OpenAPI 3.1.0 JSON document"
+          }
+        }
+      }
+    },
+    "/api/v1/artists": {
+      "get": {
+        "operationId": "listArtists",
+        "summary": "List artists with cursor pagination",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated artist list"
+          }
+        }
+      }
+    },
+    "/api/v1/artists/{id}": {
+      "get": {
+        "operationId": "getArtistById",
+        "summary": "Get artist detail with albums and tracks",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Artist detail"
+          },
+          "404": {
+            "description": "Artist not found"
+          }
+        }
+      }
+    },
+    "/api/v1/albums": {
+      "get": {
+        "operationId": "listAlbums",
+        "summary": "List albums with cursor pagination and optional filters",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "artistId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "genreId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated album list"
+          }
+        }
+      }
+    },
+    "/api/v1/albums/{id}": {
+      "get": {
+        "operationId": "getAlbumById",
+        "summary": "Get album detail with artist credits and ordered tracks",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Album detail"
+          },
+          "404": {
+            "description": "Album not found"
+          }
+        }
+      }
+    },
+    "/api/v1/albums/{id}/radio": {
+      "get": {
+        "operationId": "getAlbumRadio",
+        "summary": "Generate an Album Radio track queue from the album centroid embedding and artist diversity",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Album radio queue"
+          },
+          "404": {
+            "description": "Album not found"
+          }
+        }
+      }
+    },
+    "/api/v1/tracks": {
+      "get": {
+        "operationId": "listTracks",
+        "summary": "List tracks with cursor pagination and optional filters",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "albumId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "artistId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "genreId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated track list"
+          }
+        }
+      }
+    },
+    "/api/v1/tracks/{id}": {
+      "get": {
+        "operationId": "getTrackById",
+        "summary": "Get track detail with artist credits and genres",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Track detail"
+          },
+          "404": {
+            "description": "Track not found"
+          }
+        }
+      }
+    },
+    "/api/v1/tracks/{id}/features": {
+      "get": {
+        "operationId": "getTrackAudioFeatures",
+        "summary": "Get extracted acoustic features, mood descriptors, and 24-D embedding for a track",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Track audio features"
+          },
+          "404": {
+            "description": "Track or features not found"
+          }
+        }
+      }
+    },
+    "/api/v1/tracks/{id}/similar": {
+      "get": {
+        "operationId": "getSimilarTracks",
+        "summary": "Find nearest-neighbor similar tracks using 24-D cosine similarity, tempo, and harmonic key compatibility",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 10
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ranked similar tracks with match reasons"
+          },
+          "404": {
+            "description": "Track or features not found"
+          }
+        }
+      }
+    },
+    "/api/v1/tracks/{id}/radio": {
+      "get": {
+        "operationId": "getTrackRadio",
+        "summary": "Generate a Track Radio queue from embedding similarity and artist diversity",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Track radio queue"
+          },
+          "404": {
+            "description": "Track not found"
+          }
+        }
+      }
+    },
+    "/api/v1/tracks/{id}/rating": {
+      "put": {
+        "operationId": "setTrackRating",
+        "summary": "Set or clear a 1-5 star user rating for a track",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated or cleared track rating"
+          },
+          "404": {
+            "description": "Track not found"
+          }
+        }
+      }
+    },
+    "/api/v1/ratings": {
+      "get": {
+        "operationId": "listUserRatings",
+        "summary": "List all 1-5 star track ratings for the authenticated user",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "User track ratings"
+          }
+        }
+      }
+    },
+    "/api/v1/mix/build": {
+      "post": {
+        "operationId": "buildArtistAlbumMix",
+        "summary": "Build an artist/album mix with optional similarity discovery blend and harmonic ordering",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Generated mix tracks"
+          }
+        }
+      }
+    },
+    "/api/v1/genres": {
+      "get": {
+        "operationId": "listGenres",
+        "summary": "List genres with active track counts",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Genre list"
+          }
+        }
+      }
+    },
+    "/api/v1/search": {
+      "get": {
+        "operationId": "searchCatalog",
+        "summary": "Full-text search across tracks, albums, and artists",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Search results"
+          }
+        }
+      }
+    },
+    "/api/v1/playlists": {
+      "get": {
+        "operationId": "listPlaylists",
+        "summary": "List user-owned and public playlists",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Playlists list"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createPlaylist",
+        "summary": "Create a new playlist owned by the authenticated user",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created playlist"
+          }
+        }
+      }
+    },
+    "/api/v1/playlists/{id}": {
+      "get": {
+        "operationId": "getPlaylistById",
+        "summary": "Get playlist detail and ordered tracks",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Playlist detail"
+          },
+          "403": {
+            "description": "Forbidden private playlist"
+          },
+          "404": {
+            "description": "Playlist not found"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updatePlaylist",
+        "summary": "Update playlist metadata (owner only)",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated playlist"
+          },
+          "403": {
+            "description": "Not playlist owner"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deletePlaylist",
+        "summary": "Delete playlist (owner only)",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted status"
+          },
+          "403": {
+            "description": "Not playlist owner"
+          }
+        }
+      }
+    },
+    "/api/v1/playlists/{id}/tracks": {
+      "post": {
+        "operationId": "addPlaylistTrack",
+        "summary": "Append a track to a playlist (owner only)",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Added playlist track entry"
+          }
+        }
+      }
+    },
+    "/api/v1/playlists/{id}/tracks/order": {
+      "put": {
+        "operationId": "reorderPlaylistTracks",
+        "summary": "Atomically reorder playlist track entries (owner only)",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reordered playlist detail"
+          }
+        }
+      }
+    },
+    "/api/v1/playlists/{id}/tracks/{entryId}": {
+      "delete": {
+        "operationId": "removePlaylistTrackEntry",
+        "summary": "Remove a track entry from a playlist (owner only)",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Removed status"
+          }
+        }
+      }
+    },
+    "/api/v1/smart-playlists": {
+      "get": {
+        "operationId": "listSmartPlaylists",
+        "summary": "List user-owned and public rule-based smart playlists",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Smart playlists list"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createSmartPlaylist",
+        "summary": "Create a rule-based smart playlist",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created smart playlist"
+          }
+        }
+      }
+    },
+    "/api/v1/smart-playlists/preview": {
+      "post": {
+        "operationId": "previewSmartPlaylist",
+        "summary": "Evaluate a smart playlist rule set safely in SQL and return matching tracks without saving",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Evaluated smart playlist tracks"
+          }
+        }
+      }
+    },
+    "/api/v1/smart-playlists/{id}": {
+      "get": {
+        "operationId": "getSmartPlaylistById",
+        "summary": "Get smart playlist metadata, rules, and dynamically evaluated tracks",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Smart playlist detail and evaluated tracks"
+          },
+          "403": {
+            "description": "Forbidden private smart playlist"
+          },
+          "404": {
+            "description": "Smart playlist not found"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateSmartPlaylist",
+        "summary": "Update smart playlist metadata or rules (owner only)",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated smart playlist"
+          },
+          "403": {
+            "description": "Not smart playlist owner"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteSmartPlaylist",
+        "summary": "Delete smart playlist (owner only)",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted status"
+          },
+          "403": {
+            "description": "Not smart playlist owner"
+          }
+        }
+      }
+    },
+    "/api/v1/ai-playlists/status": {
+      "get": {
+        "operationId": "getAiPlaylistsStatus",
+        "summary": "Check whether local LLM natural-language playlist generation is enabled",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "AI playlist service status"
+          }
+        }
+      }
+    },
+    "/api/v1/ai-playlists/generate": {
+      "post": {
+        "operationId": "generateAiPlaylist",
+        "summary": "Translate a natural-language prompt via local OpenAI-compatible LLM into a validated smart-playlist rule or ranked library query",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Translated strategy, evaluated tracks, and optional saved playlist"
+          },
+          "400": {
+            "description": "AI playlists disabled or invalid LLM response/request"
+          }
+        }
+      }
+    },
+    "/api/v1/favorites": {
+      "get": {
+        "operationId": "listFavorites",
+        "summary": "List favorite tracks, albums, and artists for the user",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "User favorites"
+          }
+        }
+      },
+      "post": {
+        "operationId": "starEntity",
+        "summary": "Star a track, album, or artist",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created favorite"
+          }
+        }
+      }
+    },
+    "/api/v1/favorites/{entityType}/{entityId}": {
+      "delete": {
+        "operationId": "unstarEntity",
+        "summary": "Unstar a track, album, or artist",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Unstarred status"
+          }
+        }
+      }
+    },
+    "/api/v1/history": {
+      "get": {
+        "operationId": "listPlayHistory",
+        "summary": "List recent play history for the authenticated user",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Play history list"
+          }
+        }
+      },
+      "post": {
+        "operationId": "recordPlayHistory",
+        "summary": "Record a track play or scrobble event",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Recorded play history entry"
+          }
+        }
+      }
+    },
+    "/api/v1/cover/{id}": {
+      "get": {
+        "operationId": "getCoverArt",
+        "summary": "Serve cached cover art for an album or track ID",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["128", "256", "512", "original"],
+              "default": "512"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cover image bytes"
+          },
+          "304": {
+            "description": "Not Modified"
+          },
+          "404": {
+            "description": "Cover art not found"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/libraries": {
+      "get": {
+        "operationId": "adminListLibraries",
+        "summary": "List configured audio libraries (admin only)",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Libraries list"
+          }
+        }
+      },
+      "post": {
+        "operationId": "adminCreateLibrary",
+        "summary": "Create a new audio library root (admin only)",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created library"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/libraries/{id}/scan": {
+      "post": {
+        "operationId": "adminTriggerLibraryScan",
+        "summary": "Trigger a library scan (admin only)",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Scan started or completed"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/scans": {
+      "get": {
+        "operationId": "adminListScanRuns",
+        "summary": "List scan runs across libraries (admin only)",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scan runs and active progress"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/scans/{id}": {
+      "get": {
+        "operationId": "adminGetScanRunById",
+        "summary": "Get scan run status and errors by ID (admin only)",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scan run detail"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/settings": {
+      "get": {
+        "operationId": "adminListSettings",
+        "summary": "List server settings (admin only)",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Settings list"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/settings/{key}": {
+      "put": {
+        "operationId": "adminSetSetting",
+        "summary": "Upsert a server setting (admin only)",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated setting"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/analysis/status": {
+      "get": {
+        "operationId": "adminGetAnalysisStatus",
+        "summary": "Get background audio feature analysis status and counts (admin only)",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Analysis status"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/analysis/start": {
+      "post": {
+        "operationId": "adminStartAnalysis",
+        "summary": "Start or resume background audio feature analysis (admin only)",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Analysis completed synchronously"
+          },
+          "202": {
+            "description": "Analysis started or resumed"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/analysis/pause": {
+      "post": {
+        "operationId": "adminPauseAnalysis",
+        "summary": "Pause background audio feature analysis (admin only)",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Analysis paused"
+          }
+        }
+      }
+    },
+    "/api/stream/{trackId}": {
+      "get": {
+        "operationId": "streamTrackAudio",
+        "summary": "Stream track audio with HTTP Range (206) and optional ffmpeg transcoding",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Full audio stream"
+          },
+          "206": {
+            "description": "Partial content byte range"
+          },
+          "304": {
+            "description": "Not Modified"
+          },
+          "416": {
+            "description": "Range Not Satisfiable"
+          }
+        }
+      }
+    }
+  }
+}

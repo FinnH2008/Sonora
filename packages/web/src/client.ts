@@ -1,0 +1,795 @@
+import type {
+  AdminAnalysisStatus,
+  AiPlaylistsStatusResponse,
+  Album,
+  AlbumDetailResponse,
+  AlbumRadioResponse,
+  Artist,
+  ArtistDetailResponse,
+  AuditLogEntry,
+  BuildMixRequest,
+  BuildMixResponse,
+  CreateLibraryRequest,
+  CreatePlaylistRequest,
+  CreateSmartPlaylistRequest,
+  Favorite,
+  FavoriteEntityType,
+  FavoritesResponse,
+  GenerateAiPlaylistRequest,
+  GenerateAiPlaylistResponse,
+  GenreSummary,
+  Library,
+  PaginatedResponse,
+  PlayHistoryEntry,
+  PlayHistoryResponse,
+  Playlist,
+  PlaylistDetailEntry,
+  PlaylistDetailResponse,
+  PreviewSmartPlaylistResponse,
+  RecordPlayRequest,
+  RoleName,
+  ScanRun,
+  SearchResponse,
+  Setting,
+  SimilarTracksResponse,
+  SmartPlaylist,
+  SmartPlaylistDetailResponse,
+  SmartPlaylistRules,
+  Track,
+  TrackAudioFeatures,
+  TrackDetailResponse,
+  TrackRadioResponse,
+  UpdatePlaylistRequest,
+  UpdateSmartPlaylistRequest,
+  UserRatingsResponse,
+  UserTrackRating,
+} from '@sonora/core';
+
+export interface PublicUserDto {
+  id: string;
+  username: string;
+  roleName: RoleName;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PublicApiKeyDto {
+  id: string;
+  userId: string;
+  label: string;
+  keyPrefix: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+}
+
+export interface ScanProgressDto {
+  scanRunId: string;
+  libraryId: string;
+  status: string;
+  filesScanned: number;
+  totalFilesDiscovered: number;
+  tracksAdded: number;
+  tracksUpdated: number;
+  tracksMoved: number;
+  tracksSoftDeleted: number;
+  errors: Array<{ filePath: string; error: string }>;
+}
+
+export interface AdminBrowseDirectoryDto {
+  name: string;
+  fullPath: string;
+  relativePath: string;
+  audioFileCount: number;
+}
+
+export interface AdminBrowseFsResponseDto {
+  mediaRoot: string;
+  currentPath: string;
+  relativePath: string;
+  parentRelativePath: string | null;
+  audioFileCount: number;
+  directories: AdminBrowseDirectoryDto[];
+}
+
+export interface AdminApiKeyDto extends PublicApiKeyDto {
+  username: string;
+  userRole: RoleName;
+}
+
+export interface AdminInvitationDto {
+  id: string;
+  roleName: RoleName;
+  createdByUserId: string | null;
+  usedByUserId: string | null;
+  expiresAt: string;
+  usedAt: string | null;
+  createdAt: string;
+  status: 'pending' | 'redeemed' | 'expired';
+}
+
+export interface SonoraClientOptions {
+  baseUrl?: string;
+  fetchImpl?: typeof fetch;
+  apiKey?: string;
+}
+
+export class SonoraApiClientError extends Error {
+  public readonly statusCode: number;
+  public readonly code: string;
+
+  constructor(statusCode: number, code: string, message: string) {
+    super(message);
+    this.name = 'SonoraApiClientError';
+    this.statusCode = statusCode;
+    this.code = code;
+  }
+}
+
+export function createSonoraApiClient(options: SonoraClientOptions = {}) {
+  const baseUrl = (options.baseUrl ?? '').replace(/\/+$/, '');
+  const fetchFn = options.fetchImpl ?? fetch;
+
+  async function requestJson<T>(
+    path: string,
+    init: RequestInit = {},
+  ): Promise<T> {
+    const headers = new Headers(init.headers);
+    headers.set('Accept', 'application/json');
+    if (options.apiKey) {
+      headers.set('Authorization', `Bearer ${options.apiKey}`);
+    }
+    if (init.body !== undefined && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
+    }
+
+    const response = await fetchFn(`${baseUrl}${path}`, {
+      ...init,
+      credentials: 'include',
+      headers,
+    });
+
+    if (!response.ok) {
+      let code = 'HTTP_ERROR';
+      let message = `HTTP ${String(response.status)}`;
+      try {
+        const errBody = (await response.json()) as {
+          error?: { code?: string; message?: string };
+        };
+        if (errBody.error?.code) code = errBody.error.code;
+        if (errBody.error?.message) message = errBody.error.message;
+      } catch {
+        // Fallback to status code message
+      }
+      throw new SonoraApiClientError(response.status, code, message);
+    }
+
+    return (await response.json()) as T;
+  }
+
+  function buildQuery(
+    params: Record<string, string | number | undefined>,
+  ): string {
+    const search = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== undefined && v !== '') {
+        search.set(k, String(v));
+      }
+    }
+    const qs = search.toString();
+    return qs ? `?${qs}` : '';
+  }
+
+  return {
+    // First-run setup & authentication
+    getSetupStatus(): Promise<{
+      setupRequired: boolean;
+      setupTokenRequired: boolean;
+    }> {
+      return requestJson<{
+        setupRequired: boolean;
+        setupTokenRequired: boolean;
+      }>('/api/setup/status');
+    },
+
+    completeSetup(body: {
+      username: string;
+      password: string;
+      setupToken?: string | undefined;
+    }): Promise<{ user: PublicUserDto }> {
+      return requestJson<{ user: PublicUserDto }>('/api/setup', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+    },
+
+    login(body: {
+      username: string;
+      password: string;
+    }): Promise<{ user: PublicUserDto }> {
+      return requestJson<{ user: PublicUserDto }>('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+    },
+
+    logout(): Promise<{ status: string }> {
+      return requestJson<{ status: string }>('/api/auth/logout', {
+        method: 'POST',
+      });
+    },
+
+    getMe(): Promise<{ user: PublicUserDto }> {
+      return requestJson<{ user: PublicUserDto }>('/api/auth/me');
+    },
+
+    getSessionBootstrap(): Promise<{
+      authenticated: boolean;
+      user: PublicUserDto | null;
+      setupRequired: boolean;
+      setupTokenRequired: boolean;
+    }> {
+      return requestJson('/api/auth/session');
+    },
+
+    redeemInvitation(body: {
+      invitationToken: string;
+      username: string;
+      password: string;
+    }): Promise<{ user: PublicUserDto }> {
+      return requestJson<{ user: PublicUserDto }>('/api/auth/invite/redeem', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+    },
+
+    listApiKeys(): Promise<{ apiKeys: PublicApiKeyDto[] }> {
+      return requestJson<{ apiKeys: PublicApiKeyDto[] }>('/api/auth/api-keys');
+    },
+
+    createApiKey(label: string): Promise<{
+      apiKey: string;
+      record: PublicApiKeyDto;
+    }> {
+      return requestJson<{ apiKey: string; record: PublicApiKeyDto }>(
+        '/api/auth/api-keys',
+        {
+          method: 'POST',
+          body: JSON.stringify({ label }),
+        },
+      );
+    },
+
+    revokeApiKey(id: string): Promise<{ status: string }> {
+      return requestJson<{ status: string }>(
+        `/api/auth/api-keys/${encodeURIComponent(id)}`,
+        {
+          method: 'DELETE',
+        },
+      );
+    },
+
+    // Catalog
+    listArtists(params?: {
+      cursor?: string | undefined;
+      limit?: number | undefined;
+    }): Promise<PaginatedResponse<Artist>> {
+      const qs = buildQuery({
+        cursor: params?.cursor,
+        limit: params?.limit,
+      });
+      return requestJson<PaginatedResponse<Artist>>(`/api/v1/artists${qs}`);
+    },
+
+    getArtist(id: string): Promise<ArtistDetailResponse> {
+      return requestJson<ArtistDetailResponse>(
+        `/api/v1/artists/${encodeURIComponent(id)}`,
+      );
+    },
+
+    listAlbums(params?: {
+      cursor?: string | undefined;
+      limit?: number | undefined;
+      artistId?: string | undefined;
+      genreId?: string | undefined;
+    }): Promise<PaginatedResponse<Album>> {
+      const qs = buildQuery({
+        cursor: params?.cursor,
+        limit: params?.limit,
+        artistId: params?.artistId,
+        genreId: params?.genreId,
+      });
+      return requestJson<PaginatedResponse<Album>>(`/api/v1/albums${qs}`);
+    },
+
+    getAlbum(id: string): Promise<AlbumDetailResponse> {
+      return requestJson<AlbumDetailResponse>(
+        `/api/v1/albums/${encodeURIComponent(id)}`,
+      );
+    },
+
+    listTracks(params?: {
+      cursor?: string | undefined;
+      limit?: number | undefined;
+      albumId?: string | undefined;
+      artistId?: string | undefined;
+      genreId?: string | undefined;
+    }): Promise<PaginatedResponse<Track>> {
+      const qs = buildQuery({
+        cursor: params?.cursor,
+        limit: params?.limit,
+        albumId: params?.albumId,
+        artistId: params?.artistId,
+        genreId: params?.genreId,
+      });
+      return requestJson<PaginatedResponse<Track>>(`/api/v1/tracks${qs}`);
+    },
+
+    getTrack(id: string): Promise<TrackDetailResponse> {
+      return requestJson<TrackDetailResponse>(
+        `/api/v1/tracks/${encodeURIComponent(id)}`,
+      );
+    },
+
+    getTrackFeatures(
+      id: string,
+    ): Promise<{ trackId: string; features: TrackAudioFeatures }> {
+      return requestJson<{ trackId: string; features: TrackAudioFeatures }>(
+        `/api/v1/tracks/${encodeURIComponent(id)}/features`,
+      );
+    },
+
+    getSimilarTracks(id: string, limit = 10): Promise<SimilarTracksResponse> {
+      const qs = buildQuery({ limit });
+      return requestJson<SimilarTracksResponse>(
+        `/api/v1/tracks/${encodeURIComponent(id)}/similar${qs}`,
+      );
+    },
+
+    getTrackRadio(id: string, limit = 25): Promise<TrackRadioResponse> {
+      const qs = buildQuery({ limit });
+      return requestJson<TrackRadioResponse>(
+        `/api/v1/tracks/${encodeURIComponent(id)}/radio${qs}`,
+      );
+    },
+
+    getAlbumRadio(id: string, limit = 25): Promise<AlbumRadioResponse> {
+      const qs = buildQuery({ limit });
+      return requestJson<AlbumRadioResponse>(
+        `/api/v1/albums/${encodeURIComponent(id)}/radio${qs}`,
+      );
+    },
+
+    buildMix(body: BuildMixRequest): Promise<BuildMixResponse> {
+      return requestJson<BuildMixResponse>('/api/v1/mix/build', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+    },
+
+    listUserRatings(): Promise<UserRatingsResponse> {
+      return requestJson<UserRatingsResponse>('/api/v1/ratings');
+    },
+
+    setTrackRating(
+      trackId: string,
+      rating: number | null,
+    ): Promise<{ rating: UserTrackRating | null }> {
+      return requestJson<{ rating: UserTrackRating | null }>(
+        `/api/v1/tracks/${encodeURIComponent(trackId)}/rating`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({ rating }),
+        },
+      );
+    },
+
+    listGenres(): Promise<{ genres: GenreSummary[] }> {
+      return requestJson<{ genres: GenreSummary[] }>('/api/v1/genres');
+    },
+
+    search(q: string, limit?: number): Promise<SearchResponse> {
+      const qs = buildQuery({ q, limit });
+      return requestJson<SearchResponse>(`/api/v1/search${qs}`);
+    },
+
+    listSmartPlaylists(): Promise<{ smartPlaylists: SmartPlaylist[] }> {
+      return requestJson<{ smartPlaylists: SmartPlaylist[] }>(
+        '/api/v1/smart-playlists',
+      );
+    },
+
+    createSmartPlaylist(
+      body: CreateSmartPlaylistRequest,
+    ): Promise<SmartPlaylistDetailResponse> {
+      return requestJson<SmartPlaylistDetailResponse>(
+        '/api/v1/smart-playlists',
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+        },
+      );
+    },
+
+    previewSmartPlaylist(
+      rules: SmartPlaylistRules,
+    ): Promise<PreviewSmartPlaylistResponse> {
+      return requestJson<PreviewSmartPlaylistResponse>(
+        '/api/v1/smart-playlists/preview',
+        {
+          method: 'POST',
+          body: JSON.stringify({ rules }),
+        },
+      );
+    },
+
+    getSmartPlaylist(id: string): Promise<SmartPlaylistDetailResponse> {
+      return requestJson<SmartPlaylistDetailResponse>(
+        `/api/v1/smart-playlists/${encodeURIComponent(id)}`,
+      );
+    },
+
+    updateSmartPlaylist(
+      id: string,
+      body: UpdateSmartPlaylistRequest,
+    ): Promise<SmartPlaylistDetailResponse> {
+      return requestJson<SmartPlaylistDetailResponse>(
+        `/api/v1/smart-playlists/${encodeURIComponent(id)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(body),
+        },
+      );
+    },
+
+    deleteSmartPlaylist(id: string): Promise<{ status: string }> {
+      return requestJson<{ status: string }>(
+        `/api/v1/smart-playlists/${encodeURIComponent(id)}`,
+        {
+          method: 'DELETE',
+        },
+      );
+    },
+
+    getAiPlaylistsStatus(): Promise<AiPlaylistsStatusResponse> {
+      return requestJson<AiPlaylistsStatusResponse>(
+        '/api/v1/ai-playlists/status',
+      );
+    },
+
+    generateAiPlaylist(
+      body: GenerateAiPlaylistRequest,
+    ): Promise<GenerateAiPlaylistResponse> {
+      return requestJson<GenerateAiPlaylistResponse>(
+        '/api/v1/ai-playlists/generate',
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+        },
+      );
+    },
+
+    listPlaylists(): Promise<{ playlists: Playlist[] }> {
+      return requestJson<{ playlists: Playlist[] }>('/api/v1/playlists');
+    },
+
+    createPlaylist(
+      body: CreatePlaylistRequest,
+    ): Promise<{ playlist: Playlist }> {
+      return requestJson<{ playlist: Playlist }>('/api/v1/playlists', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+    },
+
+    getPlaylist(id: string): Promise<PlaylistDetailResponse> {
+      return requestJson<PlaylistDetailResponse>(
+        `/api/v1/playlists/${encodeURIComponent(id)}`,
+      );
+    },
+
+    updatePlaylist(
+      id: string,
+      body: UpdatePlaylistRequest,
+    ): Promise<{ playlist: Playlist }> {
+      return requestJson<{ playlist: Playlist }>(
+        `/api/v1/playlists/${encodeURIComponent(id)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(body),
+        },
+      );
+    },
+
+    deletePlaylist(id: string): Promise<{ status: string }> {
+      return requestJson<{ status: string }>(
+        `/api/v1/playlists/${encodeURIComponent(id)}`,
+        {
+          method: 'DELETE',
+        },
+      );
+    },
+
+    addPlaylistTrack(
+      playlistId: string,
+      trackId: string,
+    ): Promise<PlaylistDetailEntry> {
+      return requestJson<PlaylistDetailEntry>(
+        `/api/v1/playlists/${encodeURIComponent(playlistId)}/tracks`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ trackId }),
+        },
+      );
+    },
+
+    reorderPlaylistTracks(
+      playlistId: string,
+      entryIds: string[],
+    ): Promise<PlaylistDetailResponse> {
+      return requestJson<PlaylistDetailResponse>(
+        `/api/v1/playlists/${encodeURIComponent(playlistId)}/tracks/order`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({ entryIds }),
+        },
+      );
+    },
+
+    removePlaylistTrack(
+      playlistId: string,
+      entryId: string,
+    ): Promise<{ status: string }> {
+      return requestJson<{ status: string }>(
+        `/api/v1/playlists/${encodeURIComponent(playlistId)}/tracks/${encodeURIComponent(entryId)}`,
+        {
+          method: 'DELETE',
+        },
+      );
+    },
+
+    listFavorites(): Promise<FavoritesResponse> {
+      return requestJson<FavoritesResponse>('/api/v1/favorites');
+    },
+
+    starEntity(
+      entityType: FavoriteEntityType,
+      entityId: string,
+    ): Promise<{ favorite: Favorite }> {
+      return requestJson<{ favorite: Favorite }>('/api/v1/favorites', {
+        method: 'POST',
+        body: JSON.stringify({ entityType, entityId }),
+      });
+    },
+
+    unstarEntity(
+      entityType: FavoriteEntityType,
+      entityId: string,
+    ): Promise<{ status: string }> {
+      return requestJson<{ status: string }>(
+        `/api/v1/favorites/${encodeURIComponent(entityType)}/${encodeURIComponent(entityId)}`,
+        {
+          method: 'DELETE',
+        },
+      );
+    },
+
+    listHistory(limit?: number): Promise<PlayHistoryResponse> {
+      const qs = buildQuery({ limit });
+      return requestJson<PlayHistoryResponse>(`/api/v1/history${qs}`);
+    },
+
+    recordPlay(body: RecordPlayRequest): Promise<{ entry: PlayHistoryEntry }> {
+      return requestJson<{ entry: PlayHistoryEntry }>('/api/v1/history', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+    },
+
+    getCoverUrl(
+      id: string,
+      size: '128' | '256' | '512' | 'original' = '512',
+    ): string {
+      const qs = buildQuery({ size, apiKey: options.apiKey });
+      return `${baseUrl}/api/v1/cover/${encodeURIComponent(id)}${qs}`;
+    },
+
+    getStreamUrl(
+      trackId: string,
+      params?: { format?: 'raw' | 'opus' | 'mp3' | 'aac'; maxBitrate?: number },
+    ): string {
+      const qs = buildQuery({
+        format: params?.format,
+        maxBitrate: params?.maxBitrate,
+        apiKey: options.apiKey,
+      });
+      return `${baseUrl}/api/stream/${encodeURIComponent(trackId)}${qs}`;
+    },
+
+    // Admin
+    adminBrowseFs(subpath?: string): Promise<AdminBrowseFsResponseDto> {
+      const qs = buildQuery({ path: subpath });
+      return requestJson<AdminBrowseFsResponseDto>(
+        `/api/v1/admin/fs/browse${qs}`,
+      );
+    },
+
+    adminListLibraries(): Promise<{ libraries: Library[] }> {
+      return requestJson<{ libraries: Library[] }>('/api/v1/admin/libraries');
+    },
+
+    adminCreateLibrary(
+      body: CreateLibraryRequest,
+    ): Promise<{ library: Library }> {
+      return requestJson<{ library: Library }>('/api/v1/admin/libraries', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+    },
+
+    adminUpdateLibrary(
+      libraryId: string,
+      isEnabled: boolean,
+    ): Promise<{ library: Library }> {
+      return requestJson<{ library: Library }>(
+        `/api/v1/admin/libraries/${encodeURIComponent(libraryId)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ isEnabled }),
+        },
+      );
+    },
+
+    adminSeedDemoLibrary(): Promise<{ library: Library; scanRun: ScanRun }> {
+      return requestJson<{ library: Library; scanRun: ScanRun }>(
+        '/api/v1/admin/libraries/demo',
+        {
+          method: 'POST',
+        },
+      );
+    },
+
+    adminTriggerScan(
+      libraryId: string,
+      waitForCompletion = false,
+    ): Promise<{ scanRun?: ScanRun; status?: string }> {
+      return requestJson<{ scanRun?: ScanRun; status?: string }>(
+        `/api/v1/admin/libraries/${encodeURIComponent(libraryId)}/scan`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ waitForCompletion }),
+        },
+      );
+    },
+
+    adminListScans(): Promise<{
+      scanRuns: ScanRun[];
+      activeProgress: Record<string, ScanProgressDto>;
+    }> {
+      return requestJson<{
+        scanRuns: ScanRun[];
+        activeProgress: Record<string, ScanProgressDto>;
+      }>('/api/v1/admin/scans');
+    },
+
+    adminListSettings(): Promise<{ settings: Setting[] }> {
+      return requestJson<{ settings: Setting[] }>('/api/v1/admin/settings');
+    },
+
+    adminSetSetting(
+      key: string,
+      value: unknown,
+    ): Promise<{ setting: Setting }> {
+      return requestJson<{ setting: Setting }>(
+        `/api/v1/admin/settings/${encodeURIComponent(key)}`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({ value }),
+        },
+      );
+    },
+
+    adminListUsers(): Promise<{ users: PublicUserDto[] }> {
+      return requestJson<{ users: PublicUserDto[] }>('/api/admin/users');
+    },
+
+    adminCreateUser(body: {
+      username: string;
+      password: string;
+      roleName: RoleName;
+    }): Promise<{ user: PublicUserDto }> {
+      return requestJson<{ user: PublicUserDto }>('/api/admin/users', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+    },
+
+    adminUpdateUser(
+      userId: string,
+      body: { isActive?: boolean; roleName?: RoleName },
+    ): Promise<{ user: PublicUserDto }> {
+      return requestJson<{ user: PublicUserDto }>(
+        `/api/admin/users/${encodeURIComponent(userId)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(body),
+        },
+      );
+    },
+
+    adminListInvitations(): Promise<{ invitations: AdminInvitationDto[] }> {
+      return requestJson<{ invitations: AdminInvitationDto[] }>(
+        '/api/admin/invitations',
+      );
+    },
+
+    adminCreateInvitation(body: {
+      roleName: RoleName;
+      expiresInHours: number;
+    }): Promise<{
+      invitationToken: string;
+      invitePath: string;
+      invitation: {
+        id: string;
+        roleName: RoleName;
+        expiresAt: string;
+        createdAt: string;
+      };
+    }> {
+      return requestJson('/api/admin/invitations', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+    },
+
+    adminListAllApiKeys(): Promise<{ apiKeys: AdminApiKeyDto[] }> {
+      return requestJson<{ apiKeys: AdminApiKeyDto[] }>('/api/admin/api-keys');
+    },
+
+    adminRevokeApiKey(id: string): Promise<{ status: string }> {
+      return requestJson<{ status: string }>(
+        `/api/admin/api-keys/${encodeURIComponent(id)}`,
+        {
+          method: 'DELETE',
+        },
+      );
+    },
+
+    adminListAuditLog(): Promise<{ auditLog: AuditLogEntry[] }> {
+      return requestJson<{ auditLog: AuditLogEntry[] }>('/api/admin/audit-log');
+    },
+
+    adminGetAnalysisStatus(): Promise<{ status: AdminAnalysisStatus }> {
+      return requestJson<{ status: AdminAnalysisStatus }>(
+        '/api/v1/admin/analysis/status',
+      );
+    },
+
+    adminStartAnalysis(options?: {
+      waitForCompletion?: boolean;
+      throttleMs?: number;
+    }): Promise<{ processedCount?: number; status: AdminAnalysisStatus }> {
+      return requestJson<{
+        processedCount?: number;
+        status: AdminAnalysisStatus;
+      }>('/api/v1/admin/analysis/start', {
+        method: 'POST',
+        body: JSON.stringify(options ?? {}),
+      });
+    },
+
+    adminPauseAnalysis(): Promise<{ status: AdminAnalysisStatus }> {
+      return requestJson<{ status: AdminAnalysisStatus }>(
+        '/api/v1/admin/analysis/pause',
+        {
+          method: 'POST',
+        },
+      );
+    },
+  };
+}
+
+export type SonoraApiClient = ReturnType<typeof createSonoraApiClient>;
+
+export const sonoraApi = createSonoraApiClient();

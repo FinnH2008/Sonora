@@ -1,0 +1,506 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it } from 'vitest';
+import { buildOpenApiV1Spec, parseEnvConfig } from '@sonora/core';
+import { createDatabase, runMigrations, type SqliteDatabase } from '@sonora/db';
+import {
+  createSyntheticPngBuffer,
+  writeSyntheticAudioFile,
+} from '@sonora/scanner';
+import { createSonoraApiClient } from '../../../web/src/client.js';
+import { buildServer } from '../app.js';
+import { SESSION_COOKIE_NAME } from '../auth.js';
+import { TEST_ARGON2ID_PARAMS } from '../crypto.js';
+
+const currentDir = path.dirname(fileURLToPath(import.meta.url));
+const openApiSnapshotPath = path.resolve(
+  currentDir,
+  '../../../../docs/api/openapi.v1.json',
+);
+
+function extractCookieValue(
+  setCookieHeader: string | string[] | undefined,
+  cookieName: string,
+): string | null {
+  if (!setCookieHeader) return null;
+  const list = Array.isArray(setCookieHeader)
+    ? setCookieHeader
+    : [setCookieHeader];
+  for (const header of list) {
+    const prefix = `${cookieName}=`;
+    if (header.startsWith(prefix)) {
+      const semiIdx = header.indexOf(';');
+      return semiIdx === -1
+        ? header.slice(prefix.length)
+        : header.slice(prefix.length, semiIdx);
+    }
+  }
+  return null;
+}
+
+describe('@sonora/server REST API v1 & OpenAPI 3.1', () => {
+  let activeDb: SqliteDatabase | undefined;
+  const tempDirs: string[] = [];
+
+  function makeTempDir(prefix: string): string {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+    tempDirs.push(dir);
+    return dir;
+  }
+
+  afterEach(() => {
+    if (activeDb) {
+      activeDb.close();
+      activeDb = undefined;
+    }
+    while (tempDirs.length > 0) {
+      const dir = tempDirs.pop();
+      if (dir && fs.existsSync(dir)) {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
+
+  it('serves GET /api/v1/openapi.json matching committed docs/api/openapi.v1.json snapshot', async () => {
+    const config = parseEnvConfig({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_PATH: ':memory:',
+    });
+    activeDb = createDatabase(':memory:');
+    runMigrations(activeDb);
+
+    const app = await buildServer({
+      config,
+      db: activeDb,
+      staticDir: '/non-existent-static-dir',
+      argon2Params: TEST_ARGON2ID_PARAMS,
+    });
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/v1/openapi.json',
+    });
+
+    expect(res.statusCode).toBe(200);
+    const liveSpec = res.json() as unknown;
+    expect(liveSpec).toEqual(buildOpenApiV1Spec(config.APP_NAME));
+
+    const committedSnapshot = JSON.parse(
+      fs.readFileSync(openApiSnapshotPath, 'utf8'),
+    ) as unknown;
+    expect(liveSpec).toEqual(committedSnapshot);
+
+    await app.close();
+  });
+
+  it('scans a library via admin API, paginates catalog with cursors, searches via FTS5, and serves cover art', async () => {
+    const libraryDir = makeTempDir('sonora-v1-lib-');
+    const coverCacheDir = makeTempDir('sonora-v1-covers-');
+    const transcodeCacheDir = makeTempDir('sonora-v1-tc-');
+
+    const coverPng = createSyntheticPngBuffer();
+    writeSyntheticAudioFile(path.join(libraryDir, 'Solaris/01 - Aurora.wav'), {
+      title: 'Aurora Horizon',
+      artists: ['Solaris Ensemble'],
+      albumArtist: 'Solaris Ensemble',
+      album: 'Northern Lights',
+      trackNumber: 1,
+      discNumber: 1,
+      year: 2024,
+      genres: ['Ambient'],
+      pictureBytes: coverPng,
+    });
+    writeSyntheticAudioFile(path.join(libraryDir, 'Solaris/02 - Zenith.wav'), {
+      title: 'Zenith Pulse',
+      artists: ['Solaris Ensemble'],
+      albumArtist: 'Solaris Ensemble',
+      album: 'Northern Lights',
+      trackNumber: 2,
+      discNumber: 1,
+      year: 2024,
+      genres: ['Electronic'],
+    });
+    writeSyntheticAudioFile(path.join(libraryDir, 'Vega/01 - Nocturne.wav'), {
+      title: 'Midnight Nocturne',
+      artists: ['Vega Quartet'],
+      albumArtist: 'Vega Quartet',
+      album: 'Acoustic Sessions',
+      trackNumber: 1,
+      discNumber: 1,
+      year: 2023,
+      genres: ['Classical'],
+    });
+
+    const config = parseEnvConfig({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_PATH: ':memory:',
+      COVER_CACHE_DIR: coverCacheDir,
+      TRANSCODE_CACHE_DIR: transcodeCacheDir,
+    });
+    activeDb = createDatabase(':memory:');
+    runMigrations(activeDb);
+
+    const app = await buildServer({
+      config,
+      db: activeDb,
+      staticDir: '/non-existent-static-dir',
+      argon2Params: TEST_ARGON2ID_PARAMS,
+    });
+
+    const setupRes = await app.inject({
+      method: 'POST',
+      url: '/api/setup',
+      payload: {
+        username: 'admin',
+        password: 'AdminPassword123!',
+      },
+    });
+    const adminCookie =
+      extractCookieValue(setupRes.headers['set-cookie'], SESSION_COOKIE_NAME) ??
+      '';
+
+    // 1. Admin creates library and triggers scan
+    const createLibRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/libraries',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+      payload: {
+        name: 'Studio Collection',
+        rootPath: libraryDir,
+      },
+    });
+    expect(createLibRes.statusCode).toBe(201);
+    const libraryId = (createLibRes.json() as { library: { id: string } })
+      .library.id;
+
+    const scanRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/libraries/${libraryId}/scan`,
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+      payload: { waitForCompletion: true },
+    });
+    expect(scanRes.statusCode).toBe(200);
+    const scanRun = (
+      scanRes.json() as { scanRun: { id: string; tracksAdded: number } }
+    ).scanRun;
+    expect(scanRun.tracksAdded).toBe(3);
+
+    const listScansRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/admin/scans',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+    });
+    expect(listScansRes.statusCode).toBe(200);
+    expect(listScansRes.json().scanRuns.length).toBe(1);
+
+    // 2. Cursor pagination over tracks (limit=2 -> page 1 has 2 items + nextCursor, page 2 has 1 item + null nextCursor)
+    const tracksPage1 = await app.inject({
+      method: 'GET',
+      url: '/api/v1/tracks?limit=2',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+    });
+    expect(tracksPage1.statusCode).toBe(200);
+    const p1Body = tracksPage1.json() as {
+      items: Array<{ id: string; title: string }>;
+      nextCursor: string | null;
+    };
+    expect(p1Body.items.length).toBe(2);
+    expect(p1Body.nextCursor).toBeTruthy();
+
+    const tracksPage2 = await app.inject({
+      method: 'GET',
+      url: `/api/v1/tracks?limit=2&cursor=${encodeURIComponent(p1Body.nextCursor ?? '')}`,
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+    });
+    expect(tracksPage2.statusCode).toBe(200);
+    const p2Body = tracksPage2.json() as {
+      items: Array<{ id: string; title: string }>;
+      nextCursor: string | null;
+    };
+    expect(p2Body.items.length).toBe(1);
+    expect(p2Body.nextCursor).toBeNull();
+
+    const allTrackIds = new Set([
+      ...p1Body.items.map((t) => t.id),
+      ...p2Body.items.map((t) => t.id),
+    ]);
+    expect(allTrackIds.size).toBe(3);
+
+    // 3. Genres list with trackCount
+    const genresRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/genres',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+    });
+    expect(genresRes.statusCode).toBe(200);
+    const genres = (
+      genresRes.json() as {
+        genres: Array<{ name: string; trackCount: number }>;
+      }
+    ).genres;
+    expect(genres.map((g) => g.name)).toEqual([
+      'Ambient',
+      'Classical',
+      'Electronic',
+    ]);
+
+    // 4. Full-text search via SQLite FTS5
+    const searchRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/search?q=Aurora',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+    });
+    expect(searchRes.statusCode).toBe(200);
+    const searchBody = searchRes.json() as {
+      tracks: Array<{ id: string; title: string; albumId: string }>;
+    };
+    expect(searchBody.tracks.length).toBe(1);
+    expect(searchBody.tracks[0]?.title).toBe('Aurora Horizon');
+
+    // 5. Artist and Album detail endpoints
+    const albumsRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/albums',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+    });
+    const albums = (albumsRes.json() as { items: Array<{ id: string }> }).items;
+    expect(albums.length).toBe(2);
+
+    const auroraAlbumId = searchBody.tracks[0]?.albumId ?? '';
+    const albumDetailRes = await app.inject({
+      method: 'GET',
+      url: `/api/v1/albums/${auroraAlbumId}`,
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+    });
+    expect(albumDetailRes.statusCode).toBe(200);
+    expect(albumDetailRes.json().tracks.length).toBe(2);
+
+    // 6. Cover art endpoint (200 OK + ETag + 304 Not Modified)
+    const coverRes = await app.inject({
+      method: 'GET',
+      url: `/api/v1/cover/${auroraAlbumId}?size=256`,
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+    });
+    expect(coverRes.statusCode).toBe(200);
+    expect(coverRes.rawPayload.length).toBeGreaterThan(50);
+    const coverEtag = coverRes.headers.etag as string;
+    expect(coverEtag).toBeTruthy();
+
+    const cover304 = await app.inject({
+      method: 'GET',
+      url: `/api/v1/cover/${auroraAlbumId}?size=256`,
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+      headers: { 'if-none-match': coverEtag },
+    });
+    expect(cover304.statusCode).toBe(304);
+
+    await app.close();
+  });
+
+  it('enforces multi-user playlist ownership, atomic reordering, favorites, play history, and typed web client', async () => {
+    const libraryDir = makeTempDir('sonora-v1-users-lib-');
+    writeSyntheticAudioFile(path.join(libraryDir, 'track-a.wav'), {
+      title: 'Track Alpha',
+      artists: ['Alpha Artist'],
+      album: 'Alpha Album',
+      trackNumber: 1,
+    });
+    writeSyntheticAudioFile(path.join(libraryDir, 'track-b.wav'), {
+      title: 'Track Beta',
+      artists: ['Beta Artist'],
+      album: 'Beta Album',
+      trackNumber: 2,
+    });
+
+    const config = parseEnvConfig({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_PATH: ':memory:',
+      COVER_CACHE_DIR: makeTempDir('sonora-v1-users-cov-'),
+      TRANSCODE_CACHE_DIR: makeTempDir('sonora-v1-users-tc-'),
+    });
+    activeDb = createDatabase(':memory:');
+    runMigrations(activeDb);
+
+    const app = await buildServer({
+      config,
+      db: activeDb,
+      staticDir: '/non-existent-static-dir',
+      argon2Params: TEST_ARGON2ID_PARAMS,
+    });
+
+    // Setup admin (Alice) and create user (Bob)
+    const setupRes = await app.inject({
+      method: 'POST',
+      url: '/api/setup',
+      payload: { username: 'alice', password: 'AlicePassword123!' },
+    });
+    const aliceCookie =
+      extractCookieValue(setupRes.headers['set-cookie'], SESSION_COOKIE_NAME) ??
+      '';
+
+    await app.inject({
+      method: 'POST',
+      url: '/api/admin/users',
+      cookies: { [SESSION_COOKIE_NAME]: aliceCookie },
+      payload: {
+        username: 'bob',
+        password: 'BobPassword123!',
+        roleName: 'user',
+      },
+    });
+    const bobLogin = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { username: 'bob', password: 'BobPassword123!' },
+    });
+    const bobCookie =
+      extractCookieValue(bobLogin.headers['set-cookie'], SESSION_COOKIE_NAME) ??
+      '';
+
+    // Issue an API key for Alice and wire createSonoraApiClient using app.inject
+    const keyRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/api-keys',
+      cookies: { [SESSION_COOKIE_NAME]: aliceCookie },
+      payload: { label: 'Typed Web Client' },
+    });
+    const { apiKey } = keyRes.json() as { apiKey: string };
+
+    const injectFetch: typeof fetch = async (input, init) => {
+      const urlStr = typeof input === 'string' ? input : input.toString();
+      const headersObj: Record<string, string> = {};
+      if (init?.headers) {
+        const h = new Headers(init.headers);
+        h.forEach((v, k) => {
+          headersObj[k] = v;
+        });
+      }
+      const method = (init?.method ?? 'GET') as
+        'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+      const res = await app.inject(
+        typeof init?.body === 'string'
+          ? {
+              method,
+              url: urlStr,
+              headers: headersObj,
+              payload: init.body,
+            }
+          : {
+              method,
+              url: urlStr,
+              headers: headersObj,
+            },
+      );
+      return new Response(res.body, {
+        status: res.statusCode,
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+
+    const aliceClient = createSonoraApiClient({
+      fetchImpl: injectFetch,
+      apiKey,
+    });
+
+    const { library } = await aliceClient.adminCreateLibrary({
+      name: 'Shared Lib',
+      rootPath: libraryDir,
+      isEnabled: true,
+    });
+    await aliceClient.adminTriggerScan(library.id, true);
+
+    const tracksPage = await aliceClient.listTracks();
+    expect(tracksPage.items.length).toBe(2);
+    const track1 = tracksPage.items[0];
+    const track2 = tracksPage.items[1];
+    expect(track1).toBeDefined();
+    expect(track2).toBeDefined();
+    if (!track1 || !track2) {
+      throw new Error('Expected two tracks');
+    }
+
+    // Alice creates a private playlist, adds both tracks, and reorders them
+    const { playlist } = await aliceClient.createPlaylist({
+      name: 'Alice Private Mix',
+      description: 'Late night coding',
+      isPublic: false,
+    });
+
+    const added1 = await aliceClient.addPlaylistTrack(playlist.id, track1.id);
+    const added2 = await aliceClient.addPlaylistTrack(playlist.id, track2.id);
+
+    // Bob cannot view or modify Alice's private playlist (403 Forbidden)
+    const bobGetPrivate = await app.inject({
+      method: 'GET',
+      url: `/api/v1/playlists/${playlist.id}`,
+      cookies: { [SESSION_COOKIE_NAME]: bobCookie },
+    });
+    expect(bobGetPrivate.statusCode).toBe(403);
+
+    const bobPatchPrivate = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/playlists/${playlist.id}`,
+      cookies: { [SESSION_COOKIE_NAME]: bobCookie },
+      payload: { name: 'Hijacked' },
+    });
+    expect(bobPatchPrivate.statusCode).toBe(403);
+
+    // Alice reorders tracks [added2, added1]
+    const reordered = await aliceClient.reorderPlaylistTracks(playlist.id, [
+      added2.entry.id,
+      added1.entry.id,
+    ]);
+    expect(reordered.entries.map((e) => e.track.id)).toEqual([
+      track2.id,
+      track1.id,
+    ]);
+
+    // Alice makes playlist public -> Bob can now view it, but still cannot delete entries
+    await aliceClient.updatePlaylist(playlist.id, { isPublic: true });
+    const bobGetPublic = await app.inject({
+      method: 'GET',
+      url: `/api/v1/playlists/${playlist.id}`,
+      cookies: { [SESSION_COOKIE_NAME]: bobCookie },
+    });
+    expect(bobGetPublic.statusCode).toBe(200);
+
+    const bobDeleteEntry = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/playlists/${playlist.id}/tracks/${added2.entry.id}`,
+      cookies: { [SESSION_COOKIE_NAME]: bobCookie },
+    });
+    expect(bobDeleteEntry.statusCode).toBe(403);
+
+    // Alice removes first entry and verifies remaining entry is re-indexed to position 0
+    await aliceClient.removePlaylistTrack(playlist.id, added2.entry.id);
+    const afterRemove = await aliceClient.getPlaylist(playlist.id);
+    expect(afterRemove.entries.length).toBe(1);
+    expect(afterRemove.entries[0]?.entry.position).toBe(0);
+
+    // Favorites & Play History via typed client
+    await aliceClient.starEntity('track', track1.id);
+    const favs = await aliceClient.listFavorites();
+    expect(favs.tracks.map((t) => t.id)).toEqual([track1.id]);
+
+    await aliceClient.unstarEntity('track', track1.id);
+    const favsAfter = await aliceClient.listFavorites();
+    expect(favsAfter.tracks.length).toBe(0);
+
+    await aliceClient.recordPlay({
+      trackId: track1.id,
+      completed: true,
+      positionMs: 1200,
+      clientName: 'Sonora Web',
+    });
+    const history = await aliceClient.listHistory();
+    expect(history.items.length).toBe(1);
+    expect(history.items[0]?.track.id).toBe(track1.id);
+
+    await app.close();
+  });
+});

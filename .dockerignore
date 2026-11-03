@@ -1,0 +1,12 @@
+node_modules
+dist
+packages/*/dist
+packages/*/*.tsbuildinfo
+data
+music
+.git
+.github
+.playwright-cli
+.aistudio
+.env
+*.log

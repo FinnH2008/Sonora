@@ -1,0 +1,417 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import {
+  type AudioCodec,
+  type EnvConfig,
+  ForbiddenError,
+  NotFoundError,
+  RangeNotSatisfiableError,
+  type Track,
+  ValidationError,
+} from '@sonora/core';
+import type { SonoraRepositories } from '@sonora/db';
+import {
+  AsyncSemaphore,
+  normalizeTranscodeBitrate,
+  startLiveTranscode,
+  TRANSCODE_PROFILES,
+  TranscodeCache,
+  type TranscodeFormat,
+} from './transcode.js';
+
+export interface ByteRange {
+  start: number;
+  end: number;
+}
+
+/**
+ * Parses a single-part HTTP `Range: bytes=...` header per RFC 9110 Section 14.1.2.
+ * Throws `RangeNotSatisfiableError` (HTTP 416) if the range is invalid or out of bounds.
+ */
+export function parseHttpByteRange(
+  rangeHeader: string,
+  totalSizeBytes: number,
+): ByteRange {
+  if (totalSizeBytes <= 0 || !rangeHeader.startsWith('bytes=')) {
+    throw new RangeNotSatisfiableError(totalSizeBytes);
+  }
+
+  const spec = rangeHeader.slice('bytes='.length).trim();
+  // Reject multi-range specifications
+  if (spec.includes(',') || spec.length === 0) {
+    throw new RangeNotSatisfiableError(totalSizeBytes);
+  }
+
+  const dashIdx = spec.indexOf('-');
+  if (dashIdx === -1) {
+    throw new RangeNotSatisfiableError(totalSizeBytes);
+  }
+
+  const startPart = spec.slice(0, dashIdx).trim();
+  const endPart = spec.slice(dashIdx + 1).trim();
+
+  // Suffix byte-range-spec: "bytes=-500"
+  if (startPart === '') {
+    if (!/^\d+$/.test(endPart)) {
+      throw new RangeNotSatisfiableError(totalSizeBytes);
+    }
+    const suffixLength = Number(endPart);
+    if (!Number.isSafeInteger(suffixLength) || suffixLength <= 0) {
+      throw new RangeNotSatisfiableError(totalSizeBytes);
+    }
+    const start = Math.max(0, totalSizeBytes - suffixLength);
+    return {
+      start,
+      end: totalSizeBytes - 1,
+    };
+  }
+
+  if (!/^\d+$/.test(startPart)) {
+    throw new RangeNotSatisfiableError(totalSizeBytes);
+  }
+  const start = Number(startPart);
+  if (!Number.isSafeInteger(start) || start < 0 || start >= totalSizeBytes) {
+    throw new RangeNotSatisfiableError(totalSizeBytes);
+  }
+
+  if (endPart === '') {
+    return {
+      start,
+      end: totalSizeBytes - 1,
+    };
+  }
+
+  if (!/^\d+$/.test(endPart)) {
+    throw new RangeNotSatisfiableError(totalSizeBytes);
+  }
+  const parsedEnd = Number(endPart);
+  if (!Number.isSafeInteger(parsedEnd) || parsedEnd < start) {
+    throw new RangeNotSatisfiableError(totalSizeBytes);
+  }
+
+  return {
+    start,
+    end: Math.min(parsedEnd, totalSizeBytes - 1),
+  };
+}
+
+export function resolveAudioContentType(
+  codec: AudioCodec,
+  filePath: string,
+): string {
+  switch (codec) {
+    case 'flac':
+      return 'audio/flac';
+    case 'mp3':
+      return 'audio/mpeg';
+    case 'aac':
+      return 'audio/mp4';
+    case 'vorbis':
+      return 'audio/ogg';
+    case 'opus':
+      return 'audio/opus';
+    case 'wav':
+      return 'audio/wav';
+    default: {
+      const ext = path.extname(filePath).toLowerCase();
+      if (ext === '.flac') return 'audio/flac';
+      if (ext === '.mp3') return 'audio/mpeg';
+      if (ext === '.m4a' || ext === '.aac') return 'audio/mp4';
+      if (ext === '.ogg') return 'audio/ogg';
+      if (ext === '.opus') return 'audio/opus';
+      return 'audio/wav';
+    }
+  }
+}
+
+export function verifySafeLibraryFilePath(
+  filePath: string,
+  libraryRootPath: string,
+): string {
+  const candidatePath = path.isAbsolute(filePath)
+    ? filePath
+    : path.resolve(libraryRootPath, filePath);
+
+  let realFile: string;
+  let realRoot: string;
+  try {
+    realFile = fs.realpathSync(candidatePath);
+    realRoot = fs.realpathSync(libraryRootPath);
+  } catch {
+    throw new NotFoundError('Track audio file does not exist on disk');
+  }
+
+  const relative = path.relative(realRoot, realFile);
+  if (
+    relative === '' ||
+    relative.startsWith('..') ||
+    path.isAbsolute(relative)
+  ) {
+    throw new ForbiddenError(
+      'Track file path resolves outside its configured library root',
+    );
+  }
+
+  return realFile;
+}
+
+export function applyReplayGainHeaders(
+  reply: FastifyReply,
+  track: Track,
+): void {
+  reply.header(
+    'X-Sonora-Duration-Seconds',
+    (track.durationMs / 1000).toFixed(3),
+  );
+  if (track.replaygainTrackGain !== null) {
+    reply.header(
+      'X-ReplayGain-Track-Gain',
+      `${track.replaygainTrackGain.toFixed(2)} dB`,
+    );
+  }
+  if (track.replaygainTrackPeak !== null) {
+    reply.header(
+      'X-ReplayGain-Track-Peak',
+      track.replaygainTrackPeak.toFixed(6),
+    );
+  }
+  if (track.replaygainAlbumGain !== null) {
+    reply.header(
+      'X-ReplayGain-Album-Gain',
+      `${track.replaygainAlbumGain.toFixed(2)} dB`,
+    );
+  }
+  if (track.replaygainAlbumPeak !== null) {
+    reply.header(
+      'X-ReplayGain-Album-Peak',
+      track.replaygainAlbumPeak.toFixed(6),
+    );
+  }
+}
+
+const StreamQuerySchema = z.object({
+  format: z.enum(['raw', 'opus', 'mp3', 'aac']).optional().default('raw'),
+  maxBitrate: z.coerce.number().int().min(32).max(320).optional(),
+  apiKey: z.string().optional(),
+});
+
+export interface RegisterStreamRoutesOptions {
+  config: EnvConfig;
+  repos: SonoraRepositories;
+  requireAuth: (request: FastifyRequest) => Promise<void>;
+  transcodeCache?: TranscodeCache;
+  transcodeSemaphore?: AsyncSemaphore;
+  ffmpegBinary?: string;
+}
+
+export function registerStreamRoutes(
+  app: FastifyInstance,
+  options: RegisterStreamRoutesOptions,
+): {
+  transcodeCache: TranscodeCache;
+  transcodeSemaphore: AsyncSemaphore;
+} {
+  const { config, repos, requireAuth, ffmpegBinary = 'ffmpeg' } = options;
+
+  const transcodeCache =
+    options.transcodeCache ??
+    new TranscodeCache(
+      config.TRANSCODE_CACHE_DIR,
+      config.TRANSCODE_CACHE_MAX_BYTES,
+    );
+  const transcodeSemaphore =
+    options.transcodeSemaphore ??
+    new AsyncSemaphore(config.MAX_CONCURRENT_TRANSCODES);
+
+  function serveSeekableFile(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    filePath: string,
+    contentType: string,
+    etagValue: string,
+    mtimeMs: number,
+  ): FastifyReply {
+    let stat: fs.Stats;
+    try {
+      stat = fs.statSync(filePath);
+    } catch {
+      throw new NotFoundError('Audio file is missing on disk');
+    }
+
+    const totalSize = stat.size;
+    const lastModifiedDate = new Date(Math.floor(mtimeMs));
+    const lastModifiedHttp = lastModifiedDate.toUTCString();
+
+    reply.header('Accept-Ranges', 'bytes');
+    reply.header('ETag', etagValue);
+    reply.header('Last-Modified', lastModifiedHttp);
+    reply.header('Cache-Control', 'private, max-age=0, must-revalidate');
+
+    const rangeHeader = request.headers.range;
+
+    // Handle conditional requests when no Range header is sent
+    if (!rangeHeader) {
+      const ifNoneMatch = request.headers['if-none-match'];
+      if (typeof ifNoneMatch === 'string') {
+        const candidates = ifNoneMatch.split(',').map((s) => s.trim());
+        if (candidates.includes(etagValue) || candidates.includes('*')) {
+          return reply.status(304).send();
+        }
+      } else {
+        const ifModifiedSince = request.headers['if-modified-since'];
+        if (typeof ifModifiedSince === 'string') {
+          const sinceMs = Date.parse(ifModifiedSince);
+          if (
+            Number.isFinite(sinceMs) &&
+            Math.floor(mtimeMs / 1000) * 1000 <= sinceMs
+          ) {
+            return reply.status(304).send();
+          }
+        }
+      }
+
+      reply.header('Content-Type', contentType);
+      reply.header('Content-Length', String(totalSize));
+
+      if (request.method === 'HEAD') {
+        return reply.status(200).send();
+      }
+
+      const fileStream = fs.createReadStream(filePath);
+      return reply.status(200).send(fileStream);
+    }
+
+    // Parse single-part HTTP Range header
+    const { start, end } = parseHttpByteRange(rangeHeader, totalSize);
+    const chunkLength = end - start + 1;
+
+    reply.header('Content-Type', contentType);
+    reply.header(
+      'Content-Range',
+      `bytes ${String(start)}-${String(end)}/${String(totalSize)}`,
+    );
+    reply.header('Content-Length', String(chunkLength));
+
+    if (request.method === 'HEAD') {
+      return reply.status(206).send();
+    }
+
+    const sliceStream = fs.createReadStream(filePath, { start, end });
+    return reply.status(206).send(sliceStream);
+  }
+
+  async function handleStreamRequest(
+    request: FastifyRequest<{ Params: { trackId: string } }>,
+    reply: FastifyReply,
+  ): Promise<FastifyReply> {
+    const parsedQuery = StreamQuerySchema.safeParse(request.query ?? {});
+    if (!parsedQuery.success) {
+      throw new ValidationError(
+        parsedQuery.error.issues.map((i) => i.message).join('; '),
+      );
+    }
+
+    const track = repos.catalog.getTrackById(request.params.trackId);
+    if (track.deletedAt !== null) {
+      throw new NotFoundError(`Track ${track.id} has been removed`);
+    }
+
+    const library = repos.libraries.getLibraryById(track.libraryId);
+    const safeFilePath = verifySafeLibraryFilePath(
+      track.filePath,
+      library.rootPath,
+    );
+
+    applyReplayGainHeaders(reply, track);
+
+    const requestedFormat = parsedQuery.data.format;
+    if (requestedFormat === 'raw') {
+      const contentType = resolveAudioContentType(track.codec, safeFilePath);
+      const etag = `"${track.fileHashSha256}-${String(track.fileSizeBytes)}"`;
+      return serveSeekableFile(
+        request,
+        reply,
+        safeFilePath,
+        contentType,
+        etag,
+        track.fileMtimeMs,
+      );
+    }
+
+    const transcodeFormat: TranscodeFormat = requestedFormat;
+    const bitrateKbps = normalizeTranscodeBitrate(
+      transcodeFormat,
+      parsedQuery.data.maxBitrate,
+    );
+    const profile = TRANSCODE_PROFILES[transcodeFormat];
+    const cacheKey = transcodeCache.computeKey(
+      track.fileHashSha256,
+      transcodeFormat,
+      bitrateKbps,
+    );
+
+    // Check on-disk LRU transcode cache first
+    const cachedHit = transcodeCache.get(cacheKey);
+    if (cachedHit) {
+      reply.header('X-Sonora-Transcode-Cache', 'HIT');
+      reply.header('X-Sonora-Transcode-Bitrate', String(bitrateKbps));
+      const etag = `"tc-${cacheKey}-${String(cachedHit.sizeBytes)}"`;
+      return serveSeekableFile(
+        request,
+        reply,
+        cachedHit.filePath,
+        profile.contentType,
+        etag,
+        cachedHit.mtimeMs,
+      );
+    }
+
+    reply.header('X-Sonora-Transcode-Cache', 'MISS');
+    reply.header('X-Sonora-Transcode-Bitrate', String(bitrateKbps));
+    reply.header('Content-Type', profile.contentType);
+    reply.header('Cache-Control', 'no-store');
+
+    if (request.method === 'HEAD') {
+      return reply.status(200).send();
+    }
+
+    const liveHandle = await startLiveTranscode({
+      inputPath: safeFilePath,
+      fileSha256: track.fileHashSha256,
+      format: transcodeFormat,
+      bitrateKbps,
+      semaphore: transcodeSemaphore,
+      cache: transcodeCache,
+      ffmpegBinary,
+    });
+
+    const onDisconnect = (): void => {
+      if (liveHandle.childProcess.exitCode === null) {
+        liveHandle.abort();
+      }
+    };
+    request.raw.once('aborted', onDisconnect);
+    reply.raw.once('close', onDisconnect);
+
+    return reply.status(200).send(liveHandle.stream);
+  }
+
+  app.get<{ Params: { trackId: string } }>(
+    '/api/stream/:trackId',
+    { preHandler: requireAuth, exposeHeadRoute: false },
+    handleStreamRequest,
+  );
+
+  app.head<{ Params: { trackId: string } }>(
+    '/api/stream/:trackId',
+    { preHandler: requireAuth },
+    handleStreamRequest,
+  );
+
+  return {
+    transcodeCache,
+    transcodeSemaphore,
+  };
+}

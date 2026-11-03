@@ -1,0 +1,88 @@
+# Native REST API v1 (`/api/v1`) & OpenAPI 3.1
+
+## 1. Overview
+
+Sonora exposes its primary JSON REST API under `/api/v1`. Every endpoint (except `GET /api/v1/openapi.json`) requires authentication via either:
+
+- `sonora_session` (`HttpOnly`, `SameSite=Lax` cookie),
+- `Authorization: Bearer <api_key>`, or
+- `X-API-Key: <api_key>` (plus `?apiKey=<api_key>` on media stream and cover art routes).
+
+## 2. OpenAPI 3.1 Specification & Snapshot Check
+
+- Live endpoint: `GET /api/v1/openapi.json`
+- Committed snapshot: `docs/api/openapi.v1.json`
+- CI verification: `packages/server/src/__tests__/api-v1.test.ts` compares the live `GET /api/v1/openapi.json` response against `docs/api/openapi.v1.json` to prevent undocumented API drift.
+
+## 3. Cursor Pagination
+
+Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/tracks`) use deterministic cursor-based pagination:
+
+- Query parameters:
+  - `limit`: `1..200` (default `50`)
+  - `cursor`: Opaque base64url token encoding `{ sortKey, id }` of the last item from the previous page.
+- Response shape:
+  ```json
+  {
+    "items": [...],
+    "nextCursor": "eyJzb3J0S2V5Ijoi..."
+  }
+  ```
+  When `nextCursor` is `null`, the client has reached the end of the collection.
+
+## 4. Endpoints Summary
+
+### Library Catalog & Search
+
+- `GET /api/v1/artists`: Paginated list of artists ordered by `COALESCE(sort_name, normalized_name)`.
+- `GET /api/v1/artists/:id`: Artist metadata, albums, and tracks.
+- `GET /api/v1/albums`: Paginated list of albums (optional `?artistId=` and `?genreId=` filters).
+- `GET /api/v1/albums/:id`: Album metadata, ordered album-artist credits, and tracks ordered by disc and track number.
+- `GET /api/v1/tracks`: Paginated list of active tracks (optional `?albumId=`, `?artistId=`, `?genreId=` filters).
+- `GET /api/v1/tracks/:id`: Track metadata, ordered artist credits (`main`, `featured`, `composer`), and genres.
+- `GET /api/v1/tracks/:id/features`: Extracted audio features (`bpm`, `musicalKey`, `musicalScale`, `keyStrength`, `loudnessLufs`, `dynamicRangeDb`, `danceability`, `energy`, `valence`, `acousticness`, `spectralCentroidHz`) and 24-dimensional unit `L2` embedding vector.
+- `GET /api/v1/tracks/:id/similar?limit=<1..50>`: Nearest-neighbor tracks ranked by cosine similarity on the 24-D audio embeddings with human-readable `matchReasons`.
+- `GET /api/v1/tracks/:id/radio?limit=<1..100>`: Generates a Track Radio queue starting with the seed track followed by artist-diversified nearest-neighbor tracks.
+- `GET /api/v1/albums/:id/radio?limit=<1..100>`: Generates an Album Radio queue from the album's 24-D centroid embedding with artist diversity interleaving.
+- `POST /api/v1/mix/build`: Builds a custom multi-artist / multi-album mix (`artistIds`, `albumIds`, `discoveryRatio`, `orderMode`, `limit`).
+- `GET /api/v1/genres`: Genres with active track counts (`trackCount`).
+- `GET /api/v1/search?q=<query>&limit=<1..100>`: Full-text search across tracks (SQLite FTS5 `tracks_fts`), albums, and artists.
+
+### Multi-User Playlists & Rule-Based Smart Playlists
+
+- `GET /api/v1/playlists`: Lists playlists owned by the authenticated user plus public playlists (`isPublic: true`).
+- `POST /api/v1/playlists`: Creates a new playlist owned by the authenticated user.
+- `GET /api/v1/playlists/:id`: Returns playlist metadata and ordered track entries (accessible to owner or when `isPublic: true`).
+- `PATCH /api/v1/playlists/:id`: Updates `name`, `description`, or `isPublic` (owner only).
+- `DELETE /api/v1/playlists/:id`: Deletes a playlist (owner only).
+- `POST /api/v1/playlists/:id/tracks`: Appends a track to the end of the playlist (owner only).
+- `PUT /api/v1/playlists/:id/tracks/order`: Atomically reorders all playlist track entry IDs in a single SQLite transaction (owner only).
+- `DELETE /api/v1/playlists/:id/tracks/:entryId`: Removes a playlist entry and re-normalizes positions `0..N-1` (owner only).
+- `GET /api/v1/smart-playlists`: Lists rule-based smart playlists owned by the user or marked public.
+- `POST /api/v1/smart-playlists`: Creates a rule-based smart playlist (`rules` validated by `SmartPlaylistRulesSchema`) and returns the evaluated tracks.
+- `POST /api/v1/smart-playlists/preview`: Evaluates a `SmartPlaylistRules` JSON payload safely in parameterized SQL without saving.
+- `GET /api/v1/smart-playlists/:id`, `PATCH /api/v1/smart-playlists/:id`, & `DELETE /api/v1/smart-playlists/:id`: Inspect, update, or delete a smart playlist.
+- `GET /api/v1/ai-playlists/status`: Returns `{ enabled, provider: 'openai_compatible', model }` indicating whether optional local LLM playlist generation is enabled.
+- `POST /api/v1/ai-playlists/generate`: Translates `{ prompt, limit, saveAs, isPublic }` via the configured local OpenAI-compatible endpoint (e.g., Ollama) into a Zod-validated `SmartPlaylistRules` AST (`smart_rules`) or structured `AiRankedLibraryQuery` (`ranked_query`), evaluates it safely in parameterized SQL over the requesting user's library context (never exposing raw file paths, `rawTags`, or other users' data), and optionally saves the result as a Smart Playlist or Standard Playlist.
+
+### Per-User Favorites, Track Ratings & Play History
+
+- `GET /api/v1/favorites`: Returns starred `favorites` along with hydrated `tracks`, `albums`, and `artists`.
+- `POST /api/v1/favorites`: Stars `{ entityType: 'track' | 'album' | 'artist', entityId }`.
+- `DELETE /api/v1/favorites/:entityType/:entityId`: Unstars an entity.
+- `GET /api/v1/ratings`: Lists all 1–5 star track ratings (`UserTrackRating[]`) for the authenticated user.
+- `PUT /api/v1/tracks/:id/rating`: Sets (`{ rating: 1..5 }`) or clears (`{ rating: null }`) the authenticated user's star rating on a track.
+- `GET /api/v1/history?limit=<1..200>`: Lists recent play history items for the current user.
+- `POST /api/v1/history`: Records a playback/scrobble event (`{ trackId, completed, positionMs, clientName }`).
+
+### Cover Art
+
+- `GET /api/v1/cover/:id?size=128|256|512|original`: Resolves `:id` as an album ID or track ID, verifies path containment inside `COVER_CACHE_DIR` via `fs.realpathSync`, and streams the cached cover art image with `ETag` and `304 Not Modified` support.
+
+### Admin Control (`requireAdmin`)
+
+- `GET /api/v1/admin/libraries` & `POST /api/v1/admin/libraries`: List and register library root directories.
+- `POST /api/v1/admin/libraries/:id/scan`: Triggers an incremental library scan via `BackgroundScanManager` and logs `admin.scan_triggered` to `audit_log`.
+- `GET /api/v1/admin/scans` & `GET /api/v1/admin/scans/:id`: Inspect scan run history, active scan progress, and per-file scan errors.
+- `GET /api/v1/admin/analysis/status`, `POST /api/v1/admin/analysis/start`, & `POST /api/v1/admin/analysis/pause`: Inspect, trigger/resume, and pause background audio feature & embedding analysis.
+- `GET /api/v1/admin/settings` & `PUT /api/v1/admin/settings/:key`: Inspect and update server settings (`setup.locked` is protected from modification; `ai.enabled`, `ai.base_url`, `ai.model`, and `ai.timeout_ms` configure optional local LLM playlists).
