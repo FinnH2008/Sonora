@@ -37,6 +37,7 @@ import {
   PlayHistoryView,
   PlaylistsView,
 } from './views/PlaylistsAndFavoritesView.js';
+import { JamView } from './views/JamView.js';
 
 type StudioNavSection =
   | 'overview'
@@ -44,6 +45,7 @@ type StudioNavSection =
   | 'albums'
   | 'search'
   | 'playlists'
+  | 'jam'
   | 'favorites'
   | 'history'
   | 'account'
@@ -417,6 +419,7 @@ function StudioShellFrame({
       label: 'Playlists',
       badge: playlists.length > 0 ? String(playlists.length) : undefined,
     },
+    { id: 'jam', label: 'Jam' },
     {
       id: 'favorites',
       label: 'Favorites',
@@ -541,6 +544,8 @@ function StudioShellFrame({
               onToggleFavorite('track', trackId);
             }}
           />
+        ) : activeNav === 'jam' ? (
+          <JamView currentUser={user} />
         ) : activeNav === 'favorites' ? (
           <FavoritesView
             tracks={favoritesData?.tracks ?? []}

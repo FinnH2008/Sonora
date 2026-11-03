@@ -1,6 +1,6 @@
 {
-  "summary": "Implementation plan for Prompt 15: (a) Synchronized lyrics (LRC) from embedded tags, sidecar files, and LRCLIB with SQLite caching and polite User-Agent; (b) per-user ListenBrainz scrobbling with persistent queued retries and rate-limit handling; (c) listening statistics and Year in Review computed from play_history.",
-  "updatedAt": "2026-11-03T06:21:40.140622808Z",
+  "summary": "Implementation plan for Prompt 16 — Shared Listening Sessions (Jam): server-authoritative playback clock, drift correction, per-session authorization (invite code & user invites), host controls vs. listener track suggestions, SSE + REST real-time synchronization, host transfer/succession, reconnection, clean teardown, and tests.",
+  "updatedAt": "2026-11-03T07:13:23.598385764Z",
   "requestFeedback": true,
   "userFacing": true
 }

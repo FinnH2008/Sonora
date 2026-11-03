@@ -9,6 +9,7 @@ import {
   type Artist,
   BuildMixRequestSchema,
   buildOpenApiV1Spec,
+  CreateJamSessionRequestSchema,
   CreateLibraryRequestSchema,
   CreatePlaylistRequestSchema,
   CreateSmartPlaylistRequestSchema,
@@ -19,6 +20,10 @@ import {
   FavoriteEntityTypeSchema,
   ForbiddenError,
   GenerateAiPlaylistRequestSchema,
+  InviteJamUserRequestSchema,
+  JamControlActionSchema,
+  JoinJamByCodeRequestSchema,
+  JoinJamSessionRequestSchema,
   ListeningStatsQuerySchema,
   NotFoundError,
   type PaginatedResponse,
@@ -29,15 +34,18 @@ import {
   RadioQuerySchema,
   RecordPlayRequestSchema,
   ReorderPlaylistTracksRequestSchema,
+  ResolveJamSuggestionRequestSchema,
   ScrobblePlayingNowRequestSchema,
   SearchQuerySchema,
   SetTrackRatingRequestSchema,
   SimilarTracksQuerySchema,
   type SmartPlaylist,
   StarEntityRequestSchema,
+  SuggestJamTrackRequestSchema,
   type Track,
   TrackLyricsQuerySchema,
   TracksListQuerySchema,
+  TransferJamHostRequestSchema,
   UpdatePlaylistRequestSchema,
   UpdateSmartPlaylistRequestSchema,
   UpdateUserScrobbleSettingsRequestSchema,
@@ -55,6 +63,7 @@ import {
   translatePromptWithLocalLlm,
 } from './ai-playlists.js';
 import type { AuthContext } from './auth.js';
+import { JamSessionManager } from './jam.js';
 import { resolveTrackLyrics } from './lyrics.js';
 import {
   enqueueListenBrainzScrobbleIfEnabled,
@@ -159,6 +168,7 @@ export interface RegisterApiV1RoutesOptions {
   requireAdmin: (request: FastifyRequest) => Promise<void>;
   scanManager?: BackgroundScanManager;
   analysisManager?: BackgroundAnalysisManager;
+  jamManager?: JamSessionManager;
 }
 
 export function registerApiV1Routes(
@@ -167,6 +177,7 @@ export function registerApiV1Routes(
 ): {
   scanManager: BackgroundScanManager;
   analysisManager: BackgroundAnalysisManager;
+  jamManager: JamSessionManager;
 } {
   const { config, repos, authenticateRequest, requireAuth, requireAdmin } =
     options;
@@ -182,6 +193,13 @@ export function registerApiV1Routes(
       throttleMs: config.AUDIO_ANALYSIS_THROTTLE_MS,
       essentiaBinaryPath: config.ESSENTIA_BINARY_PATH,
     });
+
+  const jamManager = options.jamManager ?? new JamSessionManager({ repos });
+  jamManager.startHeartbeat();
+
+  app.addHook('onClose', async () => {
+    jamManager.shutdown();
+  });
 
   // Public OpenAPI 3.1.0 Specification
   app.get('/api/v1/openapi.json', async (_request, reply) => {
@@ -1310,6 +1328,274 @@ export function registerApiV1Routes(
     },
   );
 
+  // Shared Listening Sessions (Jam)
+  app.get(
+    '/api/v1/jams',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const ctx = authenticateRequest(request);
+      const items = jamManager.listSessionsForUser(ctx.user.id);
+      return reply.status(200).send({ items });
+    },
+  );
+
+  app.post(
+    '/api/v1/jams',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const ctx = authenticateRequest(request);
+      const parsed = CreateJamSessionRequestSchema.safeParse(
+        request.body ?? {},
+      );
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      const session = jamManager.createSession({
+        name: parsed.data.name,
+        hostUserId: ctx.user.id,
+        initialTrackIds: parsed.data.initialTrackIds,
+        currentTrackId: parsed.data.currentTrackId,
+        invitedUserIds: parsed.data.invitedUserIds,
+        isPlaying: parsed.data.isPlaying,
+        positionMs: parsed.data.positionMs,
+      });
+
+      return reply.status(201).send({ session });
+    },
+  );
+
+  app.post(
+    '/api/v1/jams/join',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const ctx = authenticateRequest(request);
+      const parsed = JoinJamByCodeRequestSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      const session = jamManager.joinByInviteCode({
+        userId: ctx.user.id,
+        inviteCode: parsed.data.inviteCode,
+      });
+
+      return reply.status(200).send({ session });
+    },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/jams/:id',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const ctx = authenticateRequest(request);
+      const session = jamManager.getAuthorizedSession(
+        request.params.id,
+        ctx.user.id,
+      );
+      return reply.status(200).send({ session });
+    },
+  );
+
+  app.delete<{ Params: { id: string } }>(
+    '/api/v1/jams/:id',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const ctx = authenticateRequest(request);
+      jamManager.closeSession({
+        sessionId: request.params.id,
+        actorUserId: ctx.user.id,
+      });
+      return reply.status(200).send({ closed: true });
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/jams/:id/invite',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const ctx = authenticateRequest(request);
+      const parsed = InviteJamUserRequestSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      let targetUserId = parsed.data.userId;
+      if (!targetUserId && parsed.data.username) {
+        const userByUsername = repos.users.findUserByUsername(
+          parsed.data.username,
+        );
+        if (!userByUsername) {
+          throw new NotFoundError(
+            `User '${parsed.data.username}' not found on this server`,
+          );
+        }
+        targetUserId = userByUsername.id;
+      }
+
+      if (!targetUserId) {
+        throw new ValidationError('Target user is required');
+      }
+
+      const session = jamManager.inviteUser({
+        sessionId: request.params.id,
+        actorUserId: ctx.user.id,
+        targetUserId,
+      });
+
+      return reply.status(200).send({ session });
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/jams/:id/join',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const ctx = authenticateRequest(request);
+      const parsed = JoinJamSessionRequestSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      const session = jamManager.joinSession({
+        sessionId: request.params.id,
+        userId: ctx.user.id,
+        inviteCode: parsed.data.inviteCode,
+      });
+
+      return reply.status(200).send({ session });
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/jams/:id/leave',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const ctx = authenticateRequest(request);
+      const result = jamManager.leaveSession({
+        sessionId: request.params.id,
+        userId: ctx.user.id,
+      });
+
+      return reply.status(200).send(result);
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/jams/:id/host',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const ctx = authenticateRequest(request);
+      const parsed = TransferJamHostRequestSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      const session = jamManager.transferHost({
+        sessionId: request.params.id,
+        actorUserId: ctx.user.id,
+        newHostUserId: parsed.data.newHostUserId,
+      });
+
+      return reply.status(200).send({ session });
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/jams/:id/control',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const ctx = authenticateRequest(request);
+      const parsed = JamControlActionSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      const session = jamManager.applyControl({
+        sessionId: request.params.id,
+        actorUserId: ctx.user.id,
+        control: parsed.data,
+      });
+
+      return reply.status(200).send({ session });
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/jams/:id/suggestions',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const ctx = authenticateRequest(request);
+      const parsed = SuggestJamTrackRequestSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      const suggestion = jamManager.suggestTrack({
+        sessionId: request.params.id,
+        userId: ctx.user.id,
+        trackId: parsed.data.trackId,
+        note: parsed.data.note,
+      });
+
+      return reply.status(201).send({ suggestion });
+    },
+  );
+
+  app.post<{ Params: { id: string; suggestionId: string } }>(
+    '/api/v1/jams/:id/suggestions/:suggestionId/resolve',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const ctx = authenticateRequest(request);
+      const parsed = ResolveJamSuggestionRequestSchema.safeParse(
+        request.body ?? {},
+      );
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      const session = jamManager.resolveSuggestion({
+        sessionId: request.params.id,
+        suggestionId: request.params.suggestionId,
+        actorUserId: ctx.user.id,
+        decision: parsed.data.decision,
+        playNext: parsed.data.playNext,
+      });
+
+      return reply.status(200).send({ session });
+    },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/jams/:id/events',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const ctx = authenticateRequest(request);
+      jamManager.attachSseClient({
+        sessionId: request.params.id,
+        userId: ctx.user.id,
+        rawResponse: reply.raw,
+      });
+      reply.hijack();
+    },
+  );
+
   // Cover Art Serving (album ID or track ID, with size variants and path-traversal guard)
   const CoverQuerySchema = z.object({
     size: z.enum(['128', '256', '512', 'original']).optional().default('512'),
@@ -2022,5 +2308,6 @@ export function registerApiV1Routes(
   return {
     scanManager,
     analysisManager,
+    jamManager,
   };
 }

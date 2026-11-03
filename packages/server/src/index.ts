@@ -35,6 +35,12 @@ export {
   verifyPasswordArgon2id,
 } from './crypto.js';
 export {
+  formatJamSseEvent,
+  type JamClientConnection,
+  JamSessionManager,
+  type JamSessionManagerOptions,
+} from './jam.js';
+export {
   buildPoliteUserAgent,
   parseLrcContent,
   type ResolveTrackLyricsOptions,

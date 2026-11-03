@@ -7,6 +7,10 @@ import {
   FavoriteEntityTypeSchema,
   FavoriteSchema,
   GenreSchema,
+  JamParticipantSchema,
+  JamRoleSchema,
+  JamSessionSchema,
+  JamSuggestionSchema,
   PlayHistoryEntrySchema,
   PlaylistSchema,
   PlaylistTrackEntrySchema,
@@ -513,3 +517,176 @@ export const ListeningStatsResponseSchema = z.object({
 export type ListeningStatsResponse = z.infer<
   typeof ListeningStatsResponseSchema
 >;
+
+export const CreateJamSessionRequestSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  initialTrackIds: z.array(z.string().min(1)).max(200).optional(),
+  currentTrackId: z.string().min(1).nullable().optional(),
+  invitedUserIds: z.array(z.string().min(1)).max(100).optional(),
+  isPlaying: z.boolean().optional(),
+  positionMs: z.number().int().nonnegative().optional(),
+});
+export type CreateJamSessionRequest = z.infer<
+  typeof CreateJamSessionRequestSchema
+>;
+
+export const JoinJamSessionRequestSchema = z.object({
+  inviteCode: z.string().trim().min(1).max(64).optional(),
+});
+export type JoinJamSessionRequest = z.infer<typeof JoinJamSessionRequestSchema>;
+
+export const JoinJamByCodeRequestSchema = z.object({
+  inviteCode: z.string().trim().min(1).max(64),
+});
+export type JoinJamByCodeRequest = z.infer<typeof JoinJamByCodeRequestSchema>;
+
+export const InviteJamUserRequestSchema = z
+  .object({
+    userId: z.string().trim().min(1).optional(),
+    username: z.string().trim().min(1).max(80).optional(),
+  })
+  .refine(
+    (val) => Boolean(val.userId || val.username),
+    'Either userId or username is required',
+  );
+export type InviteJamUserRequest = z.infer<typeof InviteJamUserRequestSchema>;
+
+export const TransferJamHostRequestSchema = z.object({
+  newHostUserId: z.string().trim().min(1),
+});
+export type TransferJamHostRequest = z.infer<
+  typeof TransferJamHostRequestSchema
+>;
+
+export const JamControlActionSchema = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('play'),
+    positionMs: z.number().int().nonnegative().optional(),
+  }),
+  z.object({
+    action: z.literal('pause'),
+    positionMs: z.number().int().nonnegative().optional(),
+  }),
+  z.object({
+    action: z.literal('seek'),
+    positionMs: z.number().int().nonnegative(),
+  }),
+  z.object({
+    action: z.literal('next'),
+  }),
+  z.object({
+    action: z.literal('previous'),
+  }),
+  z.object({
+    action: z.literal('select_queue_index'),
+    index: z.number().int().nonnegative(),
+    isPlaying: z.boolean().optional(),
+  }),
+  z.object({
+    action: z.literal('set_queue'),
+    trackIds: z.array(z.string().min(1)).max(200),
+    currentIndex: z.number().int().nonnegative().optional(),
+    isPlaying: z.boolean().optional(),
+  }),
+  z.object({
+    action: z.literal('append_queue'),
+    trackId: z.string().min(1),
+    playNext: z.boolean().optional(),
+  }),
+  z.object({
+    action: z.literal('remove_queue_index'),
+    index: z.number().int().nonnegative(),
+  }),
+]);
+export type JamControlAction = z.infer<typeof JamControlActionSchema>;
+
+export const SuggestJamTrackRequestSchema = z.object({
+  trackId: z.string().trim().min(1),
+  note: z.string().trim().max(240).nullable().optional(),
+});
+export type SuggestJamTrackRequest = z.infer<
+  typeof SuggestJamTrackRequestSchema
+>;
+
+export const ResolveJamSuggestionRequestSchema = z.object({
+  decision: z.enum(['accept', 'reject']),
+  playNext: z.boolean().optional(),
+});
+export type ResolveJamSuggestionRequest = z.infer<
+  typeof ResolveJamSuggestionRequestSchema
+>;
+
+export const JamSessionSummarySchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  hostUserId: z.string().min(1),
+  hostUsername: z.string().min(1),
+  currentTrack: TrackSchema.nullable(),
+  isPlaying: z.boolean(),
+  participantCount: z.number().int().nonnegative(),
+  connectedCount: z.number().int().nonnegative(),
+  myRole: JamRoleSchema.nullable(),
+  isInvited: z.boolean(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type JamSessionSummary = z.infer<typeof JamSessionSummarySchema>;
+
+export const JamSessionsListResponseSchema = z.object({
+  items: z.array(JamSessionSummarySchema),
+});
+export type JamSessionsListResponse = z.infer<
+  typeof JamSessionsListResponseSchema
+>;
+
+export const JamEventPayloadSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('jam:init'),
+    session: JamSessionSchema,
+  }),
+  z.object({
+    type: z.literal('jam:state'),
+    session: JamSessionSchema,
+    actorUserId: z.string().nullable(),
+    reason: z.string(),
+  }),
+  z.object({
+    type: z.literal('jam:sync'),
+    sessionId: z.string().min(1),
+    revision: z.number().int().nonnegative(),
+    currentTrackId: z.string().nullable(),
+    currentIndex: z.number().int().nonnegative(),
+    isPlaying: z.boolean(),
+    basePositionMs: z.number().int().nonnegative(),
+    anchorServerTimeMs: z.number().int().nonnegative(),
+    currentPositionMs: z.number().int().nonnegative(),
+    serverTimeMs: z.number().int().nonnegative(),
+    playbackRate: z.number(),
+  }),
+  z.object({
+    type: z.literal('jam:participants'),
+    sessionId: z.string().min(1),
+    hostUserId: z.string().min(1),
+    hostUsername: z.string().min(1),
+    participants: z.array(JamParticipantSchema),
+  }),
+  z.object({
+    type: z.literal('jam:suggestions'),
+    sessionId: z.string().min(1),
+    suggestions: z.array(JamSuggestionSchema),
+  }),
+  z.object({
+    type: z.literal('jam:host_changed'),
+    sessionId: z.string().min(1),
+    previousHostUserId: z.string().min(1),
+    newHostUserId: z.string().min(1),
+    newHostUsername: z.string().min(1),
+    participants: z.array(JamParticipantSchema),
+  }),
+  z.object({
+    type: z.literal('jam:closed'),
+    sessionId: z.string().min(1),
+    reason: z.string(),
+  }),
+]);
+export type JamEventPayload = z.infer<typeof JamEventPayloadSchema>;

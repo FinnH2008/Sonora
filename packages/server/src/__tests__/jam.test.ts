@@ -1,0 +1,620 @@
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  calculateJamDriftCorrection,
+  computeAuthoritativeJamPositionMs,
+  type JamEventPayload,
+  type JamSession,
+  parseEnvConfig,
+} from '@sonora/core';
+import { createDatabase, createRepositories, runMigrations } from '@sonora/db';
+import { scanLibrary, writeSyntheticAudioFile } from '@sonora/scanner';
+import { buildServer, TEST_ARGON2ID_PARAMS } from '../index.js';
+
+function collectSseEvents(
+  url: string,
+  cookieHeader: string,
+): {
+  events: JamEventPayload[];
+  waitForEvent: (
+    predicate: (ev: JamEventPayload) => boolean,
+    timeoutMs?: number,
+  ) => Promise<JamEventPayload>;
+  waitForClose: (timeoutMs?: number) => Promise<void>;
+  close: () => void;
+} {
+  const events: JamEventPayload[] = [];
+  const waiters: Array<{
+    predicate: (ev: JamEventPayload) => boolean;
+    resolve: (ev: JamEventPayload) => void;
+    reject: (err: Error) => void;
+  }> = [];
+  const closeWaiters: Array<() => void> = [];
+  let closed = false;
+
+  const req = http.get(
+    url,
+    {
+      headers: {
+        Cookie: cookieHeader,
+        Accept: 'text/event-stream',
+      },
+    },
+    (res) => {
+      res.setEncoding('utf8');
+      let buffer = '';
+      res.on('data', (chunk: string) => {
+        buffer += chunk;
+        const frames = buffer.split('\n\n');
+        buffer = frames.pop() ?? '';
+        for (const frame of frames) {
+          for (const line of frame.split('\n')) {
+            if (line.startsWith('data: ')) {
+              const jsonStr = line.slice(6).trim();
+              try {
+                const parsed = JSON.parse(jsonStr) as JamEventPayload;
+                events.push(parsed);
+                for (let i = waiters.length - 1; i >= 0; i -= 1) {
+                  const waiter = waiters[i];
+                  if (waiter && waiter.predicate(parsed)) {
+                    waiters.splice(i, 1);
+                    waiter.resolve(parsed);
+                  }
+                }
+              } catch {
+                // ignore
+              }
+            }
+          }
+        }
+      });
+      res.on('end', () => {
+        closed = true;
+        for (const cb of closeWaiters.splice(0)) {
+          cb();
+        }
+      });
+    },
+  );
+
+  return {
+    events,
+    waitForEvent(predicate, timeoutMs = 4000) {
+      const existing = events.find(predicate);
+      if (existing) {
+        return Promise.resolve(existing);
+      }
+      return new Promise<JamEventPayload>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          reject(new Error('Timed out waiting for SSE event'));
+        }, timeoutMs);
+        waiters.push({
+          predicate,
+          resolve: (ev) => {
+            clearTimeout(timer);
+            resolve(ev);
+          },
+          reject: (err) => {
+            clearTimeout(timer);
+            reject(err);
+          },
+        });
+      });
+    },
+    waitForClose(timeoutMs = 4000) {
+      if (closed) {
+        return Promise.resolve();
+      }
+      return new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          reject(new Error('Timed out waiting for SSE stream close'));
+        }, timeoutMs);
+        closeWaiters.push(() => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+    },
+    close() {
+      req.destroy();
+    },
+  };
+}
+
+describe('Prompt 16: Shared Listening Sessions (Jam)', () => {
+  let tempDir: string;
+  let mediaRoot: string;
+  let coverCacheDir: string;
+  let transcodeCacheDir: string;
+
+  beforeEach(() => {
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sonora-jam-test-'));
+    mediaRoot = path.join(tempDir, 'media');
+    coverCacheDir = path.join(tempDir, 'covers');
+    transcodeCacheDir = path.join(tempDir, 'transcodes');
+    fs.mkdirSync(mediaRoot, { recursive: true });
+    fs.mkdirSync(coverCacheDir, { recursive: true });
+    fs.mkdirSync(transcodeCacheDir, { recursive: true });
+  });
+
+  afterEach(() => {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it('computes server-authoritative playback position and client drift correction thresholds accurately', () => {
+    // 1. Paused state stays at basePositionMs regardless of elapsed time
+    expect(
+      computeAuthoritativeJamPositionMs(
+        {
+          isPlaying: false,
+          basePositionMs: 12_500,
+          anchorServerTimeMs: 100_000,
+          playbackRate: 1.0,
+          trackDurationMs: 180_000,
+        },
+        115_000,
+      ),
+    ).toBe(12_500);
+
+    // 2. Playing state advances by elapsed time * playbackRate and clamps to trackDurationMs
+    expect(
+      computeAuthoritativeJamPositionMs(
+        {
+          isPlaying: true,
+          basePositionMs: 10_000,
+          anchorServerTimeMs: 100_000,
+          playbackRate: 1.0,
+          trackDurationMs: 180_000,
+        },
+        104_250,
+      ),
+    ).toBe(14_250);
+
+    expect(
+      computeAuthoritativeJamPositionMs(
+        {
+          isPlaying: true,
+          basePositionMs: 175_000,
+          anchorServerTimeMs: 100_000,
+          playbackRate: 1.0,
+          trackDurationMs: 180_000,
+        },
+        110_000,
+      ),
+    ).toBe(180_000);
+
+    // 3. Drift correction: <250ms => 'none', 250..1200ms => 'soft_seek', >1200ms => 'hard_seek'
+    const inSync = calculateJamDriftCorrection({
+      localPositionMs: 15_120,
+      serverPositionMs: 15_000,
+      elapsedSinceReceiptMs: 50,
+      isPlaying: true,
+      playbackRate: 1.0,
+    });
+    expect(inSync.action).toBe('none');
+    expect(inSync.absDriftMs).toBe(70);
+
+    const softDrift = calculateJamDriftCorrection({
+      localPositionMs: 15_600,
+      serverPositionMs: 15_000,
+      elapsedSinceReceiptMs: 0,
+      isPlaying: true,
+      playbackRate: 1.0,
+    });
+    expect(softDrift.action).toBe('soft_seek');
+    expect(softDrift.absDriftMs).toBe(600);
+
+    const hardDrift = calculateJamDriftCorrection({
+      localPositionMs: 20_000,
+      serverPositionMs: 15_000,
+      elapsedSinceReceiptMs: 100,
+      isPlaying: true,
+      playbackRate: 1.0,
+    });
+    expect(hardDrift.action).toBe('hard_seek');
+    expect(hardDrift.expectedPositionMs).toBe(15_100);
+  });
+
+  it('enforces per-session authorization, roles (host controls vs listener suggestions), join/leave, host change, SSE reconnect, and clean teardown', async () => {
+    const track1Path = path.join(mediaRoot, '01 - Horizon Jam.wav');
+    const track2Path = path.join(mediaRoot, '02 - Midnight Sync.wav');
+    const track3Path = path.join(mediaRoot, '03 - Suggested Pulse.wav');
+
+    writeSyntheticAudioFile(track1Path, {
+      title: 'Horizon Jam',
+      artists: ['Studio Ensemble'],
+      album: 'Jam Sessions Vol. 1',
+      trackNumber: 1,
+      year: 2025,
+      genres: ['Electronic'],
+      durationMs: 60_000,
+      sampleRateHz: 8000,
+      channels: 1,
+      frequencyHz: 440,
+    });
+    writeSyntheticAudioFile(track2Path, {
+      title: 'Midnight Sync',
+      artists: ['Studio Ensemble'],
+      album: 'Jam Sessions Vol. 1',
+      trackNumber: 2,
+      year: 2025,
+      genres: ['Ambient'],
+      durationMs: 60_000,
+      sampleRateHz: 8000,
+      channels: 1,
+      frequencyHz: 523.25,
+    });
+    writeSyntheticAudioFile(track3Path, {
+      title: 'Suggested Pulse',
+      artists: ['Studio Ensemble'],
+      album: 'Jam Sessions Vol. 1',
+      trackNumber: 3,
+      year: 2025,
+      genres: ['Ambient'],
+      durationMs: 60_000,
+      sampleRateHz: 8000,
+      channels: 1,
+      frequencyHz: 329.63,
+    });
+
+    const db = createDatabase(':memory:');
+    runMigrations(db);
+    const repos = createRepositories(db);
+    const lib = repos.libraries.createLibrary({
+      name: 'Jam Library',
+      rootPath: mediaRoot,
+      isEnabled: true,
+    });
+    await scanLibrary(repos, lib.id, {
+      coverCacheDir,
+    });
+
+    const tracks = repos.catalog.listActiveTracks();
+    expect(tracks.length).toBe(3);
+    const [track1, track2, track3] = tracks;
+    if (!track1 || !track2 || !track3) {
+      throw new Error('Expected 3 indexed tracks');
+    }
+
+    const config = parseEnvConfig({
+      NODE_ENV: 'test',
+      PORT: '3000',
+      HOST: '127.0.0.1',
+      LOG_LEVEL: 'silent',
+      DATABASE_PATH: ':memory:',
+      MEDIA_ROOT: mediaRoot,
+      COVER_CACHE_DIR: coverCacheDir,
+      TRANSCODE_CACHE_DIR: transcodeCacheDir,
+      SETUP_TOKEN_REQUIRED: 'false',
+      AUDIO_ANALYSIS_ENABLED: 'false',
+    });
+
+    const app = await buildServer({
+      config,
+      db,
+      argon2Params: TEST_ARGON2ID_PARAMS,
+    });
+
+    await app.listen({ host: '127.0.0.1', port: 0 });
+    const address = app.server.address();
+    if (!address || typeof address === 'string') {
+      throw new Error('Expected TCP server address');
+    }
+    const baseUrl = `http://127.0.0.1:${String(address.port)}`;
+
+    try {
+      // 1. Setup host user ('hostuser') and create two additional users ('alice', 'bob')
+      const setupRes = await app.inject({
+        method: 'POST',
+        url: '/api/setup',
+        payload: { username: 'hostuser', password: 'HostPassword!123' },
+      });
+      expect(setupRes.statusCode).toBe(201);
+      const hostCookie = setupRes.headers['set-cookie'];
+      const hostCookieStr = Array.isArray(hostCookie)
+        ? (hostCookie[0] ?? '')
+        : (hostCookie ?? '');
+
+      const createAliceRes = await app.inject({
+        method: 'POST',
+        url: '/api/admin/users',
+        headers: { cookie: hostCookieStr },
+        payload: {
+          username: 'alice',
+          password: 'AlicePassword!123',
+          roleName: 'user',
+        },
+      });
+      expect(createAliceRes.statusCode).toBe(201);
+      const aliceUser = (createAliceRes.json() as { user: { id: string } })
+        .user;
+
+      const createBobRes = await app.inject({
+        method: 'POST',
+        url: '/api/admin/users',
+        headers: { cookie: hostCookieStr },
+        payload: {
+          username: 'bob',
+          password: 'BobPassword!123',
+          roleName: 'user',
+        },
+      });
+      expect(createBobRes.statusCode).toBe(201);
+      const bobUser = (createBobRes.json() as { user: { id: string } }).user;
+
+      const loginAlice = await app.inject({
+        method: 'POST',
+        url: '/api/auth/login',
+        payload: { username: 'alice', password: 'AlicePassword!123' },
+      });
+      const aliceCookie = loginAlice.headers['set-cookie'];
+      const aliceCookieStr = Array.isArray(aliceCookie)
+        ? (aliceCookie[0] ?? '')
+        : (aliceCookie ?? '');
+
+      const loginBob = await app.inject({
+        method: 'POST',
+        url: '/api/auth/login',
+        payload: { username: 'bob', password: 'BobPassword!123' },
+      });
+      const bobCookie = loginBob.headers['set-cookie'];
+      const bobCookieStr = Array.isArray(bobCookie)
+        ? (bobCookie[0] ?? '')
+        : (bobCookie ?? '');
+
+      // 2. Host creates a Jam session
+      const createJamRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/jams',
+        headers: { cookie: hostCookieStr },
+        payload: {
+          name: 'Studio Sync Session',
+          initialTrackIds: [track1.id, track2.id],
+          currentTrackId: track1.id,
+          isPlaying: false,
+          positionMs: 0,
+        },
+      });
+      expect(createJamRes.statusCode).toBe(201);
+      const createdJam = (createJamRes.json() as { session: JamSession })
+        .session;
+      expect(createdJam.name).toBe('Studio Sync Session');
+      expect(createdJam.inviteCode).toHaveLength(8);
+      expect(createdJam.participants).toHaveLength(1);
+      expect(createdJam.participants[0]?.role).toBe('host');
+
+      // 3. Uninvited user ('alice') cannot view, join without invite code, or subscribe to SSE
+      const unauthGetRes = await app.inject({
+        method: 'GET',
+        url: `/api/v1/jams/${createdJam.id}`,
+        headers: { cookie: aliceCookieStr },
+      });
+      expect(unauthGetRes.statusCode).toBe(403);
+
+      const unauthJoinRes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/jams/${createdJam.id}/join`,
+        headers: { cookie: aliceCookieStr },
+        payload: {},
+      });
+      expect(unauthJoinRes.statusCode).toBe(403);
+
+      const unauthEventsRes = await app.inject({
+        method: 'GET',
+        url: `/api/v1/jams/${createdJam.id}/events`,
+        headers: { cookie: aliceCookieStr },
+      });
+      expect(unauthEventsRes.statusCode).toBe(403);
+
+      // 4. Host explicitly invites 'alice' by username; Alice joins; Bob joins using the inviteCode
+      const inviteAliceRes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/jams/${createdJam.id}/invite`,
+        headers: { cookie: hostCookieStr },
+        payload: { username: 'alice' },
+      });
+      expect(inviteAliceRes.statusCode).toBe(200);
+
+      const aliceJoinRes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/jams/${createdJam.id}/join`,
+        headers: { cookie: aliceCookieStr },
+        payload: {},
+      });
+      expect(aliceJoinRes.statusCode).toBe(200);
+
+      const bobJoinByCodeRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/jams/join',
+        headers: { cookie: bobCookieStr },
+        payload: { inviteCode: createdJam.inviteCode },
+      });
+      expect(bobJoinByCodeRes.statusCode).toBe(200);
+      const afterBothJoined = (
+        bobJoinByCodeRes.json() as { session: JamSession }
+      ).session;
+      expect(afterBothJoined.participants).toHaveLength(3);
+
+      // 5. Connect real SSE streams for Host and Alice
+      const hostStream = collectSseEvents(
+        `${baseUrl}/api/v1/jams/${createdJam.id}/events`,
+        hostCookieStr,
+      );
+      const aliceStream = collectSseEvents(
+        `${baseUrl}/api/v1/jams/${createdJam.id}/events`,
+        aliceCookieStr,
+      );
+
+      const hostInit = await hostStream.waitForEvent(
+        (ev) => ev.type === 'jam:init',
+      );
+      const aliceInit = await aliceStream.waitForEvent(
+        (ev) => ev.type === 'jam:init',
+      );
+      expect(hostInit.type).toBe('jam:init');
+      expect(aliceInit.type).toBe('jam:init');
+
+      // 6. Role enforcement: Listener ('alice') cannot invoke /control or /host
+      const aliceControlRes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/jams/${createdJam.id}/control`,
+        headers: { cookie: aliceCookieStr },
+        payload: { action: 'play' },
+      });
+      expect(aliceControlRes.statusCode).toBe(403);
+
+      const aliceTransferRes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/jams/${createdJam.id}/host`,
+        headers: { cookie: aliceCookieStr },
+        payload: { newHostUserId: aliceUser.id },
+      });
+      expect(aliceTransferRes.statusCode).toBe(403);
+
+      // 7. Host starts playback at 5000ms; Alice receives jam:state over SSE in real time
+      const hostPlayRes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/jams/${createdJam.id}/control`,
+        headers: { cookie: hostCookieStr },
+        payload: { action: 'play', positionMs: 5000 },
+      });
+      expect(hostPlayRes.statusCode).toBe(200);
+
+      const alicePlayEvent = await aliceStream.waitForEvent(
+        (ev) => ev.type === 'jam:state' && ev.reason === 'control:play',
+      );
+      if (alicePlayEvent.type !== 'jam:state') {
+        throw new Error('Expected jam:state event');
+      }
+      expect(alicePlayEvent.session.isPlaying).toBe(true);
+      expect(alicePlayEvent.session.basePositionMs).toBe(5000);
+
+      // 8. Reconnect test: Alice disconnects SSE, Host seeks to 18000ms while Alice is disconnected, Alice reconnects and gets updated jam:init
+      aliceStream.close();
+
+      const hostSeekRes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/jams/${createdJam.id}/control`,
+        headers: { cookie: hostCookieStr },
+        payload: { action: 'seek', positionMs: 18_000 },
+      });
+      expect(hostSeekRes.statusCode).toBe(200);
+
+      const aliceReconnectedStream = collectSseEvents(
+        `${baseUrl}/api/v1/jams/${createdJam.id}/events`,
+        aliceCookieStr,
+      );
+      const reconnectedInit = await aliceReconnectedStream.waitForEvent(
+        (ev) => ev.type === 'jam:init',
+      );
+      if (reconnectedInit.type !== 'jam:init') {
+        throw new Error('Expected jam:init on reconnect');
+      }
+      expect(reconnectedInit.session.currentPositionMs).toBeGreaterThanOrEqual(
+        18_000,
+      );
+
+      // 9. Listener ('alice') suggests track3; Host accepts it into the shared queue
+      const suggestRes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/jams/${createdJam.id}/suggestions`,
+        headers: { cookie: aliceCookieStr },
+        payload: {
+          trackId: track3.id,
+          note: 'Play this ambient piece next!',
+        },
+      });
+      expect(suggestRes.statusCode).toBe(201);
+      const suggestionId = (suggestRes.json() as { suggestion: { id: string } })
+        .suggestion.id;
+
+      const hostSuggestionEvent = await hostStream.waitForEvent(
+        (ev) =>
+          ev.type === 'jam:suggestions' &&
+          ev.suggestions.some((s) => s.id === suggestionId),
+      );
+      expect(hostSuggestionEvent.type).toBe('jam:suggestions');
+
+      const acceptRes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/jams/${createdJam.id}/suggestions/${suggestionId}/resolve`,
+        headers: { cookie: hostCookieStr },
+        payload: { decision: 'accept', playNext: false },
+      });
+      expect(acceptRes.statusCode).toBe(200);
+      const afterAccept = (acceptRes.json() as { session: JamSession }).session;
+      expect(afterAccept.queueTrackIds).toEqual([
+        track1.id,
+        track2.id,
+        track3.id,
+      ]);
+
+      // 10. Explicit Host Change: Host transfers host role to Alice; Alice can now control playback
+      const transferToAliceRes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/jams/${createdJam.id}/host`,
+        headers: { cookie: hostCookieStr },
+        payload: { newHostUserId: aliceUser.id },
+      });
+      expect(transferToAliceRes.statusCode).toBe(200);
+      const afterTransfer = (
+        transferToAliceRes.json() as { session: JamSession }
+      ).session;
+      expect(afterTransfer.hostUserId).toBe(aliceUser.id);
+      expect(afterTransfer.hostUsername).toBe('alice');
+
+      const alicePauseRes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/jams/${createdJam.id}/control`,
+        headers: { cookie: aliceCookieStr },
+        payload: { action: 'pause' },
+      });
+      expect(alicePauseRes.statusCode).toBe(200);
+
+      // 11. Automatic Host Succession on Host Leave: Alice (current host) leaves; earliest remaining participant becomes host
+      const aliceLeaveRes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/jams/${createdJam.id}/leave`,
+        headers: { cookie: aliceCookieStr },
+        payload: {},
+      });
+      expect(aliceLeaveRes.statusCode).toBe(200);
+      const leaveBody = aliceLeaveRes.json() as {
+        status: string;
+        previousHostUserId: string;
+        newHostUserId: string | null;
+        session: JamSession | null;
+      };
+      expect(leaveBody.status).toBe('active');
+      expect(leaveBody.previousHostUserId).toBe(aliceUser.id);
+      expect(leaveBody.newHostUserId).toBeTruthy();
+      expect(leaveBody.newHostUserId).not.toBe(aliceUser.id);
+      expect(leaveBody.session?.participants).toHaveLength(2);
+
+      // Transfer host to Bob, then Bob closes the session; verify jam:closed and clean SSE teardown
+      const newHostCookie =
+        leaveBody.newHostUserId === bobUser.id ? bobCookieStr : hostCookieStr;
+      const closeRes = await app.inject({
+        method: 'DELETE',
+        url: `/api/v1/jams/${createdJam.id}`,
+        headers: { cookie: newHostCookie },
+      });
+      expect(closeRes.statusCode).toBe(200);
+
+      const closedEvent = await hostStream.waitForEvent(
+        (ev) => ev.type === 'jam:closed',
+      );
+      expect(closedEvent.type).toBe('jam:closed');
+      await hostStream.waitForClose();
+
+      hostStream.close();
+      aliceReconnectedStream.close();
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+});

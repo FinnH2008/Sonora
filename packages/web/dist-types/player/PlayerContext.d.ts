@@ -1,4 +1,4 @@
-import type { Track } from '@sonora/core';
+import { type JamDriftCorrectionResult, type Track } from '@sonora/core';
 import { type ReactNode } from 'react';
 import { type ArtworkTintPreset } from '../design-system/theme.js';
 import { type QueueItem, type QueueState, type StreamFormatProfile } from './queue.js';
@@ -45,6 +45,15 @@ export interface PlayerContextValue {
     cycleRepeat: () => void;
     setStreamFormat: (format: StreamFormatProfile) => void;
     setReplayGainEnabled: (enabled: boolean) => void;
+    syncFromJamState: (params: {
+        tracks: Track[];
+        currentIndex: number;
+        isPlaying: boolean;
+        serverPositionMs: number;
+        elapsedSinceReceiptMs: number;
+        playbackRate: number;
+        forceSeek?: boolean;
+    }) => JamDriftCorrectionResult | null;
 }
 export declare function usePlayer(): PlayerContextValue;
 export interface PlayerProviderProps {

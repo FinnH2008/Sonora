@@ -1,4 +1,4 @@
-import type { AdminAnalysisStatus, AiPlaylistsStatusResponse, Album, AlbumDetailResponse, AlbumRadioResponse, Artist, ArtistDetailResponse, AuditLogEntry, BuildMixRequest, BuildMixResponse, CreateLibraryRequest, CreatePlaylistRequest, CreateSmartPlaylistRequest, Favorite, FavoriteEntityType, FavoritesResponse, GenerateAiPlaylistRequest, GenerateAiPlaylistResponse, GenreSummary, Library, ListeningStatsResponse, PaginatedResponse, PlayHistoryEntry, PlayHistoryResponse, Playlist, PlaylistDetailEntry, PlaylistDetailResponse, PreviewSmartPlaylistResponse, RecordPlayRequest, RoleName, ScanRun, ScrobbleFlushResponse, ScrobbleStatusResponse, SearchResponse, Setting, SimilarTracksResponse, SmartPlaylist, SmartPlaylistDetailResponse, SmartPlaylistRules, StatsRange, Track, TrackAudioFeatures, TrackDetailResponse, TrackLyricsResponse, TrackRadioResponse, UpdatePlaylistRequest, UpdateSmartPlaylistRequest, UpdateUserScrobbleSettingsRequest, UserRatingsResponse, UserTrackRating } from '@sonora/core';
+import type { AdminAnalysisStatus, AiPlaylistsStatusResponse, Album, AlbumDetailResponse, AlbumRadioResponse, Artist, ArtistDetailResponse, AuditLogEntry, BuildMixRequest, BuildMixResponse, CreateJamSessionRequest, CreateLibraryRequest, CreatePlaylistRequest, CreateSmartPlaylistRequest, Favorite, FavoriteEntityType, FavoritesResponse, GenerateAiPlaylistRequest, GenerateAiPlaylistResponse, GenreSummary, InviteJamUserRequest, JamControlAction, JamSession, JamSessionsListResponse, JamSuggestion, Library, ListeningStatsResponse, PaginatedResponse, PlayHistoryEntry, PlayHistoryResponse, Playlist, PlaylistDetailEntry, PlaylistDetailResponse, PreviewSmartPlaylistResponse, RecordPlayRequest, ResolveJamSuggestionRequest, RoleName, ScanRun, ScrobbleFlushResponse, ScrobbleStatusResponse, SearchResponse, Setting, SimilarTracksResponse, SmartPlaylist, SmartPlaylistDetailResponse, SmartPlaylistRules, StatsRange, SuggestJamTrackRequest, Track, TrackAudioFeatures, TrackDetailResponse, TrackLyricsResponse, TrackRadioResponse, UpdatePlaylistRequest, UpdateSmartPlaylistRequest, UpdateUserScrobbleSettingsRequest, UserRatingsResponse, UserTrackRating } from '@sonora/core';
 export interface PublicUserDto {
     id: string;
     username: string;
@@ -205,6 +205,44 @@ export declare function createSonoraApiClient(options?: SonoraClientOptions): {
         error?: string;
     }>;
     flushScrobbleQueue(): Promise<ScrobbleFlushResponse>;
+    listJamSessions(): Promise<JamSessionsListResponse>;
+    createJamSession(body: CreateJamSessionRequest): Promise<{
+        session: JamSession;
+    }>;
+    joinJamByCode(inviteCode: string): Promise<{
+        session: JamSession;
+    }>;
+    getJamSession(sessionId: string): Promise<{
+        session: JamSession;
+    }>;
+    closeJamSession(sessionId: string): Promise<{
+        closed: boolean;
+    }>;
+    inviteJamUser(sessionId: string, body: InviteJamUserRequest): Promise<{
+        session: JamSession;
+    }>;
+    joinJamSession(sessionId: string, inviteCode?: string): Promise<{
+        session: JamSession;
+    }>;
+    leaveJamSession(sessionId: string): Promise<{
+        status: "active" | "closed";
+        previousHostUserId: string;
+        newHostUserId: string | null;
+        session: JamSession | null;
+    }>;
+    transferJamHost(sessionId: string, newHostUserId: string): Promise<{
+        session: JamSession;
+    }>;
+    controlJamPlayback(sessionId: string, control: JamControlAction): Promise<{
+        session: JamSession;
+    }>;
+    suggestJamTrack(sessionId: string, body: SuggestJamTrackRequest): Promise<{
+        suggestion: JamSuggestion;
+    }>;
+    resolveJamSuggestion(sessionId: string, suggestionId: string, body: ResolveJamSuggestionRequest): Promise<{
+        session: JamSession;
+    }>;
+    getJamEventsUrl(sessionId: string): string;
     getCoverUrl(id: string, size?: "128" | "256" | "512" | "original"): string;
     getStreamUrl(trackId: string, params?: {
         format?: "raw" | "opus" | "mp3" | "aac";
@@ -430,6 +468,44 @@ export declare const sonoraApi: {
         error?: string;
     }>;
     flushScrobbleQueue(): Promise<ScrobbleFlushResponse>;
+    listJamSessions(): Promise<JamSessionsListResponse>;
+    createJamSession(body: CreateJamSessionRequest): Promise<{
+        session: JamSession;
+    }>;
+    joinJamByCode(inviteCode: string): Promise<{
+        session: JamSession;
+    }>;
+    getJamSession(sessionId: string): Promise<{
+        session: JamSession;
+    }>;
+    closeJamSession(sessionId: string): Promise<{
+        closed: boolean;
+    }>;
+    inviteJamUser(sessionId: string, body: InviteJamUserRequest): Promise<{
+        session: JamSession;
+    }>;
+    joinJamSession(sessionId: string, inviteCode?: string): Promise<{
+        session: JamSession;
+    }>;
+    leaveJamSession(sessionId: string): Promise<{
+        status: "active" | "closed";
+        previousHostUserId: string;
+        newHostUserId: string | null;
+        session: JamSession | null;
+    }>;
+    transferJamHost(sessionId: string, newHostUserId: string): Promise<{
+        session: JamSession;
+    }>;
+    controlJamPlayback(sessionId: string, control: JamControlAction): Promise<{
+        session: JamSession;
+    }>;
+    suggestJamTrack(sessionId: string, body: SuggestJamTrackRequest): Promise<{
+        suggestion: JamSuggestion;
+    }>;
+    resolveJamSuggestion(sessionId: string, suggestionId: string, body: ResolveJamSuggestionRequest): Promise<{
+        session: JamSession;
+    }>;
+    getJamEventsUrl(sessionId: string): string;
     getCoverUrl(id: string, size?: "128" | "256" | "512" | "original"): string;
     getStreamUrl(trackId: string, params?: {
         format?: "raw" | "opus" | "mp3" | "aac";

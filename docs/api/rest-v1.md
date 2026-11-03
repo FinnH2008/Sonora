@@ -81,6 +81,22 @@ Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/
 - `POST /api/v1/scrobbling/playing-now`: Sends a non-queued `playing_now` notification to ListenBrainz (`POST /1/submit-listens`) if enabled for the user.
 - `POST /api/v1/scrobbling/flush`: Immediately processes due `pending` ListenBrainz scrobbles in `scrobble_queue` with exponential backoff and `X-RateLimit-Reset-In` respect.
 
+### Shared Listening Sessions (`Jam`)
+
+- `GET /api/v1/jams`: Lists active Jam sessions where the authenticated user is a joined participant or explicitly invited.
+- `POST /api/v1/jams`: Creates a new Jam session (`{ name, initialTrackIds?, currentTrackId?, invitedUserIds?, isPlaying?, positionMs? }`) with the creator as `host` and an 8-character cryptographic `inviteCode`.
+- `POST /api/v1/jams/join`: Joins an active Jam session using its `inviteCode`.
+- `GET /api/v1/jams/:id`: Returns full authoritative Jam session state (`currentPositionMs` computed from `(isPlaying, basePositionMs, anchorServerTimeMs, playbackRate)` at `serverTimeMs`), participant roster, and track suggestions. Requires session membership or invitation.
+- `POST /api/v1/jams/:id/invite`: Host invites a server user by `userId` or `username`.
+- `POST /api/v1/jams/:id/join`: Joins a Jam session as an invited user or by presenting the session's `inviteCode`.
+- `POST /api/v1/jams/:id/leave`: Leaves a Jam session. If the `host` leaves while listeners remain, the earliest-joined participant is automatically promoted to `host`; if no participants remain, the session is closed and torn down.
+- `POST /api/v1/jams/:id/host`: Host transfers host control (`{ newHostUserId }`) to another active participant.
+- `POST /api/v1/jams/:id/control`: Host-only playback and shared queue mutations (`play`, `pause`, `seek`, `next`, `previous`, `select_queue_index`, `set_queue`, `append_queue`, `remove_queue_index`).
+- `POST /api/v1/jams/:id/suggestions`: Session members suggest a catalog track (`{ trackId, note? }`) to the host.
+- `POST /api/v1/jams/:id/suggestions/:suggestionId/resolve`: Host accepts (`decision: 'accept'`, optionally `playNext: true`) or rejects (`decision: 'reject'`) a track suggestion.
+- `DELETE /api/v1/jams/:id`: Host closes the session, broadcasting `jam:closed` and terminating all open SSE connections.
+- `GET /api/v1/jams/:id/events`: Authenticated `text/event-stream` (SSE) endpoint for session members. Emits `jam:init` upon connection/reconnection, `jam:state` on transport/queue changes, periodic `jam:sync` heartbeats for client drift correction (`calculateJamDriftCorrection`), `jam:participants`, `jam:suggestions`, `jam:host_changed`, and `jam:closed`.
+
 ### Cover Art
 
 - `GET /api/v1/cover/:id?size=128|256|512|original`: Resolves `:id` as an album ID or track ID, verifies path containment inside `COVER_CACHE_DIR` via `fs.realpathSync`, and streams the cached cover art image with `ETag` and `304 Not Modified` support.

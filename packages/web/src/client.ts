@@ -9,6 +9,7 @@ import type {
   AuditLogEntry,
   BuildMixRequest,
   BuildMixResponse,
+  CreateJamSessionRequest,
   CreateLibraryRequest,
   CreatePlaylistRequest,
   CreateSmartPlaylistRequest,
@@ -18,6 +19,11 @@ import type {
   GenerateAiPlaylistRequest,
   GenerateAiPlaylistResponse,
   GenreSummary,
+  InviteJamUserRequest,
+  JamControlAction,
+  JamSession,
+  JamSessionsListResponse,
+  JamSuggestion,
   Library,
   ListeningStatsResponse,
   PaginatedResponse,
@@ -28,6 +34,7 @@ import type {
   PlaylistDetailResponse,
   PreviewSmartPlaylistResponse,
   RecordPlayRequest,
+  ResolveJamSuggestionRequest,
   RoleName,
   ScanRun,
   ScrobbleFlushResponse,
@@ -39,6 +46,7 @@ import type {
   SmartPlaylistDetailResponse,
   SmartPlaylistRules,
   StatsRange,
+  SuggestJamTrackRequest,
   Track,
   TrackAudioFeatures,
   TrackDetailResponse,
@@ -647,6 +655,140 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
         method: 'POST',
         body: JSON.stringify({}),
       });
+    },
+
+    listJamSessions(): Promise<JamSessionsListResponse> {
+      return requestJson<JamSessionsListResponse>('/api/v1/jams');
+    },
+
+    createJamSession(
+      body: CreateJamSessionRequest,
+    ): Promise<{ session: JamSession }> {
+      return requestJson<{ session: JamSession }>('/api/v1/jams', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+    },
+
+    joinJamByCode(inviteCode: string): Promise<{ session: JamSession }> {
+      return requestJson<{ session: JamSession }>('/api/v1/jams/join', {
+        method: 'POST',
+        body: JSON.stringify({ inviteCode }),
+      });
+    },
+
+    getJamSession(sessionId: string): Promise<{ session: JamSession }> {
+      return requestJson<{ session: JamSession }>(
+        `/api/v1/jams/${encodeURIComponent(sessionId)}`,
+      );
+    },
+
+    closeJamSession(sessionId: string): Promise<{ closed: boolean }> {
+      return requestJson<{ closed: boolean }>(
+        `/api/v1/jams/${encodeURIComponent(sessionId)}`,
+        {
+          method: 'DELETE',
+        },
+      );
+    },
+
+    inviteJamUser(
+      sessionId: string,
+      body: InviteJamUserRequest,
+    ): Promise<{ session: JamSession }> {
+      return requestJson<{ session: JamSession }>(
+        `/api/v1/jams/${encodeURIComponent(sessionId)}/invite`,
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+        },
+      );
+    },
+
+    joinJamSession(
+      sessionId: string,
+      inviteCode?: string,
+    ): Promise<{ session: JamSession }> {
+      return requestJson<{ session: JamSession }>(
+        `/api/v1/jams/${encodeURIComponent(sessionId)}/join`,
+        {
+          method: 'POST',
+          body: JSON.stringify(inviteCode ? { inviteCode } : {}),
+        },
+      );
+    },
+
+    leaveJamSession(sessionId: string): Promise<{
+      status: 'active' | 'closed';
+      previousHostUserId: string;
+      newHostUserId: string | null;
+      session: JamSession | null;
+    }> {
+      return requestJson(
+        `/api/v1/jams/${encodeURIComponent(sessionId)}/leave`,
+        {
+          method: 'POST',
+          body: JSON.stringify({}),
+        },
+      );
+    },
+
+    transferJamHost(
+      sessionId: string,
+      newHostUserId: string,
+    ): Promise<{ session: JamSession }> {
+      return requestJson<{ session: JamSession }>(
+        `/api/v1/jams/${encodeURIComponent(sessionId)}/host`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ newHostUserId }),
+        },
+      );
+    },
+
+    controlJamPlayback(
+      sessionId: string,
+      control: JamControlAction,
+    ): Promise<{ session: JamSession }> {
+      return requestJson<{ session: JamSession }>(
+        `/api/v1/jams/${encodeURIComponent(sessionId)}/control`,
+        {
+          method: 'POST',
+          body: JSON.stringify(control),
+        },
+      );
+    },
+
+    suggestJamTrack(
+      sessionId: string,
+      body: SuggestJamTrackRequest,
+    ): Promise<{ suggestion: JamSuggestion }> {
+      return requestJson<{ suggestion: JamSuggestion }>(
+        `/api/v1/jams/${encodeURIComponent(sessionId)}/suggestions`,
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+        },
+      );
+    },
+
+    resolveJamSuggestion(
+      sessionId: string,
+      suggestionId: string,
+      body: ResolveJamSuggestionRequest,
+    ): Promise<{ session: JamSession }> {
+      return requestJson<{ session: JamSession }>(
+        `/api/v1/jams/${encodeURIComponent(sessionId)}/suggestions/${encodeURIComponent(suggestionId)}/resolve`,
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+        },
+      );
+    },
+
+    getJamEventsUrl(sessionId: string): string {
+      const qs = buildQuery({ apiKey: options.apiKey });
+      return `${baseUrl}/api/v1/jams/${encodeURIComponent(sessionId)}/events${qs}`;
     },
 
     getCoverUrl(

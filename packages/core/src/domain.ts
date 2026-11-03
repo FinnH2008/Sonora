@@ -581,6 +581,156 @@ export type ScrobbleQueueItem = z.infer<typeof ScrobbleQueueItemSchema>;
 export const StatsRangeSchema = z.enum(['7d', '30d', '90d', '365d', 'all']);
 export type StatsRange = z.infer<typeof StatsRangeSchema>;
 
+export const JamRoleSchema = z.enum(['host', 'listener']);
+export type JamRole = z.infer<typeof JamRoleSchema>;
+
+export const JamSessionStatusSchema = z.enum(['active', 'closed']);
+export type JamSessionStatus = z.infer<typeof JamSessionStatusSchema>;
+
+export const JamSuggestionStatusSchema = z.enum([
+  'pending',
+  'accepted',
+  'rejected',
+]);
+export type JamSuggestionStatus = z.infer<typeof JamSuggestionStatusSchema>;
+
+export const JamParticipantSchema = z.object({
+  sessionId: z.string().min(1),
+  userId: z.string().min(1),
+  username: z.string().min(1),
+  role: JamRoleSchema,
+  connected: z.boolean(),
+  joinedAt: z.string(),
+  lastSeenAt: z.string(),
+});
+export type JamParticipant = z.infer<typeof JamParticipantSchema>;
+
+export const JamSuggestionSchema = z.object({
+  id: z.string().min(1),
+  sessionId: z.string().min(1),
+  userId: z.string().min(1),
+  username: z.string().min(1),
+  trackId: z.string().min(1),
+  track: TrackSchema,
+  note: z.string().nullable(),
+  status: JamSuggestionStatusSchema,
+  createdAt: z.string(),
+  resolvedAt: z.string().nullable(),
+});
+export type JamSuggestion = z.infer<typeof JamSuggestionSchema>;
+
+export const JamSessionSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  hostUserId: z.string().min(1),
+  hostUsername: z.string().min(1),
+  inviteCode: z.string().min(1),
+  status: JamSessionStatusSchema,
+  currentTrackId: z.string().nullable(),
+  currentTrack: TrackSchema.nullable(),
+  queueTrackIds: z.array(z.string().min(1)),
+  queueTracks: z.array(TrackSchema),
+  currentIndex: z.number().int().nonnegative(),
+  isPlaying: z.boolean(),
+  basePositionMs: z.number().int().nonnegative(),
+  anchorServerTimeMs: z.number().int().nonnegative(),
+  currentPositionMs: z.number().int().nonnegative(),
+  serverTimeMs: z.number().int().nonnegative(),
+  playbackRate: z.number().min(0.25).max(4),
+  revision: z.number().int().nonnegative(),
+  invitedUserIds: z.array(z.string().min(1)),
+  participants: z.array(JamParticipantSchema),
+  suggestions: z.array(JamSuggestionSchema),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type JamSession = z.infer<typeof JamSessionSchema>;
+
+export interface JamPlaybackClockInput {
+  isPlaying: boolean;
+  basePositionMs: number;
+  anchorServerTimeMs: number;
+  playbackRate: number;
+  trackDurationMs?: number | null | undefined;
+}
+
+export function computeAuthoritativeJamPositionMs(
+  clock: JamPlaybackClockInput,
+  nowMs: number,
+): number {
+  const safeBase = Math.max(0, Math.round(clock.basePositionMs));
+  const maxDuration =
+    typeof clock.trackDurationMs === 'number' && clock.trackDurationMs > 0
+      ? Math.round(clock.trackDurationMs)
+      : null;
+
+  if (!clock.isPlaying) {
+    return maxDuration !== null ? Math.min(safeBase, maxDuration) : safeBase;
+  }
+
+  const rate =
+    Number.isFinite(clock.playbackRate) && clock.playbackRate > 0
+      ? clock.playbackRate
+      : 1;
+  const elapsedMs = Math.max(0, nowMs - clock.anchorServerTimeMs);
+  const rawPositionMs = Math.round(safeBase + elapsedMs * rate);
+  return maxDuration !== null
+    ? Math.min(rawPositionMs, maxDuration)
+    : rawPositionMs;
+}
+
+export type JamDriftAction = 'none' | 'soft_seek' | 'hard_seek';
+
+export interface JamDriftCorrectionResult {
+  action: JamDriftAction;
+  expectedPositionMs: number;
+  driftMs: number;
+  absDriftMs: number;
+}
+
+export function calculateJamDriftCorrection(params: {
+  localPositionMs: number;
+  serverPositionMs: number;
+  elapsedSinceReceiptMs: number;
+  isPlaying: boolean;
+  playbackRate?: number | undefined;
+  trackDurationMs?: number | null | undefined;
+  softThresholdMs?: number | undefined;
+  hardThresholdMs?: number | undefined;
+}): JamDriftCorrectionResult {
+  const rate =
+    typeof params.playbackRate === 'number' && params.playbackRate > 0
+      ? params.playbackRate
+      : 1;
+  const elapsed = Math.max(0, params.elapsedSinceReceiptMs);
+  const rawExpected = params.isPlaying
+    ? Math.round(params.serverPositionMs + elapsed * rate)
+    : Math.round(params.serverPositionMs);
+  const expectedPositionMs =
+    typeof params.trackDurationMs === 'number' && params.trackDurationMs > 0
+      ? Math.min(Math.max(0, rawExpected), Math.round(params.trackDurationMs))
+      : Math.max(0, rawExpected);
+
+  const driftMs = Math.round(params.localPositionMs - expectedPositionMs);
+  const absDriftMs = Math.abs(driftMs);
+  const softThreshold = params.softThresholdMs ?? 250;
+  const hardThreshold = params.hardThresholdMs ?? 1200;
+
+  let action: JamDriftAction = 'none';
+  if (absDriftMs > hardThreshold) {
+    action = 'hard_seek';
+  } else if (absDriftMs >= softThreshold) {
+    action = 'soft_seek';
+  }
+
+  return {
+    action,
+    expectedPositionMs,
+    driftMs,
+    absDriftMs,
+  };
+}
+
 export function normalizeCatalogKey(value: string): string {
   return value.normalize('NFC').trim().toLocaleLowerCase('en-US');
 }

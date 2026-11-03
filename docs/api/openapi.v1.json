@@ -1406,6 +1406,285 @@
         }
       }
     },
+    "/api/v1/jams": {
+      "get": {
+        "operationId": "listJamSessions",
+        "summary": "List active Jam shared listening sessions where the user is a member or invited",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Accessible Jam sessions"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createJamSession",
+        "summary": "Create a new shared listening session (Jam) with the authenticated user as host",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created Jam session"
+          }
+        }
+      }
+    },
+    "/api/v1/jams/join": {
+      "post": {
+        "operationId": "joinJamByCode",
+        "summary": "Join an active Jam session using an invite code",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Joined Jam session state"
+          },
+          "403": {
+            "description": "Invalid invite code"
+          },
+          "404": {
+            "description": "Jam session not found"
+          }
+        }
+      }
+    },
+    "/api/v1/jams/{id}": {
+      "get": {
+        "operationId": "getJamSession",
+        "summary": "Get authoritative Jam session state, participants, and track suggestions",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authoritative Jam session state"
+          },
+          "403": {
+            "description": "Not authorized for this Jam session"
+          },
+          "404": {
+            "description": "Jam session not found"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "closeJamSession",
+        "summary": "Close and tear down a Jam session (host only)",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Jam session closed"
+          },
+          "403": {
+            "description": "Only the host can close the Jam session"
+          }
+        }
+      }
+    },
+    "/api/v1/jams/{id}/invite": {
+      "post": {
+        "operationId": "inviteJamUser",
+        "summary": "Invite a user by userId or username to a Jam session (host only)",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated Jam session state"
+          },
+          "403": {
+            "description": "Only the host can invite users"
+          }
+        }
+      }
+    },
+    "/api/v1/jams/{id}/join": {
+      "post": {
+        "operationId": "joinJamSession",
+        "summary": "Join a Jam session as an invited user or with a valid invite code",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Joined Jam session state"
+          },
+          "403": {
+            "description": "Not invited to this Jam session"
+          }
+        }
+      }
+    },
+    "/api/v1/jams/{id}/leave": {
+      "post": {
+        "operationId": "leaveJamSession",
+        "summary": "Leave a Jam session (triggers automatic host succession if host leaves while listeners remain)",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Left Jam session"
+          }
+        }
+      }
+    },
+    "/api/v1/jams/{id}/host": {
+      "post": {
+        "operationId": "transferJamHost",
+        "summary": "Transfer host role to another participant in the Jam session (host only)",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated Jam session state with new host"
+          },
+          "403": {
+            "description": "Only the current host can transfer host role"
+          }
+        }
+      }
+    },
+    "/api/v1/jams/{id}/control": {
+      "post": {
+        "operationId": "controlJamPlayback",
+        "summary": "Mutate authoritative Jam playback state or shared queue (host only)",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated authoritative Jam session state"
+          },
+          "403": {
+            "description": "Only the host can control Jam playback"
+          }
+        }
+      }
+    },
+    "/api/v1/jams/{id}/suggestions": {
+      "post": {
+        "operationId": "suggestJamTrack",
+        "summary": "Suggest a catalog track to the Jam host (session members only)",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created track suggestion"
+          },
+          "403": {
+            "description": "Not a participant of this Jam session"
+          }
+        }
+      }
+    },
+    "/api/v1/jams/{id}/suggestions/{suggestionId}/resolve": {
+      "post": {
+        "operationId": "resolveJamSuggestion",
+        "summary": "Accept (and enqueue) or reject a listener track suggestion (host only)",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated Jam session state"
+          },
+          "403": {
+            "description": "Only the host can resolve suggestions"
+          }
+        }
+      }
+    },
+    "/api/v1/jams/{id}/events": {
+      "get": {
+        "operationId": "subscribeJamEvents",
+        "summary": "Subscribe to real-time Server-Sent Events (SSE) for a Jam session (session members only)",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "text/event-stream of JamEventPayload messages"
+          },
+          "403": {
+            "description": "Not a participant of this Jam session"
+          }
+        }
+      }
+    },
     "/api/v1/cover/{id}": {
       "get": {
         "operationId": "getCoverArt",

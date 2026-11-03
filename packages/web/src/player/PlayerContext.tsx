@@ -1,4 +1,9 @@
-import type { Track, TrackLyrics } from '@sonora/core';
+import {
+  calculateJamDriftCorrection,
+  type JamDriftCorrectionResult,
+  type Track,
+  type TrackLyrics,
+} from '@sonora/core';
 import {
   createContext,
   type ReactNode,
@@ -90,6 +95,15 @@ export interface PlayerContextValue {
   cycleRepeat: () => void;
   setStreamFormat: (format: StreamFormatProfile) => void;
   setReplayGainEnabled: (enabled: boolean) => void;
+  syncFromJamState: (params: {
+    tracks: Track[];
+    currentIndex: number;
+    isPlaying: boolean;
+    serverPositionMs: number;
+    elapsedSinceReceiptMs: number;
+    playbackRate: number;
+    forceSeek?: boolean;
+  }) => JamDriftCorrectionResult | null;
 }
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
@@ -481,6 +495,93 @@ export function PlayerProvider({
     setQueue((prev) => ({ ...prev, repeat: cycleRepeatMode(prev.repeat) }));
   }, []);
 
+  const syncFromJamState = useCallback(
+    (params: {
+      tracks: Track[];
+      currentIndex: number;
+      isPlaying: boolean;
+      serverPositionMs: number;
+      elapsedSinceReceiptMs: number;
+      playbackRate: number;
+      forceSeek?: boolean;
+    }): JamDriftCorrectionResult | null => {
+      if (params.tracks.length === 0) {
+        setQueue((prev) => ({ ...prev, items: [], currentIndex: -1 }));
+        setIsPlaying(false);
+        return null;
+      }
+
+      const safeIndex = Math.min(
+        Math.max(0, params.currentIndex),
+        params.tracks.length - 1,
+      );
+      const targetTrack = params.tracks[safeIndex];
+      let queueChanged = false;
+
+      setQueue((prev) => {
+        const sameIds =
+          prev.items.length === params.tracks.length &&
+          prev.items.every(
+            (item, idx) => item.track.id === params.tracks[idx]?.id,
+          );
+        if (!sameIds) {
+          queueChanged = true;
+          return setQueueTracks(prev, params.tracks, safeIndex);
+        }
+        if (prev.currentIndex !== safeIndex) {
+          queueChanged = true;
+          return { ...prev, currentIndex: safeIndex };
+        }
+        return prev;
+      });
+
+      setIsPlaying(params.isPlaying);
+      const audio = audioRef.current;
+      const localPositionMs = audio
+        ? Math.round(audio.currentTime * 1000)
+        : Math.round(positionSec * 1000);
+
+      const correction = calculateJamDriftCorrection({
+        localPositionMs,
+        serverPositionMs: params.serverPositionMs,
+        elapsedSinceReceiptMs: params.elapsedSinceReceiptMs,
+        isPlaying: params.isPlaying,
+        playbackRate: params.playbackRate,
+        trackDurationMs: targetTrack?.durationMs ?? null,
+      });
+
+      if (
+        params.forceSeek ||
+        queueChanged ||
+        correction.action === 'hard_seek' ||
+        correction.action === 'soft_seek'
+      ) {
+        const targetSec = Math.max(0, correction.expectedPositionMs / 1000);
+        setPositionSec(Math.floor(targetSec));
+        if (audio) {
+          try {
+            audio.currentTime = targetSec;
+          } catch {
+            // Audio metadata may still be loading
+          }
+        }
+      }
+
+      if (audio) {
+        if (params.isPlaying && audio.paused) {
+          void audio.play().catch(() => {
+            // Browser autoplay policy if user hasn't interacted yet
+          });
+        } else if (!params.isPlaying && !audio.paused) {
+          audio.pause();
+        }
+      }
+
+      return correction;
+    },
+    [positionSec],
+  );
+
   // Media Session API integration for lockscreen & hardware headphone controls
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
@@ -572,6 +673,7 @@ export function PlayerProvider({
       cycleRepeat,
       setStreamFormat,
       setReplayGainEnabled,
+      syncFromJamState,
     }),
     [
       artworkTint,
@@ -597,6 +699,7 @@ export function PlayerProvider({
       selectQueueIndex,
       setVolumePercent,
       streamFormat,
+      syncFromJamState,
       toggleMute,
       togglePlayPause,
       toggleShuffle,
