@@ -11,10 +11,11 @@ import type {
   SmartPlaylistCondition,
   SmartPlaylistRules,
   SmartPlaylistSortBy,
+  StatsRange,
   Track,
 } from '@sonora/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { sonoraApi } from '../client.js';
 import {
   Button,
@@ -22,6 +23,7 @@ import {
   IconButton,
   Input,
   List,
+  Tabs,
   TrackRow,
   useToast,
 } from '../design-system/components.js';
@@ -2237,6 +2239,22 @@ export function FavoritesView({
   );
 }
 
+type HistorySubTab = 'stats' | 'scrobbling' | 'history';
+
+function formatListeningDurationHuman(totalMs: number): string {
+  const totalSec = Math.max(0, Math.round(totalMs / 1000));
+  if (totalSec < 60) {
+    return `${String(totalSec)}s`;
+  }
+  const hours = Math.floor(totalSec / 3600);
+  const minutes = Math.floor((totalSec % 3600) / 60);
+  const seconds = totalSec % 60;
+  if (hours > 0) {
+    return `${String(hours)}h ${String(minutes)}m`;
+  }
+  return `${String(minutes)}m ${String(seconds)}s`;
+}
+
 export function PlayHistoryView({
   favoriteTrackIds,
   onToggleFavoriteTrack,
@@ -2244,70 +2262,745 @@ export function PlayHistoryView({
   favoriteTrackIds: Set<string>;
   onToggleFavoriteTrack: (trackId: string) => void;
 }) {
+  const { pushToast } = useToast();
+  const queryClient = useQueryClient();
   const player = usePlayer();
-  const { metaByTrackId } = useCatalogLookup();
+  const { metaByTrackId, tracks } = useCatalogLookup();
+
+  const [subTab, setSubTab] = useState<HistorySubTab>('stats');
+  const [statsRange, setStatsRange] = useState<StatsRange>('30d');
+  const currentYear = new Date().getUTCFullYear();
+  const [reviewYear, setReviewYear] = useState<number>(currentYear);
 
   const historyQuery = useQuery({
     queryKey: ['history'],
     queryFn: () => sonoraApi.listHistory(50),
   });
 
+  const statsQuery = useQuery({
+    queryKey: ['stats', statsRange, reviewYear],
+    queryFn: () =>
+      sonoraApi.getListeningStats({
+        range: statsRange,
+        year: reviewYear,
+      }),
+  });
+
+  const scrobbleQuery = useQuery({
+    queryKey: ['scrobbling', 'status'],
+    queryFn: () => sonoraApi.getScrobbleStatus(),
+  });
+
+  const [lbEnabled, setLbEnabled] = useState(false);
+  const [lbToken, setLbToken] = useState('');
+  const [lbBaseUrl, setLbBaseUrl] = useState('https://api.listenbrainz.org');
+  const [isSavingScrobble, setIsSavingScrobble] = useState(false);
+  const [isFlushingQueue, setIsFlushingQueue] = useState(false);
+
+  useEffect(() => {
+    if (scrobbleQuery.data) {
+      setLbEnabled(scrobbleQuery.data.settings.listenbrainzEnabled);
+      if (scrobbleQuery.data.settings.listenbrainzBaseUrl) {
+        setLbBaseUrl(scrobbleQuery.data.settings.listenbrainzBaseUrl);
+      }
+    }
+  }, [scrobbleQuery.data]);
+
+  async function handleSaveScrobbleSettings(e: FormEvent) {
+    e.preventDefault();
+    setIsSavingScrobble(true);
+    try {
+      await sonoraApi.updateScrobbleSettings({
+        listenbrainzEnabled: lbEnabled,
+        ...(lbToken.trim().length > 0
+          ? { listenbrainzToken: lbToken.trim() }
+          : {}),
+        ...(lbBaseUrl.trim().length > 0
+          ? { listenbrainzBaseUrl: lbBaseUrl.trim() }
+          : {}),
+      });
+      setLbToken('');
+      await queryClient.invalidateQueries({
+        queryKey: ['scrobbling', 'status'],
+      });
+      pushToast('Updated ListenBrainz scrobbling settings', 'success');
+    } catch (err) {
+      pushToast(
+        err instanceof Error
+          ? err.message
+          : 'Failed to update ListenBrainz settings',
+        'danger',
+      );
+    } finally {
+      setIsSavingScrobble(false);
+    }
+  }
+
+  async function handleClearListenBrainzToken() {
+    setIsSavingScrobble(true);
+    try {
+      await sonoraApi.updateScrobbleSettings({
+        listenbrainzEnabled: false,
+        listenbrainzToken: null,
+      });
+      setLbEnabled(false);
+      setLbToken('');
+      await queryClient.invalidateQueries({
+        queryKey: ['scrobbling', 'status'],
+      });
+      pushToast('Cleared ListenBrainz user token', 'info');
+    } catch (err) {
+      pushToast(
+        err instanceof Error ? err.message : 'Failed to clear token',
+        'danger',
+      );
+    } finally {
+      setIsSavingScrobble(false);
+    }
+  }
+
+  async function handleFlushScrobbleQueue() {
+    setIsFlushingQueue(true);
+    try {
+      const res = await sonoraApi.flushScrobbleQueue();
+      await queryClient.invalidateQueries({
+        queryKey: ['scrobbling', 'status'],
+      });
+      pushToast(
+        `Flushed queue: ${String(res.sent)} sent · ${String(res.failed)} failed`,
+        res.failed > 0 ? 'info' : 'success',
+      );
+    } catch (err) {
+      pushToast(
+        err instanceof Error ? err.message : 'Failed to flush scrobble queue',
+        'danger',
+      );
+    } finally {
+      setIsFlushingQueue(false);
+    }
+  }
+
   const items = historyQuery.data?.items ?? [];
+  const stats = statsQuery.data;
+  const scrobbleStatus = scrobbleQuery.data;
+
+  const trackById = new Map(tracks.map((t) => [t.id, t]));
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-center justify-between">
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold">Play History & Scrobbles</h2>
+          <h2 className="text-xl font-bold">
+            Listening Statistics, Year in Review &amp; Scrobbling
+          </h2>
           <p className="sn-text-secondary text-xs">
-            Per-user playback log recorded from Web PWA and OpenSubsonic
-            scrobble clients
+            Personal listening analytics, Year in Review summary, ListenBrainz
+            queued scrobbling, and play history
           </p>
         </div>
-        <Button
-          variant="secondary"
-          onClick={() => {
-            void historyQuery.refetch();
+        <Tabs
+          ariaLabel="History and statistics sections"
+          activeId={subTab}
+          onChange={(id) => {
+            setSubTab(id as HistorySubTab);
           }}
-        >
-          Refresh History
-        </Button>
+          items={[
+            { id: 'stats', label: 'Listening Stats & Year in Review' },
+            {
+              id: 'scrobbling',
+              label: 'ListenBrainz Scrobbling',
+              badge:
+                scrobbleStatus && scrobbleStatus.counts.pending > 0
+                  ? String(scrobbleStatus.counts.pending)
+                  : undefined,
+            },
+            {
+              id: 'history',
+              label: 'Play History',
+              badge: items.length > 0 ? String(items.length) : undefined,
+            },
+          ]}
+        />
       </div>
 
-      {items.length === 0 ? (
-        <div className="sn-surface p-6 text-center">
-          <p className="sn-text-secondary text-sm">
-            No playback history recorded yet. Play any track to log a listening
-            session.
-          </p>
+      {subTab === 'stats' ? (
+        <div className="space-y-6">
+          {/* Range Selector & Refresh */}
+          <div className="sn-surface flex flex-wrap items-center justify-between gap-3 p-4">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="sn-text-secondary mr-2 text-xs font-semibold">
+                Time Window:
+              </span>
+              {(
+                [
+                  { id: '7d', label: '7 Days' },
+                  { id: '30d', label: '30 Days' },
+                  { id: '90d', label: '90 Days' },
+                  { id: '365d', label: '365 Days' },
+                  { id: 'all', label: 'All Time' },
+                ] as const
+              ).map((r) => (
+                <Button
+                  key={r.id}
+                  variant={statsRange === r.id ? 'primary' : 'secondary'}
+                  onClick={() => {
+                    setStatsRange(r.id);
+                  }}
+                >
+                  {r.label}
+                </Button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  void statsQuery.refetch();
+                  void historyQuery.refetch();
+                }}
+              >
+                Refresh Stats
+              </Button>
+            </div>
+          </div>
+
+          {/* Primary Listening KPIs */}
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="sn-surface p-4">
+              <p className="sn-text-secondary text-xs">Total Listen Time</p>
+              <p className="sn-tabular mt-1 text-2xl font-bold">
+                {formatListeningDurationHuman(
+                  stats?.overview.totalListenMs ?? 0,
+                )}
+              </p>
+              <p className="sn-text-muted mt-1 text-xs">
+                Computed from play_history
+              </p>
+            </div>
+
+            <div className="sn-surface p-4">
+              <p className="sn-text-secondary text-xs">Total Plays</p>
+              <p className="sn-tabular mt-1 text-2xl font-bold">
+                {String(stats?.overview.totalPlays ?? 0)}
+              </p>
+              <p className="sn-text-muted mt-1 text-xs">
+                In selected {statsRange} window
+              </p>
+            </div>
+
+            <div className="sn-surface p-4">
+              <p className="sn-text-secondary text-xs">Unique Tracks Heard</p>
+              <p className="sn-tabular mt-1 text-2xl font-bold">
+                {String(stats?.overview.uniqueTracks ?? 0)}
+              </p>
+              <p className="sn-text-muted mt-1 text-xs">
+                Distinct catalog recordings
+              </p>
+            </div>
+
+            <div className="sn-surface p-4">
+              <p className="sn-text-secondary text-xs">Unique Artists Heard</p>
+              <p className="sn-tabular mt-1 text-2xl font-bold">
+                {String(stats?.overview.uniqueArtists ?? 0)}
+              </p>
+              <p className="sn-text-muted mt-1 text-xs">
+                Primary &amp; featured artists
+              </p>
+            </div>
+          </div>
+
+          {/* Year in Review Showcase Card */}
+          <section
+            className="sn-surface space-y-4 p-5"
+            aria-label="Year in Review"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="sn-text-accent text-xs font-semibold uppercase tracking-wider">
+                  Annual Archive
+                </p>
+                <h3 className="text-lg font-bold">
+                  {String(stats?.yearInReview.year ?? reviewYear)} Year in
+                  Review
+                </h3>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {[currentYear, currentYear - 1, currentYear - 2].map((yr) => (
+                  <Button
+                    key={yr}
+                    variant={reviewYear === yr ? 'primary' : 'secondary'}
+                    onClick={() => {
+                      setReviewYear(yr);
+                    }}
+                  >
+                    {String(yr)}
+                  </Button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-3.5">
+                <p className="sn-text-secondary text-xs">Top Artist of Year</p>
+                <p className="mt-1 truncate text-base font-bold">
+                  {stats?.yearInReview.topArtist?.artist.name ??
+                    'No plays recorded yet'}
+                </p>
+                <p className="sn-text-muted sn-tabular mt-0.5 text-xs">
+                  {stats?.yearInReview.topArtist
+                    ? `${String(stats.yearInReview.topArtist.playCount)} plays · ${formatListeningDurationHuman(stats.yearInReview.topArtist.totalListenMs)}`
+                    : 'Play tracks to populate'}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-3.5">
+                <p className="sn-text-secondary text-xs">Top Track of Year</p>
+                <p className="mt-1 truncate text-base font-bold">
+                  {stats?.yearInReview.topTrack?.track.title ??
+                    'No plays recorded yet'}
+                </p>
+                <p className="sn-text-muted sn-tabular mt-0.5 text-xs">
+                  {stats?.yearInReview.topTrack
+                    ? `${stats.yearInReview.topTrack.artistName} · ${String(stats.yearInReview.topTrack.playCount)} plays`
+                    : 'Play tracks to populate'}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-3.5">
+                <p className="sn-text-secondary text-xs">
+                  Annual Listening Time
+                </p>
+                <p className="sn-tabular mt-1 text-base font-bold">
+                  {formatListeningDurationHuman(
+                    stats?.yearInReview.totalListenMs ?? 0,
+                  )}
+                </p>
+                <p className="sn-text-muted sn-tabular mt-0.5 text-xs">
+                  {String(stats?.yearInReview.totalPlays ?? 0)} total plays ·{' '}
+                  {String(stats?.yearInReview.activeDays ?? 0)} active days
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-3.5">
+                <p className="sn-text-secondary text-xs">
+                  Top Genre &amp; Peak Month
+                </p>
+                <p className="mt-1 truncate text-base font-bold">
+                  {stats?.yearInReview.topGenre ?? 'Eclectic Mix'}
+                </p>
+                <p className="sn-text-muted sn-tabular mt-0.5 text-xs">
+                  Peak month: {stats?.yearInReview.peakMonth ?? '—'}
+                </p>
+              </div>
+            </div>
+          </section>
+
+          {/* Top Artists & Top Tracks */}
+          <div className="grid gap-5 lg:grid-cols-2">
+            <section className="sn-surface space-y-3 p-5">
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-semibold">Top Artists</h3>
+                <span className="sn-text-secondary text-xs">
+                  Ranked by listening time &amp; play count
+                </span>
+              </div>
+
+              {!stats || stats.topArtists.length === 0 ? (
+                <p className="sn-text-secondary py-4 text-sm">
+                  No artist plays recorded in this time window yet.
+                </p>
+              ) : (
+                <ul className="divide-y divide-[var(--sn-border-subtle)]">
+                  {stats.topArtists.map((artist, idx) => (
+                    <li
+                      key={artist.artist.id}
+                      className="flex items-center justify-between gap-3 py-2.5"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span className="sn-tabular sn-text-muted w-6 text-xs font-semibold">
+                          {String(idx + 1).padStart(2, '0')}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold">
+                            {artist.artist.name}
+                          </p>
+                          <p className="sn-text-secondary sn-tabular text-xs">
+                            {String(artist.playCount)} plays ·{' '}
+                            {formatListeningDurationHuman(artist.totalListenMs)}
+                          </p>
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section className="sn-surface space-y-3 p-5">
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-semibold">Top Tracks</h3>
+                <span className="sn-text-secondary text-xs">
+                  Most replayed recordings
+                </span>
+              </div>
+
+              {!stats || stats.topTracks.length === 0 ? (
+                <p className="sn-text-secondary py-4 text-sm">
+                  No track plays recorded in this time window yet.
+                </p>
+              ) : (
+                <ul className="divide-y divide-[var(--sn-border-subtle)]">
+                  {stats.topTracks.map((tr, idx) => {
+                    const catalogTrack = trackById.get(tr.track.id) ?? tr.track;
+                    return (
+                      <li
+                        key={tr.track.id}
+                        className="flex items-center justify-between gap-3 py-2.5"
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span className="sn-tabular sn-text-muted w-6 text-xs font-semibold">
+                            {String(idx + 1).padStart(2, '0')}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold">
+                              {tr.track.title}
+                            </p>
+                            <p className="sn-text-secondary sn-tabular truncate text-xs">
+                              {tr.artistName} · {String(tr.playCount)} plays ·{' '}
+                              {formatListeningDurationHuman(tr.totalListenMs)}
+                            </p>
+                          </div>
+                        </div>
+                        <Button
+                          variant="secondary"
+                          onClick={() => {
+                            player.playTrack(
+                              catalogTrack,
+                              metaByTrackId[catalogTrack.id],
+                            );
+                          }}
+                        >
+                          Play
+                        </Button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+          </div>
+
+          {/* Top Genres & 24-Hour Activity */}
+          <div className="grid gap-5 lg:grid-cols-2">
+            <section className="sn-surface space-y-3 p-5">
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-semibold">Top Genres</h3>
+                <span className="sn-text-secondary text-xs">
+                  Genre distribution from played tracks
+                </span>
+              </div>
+              {!stats || stats.topGenres.length === 0 ? (
+                <p className="sn-text-secondary py-4 text-sm">
+                  Play tracks with genre tags to see your genre distribution.
+                </p>
+              ) : (
+                <ul className="space-y-2.5">
+                  {stats.topGenres.map((g) => (
+                    <li
+                      key={g.genreName}
+                      className="flex items-center justify-between text-sm"
+                    >
+                      <span className="font-medium">{g.genreName}</span>
+                      <span className="sn-text-secondary sn-tabular text-xs">
+                        {String(g.playCount)} plays ·{' '}
+                        {formatListeningDurationHuman(g.totalListenMs)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section className="sn-surface space-y-3 p-5">
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-semibold">
+                  24-Hour Listening Rhythm (UTC)
+                </h3>
+                <span className="sn-text-secondary text-xs">
+                  Plays by hour of day
+                </span>
+              </div>
+              <div className="grid grid-cols-6 gap-2 sm:grid-cols-8">
+                {(stats?.hourOfDayDistribution ?? []).map((bucket) => (
+                  <div
+                    key={bucket.hour}
+                    className="rounded-lg border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-2 text-center"
+                  >
+                    <p className="sn-text-muted sn-tabular text-[11px]">
+                      {String(bucket.hour).padStart(2, '0')}:00
+                    </p>
+                    <p className="sn-tabular mt-0.5 text-xs font-semibold">
+                      {String(bucket.playCount)}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </div>
+        </div>
+      ) : subTab === 'scrobbling' ? (
+        <div className="space-y-6">
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="sn-surface p-4">
+              <p className="sn-text-secondary text-xs">ListenBrainz Status</p>
+              <p className="mt-1 text-lg font-bold">
+                {scrobbleStatus?.settings.listenbrainzEnabled
+                  ? 'Enabled'
+                  : 'Disabled'}
+              </p>
+              <p className="sn-text-muted mt-1 text-xs">
+                {scrobbleStatus?.settings.hasToken
+                  ? 'User token configured'
+                  : 'No user token saved'}
+              </p>
+            </div>
+
+            <div className="sn-surface p-4">
+              <p className="sn-text-secondary text-xs">Pending Retry Queue</p>
+              <p className="sn-tabular mt-1 text-lg font-bold">
+                {String(scrobbleStatus?.counts.pending ?? 0)}
+              </p>
+              <p className="sn-text-muted mt-1 text-xs">
+                Exponential backoff &amp; rate-limit aware
+              </p>
+            </div>
+
+            <div className="sn-surface p-4">
+              <p className="sn-text-secondary text-xs">
+                Delivered / Failed Scrobbles
+              </p>
+              <p className="sn-tabular mt-1 text-lg font-bold">
+                {String(scrobbleStatus?.counts.sent ?? 0)} sent ·{' '}
+                {String(scrobbleStatus?.counts.failed ?? 0)} failed
+              </p>
+              <p className="sn-text-muted mt-1 text-xs">
+                Per-user isolated scrobble log
+              </p>
+            </div>
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              void handleSaveScrobbleSettings(e);
+            }}
+            className="sn-surface space-y-4 p-5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-base font-semibold">
+                  ListenBrainz Scrobbling Configuration
+                </h3>
+                <p className="sn-text-secondary text-xs">
+                  Automatically submits playing_now and completed listens to
+                  ListenBrainz with polite User-Agent and X-RateLimit-Reset-In
+                  backoff
+                </p>
+              </div>
+              <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+                <input
+                  type="checkbox"
+                  checked={lbEnabled}
+                  onChange={(e) => {
+                    setLbEnabled(e.target.checked);
+                  }}
+                />
+                <span>Enable ListenBrainz Scrobbling</span>
+              </label>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Input
+                label={
+                  scrobbleStatus?.settings.hasToken
+                    ? 'ListenBrainz User Token (leave blank to keep existing)'
+                    : 'ListenBrainz User Token'
+                }
+                type="password"
+                value={lbToken}
+                onChange={(e) => {
+                  setLbToken(e.target.value);
+                }}
+                placeholder={
+                  scrobbleStatus?.settings.hasToken
+                    ? '••••••••••••••••••••••••'
+                    : 'Paste your ListenBrainz user token'
+                }
+              />
+
+              <Input
+                label="ListenBrainz API Base URL"
+                value={lbBaseUrl}
+                onChange={(e) => {
+                  setLbBaseUrl(e.target.value);
+                }}
+                placeholder="https://api.listenbrainz.org"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="submit"
+                  variant="primary"
+                  disabled={isSavingScrobble}
+                >
+                  {isSavingScrobble
+                    ? 'Saving...'
+                    : 'Save ListenBrainz Settings'}
+                </Button>
+                {scrobbleStatus?.settings.hasToken ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={isSavingScrobble}
+                    onClick={() => {
+                      void handleClearListenBrainzToken();
+                    }}
+                  >
+                    Clear Saved Token
+                  </Button>
+                ) : null}
+              </div>
+
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={isFlushingQueue}
+                onClick={() => {
+                  void handleFlushScrobbleQueue();
+                }}
+              >
+                {isFlushingQueue
+                  ? 'Flushing Queue...'
+                  : 'Flush Retry Queue Now'}
+              </Button>
+            </div>
+          </form>
+
+          <section className="sn-surface space-y-3 p-5">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-semibold">
+                Recent Scrobble Queue Entries
+              </h3>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  void scrobbleQuery.refetch();
+                }}
+              >
+                Refresh Queue
+              </Button>
+            </div>
+
+            {!scrobbleStatus || scrobbleStatus.recentQueue.length === 0 ? (
+              <p className="sn-text-secondary py-3 text-sm">
+                No queued ListenBrainz scrobbles yet. Enable ListenBrainz above
+                and play tracks to enqueue listens.
+              </p>
+            ) : (
+              <ul className="divide-y divide-[var(--sn-border-subtle)]">
+                {scrobbleStatus.recentQueue.map((qItem) => {
+                  const tr = trackById.get(qItem.trackId);
+                  return (
+                    <li
+                      key={qItem.id}
+                      className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold">
+                          {qItem.trackTitle || tr?.title || qItem.trackId}
+                        </p>
+                        <p className="sn-text-secondary sn-tabular text-xs">
+                          {qItem.artistName} · Listened at{' '}
+                          {new Date(
+                            qItem.listenedAtSec * 1000,
+                          ).toLocaleString()}{' '}
+                          · Attempts: {String(qItem.attemptCount)}
+                          {qItem.lastError
+                            ? ` · Last error: ${qItem.lastError}`
+                            : ''}
+                        </p>
+                      </div>
+                      <span className="sn-text-secondary sn-tabular text-xs font-semibold uppercase">
+                        {qItem.status}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
         </div>
       ) : (
-        <List ariaLabel="Play history entries">
-          {items.map((item, idx) => (
-            <TrackRow
-              key={item.entry.id}
-              index={idx + 1}
-              title={item.track.title}
-              artist={
-                metaByTrackId[item.track.id]?.artistCredit ?? 'Sonora Studio'
-              }
-              album={`${item.entry.clientName ?? 'Web'} · ${new Date(item.entry.playedAt).toLocaleTimeString()}`}
-              durationSeconds={Math.max(
-                1,
-                Math.round(item.track.durationMs / 1000),
-              )}
-              codecBadge={item.entry.completed ? 'COMPLETE' : 'NOW PLAYING'}
-              isPlaying={player.currentItem?.track.id === item.track.id}
-              isFavorite={favoriteTrackIds.has(item.track.id)}
-              onPlay={() => {
-                player.playTrack(item.track, metaByTrackId[item.track.id]);
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-base font-semibold">
+                Recent Playback History
+              </h3>
+              <p className="sn-text-secondary text-xs">
+                Per-user playback log recorded from Web PWA and OpenSubsonic
+                scrobble clients
+              </p>
+            </div>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                void historyQuery.refetch();
               }}
-              onToggleFavorite={() => {
-                onToggleFavoriteTrack(item.track.id);
-              }}
-            />
-          ))}
-        </List>
+            >
+              Refresh History
+            </Button>
+          </div>
+
+          {items.length === 0 ? (
+            <div className="sn-surface p-6 text-center">
+              <p className="sn-text-secondary text-sm">
+                No playback history recorded yet. Play any track to log a
+                listening session.
+              </p>
+            </div>
+          ) : (
+            <List ariaLabel="Play history entries">
+              {items.map((item, idx) => (
+                <TrackRow
+                  key={item.entry.id}
+                  index={idx + 1}
+                  title={item.track.title}
+                  artist={
+                    metaByTrackId[item.track.id]?.artistCredit ??
+                    'Sonora Studio'
+                  }
+                  album={`${item.entry.clientName ?? 'Web'} · ${new Date(item.entry.playedAt).toLocaleTimeString()}`}
+                  durationSeconds={Math.max(
+                    1,
+                    Math.round(item.track.durationMs / 1000),
+                  )}
+                  codecBadge={item.entry.completed ? 'COMPLETE' : 'NOW PLAYING'}
+                  isPlaying={player.currentItem?.track.id === item.track.id}
+                  isFavorite={favoriteTrackIds.has(item.track.id)}
+                  onPlay={() => {
+                    player.playTrack(item.track, metaByTrackId[item.track.id]);
+                  }}
+                  onToggleFavorite={() => {
+                    onToggleFavoriteTrack(item.track.id);
+                  }}
+                />
+              ))}
+            </List>
+          )}
+        </div>
       )}
     </div>
   );

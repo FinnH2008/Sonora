@@ -282,6 +282,8 @@ function AuthenticatedStudioApp({
       }}
       onHistoryRecorded={() => {
         void queryClient.invalidateQueries({ queryKey: ['history'] });
+        void queryClient.invalidateQueries({ queryKey: ['stats'] });
+        void queryClient.invalidateQueries({ queryKey: ['scrobbling'] });
       }}
     >
       <StudioShellFrame

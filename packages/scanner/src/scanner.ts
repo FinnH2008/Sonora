@@ -449,6 +449,52 @@ export async function scanLibrary(
         );
         const trackTitle = common.title?.trim() || fallbackTitle;
 
+        let embeddedLyrics: string | undefined;
+        if (common.lyrics && common.lyrics.length > 0) {
+          const firstLyric: unknown = common.lyrics[0];
+          if (typeof firstLyric === 'string' && firstLyric.trim().length > 0) {
+            embeddedLyrics = firstLyric.trim();
+          } else if (
+            firstLyric &&
+            typeof firstLyric === 'object' &&
+            'text' in firstLyric &&
+            typeof (firstLyric as { text?: unknown }).text === 'string'
+          ) {
+            embeddedLyrics = (firstLyric as { text: string }).text.trim();
+          }
+        }
+        if (!embeddedLyrics && metadata.native) {
+          for (const tagList of Object.values(metadata.native)) {
+            for (const tag of tagList) {
+              const tagIdUpper = tag.id.toUpperCase();
+              if (
+                tagIdUpper === 'USLT' ||
+                tagIdUpper === 'SYLT' ||
+                tagIdUpper === 'LYRICS' ||
+                tagIdUpper === 'UNSYNCEDLYRICS' ||
+                tagIdUpper === 'TXXX:LYRICS'
+              ) {
+                if (
+                  typeof tag.value === 'string' &&
+                  tag.value.trim().length > 0
+                ) {
+                  embeddedLyrics = tag.value.trim();
+                  break;
+                } else if (
+                  tag.value &&
+                  typeof tag.value === 'object' &&
+                  'text' in tag.value &&
+                  typeof (tag.value as { text?: unknown }).text === 'string'
+                ) {
+                  embeddedLyrics = (tag.value as { text: string }).text.trim();
+                  break;
+                }
+              }
+            }
+            if (embeddedLyrics) break;
+          }
+        }
+
         const upsertedTrack = repos.catalog.upsertTrack({
           libraryId,
           albumId: album.id,
@@ -480,6 +526,7 @@ export async function scanLibrary(
             comment: common.comment,
             composer: common.composer,
             isrc: common.isrc,
+            ...(embeddedLyrics ? { lyrics: embeddedLyrics } : {}),
           },
           coverArtPath: cachedCoverPath,
         });

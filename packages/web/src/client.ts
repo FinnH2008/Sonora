@@ -19,6 +19,7 @@ import type {
   GenerateAiPlaylistResponse,
   GenreSummary,
   Library,
+  ListeningStatsResponse,
   PaginatedResponse,
   PlayHistoryEntry,
   PlayHistoryResponse,
@@ -29,18 +30,23 @@ import type {
   RecordPlayRequest,
   RoleName,
   ScanRun,
+  ScrobbleFlushResponse,
+  ScrobbleStatusResponse,
   SearchResponse,
   Setting,
   SimilarTracksResponse,
   SmartPlaylist,
   SmartPlaylistDetailResponse,
   SmartPlaylistRules,
+  StatsRange,
   Track,
   TrackAudioFeatures,
   TrackDetailResponse,
+  TrackLyricsResponse,
   TrackRadioResponse,
   UpdatePlaylistRequest,
   UpdateSmartPlaylistRequest,
+  UpdateUserScrobbleSettingsRequest,
   UserRatingsResponse,
   UserTrackRating,
 } from '@sonora/core';
@@ -340,6 +346,16 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       );
     },
 
+    getTrackLyrics(
+      id: string,
+      refresh?: boolean,
+    ): Promise<TrackLyricsResponse> {
+      const qs = buildQuery({ refresh: refresh ? 'true' : undefined });
+      return requestJson<TrackLyricsResponse>(
+        `/api/v1/tracks/${encodeURIComponent(id)}/lyrics${qs}`,
+      );
+    },
+
     getSimilarTracks(id: string, limit = 10): Promise<SimilarTracksResponse> {
       const qs = buildQuery({ limit });
       return requestJson<SimilarTracksResponse>(
@@ -584,6 +600,52 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       return requestJson<{ entry: PlayHistoryEntry }>('/api/v1/history', {
         method: 'POST',
         body: JSON.stringify(body),
+      });
+    },
+
+    getListeningStats(params?: {
+      range?: StatsRange;
+      year?: number;
+    }): Promise<ListeningStatsResponse> {
+      const qs = buildQuery({
+        range: params?.range,
+        year: params?.year,
+      });
+      return requestJson<ListeningStatsResponse>(`/api/v1/stats${qs}`);
+    },
+
+    getScrobbleStatus(): Promise<ScrobbleStatusResponse> {
+      return requestJson<ScrobbleStatusResponse>('/api/v1/scrobbling/status');
+    },
+
+    updateScrobbleSettings(
+      body: UpdateUserScrobbleSettingsRequest,
+    ): Promise<ScrobbleStatusResponse> {
+      return requestJson<ScrobbleStatusResponse>(
+        '/api/v1/scrobbling/settings',
+        {
+          method: 'PUT',
+          body: JSON.stringify(body),
+        },
+      );
+    },
+
+    submitScrobblePlayingNow(
+      trackId: string,
+    ): Promise<{ sent: boolean; error?: string }> {
+      return requestJson<{ sent: boolean; error?: string }>(
+        '/api/v1/scrobbling/playing-now',
+        {
+          method: 'POST',
+          body: JSON.stringify({ trackId }),
+        },
+      );
+    },
+
+    flushScrobbleQueue(): Promise<ScrobbleFlushResponse> {
+      return requestJson<ScrobbleFlushResponse>('/api/v1/scrobbling/flush', {
+        method: 'POST',
+        body: JSON.stringify({}),
       });
     },
 

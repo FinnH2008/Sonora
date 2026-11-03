@@ -1,4 +1,4 @@
-import type { Track } from '@sonora/core';
+import type { Track, TrackLyrics } from '@sonora/core';
 import {
   createContext,
   type ReactNode,
@@ -119,6 +119,8 @@ export function PlayerProvider({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const preloadAudioRef = useRef<HTMLAudioElement | null>(null);
   const scrobbledQueueItemIdRef = useRef<string | null>(null);
+  const playingNowQueueItemIdRef = useRef<string | null>(null);
+  const activeLyricLineRef = useRef<HTMLButtonElement | null>(null);
 
   const [queue, setQueue] = useState<QueueState>(() => createEmptyQueueState());
   const [isPlaying, setIsPlaying] = useState(false);
@@ -129,9 +131,11 @@ export function PlayerProvider({
   const [streamFormat, setStreamFormat] = useState<StreamFormatProfile>('raw');
   const [replayGainEnabled, setReplayGainEnabled] = useState(true);
   const [isPlayerSheetOpen, setPlayerSheetOpen] = useState(false);
-  const [sheetTab, setSheetTab] = useState<'now-playing' | 'queue'>(
+  const [sheetTab, setSheetTab] = useState<'now-playing' | 'lyrics' | 'queue'>(
     'now-playing',
   );
+  const [trackLyrics, setTrackLyrics] = useState<TrackLyrics | null>(null);
+  const [isLoadingLyrics, setIsLoadingLyrics] = useState(false);
 
   const currentItem = useMemo(() => getCurrentQueueItem(queue), [queue]);
   const nextItem = useMemo(() => peekNextQueueItem(queue), [queue]);
@@ -231,6 +235,74 @@ export function PlayerProvider({
     preload.src = nextUrl;
     preload.load();
   }, [buildTrackStreamUrl, currentItem, nextItem, streamFormat]);
+
+  // Fetch synchronized/plain lyrics when current track changes
+  const loadCurrentTrackLyrics = useCallback(
+    (trackId: string, refresh = false) => {
+      setIsLoadingLyrics(true);
+      void sonoraApi
+        .getTrackLyrics(trackId, refresh)
+        .then((res) => {
+          setTrackLyrics(res.lyrics);
+        })
+        .catch(() => {
+          setTrackLyrics(null);
+        })
+        .finally(() => {
+          setIsLoadingLyrics(false);
+        });
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!currentItem) {
+      setTrackLyrics(null);
+      setIsLoadingLyrics(false);
+      return;
+    }
+    loadCurrentTrackLyrics(currentItem.track.id, false);
+  }, [currentItem, loadCurrentTrackLyrics]);
+
+  // Dispatch ListenBrainz playing_now notification once per queue item when playing
+  useEffect(() => {
+    if (!currentItem || !isPlaying) return;
+    if (playingNowQueueItemIdRef.current === currentItem.queueItemId) return;
+    playingNowQueueItemIdRef.current = currentItem.queueItemId;
+    void sonoraApi.submitScrobblePlayingNow(currentItem.track.id).catch(() => {
+      // Non-fatal if ListenBrainz is disabled or offline
+    });
+  }, [currentItem, isPlaying]);
+
+  const activeLyricIndex = useMemo(() => {
+    if (
+      !trackLyrics ||
+      !trackLyrics.isSynced ||
+      trackLyrics.lines.length === 0
+    ) {
+      return -1;
+    }
+    const posMs = positionSec * 1000;
+    let activeIdx = -1;
+    for (let i = 0; i < trackLyrics.lines.length; i += 1) {
+      const line = trackLyrics.lines[i];
+      if (line && line.timeMs <= posMs) {
+        activeIdx = i;
+      } else {
+        break;
+      }
+    }
+    return activeIdx;
+  }, [positionSec, trackLyrics]);
+
+  useEffect(() => {
+    if (sheetTab === 'lyrics' && activeLyricLineRef.current) {
+      activeLyricLineRef.current.scrollIntoView({
+        behavior: 'smooth',
+        block: 'nearest',
+      });
+    }
+  }, [activeLyricIndex, sheetTab]);
 
   // Scrobble / Play History recording
   const recordScrobble = useCallback(
@@ -691,6 +763,17 @@ export function PlayerProvider({
               <Button
                 variant="secondary"
                 onClick={() => {
+                  setSheetTab('lyrics');
+                  setPlayerSheetOpen(true);
+                }}
+              >
+                Lyrics
+              </Button>
+
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setSheetTab('queue');
                   setPlayerSheetOpen(true);
                 }}
               >
@@ -701,7 +784,7 @@ export function PlayerProvider({
         </aside>
       ) : null}
 
-      {/* Expandable Full-Screen Now Playing & Queue Sheet */}
+      {/* Expandable Full-Screen Now Playing, Synchronized Lyrics & Queue Sheet */}
       {currentItem ? (
         <Sheet
           open={isPlayerSheetOpen}
@@ -717,10 +800,20 @@ export function PlayerProvider({
                 ariaLabel="Player sheet view"
                 activeId={sheetTab}
                 onChange={(id) => {
-                  setSheetTab(id as 'now-playing' | 'queue');
+                  setSheetTab(id as 'now-playing' | 'lyrics' | 'queue');
                 }}
                 items={[
                   { id: 'now-playing', label: 'Now Playing' },
+                  {
+                    id: 'lyrics',
+                    label: 'Lyrics',
+                    badge:
+                      trackLyrics && trackLyrics.source !== 'none'
+                        ? trackLyrics.isSynced
+                          ? 'LRC'
+                          : 'TXT'
+                        : undefined,
+                  },
                   {
                     id: 'queue',
                     label: 'Up Next Queue',
@@ -884,6 +977,101 @@ export function PlayerProvider({
                     {isMuted ? 'Unmute' : 'Mute'}
                   </Button>
                 </div>
+              </div>
+            ) : sheetTab === 'lyrics' ? (
+              /* Synchronized Lyrics & Plain Lyrics Tab */
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-sm font-semibold">
+                      Synchronized Lyrics (LRC)
+                    </h4>
+                    <p className="sn-text-secondary text-xs">
+                      Source:{' '}
+                      {trackLyrics?.source === 'embedded'
+                        ? 'Embedded Audio Tag'
+                        : trackLyrics?.source === 'sidecar'
+                          ? 'Sidecar .lrc / .txt File'
+                          : trackLyrics?.source === 'lrclib'
+                            ? 'LRCLIB Community Database'
+                            : 'No lyrics found'}{' '}
+                      ·{' '}
+                      {trackLyrics?.isSynced
+                        ? `${String(trackLyrics.lines.length)} timestamped lines (click a line to seek)`
+                        : trackLyrics?.rawLyrics
+                          ? 'Unsynchronized plain text'
+                          : 'Checks embedded tags, sidecar .lrc, and LRCLIB'}
+                    </p>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    disabled={isLoadingLyrics}
+                    onClick={() => {
+                      loadCurrentTrackLyrics(currentItem.track.id, true);
+                    }}
+                  >
+                    {isLoadingLyrics ? 'Resolving...' : 'Refresh Lyrics'}
+                  </Button>
+                </div>
+
+                {isLoadingLyrics ? (
+                  <div className="sn-surface p-6 text-center">
+                    <p className="sn-text-secondary text-sm">
+                      Resolving lyrics from embedded tags, sidecar files, and
+                      LRCLIB...
+                    </p>
+                  </div>
+                ) : trackLyrics &&
+                  trackLyrics.isSynced &&
+                  trackLyrics.lines.length > 0 ? (
+                  <div
+                    className="max-h-80 space-y-1.5 overflow-y-auto rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-3"
+                    role="region"
+                    aria-label="Synchronized lyrics lines"
+                  >
+                    {trackLyrics.lines.map((line, idx) => {
+                      const isActive = idx === activeLyricIndex;
+                      const lineSec = Math.floor(line.timeMs / 1000);
+                      return (
+                        <button
+                          key={`${String(line.timeMs)}-${String(idx)}`}
+                          ref={isActive ? activeLyricLineRef : null}
+                          type="button"
+                          onClick={() => {
+                            seekToSeconds(lineSec);
+                          }}
+                          className={`sn-row-btn flex w-full items-baseline gap-3 rounded-lg px-3 py-2 text-left transition-colors ${
+                            isActive
+                              ? 'bg-[var(--sn-bg-surface)] font-semibold text-[var(--sn-accent-primary)]'
+                              : 'sn-text-secondary hover:text-[var(--sn-text-primary)]'
+                          }`}
+                        >
+                          <span className="sn-tabular sn-text-muted w-12 shrink-0 text-xs">
+                            {formatDurationSeconds(lineSec)}
+                          </span>
+                          <span className="flex-1 text-sm">
+                            {line.text || '♪'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : trackLyrics?.rawLyrics ? (
+                  <div
+                    className="max-h-80 overflow-y-auto whitespace-pre-wrap rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-4 text-sm leading-relaxed"
+                    role="region"
+                    aria-label="Plain track lyrics"
+                  >
+                    {trackLyrics.rawLyrics}
+                  </div>
+                ) : (
+                  <div className="sn-surface p-6 text-center">
+                    <p className="sn-text-secondary text-sm">
+                      No embedded, sidecar (.lrc), or LRCLIB lyrics available
+                      for &ldquo;{currentItem.track.title}&rdquo;.
+                    </p>
+                  </div>
+                )}
               </div>
             ) : (
               /* Queue Management Tab */

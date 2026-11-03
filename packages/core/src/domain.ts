@@ -522,6 +522,65 @@ export const AiPlaylistTranslationSchema = z.object({
 });
 export type AiPlaylistTranslation = z.infer<typeof AiPlaylistTranslationSchema>;
 
+export const LyricsSourceSchema = z.enum([
+  'embedded',
+  'sidecar',
+  'lrclib',
+  'none',
+]);
+export type LyricsSource = z.infer<typeof LyricsSourceSchema>;
+
+export const LyricsLineSchema = z.object({
+  timeMs: z.number().int().nonnegative(),
+  text: z.string(),
+});
+export type LyricsLine = z.infer<typeof LyricsLineSchema>;
+
+export const TrackLyricsSchema = z.object({
+  trackId: z.string().min(1),
+  source: LyricsSourceSchema,
+  isSynced: z.boolean(),
+  instrumental: z.boolean(),
+  rawLyrics: z.string().nullable(),
+  lines: z.array(LyricsLineSchema),
+  fetchedAt: z.string(),
+});
+export type TrackLyrics = z.infer<typeof TrackLyricsSchema>;
+
+export const ScrobbleJobStatusSchema = z.enum(['pending', 'sent', 'failed']);
+export type ScrobbleJobStatus = z.infer<typeof ScrobbleJobStatusSchema>;
+
+export const UserScrobbleSettingsSchema = z.object({
+  userId: z.string().min(1),
+  listenbrainzEnabled: z.boolean(),
+  hasToken: z.boolean(),
+  listenbrainzBaseUrl: z.string().min(1),
+  lastScrobbledAt: z.string().nullable(),
+  lastError: z.string().nullable(),
+  updatedAt: z.string(),
+});
+export type UserScrobbleSettings = z.infer<typeof UserScrobbleSettingsSchema>;
+
+export const ScrobbleQueueItemSchema = z.object({
+  id: z.string().min(1),
+  userId: z.string().min(1),
+  trackId: z.string().min(1),
+  trackTitle: z.string(),
+  artistName: z.string(),
+  albumTitle: z.string(),
+  listenedAtSec: z.number().int().nonnegative(),
+  status: ScrobbleJobStatusSchema,
+  attemptCount: z.number().int().nonnegative(),
+  nextAttemptAt: z.string(),
+  lastError: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type ScrobbleQueueItem = z.infer<typeof ScrobbleQueueItemSchema>;
+
+export const StatsRangeSchema = z.enum(['7d', '30d', '90d', '365d', 'all']);
+export type StatsRange = z.infer<typeof StatsRangeSchema>;
+
 export function normalizeCatalogKey(value: string): string {
   return value.normalize('NFC').trim().toLocaleLowerCase('en-US');
 }

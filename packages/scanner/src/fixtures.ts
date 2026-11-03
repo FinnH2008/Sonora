@@ -29,6 +29,7 @@ export interface SyntheticAudioFixtureOptions {
   replaygainAlbumPeak?: number;
   pictureBytes?: Uint8Array;
   pictureMimeType?: string;
+  lyrics?: string | undefined;
 }
 
 function encodeSyncSafeInt(value: number): Buffer {
@@ -176,6 +177,9 @@ function buildId3v2TagBuffer(options: SyntheticAudioFixtureOptions): Buffer {
     frames.push(
       createId3ApicFrame(options.pictureBytes, options.pictureMimeType),
     );
+  }
+  if (options.lyrics && options.lyrics.trim().length > 0) {
+    frames.push(createId3TxxxFrame('LYRICS', options.lyrics));
   }
 
   const body = Buffer.concat(frames);

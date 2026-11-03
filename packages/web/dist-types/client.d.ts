@@ -1,4 +1,4 @@
-import type { AdminAnalysisStatus, AiPlaylistsStatusResponse, Album, AlbumDetailResponse, AlbumRadioResponse, Artist, ArtistDetailResponse, AuditLogEntry, BuildMixRequest, BuildMixResponse, CreateLibraryRequest, CreatePlaylistRequest, CreateSmartPlaylistRequest, Favorite, FavoriteEntityType, FavoritesResponse, GenerateAiPlaylistRequest, GenerateAiPlaylistResponse, GenreSummary, Library, PaginatedResponse, PlayHistoryEntry, PlayHistoryResponse, Playlist, PlaylistDetailEntry, PlaylistDetailResponse, PreviewSmartPlaylistResponse, RecordPlayRequest, RoleName, ScanRun, SearchResponse, Setting, SimilarTracksResponse, SmartPlaylist, SmartPlaylistDetailResponse, SmartPlaylistRules, Track, TrackAudioFeatures, TrackDetailResponse, TrackRadioResponse, UpdatePlaylistRequest, UpdateSmartPlaylistRequest, UserRatingsResponse, UserTrackRating } from '@sonora/core';
+import type { AdminAnalysisStatus, AiPlaylistsStatusResponse, Album, AlbumDetailResponse, AlbumRadioResponse, Artist, ArtistDetailResponse, AuditLogEntry, BuildMixRequest, BuildMixResponse, CreateLibraryRequest, CreatePlaylistRequest, CreateSmartPlaylistRequest, Favorite, FavoriteEntityType, FavoritesResponse, GenerateAiPlaylistRequest, GenerateAiPlaylistResponse, GenreSummary, Library, ListeningStatsResponse, PaginatedResponse, PlayHistoryEntry, PlayHistoryResponse, Playlist, PlaylistDetailEntry, PlaylistDetailResponse, PreviewSmartPlaylistResponse, RecordPlayRequest, RoleName, ScanRun, ScrobbleFlushResponse, ScrobbleStatusResponse, SearchResponse, Setting, SimilarTracksResponse, SmartPlaylist, SmartPlaylistDetailResponse, SmartPlaylistRules, StatsRange, Track, TrackAudioFeatures, TrackDetailResponse, TrackLyricsResponse, TrackRadioResponse, UpdatePlaylistRequest, UpdateSmartPlaylistRequest, UpdateUserScrobbleSettingsRequest, UserRatingsResponse, UserTrackRating } from '@sonora/core';
 export interface PublicUserDto {
     id: string;
     username: string;
@@ -140,6 +140,7 @@ export declare function createSonoraApiClient(options?: SonoraClientOptions): {
         trackId: string;
         features: TrackAudioFeatures;
     }>;
+    getTrackLyrics(id: string, refresh?: boolean): Promise<TrackLyricsResponse>;
     getSimilarTracks(id: string, limit?: number): Promise<SimilarTracksResponse>;
     getTrackRadio(id: string, limit?: number): Promise<TrackRadioResponse>;
     getAlbumRadio(id: string, limit?: number): Promise<AlbumRadioResponse>;
@@ -193,6 +194,17 @@ export declare function createSonoraApiClient(options?: SonoraClientOptions): {
     recordPlay(body: RecordPlayRequest): Promise<{
         entry: PlayHistoryEntry;
     }>;
+    getListeningStats(params?: {
+        range?: StatsRange;
+        year?: number;
+    }): Promise<ListeningStatsResponse>;
+    getScrobbleStatus(): Promise<ScrobbleStatusResponse>;
+    updateScrobbleSettings(body: UpdateUserScrobbleSettingsRequest): Promise<ScrobbleStatusResponse>;
+    submitScrobblePlayingNow(trackId: string): Promise<{
+        sent: boolean;
+        error?: string;
+    }>;
+    flushScrobbleQueue(): Promise<ScrobbleFlushResponse>;
     getCoverUrl(id: string, size?: "128" | "256" | "512" | "original"): string;
     getStreamUrl(trackId: string, params?: {
         format?: "raw" | "opus" | "mp3" | "aac";
@@ -353,6 +365,7 @@ export declare const sonoraApi: {
         trackId: string;
         features: TrackAudioFeatures;
     }>;
+    getTrackLyrics(id: string, refresh?: boolean): Promise<TrackLyricsResponse>;
     getSimilarTracks(id: string, limit?: number): Promise<SimilarTracksResponse>;
     getTrackRadio(id: string, limit?: number): Promise<TrackRadioResponse>;
     getAlbumRadio(id: string, limit?: number): Promise<AlbumRadioResponse>;
@@ -406,6 +419,17 @@ export declare const sonoraApi: {
     recordPlay(body: RecordPlayRequest): Promise<{
         entry: PlayHistoryEntry;
     }>;
+    getListeningStats(params?: {
+        range?: StatsRange;
+        year?: number;
+    }): Promise<ListeningStatsResponse>;
+    getScrobbleStatus(): Promise<ScrobbleStatusResponse>;
+    updateScrobbleSettings(body: UpdateUserScrobbleSettingsRequest): Promise<ScrobbleStatusResponse>;
+    submitScrobblePlayingNow(trackId: string): Promise<{
+        sent: boolean;
+        error?: string;
+    }>;
+    flushScrobbleQueue(): Promise<ScrobbleFlushResponse>;
     getCoverUrl(id: string, size?: "128" | "256" | "512" | "original"): string;
     getStreamUrl(trackId: string, params?: {
         format?: "raw" | "opus" | "mp3" | "aac";

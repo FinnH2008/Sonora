@@ -19,6 +19,7 @@ import {
   FavoriteEntityTypeSchema,
   ForbiddenError,
   GenerateAiPlaylistRequestSchema,
+  ListeningStatsQuerySchema,
   NotFoundError,
   type PaginatedResponse,
   type PlayHistoryItem,
@@ -28,15 +29,18 @@ import {
   RadioQuerySchema,
   RecordPlayRequestSchema,
   ReorderPlaylistTracksRequestSchema,
+  ScrobblePlayingNowRequestSchema,
   SearchQuerySchema,
   SetTrackRatingRequestSchema,
   SimilarTracksQuerySchema,
   type SmartPlaylist,
   StarEntityRequestSchema,
   type Track,
+  TrackLyricsQuerySchema,
   TracksListQuerySchema,
   UpdatePlaylistRequestSchema,
   UpdateSmartPlaylistRequestSchema,
+  UpdateUserScrobbleSettingsRequestSchema,
   ValidationError,
 } from '@sonora/core';
 import type { SonoraRepositories } from '@sonora/db';
@@ -51,6 +55,13 @@ import {
   translatePromptWithLocalLlm,
 } from './ai-playlists.js';
 import type { AuthContext } from './auth.js';
+import { resolveTrackLyrics } from './lyrics.js';
+import {
+  enqueueListenBrainzScrobbleIfEnabled,
+  flushScrobbleQueue,
+  getUserScrobbleStatus,
+  submitListenBrainzPlayingNow,
+} from './scrobbler.js';
 
 export function paginateSortedItems<T>(
   items: T[],
@@ -536,6 +547,27 @@ export function registerApiV1Routes(
         parsed.data.rating,
       );
       return reply.status(200).send({ rating });
+    },
+  );
+
+  // Synchronized Lyrics (LRC) from Embedded Tags -> Sidecar .lrc/.txt -> LRCLIB with SQLite caching
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/tracks/:id/lyrics',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const parsedQuery = TrackLyricsQuerySchema.safeParse(request.query ?? {});
+      if (!parsedQuery.success) {
+        throw new ValidationError('Invalid lyrics query parameters');
+      }
+
+      const lyrics = await resolveTrackLyrics({
+        trackId: request.params.id,
+        refresh: Boolean(parsedQuery.data.refresh),
+        config,
+        repos,
+      });
+
+      return reply.status(200).send({ lyrics });
     },
   );
 
@@ -1150,7 +1182,131 @@ export function registerApiV1Routes(
         clientName: parsed.data.clientName ?? null,
       });
 
+      const enqueued = enqueueListenBrainzScrobbleIfEnabled({
+        userId: ctx.user.id,
+        trackId: track.id,
+        playedAtIso: entry.playedAt,
+        completed: entry.completed,
+        config,
+        repos,
+      });
+      if (enqueued) {
+        // Attempt background delivery; failures stay in scrobble_queue for retry
+        await flushScrobbleQueue({
+          userId: ctx.user.id,
+          config,
+          repos,
+        });
+      }
+
       return reply.status(201).send({ entry });
+    },
+  );
+
+  // Listening Statistics & Year in Review (computed from play_history)
+  app.get(
+    '/api/v1/stats',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const ctx = authenticateRequest(request);
+      const parsed = ListeningStatsQuerySchema.safeParse(request.query ?? {});
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      const stats = repos.stats.getListeningStats(ctx.user.id, {
+        range: parsed.data.range,
+        ...(parsed.data.year !== undefined ? { year: parsed.data.year } : {}),
+      });
+      return reply.status(200).send(stats);
+    },
+  );
+
+  // Per-User ListenBrainz Scrobbling & Retry Queue
+  app.get(
+    '/api/v1/scrobbling/status',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const ctx = authenticateRequest(request);
+      const status = getUserScrobbleStatus(ctx.user.id, config, repos);
+      return reply.status(200).send(status);
+    },
+  );
+
+  app.put(
+    '/api/v1/scrobbling/settings',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const ctx = authenticateRequest(request);
+      const parsed = UpdateUserScrobbleSettingsRequestSchema.safeParse(
+        request.body ?? {},
+      );
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      repos.scrobbling.upsertSettings(
+        ctx.user.id,
+        {
+          ...(parsed.data.listenbrainzEnabled !== undefined
+            ? { listenbrainzEnabled: parsed.data.listenbrainzEnabled }
+            : {}),
+          ...(parsed.data.listenbrainzToken !== undefined
+            ? { listenbrainzToken: parsed.data.listenbrainzToken }
+            : {}),
+          ...(parsed.data.listenbrainzBaseUrl !== undefined
+            ? { listenbrainzBaseUrl: parsed.data.listenbrainzBaseUrl }
+            : {}),
+        },
+        config.LISTENBRAINZ_BASE_URL,
+      );
+
+      const status = getUserScrobbleStatus(ctx.user.id, config, repos);
+      return reply.status(200).send(status);
+    },
+  );
+
+  app.post(
+    '/api/v1/scrobbling/playing-now',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const ctx = authenticateRequest(request);
+      const parsed = ScrobblePlayingNowRequestSchema.safeParse(
+        request.body ?? {},
+      );
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      const result = await submitListenBrainzPlayingNow({
+        userId: ctx.user.id,
+        trackId: parsed.data.trackId,
+        config,
+        repos,
+      });
+
+      return reply.status(200).send(result);
+    },
+  );
+
+  app.post(
+    '/api/v1/scrobbling/flush',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const ctx = authenticateRequest(request);
+      const result = await flushScrobbleQueue({
+        userId: ctx.user.id,
+        ignoreBackoffDelay: true,
+        config,
+        repos,
+      });
+      return reply.status(200).send(result);
     },
   );
 
@@ -1531,6 +1687,9 @@ export function registerApiV1Routes(
           amplitudeScale: 0.45,
           replaygainTrackGainDb: -4.2,
           replaygainTrackPeak: 0.912,
+          lyrics:
+            '[ar:Kiasmos]\n[ti:Looped Horizon]\n[00:00.00]Warm analog pulse across the northern bay\n[00:01.40]Drifting sub-bass under glacial skies\n[00:02.80]Echoes folding into midnight tape',
+          sidecarLrc: null,
         },
         {
           relPath: 'Kiasmos/Blurred Studio Sessions/02 - Burnt Tape Dub.wav',
@@ -1549,6 +1708,9 @@ export function registerApiV1Routes(
           amplitudeScale: 0.5,
           replaygainTrackGainDb: -3.8,
           replaygainTrackPeak: 0.945,
+          lyrics: undefined,
+          sidecarLrc:
+            '[ar:Kiasmos]\n[ti:Burnt Tape Dub]\n[00:00.00]Saturated reel-to-reel dub delay\n[00:01.30]Filtered transients in the control room\n[00:02.50]Fading out into warm hiss',
         },
         {
           relPath: 'Nils Frahm/Tripping With Nils/01 - Enters.wav',
@@ -1567,6 +1729,9 @@ export function registerApiV1Routes(
           amplitudeScale: 0.3,
           replaygainTrackGainDb: -5.1,
           replaygainTrackPeak: 0.884,
+          lyrics:
+            '[ar:Nils Frahm]\n[ti:Enters]\n[00:00.00]Felt hammers softly strike the upright strings\n[00:01.50]Resonance blooming through the wooden hall\n[00:03.00]Stillness between every arpeggio',
+          sidecarLrc: null,
         },
         {
           relPath: 'Nils Frahm/Tripping With Nils/02 - Sunson (Live Cut).wav',
@@ -1585,6 +1750,8 @@ export function registerApiV1Routes(
           amplitudeScale: 0.48,
           replaygainTrackGainDb: -4.6,
           replaygainTrackPeak: 0.901,
+          lyrics: undefined,
+          sidecarLrc: null,
         },
         {
           relPath: 'Hania Rani/On Giacometti/01 - Spring.wav',
@@ -1603,11 +1770,15 @@ export function registerApiV1Routes(
           amplitudeScale: 0.26,
           replaygainTrackGainDb: -6.0,
           replaygainTrackPeak: 0.85,
+          lyrics:
+            '[ar:Hania Rani]\n[ti:Spring]\n[00:00.00]Morning light across the alpine studio\n[00:01.60]Delicate piano harmonics in C major\n[00:03.10]Melting snow and quiet breath',
+          sidecarLrc: null,
         },
       ];
 
       for (const item of demoFixtures) {
-        writeSyntheticAudioFile(path.join(demoRoot, item.relPath), {
+        const fullAudioPath = path.join(demoRoot, item.relPath);
+        writeSyntheticAudioFile(fullAudioPath, {
           title: item.title,
           artists: item.artists,
           albumArtist: item.albumArtist,
@@ -1625,7 +1796,12 @@ export function registerApiV1Routes(
           amplitudeScale: item.amplitudeScale,
           replaygainTrackGainDb: item.replaygainTrackGainDb,
           replaygainTrackPeak: item.replaygainTrackPeak,
+          lyrics: item.lyrics,
         });
+        if (item.sidecarLrc) {
+          const lrcPath = fullAudioPath.replace(/\.wav$/i, '.lrc');
+          fs.writeFileSync(lrcPath, item.sidecarLrc, 'utf8');
+        }
       }
 
       const existing = repos.libraries

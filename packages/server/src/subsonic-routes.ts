@@ -35,6 +35,12 @@ import {
 import { resolveCoverVariantPath } from './api-v1.js';
 import type { AuthContext } from './auth.js';
 import { sha256Hex, verifyPasswordArgon2id } from './crypto.js';
+import { resolveTrackLyrics } from './lyrics.js';
+import {
+  enqueueListenBrainzScrobbleIfEnabled,
+  flushScrobbleQueue,
+  submitListenBrainzPlayingNow,
+} from './scrobbler.js';
 import {
   applyReplayGainHeaders,
   parseHttpByteRange,
@@ -1133,18 +1139,85 @@ export function registerSubsonicRoutes(
           const submission = getParamBool(params, 'submission', true);
           const clientName = getParamString(params, 'c') ?? 'OpenSubsonic';
 
+          let anyEnqueued = false;
           for (const trackId of ids) {
             const track = repos.catalog.getTrackById(trackId);
-            repos.playHistory.recordPlay({
+            const entry = repos.playHistory.recordPlay({
               userId: user.id,
               trackId: track.id,
               completed: submission,
               positionMs: submission ? track.durationMs : 0,
               clientName,
             });
+            if (submission) {
+              if (
+                enqueueListenBrainzScrobbleIfEnabled({
+                  userId: user.id,
+                  trackId: track.id,
+                  playedAtIso: entry.playedAt,
+                  completed: true,
+                  config,
+                  repos,
+                })
+              ) {
+                anyEnqueued = true;
+              }
+            } else {
+              await submitListenBrainzPlayingNow({
+                userId: user.id,
+                trackId: track.id,
+                config,
+                repos,
+              });
+            }
+          }
+          if (anyEnqueued) {
+            await flushScrobbleQueue({
+              userId: user.id,
+              config,
+              repos,
+            });
           }
 
           return sendSubsonicSuccess(reply, {}, envelopeOptions);
+        }
+
+        case 'getLyricsBySongId': {
+          const trackId = stripEntityPrefix(
+            getRequiredParamString(params, 'id'),
+          );
+          const track = repos.catalog.getTrackById(trackId);
+          const artistName = track.primaryArtistId
+            ? repos.catalog.getArtistById(track.primaryArtistId).name
+            : 'Unknown Artist';
+          const resolved = await resolveTrackLyrics({
+            trackId: track.id,
+            config,
+            repos,
+          });
+          return sendSubsonicSuccess(
+            reply,
+            {
+              lyricsList: {
+                structuredLyrics:
+                  resolved.lines.length > 0
+                    ? [
+                        {
+                          displayArtist: artistName,
+                          displayTitle: track.title,
+                          lang: 'und',
+                          synced: resolved.isSynced,
+                          line: resolved.lines.map((l) => ({
+                            start: l.timeMs,
+                            value: l.text,
+                          })),
+                        },
+                      ]
+                    : [],
+              },
+            },
+            envelopeOptions,
+          );
         }
 
         case 'getUser': {

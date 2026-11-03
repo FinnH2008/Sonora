@@ -72,6 +72,13 @@ export const EnvConfigSchema = z.object({
     .min(500)
     .max(120000)
     .default(15000),
+  LRCLIB_ENABLED: BooleanDefaultTrueEnvFlagSchema,
+  LRCLIB_BASE_URL: z.string().trim().min(1).default('https://lrclib.net'),
+  LISTENBRAINZ_BASE_URL: z
+    .string()
+    .trim()
+    .min(1)
+    .default('https://api.listenbrainz.org'),
 });
 
 export type EnvConfig = z.infer<typeof EnvConfigSchema>;

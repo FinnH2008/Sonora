@@ -35,6 +35,20 @@ export {
   verifyPasswordArgon2id,
 } from './crypto.js';
 export {
+  buildPoliteUserAgent,
+  parseLrcContent,
+  type ResolveTrackLyricsOptions,
+  resolveTrackLyrics,
+} from './lyrics.js';
+export {
+  buildListenBrainzTrackMetadata,
+  enqueueListenBrainzScrobbleIfEnabled,
+  flushScrobbleQueue,
+  getUserScrobbleStatus,
+  type ListenBrainzTrackMetadata,
+  submitListenBrainzPlayingNow,
+} from './scrobbler.js';
+export {
   applyReplayGainHeaders,
   type ByteRange,
   parseHttpByteRange,

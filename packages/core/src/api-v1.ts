@@ -10,11 +10,15 @@ import {
   PlayHistoryEntrySchema,
   PlaylistSchema,
   PlaylistTrackEntrySchema,
+  ScrobbleQueueItemSchema,
   SmartPlaylistRulesSchema,
   SmartPlaylistSchema,
+  StatsRangeSchema,
   TrackArtistCreditSchema,
   TrackAudioFeaturesSchema,
+  TrackLyricsSchema,
   TrackSchema,
+  UserScrobbleSettingsSchema,
   UserTrackRatingSchema,
 } from './domain.js';
 import { ValidationError } from './errors.js';
@@ -377,4 +381,135 @@ export const GenerateAiPlaylistResponseSchema = z.object({
 });
 export type GenerateAiPlaylistResponse = z.infer<
   typeof GenerateAiPlaylistResponseSchema
+>;
+
+export const TrackLyricsQuerySchema = z.object({
+  refresh: z
+    .enum(['true', 'false', '1', '0'])
+    .optional()
+    .transform((v) => v === 'true' || v === '1'),
+});
+export type TrackLyricsQuery = z.infer<typeof TrackLyricsQuerySchema>;
+
+export const TrackLyricsResponseSchema = z.object({
+  lyrics: TrackLyricsSchema,
+});
+export type TrackLyricsResponse = z.infer<typeof TrackLyricsResponseSchema>;
+
+export const UpdateUserScrobbleSettingsRequestSchema = z.object({
+  listenbrainzEnabled: z.boolean().optional(),
+  listenbrainzToken: z.string().trim().max(256).nullable().optional(),
+  listenbrainzBaseUrl: z.string().trim().min(1).max(256).optional(),
+});
+export type UpdateUserScrobbleSettingsRequest = z.infer<
+  typeof UpdateUserScrobbleSettingsRequestSchema
+>;
+
+export const ScrobbleStatusResponseSchema = z.object({
+  settings: UserScrobbleSettingsSchema,
+  counts: z.object({
+    pending: z.number().int().nonnegative(),
+    sent: z.number().int().nonnegative(),
+    failed: z.number().int().nonnegative(),
+  }),
+  recentQueue: z.array(ScrobbleQueueItemSchema),
+});
+export type ScrobbleStatusResponse = z.infer<
+  typeof ScrobbleStatusResponseSchema
+>;
+
+export const ScrobblePlayingNowRequestSchema = z.object({
+  trackId: z.string().min(1),
+});
+export type ScrobblePlayingNowRequest = z.infer<
+  typeof ScrobblePlayingNowRequestSchema
+>;
+
+export const ScrobbleFlushResponseSchema = z.object({
+  processed: z.number().int().nonnegative(),
+  sent: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+  status: ScrobbleStatusResponseSchema,
+});
+export type ScrobbleFlushResponse = z.infer<typeof ScrobbleFlushResponseSchema>;
+
+export const ListeningStatsQuerySchema = z.object({
+  range: StatsRangeSchema.default('all'),
+  year: z.coerce.number().int().min(1970).max(2100).optional(),
+});
+export type ListeningStatsQuery = z.infer<typeof ListeningStatsQuerySchema>;
+
+export const TopTrackStatSchema = z.object({
+  track: TrackSchema,
+  artistName: z.string(),
+  albumTitle: z.string(),
+  playCount: z.number().int().nonnegative(),
+  totalListenMs: z.number().int().nonnegative(),
+  lastPlayedAt: z.string(),
+});
+export type TopTrackStat = z.infer<typeof TopTrackStatSchema>;
+
+export const TopArtistStatSchema = z.object({
+  artist: ArtistSchema,
+  playCount: z.number().int().nonnegative(),
+  totalListenMs: z.number().int().nonnegative(),
+  uniqueTracksPlayed: z.number().int().nonnegative(),
+});
+export type TopArtistStat = z.infer<typeof TopArtistStatSchema>;
+
+export const TopGenreStatSchema = z.object({
+  genreName: z.string(),
+  playCount: z.number().int().nonnegative(),
+  totalListenMs: z.number().int().nonnegative(),
+});
+export type TopGenreStat = z.infer<typeof TopGenreStatSchema>;
+
+export const MonthlyListenStatSchema = z.object({
+  month: z.string(), // YYYY-MM
+  playCount: z.number().int().nonnegative(),
+  totalListenMs: z.number().int().nonnegative(),
+});
+export type MonthlyListenStat = z.infer<typeof MonthlyListenStatSchema>;
+
+export const HourlyListenStatSchema = z.object({
+  hour: z.number().int().min(0).max(23),
+  playCount: z.number().int().nonnegative(),
+});
+export type HourlyListenStat = z.infer<typeof HourlyListenStatSchema>;
+
+export const YearInReviewStatSchema = z.object({
+  year: z.number().int(),
+  availableYears: z.array(z.number().int()),
+  totalPlays: z.number().int().nonnegative(),
+  totalListenMs: z.number().int().nonnegative(),
+  activeDays: z.number().int().nonnegative(),
+  uniqueTracks: z.number().int().nonnegative(),
+  uniqueArtists: z.number().int().nonnegative(),
+  topArtist: TopArtistStatSchema.nullable(),
+  topTrack: TopTrackStatSchema.nullable(),
+  topGenre: z.string().nullable(),
+  peakMonth: z.string().nullable(),
+});
+export type YearInReviewStat = z.infer<typeof YearInReviewStatSchema>;
+
+export const ListeningStatsResponseSchema = z.object({
+  range: StatsRangeSchema,
+  overview: z.object({
+    totalPlays: z.number().int().nonnegative(),
+    completedPlays: z.number().int().nonnegative(),
+    totalListenMs: z.number().int().nonnegative(),
+    uniqueTracks: z.number().int().nonnegative(),
+    uniqueArtists: z.number().int().nonnegative(),
+    uniqueAlbums: z.number().int().nonnegative(),
+    activeDays: z.number().int().nonnegative(),
+  }),
+  topTracks: z.array(TopTrackStatSchema),
+  topArtists: z.array(TopArtistStatSchema),
+  topGenres: z.array(TopGenreStatSchema),
+  activityByMonth: z.array(MonthlyListenStatSchema),
+  hourOfDayDistribution: z.array(HourlyListenStatSchema),
+  yearInReview: YearInReviewStatSchema,
+});
+export type ListeningStatsResponse = z.infer<
+  typeof ListeningStatsResponseSchema
 >;

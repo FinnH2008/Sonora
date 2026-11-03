@@ -14,7 +14,7 @@ import {
 } from '../index.js';
 
 describe('@sonora/db migrations', () => {
-  it('applies forward-only migrations 001, 002, 003, and 004 against an empty database', () => {
+  it('applies forward-only migrations 001 through 005 against an empty database', () => {
     const db = createDatabase(':memory:');
     const applied = runMigrations(db);
 
@@ -23,6 +23,7 @@ describe('@sonora/db migrations', () => {
       '002_domain_schema.sql',
       '003_track_audio_features.sql',
       '004_smart_playlists_and_ratings.sql',
+      '005_lyrics_scrobbling_stats.sql',
     ]);
     expect(checkDatabaseHealth(db)).toBe(true);
 
@@ -32,6 +33,7 @@ describe('@sonora/db migrations', () => {
       '002_domain_schema.sql',
       '003_track_audio_features.sql',
       '004_smart_playlists_and_ratings.sql',
+      '005_lyrics_scrobbling_stats.sql',
     ]);
 
     const userTables = db
@@ -57,13 +59,16 @@ describe('@sonora/db migrations', () => {
       'playlists',
       'roles',
       'scan_runs',
+      'scrobble_queue',
       'sessions',
       'settings',
       'smart_playlists',
       'track_artists',
       'track_audio_features',
       'track_genres',
+      'track_lyrics_cache',
       'tracks',
+      'user_scrobble_settings',
       'user_track_ratings',
       'users',
     ]);

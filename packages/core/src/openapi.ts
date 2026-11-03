@@ -465,6 +465,31 @@ export function buildOpenApiV1Spec(
           },
         },
       },
+      '/api/v1/tracks/{id}/lyrics': {
+        get: {
+          operationId: 'getTrackLyrics',
+          summary:
+            'Resolve synchronized (LRC) or plain lyrics for a track from embedded tags, sidecar files, or LRCLIB with SQLite caching',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+            {
+              name: 'refresh',
+              in: 'query',
+              schema: { type: 'boolean', default: false },
+            },
+          ],
+          responses: {
+            '200': { description: 'Resolved track lyrics' },
+            '404': { description: 'Track not found' },
+          },
+        },
+      },
       '/api/v1/ratings': {
         get: {
           operationId: 'listUserRatings',
@@ -736,6 +761,77 @@ export function buildOpenApiV1Spec(
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
           responses: {
             '201': { description: 'Recorded play history entry' },
+          },
+        },
+      },
+      '/api/v1/stats': {
+        get: {
+          operationId: 'getListeningStats',
+          summary:
+            'Compute listening statistics (top artists, top tracks, time listened, genres, hour-of-day, and Year in Review) from play_history',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'range',
+              in: 'query',
+              schema: {
+                type: 'string',
+                enum: ['7d', '30d', '90d', '365d', 'all'],
+                default: 'all',
+              },
+            },
+            {
+              name: 'year',
+              in: 'query',
+              schema: { type: 'integer', minimum: 1970, maximum: 2100 },
+            },
+          ],
+          responses: {
+            '200': { description: 'Personal listening statistics' },
+          },
+        },
+      },
+      '/api/v1/scrobbling/status': {
+        get: {
+          operationId: 'getScrobbleStatus',
+          summary:
+            'Get ListenBrainz scrobbling configuration and queued retry counts for the authenticated user',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          responses: {
+            '200': { description: 'User scrobbling settings and queue status' },
+          },
+        },
+      },
+      '/api/v1/scrobbling/settings': {
+        put: {
+          operationId: 'updateScrobbleSettings',
+          summary:
+            'Update ListenBrainz scrobbling settings (enabled, token, base URL) for the authenticated user',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          responses: {
+            '200': { description: 'Updated scrobble status' },
+          },
+        },
+      },
+      '/api/v1/scrobbling/playing-now': {
+        post: {
+          operationId: 'submitPlayingNowScrobble',
+          summary:
+            'Send a real-time playing_now notification to ListenBrainz for the authenticated user',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          responses: {
+            '200': { description: 'Playing-now submission result' },
+          },
+        },
+      },
+      '/api/v1/scrobbling/flush': {
+        post: {
+          operationId: 'flushScrobbleQueue',
+          summary:
+            'Trigger an immediate retry flush of pending ListenBrainz scrobbles for the authenticated user',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          responses: {
+            '200': { description: 'Queue flush summary' },
           },
         },
       },

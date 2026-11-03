@@ -41,6 +41,7 @@ Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/
 - `GET /api/v1/tracks`: Paginated list of active tracks (optional `?albumId=`, `?artistId=`, `?genreId=` filters).
 - `GET /api/v1/tracks/:id`: Track metadata, ordered artist credits (`main`, `featured`, `composer`), and genres.
 - `GET /api/v1/tracks/:id/features`: Extracted audio features (`bpm`, `musicalKey`, `musicalScale`, `keyStrength`, `loudnessLufs`, `dynamicRangeDb`, `danceability`, `energy`, `valence`, `acousticness`, `spectralCentroidHz`) and 24-dimensional unit `L2` embedding vector.
+- `GET /api/v1/tracks/:id/lyrics?refresh=true|false`: Resolves synchronized (`LRC`) or plain lyrics in priority order: (1) embedded audio tags (`USLT`/`SYLT`/`LYRICS`/`TXXX:LYRICS`), (2) sidecar `.lrc`/`.txt` files inside the library root with `fs.realpathSync` containment checks, and (3) external LRCLIB (`GET /api/get`) using a polite `User-Agent: <APP_NAME>/1.0.0 (+https://github.com/sonora/sonora)` and SQLite cache (`track_lyrics_cache`).
 - `GET /api/v1/tracks/:id/similar?limit=<1..50>`: Nearest-neighbor tracks ranked by cosine similarity on the 24-D audio embeddings with human-readable `matchReasons`.
 - `GET /api/v1/tracks/:id/radio?limit=<1..100>`: Generates a Track Radio queue starting with the seed track followed by artist-diversified nearest-neighbor tracks.
 - `GET /api/v1/albums/:id/radio?limit=<1..100>`: Generates an Album Radio queue from the album's 24-D centroid embedding with artist diversity interleaving.
@@ -65,7 +66,7 @@ Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/
 - `GET /api/v1/ai-playlists/status`: Returns `{ enabled, provider: 'openai_compatible', model }` indicating whether optional local LLM playlist generation is enabled.
 - `POST /api/v1/ai-playlists/generate`: Translates `{ prompt, limit, saveAs, isPublic }` via the configured local OpenAI-compatible endpoint (e.g., Ollama) into a Zod-validated `SmartPlaylistRules` AST (`smart_rules`) or structured `AiRankedLibraryQuery` (`ranked_query`), evaluates it safely in parameterized SQL over the requesting user's library context (never exposing raw file paths, `rawTags`, or other users' data), and optionally saves the result as a Smart Playlist or Standard Playlist.
 
-### Per-User Favorites, Track Ratings & Play History
+### Per-User Favorites, Track Ratings, Play History, Scrobbling & Listening Stats
 
 - `GET /api/v1/favorites`: Returns starred `favorites` along with hydrated `tracks`, `albums`, and `artists`.
 - `POST /api/v1/favorites`: Stars `{ entityType: 'track' | 'album' | 'artist', entityId }`.
@@ -73,7 +74,12 @@ Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/
 - `GET /api/v1/ratings`: Lists all 1–5 star track ratings (`UserTrackRating[]`) for the authenticated user.
 - `PUT /api/v1/tracks/:id/rating`: Sets (`{ rating: 1..5 }`) or clears (`{ rating: null }`) the authenticated user's star rating on a track.
 - `GET /api/v1/history?limit=<1..200>`: Lists recent play history items for the current user.
-- `POST /api/v1/history`: Records a playback/scrobble event (`{ trackId, completed, positionMs, clientName }`).
+- `POST /api/v1/history`: Records a playback/scrobble event (`{ trackId, completed, positionMs, clientName }`) and enqueues a ListenBrainz `single` scrobble when enabled for the user.
+- `GET /api/v1/stats?range=7d|30d|90d|365d|all&year=YYYY`: Computes per-user listening statistics from `play_history` (`totalPlays`, `totalListenTimeMs`, `uniqueTracksCount`, `uniqueArtistsCount`, `topArtists`, `topTracks`, `topGenres`, `monthlyActivity`, `hourlyDistribution`, and `yearInReview`).
+- `GET /api/v1/scrobbling/status`: Returns the authenticated user's ListenBrainz configuration (`listenbrainzEnabled`, `hasToken`, `listenbrainzBaseUrl`), `queueCounts` (`pending`, `sent`, `failed`), and `recentQueue`.
+- `PUT /api/v1/scrobbling/settings`: Updates per-user ListenBrainz settings (`{ listenbrainzEnabled, listenbrainzToken, listenbrainzBaseUrl }`).
+- `POST /api/v1/scrobbling/playing-now`: Sends a non-queued `playing_now` notification to ListenBrainz (`POST /1/submit-listens`) if enabled for the user.
+- `POST /api/v1/scrobbling/flush`: Immediately processes due `pending` ListenBrainz scrobbles in `scrobble_queue` with exponential backoff and `X-RateLimit-Reset-In` respect.
 
 ### Cover Art
 
