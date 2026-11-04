@@ -8,10 +8,17 @@ import {
   ForbiddenError,
   NotFoundError,
   RangeNotSatisfiableError,
+  RenderTrackQuerySchema,
   type Track,
   ValidationError,
 } from '@sonora/core';
 import type { SonoraRepositories } from '@sonora/db';
+import type { AuthContext } from './auth.js';
+import {
+  BoundedRenderQueue,
+  EffectRenderCache,
+  EffectRenderManager,
+} from './effect-render.js';
 import {
   AsyncSemaphore,
   normalizeTranscodeBitrate,
@@ -201,8 +208,12 @@ export interface RegisterStreamRoutesOptions {
   config: EnvConfig;
   repos: SonoraRepositories;
   requireAuth: (request: FastifyRequest) => Promise<void>;
+  authenticateRequest?: (request: FastifyRequest) => AuthContext;
   transcodeCache?: TranscodeCache;
   transcodeSemaphore?: AsyncSemaphore;
+  effectRenderCache?: EffectRenderCache;
+  effectRenderQueue?: BoundedRenderQueue;
+  effectRenderManager?: EffectRenderManager;
   ffmpegBinary?: string;
 }
 
@@ -212,8 +223,15 @@ export function registerStreamRoutes(
 ): {
   transcodeCache: TranscodeCache;
   transcodeSemaphore: AsyncSemaphore;
+  effectRenderManager: EffectRenderManager;
 } {
-  const { config, repos, requireAuth, ffmpegBinary = 'ffmpeg' } = options;
+  const {
+    config,
+    repos,
+    requireAuth,
+    authenticateRequest,
+    ffmpegBinary = 'ffmpeg',
+  } = options;
 
   const transcodeCache =
     options.transcodeCache ??
@@ -224,6 +242,27 @@ export function registerStreamRoutes(
   const transcodeSemaphore =
     options.transcodeSemaphore ??
     new AsyncSemaphore(config.MAX_CONCURRENT_TRANSCODES);
+
+  const effectRenderCache =
+    options.effectRenderCache ??
+    new EffectRenderCache(
+      config.RENDER_CACHE_DIR,
+      config.RENDER_CACHE_MAX_BYTES,
+    );
+  const effectRenderQueue =
+    options.effectRenderQueue ??
+    new BoundedRenderQueue(
+      config.MAX_CONCURRENT_RENDERS,
+      config.MAX_RENDER_QUEUE_SIZE,
+    );
+  const effectRenderManager =
+    options.effectRenderManager ??
+    new EffectRenderManager({
+      cache: effectRenderCache,
+      queue: effectRenderQueue,
+      repos,
+      ffmpegBinary,
+    });
 
   function serveSeekableFile(
     request: FastifyRequest,
@@ -398,6 +437,76 @@ export function registerStreamRoutes(
     return reply.status(200).send(liveHandle.stream);
   }
 
+  async function handleRenderTrackRequest(
+    request: FastifyRequest<{ Params: { id: string } }>,
+    reply: FastifyReply,
+  ): Promise<FastifyReply> {
+    const parsedQuery = RenderTrackQuerySchema.safeParse(request.query ?? {});
+    if (!parsedQuery.success) {
+      throw new ValidationError(
+        parsedQuery.error.issues.map((i) => i.message).join('; '),
+      );
+    }
+
+    const authUser = authenticateRequest
+      ? authenticateRequest(request).user
+      : null;
+    const userId = authUser?.id ?? 'anonymous';
+
+    const track = repos.catalog.getTrackById(request.params.id);
+    if (track.deletedAt !== null) {
+      throw new NotFoundError(`Track ${track.id} has been removed`);
+    }
+
+    const library = repos.libraries.getLibraryById(track.libraryId);
+    const safeFilePath = verifySafeLibraryFilePath(
+      track.filePath,
+      library.rootPath,
+    );
+
+    const rendered = await effectRenderManager.renderTrack({
+      track,
+      safeInputPath: safeFilePath,
+      userId,
+      presetParam: parsedQuery.data.preset,
+      format: parsedQuery.data.format,
+      requestedBitrateKbps: parsedQuery.data.bitrate,
+      intensity: parsedQuery.data.intensity,
+    });
+
+    const adjustedDurationSec =
+      track.durationMs /
+      1000 /
+      Math.max(0.25, rendered.filterPlan.effectivePlaybackRate);
+    reply.header('X-Sonora-Duration-Seconds', adjustedDurationSec.toFixed(3));
+    reply.header('X-Sonora-Render-Cache', rendered.cacheStatus);
+    reply.header('X-Sonora-Render-Preset', rendered.resolvedPreset.presetKey);
+    reply.header('X-Sonora-Render-Format', rendered.extension);
+    reply.header(
+      'X-Sonora-Effective-Rate',
+      rendered.filterPlan.effectivePlaybackRate.toFixed(3),
+    );
+    if (rendered.bitrateKbps !== null) {
+      reply.header('X-Sonora-Render-Bitrate', String(rendered.bitrateKbps));
+    }
+    if (parsedQuery.data.download) {
+      reply.header(
+        'Content-Disposition',
+        `attachment; filename="${rendered.downloadFilename}"`,
+      );
+    }
+
+    const etag = `"fx-${rendered.cacheKey}-${String(rendered.sizeBytes)}"`;
+    return serveSeekableFile(
+      request,
+      reply,
+      rendered.filePath,
+      rendered.contentType,
+      etag,
+      rendered.mtimeMs,
+    );
+  }
+
   app.get<{ Params: { trackId: string } }>(
     '/api/stream/:trackId',
     { preHandler: requireAuth, exposeHeadRoute: false },
@@ -410,8 +519,21 @@ export function registerStreamRoutes(
     handleStreamRequest,
   );
 
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/tracks/:id/render',
+    { preHandler: requireAuth, exposeHeadRoute: false },
+    handleRenderTrackRequest,
+  );
+
+  app.head<{ Params: { id: string } }>(
+    '/api/v1/tracks/:id/render',
+    { preHandler: requireAuth },
+    handleRenderTrackRequest,
+  );
+
   return {
     transcodeCache,
     transcodeSemaphore,
+    effectRenderManager,
   };
 }

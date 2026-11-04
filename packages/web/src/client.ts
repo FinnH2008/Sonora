@@ -853,6 +853,30 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       return `${baseUrl}/api/stream/${encodeURIComponent(trackId)}${qs}`;
     },
 
+    getTrackRenderUrl(
+      trackId: string,
+      params: {
+        preset: string;
+        format?: 'mp3' | 'opus' | 'aac' | 'flac' | 'wav';
+        bitrate?: number;
+        intensity?: number;
+        download?: boolean;
+      },
+    ): string {
+      const qs = buildQuery({
+        preset: params.preset,
+        format: params.format ?? 'mp3',
+        bitrate: params.bitrate,
+        intensity:
+          params.intensity !== undefined
+            ? Number(params.intensity.toFixed(2))
+            : undefined,
+        download: params.download ? '1' : undefined,
+        apiKey: options.apiKey,
+      });
+      return `${baseUrl}/api/v1/tracks/${encodeURIComponent(trackId)}/render${qs}`;
+    },
+
     // Admin
     adminBrowseFs(subpath?: string): Promise<AdminBrowseFsResponseDto> {
       const qs = buildQuery({ path: subpath });

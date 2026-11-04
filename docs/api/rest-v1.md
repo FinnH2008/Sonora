@@ -103,6 +103,7 @@ Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/
 - `POST /api/v1/audio-presets`: Validates and clamps `{ name, definition }` via `CreateCustomAudioPresetRequestSchema` and persists a per-user custom audio preset in `user_audio_presets`.
 - `PATCH /api/v1/audio-presets/:id`: Renames or updates the parameter definition of a user-owned custom audio preset (owner only).
 - `DELETE /api/v1/audio-presets/:id`: Deletes a user-owned custom audio preset (owner only).
+- `GET /api/v1/tracks/:id/render?preset=<id>&format=mp3|opus|aac|flac|wav&bitrate=<32..320>&intensity=<0..1>&download=1`: Renders a track through the specified built-in or user-owned custom audio effect preset using `ffmpeg` into a size-limited LRU disk cache (`RENDER_CACHE_DIR`) behind a bounded job queue (`MAX_CONCURRENT_RENDERS`, `MAX_RENDER_QUEUE_SIZE`), and serves the seekable derived file with full HTTP `Range: bytes=...` (`206 Partial Content`), `X-Sonora-Render-Cache: HIT|MISS`, and optional `Content-Disposition: attachment` headers.
 
 ### Cover Art
 

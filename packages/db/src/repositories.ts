@@ -5870,6 +5870,20 @@ export function createRepositories(db: SqliteDatabase) {
       return mapUserAudioPresetRow(row);
     },
 
+    getByIdForUser(id: string, userId: string): CustomAudioPreset {
+      const row = db
+        .prepare<[string, string], UserAudioPresetRow>(
+          `SELECT id, user_id, name, base_preset_id, definition_json, created_at, updated_at
+           FROM user_audio_presets
+           WHERE id = ? AND user_id = ?`,
+        )
+        .get(id, userId);
+      if (!row) {
+        throw new NotFoundError(`Custom audio preset not found: ${id}`);
+      }
+      return mapUserAudioPresetRow(row);
+    },
+
     create(params: {
       userId: string;
       name: string;

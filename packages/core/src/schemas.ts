@@ -79,6 +79,10 @@ export const EnvConfigSchema = z.object({
     .trim()
     .min(1)
     .default('https://api.listenbrainz.org'),
+  MAX_CONCURRENT_RENDERS: z.coerce.number().int().min(1).max(32).default(2),
+  MAX_RENDER_QUEUE_SIZE: z.coerce.number().int().min(1).max(256).default(16),
+  RENDER_CACHE_DIR: z.string().trim().min(1).default('./data/render-cache'),
+  RENDER_CACHE_MAX_BYTES: z.coerce.number().int().min(0).default(536_870_912),
 });
 
 export type EnvConfig = z.infer<typeof EnvConfigSchema>;

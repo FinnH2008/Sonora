@@ -196,6 +196,9 @@ export function PlayerProvider({
     string | null
   >(null);
   const [editingCustomPresetName, setEditingCustomPresetName] = useState('');
+  const [renderOutputFormat, setRenderOutputFormat] = useState<
+    'mp3' | 'flac' | 'wav' | 'opus' | 'aac'
+  >('mp3');
   const [isSavingCustomPreset, setIsSavingCustomPreset] = useState(false);
   const [foregroundOnlyFallback, setForegroundOnlyFallback] = useState(true);
   const [isBackgrounded, setIsBackgrounded] = useState(false);
@@ -1929,6 +1932,83 @@ export function PlayerProvider({
                       click &ldquo;Save Custom Preset&rdquo;.
                     </p>
                   )}
+                </div>
+
+                {/* Server-Side Render & Download (ffmpeg) */}
+                <div
+                  className="sn-surface space-y-3 p-4"
+                  aria-label="Server-side ffmpeg effect rendering"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <h4 className="text-sm font-semibold">
+                        Server-Side Render &amp; Download (<code>ffmpeg</code>)
+                      </h4>
+                      <p className="sn-text-secondary text-xs">
+                        Render &ldquo;{currentItem.track.title}&rdquo; through
+                        the server-side <code>ffmpeg</code> filter chain for{' '}
+                        <strong>
+                          {activeCustomPresetId
+                            ? (customPresets.find(
+                                (p) => p.id === activeCustomPresetId,
+                              )?.name ?? activePreset.name)
+                            : activePreset.name}
+                        </strong>{' '}
+                        into a seekable cached file for offline downloads or
+                        OpenSubsonic clients.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(['mp3', 'flac', 'wav', 'opus', 'aac'] as const).map(
+                        (fmt) => (
+                          <button
+                            key={fmt}
+                            type="button"
+                            onClick={() => {
+                              setRenderOutputFormat(fmt);
+                            }}
+                            className={`rounded-lg border px-2.5 py-1 text-xs font-medium uppercase transition-colors ${
+                              renderOutputFormat === fmt
+                                ? 'border-[var(--sn-accent-primary)] bg-[var(--sn-bg-elevated)] text-[var(--sn-accent-primary)]'
+                                : 'border-[var(--sn-border-subtle)] sn-text-secondary hover:text-[var(--sn-text-primary)]'
+                            }`}
+                          >
+                            {fmt}
+                          </button>
+                        ),
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                    <code className="sn-text-muted truncate rounded bg-[var(--sn-bg-elevated)] px-2 py-1 text-[11px]">
+                      GET /api/v1/tracks/{currentItem.track.id.slice(0, 8)}
+                      …/render?preset=
+                      {activeCustomPresetId
+                        ? `custom:${activeCustomPresetId}`
+                        : activePreset.presetId}
+                      &amp;format={renderOutputFormat}
+                    </code>
+                    <a
+                      href={sonoraApi.getTrackRenderUrl(currentItem.track.id, {
+                        preset: activeCustomPresetId
+                          ? `custom:${activeCustomPresetId}`
+                          : activePreset.presetId,
+                        format: renderOutputFormat,
+                        intensity: Number(
+                          (effectIntensityPercent / 100).toFixed(2),
+                        ),
+                        download: true,
+                      })}
+                      download
+                      className="inline-flex items-center gap-2 rounded-lg bg-[var(--sn-accent-primary)] px-3.5 py-2 text-xs font-semibold text-black transition-opacity hover:opacity-90"
+                    >
+                      <span>
+                        Download Rendered {renderOutputFormat.toUpperCase()} (
+                        {activePreset.name})
+                      </span>
+                    </a>
+                  </div>
                 </div>
               </div>
             ) : sheetTab === 'lyrics' ? (

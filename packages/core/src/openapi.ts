@@ -490,6 +490,69 @@ export function buildOpenApiV1Spec(
           },
         },
       },
+      '/api/v1/tracks/{id}/render': {
+        get: {
+          operationId: 'renderTrackWithPreset',
+          summary:
+            'Render a track with an audio effect preset via server-side ffmpeg into a seekable cached file (supports HTTP Range 206 and downloads)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+            {
+              name: 'preset',
+              in: 'query',
+              required: true,
+              description:
+                'Built-in preset ID (e.g. slowed-reverb, nightcore, lofi, 8d-audio, bass-boost, vaporwave, underwater, telephone-radio, concert-hall, mono-karaoke, manual-speed-pitch) or user custom preset ID',
+              schema: { type: 'string' },
+            },
+            {
+              name: 'format',
+              in: 'query',
+              schema: {
+                type: 'string',
+                enum: ['mp3', 'opus', 'aac', 'flac', 'wav'],
+                default: 'mp3',
+              },
+            },
+            {
+              name: 'bitrate',
+              in: 'query',
+              schema: { type: 'integer', minimum: 32, maximum: 320 },
+            },
+            {
+              name: 'intensity',
+              in: 'query',
+              schema: {
+                type: 'number',
+                minimum: 0,
+                maximum: 1,
+                default: 1,
+              },
+            },
+            {
+              name: 'download',
+              in: 'query',
+              schema: { type: 'boolean', default: false },
+            },
+          ],
+          responses: {
+            '200': { description: 'Rendered audio file' },
+            '206': {
+              description: 'Partial content byte range of rendered audio',
+            },
+            '304': { description: 'Not Modified' },
+            '404': { description: 'Track or custom preset not found' },
+            '416': { description: 'Range Not Satisfiable' },
+            '429': { description: 'Render job queue is full' },
+          },
+        },
+      },
       '/api/v1/ratings': {
         get: {
           operationId: 'listUserRatings',

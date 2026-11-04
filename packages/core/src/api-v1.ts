@@ -690,3 +690,33 @@ export const JamEventPayloadSchema = z.discriminatedUnion('type', [
   }),
 ]);
 export type JamEventPayload = z.infer<typeof JamEventPayloadSchema>;
+
+export const RenderTrackFormatSchema = z.enum([
+  'mp3',
+  'opus',
+  'aac',
+  'flac',
+  'wav',
+]);
+export type RenderTrackFormat = z.infer<typeof RenderTrackFormatSchema>;
+
+export const RenderTrackQuerySchema = z.object({
+  preset: z
+    .string()
+    .trim()
+    .min(1, 'Preset ID is required')
+    .max(100)
+    .regex(
+      /^[a-zA-Z0-9_:-]+$/,
+      'Preset ID must contain only alphanumeric characters, hyphens, underscores, or colons',
+    ),
+  format: RenderTrackFormatSchema.optional().default('mp3'),
+  bitrate: z.coerce.number().int().min(32).max(320).optional(),
+  intensity: z.coerce.number().min(0).max(1).optional().default(1),
+  download: z
+    .enum(['true', 'false', '1', '0', ''])
+    .optional()
+    .transform((val) => val === 'true' || val === '1'),
+  apiKey: z.string().optional(),
+});
+export type RenderTrackQuery = z.infer<typeof RenderTrackQuerySchema>;

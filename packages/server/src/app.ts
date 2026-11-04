@@ -23,6 +23,11 @@ import { registerAuthAndSetupRoutes } from './auth.js';
 import { type Argon2idParams, generateSetupToken } from './crypto.js';
 import { registerStreamRoutes } from './stream.js';
 import { registerSubsonicRoutes } from './subsonic-routes.js';
+import type {
+  BoundedRenderQueue,
+  EffectRenderCache,
+  EffectRenderManager,
+} from './effect-render.js';
 import type { AsyncSemaphore, TranscodeCache } from './transcode.js';
 
 export interface BuildServerOptions {
@@ -33,6 +38,9 @@ export interface BuildServerOptions {
   argon2Params?: Argon2idParams;
   transcodeCache?: TranscodeCache;
   transcodeSemaphore?: AsyncSemaphore;
+  effectRenderCache?: EffectRenderCache;
+  effectRenderQueue?: BoundedRenderQueue;
+  effectRenderManager?: EffectRenderManager;
   ffmpegBinary?: string;
   scanManager?: BackgroundScanManager;
 }
@@ -153,6 +161,7 @@ export async function buildServer(
     config,
     repos,
     requireAuth,
+    authenticateRequest,
   };
   if (options.transcodeCache !== undefined) {
     streamOptions.transcodeCache = options.transcodeCache;
@@ -160,13 +169,20 @@ export async function buildServer(
   if (options.transcodeSemaphore !== undefined) {
     streamOptions.transcodeSemaphore = options.transcodeSemaphore;
   }
+  if (options.effectRenderCache !== undefined) {
+    streamOptions.effectRenderCache = options.effectRenderCache;
+  }
+  if (options.effectRenderQueue !== undefined) {
+    streamOptions.effectRenderQueue = options.effectRenderQueue;
+  }
+  if (options.effectRenderManager !== undefined) {
+    streamOptions.effectRenderManager = options.effectRenderManager;
+  }
   if (options.ffmpegBinary !== undefined) {
     streamOptions.ffmpegBinary = options.ffmpegBinary;
   }
-  const { transcodeCache, transcodeSemaphore } = registerStreamRoutes(
-    app,
-    streamOptions,
-  );
+  const { transcodeCache, transcodeSemaphore, effectRenderManager } =
+    registerStreamRoutes(app, streamOptions);
 
   const apiV1Options: Parameters<typeof registerApiV1Routes>[1] = {
     config,
@@ -186,6 +202,7 @@ export async function buildServer(
     authenticateRequest,
     transcodeCache,
     transcodeSemaphore,
+    effectRenderManager,
   };
   if (options.ffmpegBinary !== undefined) {
     subsonicOptions.ffmpegBinary = options.ffmpegBinary;

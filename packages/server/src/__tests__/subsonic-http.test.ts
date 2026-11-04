@@ -207,6 +207,7 @@ describe('OpenSubsonic API adapter (/rest/*)', () => {
     expect(extBody['subsonic-response'].openSubsonicExtensions).toEqual([
       { name: 'apiKeyAuthentication', versions: [1] },
       { name: 'formPost', versions: [1] },
+      { name: 'audioEffectPresets', versions: [1] },
     ]);
 
     const licenseRes = await app.inject({

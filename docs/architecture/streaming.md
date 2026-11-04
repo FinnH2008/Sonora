@@ -51,3 +51,19 @@ Clients can request on-the-fly transcoding via `?format=opus|mp3|aac&maxBitrate=
 - **Atomic Write**: During a live transcode (`X-Sonora-Transcode-Cache: MISS`), stdout chunks are teed to a `.tmp` file in `TRANSCODE_CACHE_DIR`. Only when `ffmpeg` exits cleanly with code `0` is the `.tmp` file atomically renamed to `<key>.<ext>` and registered in the LRU index.
 - **Seekable Cache Hits**: Subsequent requests (`X-Sonora-Transcode-Cache: HIT`) are served directly from the cached file on disk via `serveSeekableFile`, enabling full `206 Partial Content` byte-range seeking and `304 Not Modified` caching on transcoded audio.
 - **LRU Eviction**: Whenever a new entry causes `totalSizeBytes` to exceed `TRANSCODE_CACHE_MAX_BYTES` (default 512 MiB), least-recently-accessed files are evicted and unlinked until total size is within budget.
+
+## 6. Server-Side Audio Effect Preset Rendering (`effect-render.ts`)
+
+For offline downloads and third-party OpenSubsonic clients that cannot run browser Web Audio effects, Sonora supports server-side rendering via `GET /api/v1/tracks/:id/render?preset=...` and `/rest/stream?id=...&preset=...`:
+
+- **Deterministic `ffmpeg` Filter Chain Mapping (`buildPresetFfmpegFilterChain`)**:
+  - Maps all 12 built-in presets (`off`, `slowed-reverb`, `nightcore`, `lofi`, `8d-audio`, `bass-boost`, `vaporwave`, `underwater`, `telephone-radio`, `concert-hall`, `mono-karaoke`, `manual-speed-pitch`) and user custom presets into clamped, shell-safe `-af` filter chains (`asetrate`, `aresample`, `atempo`, `highpass`, `lowpass`, `bass`, `treble`, `acrusher`, `vibrato`, `apulsator`, `stereotools`, `pan`, `aecho` / `afir` with procedurally generated stereo impulse response WAV buffers).
+  - Appends ReplayGain + makeup gain compensation (`volume=<dB>dB`) and a mandatory brickwall ceiling limiter (`alimiter=limit=0.891:attack=5:release=50:level=disabled`, `-1.0 dBFS`).
+- **Cached Derived Files (Never Live-Piped)**:
+  - Because `asetrate`/`atempo` alter total audio duration, rendering always writes atomically to a `.tmp` file in `RENDER_CACHE_DIR` and commits to `<sha256>.<ext>` before serving via `serveSeekableFile`. This guarantees exact `Content-Length` and deterministic RFC 9110 `206 Partial Content` (`Range: bytes=...`) seeking.
+- **Bounded Job Queue & LRU Disk Cache**:
+  - `BoundedRenderQueue` enforces `MAX_CONCURRENT_RENDERS` (default `2`), `MAX_RENDER_QUEUE_SIZE` (default `16`, rejecting overflow with `429 RATE_LIMITED`), and deduplicates concurrent requests for the same cache key.
+  - `EffectRenderCache` enforces `RENDER_CACHE_MAX_BYTES` (default `512 MiB`) with automatic LRU eviction.
+- **User-Scoped Access & Shell Safety**:
+  - Built-in presets are available to any authenticated user; custom preset IDs (`<uuid>` or `custom:<uuid>`) are resolved strictly via `repos.audioPresets.getByIdForUser(id, userId)` so users can never render another user's custom preset.
+  - `ffmpeg` is spawned with `shell: false` and explicit `string[]` arguments; user strings are never interpolated into filter expressions.

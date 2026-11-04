@@ -258,6 +258,13 @@ export declare function createSonoraApiClient(options?: SonoraClientOptions): {
         format?: "raw" | "opus" | "mp3" | "aac";
         maxBitrate?: number;
     }): string;
+    getTrackRenderUrl(trackId: string, params: {
+        preset: string;
+        format?: "mp3" | "opus" | "aac" | "flac" | "wav";
+        bitrate?: number;
+        intensity?: number;
+        download?: boolean;
+    }): string;
     adminBrowseFs(subpath?: string): Promise<AdminBrowseFsResponseDto>;
     adminListLibraries(): Promise<{
         libraries: Library[];
@@ -530,6 +537,13 @@ export declare const sonoraApi: {
     getStreamUrl(trackId: string, params?: {
         format?: "raw" | "opus" | "mp3" | "aac";
         maxBitrate?: number;
+    }): string;
+    getTrackRenderUrl(trackId: string, params: {
+        preset: string;
+        format?: "mp3" | "opus" | "aac" | "flac" | "wav";
+        bitrate?: number;
+        intensity?: number;
+        download?: boolean;
     }): string;
     adminBrowseFs(subpath?: string): Promise<AdminBrowseFsResponseDto>;
     adminListLibraries(): Promise<{

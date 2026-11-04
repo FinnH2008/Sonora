@@ -55,6 +55,10 @@ import {
   type TranscodeCache,
   type TranscodeFormat,
 } from './transcode.js';
+import {
+  type EffectRenderManager,
+  type RenderTrackFormat,
+} from './effect-render.js';
 
 type SubsonicParamsDict = Record<string, unknown>;
 
@@ -159,6 +163,7 @@ export interface RegisterSubsonicRoutesOptions {
   authenticateRequest: (request: FastifyRequest) => AuthContext;
   transcodeCache: TranscodeCache;
   transcodeSemaphore: AsyncSemaphore;
+  effectRenderManager?: EffectRenderManager;
   ffmpegBinary?: string;
 }
 
@@ -172,6 +177,7 @@ export function registerSubsonicRoutes(
     authenticateRequest,
     transcodeCache,
     transcodeSemaphore,
+    effectRenderManager,
     ffmpegBinary = 'ffmpeg',
   } = options;
 
@@ -494,6 +500,7 @@ export function registerSubsonicRoutes(
               openSubsonicExtensions: [
                 { name: 'apiKeyAuthentication', versions: [1] },
                 { name: 'formPost', versions: [1] },
+                { name: 'audioEffectPresets', versions: [1] },
               ],
             },
             envelopeOptions,
@@ -1260,13 +1267,69 @@ export function registerSubsonicRoutes(
 
           applyReplayGainHeaders(reply, track);
 
-          const rawFormat = (
+          const rawFormatParam = (
             getParamString(params, 'format') ?? 'raw'
-          ).toLowerCase();
+          ).trim();
+          const rawFormat = rawFormatParam.toLowerCase();
           const maxBitRateRaw =
             getParamString(params, 'maxBitRate') ??
             getParamString(params, 'maxBitrate');
           const maxBitRate = maxBitRateRaw ? Number(maxBitRateRaw) : 0;
+
+          const explicitPreset = getParamString(params, 'preset')?.trim();
+          const formatPresetMatch = /^preset[_:]([a-zA-Z0-9_:-]+)$/i.exec(
+            rawFormatParam,
+          );
+          const requestedPreset =
+            explicitPreset || formatPresetMatch?.[1] || undefined;
+
+          if (requestedPreset && effectRenderManager) {
+            const renderFormat: RenderTrackFormat =
+              rawFormat === 'opus' ||
+              rawFormat === 'mp3' ||
+              rawFormat === 'aac' ||
+              rawFormat === 'flac' ||
+              rawFormat === 'wav'
+                ? rawFormat
+                : 'mp3';
+            const intensityRaw = getParamString(params, 'intensity');
+            let intensity = 1;
+            if (intensityRaw !== undefined && intensityRaw.trim() !== '') {
+              const parsedIntensity = Number(intensityRaw);
+              if (Number.isFinite(parsedIntensity)) {
+                intensity =
+                  parsedIntensity > 1
+                    ? Math.min(1, Math.max(0, parsedIntensity / 100))
+                    : Math.min(1, Math.max(0, parsedIntensity));
+              }
+            }
+
+            const rendered = await effectRenderManager.renderTrack({
+              track,
+              safeInputPath: safeFilePath,
+              userId: user.id,
+              presetParam: requestedPreset,
+              format: renderFormat,
+              requestedBitrateKbps: maxBitRate > 0 ? maxBitRate : undefined,
+              intensity,
+            });
+
+            reply.header('X-Sonora-Render-Cache', rendered.cacheStatus);
+            reply.header(
+              'X-Sonora-Render-Preset',
+              rendered.resolvedPreset.presetKey,
+            );
+            reply.header('X-Sonora-Render-Format', rendered.extension);
+            const etag = `"fx-${rendered.cacheKey}-${String(rendered.sizeBytes)}"`;
+            return serveSubsonicSeekableFile(
+              request,
+              reply,
+              rendered.filePath,
+              rendered.contentType,
+              etag,
+              rendered.mtimeMs,
+            );
+          }
 
           if (rawFormat === 'raw' && (!maxBitRate || maxBitRate <= 0)) {
             const contentType = resolveAudioContentType(
@@ -1354,6 +1417,50 @@ export function registerSubsonicRoutes(
             track.filePath,
             library.rootPath,
           );
+
+          const requestedPreset = getParamString(params, 'preset')?.trim();
+          if (requestedPreset && effectRenderManager) {
+            const rawFormat = (
+              getParamString(params, 'format') ?? 'mp3'
+            ).toLowerCase();
+            const renderFormat: RenderTrackFormat =
+              rawFormat === 'opus' ||
+              rawFormat === 'mp3' ||
+              rawFormat === 'aac' ||
+              rawFormat === 'flac' ||
+              rawFormat === 'wav'
+                ? rawFormat
+                : 'mp3';
+            const bitrateRaw = getParamString(params, 'bitrate');
+            const bitrate = bitrateRaw ? Number(bitrateRaw) : undefined;
+            const rendered = await effectRenderManager.renderTrack({
+              track,
+              safeInputPath: safeFilePath,
+              userId: user.id,
+              presetParam: requestedPreset,
+              format: renderFormat,
+              requestedBitrateKbps: bitrate,
+            });
+            reply.header('X-Sonora-Render-Cache', rendered.cacheStatus);
+            reply.header(
+              'X-Sonora-Render-Preset',
+              rendered.resolvedPreset.presetKey,
+            );
+            reply.header(
+              'Content-Disposition',
+              `attachment; filename="${rendered.downloadFilename}"`,
+            );
+            const etag = `"fx-${rendered.cacheKey}-${String(rendered.sizeBytes)}"`;
+            return serveSubsonicSeekableFile(
+              request,
+              reply,
+              rendered.filePath,
+              rendered.contentType,
+              etag,
+              rendered.mtimeMs,
+            );
+          }
+
           const contentType = resolveAudioContentType(
             track.codec,
             safeFilePath,
