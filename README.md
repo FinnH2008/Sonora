@@ -1,6 +1,6 @@
 # Sonora
 
-**Sonora** is an open-source (`AGPL-3.0-only`), self-hosted, multi-user audio streaming server with a mobile-first Progressive Web App (PWA) and OpenSubsonic (`v1.16.1`) API compatibility. Audio only.
+**Sonora** is an open-source (`AGPL-3.0-only`), self-hosted, multi-user audio streaming server with a Progressive Web App (PWA) and OpenSubsonic (`v1.16.1`) API compatibility. Audio only.
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────┐
