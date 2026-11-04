@@ -1164,7 +1164,17 @@ export function PlayerProvider({
                   className="w-11 h-11 rounded-lg shrink-0"
                 />
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-2">
+                    {isPlaying ? (
+                      <span
+                        className="inline-flex items-end gap-0.5 h-3 shrink-0"
+                        aria-hidden="true"
+                      >
+                        <span className="w-0.5 bg-brand eq-bar-1 rounded-full" />
+                        <span className="w-0.5 bg-brand eq-bar-2 rounded-full" />
+                        <span className="w-0.5 bg-brand eq-bar-3 rounded-full" />
+                      </span>
+                    ) : null}
                     <h4 className="font-semibold text-white text-xs truncate hover:underline">
                       {currentItem.track.title}
                     </h4>
@@ -1253,7 +1263,9 @@ export function PlayerProvider({
                       : `Play ${currentItem.track.title}`
                   }
                   onClick={togglePlayPause}
-                  className="w-9 h-9 rounded-full bg-white text-studio-base hover:scale-105 transition flex items-center justify-center shadow cursor-pointer"
+                  className={`w-9 h-9 rounded-full bg-white text-studio-base hover:scale-105 active:scale-90 transition-all duration-200 flex items-center justify-center shadow cursor-pointer ${
+                    isPlaying ? 'sn-playing-glow' : ''
+                  }`}
                 >
                   {isPlaying ? (
                     <svg
@@ -1509,15 +1521,15 @@ export function PlayerProvider({
           aria-modal="true"
           aria-label={`${currentItem.track.title} — Now Playing`}
           data-art-tint={artworkTint}
-          className="fixed inset-0 z-[70] bg-studio-base/95 backdrop-blur-3xl flex flex-col overflow-hidden"
+          className="sn-fullscreen-enter fixed inset-0 z-[70] bg-studio-base/95 backdrop-blur-3xl flex flex-col overflow-hidden"
         >
           {/* Ambient Blurred Artwork Glow */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 overflow-hidden z-0"
           >
-            <div className="absolute -top-24 left-1/4 w-[38rem] h-[38rem] rounded-full bg-brand/15 blur-[150px]" />
-            <div className="absolute bottom-[-8rem] right-1/4 w-[32rem] h-[32rem] rounded-full bg-white/5 blur-[140px]" />
+            <div className="sn-orb-float absolute -top-24 left-1/4 w-[38rem] h-[38rem] rounded-full bg-brand/15 blur-[150px]" />
+            <div className="sn-orb-float-slow absolute bottom-[-8rem] right-1/4 w-[32rem] h-[32rem] rounded-full bg-white/5 blur-[140px]" />
           </div>
 
           {/* Full-Screen Top Bar */}
@@ -1529,7 +1541,7 @@ export function PlayerProvider({
                 onClick={() => {
                   setPlayerSheetOpen(false);
                 }}
-                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-white transition cursor-pointer"
+                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 active:scale-95 border border-white/10 text-xs font-medium text-white transition-all cursor-pointer"
               >
                 <svg
                   className="w-4 h-4 text-studio-muted"
@@ -1601,12 +1613,21 @@ export function PlayerProvider({
 
           {/* Full-Screen Main Content */}
           <div className="relative z-10 flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10">
-            <div className="mx-auto w-full max-w-5xl">
+            <div
+              key={sheetTab}
+              className="sn-page-enter mx-auto w-full max-w-5xl"
+            >
               {sheetTab === 'now-playing' ? (
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center min-h-[68vh]">
                   {/* Left: Large Studio Artwork */}
                   <div className="lg:col-span-6 flex flex-col items-center justify-center">
-                    <div className="relative w-64 h-64 sm:w-80 sm:h-80 lg:w-96 lg:h-96 rounded-3xl overflow-hidden shadow-2xl shadow-black/80 border border-white/10 bg-studio-elevated">
+                    <div
+                      className={`relative w-64 h-64 sm:w-80 sm:h-80 lg:w-96 lg:h-96 rounded-3xl overflow-hidden shadow-2xl shadow-black/80 border border-white/10 bg-studio-elevated transition-all duration-500 ease-out ${
+                        isPlaying
+                          ? 'scale-100 sn-playing-glow'
+                          : 'scale-[0.95] opacity-90'
+                      }`}
+                    >
                       <Cover
                         title={currentItem.track.title}
                         subtitle={currentItem.artistCredit ?? 'Sonora Artist'}

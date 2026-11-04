@@ -568,10 +568,19 @@ function StudioShellFrame({
 
   return (
     <div
-      className="sn-app-shell flex flex-col min-h-screen"
+      className="sn-app-shell relative flex flex-col min-h-screen overflow-x-hidden"
       data-theme={theme}
       data-art-tint={player.artworkTint}
     >
+      {/* Subtle Ambient Floating Studio Glow Orbs */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 overflow-hidden z-0"
+      >
+        <div className="sn-orb-float absolute -top-28 left-1/4 w-[32rem] h-[32rem] rounded-full bg-brand/[0.06] blur-[140px]" />
+        <div className="sn-orb-float-slow absolute bottom-10 right-12 w-[28rem] h-[28rem] rounded-full bg-white/[0.03] blur-[130px]" />
+      </div>
+
       {/* 1. TOP APP BAR (Clean header: Brand + Back/Forward + Search + Profile Menu) */}
       <header className="fixed top-0 left-0 right-0 h-16 bg-studio-base/85 backdrop-blur-2xl border-b border-white/5 z-40 px-4 sm:px-8 flex items-center justify-between gap-3">
         {/* Left: Brand Lockup & Quick History Navigation */}
@@ -581,9 +590,9 @@ function StudioShellFrame({
             onClick={() => {
               navigateTo('overview');
             }}
-            className="flex items-center gap-2.5 cursor-pointer text-left"
+            className="group flex items-center gap-2.5 cursor-pointer text-left"
           >
-            <div className="w-8 h-8 rounded-lg bg-brand/15 border border-brand/30 flex items-center justify-center text-brand">
+            <div className="w-8 h-8 rounded-lg bg-brand/15 border border-brand/30 flex items-center justify-center text-brand transition-transform duration-300 group-hover:scale-105 group-active:scale-95">
               <svg
                 className="w-4 h-4"
                 fill="none"
@@ -600,7 +609,7 @@ function StudioShellFrame({
               </svg>
             </div>
             <div className="flex items-baseline">
-              <span className="font-bold text-base tracking-tight text-white uppercase">
+              <span className="font-bold text-base tracking-tight text-white uppercase transition-colors group-hover:text-brand">
                 {brandName}
               </span>
               <span className="hidden sm:inline-block text-[10px] font-mono text-brand bg-brand/10 px-1.5 py-0.5 rounded ml-1.5 uppercase tracking-wider">
@@ -615,7 +624,7 @@ function StudioShellFrame({
               onClick={handleHistoryBack}
               disabled={historyIdx <= 0}
               aria-label="Navigate back"
-              className="p-1.5 rounded-lg bg-white/5 text-studio-muted hover:text-white disabled:opacity-40 transition cursor-pointer"
+              className="p-1.5 rounded-lg bg-white/5 text-studio-muted hover:text-white hover:bg-white/10 active:scale-95 disabled:opacity-40 transition-all cursor-pointer"
             >
               <svg
                 className="w-4 h-4"
@@ -637,7 +646,7 @@ function StudioShellFrame({
               onClick={handleHistoryForward}
               disabled={historyIdx >= navHistory.length - 1}
               aria-label="Navigate forward"
-              className="p-1.5 rounded-lg bg-white/5 text-studio-muted hover:text-white disabled:opacity-40 transition cursor-pointer"
+              className="p-1.5 rounded-lg bg-white/5 text-studio-muted hover:text-white hover:bg-white/10 active:scale-95 disabled:opacity-40 transition-all cursor-pointer"
             >
               <svg
                 className="w-4 h-4"
@@ -659,9 +668,9 @@ function StudioShellFrame({
 
         {/* Center: Clean Search Field */}
         <div className="flex-1 max-w-md mx-2 sm:mx-6">
-          <div className="relative flex items-center">
+          <div className="relative flex items-center group">
             <svg
-              className="w-4 h-4 text-studio-muted absolute left-3.5 pointer-events-none"
+              className="w-4 h-4 text-studio-muted group-focus-within:text-brand transition-colors absolute left-3.5 pointer-events-none"
               fill="none"
               stroke="currentColor"
               viewBox="0 0 24 24"
@@ -695,7 +704,7 @@ function StudioShellFrame({
                 }
               }}
               placeholder="Alben, Künstler, Titel suchen"
-              className="w-full pl-9 pr-14 py-1.5 bg-white/5 hover:bg-white/[0.07] focus:bg-studio-surface border border-white/5 focus:border-brand/40 rounded-xl text-xs text-white placeholder-studio-muted focus:outline-none transition-all"
+              className="w-full pl-9 pr-14 py-1.5 bg-white/5 hover:bg-white/[0.07] focus:bg-studio-surface border border-white/5 focus:border-brand/40 rounded-xl text-xs text-white placeholder-studio-muted focus:outline-none transition-all duration-200"
             />
             <kbd className="hidden sm:inline-block absolute right-2.5 px-1.5 py-0.5 text-[10px] font-mono text-studio-muted bg-white/5 rounded border border-white/10">
               ⌘K
@@ -716,13 +725,13 @@ function StudioShellFrame({
               setProfileMenuOpen((prev) => !prev);
             }}
             title={`Profil & Einstellungen (${user.username})`}
-            className="flex items-center gap-2 pl-1 pr-2 py-1 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 transition cursor-pointer"
+            className="flex items-center gap-2 pl-1 pr-2 py-1 rounded-full bg-white/5 hover:bg-white/10 active:scale-95 border border-white/10 transition-all duration-200 cursor-pointer"
           >
             <span className="w-7 h-7 rounded-full bg-gradient-to-tr from-brand to-amber-200 text-studio-base font-bold text-xs flex items-center justify-center shadow-sm">
               {userInitials}
             </span>
             <svg
-              className={`w-3.5 h-3.5 text-studio-muted transition-transform ${
+              className={`w-3.5 h-3.5 text-studio-muted transition-transform duration-200 ${
                 profileMenuOpen ? 'rotate-180 text-white' : ''
               }`}
               fill="none"
@@ -743,7 +752,7 @@ function StudioShellFrame({
             <div
               role="menu"
               aria-label="Einstellungen und Profilmenü"
-              className="absolute right-0 top-12 w-64 rounded-2xl bg-studio-surface/95 backdrop-blur-2xl border border-white/10 shadow-2xl p-2 z-50 text-xs"
+              className="sn-menu-enter absolute right-0 top-12 w-64 rounded-2xl bg-studio-surface/95 backdrop-blur-2xl border border-white/10 shadow-2xl p-2 z-50 text-xs"
             >
               <div className="px-3 py-2 border-b border-white/5 mb-1">
                 <p className="font-semibold text-white truncate">
@@ -761,7 +770,7 @@ function StudioShellFrame({
                 onClick={() => {
                   navigateTo('jam');
                 }}
-                className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-studio-light hover:text-white hover:bg-white/5 transition cursor-pointer"
+                className="sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-studio-light hover:text-white hover:bg-white/5 transition cursor-pointer"
               >
                 <span>Hi-Res Radios &amp; Jam</span>
                 <span className="text-[10px] font-mono text-studio-muted">
@@ -775,7 +784,7 @@ function StudioShellFrame({
                 onClick={() => {
                   navigateTo('history');
                 }}
-                className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-studio-light hover:text-white hover:bg-white/5 transition cursor-pointer"
+                className="sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-studio-light hover:text-white hover:bg-white/5 transition cursor-pointer"
               >
                 <span>Statistiken &amp; Verlauf</span>
               </button>
@@ -786,7 +795,7 @@ function StudioShellFrame({
                 onClick={() => {
                   navigateTo('account');
                 }}
-                className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-studio-light hover:text-white hover:bg-white/5 transition cursor-pointer"
+                className="sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-studio-light hover:text-white hover:bg-white/5 transition cursor-pointer"
               >
                 <span>API Keys &amp; Konto</span>
               </button>
@@ -798,7 +807,7 @@ function StudioShellFrame({
                   onClick={() => {
                     navigateTo('admin');
                   }}
-                  className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-studio-light hover:text-white hover:bg-white/5 transition cursor-pointer"
+                  className="sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-studio-light hover:text-white hover:bg-white/5 transition cursor-pointer"
                 >
                   <span>Admin Studio &amp; Einstellungen</span>
                 </button>
@@ -814,7 +823,7 @@ function StudioShellFrame({
                   setProfileMenuOpen(false);
                   void handleQuickSync();
                 }}
-                className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-studio-light hover:text-white hover:bg-white/5 transition cursor-pointer disabled:opacity-50"
+                className="sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-studio-light hover:text-white hover:bg-white/5 transition cursor-pointer disabled:opacity-50"
               >
                 <span>
                   {isSyncingLibrary
@@ -831,7 +840,7 @@ function StudioShellFrame({
                   setProfileMenuOpen(false);
                   onToggleTheme();
                 }}
-                className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-studio-light hover:text-white hover:bg-white/5 transition cursor-pointer"
+                className="sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-studio-light hover:text-white hover:bg-white/5 transition cursor-pointer"
               >
                 <span>Darstellung wechseln</span>
                 <span className="text-[10px] font-mono text-studio-muted">
@@ -850,7 +859,7 @@ function StudioShellFrame({
                     onSignedOut();
                   });
                 }}
-                className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-rose-300 hover:text-rose-200 hover:bg-rose-500/10 transition cursor-pointer"
+                className="sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-rose-300 hover:text-rose-200 hover:bg-rose-500/10 transition cursor-pointer"
               >
                 <span>Abmelden</span>
               </button>
@@ -860,7 +869,7 @@ function StudioShellFrame({
       </header>
 
       {/* 2. MAIN WORKSPACE: MINIMAL 6-ITEM LEFT SIDEBAR + CENTRAL DASHBOARD */}
-      <div className="flex flex-1 pt-16 pb-24">
+      <div className="relative z-10 flex flex-1 pt-16 pb-24">
         {/* Left Navigation Sidebar (6 core everyday items only) */}
         <aside
           aria-label="Studio sidebar navigation"
@@ -872,15 +881,15 @@ function StudioShellFrame({
               onClick={() => {
                 navigateTo('overview');
               }}
-              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs transition cursor-pointer ${
+              className={`sn-nav-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs cursor-pointer ${
                 activeNav === 'overview'
-                  ? 'bg-white/10 text-white font-semibold'
+                  ? 'bg-white/10 text-white font-semibold shadow-sm'
                   : 'text-studio-muted hover:text-white hover:bg-white/5 font-medium'
               }`}
             >
               <svg
-                className={`w-4 h-4 ${
-                  activeNav === 'overview' ? 'text-brand' : ''
+                className={`w-4 h-4 transition-transform duration-200 ${
+                  activeNav === 'overview' ? 'text-brand scale-110' : ''
                 }`}
                 fill="none"
                 stroke="currentColor"
@@ -902,15 +911,15 @@ function StudioShellFrame({
               onClick={() => {
                 navigateTo('search');
               }}
-              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs transition cursor-pointer ${
+              className={`sn-nav-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs cursor-pointer ${
                 activeNav === 'search'
-                  ? 'bg-white/10 text-white font-semibold'
+                  ? 'bg-white/10 text-white font-semibold shadow-sm'
                   : 'text-studio-muted hover:text-white hover:bg-white/5 font-medium'
               }`}
             >
               <svg
-                className={`w-4 h-4 ${
-                  activeNav === 'search' ? 'text-brand' : ''
+                className={`w-4 h-4 transition-transform duration-200 ${
+                  activeNav === 'search' ? 'text-brand scale-110' : ''
                 }`}
                 fill="none"
                 stroke="currentColor"
@@ -932,16 +941,16 @@ function StudioShellFrame({
               onClick={() => {
                 navigateTo('albums');
               }}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs transition cursor-pointer ${
+              className={`sn-nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs cursor-pointer ${
                 activeNav === 'albums'
-                  ? 'bg-white/10 text-white font-semibold'
+                  ? 'bg-white/10 text-white font-semibold shadow-sm'
                   : 'text-studio-muted hover:text-white hover:bg-white/5 font-medium'
               }`}
             >
               <span className="flex items-center gap-3">
                 <svg
-                  className={`w-4 h-4 ${
-                    activeNav === 'albums' ? 'text-brand' : ''
+                  className={`w-4 h-4 transition-transform duration-200 ${
+                    activeNav === 'albums' ? 'text-brand scale-110' : ''
                   }`}
                   fill="none"
                   stroke="currentColor"
@@ -965,16 +974,16 @@ function StudioShellFrame({
               onClick={() => {
                 navigateTo('artists');
               }}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs transition cursor-pointer ${
+              className={`sn-nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs cursor-pointer ${
                 activeNav === 'artists'
-                  ? 'bg-white/10 text-white font-semibold'
+                  ? 'bg-white/10 text-white font-semibold shadow-sm'
                   : 'text-studio-muted hover:text-white hover:bg-white/5 font-medium'
               }`}
             >
               <span className="flex items-center gap-3">
                 <svg
-                  className={`w-4 h-4 ${
-                    activeNav === 'artists' ? 'text-brand' : ''
+                  className={`w-4 h-4 transition-transform duration-200 ${
+                    activeNav === 'artists' ? 'text-brand scale-110' : ''
                   }`}
                   fill="none"
                   stroke="currentColor"
@@ -1002,16 +1011,16 @@ function StudioShellFrame({
               onClick={() => {
                 navigateTo('favorites');
               }}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs transition cursor-pointer ${
+              className={`sn-nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs cursor-pointer ${
                 activeNav === 'favorites'
-                  ? 'bg-white/10 text-white font-semibold'
+                  ? 'bg-white/10 text-white font-semibold shadow-sm'
                   : 'text-studio-muted hover:text-white hover:bg-white/5 font-medium'
               }`}
             >
               <span className="flex items-center gap-3">
                 <svg
-                  className={`w-4 h-4 ${
-                    activeNav === 'favorites' ? 'text-brand' : ''
+                  className={`w-4 h-4 transition-transform duration-200 ${
+                    activeNav === 'favorites' ? 'text-brand scale-110' : ''
                   }`}
                   fill="none"
                   stroke="currentColor"
@@ -1039,16 +1048,16 @@ function StudioShellFrame({
               onClick={() => {
                 navigateTo('playlists');
               }}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs transition cursor-pointer ${
+              className={`sn-nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs cursor-pointer ${
                 activeNav === 'playlists'
-                  ? 'bg-white/10 text-white font-semibold'
+                  ? 'bg-white/10 text-white font-semibold shadow-sm'
                   : 'text-studio-muted hover:text-white hover:bg-white/5 font-medium'
               }`}
             >
               <span className="flex items-center gap-3">
                 <svg
-                  className={`w-4 h-4 ${
-                    activeNav === 'playlists' ? 'text-brand' : ''
+                  className={`w-4 h-4 transition-transform duration-200 ${
+                    activeNav === 'playlists' ? 'text-brand scale-110' : ''
                   }`}
                   fill="none"
                   stroke="currentColor"
@@ -1087,68 +1096,73 @@ function StudioShellFrame({
             />
           </div>
 
-          {activeNav === 'overview' ? (
-            <HomeCatalogView {...sharedCatalogProps} />
-          ) : activeNav === 'artists' ? (
-            <ArtistsView
-              {...sharedCatalogProps}
-              selectedArtistId={selectedArtistId}
-              onClearSelectedArtist={() => {
-                setSelectedArtistId(null);
-              }}
-            />
-          ) : activeNav === 'albums' ? (
-            <AlbumsView
-              {...sharedCatalogProps}
-              selectedAlbumId={selectedAlbumId}
-              onClearSelectedAlbum={() => {
-                setSelectedAlbumId(null);
-              }}
-            />
-          ) : activeNav === 'search' ? (
-            <SearchCatalogView
-              {...sharedCatalogProps}
-              externalQuery={globalSearchQuery}
-              onExternalQueryChange={setGlobalSearchQuery}
-            />
-          ) : activeNav === 'playlists' ? (
-            <PlaylistsView
-              currentUserId={user.id}
-              playlists={playlists}
-              favoriteTrackIds={favoriteTrackIds}
-              onToggleFavoriteTrack={(trackId) => {
-                onToggleFavorite('track', trackId);
-              }}
-            />
-          ) : activeNav === 'jam' ? (
-            <JamView currentUser={user} />
-          ) : activeNav === 'favorites' ? (
-            <FavoritesView
-              tracks={favoritesData?.tracks ?? []}
-              albums={favoritesData?.albums ?? []}
-              artists={favoritesData?.artists ?? []}
-              onToggleFavorite={onToggleFavorite}
-              onSelectAlbum={(albumId) => {
-                setSelectedAlbumId(albumId);
-                navigateTo('albums');
-              }}
-              onSelectArtist={(artistId) => {
-                setSelectedArtistId(artistId);
-                navigateTo('artists');
-              }}
-            />
-          ) : activeNav === 'history' ? (
-            <PlayHistoryView
-              favoriteTrackIds={favoriteTrackIds}
-              onToggleFavoriteTrack={(trackId) => {
-                onToggleFavorite('track', trackId);
-              }}
-            />
-          ) : activeNav === 'account' ? (
-            <ApiKeysAccountView user={user} />
-          ) : activeNav === 'admin' && isAdmin ? (
-            <AdminConsoleView />
-          ) : null}
+          <div
+            key={`${activeNav}-${selectedAlbumId ?? ''}-${selectedArtistId ?? ''}`}
+            className="sn-page-enter"
+          >
+            {activeNav === 'overview' ? (
+              <HomeCatalogView {...sharedCatalogProps} />
+            ) : activeNav === 'artists' ? (
+              <ArtistsView
+                {...sharedCatalogProps}
+                selectedArtistId={selectedArtistId}
+                onClearSelectedArtist={() => {
+                  setSelectedArtistId(null);
+                }}
+              />
+            ) : activeNav === 'albums' ? (
+              <AlbumsView
+                {...sharedCatalogProps}
+                selectedAlbumId={selectedAlbumId}
+                onClearSelectedAlbum={() => {
+                  setSelectedAlbumId(null);
+                }}
+              />
+            ) : activeNav === 'search' ? (
+              <SearchCatalogView
+                {...sharedCatalogProps}
+                externalQuery={globalSearchQuery}
+                onExternalQueryChange={setGlobalSearchQuery}
+              />
+            ) : activeNav === 'playlists' ? (
+              <PlaylistsView
+                currentUserId={user.id}
+                playlists={playlists}
+                favoriteTrackIds={favoriteTrackIds}
+                onToggleFavoriteTrack={(trackId) => {
+                  onToggleFavorite('track', trackId);
+                }}
+              />
+            ) : activeNav === 'jam' ? (
+              <JamView currentUser={user} />
+            ) : activeNav === 'favorites' ? (
+              <FavoritesView
+                tracks={favoritesData?.tracks ?? []}
+                albums={favoritesData?.albums ?? []}
+                artists={favoritesData?.artists ?? []}
+                onToggleFavorite={onToggleFavorite}
+                onSelectAlbum={(albumId) => {
+                  setSelectedAlbumId(albumId);
+                  navigateTo('albums');
+                }}
+                onSelectArtist={(artistId) => {
+                  setSelectedArtistId(artistId);
+                  navigateTo('artists');
+                }}
+              />
+            ) : activeNav === 'history' ? (
+              <PlayHistoryView
+                favoriteTrackIds={favoriteTrackIds}
+                onToggleFavoriteTrack={(trackId) => {
+                  onToggleFavorite('track', trackId);
+                }}
+              />
+            ) : activeNav === 'account' ? (
+              <ApiKeysAccountView user={user} />
+            ) : activeNav === 'admin' && isAdmin ? (
+              <AdminConsoleView />
+            ) : null}
+          </div>
         </main>
       </div>
     </div>

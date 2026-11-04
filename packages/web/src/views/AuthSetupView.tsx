@@ -539,8 +539,8 @@ export function AuthSetupView({
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 overflow-hidden z-0"
       >
-        <div className="absolute -top-40 left-1/4 w-[36rem] h-[36rem] rounded-full bg-brand/10 blur-[130px]" />
-        <div className="absolute bottom-[-10rem] right-1/5 w-[30rem] h-[30rem] rounded-full bg-amber-500/5 blur-[120px]" />
+        <div className="sn-orb-float absolute -top-40 left-1/4 w-[36rem] h-[36rem] rounded-full bg-brand/10 blur-[130px]" />
+        <div className="sn-orb-float-slow absolute bottom-[-10rem] right-1/5 w-[30rem] h-[30rem] rounded-full bg-amber-500/5 blur-[120px]" />
       </div>
 
       {/* Top Studio Glass Bar */}
@@ -628,7 +628,7 @@ export function AuthSetupView({
 
       {/* Centered, Calm Studio Entry & Onboarding Card */}
       <main className="relative z-10 flex-1 flex items-center justify-center px-4 py-10 sm:px-6">
-        <section className="sn-surface w-full max-w-xl rounded-3xl border border-white/10 p-6 sm:p-9 shadow-2xl space-y-6">
+        <section className="sn-page-enter sn-surface w-full max-w-xl rounded-3xl border border-white/10 p-6 sm:p-9 shadow-2xl space-y-6">
           {/* Calm Header */}
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
@@ -718,144 +718,867 @@ export function AuthSetupView({
             </nav>
           ) : null}
 
-          {showOnboardingWizard ? (
-            wizardStep === 1 ? (
-              <div className="space-y-5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-mono font-semibold uppercase tracking-wider text-brand bg-brand/10 px-2.5 py-1 rounded-lg border border-brand/30">
-                    Step 1 of 6 — Welcome
-                  </span>
-                  {!setupRequired ? (
+          <div
+            key={
+              showOnboardingWizard
+                ? `wizard-${String(wizardStep)}`
+                : `auth-${authMode}`
+            }
+            className="sn-page-enter"
+          >
+            {showOnboardingWizard ? (
+              wizardStep === 1 ? (
+                <div className="space-y-5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-mono font-semibold uppercase tracking-wider text-brand bg-brand/10 px-2.5 py-1 rounded-lg border border-brand/30">
+                      Step 1 of 6 — Welcome
+                    </span>
+                    {!setupRequired ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInteractiveWizardActive(false);
+                          setCreatedAdmin(null);
+                        }}
+                        className="text-xs text-studio-muted hover:text-white transition cursor-pointer"
+                      >
+                        Zum Login wechseln →
+                      </button>
+                    ) : null}
+                  </div>
+
+                  <div>
+                    <h3 className="text-xl font-bold text-white">
+                      Welcome to {brandName}
+                    </h3>
+                    <p className="text-studio-muted mt-2 text-sm leading-relaxed">
+                      Your self-hosted audio server is online and ready for
+                      initial configuration. In the next steps you will create
+                      your administrator account, pick your mounted audio
+                      library folders, run the initial catalog scan, and
+                      configure default streaming settings.
+                    </p>
+                  </div>
+
+                  {/* Interactive Checklist Cards */}
+                  <div className="space-y-2.5">
+                    <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5 flex items-start gap-3">
+                      <span className="w-7 h-7 rounded-lg bg-brand/15 border border-brand/30 text-brand font-mono text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                        01
+                      </span>
+                      <div className="text-xs">
+                        <p className="font-semibold text-white">
+                          Permanent Setup Lock
+                        </p>
+                        <p className="text-studio-muted mt-0.5 leading-relaxed">
+                          Creating the first administrator permanently locks{' '}
+                          <code className="font-mono text-brand">
+                            /api/setup
+                          </code>{' '}
+                          in SQLite.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5 flex items-start gap-3">
+                      <span className="w-7 h-7 rounded-lg bg-brand/15 border border-brand/30 text-brand font-mono text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                        02
+                      </span>
+                      <div className="text-xs">
+                        <p className="font-semibold text-white">
+                          Mounted Volume Browser &amp; CC0 Studio-Demo
+                        </p>
+                        <p className="text-studio-muted mt-0.5 leading-relaxed">
+                          Browse folders safely inside your configured{' '}
+                          <code className="font-mono text-brand">
+                            MEDIA_ROOT
+                          </code>{' '}
+                          volume or generate a 5-track CC0 Studio Reference
+                          Library.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5 flex items-start gap-3">
+                      <span className="w-7 h-7 rounded-lg bg-brand/15 border border-brand/30 text-brand font-mono text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                        03
+                      </span>
+                      <div className="text-xs">
+                        <p className="font-semibold text-white">
+                          Home Screen PWA &amp; OpenSubsonic API
+                        </p>
+                        <p className="text-studio-muted mt-0.5 leading-relaxed">
+                          Install {brandName} as a standalone app on iOS,
+                          Android, or desktop and connect mobile Subsonic
+                          players.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <Button
+                    variant="primary"
+                    className="w-full"
+                    onClick={() => {
+                      setWizardStep(2);
+                    }}
+                  >
+                    Continue to Step 2 — Create Administrator
+                  </Button>
+                </div>
+              ) : wizardStep === 2 ? (
+                <form
+                  onSubmit={handleSetupSubmit}
+                  className="space-y-4"
+                  noValidate
+                >
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-brand">
+                        Step 2 of 6 — Security Vault
+                      </span>
+                      <h3 className="text-lg font-bold text-white mt-0.5">
+                        Step 1 — Create Administrator
+                      </h3>
+                    </div>
                     <button
                       type="button"
-                      onClick={() => {
-                        setInteractiveWizardActive(false);
-                        setCreatedAdmin(null);
-                      }}
-                      className="text-xs text-studio-muted hover:text-white transition cursor-pointer"
+                      onClick={handleGenerateStrongPassphrase}
+                      className="px-2.5 py-1 rounded-lg bg-brand/15 hover:bg-brand/25 border border-brand/30 text-[11px] font-mono text-brand transition cursor-pointer"
                     >
-                      Zum Login wechseln →
+                      ⚡ Passphrase generieren
                     </button>
-                  ) : null}
-                </div>
+                  </div>
 
-                <div>
-                  <h3 className="text-xl font-bold text-white">
-                    Welcome to {brandName}
-                  </h3>
-                  <p className="text-studio-muted mt-2 text-sm leading-relaxed">
-                    Your self-hosted audio server is online and ready for
-                    initial configuration. In the next steps you will create
-                    your administrator account, pick your mounted audio library
-                    folders, run the initial catalog scan, and configure default
-                    streaming settings.
+                  <p className="text-studio-muted text-xs">
+                    Once created, first-run setup is permanently locked in
+                    SQLite.
                   </p>
+
+                  <Input
+                    label="Administrator Username"
+                    name="username"
+                    autoComplete="username"
+                    placeholder="admin"
+                    value={username}
+                    onChange={(e) => {
+                      setUsername(e.target.value);
+                    }}
+                  />
+
+                  <div className="space-y-1.5">
+                    <div className="relative">
+                      <Input
+                        label="Administrator Password"
+                        name="password"
+                        type={showPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        placeholder="Minimum 8 characters"
+                        value={password}
+                        onChange={(e) => {
+                          setPassword(e.target.value);
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowPassword((prev) => !prev);
+                        }}
+                        className="absolute right-3 top-8 text-[11px] font-mono text-studio-muted hover:text-white cursor-pointer"
+                      >
+                        {showPassword ? 'Hide' : 'Show'}
+                      </button>
+                    </div>
+
+                    {/* 5-Segment Studio dB Entropy Meter */}
+                    <div
+                      className="grid grid-cols-5 gap-1.5 pt-1"
+                      aria-hidden="true"
+                    >
+                      {[1, 2, 3, 4, 5].map((bar) => (
+                        <div
+                          key={bar}
+                          className={`h-1.5 rounded-full transition-all ${
+                            password.length > 0 && bar <= passwordStrength.score
+                              ? bar >= 4
+                                ? 'bg-emerald-400'
+                                : 'bg-brand'
+                              : 'bg-white/10'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    <div className="flex items-center justify-between text-xs">
+                      <p className="text-studio-muted">
+                        Strength:{' '}
+                        <span className="font-semibold text-white">
+                          {passwordStrength.label}
+                        </span>
+                      </p>
+                      <span className="font-mono text-[10px] text-studio-muted">
+                        Argon2id (64 MiB, t=3)
+                      </span>
+                    </div>
+                  </div>
+
+                  {setupTokenRequired ? (
+                    <Input
+                      label="First-Run Setup Token"
+                      name="setupToken"
+                      placeholder="Printed in server startup log"
+                      value={setupToken}
+                      onChange={(e) => {
+                        setSetupToken(e.target.value);
+                      }}
+                    />
+                  ) : null}
+
+                  <label className="rounded-2xl bg-white/[0.04] hover:bg-white/[0.07] border border-white/10 flex cursor-pointer items-start gap-3 p-3.5 text-sm transition">
+                    <input
+                      type="checkbox"
+                      checked={seedDemoLibrary}
+                      onChange={(e) => {
+                        setSeedDemoLibrary(e.target.checked);
+                      }}
+                      className="mt-1 h-4 w-4 accent-brand"
+                    />
+                    <span>
+                      <span className="block font-semibold text-white text-xs">
+                        Seed &amp; Scan Studio Reference Library (CC0)
+                      </span>
+                      <span className="text-studio-muted mt-0.5 block text-xs leading-relaxed">
+                        Generates 5 multi-artist, multi-disc synthesized WAV
+                        tracks with embedded cover art and ReplayGain tags so
+                        you can test playback immediately.
+                      </span>
+                    </span>
+                  </label>
+
+                  {formError ? (
+                    <p
+                      role="alert"
+                      className="sn-text-danger rounded-xl border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
+                    >
+                      {formError}
+                    </p>
+                  ) : null}
+
+                  <div className="space-y-2 pt-1">
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      disabled={isSubmitting}
+                      className="w-full"
+                    >
+                      {isSubmitting
+                        ? 'Initializing Server…'
+                        : 'Complete Setup & Enter Studio'}
+                    </Button>
+
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={isSubmitting}
+                      className="w-full"
+                      onClick={() => {
+                        void createAdminAccount(true);
+                      }}
+                    >
+                      Create Admin &amp; Configure Folders (Guided Wizard)
+                    </Button>
+                  </div>
+                </form>
+              ) : wizardStep === 3 ? (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-[10px] font-mono uppercase tracking-wider text-brand">
+                        Step 3 of 6 — Library Folders
+                      </p>
+                      <h3 className="mt-0.5 text-lg font-bold text-white">
+                        Pick Library Folders from Mounted Volume
+                      </h3>
+                    </div>
+                    <Button
+                      variant="secondary"
+                      onClick={() => {
+                        void handleSeedDemoInStep3();
+                      }}
+                    >
+                      + CC0 Demo-Archiv
+                    </Button>
+                  </div>
+
+                  <p className="text-studio-muted text-xs">
+                    Browse folders inside your server&apos;s{' '}
+                    <code className="font-mono text-white">MEDIA_ROOT</code> (
+                    <code className="font-mono text-brand">
+                      {browseData?.mediaRoot ?? './music'}
+                    </code>
+                    ).
+                  </p>
+
+                  <div className="rounded-2xl bg-black/30 border border-white/10 p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-mono uppercase text-studio-muted">
+                          Current Directory
+                        </p>
+                        <p className="font-mono truncate text-xs font-semibold text-white">
+                          {browseData?.currentPath ?? 'Loading…'}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {browseData?.parentRelativePath !== null &&
+                        browseData?.parentRelativePath !== undefined ? (
+                          <Button
+                            variant="ghost"
+                            onClick={() => {
+                              void loadFolderBrowser(
+                                browseData.parentRelativePath ?? '',
+                              );
+                            }}
+                          >
+                            Up One Folder
+                          </Button>
+                        ) : null}
+                        <Button
+                          variant="secondary"
+                          onClick={() => {
+                            if (browseData) {
+                              setNewLibPath(browseData.currentPath);
+                              setNewLibName(
+                                browseData.relativePath
+                                  ? (browseData.relativePath.split('/').pop() ??
+                                      'Audio Library')
+                                  : 'Main Audio Library',
+                              );
+                            }
+                          }}
+                        >
+                          Use Current Folder
+                        </Button>
+                      </div>
+                    </div>
+
+                    {isBrowsing ? (
+                      <p className="text-studio-muted py-3 text-xs">
+                        Reading mounted volume directories…
+                      </p>
+                    ) : browseData && browseData.directories.length > 0 ? (
+                      <ul className="max-h-44 divide-y divide-white/5 overflow-y-auto border-t border-white/10 pt-2">
+                        {browseData.directories.map((dir) => (
+                          <li
+                            key={dir.relativePath}
+                            className="flex items-center justify-between gap-2 py-2 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate font-semibold text-white">
+                                📁 {dir.name}
+                              </p>
+                              <p className="text-studio-muted font-mono text-[11px]">
+                                {String(dir.audioFileCount)} audio files in
+                                folder
+                              </p>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <Button
+                                variant="ghost"
+                                onClick={() => {
+                                  void loadFolderBrowser(dir.relativePath);
+                                }}
+                              >
+                                Browse
+                              </Button>
+                              <Button
+                                variant="secondary"
+                                onClick={() => {
+                                  setNewLibPath(dir.fullPath);
+                                  setNewLibName(dir.name);
+                                }}
+                              >
+                                Select
+                              </Button>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <div className="border-t border-white/10 pt-3 text-xs">
+                        <p className="text-studio-muted">
+                          No subdirectories found in this folder (
+                          {String(browseData?.audioFileCount ?? 0)} direct audio
+                          files).
+                        </p>
+                        <div className="mt-2">
+                          <Button
+                            variant="secondary"
+                            onClick={() => {
+                              void handleSeedDemoInStep3();
+                            }}
+                          >
+                            Seed CC0 Studio Reference Library in MEDIA_ROOT
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <form
+                    onSubmit={handleAddLibraryInWizard}
+                    className="space-y-3 rounded-2xl bg-white/[0.03] border border-white/10 p-3.5"
+                    noValidate
+                  >
+                    <Input
+                      label="Library Name"
+                      placeholder="Lossless Archive"
+                      value={newLibName}
+                      onChange={(e) => {
+                        setNewLibName(e.target.value);
+                      }}
+                    />
+                    <Input
+                      label="Selected Folder Path (inside MEDIA_ROOT)"
+                      placeholder={browseData?.mediaRoot ?? '/data/music'}
+                      value={newLibPath}
+                      onChange={(e) => {
+                        setNewLibPath(e.target.value);
+                      }}
+                    />
+                    <Button type="submit" variant="secondary">
+                      Register Selected Folder
+                    </Button>
+                  </form>
+
+                  {libraries.length > 0 ? (
+                    <div className="space-y-1.5">
+                      <p className="text-[10px] font-mono text-studio-muted uppercase tracking-wider">
+                        Registered Libraries ({String(libraries.length)})
+                      </p>
+                      <ul className="divide-y divide-white/5 rounded-xl border border-white/10 bg-black/20 text-xs">
+                        {libraries.map((lib) => (
+                          <li
+                            key={lib.id}
+                            className="flex items-center justify-between px-3 py-2"
+                          >
+                            <span className="font-semibold text-white">
+                              {lib.name}
+                            </span>
+                            <span className="font-mono text-studio-muted truncate pl-2">
+                              {lib.rootPath}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+
+                  {step3Error ? (
+                    <p
+                      role="alert"
+                      className="sn-text-danger rounded-xl border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
+                    >
+                      {step3Error}
+                    </p>
+                  ) : null}
+
+                  <Button
+                    variant="primary"
+                    className="w-full"
+                    onClick={() => {
+                      setWizardStep(4);
+                    }}
+                  >
+                    Continue to Step 4 — First Scan ({String(libraries.length)}{' '}
+                    Libraries)
+                  </Button>
                 </div>
-
-                {/* Interactive Checklist Cards */}
-                <div className="space-y-2.5">
-                  <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5 flex items-start gap-3">
-                    <span className="w-7 h-7 rounded-lg bg-brand/15 border border-brand/30 text-brand font-mono text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
-                      01
-                    </span>
-                    <div className="text-xs">
-                      <p className="font-semibold text-white">
-                        Permanent Setup Lock
-                      </p>
-                      <p className="text-studio-muted mt-0.5 leading-relaxed">
-                        Creating the first administrator permanently locks{' '}
-                        <code className="font-mono text-brand">/api/setup</code>{' '}
-                        in SQLite.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5 flex items-start gap-3">
-                    <span className="w-7 h-7 rounded-lg bg-brand/15 border border-brand/30 text-brand font-mono text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
-                      02
-                    </span>
-                    <div className="text-xs">
-                      <p className="font-semibold text-white">
-                        Mounted Volume Browser &amp; CC0 Studio-Demo
-                      </p>
-                      <p className="text-studio-muted mt-0.5 leading-relaxed">
-                        Browse folders safely inside your configured{' '}
-                        <code className="font-mono text-brand">MEDIA_ROOT</code>{' '}
-                        volume or generate a 5-track CC0 Studio Reference
-                        Library.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5 flex items-start gap-3">
-                    <span className="w-7 h-7 rounded-lg bg-brand/15 border border-brand/30 text-brand font-mono text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
-                      03
-                    </span>
-                    <div className="text-xs">
-                      <p className="font-semibold text-white">
-                        Home Screen PWA &amp; OpenSubsonic API
-                      </p>
-                      <p className="text-studio-muted mt-0.5 leading-relaxed">
-                        Install {brandName} as a standalone app on iOS, Android,
-                        or desktop and connect mobile Subsonic players.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                <Button
-                  variant="primary"
-                  className="w-full"
-                  onClick={() => {
-                    setWizardStep(2);
-                  }}
-                >
-                  Continue to Step 2 — Create Administrator
-                </Button>
-              </div>
-            ) : wizardStep === 2 ? (
-              <form
-                onSubmit={handleSetupSubmit}
-                className="space-y-4"
-                noValidate
-              >
-                <div className="flex items-center justify-between">
+              ) : wizardStep === 4 ? (
+                <div className="space-y-4">
                   <div>
-                    <span className="text-[10px] font-mono uppercase tracking-wider text-brand">
-                      Step 2 of 6 — Security Vault
-                    </span>
-                    <h3 className="text-lg font-bold text-white mt-0.5">
-                      Step 1 — Create Administrator
+                    <p className="text-[10px] font-mono uppercase tracking-wider text-brand">
+                      Step 4 of 6 — Initial Library Scan
+                    </p>
+                    <h3 className="mt-1 text-lg font-bold text-white">
+                      Scan Your Audio Libraries
                     </h3>
+                    <p className="text-studio-muted mt-1 text-xs">
+                      Extracts tags, multi-artist credits, ReplayGain loudness,
+                      and cover art thumbnails into SQLite FTS5.
+                    </p>
                   </div>
+
+                  <Button
+                    variant="primary"
+                    disabled={isScanning || libraries.length === 0}
+                    className="w-full"
+                    onClick={() => {
+                      void handleStartWizardScan();
+                    }}
+                  >
+                    {isScanning
+                      ? 'Scanning Audio Files…'
+                      : 'Start First Scan Now'}
+                  </Button>
+
+                  {scanError ? (
+                    <p
+                      role="alert"
+                      className="sn-text-danger rounded-xl border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
+                    >
+                      {scanError}
+                    </p>
+                  ) : null}
+
+                  {scanRuns.length > 0 ? (
+                    <div className="space-y-2 rounded-2xl bg-black/30 border border-white/10 p-4 text-xs">
+                      <p className="font-semibold text-white">
+                        Latest Scan Results
+                      </p>
+                      {scanRuns.slice(0, 3).map((run) => (
+                        <div
+                          key={run.id}
+                          className="font-mono space-y-1 border-t border-white/10 pt-2"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-semibold uppercase text-emerald-400">
+                              Status: {run.status}
+                            </span>
+                            <span className="text-white">
+                              Examined: {String(run.filesScanned)} files
+                            </span>
+                          </div>
+                          <p className="text-studio-muted">
+                            Added: +{String(run.tracksAdded)} · Updated:{' '}
+                            {String(run.tracksUpdated)} · Errors:{' '}
+                            {String(run.errorCount)}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  <Button
+                    variant="secondary"
+                    className="w-full"
+                    onClick={() => {
+                      setWizardStep(5);
+                    }}
+                  >
+                    Continue to Step 5 — Optional Settings
+                  </Button>
+                </div>
+              ) : wizardStep === 5 ? (
+                <form
+                  onSubmit={handleSaveOptionalSettings}
+                  className="space-y-4"
+                  noValidate
+                >
+                  <div>
+                    <p className="text-[10px] font-mono uppercase tracking-wider text-brand">
+                      Step 5 of 6 — Optional Server Settings
+                    </p>
+                    <h3 className="mt-1 text-lg font-bold text-white">
+                      Transcoding &amp; Metadata Defaults
+                    </h3>
+                    <p className="text-studio-muted mt-1 text-xs">
+                      Configure default transcoding format for mobile clients
+                      and metadata enrichment behavior.
+                    </p>
+                  </div>
+
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold text-white">
+                      Default Transcoding Format
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {(['opus', 'mp3', 'raw'] as const).map((fmt) => (
+                        <Button
+                          key={fmt}
+                          variant={
+                            defaultTranscodeFormat === fmt
+                              ? 'primary'
+                              : 'secondary'
+                          }
+                          onClick={() => {
+                            setDefaultTranscodeFormat(fmt);
+                          }}
+                        >
+                          {fmt.toUpperCase()}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold text-white">
+                      Default Transcoding Bitrate (kbps)
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {([128, 192, 256, 320] as const).map((kbps) => (
+                        <Button
+                          key={kbps}
+                          variant={
+                            defaultTranscodeBitrate === kbps
+                              ? 'primary'
+                              : 'secondary'
+                          }
+                          onClick={() => {
+                            setDefaultTranscodeBitrate(kbps);
+                          }}
+                        >
+                          {String(kbps)} kbps
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <label className="rounded-xl bg-white/[0.04] border border-white/10 flex cursor-pointer items-center gap-3 p-3 text-xs text-white">
+                    <input
+                      type="checkbox"
+                      checked={preferEmbeddedArt}
+                      onChange={(e) => {
+                        setPreferEmbeddedArt(e.target.checked);
+                      }}
+                      className="h-4 w-4 accent-brand"
+                    />
+                    <span>
+                      Prefer embedded audio file artwork over folder images
+                    </span>
+                  </label>
+
+                  <label className="rounded-xl bg-white/[0.04] border border-white/10 flex cursor-pointer items-center gap-3 p-3 text-xs text-white">
+                    <input
+                      type="checkbox"
+                      checked={metadataLookupEnabled}
+                      onChange={(e) => {
+                        setMetadataLookupEnabled(e.target.checked);
+                      }}
+                      className="h-4 w-4 accent-brand"
+                    />
+                    <span>
+                      Enable external MusicBrainz ID tag enrichment lookup
+                    </span>
+                  </label>
+
+                  <div className="flex flex-wrap gap-2 pt-2">
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      disabled={isSavingSettings}
+                      className="flex-1"
+                    >
+                      {isSavingSettings
+                        ? 'Saving…'
+                        : 'Save Settings & Continue'}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={() => {
+                        setWizardStep(6);
+                      }}
+                    >
+                      Skip
+                    </Button>
+                  </div>
+                </form>
+              ) : (
+                <div className="space-y-5">
+                  <div>
+                    <p className="text-[10px] font-mono uppercase tracking-wider text-brand">
+                      Step 6 of 6 — Ready to Stream
+                    </p>
+                    <h3 className="mt-1 text-xl font-bold text-white">
+                      {brandName} Studio is Ready
+                    </h3>
+                    <p className="text-studio-muted mt-1 text-xs leading-relaxed">
+                      First-run setup is permanently locked and your catalog is
+                      ready for playback.
+                    </p>
+                  </div>
+
+                  <div className="rounded-2xl bg-white/[0.04] border border-white/10 space-y-3 p-4">
+                    <h4 className="text-sm font-bold text-white">
+                      Install {brandName} to Your Home Screen (PWA)
+                    </h4>
+                    <p className="text-studio-muted text-xs leading-relaxed">
+                      {brandName} includes a Web App Manifest and Service Worker
+                      for standalone full-screen playback and lock-screen media
+                      controls:
+                    </p>
+                    <ul className="space-y-1.5 text-xs text-studio-light">
+                      <li>
+                        • <strong>iOS / iPadOS (Safari):</strong> Tap{' '}
+                        <strong>Share</strong> in the toolbar, then tap{' '}
+                        <strong>Add to Home Screen</strong>.
+                      </li>
+                      <li>
+                        • <strong>Android (Chrome):</strong> Tap the browser
+                        menu and select <strong>Install App</strong>.
+                      </li>
+                      <li>
+                        • <strong>Desktop (Chrome / Edge):</strong> Click the{' '}
+                        <strong>Install {brandName}</strong> icon in the address
+                        bar.
+                      </li>
+                    </ul>
+
+                    {deferredPrompt && !pwaInstalled ? (
+                      <Button
+                        variant="secondary"
+                        onClick={() => {
+                          void handleInstallPwaClick();
+                        }}
+                      >
+                        Install {brandName} App Now
+                      </Button>
+                    ) : null}
+                  </div>
+
+                  <Button
+                    variant="primary"
+                    className="w-full"
+                    onClick={() => {
+                      if (createdAdmin) {
+                        onAuthenticated(createdAdmin, true);
+                      } else {
+                        void handleQuickStudioPreviewLogin();
+                      }
+                    }}
+                  >
+                    Finish Wizard &amp; Open Studio Player
+                  </Button>
+                </div>
+              )
+            ) : (
+              <div className="space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Tabs
+                    ariaLabel="Authentication mode"
+                    activeId={authMode}
+                    onChange={(id) => {
+                      setAuthMode(id as 'login' | 'invite');
+                      setFormError(null);
+                    }}
+                    items={[
+                      { id: 'login', label: 'Sign In' },
+                      { id: 'invite', label: 'Redeem Invite' },
+                    ]}
+                  />
+
                   <button
                     type="button"
-                    onClick={handleGenerateStrongPassphrase}
-                    className="px-2.5 py-1 rounded-lg bg-brand/15 hover:bg-brand/25 border border-brand/30 text-[11px] font-mono text-brand transition cursor-pointer"
+                    onClick={() => {
+                      void handleStartInteractiveOnboarding();
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl bg-brand/10 hover:bg-brand/20 border border-brand/30 text-[11px] font-mono text-brand transition cursor-pointer"
                   >
-                    ⚡ Passphrase generieren
+                    ✦ Setup-Assistent (6 Schritte)
                   </button>
                 </div>
 
-                <p className="text-studio-muted text-xs">
-                  Once created, first-run setup is permanently locked in SQLite.
-                </p>
-
-                <Input
-                  label="Administrator Username"
-                  name="username"
-                  autoComplete="username"
-                  placeholder="admin"
-                  value={username}
-                  onChange={(e) => {
-                    setUsername(e.target.value);
-                  }}
-                />
-
-                <div className="space-y-1.5">
-                  <div className="relative">
+                {authMode === 'login' ? (
+                  <form
+                    onSubmit={handleLoginSubmit}
+                    className="space-y-4"
+                    noValidate
+                  >
                     <Input
-                      label="Administrator Password"
+                      label="Username"
+                      name="username"
+                      autoComplete="username"
+                      placeholder="Enter your username"
+                      value={username}
+                      onChange={(e) => {
+                        setUsername(e.target.value);
+                      }}
+                    />
+
+                    <div className="relative">
+                      <Input
+                        label="Password"
+                        name="password"
+                        type={showPassword ? 'text' : 'password'}
+                        autoComplete="current-password"
+                        placeholder="Enter your password"
+                        value={password}
+                        onChange={(e) => {
+                          setPassword(e.target.value);
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowPassword((prev) => !prev);
+                        }}
+                        className="absolute right-3 top-8 text-[11px] font-mono text-studio-muted hover:text-white cursor-pointer"
+                      >
+                        {showPassword ? 'Hide' : 'Show'}
+                      </button>
+                    </div>
+
+                    {formError ? (
+                      <p
+                        role="alert"
+                        className="sn-text-danger rounded-xl border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
+                      >
+                        {formError}
+                      </p>
+                    ) : null}
+
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      disabled={isSubmitting}
+                      className="w-full"
+                    >
+                      {isSubmitting ? 'Signing In…' : 'Sign In'}
+                    </Button>
+
+                    <div className="pt-2 border-t border-white/10">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={isSubmitting}
+                        onClick={() => {
+                          void handleQuickStudioPreviewLogin();
+                        }}
+                        className="w-full"
+                      >
+                        Studio-Vorschau direkt öffnen (Admin Demo)
+                      </Button>
+                    </div>
+                  </form>
+                ) : (
+                  <form
+                    onSubmit={handleRedeemInviteSubmit}
+                    className="space-y-4"
+                    noValidate
+                  >
+                    <Input
+                      label="Single-Use Invitation Token"
+                      name="invitationToken"
+                      placeholder="snr_inv_..."
+                      value={invitationToken}
+                      onChange={(e) => {
+                        setInvitationToken(e.target.value);
+                      }}
+                    />
+
+                    <Input
+                      label="Choose Username"
+                      name="username"
+                      autoComplete="username"
+                      placeholder="Minimum 3 characters"
+                      value={username}
+                      onChange={(e) => {
+                        setUsername(e.target.value);
+                      }}
+                    />
+
+                    <Input
+                      label="Choose Password"
                       name="password"
                       type={showPassword ? 'text' : 'password'}
                       autoComplete="new-password"
@@ -865,736 +1588,31 @@ export function AuthSetupView({
                         setPassword(e.target.value);
                       }}
                     />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowPassword((prev) => !prev);
-                      }}
-                      className="absolute right-3 top-8 text-[11px] font-mono text-studio-muted hover:text-white cursor-pointer"
-                    >
-                      {showPassword ? 'Hide' : 'Show'}
-                    </button>
-                  </div>
 
-                  {/* 5-Segment Studio dB Entropy Meter */}
-                  <div
-                    className="grid grid-cols-5 gap-1.5 pt-1"
-                    aria-hidden="true"
-                  >
-                    {[1, 2, 3, 4, 5].map((bar) => (
-                      <div
-                        key={bar}
-                        className={`h-1.5 rounded-full transition-all ${
-                          password.length > 0 && bar <= passwordStrength.score
-                            ? bar >= 4
-                              ? 'bg-emerald-400'
-                              : 'bg-brand'
-                            : 'bg-white/10'
-                        }`}
-                      />
-                    ))}
-                  </div>
-                  <div className="flex items-center justify-between text-xs">
-                    <p className="text-studio-muted">
-                      Strength:{' '}
-                      <span className="font-semibold text-white">
-                        {passwordStrength.label}
-                      </span>
-                    </p>
-                    <span className="font-mono text-[10px] text-studio-muted">
-                      Argon2id (64 MiB, t=3)
-                    </span>
-                  </div>
-                </div>
-
-                {setupTokenRequired ? (
-                  <Input
-                    label="First-Run Setup Token"
-                    name="setupToken"
-                    placeholder="Printed in server startup log"
-                    value={setupToken}
-                    onChange={(e) => {
-                      setSetupToken(e.target.value);
-                    }}
-                  />
-                ) : null}
-
-                <label className="rounded-2xl bg-white/[0.04] hover:bg-white/[0.07] border border-white/10 flex cursor-pointer items-start gap-3 p-3.5 text-sm transition">
-                  <input
-                    type="checkbox"
-                    checked={seedDemoLibrary}
-                    onChange={(e) => {
-                      setSeedDemoLibrary(e.target.checked);
-                    }}
-                    className="mt-1 h-4 w-4 accent-brand"
-                  />
-                  <span>
-                    <span className="block font-semibold text-white text-xs">
-                      Seed &amp; Scan Studio Reference Library (CC0)
-                    </span>
-                    <span className="text-studio-muted mt-0.5 block text-xs leading-relaxed">
-                      Generates 5 multi-artist, multi-disc synthesized WAV
-                      tracks with embedded cover art and ReplayGain tags so you
-                      can test playback immediately.
-                    </span>
-                  </span>
-                </label>
-
-                {formError ? (
-                  <p
-                    role="alert"
-                    className="sn-text-danger rounded-xl border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
-                  >
-                    {formError}
-                  </p>
-                ) : null}
-
-                <div className="space-y-2 pt-1">
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    disabled={isSubmitting}
-                    className="w-full"
-                  >
-                    {isSubmitting
-                      ? 'Initializing Server…'
-                      : 'Complete Setup & Enter Studio'}
-                  </Button>
-
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={isSubmitting}
-                    className="w-full"
-                    onClick={() => {
-                      void createAdminAccount(true);
-                    }}
-                  >
-                    Create Admin &amp; Configure Folders (Guided Wizard)
-                  </Button>
-                </div>
-              </form>
-            ) : wizardStep === 3 ? (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-[10px] font-mono uppercase tracking-wider text-brand">
-                      Step 3 of 6 — Library Folders
-                    </p>
-                    <h3 className="mt-0.5 text-lg font-bold text-white">
-                      Pick Library Folders from Mounted Volume
-                    </h3>
-                  </div>
-                  <Button
-                    variant="secondary"
-                    onClick={() => {
-                      void handleSeedDemoInStep3();
-                    }}
-                  >
-                    + CC0 Demo-Archiv
-                  </Button>
-                </div>
-
-                <p className="text-studio-muted text-xs">
-                  Browse folders inside your server&apos;s{' '}
-                  <code className="font-mono text-white">MEDIA_ROOT</code> (
-                  <code className="font-mono text-brand">
-                    {browseData?.mediaRoot ?? './music'}
-                  </code>
-                  ).
-                </p>
-
-                <div className="rounded-2xl bg-black/30 border border-white/10 p-3.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
-                    <div className="min-w-0">
-                      <p className="text-[10px] font-mono uppercase text-studio-muted">
-                        Current Directory
+                    {formError ? (
+                      <p
+                        role="alert"
+                        className="sn-text-danger rounded-xl border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
+                      >
+                        {formError}
                       </p>
-                      <p className="font-mono truncate text-xs font-semibold text-white">
-                        {browseData?.currentPath ?? 'Loading…'}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {browseData?.parentRelativePath !== null &&
-                      browseData?.parentRelativePath !== undefined ? (
-                        <Button
-                          variant="ghost"
-                          onClick={() => {
-                            void loadFolderBrowser(
-                              browseData.parentRelativePath ?? '',
-                            );
-                          }}
-                        >
-                          Up One Folder
-                        </Button>
-                      ) : null}
-                      <Button
-                        variant="secondary"
-                        onClick={() => {
-                          if (browseData) {
-                            setNewLibPath(browseData.currentPath);
-                            setNewLibName(
-                              browseData.relativePath
-                                ? (browseData.relativePath.split('/').pop() ??
-                                    'Audio Library')
-                                : 'Main Audio Library',
-                            );
-                          }
-                        }}
-                      >
-                        Use Current Folder
-                      </Button>
-                    </div>
-                  </div>
+                    ) : null}
 
-                  {isBrowsing ? (
-                    <p className="text-studio-muted py-3 text-xs">
-                      Reading mounted volume directories…
-                    </p>
-                  ) : browseData && browseData.directories.length > 0 ? (
-                    <ul className="max-h-44 divide-y divide-white/5 overflow-y-auto border-t border-white/10 pt-2">
-                      {browseData.directories.map((dir) => (
-                        <li
-                          key={dir.relativePath}
-                          className="flex items-center justify-between gap-2 py-2 text-xs"
-                        >
-                          <div className="min-w-0">
-                            <p className="truncate font-semibold text-white">
-                              📁 {dir.name}
-                            </p>
-                            <p className="text-studio-muted font-mono text-[11px]">
-                              {String(dir.audioFileCount)} audio files in folder
-                            </p>
-                          </div>
-                          <div className="flex shrink-0 items-center gap-1.5">
-                            <Button
-                              variant="ghost"
-                              onClick={() => {
-                                void loadFolderBrowser(dir.relativePath);
-                              }}
-                            >
-                              Browse
-                            </Button>
-                            <Button
-                              variant="secondary"
-                              onClick={() => {
-                                setNewLibPath(dir.fullPath);
-                                setNewLibName(dir.name);
-                              }}
-                            >
-                              Select
-                            </Button>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <div className="border-t border-white/10 pt-3 text-xs">
-                      <p className="text-studio-muted">
-                        No subdirectories found in this folder (
-                        {String(browseData?.audioFileCount ?? 0)} direct audio
-                        files).
-                      </p>
-                      <div className="mt-2">
-                        <Button
-                          variant="secondary"
-                          onClick={() => {
-                            void handleSeedDemoInStep3();
-                          }}
-                        >
-                          Seed CC0 Studio Reference Library in MEDIA_ROOT
-                        </Button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <form
-                  onSubmit={handleAddLibraryInWizard}
-                  className="space-y-3 rounded-2xl bg-white/[0.03] border border-white/10 p-3.5"
-                  noValidate
-                >
-                  <Input
-                    label="Library Name"
-                    placeholder="Lossless Archive"
-                    value={newLibName}
-                    onChange={(e) => {
-                      setNewLibName(e.target.value);
-                    }}
-                  />
-                  <Input
-                    label="Selected Folder Path (inside MEDIA_ROOT)"
-                    placeholder={browseData?.mediaRoot ?? '/data/music'}
-                    value={newLibPath}
-                    onChange={(e) => {
-                      setNewLibPath(e.target.value);
-                    }}
-                  />
-                  <Button type="submit" variant="secondary">
-                    Register Selected Folder
-                  </Button>
-                </form>
-
-                {libraries.length > 0 ? (
-                  <div className="space-y-1.5">
-                    <p className="text-[10px] font-mono text-studio-muted uppercase tracking-wider">
-                      Registered Libraries ({String(libraries.length)})
-                    </p>
-                    <ul className="divide-y divide-white/5 rounded-xl border border-white/10 bg-black/20 text-xs">
-                      {libraries.map((lib) => (
-                        <li
-                          key={lib.id}
-                          className="flex items-center justify-between px-3 py-2"
-                        >
-                          <span className="font-semibold text-white">
-                            {lib.name}
-                          </span>
-                          <span className="font-mono text-studio-muted truncate pl-2">
-                            {lib.rootPath}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : null}
-
-                {step3Error ? (
-                  <p
-                    role="alert"
-                    className="sn-text-danger rounded-xl border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
-                  >
-                    {step3Error}
-                  </p>
-                ) : null}
-
-                <Button
-                  variant="primary"
-                  className="w-full"
-                  onClick={() => {
-                    setWizardStep(4);
-                  }}
-                >
-                  Continue to Step 4 — First Scan ({String(libraries.length)}{' '}
-                  Libraries)
-                </Button>
-              </div>
-            ) : wizardStep === 4 ? (
-              <div className="space-y-4">
-                <div>
-                  <p className="text-[10px] font-mono uppercase tracking-wider text-brand">
-                    Step 4 of 6 — Initial Library Scan
-                  </p>
-                  <h3 className="mt-1 text-lg font-bold text-white">
-                    Scan Your Audio Libraries
-                  </h3>
-                  <p className="text-studio-muted mt-1 text-xs">
-                    Extracts tags, multi-artist credits, ReplayGain loudness,
-                    and cover art thumbnails into SQLite FTS5.
-                  </p>
-                </div>
-
-                <Button
-                  variant="primary"
-                  disabled={isScanning || libraries.length === 0}
-                  className="w-full"
-                  onClick={() => {
-                    void handleStartWizardScan();
-                  }}
-                >
-                  {isScanning
-                    ? 'Scanning Audio Files…'
-                    : 'Start First Scan Now'}
-                </Button>
-
-                {scanError ? (
-                  <p
-                    role="alert"
-                    className="sn-text-danger rounded-xl border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
-                  >
-                    {scanError}
-                  </p>
-                ) : null}
-
-                {scanRuns.length > 0 ? (
-                  <div className="space-y-2 rounded-2xl bg-black/30 border border-white/10 p-4 text-xs">
-                    <p className="font-semibold text-white">
-                      Latest Scan Results
-                    </p>
-                    {scanRuns.slice(0, 3).map((run) => (
-                      <div
-                        key={run.id}
-                        className="font-mono space-y-1 border-t border-white/10 pt-2"
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="font-semibold uppercase text-emerald-400">
-                            Status: {run.status}
-                          </span>
-                          <span className="text-white">
-                            Examined: {String(run.filesScanned)} files
-                          </span>
-                        </div>
-                        <p className="text-studio-muted">
-                          Added: +{String(run.tracksAdded)} · Updated:{' '}
-                          {String(run.tracksUpdated)} · Errors:{' '}
-                          {String(run.errorCount)}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-
-                <Button
-                  variant="secondary"
-                  className="w-full"
-                  onClick={() => {
-                    setWizardStep(5);
-                  }}
-                >
-                  Continue to Step 5 — Optional Settings
-                </Button>
-              </div>
-            ) : wizardStep === 5 ? (
-              <form
-                onSubmit={handleSaveOptionalSettings}
-                className="space-y-4"
-                noValidate
-              >
-                <div>
-                  <p className="text-[10px] font-mono uppercase tracking-wider text-brand">
-                    Step 5 of 6 — Optional Server Settings
-                  </p>
-                  <h3 className="mt-1 text-lg font-bold text-white">
-                    Transcoding &amp; Metadata Defaults
-                  </h3>
-                  <p className="text-studio-muted mt-1 text-xs">
-                    Configure default transcoding format for mobile clients and
-                    metadata enrichment behavior.
-                  </p>
-                </div>
-
-                <div className="space-y-2">
-                  <p className="text-xs font-semibold text-white">
-                    Default Transcoding Format
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {(['opus', 'mp3', 'raw'] as const).map((fmt) => (
-                      <Button
-                        key={fmt}
-                        variant={
-                          defaultTranscodeFormat === fmt
-                            ? 'primary'
-                            : 'secondary'
-                        }
-                        onClick={() => {
-                          setDefaultTranscodeFormat(fmt);
-                        }}
-                      >
-                        {fmt.toUpperCase()}
-                      </Button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <p className="text-xs font-semibold text-white">
-                    Default Transcoding Bitrate (kbps)
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {([128, 192, 256, 320] as const).map((kbps) => (
-                      <Button
-                        key={kbps}
-                        variant={
-                          defaultTranscodeBitrate === kbps
-                            ? 'primary'
-                            : 'secondary'
-                        }
-                        onClick={() => {
-                          setDefaultTranscodeBitrate(kbps);
-                        }}
-                      >
-                        {String(kbps)} kbps
-                      </Button>
-                    ))}
-                  </div>
-                </div>
-
-                <label className="rounded-xl bg-white/[0.04] border border-white/10 flex cursor-pointer items-center gap-3 p-3 text-xs text-white">
-                  <input
-                    type="checkbox"
-                    checked={preferEmbeddedArt}
-                    onChange={(e) => {
-                      setPreferEmbeddedArt(e.target.checked);
-                    }}
-                    className="h-4 w-4 accent-brand"
-                  />
-                  <span>
-                    Prefer embedded audio file artwork over folder images
-                  </span>
-                </label>
-
-                <label className="rounded-xl bg-white/[0.04] border border-white/10 flex cursor-pointer items-center gap-3 p-3 text-xs text-white">
-                  <input
-                    type="checkbox"
-                    checked={metadataLookupEnabled}
-                    onChange={(e) => {
-                      setMetadataLookupEnabled(e.target.checked);
-                    }}
-                    className="h-4 w-4 accent-brand"
-                  />
-                  <span>
-                    Enable external MusicBrainz ID tag enrichment lookup
-                  </span>
-                </label>
-
-                <div className="flex flex-wrap gap-2 pt-2">
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    disabled={isSavingSettings}
-                    className="flex-1"
-                  >
-                    {isSavingSettings ? 'Saving…' : 'Save Settings & Continue'}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() => {
-                      setWizardStep(6);
-                    }}
-                  >
-                    Skip
-                  </Button>
-                </div>
-              </form>
-            ) : (
-              <div className="space-y-5">
-                <div>
-                  <p className="text-[10px] font-mono uppercase tracking-wider text-brand">
-                    Step 6 of 6 — Ready to Stream
-                  </p>
-                  <h3 className="mt-1 text-xl font-bold text-white">
-                    {brandName} Studio is Ready
-                  </h3>
-                  <p className="text-studio-muted mt-1 text-xs leading-relaxed">
-                    First-run setup is permanently locked and your catalog is
-                    ready for playback.
-                  </p>
-                </div>
-
-                <div className="rounded-2xl bg-white/[0.04] border border-white/10 space-y-3 p-4">
-                  <h4 className="text-sm font-bold text-white">
-                    Install {brandName} to Your Home Screen (PWA)
-                  </h4>
-                  <p className="text-studio-muted text-xs leading-relaxed">
-                    {brandName} includes a Web App Manifest and Service Worker
-                    for standalone full-screen playback and lock-screen media
-                    controls:
-                  </p>
-                  <ul className="space-y-1.5 text-xs text-studio-light">
-                    <li>
-                      • <strong>iOS / iPadOS (Safari):</strong> Tap{' '}
-                      <strong>Share</strong> in the toolbar, then tap{' '}
-                      <strong>Add to Home Screen</strong>.
-                    </li>
-                    <li>
-                      • <strong>Android (Chrome):</strong> Tap the browser menu
-                      and select <strong>Install App</strong>.
-                    </li>
-                    <li>
-                      • <strong>Desktop (Chrome / Edge):</strong> Click the{' '}
-                      <strong>Install {brandName}</strong> icon in the address
-                      bar.
-                    </li>
-                  </ul>
-
-                  {deferredPrompt && !pwaInstalled ? (
                     <Button
-                      variant="secondary"
-                      onClick={() => {
-                        void handleInstallPwaClick();
-                      }}
-                    >
-                      Install {brandName} App Now
-                    </Button>
-                  ) : null}
-                </div>
-
-                <Button
-                  variant="primary"
-                  className="w-full"
-                  onClick={() => {
-                    if (createdAdmin) {
-                      onAuthenticated(createdAdmin, true);
-                    } else {
-                      void handleQuickStudioPreviewLogin();
-                    }
-                  }}
-                >
-                  Finish Wizard &amp; Open Studio Player
-                </Button>
-              </div>
-            )
-          ) : (
-            <div className="space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <Tabs
-                  ariaLabel="Authentication mode"
-                  activeId={authMode}
-                  onChange={(id) => {
-                    setAuthMode(id as 'login' | 'invite');
-                    setFormError(null);
-                  }}
-                  items={[
-                    { id: 'login', label: 'Sign In' },
-                    { id: 'invite', label: 'Redeem Invite' },
-                  ]}
-                />
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    void handleStartInteractiveOnboarding();
-                  }}
-                  className="px-2.5 py-1.5 rounded-xl bg-brand/10 hover:bg-brand/20 border border-brand/30 text-[11px] font-mono text-brand transition cursor-pointer"
-                >
-                  ✦ Setup-Assistent (6 Schritte)
-                </button>
-              </div>
-
-              {authMode === 'login' ? (
-                <form
-                  onSubmit={handleLoginSubmit}
-                  className="space-y-4"
-                  noValidate
-                >
-                  <Input
-                    label="Username"
-                    name="username"
-                    autoComplete="username"
-                    placeholder="Enter your username"
-                    value={username}
-                    onChange={(e) => {
-                      setUsername(e.target.value);
-                    }}
-                  />
-
-                  <div className="relative">
-                    <Input
-                      label="Password"
-                      name="password"
-                      type={showPassword ? 'text' : 'password'}
-                      autoComplete="current-password"
-                      placeholder="Enter your password"
-                      value={password}
-                      onChange={(e) => {
-                        setPassword(e.target.value);
-                      }}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowPassword((prev) => !prev);
-                      }}
-                      className="absolute right-3 top-8 text-[11px] font-mono text-studio-muted hover:text-white cursor-pointer"
-                    >
-                      {showPassword ? 'Hide' : 'Show'}
-                    </button>
-                  </div>
-
-                  {formError ? (
-                    <p
-                      role="alert"
-                      className="sn-text-danger rounded-xl border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
-                    >
-                      {formError}
-                    </p>
-                  ) : null}
-
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    disabled={isSubmitting}
-                    className="w-full"
-                  >
-                    {isSubmitting ? 'Signing In…' : 'Sign In'}
-                  </Button>
-
-                  <div className="pt-2 border-t border-white/10">
-                    <Button
-                      type="button"
-                      variant="secondary"
+                      type="submit"
+                      variant="primary"
                       disabled={isSubmitting}
-                      onClick={() => {
-                        void handleQuickStudioPreviewLogin();
-                      }}
                       className="w-full"
                     >
-                      Studio-Vorschau direkt öffnen (Admin Demo)
+                      {isSubmitting
+                        ? 'Redeeming Invitation…'
+                        : 'Create Account & Sign In'}
                     </Button>
-                  </div>
-                </form>
-              ) : (
-                <form
-                  onSubmit={handleRedeemInviteSubmit}
-                  className="space-y-4"
-                  noValidate
-                >
-                  <Input
-                    label="Single-Use Invitation Token"
-                    name="invitationToken"
-                    placeholder="snr_inv_..."
-                    value={invitationToken}
-                    onChange={(e) => {
-                      setInvitationToken(e.target.value);
-                    }}
-                  />
-
-                  <Input
-                    label="Choose Username"
-                    name="username"
-                    autoComplete="username"
-                    placeholder="Minimum 3 characters"
-                    value={username}
-                    onChange={(e) => {
-                      setUsername(e.target.value);
-                    }}
-                  />
-
-                  <Input
-                    label="Choose Password"
-                    name="password"
-                    type={showPassword ? 'text' : 'password'}
-                    autoComplete="new-password"
-                    placeholder="Minimum 8 characters"
-                    value={password}
-                    onChange={(e) => {
-                      setPassword(e.target.value);
-                    }}
-                  />
-
-                  {formError ? (
-                    <p
-                      role="alert"
-                      className="sn-text-danger rounded-xl border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
-                    >
-                      {formError}
-                    </p>
-                  ) : null}
-
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    disabled={isSubmitting}
-                    className="w-full"
-                  >
-                    {isSubmitting
-                      ? 'Redeeming Invitation…'
-                      : 'Create Account & Sign In'}
-                  </Button>
-                </form>
-              )}
-            </div>
-          )}
+                  </form>
+                )}
+              </div>
+            )}
+          </div>
         </section>
       </main>
     </div>

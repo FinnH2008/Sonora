@@ -264,9 +264,10 @@ export function HomeCatalogView(props: CatalogSharedProps) {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {resumeCards.map((card) => (
+            {resumeCards.map((card, cardIdx) => (
               <div
                 key={card.track.id}
+                style={{ animationDelay: `${String(cardIdx * 55)}ms` }}
                 onClick={() => {
                   if (card.isActiveTrack) {
                     player.togglePlayPause();
@@ -286,7 +287,11 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                     }
                   }
                 }}
-                className="group bg-white/5 hover:bg-white/10 border border-white/5 hover:border-brand/30 rounded-2xl p-3.5 transition-all duration-300 cursor-pointer flex flex-col justify-between"
+                className={`sn-card-enter sn-card-interactive group bg-white/5 hover:bg-white/10 border rounded-2xl p-3.5 cursor-pointer flex flex-col justify-between ${
+                  card.isActiveTrack
+                    ? 'border-brand/50 bg-white/[0.08]'
+                    : 'border-white/5 hover:border-brand/30'
+                }`}
               >
                 <div>
                   <div className="relative aspect-square rounded-xl overflow-hidden mb-3 bg-studio-elevated shadow-md">
@@ -300,7 +305,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                       }
                       tint={card.tint}
                       size="fill"
-                      className="border-0 rounded-none transition-transform duration-500 group-hover:scale-105"
+                      className="border-0 rounded-none transition-transform duration-500 ease-out group-hover:scale-105"
                     />
                     <button
                       type="button"
@@ -319,8 +324,8 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                       }}
                       className={
                         card.isActiveTrack
-                          ? 'absolute bottom-2.5 right-2.5 w-10 h-10 rounded-full bg-brand text-studio-base flex items-center justify-center shadow-lg shadow-brand/20 transform scale-95 group-hover:scale-100 transition'
-                          : 'absolute bottom-2.5 right-2.5 w-10 h-10 rounded-full bg-black/60 hover:bg-brand text-white hover:text-studio-base backdrop-blur-md flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all shadow-lg'
+                          ? 'sn-playing-glow absolute bottom-2.5 right-2.5 w-10 h-10 rounded-full bg-brand text-studio-base flex items-center justify-center shadow-lg shadow-brand/20 transform scale-95 group-hover:scale-105 active:scale-90 transition-all duration-300'
+                          : 'absolute bottom-2.5 right-2.5 w-10 h-10 rounded-full bg-black/60 hover:bg-brand text-white hover:text-studio-base backdrop-blur-md flex items-center justify-center opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 active:scale-90 transition-all duration-300 shadow-lg'
                       }
                     >
                       {card.isPlayingNow ? (
@@ -342,7 +347,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                       )}
                     </button>
                   </div>
-                  <h3 className="font-semibold text-white text-sm truncate group-hover:text-brand transition">
+                  <h3 className="font-semibold text-white text-sm truncate group-hover:text-brand transition-colors duration-200">
                     {card.track.title}
                   </h3>
                   <p className="text-xs text-studio-muted truncate mt-0.5">
@@ -353,7 +358,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                 <div className="mt-3">
                   <div className="w-full bg-white/10 h-1 rounded-full overflow-hidden">
                     <div
-                      className={`h-full rounded-full ${
+                      className={`h-full rounded-full transition-all duration-500 ease-out ${
                         card.isActiveTrack ? 'bg-brand' : 'bg-white/40'
                       }`}
                       style={{ width: `${String(card.progressPct)}%` }}
@@ -381,7 +386,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-5">
-            {albums.map((album) => {
+            {albums.map((album, albumIdx) => {
               const tint = resolveArtworkTintFromString(album.title);
               const albumArtist = album.albumArtistId
                 ? artistById.get(album.albumArtistId)?.name
@@ -390,6 +395,9 @@ export function HomeCatalogView(props: CatalogSharedProps) {
               return (
                 <div
                   key={album.id}
+                  style={{
+                    animationDelay: `${String(180 + albumIdx * 60)}ms`,
+                  }}
                   onClick={() => {
                     props.onSelectAlbum(album.id);
                   }}
@@ -401,9 +409,9 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                       props.onSelectAlbum(album.id);
                     }
                   }}
-                  className="group cursor-pointer"
+                  className="sn-card-enter sn-card-interactive group cursor-pointer rounded-2xl p-2 -m-2 hover:bg-white/[0.04]"
                 >
-                  <div className="relative aspect-square rounded-xl overflow-hidden bg-studio-surface mb-2.5 border border-white/5">
+                  <div className="relative aspect-square rounded-xl overflow-hidden bg-studio-surface mb-2.5 border border-white/5 group-hover:border-brand/30 transition-colors duration-300">
                     <Cover
                       title={album.title}
                       subtitle={
@@ -419,10 +427,10 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                       }
                       tint={tint}
                       size="fill"
-                      className="border-0 rounded-none transition duration-500 group-hover:scale-105"
+                      className="border-0 rounded-none transition-transform duration-500 ease-out group-hover:scale-105"
                     />
-                    <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                      <span className="w-11 h-11 rounded-full bg-brand text-studio-base flex items-center justify-center shadow-xl transform translate-y-2 group-hover:translate-y-0 transition">
+                    <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-center justify-center">
+                      <span className="w-11 h-11 rounded-full bg-brand text-studio-base flex items-center justify-center shadow-xl transform translate-y-2 scale-90 group-hover:translate-y-0 group-hover:scale-100 transition-all duration-300">
                         <svg
                           className="w-5 h-5 fill-current ml-0.5"
                           viewBox="0 0 24 24"
@@ -433,7 +441,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                       </span>
                     </div>
                   </div>
-                  <h4 className="font-semibold text-white text-xs truncate group-hover:text-brand transition">
+                  <h4 className="font-semibold text-white text-xs truncate group-hover:text-brand transition-colors duration-200">
                     {album.title}
                   </h4>
                   <p className="text-[11px] text-studio-muted truncate">
