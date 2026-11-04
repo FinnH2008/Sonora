@@ -75,16 +75,19 @@ export async function buildServer(
 
   app.addHook('onSend', async (request, reply, payload) => {
     reply.header('X-Content-Type-Options', 'nosniff');
-    reply.header('X-Frame-Options', 'SAMEORIGIN');
+    if (config.NODE_ENV === 'production') {
+      reply.header('X-Frame-Options', 'SAMEORIGIN');
+    }
     reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
     reply.header(
       'Permissions-Policy',
       'camera=(), microphone=(), geolocation=()',
     );
     if (!reply.hasHeader('Content-Security-Policy')) {
+      const frameAncestors = config.NODE_ENV === 'production' ? "'self'" : '*';
       reply.header(
         'Content-Security-Policy',
-        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self'; font-src 'self' data:; frame-ancestors 'self'; base-uri 'self'; form-action 'self'",
+        `default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; media-src 'self' blob: data:; connect-src 'self'; font-src 'self' data: https://fonts.gstatic.com; frame-ancestors ${frameAncestors}; base-uri 'self'; form-action 'self'`,
       );
     }
     if (config.NODE_ENV === 'production') {

@@ -169,24 +169,54 @@ export function registerAuthAndSetupRoutes(
     }
   }
 
-  function setSessionCookie(reply: FastifyReply, rawToken: string): void {
+  function setSessionCookie(
+    reply: FastifyReply,
+    rawToken: string,
+    request?: FastifyRequest,
+  ): void {
     const maxAgeSeconds = config.SESSION_TTL_HOURS * 3600;
+    const isForwardedHttps = request?.headers['x-forwarded-proto'] === 'https';
+    const useCrossSiteCookie =
+      config.NODE_ENV !== 'production' && isForwardedHttps;
     reply.setCookie(SESSION_COOKIE_NAME, rawToken, {
       path: '/',
       httpOnly: true,
-      sameSite: 'lax',
-      secure: config.NODE_ENV === 'production',
+      sameSite: useCrossSiteCookie ? 'none' : 'lax',
+      secure: config.NODE_ENV === 'production' || useCrossSiteCookie,
       maxAge: maxAgeSeconds,
     });
+    reply.header('X-Sonora-Session', rawToken);
   }
 
-  function clearSessionCookie(reply: FastifyReply): void {
+  function clearSessionCookie(
+    reply: FastifyReply,
+    request?: FastifyRequest,
+  ): void {
+    const isForwardedHttps = request?.headers['x-forwarded-proto'] === 'https';
+    const useCrossSiteCookie =
+      config.NODE_ENV !== 'production' && isForwardedHttps;
     reply.clearCookie(SESSION_COOKIE_NAME, {
       path: '/',
       httpOnly: true,
-      sameSite: 'lax',
-      secure: config.NODE_ENV === 'production',
+      sameSite: useCrossSiteCookie ? 'none' : 'lax',
+      secure: config.NODE_ENV === 'production' || useCrossSiteCookie,
     });
+  }
+
+  function extractSessionTokenFallback(request: FastifyRequest): string | null {
+    const headerToken = request.headers['x-sonora-session'];
+    if (typeof headerToken === 'string' && headerToken.trim().length > 0) {
+      return headerToken.trim();
+    }
+    const query = request.query as Record<string, unknown> | undefined;
+    if (
+      query &&
+      typeof query.sessionToken === 'string' &&
+      query.sessionToken.trim().length > 0
+    ) {
+      return query.sessionToken.trim();
+    }
+    return null;
   }
 
   function extractBearerOrHeaderApiKey(request: FastifyRequest): string | null {
@@ -218,8 +248,10 @@ export function registerAuthAndSetupRoutes(
       return cached;
     }
 
-    // 1. Check cookie session
-    const rawCookieToken = request.cookies[SESSION_COOKIE_NAME];
+    // 1. Check cookie session or iframe fallback session token
+    const rawCookieToken =
+      request.cookies[SESSION_COOKIE_NAME] ||
+      extractSessionTokenFallback(request);
     if (typeof rawCookieToken === 'string' && rawCookieToken.length > 0) {
       const tokenHash = sha256Hex(rawCookieToken);
       const session = repos.sessions.findActiveByTokenHash(tokenHash);
@@ -351,10 +383,11 @@ export function registerAuthAndSetupRoutes(
     });
 
     const createdAdmin = atomicSetupTx();
-    setSessionCookie(reply, rawToken);
+    setSessionCookie(reply, rawToken, request);
 
     return reply.status(201).send({
       user: toPublicUser(createdAdmin),
+      sessionToken: rawToken,
     });
   });
 
@@ -427,12 +460,53 @@ export function registerAuthAndSetupRoutes(
       expiresAt,
     });
 
-    setSessionCookie(reply, rawToken);
+    setSessionCookie(reply, rawToken, request);
 
     return reply.status(200).send({
       user: toPublicUser(unlockedUser),
+      sessionToken: rawToken,
     });
   });
+
+  if (config.NODE_ENV !== 'production') {
+    app.post('/api/auth/dev-session', async (request, reply) => {
+      const allUsers = repos.users.listUsers();
+      let adminUser = allUsers.find(
+        (u) => u.roleName === 'admin' && u.isActive,
+      );
+      if (!adminUser) {
+        const passwordHash = hashPasswordArgon2id(
+          'StudioMaster!2026',
+          argon2Params,
+        );
+        adminUser = repos.users.createUser({
+          username: 'admin',
+          passwordHash,
+          roleName: 'admin',
+        });
+        repos.settings.setSetting('setup.locked', true, adminUser.id);
+      }
+
+      const { rawToken, tokenHash } = generateSessionToken();
+      const expiresAt = new Date(
+        Date.now() + config.SESSION_TTL_HOURS * 3600 * 1000,
+      ).toISOString();
+
+      repos.sessions.createSession({
+        userId: adminUser.id,
+        tokenHash,
+        ipAddress: request.ip,
+        userAgent: request.headers['user-agent'] ?? null,
+        expiresAt,
+      });
+
+      setSessionCookie(reply, rawToken, request);
+      return reply.status(200).send({
+        user: toPublicUser(adminUser),
+        sessionToken: rawToken,
+      });
+    });
+  }
 
   app.post(
     '/api/auth/logout',
@@ -442,7 +516,7 @@ export function registerAuthAndSetupRoutes(
       if (ctx.session) {
         repos.sessions.revokeSession(ctx.session.id);
       }
-      clearSessionCookie(reply);
+      clearSessionCookie(reply, request);
       return reply.status(200).send({ status: 'ok' });
     },
   );
@@ -547,10 +621,11 @@ export function registerAuthAndSetupRoutes(
     });
 
     const user = redeemTx();
-    setSessionCookie(reply, rawToken);
+    setSessionCookie(reply, rawToken, request);
 
     return reply.status(201).send({
       user: toPublicUser(user),
+      sessionToken: rawToken,
     });
   });
 

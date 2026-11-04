@@ -531,23 +531,22 @@
   border: 1px solid var(--sn-border-subtle);
 }
 
-/* Persistent Floating Bottom HiFi Player Dock */
+/* Persistent Docked Bottom HiFi Player Bar */
 .sn-mini-player {
   position: fixed;
-  left: 1rem;
-  right: 1rem;
-  bottom: 0.75rem;
+  left: 0;
+  right: 0;
+  bottom: 0;
   z-index: 50;
-  background-color: rgba(17, 19, 21, 0.88);
+  background-color: rgba(24, 27, 30, 0.96);
   backdrop-filter: blur(24px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 1rem;
-  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.65);
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 0;
 }
 
 [data-theme="light"] .sn-mini-player {
-  background-color: rgba(255, 255, 255, 0.92);
-  border-color: var(--sn-border-strong);
+  background-color: rgba(255, 255, 255, 0.96);
+  border-top-color: var(--sn-border-strong);
 }
 
 .sn-sheet-backdrop {

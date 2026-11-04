@@ -132,7 +132,6 @@ export function HomeCatalogView(props: CatalogSharedProps) {
   const queryClient = useQueryClient();
   const player = usePlayer();
   const {
-    artists,
     albums,
     tracks,
     isLoading,
@@ -141,53 +140,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
     ratingByTrackId,
   } = useCatalogLookup();
   const [isSeedingDemo, setIsSeedingDemo] = useState(false);
-  const [archiveFilter, setArchiveFilter] = useState<
-    'all' | 'lossless' | 'pcm' | 'compressed'
-  >('all');
   const [showAllTracks, setShowAllTracks] = useState(false);
-  const [playlistPickerTrack, setPlaylistPickerTrack] = useState<Track | null>(
-    null,
-  );
-  const [similarInspectorTrack, setSimilarInspectorTrack] =
-    useState<Track | null>(null);
-
-  async function handleStartTrackRadio(track: Track) {
-    try {
-      const radio = await sonoraApi.getTrackRadio(track.id, 25);
-      const radioTracks = radio.items.map((it) => it.track);
-      if (radioTracks.length > 0) {
-        player.playTrackList(radioTracks, 0, metaByTrackId);
-        pushToast(
-          `Track Radio started from "${track.title}" (${String(radioTracks.length)} tracks)`,
-          'success',
-        );
-      }
-    } catch (err) {
-      pushToast(
-        err instanceof Error ? err.message : 'Failed to start track radio',
-        'danger',
-      );
-    }
-  }
-
-  async function handleStartAlbumRadio(album: Album) {
-    try {
-      const radio = await sonoraApi.getAlbumRadio(album.id, 25);
-      const radioTracks = radio.items.map((it) => it.track);
-      if (radioTracks.length > 0) {
-        player.playTrackList(radioTracks, 0, metaByTrackId);
-        pushToast(
-          `Album Radio started from "${album.title}" (${String(radioTracks.length)} tracks)`,
-          'success',
-        );
-      }
-    } catch (err) {
-      pushToast(
-        err instanceof Error ? err.message : 'Failed to start album radio',
-        'danger',
-      );
-    }
-  }
 
   async function handleSeedDemo() {
     setIsSeedingDemo(true);
@@ -206,7 +159,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
     }
   }
 
-  // Build "Weiterspielen" 4-card resume showcase from catalog tracks/albums
+  // Build "Weiterspielen" 4-card resume showcase (Cover, Titel, Künstler, Fortschrittsbalken)
   const resumeCards = useMemo(() => {
     const sourceTracks = tracks.slice(0, 4);
     const defaultProgress = [62, 35, 80, 18];
@@ -214,7 +167,6 @@ export function HomeCatalogView(props: CatalogSharedProps) {
       const meta = metaByTrackId[track.id];
       const isActiveTrack = player.currentItem?.track.id === track.id;
       const isPlayingNow = isActiveTrack && player.isPlaying;
-      const totalSec = Math.max(1, Math.round(track.durationMs / 1000));
       const pct =
         isActiveTrack && player.durationSec > 0
           ? Math.min(
@@ -225,24 +177,16 @@ export function HomeCatalogView(props: CatalogSharedProps) {
               ),
             )
           : (defaultProgress[idx % defaultProgress.length] ?? 45);
-      const remainingSec = isActiveTrack
-        ? Math.max(0, player.durationSec - player.positionSec)
-        : Math.max(0, Math.round(totalSec * (1 - pct / 100)));
 
       return {
         track,
         idx,
         title: meta?.albumTitle ?? track.title,
         subtitle: meta?.artistCredit ?? 'Studio Artist',
-        badge: formatHiResBadge(track, idx),
         tint: resolveArtworkTintFromString(meta?.albumTitle ?? track.title),
         isActiveTrack,
         isPlayingNow,
         progressPct: pct,
-        trackCounter: `Track ${String(track.trackNumber ?? idx + 1).padStart(2, '0')}/${String(Math.max(tracks.length, 5)).padStart(2, '0')}`,
-        timeLabel: isPlayingNow
-          ? `-${formatDurationSeconds(remainingSec)}`
-          : formatDurationSeconds(totalSec),
       };
     });
   }, [
@@ -253,30 +197,6 @@ export function HomeCatalogView(props: CatalogSharedProps) {
     player.positionSec,
     tracks,
   ]);
-
-  // Filter albums for "Neu im Archiv"
-  const filteredArchiveAlbums = useMemo(() => {
-    return albums.filter((album) => {
-      if (archiveFilter === 'all') return true;
-      const albumTracks = tracks.filter((t) => t.albumId === album.id);
-      const primaryCodec = (albumTracks[0]?.codec ?? 'flac').toLowerCase();
-      if (archiveFilter === 'lossless') {
-        return primaryCodec === 'flac' || primaryCodec === 'alac';
-      }
-      if (archiveFilter === 'pcm') {
-        return (
-          primaryCodec === 'wav' ||
-          primaryCodec === 'pcm' ||
-          primaryCodec === 'dsd'
-        );
-      }
-      return (
-        primaryCodec === 'mp3' ||
-        primaryCodec === 'aac' ||
-        primaryCodec === 'opus'
-      );
-    });
-  }, [albums, archiveFilter, tracks]);
 
   const displayedHistoryTracks = showAllTracks ? tracks : tracks.slice(0, 8);
 
@@ -328,50 +248,19 @@ export function HomeCatalogView(props: CatalogSharedProps) {
       {/* SECTION 1: WEITERSPIELEN (Resume Hero Cards — 4-Column Grid) */}
       {resumeCards.length > 0 ? (
         <section>
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <div className="flex items-center gap-3">
-              <h2 className="text-lg font-semibold text-white tracking-tight">
-                Weiterspielen
-              </h2>
-              <span className="font-mono text-[11px] text-studio-muted">
-                {String(tracks.length)} Master Tracks · {String(albums.length)}{' '}
-                Alben · {String(artists.length)} Künstler
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  player.playTrackList(tracks, 0, metaByTrackId);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-studio-base shadow-sm hover:bg-brand-hover transition cursor-pointer"
-              >
-                <svg
-                  className="w-3.5 h-3.5 fill-current"
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                >
-                  <path d="M8 5v14l11-7z" />
-                </svg>
-                <span>Play All ({String(tracks.length)})</span>
-              </button>
-
-              {props.isAdmin ? (
-                <button
-                  type="button"
-                  disabled={isSeedingDemo}
-                  onClick={() => {
-                    void handleSeedDemo();
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/5 px-3 py-1.5 text-xs font-medium text-studio-light transition cursor-pointer disabled:opacity-50"
-                >
-                  <span>
-                    {isSeedingDemo ? 'Scanning…' : 'Rescan Reference Library'}
-                  </span>
-                </button>
-              ) : null}
-            </div>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-lg font-semibold text-white tracking-tight">
+              Weiterspielen
+            </h2>
+            <button
+              type="button"
+              onClick={() => {
+                player.playTrackList(tracks, 0, metaByTrackId);
+              }}
+              className="text-xs text-studio-muted hover:text-brand transition font-medium cursor-pointer"
+            >
+              Alle abspielen →
+            </button>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
@@ -413,11 +302,6 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                       size="fill"
                       className="border-0 rounded-none transition-transform duration-500 group-hover:scale-105"
                     />
-                    {/* Format Badge */}
-                    <div className="absolute top-2.5 left-2.5 bg-black/60 backdrop-blur-md text-white font-mono text-[10px] px-2 py-0.5 rounded border border-white/10">
-                      {card.badge}
-                    </div>
-                    {/* Play/Pause Button Overlay */}
                     <button
                       type="button"
                       aria-label={
@@ -462,11 +346,11 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                     {card.track.title}
                   </h3>
                   <p className="text-xs text-studio-muted truncate mt-0.5">
-                    {card.subtitle} · {card.title}
+                    {card.subtitle}
                   </p>
                 </div>
 
-                <div className="mt-3 pt-2.5 border-t border-white/5">
+                <div className="mt-3">
                   <div className="w-full bg-white/10 h-1 rounded-full overflow-hidden">
                     <div
                       className={`h-full rounded-full ${
@@ -475,12 +359,6 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                       style={{ width: `${String(card.progressPct)}%` }}
                     />
                   </div>
-                  <div className="flex justify-between items-center mt-1.5 text-[10px] font-mono text-studio-muted">
-                    <span>{card.trackCounter}</span>
-                    <span className={card.isPlayingNow ? 'text-brand' : ''}>
-                      {card.timeLabel}
-                    </span>
-                  </div>
                 </div>
               </div>
             ))}
@@ -488,63 +366,26 @@ export function HomeCatalogView(props: CatalogSharedProps) {
         </section>
       ) : null}
 
-      {/* SECTION 2: NEU IM ARCHIV (Recently Added Albums — 4-Column Grid) */}
+      {/* SECTION 2: NEU IM ARCHIV (Recently Added Albums — Clean 4-Column Grid) */}
       {albums.length > 0 ? (
         <section>
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-4">
+          <div className="flex items-end justify-between gap-3 mb-4">
             <div>
               <h2 className="text-lg font-semibold text-white tracking-tight">
                 Neu im Archiv
               </h2>
               <p className="text-xs text-studio-muted mt-0.5">
-                Kürzlich hinzugefügte Alben in Studio-Qualität (
-                {String(albums.length)} Releases)
+                Kürzlich hinzugefügte Alben
               </p>
-            </div>
-
-            {/* Discreet Format Filter Pills */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(
-                [
-                  { id: 'all', label: 'Alle' },
-                  { id: 'lossless', label: 'FLAC Lossless' },
-                  { id: 'pcm', label: 'DSD / WAV' },
-                  { id: 'compressed', label: 'MP3 / Opus' },
-                ] as const
-              ).map((pill) => {
-                const active = archiveFilter === pill.id;
-                return (
-                  <button
-                    key={pill.id}
-                    type="button"
-                    onClick={() => {
-                      setArchiveFilter(pill.id);
-                    }}
-                    className={
-                      active
-                        ? 'px-2.5 py-1 rounded-lg bg-white/10 text-white text-xs font-medium cursor-pointer'
-                        : 'px-2.5 py-1 rounded-lg bg-transparent hover:bg-white/5 text-studio-muted hover:text-white text-xs font-medium transition cursor-pointer'
-                    }
-                  >
-                    {pill.label}
-                  </button>
-                );
-              })}
             </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-5">
-            {(filteredArchiveAlbums.length > 0
-              ? filteredArchiveAlbums
-              : albums
-            ).map((album, idx) => {
+            {albums.map((album) => {
               const tint = resolveArtworkTintFromString(album.title);
-              const isFav = props.favoriteAlbumIds.has(album.id);
               const albumArtist = album.albumArtistId
                 ? artistById.get(album.albumArtistId)?.name
                 : undefined;
-              const sampleTrack = tracks.find((t) => t.albumId === album.id);
-              const badge = formatHiResBadge(sampleTrack, idx);
 
               return (
                 <div
@@ -580,16 +421,8 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                       size="fill"
                       className="border-0 rounded-none transition duration-500 group-hover:scale-105"
                     />
-                    <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
-                      <button
-                        type="button"
-                        aria-label={`Open ${album.title}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          props.onSelectAlbum(album.id);
-                        }}
-                        className="w-11 h-11 rounded-full bg-brand text-studio-base flex items-center justify-center shadow-xl transform translate-y-2 group-hover:translate-y-0 transition"
-                      >
+                    <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                      <span className="w-11 h-11 rounded-full bg-brand text-studio-base flex items-center justify-center shadow-xl transform translate-y-2 group-hover:translate-y-0 transition">
                         <svg
                           className="w-5 h-5 fill-current ml-0.5"
                           viewBox="0 0 24 24"
@@ -597,54 +430,16 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                         >
                           <path d="M8 5v14l11-7z" />
                         </svg>
-                      </button>
+                      </span>
                     </div>
-                    <span className="absolute bottom-2 left-2 bg-black/70 backdrop-blur-md text-[10px] font-mono text-white/90 px-1.5 py-0.5 rounded">
-                      {badge}
-                    </span>
-                    <button
-                      type="button"
-                      aria-label={
-                        isFav
-                          ? `Remove ${album.title} from favorites`
-                          : `Star ${album.title}`
-                      }
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        props.onToggleFavorite('album', album.id);
-                      }}
-                      className={`absolute top-2 right-2 w-7 h-7 rounded-full bg-black/60 backdrop-blur-md flex items-center justify-center text-xs transition ${
-                        isFav
-                          ? 'text-brand'
-                          : 'text-white/75 opacity-0 group-hover:opacity-100 hover:text-white'
-                      }`}
-                    >
-                      <span aria-hidden="true">{isFav ? '★' : '☆'}</span>
-                    </button>
                   </div>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <h4 className="font-semibold text-white text-xs truncate group-hover:text-brand transition">
-                        {album.title}
-                      </h4>
-                      <p className="text-[11px] text-studio-muted truncate">
-                        {albumArtist ?? 'Sonora Studio'}
-                        {album.releaseYear
-                          ? ` · ${String(album.releaseYear)}`
-                          : ''}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void handleStartAlbumRadio(album);
-                      }}
-                      className="shrink-0 rounded bg-white/5 hover:bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-studio-muted hover:text-white transition"
-                    >
-                      Radio
-                    </button>
-                  </div>
+                  <h4 className="font-semibold text-white text-xs truncate group-hover:text-brand transition">
+                    {album.title}
+                  </h4>
+                  <p className="text-[11px] text-studio-muted truncate">
+                    {albumArtist ?? 'Sonora Studio'}
+                    {album.releaseYear ? ` · ${String(album.releaseYear)}` : ''}
+                  </p>
                 </div>
               );
             })}
@@ -652,7 +447,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
         </section>
       ) : null}
 
-      {/* SECTION 3: WIEDERGABEVERLAUF & MASTER TRACKS TABLE */}
+      {/* SECTION 3: WIEDERGABEVERLAUF (Clean Studio Track Table) */}
       {tracks.length > 0 ? (
         <section>
           <div className="flex items-center justify-between mb-3">
@@ -669,7 +464,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
               >
                 {showAllTracks
                   ? 'Kompakt anzeigen'
-                  : `Alle anzeigen (${String(tracks.length)}) →`}
+                  : `Komplette Historie (${String(tracks.length)}) →`}
               </button>
             ) : null}
           </div>
@@ -690,7 +485,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                     Bitrate
                   </th>
                   <th className="py-2.5 pl-3 pr-3 text-right">Dauer</th>
-                  <th className="py-2.5 pr-3 w-44 text-right">Aktionen</th>
+                  <th className="py-2.5 pr-3 w-12 text-right">♥</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5 text-xs">
@@ -803,60 +598,24 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                           e.stopPropagation();
                         }}
                       >
-                        <div className="inline-flex items-center justify-end gap-1">
-                          <button
-                            type="button"
-                            aria-label={
-                              isStarred
-                                ? `Remove ${track.title} from favorites`
-                                : `Favorite ${track.title}`
-                            }
-                            onClick={() => {
-                              props.onToggleFavorite('track', track.id);
-                            }}
-                            className={`px-1.5 py-1 rounded hover:bg-white/10 transition cursor-pointer ${
-                              isStarred ? 'text-brand' : 'text-studio-muted'
-                            }`}
-                          >
-                            {isStarred ? '♥' : '♡'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              void handleStartTrackRadio(track);
-                            }}
-                            className="px-1.5 py-1 rounded hover:bg-white/10 text-[11px] text-studio-muted hover:text-white transition cursor-pointer"
-                          >
-                            Radio
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSimilarInspectorTrack(track);
-                            }}
-                            className="px-1.5 py-1 rounded hover:bg-white/10 text-[11px] text-studio-muted hover:text-white transition cursor-pointer"
-                          >
-                            Similar
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              player.enqueue(track, meta);
-                            }}
-                            className="px-1.5 py-1 rounded hover:bg-white/10 font-mono text-[10px] text-studio-muted hover:text-white transition cursor-pointer"
-                          >
-                            +Q
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setPlaylistPickerTrack(track);
-                            }}
-                            className="px-1.5 py-1 rounded hover:bg-white/10 font-mono text-[10px] text-studio-muted hover:text-white transition cursor-pointer"
-                          >
-                            +List
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          aria-label={
+                            isStarred
+                              ? `Remove ${track.title} from favorites`
+                              : `Favorite ${track.title}`
+                          }
+                          onClick={() => {
+                            props.onToggleFavorite('track', track.id);
+                          }}
+                          className={`px-1.5 py-1 rounded hover:bg-white/10 transition cursor-pointer ${
+                            isStarred
+                              ? 'text-brand'
+                              : 'text-studio-muted opacity-0 group-hover:opacity-100 hover:text-white'
+                          }`}
+                        >
+                          {isStarred ? '♥' : '♡'}
+                        </button>
                       </td>
                     </tr>
                   );
@@ -866,33 +625,6 @@ export function HomeCatalogView(props: CatalogSharedProps) {
           </div>
         </section>
       ) : null}
-
-      {/* Similar Tracks & Audio DNA Sheet */}
-      <SimilarTracksSheet
-        track={similarInspectorTrack}
-        metaByTrackId={metaByTrackId}
-        currentRating={
-          similarInspectorTrack
-            ? (ratingByTrackId.get(similarInspectorTrack.id) ?? null)
-            : null
-        }
-        onClose={() => {
-          setSimilarInspectorTrack(null);
-        }}
-      />
-
-      {/* Add to Playlist Sheet */}
-      <AddToPlaylistSheet
-        track={playlistPickerTrack}
-        playlists={props.playlists}
-        onClose={() => {
-          setPlaylistPickerTrack(null);
-        }}
-        onAdd={(playlistId, trackId) => {
-          props.onAddTrackToPlaylist(playlistId, trackId);
-          setPlaylistPickerTrack(null);
-        }}
-      />
     </div>
   );
 }
@@ -1489,13 +1221,13 @@ export function SearchCatalogView(
     <div className="space-y-6">
       <div className="sn-surface p-5">
         <Input
-          label="Instant SQLite FTS5 Search"
-          placeholder="Suche nach Alben, Künstlern, Titeln oder Codec (z.B. FLAC)..."
+          label="Bibliothek durchsuchen"
+          placeholder="Alben, Künstler, Titel suchen"
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
           }}
-          helperText="Full-text prefix matching powered by SQLite FTS5 across tracks, albums, and artists."
+          helperText="Volltextsuche über Alben, Künstler und Titel."
         />
       </div>
 

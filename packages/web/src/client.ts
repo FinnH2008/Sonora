@@ -145,9 +145,49 @@ export class SonoraApiClientError extends Error {
   }
 }
 
+const IFRAME_SESSION_STORAGE_KEY = 'sonora_iframe_session_token';
+
+function readStoredSessionToken(): string | undefined {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      const val = sessionStorage.getItem(IFRAME_SESSION_STORAGE_KEY);
+      if (val && val.trim().length > 0) {
+        return val.trim();
+      }
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return undefined;
+}
+
+function writeStoredSessionToken(token: string | null): void {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      if (token) {
+        sessionStorage.setItem(IFRAME_SESSION_STORAGE_KEY, token);
+      } else {
+        sessionStorage.removeItem(IFRAME_SESSION_STORAGE_KEY);
+      }
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
 export function createSonoraApiClient(options: SonoraClientOptions = {}) {
   const baseUrl = (options.baseUrl ?? '').replace(/\/+$/, '');
   const fetchFn = options.fetchImpl ?? fetch;
+  let memorySessionToken: string | undefined = readStoredSessionToken();
+
+  function getActiveSessionToken(): string | undefined {
+    return memorySessionToken ?? readStoredSessionToken();
+  }
+
+  function setActiveSessionToken(token: string | null): void {
+    memorySessionToken = token ?? undefined;
+    writeStoredSessionToken(token);
+  }
 
   async function requestJson<T>(
     path: string,
@@ -158,6 +198,10 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
     if (options.apiKey) {
       headers.set('Authorization', `Bearer ${options.apiKey}`);
     }
+    const activeSessionToken = getActiveSessionToken();
+    if (activeSessionToken && !headers.has('X-Sonora-Session')) {
+      headers.set('X-Sonora-Session', activeSessionToken);
+    }
     if (init.body !== undefined && !headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json');
     }
@@ -167,6 +211,11 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       credentials: 'include',
       headers,
     });
+
+    const returnedSessionHeader = response.headers?.get?.('x-sonora-session');
+    if (returnedSessionHeader && returnedSessionHeader.trim().length > 0) {
+      setActiveSessionToken(returnedSessionHeader.trim());
+    }
 
     if (!response.ok) {
       let code = 'HTTP_ERROR';
@@ -183,7 +232,16 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       throw new SonoraApiClientError(response.status, code, message);
     }
 
-    return (await response.json()) as T;
+    const data = (await response.json()) as T;
+    if (
+      data &&
+      typeof data === 'object' &&
+      'sessionToken' in data &&
+      typeof (data as { sessionToken?: unknown }).sessionToken === 'string'
+    ) {
+      setActiveSessionToken((data as { sessionToken: string }).sessionToken);
+    }
+    return data;
   }
 
   function buildQuery(
@@ -232,10 +290,20 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       });
     },
 
-    logout(): Promise<{ status: string }> {
-      return requestJson<{ status: string }>('/api/auth/logout', {
+    devPreviewLogin(): Promise<{ user: PublicUserDto }> {
+      return requestJson<{ user: PublicUserDto }>('/api/auth/dev-session', {
         method: 'POST',
       });
+    },
+
+    async logout(): Promise<{ status: string }> {
+      try {
+        return await requestJson<{ status: string }>('/api/auth/logout', {
+          method: 'POST',
+        });
+      } finally {
+        setActiveSessionToken(null);
+      }
     },
 
     getMe(): Promise<{ user: PublicUserDto }> {
@@ -791,7 +859,10 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
     },
 
     getJamEventsUrl(sessionId: string): string {
-      const qs = buildQuery({ apiKey: options.apiKey });
+      const qs = buildQuery({
+        apiKey: options.apiKey,
+        sessionToken: getActiveSessionToken(),
+      });
       return `${baseUrl}/api/v1/jams/${encodeURIComponent(sessionId)}/events${qs}`;
     },
 
@@ -837,7 +908,11 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       id: string,
       size: '128' | '256' | '512' | 'original' = '512',
     ): string {
-      const qs = buildQuery({ size, apiKey: options.apiKey });
+      const qs = buildQuery({
+        size,
+        apiKey: options.apiKey,
+        sessionToken: getActiveSessionToken(),
+      });
       return `${baseUrl}/api/v1/cover/${encodeURIComponent(id)}${qs}`;
     },
 
@@ -849,6 +924,7 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
         format: params?.format,
         maxBitrate: params?.maxBitrate,
         apiKey: options.apiKey,
+        sessionToken: getActiveSessionToken(),
       });
       return `${baseUrl}/api/stream/${encodeURIComponent(trackId)}${qs}`;
     },
@@ -873,6 +949,7 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
             : undefined,
         download: params.download ? '1' : undefined,
         apiKey: options.apiKey,
+        sessionToken: getActiveSessionToken(),
       });
       return `${baseUrl}/api/v1/tracks/${encodeURIComponent(trackId)}/render${qs}`;
     },

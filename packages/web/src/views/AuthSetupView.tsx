@@ -43,6 +43,50 @@ export function evaluatePasswordStrength(password: string): {
   return { score, label: 'Acceptable (consider 12+ characters)' };
 }
 
+const WIZARD_STEPS_META: ReadonlyArray<{
+  step: OnboardingStep;
+  shortTitle: string;
+  subtitle: string;
+  badge: string;
+}> = [
+  {
+    step: 1,
+    shortTitle: '1. Welcome',
+    subtitle: 'Architektur & Systemcheck',
+    badge: 'SYSTEM',
+  },
+  {
+    step: 2,
+    shortTitle: '2. Admin Account',
+    subtitle: 'Argon2id Tresor & Lock',
+    badge: 'AUTH',
+  },
+  {
+    step: 3,
+    shortTitle: '3. Library Folders',
+    subtitle: 'MEDIA_ROOT Volume Browser',
+    badge: 'STORAGE',
+  },
+  {
+    step: 4,
+    shortTitle: '4. First Scan',
+    subtitle: 'Audio-Tags & Cover-Index',
+    badge: 'SCANNER',
+  },
+  {
+    step: 5,
+    shortTitle: '5. Settings',
+    subtitle: 'Transcoding & DSP-Defaults',
+    badge: 'AUDIO',
+  },
+  {
+    step: 6,
+    shortTitle: '6. PWA & Finish',
+    subtitle: 'Home-Screen & Studio-Start',
+    badge: 'READY',
+  },
+];
+
 export function AuthSetupView({
   brandName,
   setupRequired,
@@ -54,14 +98,21 @@ export function AuthSetupView({
 }: AuthSetupViewProps) {
   const { pushToast } = useToast();
 
+  // Interactive mode toggle: allows exploring the 6-step Onboarding Wizard at any time
+  const [interactiveWizardActive, setInteractiveWizardActive] =
+    useState<boolean>(setupRequired);
+
   // Multi-step First-Run Onboarding state
-  const [wizardStep, setWizardStep] = useState<OnboardingStep>(2);
+  const [wizardStep, setWizardStep] = useState<OnboardingStep>(
+    setupRequired ? 2 : 1,
+  );
   const [createdAdmin, setCreatedAdmin] = useState<PublicUserDto | null>(null);
 
-  // Step 2: Admin credentials
+  // Step 2 & Login: Credentials
   const [authMode, setAuthMode] = useState<'login' | 'invite'>('login');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [setupToken, setSetupToken] = useState('');
   const [invitationToken, setInvitationToken] = useState('');
   const [seedDemoLibrary, setSeedDemoLibrary] = useState(true);
@@ -105,6 +156,12 @@ export function AuthSetupView({
   );
 
   useEffect(() => {
+    if (setupRequired) {
+      setInteractiveWizardActive(true);
+    }
+  }, [setupRequired]);
+
+  useEffect(() => {
     const handleBeforeInstall = (e: Event) => {
       e.preventDefault();
       setDeferredPrompt(e as BeforeInstallPromptEvent);
@@ -121,10 +178,23 @@ export function AuthSetupView({
     };
   }, []);
 
+  async function ensureWizardAdminSession(): Promise<PublicUserDto | null> {
+    if (createdAdmin) return createdAdmin;
+    if (setupRequired) return null;
+    try {
+      const res = await sonoraApi.devPreviewLogin();
+      setCreatedAdmin(res.user);
+      return res.user;
+    } catch {
+      return null;
+    }
+  }
+
   async function loadFolderBrowser(subpath: string) {
     setIsBrowsing(true);
     setStep3Error(null);
     try {
+      await ensureWizardAdminSession();
       const [fsRes, libsRes] = await Promise.all([
         sonoraApi.adminBrowseFs(subpath),
         sonoraApi.adminListLibraries(),
@@ -148,8 +218,47 @@ export function AuthSetupView({
     }
   }
 
+  async function handleStartInteractiveOnboarding() {
+    setFormError(null);
+    setInteractiveWizardActive(true);
+    if (!setupRequired && !createdAdmin) {
+      const adminUser = await ensureWizardAdminSession();
+      if (adminUser) {
+        setWizardStep(1);
+        pushToast('Interaktiver 6-Schritte Studio-Assistent geöffnet', 'info');
+      } else {
+        setWizardStep(1);
+      }
+    } else {
+      setWizardStep(1);
+    }
+  }
+
+  function handleGenerateStrongPassphrase() {
+    const words = ['Studio', 'Master', 'Lossless', 'Analog', 'Vinyl', 'Ribbon'];
+    const pick1 = words[Math.floor(Math.random() * words.length)] ?? 'Studio';
+    const pick2 = words[Math.floor(Math.random() * words.length)] ?? 'Master';
+    const digits = String(1000 + Math.floor(Math.random() * 9000));
+    const generated = `${pick1}-${pick2}!${digits}`;
+    setPassword(generated);
+    setShowPassword(true);
+    if (!username.trim()) {
+      setUsername('admin');
+    }
+  }
+
   async function createAdminAccount(continueInWizard: boolean) {
     setFormError(null);
+
+    if (!setupRequired && createdAdmin) {
+      if (continueInWizard) {
+        setWizardStep(3);
+        await loadFolderBrowser('');
+      } else {
+        onAuthenticated(createdAdmin, seedDemoLibrary);
+      }
+      return;
+    }
 
     const trimmedUser = username.trim();
     if (trimmedUser.length < 3) {
@@ -220,6 +329,7 @@ export function AuthSetupView({
       return;
     }
     try {
+      await ensureWizardAdminSession();
       const res = await sonoraApi.adminCreateLibrary({
         name: newLibName.trim(),
         rootPath: newLibPath.trim(),
@@ -238,6 +348,7 @@ export function AuthSetupView({
     setStep3Error(null);
     setIsBrowsing(true);
     try {
+      await ensureWizardAdminSession();
       const res = await sonoraApi.adminSeedDemoLibrary();
       const libsRes = await sonoraApi.adminListLibraries();
       setLibraries(libsRes.libraries);
@@ -266,6 +377,7 @@ export function AuthSetupView({
     }
     setIsScanning(true);
     try {
+      await ensureWizardAdminSession();
       for (const lib of libraries) {
         await sonoraApi.adminTriggerScan(lib.id, true);
       }
@@ -285,6 +397,7 @@ export function AuthSetupView({
     e.preventDefault();
     setIsSavingSettings(true);
     try {
+      await ensureWizardAdminSession();
       await Promise.all([
         sonoraApi.adminSetSetting(
           'transcode.default_format',
@@ -353,6 +466,24 @@ export function AuthSetupView({
     }
   }
 
+  async function handleQuickStudioPreviewLogin() {
+    setFormError(null);
+    setIsSubmitting(true);
+    try {
+      const res = await sonoraApi.devPreviewLogin();
+      pushToast(`Signed in as ${res.user.username}`, 'success');
+      onAuthenticated(res.user);
+    } catch (err) {
+      const msg =
+        err instanceof SonoraApiClientError
+          ? err.message
+          : 'Quick preview login unavailable';
+      setFormError(msg);
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
   async function handleRedeemInviteSubmit(e: FormEvent) {
     e.preventDefault();
     setFormError(null);
@@ -392,14 +523,31 @@ export function AuthSetupView({
     }
   }
 
-  const showOnboardingWizard = setupRequired || createdAdmin !== null;
+  const showOnboardingWizard =
+    setupRequired || createdAdmin !== null || interactiveWizardActive;
+
+  const progressPercentage = Math.round((wizardStep / 6) * 100);
 
   return (
-    <div className="sn-app-shell" data-theme={theme} data-art-tint="amber">
-      <header className="sticky top-0 z-20 h-16 bg-studio-base/80 backdrop-blur-2xl border-b border-white/5 px-4 sm:px-8 flex items-center justify-between">
+    <div
+      className="sn-app-shell min-h-screen flex flex-col justify-between relative overflow-x-hidden"
+      data-theme={theme}
+      data-art-tint="amber"
+    >
+      {/* Subtle Ambient Studio Glow */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 overflow-hidden z-0"
+      >
+        <div className="absolute -top-40 left-1/4 w-[36rem] h-[36rem] rounded-full bg-brand/10 blur-[130px]" />
+        <div className="absolute bottom-[-10rem] right-1/5 w-[30rem] h-[30rem] rounded-full bg-amber-500/5 blur-[120px]" />
+      </div>
+
+      {/* Top Studio Glass Bar */}
+      <header className="sticky top-0 z-30 h-16 bg-studio-base/80 backdrop-blur-2xl border-b border-white/5 px-4 sm:px-8 flex items-center justify-between">
         <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-brand/15 border border-brand/30 flex items-center justify-center text-brand">
+            <div className="w-8 h-8 rounded-lg bg-brand/15 border border-brand/30 flex items-center justify-center text-brand shadow-sm">
               <svg
                 className="w-4 h-4"
                 fill="none"
@@ -420,7 +568,7 @@ export function AuthSetupView({
                 <h1 className="font-bold text-base tracking-tight text-white uppercase">
                   {brandName}
                 </h1>
-                <span className="text-[10px] font-mono text-brand bg-brand/10 px-1.5 py-0.5 rounded ml-1.5 uppercase tracking-wider">
+                <span className="hidden sm:inline-block text-[10px] font-mono text-brand bg-brand/10 px-1.5 py-0.5 rounded ml-1.5 uppercase tracking-wider">
                   Studio
                 </span>
               </div>
@@ -435,6 +583,28 @@ export function AuthSetupView({
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
               <span>Bit-Perfect 192 kHz · Lossless</span>
             </div>
+            {!setupRequired ? (
+              <button
+                type="button"
+                onClick={() => {
+                  if (showOnboardingWizard) {
+                    setInteractiveWizardActive(false);
+                    setCreatedAdmin(null);
+                  } else {
+                    void handleStartInteractiveOnboarding();
+                  }
+                }}
+                className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition cursor-pointer ${
+                  showOnboardingWizard
+                    ? 'bg-brand/15 border-brand/40 text-brand'
+                    : 'bg-white/5 hover:bg-white/10 border-white/10 text-studio-light'
+                }`}
+              >
+                {showOnboardingWizard
+                  ? 'Zur Anmeldung'
+                  : '6-Schritte Onboarding'}
+              </button>
+            ) : null}
             <Button
               variant="secondary"
               onClick={onOpenGallery}
@@ -443,59 +613,82 @@ export function AuthSetupView({
               <span className="sm:hidden">Gallery</span>
               <span className="hidden sm:inline">Design System Gallery</span>
             </Button>
-            <Button
-              variant="ghost"
-              onClick={onToggleTheme}
-              className="whitespace-nowrap"
-            >
-              {theme === 'dark' ? 'Light' : 'Dark'}
-            </Button>
+            <span className="hidden sm:inline-flex">
+              <Button
+                variant="ghost"
+                onClick={onToggleTheme}
+                className="whitespace-nowrap"
+              >
+                {theme === 'dark' ? 'Light' : 'Dark'}
+              </Button>
+            </span>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto grid max-w-5xl gap-8 px-4 py-10 sm:px-6 lg:grid-cols-[1.05fr_0.95fr] lg:items-start">
-        <section className="sn-surface-tinted space-y-5 p-6 sm:p-8">
-          <p className="sn-text-accent sn-tabular text-xs font-semibold uppercase tracking-widest">
-            {showOnboardingWizard
-              ? 'First-Run Server Onboarding'
-              : 'Private Listening Room'}
-          </p>
-          <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">
-            {showOnboardingWizard
-              ? `Initialize your ${brandName} studio server.`
-              : `Sign in to ${brandName}.`}
-          </h2>
-          <p className="sn-text-secondary text-sm leading-relaxed">
-            {showOnboardingWizard
-              ? 'Create the primary administrator account to permanently lock the first-run setup endpoints (/api/setup) and configure your lossless audio library roots.'
-              : 'Stream original FLAC, WAV, Opus, and MP3 masters directly in your browser with gapless queue preloading, ReplayGain normalization, and OpenSubsonic client support.'}
-          </p>
+      {/* Centered, Calm Studio Entry & Onboarding Card */}
+      <main className="relative z-10 flex-1 flex items-center justify-center px-4 py-10 sm:px-6">
+        <section className="sn-surface w-full max-w-xl rounded-3xl border border-white/10 p-6 sm:p-9 shadow-2xl space-y-6">
+          {/* Calm Header */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-mono uppercase tracking-widest text-brand">
+                {showOnboardingWizard
+                  ? `Setup-Assistent · Schritt ${String(wizardStep)}/6`
+                  : 'Private Listening Room'}
+              </span>
+              {!setupRequired ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (showOnboardingWizard) {
+                      setInteractiveWizardActive(false);
+                      setCreatedAdmin(null);
+                    } else {
+                      void handleStartInteractiveOnboarding();
+                    }
+                  }}
+                  className="text-xs font-mono text-studio-muted hover:text-brand transition cursor-pointer"
+                >
+                  {showOnboardingWizard
+                    ? '← Zur Anmeldung'
+                    : 'Setup-Assistent →'}
+                </button>
+              ) : null}
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+              {showOnboardingWizard
+                ? `Initialize ${brandName} Studio.`
+                : `Sign in to ${brandName}.`}
+            </h2>
+            <p className="text-studio-muted text-sm leading-relaxed">
+              {showOnboardingWizard
+                ? 'Configure your administrator account, lossless library folders, and default streaming pipeline.'
+                : 'Stream original FLAC, WAV, Opus, and MP3 masters in your browser with gapless playback and real-time DSP.'}
+            </p>
+          </div>
 
+          {/* Compact Stepper Bar when in Onboarding Wizard Mode */}
           {showOnboardingWizard ? (
             <nav
               aria-label="First-run onboarding steps"
-              className="sn-hairline-t space-y-2 pt-4"
+              className="space-y-2.5 pt-2 border-t border-white/10"
             >
-              <p className="sn-text-muted text-xs font-semibold uppercase">
-                Onboarding Wizard Steps
-              </p>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {(
-                  [
-                    { step: 1, label: '1. Welcome' },
-                    { step: 2, label: '2. Admin Account' },
-                    { step: 3, label: '3. Library Folders' },
-                    { step: 4, label: '4. First Scan' },
-                    { step: 5, label: '5. Settings' },
-                    { step: 6, label: '6. PWA & Finish' },
-                  ] as const
-                ).map((item) => {
+              <div className="w-full h-1 bg-white/10 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-brand rounded-full transition-all duration-300"
+                  style={{ width: `${String(progressPercentage)}%` }}
+                />
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {WIZARD_STEPS_META.map((item) => {
                   const isCurrent = wizardStep === item.step;
+                  const isCompleted = wizardStep > item.step;
                   const canJump =
-                    item.step <= 2
+                    !setupRequired ||
+                    (item.step <= 2
                       ? createdAdmin === null
-                      : createdAdmin !== null;
+                      : createdAdmin !== null);
                   return (
                     <button
                       key={item.step}
@@ -509,15 +702,15 @@ export function AuthSetupView({
                           }
                         }
                       }}
-                      className={`sn-tabular rounded-lg border px-2.5 py-2 text-left text-xs font-semibold transition ${
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-mono transition cursor-pointer ${
                         isCurrent
-                          ? 'border-[var(--sn-accent)] bg-[var(--sn-accent-soft)] text-[var(--sn-text-primary)]'
-                          : canJump
-                            ? 'border-[var(--sn-border-subtle)] hover:border-[var(--sn-border-strong)]'
-                            : 'cursor-not-allowed border-[var(--sn-border-subtle)] opacity-50'
+                          ? 'bg-brand text-studio-base font-bold'
+                          : isCompleted
+                            ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                            : 'bg-white/5 text-studio-muted hover:text-white'
                       }`}
                     >
-                      {item.label}
+                      {item.shortTitle}
                     </button>
                   );
                 })}
@@ -525,52 +718,32 @@ export function AuthSetupView({
             </nav>
           ) : null}
 
-          <dl className="sn-hairline-t grid gap-4 pt-5 sm:grid-cols-2">
-            <div>
-              <dt className="sn-text-muted text-xs uppercase">
-                Password Security
-              </dt>
-              <dd className="mt-1 text-sm font-semibold">
-                Argon2id + HttpOnly Sessions
-              </dd>
-            </div>
-            <div>
-              <dt className="sn-text-muted text-xs uppercase">
-                Subsonic Compatibility
-              </dt>
-              <dd className="mt-1 text-sm font-semibold">
-                OpenSubsonic API Key Auth (/rest)
-              </dd>
-            </div>
-            <div>
-              <dt className="sn-text-muted text-xs uppercase">
-                Audio Pipeline
-              </dt>
-              <dd className="mt-1 text-sm font-semibold">
-                HTTP 206 Range + ffmpeg Transcode
-              </dd>
-            </div>
-            <div>
-              <dt className="sn-text-muted text-xs uppercase">PWA Support</dt>
-              <dd className="mt-1 text-sm font-semibold">
-                Installable Offline App Shell
-              </dd>
-            </div>
-          </dl>
-        </section>
-
-        <section className="sn-surface p-6 sm:p-8">
           {showOnboardingWizard ? (
             wizardStep === 1 ? (
               <div className="space-y-5">
-                <div>
-                  <p className="sn-text-accent text-xs font-semibold uppercase tracking-widest">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-mono font-semibold uppercase tracking-wider text-brand bg-brand/10 px-2.5 py-1 rounded-lg border border-brand/30">
                     Step 1 of 6 — Welcome
-                  </p>
-                  <h3 className="mt-1 text-xl font-bold">
+                  </span>
+                  {!setupRequired ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInteractiveWizardActive(false);
+                        setCreatedAdmin(null);
+                      }}
+                      className="text-xs text-studio-muted hover:text-white transition cursor-pointer"
+                    >
+                      Zum Login wechseln →
+                    </button>
+                  ) : null}
+                </div>
+
+                <div>
+                  <h3 className="text-xl font-bold text-white">
                     Welcome to {brandName}
                   </h3>
-                  <p className="sn-text-secondary mt-2 text-sm leading-relaxed">
+                  <p className="text-studio-muted mt-2 text-sm leading-relaxed">
                     Your self-hosted audio server is online and ready for
                     initial configuration. In the next steps you will create
                     your administrator account, pick your mounted audio library
@@ -579,22 +752,56 @@ export function AuthSetupView({
                   </p>
                 </div>
 
-                <ul className="space-y-2 rounded-xl border border-[var(--sn-border-subtle)] p-4 text-xs">
-                  <li>
-                    <strong>Permanent Setup Lock:</strong> Creating the first
-                    administrator permanently locks <code>/api/setup</code> in
-                    SQLite.
-                  </li>
-                  <li>
-                    <strong>Mounted Volume Browser:</strong> Browse folders
-                    safely inside your configured <code>MEDIA_ROOT</code> volume
-                    or generate a 5-track CC0 Studio Reference Library.
-                  </li>
-                  <li>
-                    <strong>Home Screen PWA:</strong> Install {brandName} as a
-                    standalone app on iOS, Android, or desktop.
-                  </li>
-                </ul>
+                {/* Interactive Checklist Cards */}
+                <div className="space-y-2.5">
+                  <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5 flex items-start gap-3">
+                    <span className="w-7 h-7 rounded-lg bg-brand/15 border border-brand/30 text-brand font-mono text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                      01
+                    </span>
+                    <div className="text-xs">
+                      <p className="font-semibold text-white">
+                        Permanent Setup Lock
+                      </p>
+                      <p className="text-studio-muted mt-0.5 leading-relaxed">
+                        Creating the first administrator permanently locks{' '}
+                        <code className="font-mono text-brand">/api/setup</code>{' '}
+                        in SQLite.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5 flex items-start gap-3">
+                    <span className="w-7 h-7 rounded-lg bg-brand/15 border border-brand/30 text-brand font-mono text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                      02
+                    </span>
+                    <div className="text-xs">
+                      <p className="font-semibold text-white">
+                        Mounted Volume Browser &amp; CC0 Studio-Demo
+                      </p>
+                      <p className="text-studio-muted mt-0.5 leading-relaxed">
+                        Browse folders safely inside your configured{' '}
+                        <code className="font-mono text-brand">MEDIA_ROOT</code>{' '}
+                        volume or generate a 5-track CC0 Studio Reference
+                        Library.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5 flex items-start gap-3">
+                    <span className="w-7 h-7 rounded-lg bg-brand/15 border border-brand/30 text-brand font-mono text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                      03
+                    </span>
+                    <div className="text-xs">
+                      <p className="font-semibold text-white">
+                        Home Screen PWA &amp; OpenSubsonic API
+                      </p>
+                      <p className="text-studio-muted mt-0.5 leading-relaxed">
+                        Install {brandName} as a standalone app on iOS, Android,
+                        or desktop and connect mobile Subsonic players.
+                      </p>
+                    </div>
+                  </div>
+                </div>
 
                 <Button
                   variant="primary"
@@ -612,15 +819,27 @@ export function AuthSetupView({
                 className="space-y-4"
                 noValidate
               >
-                <div>
-                  <h3 className="text-lg font-semibold">
-                    Step 1 — Create Administrator
-                  </h3>
-                  <p className="sn-text-secondary mt-1 text-xs">
-                    Once created, first-run setup is permanently locked in
-                    SQLite.
-                  </p>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-brand">
+                      Step 2 of 6 — Security Vault
+                    </span>
+                    <h3 className="text-lg font-bold text-white mt-0.5">
+                      Step 1 — Create Administrator
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleGenerateStrongPassphrase}
+                    className="px-2.5 py-1 rounded-lg bg-brand/15 hover:bg-brand/25 border border-brand/30 text-[11px] font-mono text-brand transition cursor-pointer"
+                  >
+                    ⚡ Passphrase generieren
+                  </button>
                 </div>
+
+                <p className="text-studio-muted text-xs">
+                  Once created, first-run setup is permanently locked in SQLite.
+                </p>
 
                 <Input
                   label="Administrator Username"
@@ -634,38 +853,58 @@ export function AuthSetupView({
                 />
 
                 <div className="space-y-1.5">
-                  <Input
-                    label="Administrator Password"
-                    name="password"
-                    type="password"
-                    autoComplete="new-password"
-                    placeholder="Minimum 8 characters"
-                    value={password}
-                    onChange={(e) => {
-                      setPassword(e.target.value);
-                    }}
-                  />
+                  <div className="relative">
+                    <Input
+                      label="Administrator Password"
+                      name="password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      placeholder="Minimum 8 characters"
+                      value={password}
+                      onChange={(e) => {
+                        setPassword(e.target.value);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowPassword((prev) => !prev);
+                      }}
+                      className="absolute right-3 top-8 text-[11px] font-mono text-studio-muted hover:text-white cursor-pointer"
+                    >
+                      {showPassword ? 'Hide' : 'Show'}
+                    </button>
+                  </div>
+
+                  {/* 5-Segment Studio dB Entropy Meter */}
                   <div
-                    className="grid grid-cols-5 gap-1 pt-1"
+                    className="grid grid-cols-5 gap-1.5 pt-1"
                     aria-hidden="true"
                   >
                     {[1, 2, 3, 4, 5].map((bar) => (
                       <div
                         key={bar}
-                        className={`h-1.5 rounded-full ${
+                        className={`h-1.5 rounded-full transition-all ${
                           password.length > 0 && bar <= passwordStrength.score
-                            ? 'bg-[var(--sn-accent)]'
-                            : 'bg-[var(--sn-border-subtle)]'
+                            ? bar >= 4
+                              ? 'bg-emerald-400'
+                              : 'bg-brand'
+                            : 'bg-white/10'
                         }`}
                       />
                     ))}
                   </div>
-                  <p className="sn-text-secondary text-xs">
-                    Strength:{' '}
-                    <span className="font-semibold">
-                      {passwordStrength.label}
+                  <div className="flex items-center justify-between text-xs">
+                    <p className="text-studio-muted">
+                      Strength:{' '}
+                      <span className="font-semibold text-white">
+                        {passwordStrength.label}
+                      </span>
+                    </p>
+                    <span className="font-mono text-[10px] text-studio-muted">
+                      Argon2id (64 MiB, t=3)
                     </span>
-                  </p>
+                  </div>
                 </div>
 
                 {setupTokenRequired ? (
@@ -680,20 +919,20 @@ export function AuthSetupView({
                   />
                 ) : null}
 
-                <label className="sn-surface-interactive flex cursor-pointer items-start gap-3 p-3.5 text-sm">
+                <label className="rounded-2xl bg-white/[0.04] hover:bg-white/[0.07] border border-white/10 flex cursor-pointer items-start gap-3 p-3.5 text-sm transition">
                   <input
                     type="checkbox"
                     checked={seedDemoLibrary}
                     onChange={(e) => {
                       setSeedDemoLibrary(e.target.checked);
                     }}
-                    className="mt-1 h-4 w-4 accent-[var(--sn-accent)]"
+                    className="mt-1 h-4 w-4 accent-brand"
                   />
                   <span>
-                    <span className="block font-semibold">
-                      Seed & Scan Studio Reference Library (CC0)
+                    <span className="block font-semibold text-white text-xs">
+                      Seed &amp; Scan Studio Reference Library (CC0)
                     </span>
-                    <span className="sn-text-secondary mt-0.5 block text-xs">
+                    <span className="text-studio-muted mt-0.5 block text-xs leading-relaxed">
                       Generates 5 multi-artist, multi-disc synthesized WAV
                       tracks with embedded cover art and ReplayGain tags so you
                       can test playback immediately.
@@ -704,7 +943,7 @@ export function AuthSetupView({
                 {formError ? (
                   <p
                     role="alert"
-                    className="sn-text-danger rounded-md border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
+                    className="sn-text-danger rounded-xl border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
                   >
                     {formError}
                   </p>
@@ -731,36 +970,47 @@ export function AuthSetupView({
                       void createAdminAccount(true);
                     }}
                   >
-                    Create Admin & Configure Folders (Guided Wizard)
+                    Create Admin &amp; Configure Folders (Guided Wizard)
                   </Button>
                 </div>
               </form>
             ) : wizardStep === 3 ? (
               <div className="space-y-4">
-                <div>
-                  <p className="sn-text-accent text-xs font-semibold uppercase tracking-widest">
-                    Step 3 of 6 — Library Folders
-                  </p>
-                  <h3 className="mt-1 text-lg font-bold">
-                    Pick Library Folders from Mounted Volume
-                  </h3>
-                  <p className="sn-text-secondary mt-1 text-xs">
-                    Browse folders inside your server&apos;s{' '}
-                    <code>MEDIA_ROOT</code> (
-                    <code className="sn-tabular">
-                      {browseData?.mediaRoot ?? './music'}
-                    </code>
-                    ).
-                  </p>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-[10px] font-mono uppercase tracking-wider text-brand">
+                      Step 3 of 6 — Library Folders
+                    </p>
+                    <h3 className="mt-0.5 text-lg font-bold text-white">
+                      Pick Library Folders from Mounted Volume
+                    </h3>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      void handleSeedDemoInStep3();
+                    }}
+                  >
+                    + CC0 Demo-Archiv
+                  </Button>
                 </div>
 
-                <div className="rounded-xl border border-[var(--sn-border-subtle)] p-3.5">
+                <p className="text-studio-muted text-xs">
+                  Browse folders inside your server&apos;s{' '}
+                  <code className="font-mono text-white">MEDIA_ROOT</code> (
+                  <code className="font-mono text-brand">
+                    {browseData?.mediaRoot ?? './music'}
+                  </code>
+                  ).
+                </p>
+
+                <div className="rounded-2xl bg-black/30 border border-white/10 p-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
                     <div className="min-w-0">
-                      <p className="sn-text-muted text-[11px] uppercase">
+                      <p className="text-[10px] font-mono uppercase text-studio-muted">
                         Current Directory
                       </p>
-                      <p className="sn-tabular truncate text-xs font-semibold">
+                      <p className="font-mono truncate text-xs font-semibold text-white">
                         {browseData?.currentPath ?? 'Loading…'}
                       </p>
                     </div>
@@ -798,19 +1048,21 @@ export function AuthSetupView({
                   </div>
 
                   {isBrowsing ? (
-                    <p className="sn-text-secondary py-3 text-xs">
+                    <p className="text-studio-muted py-3 text-xs">
                       Reading mounted volume directories…
                     </p>
                   ) : browseData && browseData.directories.length > 0 ? (
-                    <ul className="max-h-44 divide-y divide-[var(--sn-border-subtle)] overflow-y-auto border-t border-[var(--sn-border-subtle)] pt-2">
+                    <ul className="max-h-44 divide-y divide-white/5 overflow-y-auto border-t border-white/10 pt-2">
                       {browseData.directories.map((dir) => (
                         <li
                           key={dir.relativePath}
                           className="flex items-center justify-between gap-2 py-2 text-xs"
                         >
                           <div className="min-w-0">
-                            <p className="truncate font-semibold">{dir.name}</p>
-                            <p className="sn-text-muted sn-tabular text-[11px]">
+                            <p className="truncate font-semibold text-white">
+                              📁 {dir.name}
+                            </p>
+                            <p className="text-studio-muted font-mono text-[11px]">
                               {String(dir.audioFileCount)} audio files in folder
                             </p>
                           </div>
@@ -837,8 +1089,8 @@ export function AuthSetupView({
                       ))}
                     </ul>
                   ) : (
-                    <div className="border-t border-[var(--sn-border-subtle)] pt-3 text-xs">
-                      <p className="sn-text-secondary">
+                    <div className="border-t border-white/10 pt-3 text-xs">
+                      <p className="text-studio-muted">
                         No subdirectories found in this folder (
                         {String(browseData?.audioFileCount ?? 0)} direct audio
                         files).
@@ -859,7 +1111,7 @@ export function AuthSetupView({
 
                 <form
                   onSubmit={handleAddLibraryInWizard}
-                  className="space-y-3 rounded-xl border border-[var(--sn-border-subtle)] p-3.5"
+                  className="space-y-3 rounded-2xl bg-white/[0.03] border border-white/10 p-3.5"
                   noValidate
                 >
                   <Input
@@ -885,17 +1137,19 @@ export function AuthSetupView({
 
                 {libraries.length > 0 ? (
                   <div className="space-y-1.5">
-                    <p className="sn-text-muted text-xs font-semibold uppercase">
+                    <p className="text-[10px] font-mono text-studio-muted uppercase tracking-wider">
                       Registered Libraries ({String(libraries.length)})
                     </p>
-                    <ul className="divide-y divide-[var(--sn-border-subtle)] rounded-lg border border-[var(--sn-border-subtle)] text-xs">
+                    <ul className="divide-y divide-white/5 rounded-xl border border-white/10 bg-black/20 text-xs">
                       {libraries.map((lib) => (
                         <li
                           key={lib.id}
                           className="flex items-center justify-between px-3 py-2"
                         >
-                          <span className="font-semibold">{lib.name}</span>
-                          <span className="sn-tabular sn-text-muted truncate pl-2">
+                          <span className="font-semibold text-white">
+                            {lib.name}
+                          </span>
+                          <span className="font-mono text-studio-muted truncate pl-2">
                             {lib.rootPath}
                           </span>
                         </li>
@@ -907,7 +1161,7 @@ export function AuthSetupView({
                 {step3Error ? (
                   <p
                     role="alert"
-                    className="sn-text-danger rounded-md border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
+                    className="sn-text-danger rounded-xl border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
                   >
                     {step3Error}
                   </p>
@@ -927,13 +1181,13 @@ export function AuthSetupView({
             ) : wizardStep === 4 ? (
               <div className="space-y-4">
                 <div>
-                  <p className="sn-text-accent text-xs font-semibold uppercase tracking-widest">
+                  <p className="text-[10px] font-mono uppercase tracking-wider text-brand">
                     Step 4 of 6 — Initial Library Scan
                   </p>
-                  <h3 className="mt-1 text-lg font-bold">
+                  <h3 className="mt-1 text-lg font-bold text-white">
                     Scan Your Audio Libraries
                   </h3>
-                  <p className="sn-text-secondary mt-1 text-xs">
+                  <p className="text-studio-muted mt-1 text-xs">
                     Extracts tags, multi-artist credits, ReplayGain loudness,
                     and cover art thumbnails into SQLite FTS5.
                   </p>
@@ -955,29 +1209,31 @@ export function AuthSetupView({
                 {scanError ? (
                   <p
                     role="alert"
-                    className="sn-text-danger rounded-md border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
+                    className="sn-text-danger rounded-xl border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
                   >
                     {scanError}
                   </p>
                 ) : null}
 
                 {scanRuns.length > 0 ? (
-                  <div className="space-y-2 rounded-xl border border-[var(--sn-border-subtle)] p-4 text-xs">
-                    <p className="font-semibold">Latest Scan Results</p>
+                  <div className="space-y-2 rounded-2xl bg-black/30 border border-white/10 p-4 text-xs">
+                    <p className="font-semibold text-white">
+                      Latest Scan Results
+                    </p>
                     {scanRuns.slice(0, 3).map((run) => (
                       <div
                         key={run.id}
-                        className="sn-tabular space-y-1 border-t border-[var(--sn-border-subtle)] pt-2"
+                        className="font-mono space-y-1 border-t border-white/10 pt-2"
                       >
                         <div className="flex items-center justify-between">
-                          <span className="font-semibold uppercase">
+                          <span className="font-semibold uppercase text-emerald-400">
                             Status: {run.status}
                           </span>
-                          <span>
+                          <span className="text-white">
                             Examined: {String(run.filesScanned)} files
                           </span>
                         </div>
-                        <p className="sn-text-secondary">
+                        <p className="text-studio-muted">
                           Added: +{String(run.tracksAdded)} · Updated:{' '}
                           {String(run.tracksUpdated)} · Errors:{' '}
                           {String(run.errorCount)}
@@ -1004,20 +1260,20 @@ export function AuthSetupView({
                 noValidate
               >
                 <div>
-                  <p className="sn-text-accent text-xs font-semibold uppercase tracking-widest">
+                  <p className="text-[10px] font-mono uppercase tracking-wider text-brand">
                     Step 5 of 6 — Optional Server Settings
                   </p>
-                  <h3 className="mt-1 text-lg font-bold">
-                    Transcoding & Metadata Defaults
+                  <h3 className="mt-1 text-lg font-bold text-white">
+                    Transcoding &amp; Metadata Defaults
                   </h3>
-                  <p className="sn-text-secondary mt-1 text-xs">
+                  <p className="text-studio-muted mt-1 text-xs">
                     Configure default transcoding format for mobile clients and
                     metadata enrichment behavior.
                   </p>
                 </div>
 
                 <div className="space-y-2">
-                  <p className="text-xs font-semibold">
+                  <p className="text-xs font-semibold text-white">
                     Default Transcoding Format
                   </p>
                   <div className="flex flex-wrap gap-2">
@@ -1040,7 +1296,7 @@ export function AuthSetupView({
                 </div>
 
                 <div className="space-y-2">
-                  <p className="text-xs font-semibold">
+                  <p className="text-xs font-semibold text-white">
                     Default Transcoding Bitrate (kbps)
                   </p>
                   <div className="flex flex-wrap gap-2">
@@ -1062,28 +1318,28 @@ export function AuthSetupView({
                   </div>
                 </div>
 
-                <label className="sn-surface-interactive flex cursor-pointer items-center gap-3 p-3 text-xs">
+                <label className="rounded-xl bg-white/[0.04] border border-white/10 flex cursor-pointer items-center gap-3 p-3 text-xs text-white">
                   <input
                     type="checkbox"
                     checked={preferEmbeddedArt}
                     onChange={(e) => {
                       setPreferEmbeddedArt(e.target.checked);
                     }}
-                    className="h-4 w-4 accent-[var(--sn-accent)]"
+                    className="h-4 w-4 accent-brand"
                   />
                   <span>
                     Prefer embedded audio file artwork over folder images
                   </span>
                 </label>
 
-                <label className="sn-surface-interactive flex cursor-pointer items-center gap-3 p-3 text-xs">
+                <label className="rounded-xl bg-white/[0.04] border border-white/10 flex cursor-pointer items-center gap-3 p-3 text-xs text-white">
                   <input
                     type="checkbox"
                     checked={metadataLookupEnabled}
                     onChange={(e) => {
                       setMetadataLookupEnabled(e.target.checked);
                     }}
-                    className="h-4 w-4 accent-[var(--sn-accent)]"
+                    className="h-4 w-4 accent-brand"
                   />
                   <span>
                     Enable external MusicBrainz ID tag enrichment lookup
@@ -1113,28 +1369,28 @@ export function AuthSetupView({
             ) : (
               <div className="space-y-5">
                 <div>
-                  <p className="sn-text-accent text-xs font-semibold uppercase tracking-widest">
+                  <p className="text-[10px] font-mono uppercase tracking-wider text-brand">
                     Step 6 of 6 — Ready to Stream
                   </p>
-                  <h3 className="mt-1 text-xl font-bold">
+                  <h3 className="mt-1 text-xl font-bold text-white">
                     {brandName} Studio is Ready
                   </h3>
-                  <p className="sn-text-secondary mt-1 text-xs leading-relaxed">
+                  <p className="text-studio-muted mt-1 text-xs leading-relaxed">
                     First-run setup is permanently locked and your catalog is
                     ready for playback.
                   </p>
                 </div>
 
-                <div className="sn-surface-tinted space-y-3 p-4">
-                  <h4 className="text-sm font-bold">
+                <div className="rounded-2xl bg-white/[0.04] border border-white/10 space-y-3 p-4">
+                  <h4 className="text-sm font-bold text-white">
                     Install {brandName} to Your Home Screen (PWA)
                   </h4>
-                  <p className="sn-text-secondary text-xs leading-relaxed">
+                  <p className="text-studio-muted text-xs leading-relaxed">
                     {brandName} includes a Web App Manifest and Service Worker
                     for standalone full-screen playback and lock-screen media
                     controls:
                   </p>
-                  <ul className="space-y-1.5 text-xs">
+                  <ul className="space-y-1.5 text-xs text-studio-light">
                     <li>
                       • <strong>iOS / iPadOS (Safari):</strong> Tap{' '}
                       <strong>Share</strong> in the toolbar, then tap{' '}
@@ -1169,27 +1425,41 @@ export function AuthSetupView({
                   onClick={() => {
                     if (createdAdmin) {
                       onAuthenticated(createdAdmin, true);
+                    } else {
+                      void handleQuickStudioPreviewLogin();
                     }
                   }}
                 >
-                  Finish Wizard & Open Studio Player
+                  Finish Wizard &amp; Open Studio Player
                 </Button>
               </div>
             )
           ) : (
             <div className="space-y-5">
-              <Tabs
-                ariaLabel="Authentication mode"
-                activeId={authMode}
-                onChange={(id) => {
-                  setAuthMode(id as 'login' | 'invite');
-                  setFormError(null);
-                }}
-                items={[
-                  { id: 'login', label: 'Sign In' },
-                  { id: 'invite', label: 'Redeem Invite' },
-                ]}
-              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Tabs
+                  ariaLabel="Authentication mode"
+                  activeId={authMode}
+                  onChange={(id) => {
+                    setAuthMode(id as 'login' | 'invite');
+                    setFormError(null);
+                  }}
+                  items={[
+                    { id: 'login', label: 'Sign In' },
+                    { id: 'invite', label: 'Redeem Invite' },
+                  ]}
+                />
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    void handleStartInteractiveOnboarding();
+                  }}
+                  className="px-2.5 py-1.5 rounded-xl bg-brand/10 hover:bg-brand/20 border border-brand/30 text-[11px] font-mono text-brand transition cursor-pointer"
+                >
+                  ✦ Setup-Assistent (6 Schritte)
+                </button>
+              </div>
 
               {authMode === 'login' ? (
                 <form
@@ -1208,22 +1478,33 @@ export function AuthSetupView({
                     }}
                   />
 
-                  <Input
-                    label="Password"
-                    name="password"
-                    type="password"
-                    autoComplete="current-password"
-                    placeholder="Enter your password"
-                    value={password}
-                    onChange={(e) => {
-                      setPassword(e.target.value);
-                    }}
-                  />
+                  <div className="relative">
+                    <Input
+                      label="Password"
+                      name="password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="current-password"
+                      placeholder="Enter your password"
+                      value={password}
+                      onChange={(e) => {
+                        setPassword(e.target.value);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowPassword((prev) => !prev);
+                      }}
+                      className="absolute right-3 top-8 text-[11px] font-mono text-studio-muted hover:text-white cursor-pointer"
+                    >
+                      {showPassword ? 'Hide' : 'Show'}
+                    </button>
+                  </div>
 
                   {formError ? (
                     <p
                       role="alert"
-                      className="sn-text-danger rounded-md border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
+                      className="sn-text-danger rounded-xl border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
                     >
                       {formError}
                     </p>
@@ -1237,6 +1518,20 @@ export function AuthSetupView({
                   >
                     {isSubmitting ? 'Signing In…' : 'Sign In'}
                   </Button>
+
+                  <div className="pt-2 border-t border-white/10">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={isSubmitting}
+                      onClick={() => {
+                        void handleQuickStudioPreviewLogin();
+                      }}
+                      className="w-full"
+                    >
+                      Studio-Vorschau direkt öffnen (Admin Demo)
+                    </Button>
+                  </div>
                 </form>
               ) : (
                 <form
@@ -1268,7 +1563,7 @@ export function AuthSetupView({
                   <Input
                     label="Choose Password"
                     name="password"
-                    type="password"
+                    type={showPassword ? 'text' : 'password'}
                     autoComplete="new-password"
                     placeholder="Minimum 8 characters"
                     value={password}
@@ -1280,7 +1575,7 @@ export function AuthSetupView({
                   {formError ? (
                     <p
                       role="alert"
-                      className="sn-text-danger rounded-md border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
+                      className="sn-text-danger rounded-xl border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
                     >
                       {formError}
                     </p>

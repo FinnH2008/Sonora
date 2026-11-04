@@ -26,7 +26,6 @@ import {
   Cover,
   IconButton,
   Input,
-  Sheet,
   Slider,
   Tabs,
   useToast,
@@ -55,7 +54,6 @@ import {
   type QueueItem,
   type QueueState,
   removeQueueItem,
-  type RepeatMode,
   setQueueTracks,
   type StreamFormatProfile,
 } from './queue.js';
@@ -1071,12 +1069,6 @@ export function PlayerProvider({
     ? favoriteTrackIds.has(currentItem.track.id)
     : false;
 
-  const repeatLabel = (mode: RepeatMode): string => {
-    if (mode === 'all') return 'Repeat All';
-    if (mode === 'one') return 'Repeat One';
-    return 'Repeat Off';
-  };
-
   return (
     <PlayerContext.Provider value={value}>
       {/* Primary & Gapless Preload Audio Elements */}
@@ -1141,10 +1133,10 @@ export function PlayerProvider({
 
       {children}
 
-      {/* Persistent Floating Bottom HiFi Player Dock */}
+      {/* Persistent Fixed Bottom HiFi Player Bar (docked flush at bottom edge) */}
       <footer
         aria-label="Docked mini audio player"
-        className="sn-mini-player fixed bottom-3 left-4 right-4 h-16 bg-studio-base/85 backdrop-blur-2xl border border-white/10 rounded-2xl z-50 px-4 sm:px-5 flex items-center justify-between gap-3 shadow-2xl shadow-black/50"
+        className="sn-mini-player fixed bottom-0 left-0 right-0 h-20 bg-studio-surface/95 backdrop-blur-2xl border-t border-white/10 z-50 px-4 sm:px-8 flex items-center justify-between gap-4"
         data-art-tint={artworkTint}
       >
         {currentItem ? (
@@ -1169,7 +1161,7 @@ export function PlayerProvider({
                   }
                   tint={artworkTint}
                   size="sm"
-                  className="w-10 h-10 rounded-lg shrink-0"
+                  className="w-11 h-11 rounded-lg shrink-0"
                 />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
@@ -1178,15 +1170,7 @@ export function PlayerProvider({
                     </h4>
                   </div>
                   <p className="text-[11px] text-studio-muted truncate">
-                    {currentItem.artistCredit ?? 'Studio Artist'} —{' '}
-                    {currentItem.albumTitle ?? 'Studio Master'}
-                  </p>
-                  <p className="hidden sm:block text-[10px] font-mono text-brand/80 truncate">
-                    {currentItem.track.codec.toUpperCase()}{' '}
-                    {currentItem.track.sampleRateHz
-                      ? `${String(Math.round(currentItem.track.sampleRateHz / 1000))}k`
-                      : '96k'}{' '}
-                    · {String(currentItem.track.bitsPerSample ?? 24)}bit
+                    {currentItem.artistCredit ?? 'Studio Artist'}
                   </p>
                 </div>
               </button>
@@ -1269,7 +1253,7 @@ export function PlayerProvider({
                       : `Play ${currentItem.track.title}`
                   }
                   onClick={togglePlayPause}
-                  className="w-8 h-8 rounded-full bg-white text-studio-base hover:scale-105 transition flex items-center justify-center shadow cursor-pointer"
+                  className="w-9 h-9 rounded-full bg-white text-studio-base hover:scale-105 transition flex items-center justify-center shadow cursor-pointer"
                 >
                   {isPlaying ? (
                     <svg
@@ -1360,53 +1344,30 @@ export function PlayerProvider({
               </div>
             </div>
 
-            {/* Right: FX, Lyrics, Queue & Volume Controls */}
-            <div className="flex items-center justify-end gap-2 sm:w-1/4 shrink-0">
-              <Button
-                variant={
-                  activePreset.presetId !== 'off' && !isEffectBypassed
-                    ? 'primary'
-                    : 'secondary'
-                }
+            {/* Right: DAC Chip, Volume & Vollbild Toggle */}
+            <div className="flex items-center justify-end gap-2.5 sm:w-1/4 shrink-0">
+              <button
+                type="button"
                 onClick={() => {
                   setSheetTab('effects');
                   setPlayerSheetOpen(true);
                 }}
+                title="Audio-Ausgabe & DSP"
+                className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 font-mono text-[10px] text-studio-muted hover:text-white transition cursor-pointer"
               >
-                FX:{' '}
-                {activePreset.presetId === 'off'
-                  ? 'Off'
-                  : isEffectBypassed
-                    ? 'Bypass'
-                    : getBuiltInAudioPresetEntry(activePreset.presetId)
-                        .shortLabel}
-              </Button>
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                <span>
+                  {activePreset.presetId !== 'off' && !isEffectBypassed
+                    ? `DSP · ${getBuiltInAudioPresetEntry(activePreset.presetId).shortLabel}`
+                    : `Bit-Perfect ${
+                        currentItem.track.sampleRateHz
+                          ? `${String(Math.round((currentItem.track.sampleRateHz / 1000) * 10) / 10)} kHz`
+                          : '192 kHz'
+                      } · USB DAC`}
+                </span>
+              </button>
 
-              <span className="hidden md:inline-flex">
-                <Button
-                  variant="secondary"
-                  onClick={() => {
-                    setSheetTab('lyrics');
-                    setPlayerSheetOpen(true);
-                  }}
-                >
-                  Lyrics
-                </Button>
-              </span>
-
-              <span className="hidden sm:inline-flex">
-                <Button
-                  variant="secondary"
-                  onClick={() => {
-                    setSheetTab('queue');
-                    setPlayerSheetOpen(true);
-                  }}
-                >
-                  Queue ({String(queue.items.length)})
-                </Button>
-              </span>
-
-              <div className="hidden xl:flex items-center gap-2 border-l border-white/10 pl-3">
+              <div className="hidden lg:flex items-center gap-2 border-l border-white/10 pl-3">
                 <button
                   type="button"
                   aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
@@ -1448,11 +1409,11 @@ export function PlayerProvider({
                 onClick={() => {
                   setPlayerSheetOpen(true);
                 }}
-                className="text-studio-muted hover:text-white transition ml-1 cursor-pointer"
-                title="Vollbild / Player Sheet"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-white transition cursor-pointer"
+                title="Vollbild-Player öffnen"
               >
                 <svg
-                  className="w-4 h-4"
+                  className="w-3.5 h-3.5 text-brand"
                   fill="none"
                   stroke="currentColor"
                   viewBox="0 0 24 24"
@@ -1465,11 +1426,12 @@ export function PlayerProvider({
                     d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"
                   />
                 </svg>
+                <span className="hidden sm:inline text-[11px]">Vollbild</span>
               </button>
             </div>
           </>
         ) : (
-          /* Standby HiFi Player Dock when no track is loaded yet */
+          /* Standby HiFi Player Bar when no track is loaded yet */
           <>
             <div className="flex items-center gap-3 flex-1 sm:w-1/3 min-w-0">
               <Cover
@@ -1486,14 +1448,11 @@ export function PlayerProvider({
                 <p className="text-[11px] text-studio-muted truncate">
                   Wähle ein Album oder einen Titel zum Abspielen
                 </p>
-                <p className="hidden sm:block text-[10px] font-mono text-brand/80 truncate">
-                  FLAC / WAV · Web Audio DSP bereit
-                </p>
               </div>
             </div>
 
-            <div className="hidden sm:flex flex-col items-center max-w-xl flex-1 px-4 opacity-60">
-              <div className="flex items-center gap-5 mb-1.5">
+            <div className="hidden sm:flex flex-col items-center max-w-xl flex-1 px-4 opacity-50">
+              <div className="flex items-center gap-5 mb-1">
                 <span className="text-studio-muted">
                   <svg
                     className="w-4 h-4 fill-current"
@@ -1536,939 +1495,1048 @@ export function PlayerProvider({
             <div className="hidden sm:flex items-center justify-end gap-3 sm:w-1/3">
               <span className="hidden md:inline-flex items-center gap-1.5 font-mono text-[10px] text-studio-muted bg-white/5 border border-white/5 px-2.5 py-1 rounded-lg">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                FX: {activePreset.name}
+                Bit-Perfect 192 kHz · USB DAC
               </span>
             </div>
           </>
         )}
       </footer>
 
-      {/* Expandable Full-Screen Now Playing, Audio FX, Synchronized Lyrics & Queue Sheet */}
-      {currentItem ? (
-        <Sheet
-          open={isPlayerSheetOpen}
-          onClose={() => {
-            setPlayerSheetOpen(false);
-          }}
-          title={`${currentItem.track.title} — Now Playing`}
-          tint={artworkTint}
+      {/* IMMERSIVE FULL-SCREEN PLAYER (VOLLBILD-PLAYER) */}
+      {currentItem && isPlayerSheetOpen ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${currentItem.track.title} — Now Playing`}
+          data-art-tint={artworkTint}
+          className="fixed inset-0 z-[70] bg-studio-base/95 backdrop-blur-3xl flex flex-col overflow-hidden"
         >
-          <div className="space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Tabs
-                ariaLabel="Player sheet view"
-                activeId={sheetTab}
-                onChange={(id) => {
-                  setSheetTab(
-                    id as 'now-playing' | 'effects' | 'lyrics' | 'queue',
-                  );
-                }}
-                items={[
-                  { id: 'now-playing', label: 'Now Playing' },
-                  {
-                    id: 'effects',
-                    label: 'Audio FX',
-                    badge:
-                      activePreset.presetId !== 'off'
-                        ? isEffectBypassed
-                          ? 'BYP'
-                          : `${String(effectIntensityPercent)}%`
-                        : undefined,
-                  },
-                  {
-                    id: 'lyrics',
-                    label: 'Lyrics',
-                    badge:
-                      trackLyrics && trackLyrics.source !== 'none'
-                        ? trackLyrics.isSynced
-                          ? 'LRC'
-                          : 'TXT'
-                        : undefined,
-                  },
-                  {
-                    id: 'queue',
-                    label: 'Up Next Queue',
-                    badge: String(queue.items.length),
-                  },
-                ]}
-              />
+          {/* Ambient Blurred Artwork Glow */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 overflow-hidden z-0"
+          >
+            <div className="absolute -top-24 left-1/4 w-[38rem] h-[38rem] rounded-full bg-brand/15 blur-[150px]" />
+            <div className="absolute bottom-[-8rem] right-1/4 w-[32rem] h-[32rem] rounded-full bg-white/5 blur-[140px]" />
+          </div>
 
-              <div className="flex items-center gap-2">
-                <Button
-                  variant={isEffectBypassed ? 'primary' : 'secondary'}
-                  onClick={toggleEffectBypass}
+          {/* Full-Screen Top Bar */}
+          <header className="relative z-10 flex flex-wrap items-center justify-between gap-3 px-4 sm:px-8 h-16 border-b border-white/5 shrink-0">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => {
+                  setPlayerSheetOpen(false);
+                }}
+                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-white transition cursor-pointer"
+              >
+                <svg
+                  className="w-4 h-4 text-studio-muted"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
                 >
-                  {isEffectBypassed ? 'A/B: Bypassed (Flat)' : 'A/B Bypass'}
-                </Button>
-                <Button
-                  variant={replayGainEnabled ? 'secondary' : 'ghost'}
-                  onClick={() => {
-                    setReplayGainEnabled(!replayGainEnabled);
-                  }}
-                >
-                  ReplayGain: {replayGainEnabled ? 'On' : 'Off'}
-                </Button>
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth="2"
+                    d="M19 9l-7 7-7-7"
+                  />
+                </svg>
+                <span>Vollbild schließen</span>
+              </button>
+
+              <div className="hidden md:flex items-center gap-2 px-3 py-1 rounded-full bg-white/5 border border-white/10 text-[11px] font-mono text-studio-muted">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                <span>
+                  {currentItem.track.codec.toUpperCase()} ·{' '}
+                  {currentItem.track.sampleRateHz
+                    ? `${String(Math.round(currentItem.track.sampleRateHz / 100) / 10)} kHz`
+                    : 'PCM'}{' '}
+                  · {String(currentItem.track.bitsPerSample ?? 24)}-Bit
+                </span>
               </div>
             </div>
 
-            {sheetTab === 'now-playing' ? (
-              <div className="space-y-5">
-                <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-end">
-                  <Cover
-                    title={currentItem.track.title}
-                    subtitle={currentItem.artistCredit ?? 'Sonora Artist'}
-                    src={
-                      currentItem.track.coverArtPath
-                        ? sonoraApi.getCoverUrl(currentItem.track.id, '512')
-                        : null
-                    }
-                    tint={artworkTint}
-                    size="lg"
-                  />
-                  <div className="min-w-0 flex-1 text-center sm:text-left">
-                    <p className="sn-text-muted sn-tabular text-xs uppercase tracking-wider">
-                      {currentItem.track.codec.toUpperCase()} ·{' '}
-                      {currentItem.track.sampleRateHz
-                        ? `${String(Math.round(currentItem.track.sampleRateHz / 100) / 10)} kHz`
-                        : 'PCM'}{' '}
-                      {currentItem.track.replaygainTrackGain !== null
-                        ? `· RG ${currentItem.track.replaygainTrackGain > 0 ? '+' : ''}${currentItem.track.replaygainTrackGain.toFixed(1)} dB`
-                        : ''}
-                    </p>
-                    <h3 className="mt-1 text-xl font-bold tracking-tight">
-                      {currentItem.track.title}
-                    </h3>
-                    <p className="sn-text-secondary text-sm">
-                      {currentItem.artistCredit ?? 'Sonora Studio'} ·{' '}
-                      {currentItem.albumTitle ?? 'Studio Album'}
-                    </p>
-                  </div>
-                </div>
+            <Tabs
+              ariaLabel="Player sheet view"
+              activeId={sheetTab}
+              onChange={(id) => {
+                setSheetTab(
+                  id as 'now-playing' | 'effects' | 'lyrics' | 'queue',
+                );
+              }}
+              items={[
+                { id: 'now-playing', label: 'Vollbild-Player' },
+                {
+                  id: 'lyrics',
+                  label: 'Lyrics',
+                  badge:
+                    trackLyrics && trackLyrics.source !== 'none'
+                      ? trackLyrics.isSynced
+                        ? 'LRC'
+                        : 'TXT'
+                      : undefined,
+                },
+                {
+                  id: 'effects',
+                  label: 'Audio FX',
+                  badge:
+                    activePreset.presetId !== 'off'
+                      ? isEffectBypassed
+                        ? 'BYP'
+                        : `${String(effectIntensityPercent)}%`
+                      : undefined,
+                },
+                {
+                  id: 'queue',
+                  label: 'Warteschlange',
+                  badge: String(queue.items.length),
+                },
+              ]}
+            />
+          </header>
 
-                {/* Stream Transcoding Profile Switcher */}
-                <div className="sn-surface-interactive flex flex-wrap items-center justify-between gap-2 p-3">
-                  <span className="sn-text-secondary text-xs font-medium">
-                    Stream Profile
-                  </span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {(['raw', 'opus', 'mp3', 'aac'] as const).map((fmt) => (
-                      <Button
-                        key={fmt}
-                        variant={streamFormat === fmt ? 'primary' : 'ghost'}
-                        onClick={() => {
-                          setStreamFormat(fmt);
-                        }}
-                      >
-                        {fmt === 'raw'
-                          ? 'Original Direct'
-                          : `${fmt.toUpperCase()} Transcode`}
-                      </Button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Seek Slider */}
-                <Slider
-                  label="Playback Position"
-                  value={positionSec}
-                  min={0}
-                  max={Math.max(1, durationSec)}
-                  step={1}
-                  valueLabel={`${formatDurationSeconds(positionSec)} / ${formatDurationSeconds(durationSec)}`}
-                  ariaValueText={`${formatDurationAccessible(positionSec)} of ${formatDurationAccessible(durationSec)}`}
-                  onChange={seekToSeconds}
-                />
-
-                {/* Primary Transport Controls */}
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant={queue.shuffle ? 'primary' : 'secondary'}
-                      onClick={toggleShuffle}
-                    >
-                      {queue.shuffle ? 'Shuffle On' : 'Shuffle Off'}
-                    </Button>
-                    <Button
-                      variant={queue.repeat !== 'off' ? 'primary' : 'secondary'}
-                      onClick={cycleRepeat}
-                    >
-                      {repeatLabel(queue.repeat)}
-                    </Button>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <IconButton
-                      ariaLabel="Previous track"
-                      variant="surface"
-                      onClick={prevTrack}
-                    >
-                      <span aria-hidden="true">⏮</span>
-                    </IconButton>
-
-                    <Button variant="primary" onClick={togglePlayPause}>
-                      {isPlaying ? 'Pause' : 'Play'}
-                    </Button>
-
-                    <IconButton
-                      ariaLabel="Next track"
-                      variant="surface"
-                      onClick={nextTrack}
-                    >
-                      <span aria-hidden="true">⏭</span>
-                    </IconButton>
-                  </div>
-
-                  <IconButton
-                    ariaLabel={
-                      isCurrentStarred
-                        ? 'Remove current track from favorites'
-                        : 'Add current track to favorites'
-                    }
-                    variant="surface"
-                    active={isCurrentStarred}
-                    onClick={() => {
-                      onToggleFavoriteTrack(currentItem.track.id);
-                    }}
-                  >
-                    <span aria-hidden="true">
-                      {isCurrentStarred ? '★' : '☆'}
-                    </span>
-                  </IconButton>
-                </div>
-
-                {/* Volume Control */}
-                <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
-                  <Slider
-                    label="Output Level"
-                    value={isMuted ? 0 : volumePercent}
-                    min={0}
-                    max={100}
-                    step={1}
-                    valueLabel={isMuted ? 'Muted' : `${String(volumePercent)}%`}
-                    ariaValueText={
-                      isMuted ? 'Muted' : `${String(volumePercent)} percent`
-                    }
-                    onChange={setVolumePercent}
-                  />
-                  <Button variant="secondary" onClick={toggleMute}>
-                    {isMuted ? 'Unmute' : 'Mute'}
-                  </Button>
-                </div>
-
-                {/* Quick Audio Effect Preset Picker in Now Playing Sheet */}
-                <div
-                  className="sn-surface space-y-3 p-3.5"
-                  aria-label="Quick audio effect preset picker"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-wider">
-                        Real-Time Web Audio FX
-                      </p>
-                      <p className="sn-text-secondary text-xs">
-                        Active:{' '}
-                        <span className="font-semibold text-[var(--sn-text-primary)]">
-                          {activePreset.name}
-                        </span>
-                        {isEffectBypassed ? ' (A/B Bypassed)' : ''} ·{' '}
-                        <span className="sn-tabular">
-                          {resolvedEffectSpec.playbackRate.toFixed(2)}x
-                        </span>{' '}
-                        · Limiter -1.0 dBFS
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <Button
-                        variant={isEffectBypassed ? 'primary' : 'secondary'}
-                        onClick={toggleEffectBypass}
-                      >
-                        {isEffectBypassed ? 'Resume FX (A/B)' : 'A/B Bypass'}
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        onClick={() => {
-                          setSheetTab('effects');
-                        }}
-                      >
-                        Tune Sliders & Presets
-                      </Button>
+          {/* Full-Screen Main Content */}
+          <div className="relative z-10 flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10">
+            <div className="mx-auto w-full max-w-5xl">
+              {sheetTab === 'now-playing' ? (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center min-h-[68vh]">
+                  {/* Left: Large Studio Artwork */}
+                  <div className="lg:col-span-6 flex flex-col items-center justify-center">
+                    <div className="relative w-64 h-64 sm:w-80 sm:h-80 lg:w-96 lg:h-96 rounded-3xl overflow-hidden shadow-2xl shadow-black/80 border border-white/10 bg-studio-elevated">
+                      <Cover
+                        title={currentItem.track.title}
+                        subtitle={currentItem.artistCredit ?? 'Sonora Artist'}
+                        src={
+                          currentItem.track.coverArtPath
+                            ? sonoraApi.getCoverUrl(currentItem.track.id, '512')
+                            : null
+                        }
+                        tint={artworkTint}
+                        size="fill"
+                        className="border-0 rounded-none"
+                      />
+                      <div className="absolute top-3 left-3 bg-black/65 backdrop-blur-md text-white font-mono text-[10px] px-2.5 py-1 rounded-lg border border-white/10">
+                        {currentItem.track.codec.toUpperCase()}{' '}
+                        {String(currentItem.track.bitsPerSample ?? 24)}/
+                        {currentItem.track.sampleRateHz
+                          ? String(
+                              Math.round(currentItem.track.sampleRateHz / 1000),
+                            )
+                          : '96'}
+                      </div>
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap gap-1.5">
-                    {BUILT_IN_AUDIO_PRESETS.map((entry) => {
-                      const isSelected =
-                        activePreset.presetId === entry.presetId &&
-                        activeCustomPresetId === null;
-                      return (
-                        <Button
-                          key={entry.presetId}
-                          variant={isSelected ? 'primary' : 'ghost'}
-                          onClick={() => {
-                            selectBuiltInPreset(entry.presetId);
-                          }}
+                  {/* Right: Calm, Focused Track Controls & Essential Studio Strip */}
+                  <div className="lg:col-span-6 flex flex-col justify-center space-y-6">
+                    {/* Track Identity & Favorite */}
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="min-w-0 flex-1">
+                        <p className="font-mono text-[11px] uppercase tracking-widest text-brand mb-1">
+                          {currentItem.albumTitle ?? 'Studio Album'}
+                        </p>
+                        <h2 className="text-2xl sm:text-4xl font-bold text-white tracking-tight truncate">
+                          {currentItem.track.title}
+                        </h2>
+                        <p className="text-base sm:text-lg text-studio-muted truncate mt-1">
+                          {currentItem.artistCredit ?? 'Sonora Studio'}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        aria-label={
+                          isCurrentStarred
+                            ? 'Remove current track from favorites'
+                            : 'Add current track to favorites'
+                        }
+                        onClick={() => {
+                          onToggleFavoriteTrack(currentItem.track.id);
+                        }}
+                        className={`p-3 rounded-full border transition shrink-0 cursor-pointer ${
+                          isCurrentStarred
+                            ? 'bg-brand/15 border-brand/40 text-brand'
+                            : 'bg-white/5 border-white/10 text-studio-muted hover:text-white'
+                        }`}
+                      >
+                        <svg
+                          className="w-5 h-5 fill-current"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
                         >
-                          {entry.shortLabel}
+                          <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                        </svg>
+                      </button>
+                    </div>
+
+                    {/* Clean Playback Scrubber */}
+                    <Slider
+                      label="Playback Position"
+                      value={positionSec}
+                      min={0}
+                      max={Math.max(1, durationSec)}
+                      step={1}
+                      valueLabel={`${formatDurationSeconds(positionSec)} / ${formatDurationSeconds(durationSec)}`}
+                      ariaValueText={`${formatDurationAccessible(positionSec)} of ${formatDurationAccessible(durationSec)}`}
+                      onChange={seekToSeconds}
+                    />
+
+                    {/* Clean SVG Transport Row */}
+                    <div className="flex items-center justify-between px-2 py-1">
+                      <button
+                        type="button"
+                        aria-label="Toggle shuffle"
+                        onClick={toggleShuffle}
+                        className={`p-2.5 rounded-xl transition cursor-pointer ${
+                          queue.shuffle
+                            ? 'text-brand bg-brand/15'
+                            : 'text-studio-muted hover:text-white'
+                        }`}
+                      >
+                        <svg
+                          className="w-5 h-5"
+                          fill="none"
+                          stroke="currentColor"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeWidth="2"
+                            d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"
+                          />
+                        </svg>
+                      </button>
+
+                      <button
+                        type="button"
+                        aria-label="Previous track"
+                        onClick={prevTrack}
+                        className="p-2.5 text-studio-light hover:text-white transition cursor-pointer"
+                      >
+                        <svg
+                          className="w-8 h-8 fill-current"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" />
+                        </svg>
+                      </button>
+
+                      <button
+                        type="button"
+                        aria-label={isPlaying ? 'Pause' : 'Play'}
+                        onClick={togglePlayPause}
+                        className="w-16 h-16 rounded-full bg-white text-studio-base hover:scale-105 transition flex items-center justify-center shadow-2xl cursor-pointer"
+                      >
+                        {isPlaying ? (
+                          <svg
+                            className="w-7 h-7 fill-current"
+                            viewBox="0 0 24 24"
+                            aria-hidden="true"
+                          >
+                            <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
+                          </svg>
+                        ) : (
+                          <svg
+                            className="w-7 h-7 fill-current ml-0.5"
+                            viewBox="0 0 24 24"
+                            aria-hidden="true"
+                          >
+                            <path d="M8 5v14l11-7z" />
+                          </svg>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        aria-label="Next track"
+                        onClick={nextTrack}
+                        className="p-2.5 text-studio-light hover:text-white transition cursor-pointer"
+                      >
+                        <svg
+                          className="w-8 h-8 fill-current"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" />
+                        </svg>
+                      </button>
+
+                      <button
+                        type="button"
+                        aria-label="Cycle repeat mode"
+                        onClick={cycleRepeat}
+                        className={`p-2.5 rounded-xl transition cursor-pointer ${
+                          queue.repeat !== 'off'
+                            ? 'text-brand bg-brand/15'
+                            : 'text-studio-muted hover:text-white'
+                        }`}
+                      >
+                        <svg
+                          className="w-5 h-5"
+                          fill="none"
+                          stroke="currentColor"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeWidth="2"
+                            d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                          />
+                        </svg>
+                      </button>
+                    </div>
+
+                    {/* Clean Volume Row */}
+                    <div className="flex items-center gap-3 pt-2 border-t border-white/10">
+                      <button
+                        type="button"
+                        aria-label={isMuted ? 'Unmute' : 'Mute'}
+                        onClick={toggleMute}
+                        className="text-studio-muted hover:text-white transition cursor-pointer"
+                      >
+                        <svg
+                          className="w-5 h-5"
+                          fill="none"
+                          stroke="currentColor"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeWidth="2"
+                            d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"
+                          />
+                        </svg>
+                      </button>
+                      <input
+                        type="range"
+                        aria-label="Output Level"
+                        min={0}
+                        max={100}
+                        step={1}
+                        value={isMuted ? 0 : volumePercent}
+                        onChange={(e) => {
+                          setVolumePercent(Number(e.target.value));
+                        }}
+                        className="flex-1 h-1.5 bg-white/15 rounded-full appearance-none cursor-pointer accent-brand"
+                      />
+                      <span className="font-mono text-xs text-studio-muted w-10 text-right">
+                        {isMuted ? '0%' : `${String(volumePercent)}%`}
+                      </span>
+                    </div>
+
+                    {/* Minimal Quick-Switch Pills for Presets & Stream Profile */}
+                    <div
+                      className="rounded-2xl bg-white/[0.03] border border-white/10 p-4 space-y-3"
+                      aria-label="Quick audio effect preset picker"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-mono uppercase tracking-wider text-studio-muted">
+                          Klangprofil:{' '}
+                          <strong className="text-white">
+                            {activePreset.name}
+                          </strong>
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={toggleEffectBypass}
+                            className="text-xs font-mono text-studio-muted hover:text-white transition cursor-pointer"
+                          >
+                            {isEffectBypassed ? 'Bypassed (A/B)' : 'A/B Bypass'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSheetTab('effects');
+                            }}
+                            className="text-xs font-semibold text-brand hover:underline cursor-pointer"
+                          >
+                            DSP Studio →
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        {BUILT_IN_AUDIO_PRESETS.slice(0, 6).map((entry) => {
+                          const isSelected =
+                            activePreset.presetId === entry.presetId &&
+                            activeCustomPresetId === null;
+                          return (
+                            <button
+                              key={entry.presetId}
+                              type="button"
+                              onClick={() => {
+                                selectBuiltInPreset(entry.presetId);
+                              }}
+                              className={`px-3 py-1.5 rounded-xl text-xs font-medium transition cursor-pointer ${
+                                isSelected
+                                  ? 'bg-brand text-studio-base font-semibold'
+                                  : 'bg-white/5 hover:bg-white/10 text-studio-light'
+                              }`}
+                            >
+                              {entry.shortLabel}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : sheetTab === 'effects' ? (
+                /* Full Real-Time Web Audio Effect Presets & Parameter Studio Tab */
+                <div className="space-y-4">
+                  {/* Preset Catalog Grid */}
+                  <div className="sn-surface space-y-3 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-sm font-semibold">
+                          Built-In Web Audio Effect Presets (v1)
+                        </h4>
+                        <p className="sn-text-secondary text-xs">
+                          Procedural DSP graph with ReplayGain compensation,
+                          click-free parameter ramping, and brickwall ceiling
+                          limiter (-1.0 dBFS).
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          variant={isEffectBypassed ? 'primary' : 'secondary'}
+                          onClick={toggleEffectBypass}
+                        >
+                          {isEffectBypassed
+                            ? 'A/B Bypass: ON (Dry Signal)'
+                            : 'A/B Bypass: OFF (FX Active)'}
                         </Button>
-                      );
-                    })}
+                        <Button
+                          variant="ghost"
+                          onClick={resetPresetParameters}
+                          disabled={activePreset.presetId === 'off'}
+                        >
+                          Reset Parameters
+                        </Button>
+                      </div>
+                    </div>
+
+                    <div
+                      className="grid gap-2 sm:grid-cols-3"
+                      role="group"
+                      aria-label="Built-in audio effect presets"
+                    >
+                      {BUILT_IN_AUDIO_PRESETS.map((entry) => {
+                        const isSelected =
+                          activePreset.presetId === entry.presetId &&
+                          activeCustomPresetId === null;
+                        return (
+                          <button
+                            key={entry.presetId}
+                            type="button"
+                            onClick={() => {
+                              selectBuiltInPreset(entry.presetId);
+                            }}
+                            className={`sn-row-btn flex flex-col items-start rounded-xl border p-3 text-left transition-colors ${
+                              isSelected
+                                ? 'border-[var(--sn-accent-primary)] bg-[var(--sn-bg-elevated)]'
+                                : 'border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)]'
+                            }`}
+                          >
+                            <div className="flex w-full items-center justify-between gap-1">
+                              <span className="text-xs font-semibold">
+                                {entry.name}
+                              </span>
+                              {!entry.preservesPitch ? (
+                                <span className="sn-tabular rounded bg-[var(--sn-bg-primary)] px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-[var(--sn-text-secondary)]">
+                                  Varispeed
+                                </span>
+                              ) : null}
+                            </div>
+                            <span className="sn-text-secondary mt-1 line-clamp-2 text-[11px]">
+                              {entry.description}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
 
+                  {/* Contextual Notices: 8D Headphones Hint, Karaoke-lite Approximate Notice, iOS Lock-Screen Notice */}
                   {activePreset.requiresHeadphonesHint ? (
-                    <p
+                    <div
                       role="status"
-                      className="rounded-lg border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] px-3 py-2 text-xs font-medium text-[var(--sn-accent-primary)]"
+                      className="rounded-xl border border-[var(--sn-accent-primary)] bg-[var(--sn-bg-elevated)] p-3 text-xs"
                     >
-                      Headphones Hint: Use stereo headphones or IEMs for full 8D
-                      binaural spatial rotation.
-                    </p>
+                      <p className="font-semibold text-[var(--sn-accent-primary)]">
+                        Headphones Recommended for 8D Spatial Audio
+                      </p>
+                      <p className="sn-text-secondary mt-0.5">
+                        8D Audio uses an LFO-modulated stereo panner and early
+                        room reflections that require left/right ear isolation.
+                      </p>
+                    </div>
                   ) : null}
 
                   {activePreset.approximateLabel ? (
-                    <p
+                    <div
                       role="note"
-                      className="rounded-lg border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] px-3 py-2 text-xs text-[var(--sn-text-secondary)]"
+                      className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-3 text-xs"
                     >
-                      {activePreset.approximateLabel}
-                    </p>
-                  ) : null}
-                </div>
-              </div>
-            ) : sheetTab === 'effects' ? (
-              /* Full Real-Time Web Audio Effect Presets & Parameter Studio Tab */
-              <div className="space-y-4">
-                {/* Preset Catalog Grid */}
-                <div className="sn-surface space-y-3 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h4 className="text-sm font-semibold">
-                        Built-In Web Audio Effect Presets (v1)
-                      </h4>
-                      <p className="sn-text-secondary text-xs">
-                        Procedural DSP graph with ReplayGain compensation,
-                        click-free parameter ramping, and brickwall ceiling
-                        limiter (-1.0 dBFS).
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        variant={isEffectBypassed ? 'primary' : 'secondary'}
-                        onClick={toggleEffectBypass}
-                      >
-                        {isEffectBypassed
-                          ? 'A/B Bypass: ON (Dry Signal)'
-                          : 'A/B Bypass: OFF (FX Active)'}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        onClick={resetPresetParameters}
-                        disabled={activePreset.presetId === 'off'}
-                      >
-                        Reset Parameters
-                      </Button>
-                    </div>
-                  </div>
-
-                  <div
-                    className="grid gap-2 sm:grid-cols-3"
-                    role="group"
-                    aria-label="Built-in audio effect presets"
-                  >
-                    {BUILT_IN_AUDIO_PRESETS.map((entry) => {
-                      const isSelected =
-                        activePreset.presetId === entry.presetId &&
-                        activeCustomPresetId === null;
-                      return (
-                        <button
-                          key={entry.presetId}
-                          type="button"
-                          onClick={() => {
-                            selectBuiltInPreset(entry.presetId);
-                          }}
-                          className={`sn-row-btn flex flex-col items-start rounded-xl border p-3 text-left transition-colors ${
-                            isSelected
-                              ? 'border-[var(--sn-accent-primary)] bg-[var(--sn-bg-elevated)]'
-                              : 'border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)]'
-                          }`}
-                        >
-                          <div className="flex w-full items-center justify-between gap-1">
-                            <span className="text-xs font-semibold">
-                              {entry.name}
-                            </span>
-                            {!entry.preservesPitch ? (
-                              <span className="sn-tabular rounded bg-[var(--sn-bg-primary)] px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-[var(--sn-text-secondary)]">
-                                Varispeed
-                              </span>
-                            ) : null}
-                          </div>
-                          <span className="sn-text-secondary mt-1 line-clamp-2 text-[11px]">
-                            {entry.description}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Contextual Notices: 8D Headphones Hint, Karaoke-lite Approximate Notice, iOS Lock-Screen Notice */}
-                {activePreset.requiresHeadphonesHint ? (
-                  <div
-                    role="status"
-                    className="rounded-xl border border-[var(--sn-accent-primary)] bg-[var(--sn-bg-elevated)] p-3 text-xs"
-                  >
-                    <p className="font-semibold text-[var(--sn-accent-primary)]">
-                      Headphones Recommended for 8D Spatial Audio
-                    </p>
-                    <p className="sn-text-secondary mt-0.5">
-                      8D Audio uses an LFO-modulated stereo panner and early
-                      room reflections that require left/right ear isolation.
-                    </p>
-                  </div>
-                ) : null}
-
-                {activePreset.approximateLabel ? (
-                  <div
-                    role="note"
-                    className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-3 text-xs"
-                  >
-                    <p className="font-semibold">
-                      Approximate Center-Channel Vocal Reduction
-                    </p>
-                    <p className="sn-text-secondary mt-0.5">
-                      {activePreset.approximateLabel}
-                    </p>
-                  </div>
-                ) : null}
-
-                <div
-                  role="region"
-                  aria-label="iOS and background playback notice"
-                  className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-3 text-xs"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
                       <p className="font-semibold">
-                        Mobile PWA Lock-Screen Compatibility (iOS WebKit &amp;
-                        Android Chrome)
+                        Approximate Center-Channel Vocal Reduction
                       </p>
                       <p className="sn-text-secondary mt-0.5">
-                        <code>preservesPitch = false</code> works natively on
-                        iOS Safari and Android Chrome. On installed iOS PWAs,
-                        WebKit may suspend <code>AudioContext</code> graphs when
-                        the screen locks; foreground-only fallback automatically
-                        bypasses Web Audio in background so music never stops
-                        silently.
+                        {activePreset.approximateLabel}
                       </p>
                     </div>
-                    <Button
-                      variant={foregroundOnlyFallback ? 'secondary' : 'ghost'}
-                      onClick={() => {
-                        setForegroundOnlyFallback((prev) => !prev);
-                      }}
-                    >
-                      iOS Lock-Screen Fallback:{' '}
-                      {foregroundOnlyFallback ? 'Auto' : 'Off'}
-                    </Button>
-                  </div>
-                </div>
+                  ) : null}
 
-                {/* Master Effect Intensity & Gapless/Crossfade Controls */}
-                <div className="sn-surface grid gap-4 p-4 sm:grid-cols-2">
-                  <Slider
-                    label="Effect Intensity (Dry/Wet Scale)"
-                    value={effectIntensityPercent}
-                    min={0}
-                    max={100}
-                    step={1}
-                    valueLabel={`${String(effectIntensityPercent)}%`}
-                    ariaValueText={`${String(effectIntensityPercent)} percent intensity`}
-                    onChange={setEffectIntensityPercent}
-                  />
-                  <Slider
-                    label="Gapless / Crossfade Overlap"
-                    value={crossfadeSeconds}
-                    min={0}
-                    max={8}
-                    step={1}
-                    valueLabel={
-                      crossfadeSeconds === 0
-                        ? '0s (Gapless)'
-                        : `${String(crossfadeSeconds)}s Crossfade`
-                    }
-                    ariaValueText={
-                      crossfadeSeconds === 0
-                        ? 'Gapless playback'
-                        : `${String(crossfadeSeconds)} seconds crossfade`
-                    }
-                    onChange={(val) => {
-                      setCrossfadeSeconds(clampSliderValue(val, 0, 8));
-                    }}
-                  />
-                </div>
-
-                {/* Per-Preset Parameter Sliders */}
-                <div
-                  className="sn-surface space-y-3 p-4"
-                  aria-label="Preset parameter sliders"
-                >
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-sm font-semibold">
-                      {activePreset.name} — Parameter Controls
-                    </h4>
-                    <span className="sn-tabular sn-text-muted text-xs">
-                      Speed: {resolvedEffectSpec.playbackRate.toFixed(2)}x ·
-                      Pitch Lock:{' '}
-                      {resolvedEffectSpec.preservesPitch
-                        ? 'Independent'
-                        : 'Follows Speed'}
-                    </span>
-                  </div>
-
-                  {getBuiltInAudioPresetEntry(activePreset.presetId)
-                    .parameterSpecs.length === 0 ? (
-                    <p className="sn-text-secondary text-xs">
-                      Select any effect preset above to adjust its real-time DSP
-                      parameters.
-                    </p>
-                  ) : (
-                    <div className="grid gap-3.5 sm:grid-cols-2">
-                      {getBuiltInAudioPresetEntry(
-                        activePreset.presetId,
-                      ).parameterSpecs.map((spec) => {
-                        const rawVal =
-                          activePreset.parameters[spec.key] ??
-                          spec.defaultValue;
-                        const formattedVal =
-                          spec.unit === '%'
-                            ? `${String(Math.round(rawVal * 100))}%`
-                            : spec.unit
-                              ? `${String(Number(rawVal.toFixed(2)))} ${spec.unit}`
-                              : String(Number(rawVal.toFixed(2)));
-                        return (
-                          <Slider
-                            key={`${activePreset.presetId}-${spec.key}`}
-                            label={spec.label}
-                            value={rawVal}
-                            min={spec.min}
-                            max={spec.max}
-                            step={spec.step}
-                            valueLabel={formattedVal}
-                            ariaValueText={`${spec.label}: ${formattedVal}`}
-                            onChange={(val) => {
-                              updatePresetParameter(spec.key, val);
-                            }}
-                          />
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                {/* User Custom Presets (Save, Rename, Delete via REST API) */}
-                <div
-                  className="sn-surface space-y-3 p-4"
-                  aria-label="Custom user audio presets"
-                >
-                  <div>
-                    <h4 className="text-sm font-semibold">
-                      Saved Custom Presets ({String(customPresets.length)})
-                    </h4>
-                    <p className="sn-text-secondary text-xs">
-                      Save your current preset parameters to your Sonora user
-                      account for instant recall across devices.
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-end gap-2">
-                    <div className="min-w-[200px] flex-1">
-                      <Input
-                        label="Custom Preset Name"
-                        placeholder={`e.g. My ${activePreset.name}`}
-                        value={customPresetNameInput}
-                        onChange={(e) => {
-                          setCustomPresetNameInput(e.target.value);
+                  <div
+                    role="region"
+                    aria-label="iOS and background playback notice"
+                    className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-3 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="font-semibold">
+                          Mobile PWA Lock-Screen Compatibility (iOS WebKit &amp;
+                          Android Chrome)
+                        </p>
+                        <p className="sn-text-secondary mt-0.5">
+                          <code>preservesPitch = false</code> works natively on
+                          iOS Safari and Android Chrome. On installed iOS PWAs,
+                          WebKit may suspend <code>AudioContext</code> graphs
+                          when the screen locks; foreground-only fallback
+                          automatically bypasses Web Audio in background so
+                          music never stops silently.
+                        </p>
+                      </div>
+                      <Button
+                        variant={foregroundOnlyFallback ? 'secondary' : 'ghost'}
+                        onClick={() => {
+                          setForegroundOnlyFallback((prev) => !prev);
                         }}
-                      />
+                      >
+                        iOS Lock-Screen Fallback:{' '}
+                        {foregroundOnlyFallback ? 'Auto' : 'Off'}
+                      </Button>
                     </div>
-                    <Button
-                      variant="primary"
-                      disabled={isSavingCustomPreset}
-                      onClick={handleSaveCustomPreset}
-                    >
-                      {isSavingCustomPreset
-                        ? 'Saving...'
-                        : 'Save Custom Preset'}
-                    </Button>
                   </div>
 
-                  {customPresets.length > 0 ? (
-                    <ul className="divide-y divide-[var(--sn-border-subtle)] rounded-xl border border-[var(--sn-border-subtle)]">
-                      {customPresets.map((item) => {
-                        const isSelected = activeCustomPresetId === item.id;
-                        const isEditing = editingCustomPresetId === item.id;
-                        return (
-                          <li
-                            key={item.id}
-                            className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5"
-                          >
-                            {isEditing ? (
-                              <div className="flex flex-1 items-center gap-2">
-                                <Input
-                                  label="Rename Preset"
-                                  value={editingCustomPresetName}
-                                  onChange={(e) => {
-                                    setEditingCustomPresetName(e.target.value);
-                                  }}
-                                />
-                                <Button
-                                  variant="primary"
-                                  onClick={() => {
-                                    handleUpdateCustomPreset(
-                                      item.id,
-                                      editingCustomPresetName,
-                                    );
-                                  }}
-                                >
-                                  Save Name
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  onClick={() => {
-                                    setEditingCustomPresetId(null);
-                                  }}
-                                >
-                                  Cancel
-                                </Button>
-                              </div>
-                            ) : (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    selectCustomPreset(item);
-                                  }}
-                                  className="sn-row-btn flex min-w-0 flex-1 flex-col items-start text-left"
-                                >
-                                  <span
-                                    className={`text-sm font-medium ${
-                                      isSelected
-                                        ? 'sn-text-accent font-semibold'
-                                        : ''
-                                    }`}
-                                  >
-                                    {item.name}
-                                  </span>
-                                  <span className="sn-text-secondary text-xs">
-                                    Base:{' '}
-                                    {
-                                      getBuiltInAudioPresetEntry(
-                                        item.basePresetId,
-                                      ).name
-                                    }
-                                  </span>
-                                </button>
-                                <div className="flex items-center gap-1.5">
+                  {/* Master Effect Intensity & Gapless/Crossfade Controls */}
+                  <div className="sn-surface grid gap-4 p-4 sm:grid-cols-2">
+                    <Slider
+                      label="Effect Intensity (Dry/Wet Scale)"
+                      value={effectIntensityPercent}
+                      min={0}
+                      max={100}
+                      step={1}
+                      valueLabel={`${String(effectIntensityPercent)}%`}
+                      ariaValueText={`${String(effectIntensityPercent)} percent intensity`}
+                      onChange={setEffectIntensityPercent}
+                    />
+                    <Slider
+                      label="Gapless / Crossfade Overlap"
+                      value={crossfadeSeconds}
+                      min={0}
+                      max={8}
+                      step={1}
+                      valueLabel={
+                        crossfadeSeconds === 0
+                          ? '0s (Gapless)'
+                          : `${String(crossfadeSeconds)}s Crossfade`
+                      }
+                      ariaValueText={
+                        crossfadeSeconds === 0
+                          ? 'Gapless playback'
+                          : `${String(crossfadeSeconds)} seconds crossfade`
+                      }
+                      onChange={(val) => {
+                        setCrossfadeSeconds(clampSliderValue(val, 0, 8));
+                      }}
+                    />
+                  </div>
+
+                  {/* Per-Preset Parameter Sliders */}
+                  <div
+                    className="sn-surface space-y-3 p-4"
+                    aria-label="Preset parameter sliders"
+                  >
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-sm font-semibold">
+                        {activePreset.name} — Parameter Controls
+                      </h4>
+                      <span className="sn-tabular sn-text-muted text-xs">
+                        Speed: {resolvedEffectSpec.playbackRate.toFixed(2)}x ·
+                        Pitch Lock:{' '}
+                        {resolvedEffectSpec.preservesPitch
+                          ? 'Independent'
+                          : 'Follows Speed'}
+                      </span>
+                    </div>
+
+                    {getBuiltInAudioPresetEntry(activePreset.presetId)
+                      .parameterSpecs.length === 0 ? (
+                      <p className="sn-text-secondary text-xs">
+                        Select any effect preset above to adjust its real-time
+                        DSP parameters.
+                      </p>
+                    ) : (
+                      <div className="grid gap-3.5 sm:grid-cols-2">
+                        {getBuiltInAudioPresetEntry(
+                          activePreset.presetId,
+                        ).parameterSpecs.map((spec) => {
+                          const rawVal =
+                            activePreset.parameters[spec.key] ??
+                            spec.defaultValue;
+                          const formattedVal =
+                            spec.unit === '%'
+                              ? `${String(Math.round(rawVal * 100))}%`
+                              : spec.unit
+                                ? `${String(Number(rawVal.toFixed(2)))} ${spec.unit}`
+                                : String(Number(rawVal.toFixed(2)));
+                          return (
+                            <Slider
+                              key={`${activePreset.presetId}-${spec.key}`}
+                              label={spec.label}
+                              value={rawVal}
+                              min={spec.min}
+                              max={spec.max}
+                              step={spec.step}
+                              valueLabel={formattedVal}
+                              ariaValueText={`${spec.label}: ${formattedVal}`}
+                              onChange={(val) => {
+                                updatePresetParameter(spec.key, val);
+                              }}
+                            />
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* User Custom Presets (Save, Rename, Delete via REST API) */}
+                  <div
+                    className="sn-surface space-y-3 p-4"
+                    aria-label="Custom user audio presets"
+                  >
+                    <div>
+                      <h4 className="text-sm font-semibold">
+                        Saved Custom Presets ({String(customPresets.length)})
+                      </h4>
+                      <p className="sn-text-secondary text-xs">
+                        Save your current preset parameters to your Sonora user
+                        account for instant recall across devices.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-end gap-2">
+                      <div className="min-w-[200px] flex-1">
+                        <Input
+                          label="Custom Preset Name"
+                          placeholder={`e.g. My ${activePreset.name}`}
+                          value={customPresetNameInput}
+                          onChange={(e) => {
+                            setCustomPresetNameInput(e.target.value);
+                          }}
+                        />
+                      </div>
+                      <Button
+                        variant="primary"
+                        disabled={isSavingCustomPreset}
+                        onClick={handleSaveCustomPreset}
+                      >
+                        {isSavingCustomPreset
+                          ? 'Saving...'
+                          : 'Save Custom Preset'}
+                      </Button>
+                    </div>
+
+                    {customPresets.length > 0 ? (
+                      <ul className="divide-y divide-[var(--sn-border-subtle)] rounded-xl border border-[var(--sn-border-subtle)]">
+                        {customPresets.map((item) => {
+                          const isSelected = activeCustomPresetId === item.id;
+                          const isEditing = editingCustomPresetId === item.id;
+                          return (
+                            <li
+                              key={item.id}
+                              className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5"
+                            >
+                              {isEditing ? (
+                                <div className="flex flex-1 items-center gap-2">
+                                  <Input
+                                    label="Rename Preset"
+                                    value={editingCustomPresetName}
+                                    onChange={(e) => {
+                                      setEditingCustomPresetName(
+                                        e.target.value,
+                                      );
+                                    }}
+                                  />
                                   <Button
-                                    variant={
-                                      isSelected ? 'primary' : 'secondary'
-                                    }
+                                    variant="primary"
+                                    onClick={() => {
+                                      handleUpdateCustomPreset(
+                                        item.id,
+                                        editingCustomPresetName,
+                                      );
+                                    }}
+                                  >
+                                    Save Name
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    onClick={() => {
+                                      setEditingCustomPresetId(null);
+                                    }}
+                                  >
+                                    Cancel
+                                  </Button>
+                                </div>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
                                     onClick={() => {
                                       selectCustomPreset(item);
                                     }}
+                                    className="sn-row-btn flex min-w-0 flex-1 flex-col items-start text-left"
                                   >
-                                    {isSelected ? 'Active' : 'Load'}
-                                  </Button>
-                                  <Button
-                                    variant="ghost"
-                                    onClick={() => {
-                                      setEditingCustomPresetId(item.id);
-                                      setEditingCustomPresetName(item.name);
-                                    }}
-                                  >
-                                    Rename
-                                  </Button>
-                                  <Button
-                                    variant="ghost"
-                                    onClick={() => {
-                                      handleDeleteCustomPreset(item);
-                                    }}
-                                  >
-                                    Delete
-                                  </Button>
-                                </div>
-                              </>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  ) : (
-                    <p className="sn-text-muted text-xs">
-                      No custom presets saved yet. Adjust any preset above and
-                      click &ldquo;Save Custom Preset&rdquo;.
-                    </p>
-                  )}
-                </div>
-
-                {/* Server-Side Render & Download (ffmpeg) */}
-                <div
-                  className="sn-surface space-y-3 p-4"
-                  aria-label="Server-side ffmpeg effect rendering"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <h4 className="text-sm font-semibold">
-                        Server-Side Render &amp; Download (<code>ffmpeg</code>)
-                      </h4>
-                      <p className="sn-text-secondary text-xs">
-                        Render &ldquo;{currentItem.track.title}&rdquo; through
-                        the server-side <code>ffmpeg</code> filter chain for{' '}
-                        <strong>
-                          {activeCustomPresetId
-                            ? (customPresets.find(
-                                (p) => p.id === activeCustomPresetId,
-                              )?.name ?? activePreset.name)
-                            : activePreset.name}
-                        </strong>{' '}
-                        into a seekable cached file for offline downloads or
-                        OpenSubsonic clients.
+                                    <span
+                                      className={`text-sm font-medium ${
+                                        isSelected
+                                          ? 'sn-text-accent font-semibold'
+                                          : ''
+                                      }`}
+                                    >
+                                      {item.name}
+                                    </span>
+                                    <span className="sn-text-secondary text-xs">
+                                      Base:{' '}
+                                      {
+                                        getBuiltInAudioPresetEntry(
+                                          item.basePresetId,
+                                        ).name
+                                      }
+                                    </span>
+                                  </button>
+                                  <div className="flex items-center gap-1.5">
+                                    <Button
+                                      variant={
+                                        isSelected ? 'primary' : 'secondary'
+                                      }
+                                      onClick={() => {
+                                        selectCustomPreset(item);
+                                      }}
+                                    >
+                                      {isSelected ? 'Active' : 'Load'}
+                                    </Button>
+                                    <Button
+                                      variant="ghost"
+                                      onClick={() => {
+                                        setEditingCustomPresetId(item.id);
+                                        setEditingCustomPresetName(item.name);
+                                      }}
+                                    >
+                                      Rename
+                                    </Button>
+                                    <Button
+                                      variant="ghost"
+                                      onClick={() => {
+                                        handleDeleteCustomPreset(item);
+                                      }}
+                                    >
+                                      Delete
+                                    </Button>
+                                  </div>
+                                </>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    ) : (
+                      <p className="sn-text-muted text-xs">
+                        No custom presets saved yet. Adjust any preset above and
+                        click &ldquo;Save Custom Preset&rdquo;.
                       </p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {(['mp3', 'flac', 'wav', 'opus', 'aac'] as const).map(
-                        (fmt) => (
-                          <button
-                            key={fmt}
-                            type="button"
-                            onClick={() => {
-                              setRenderOutputFormat(fmt);
-                            }}
-                            className={`rounded-lg border px-2.5 py-1 text-xs font-medium uppercase transition-colors ${
-                              renderOutputFormat === fmt
-                                ? 'border-[var(--sn-accent-primary)] bg-[var(--sn-bg-elevated)] text-[var(--sn-accent-primary)]'
-                                : 'border-[var(--sn-border-subtle)] sn-text-secondary hover:text-[var(--sn-text-primary)]'
-                            }`}
-                          >
-                            {fmt}
-                          </button>
-                        ),
-                      )}
-                    </div>
+                    )}
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                    <code className="sn-text-muted truncate rounded bg-[var(--sn-bg-elevated)] px-2 py-1 text-[11px]">
-                      GET /api/v1/tracks/{currentItem.track.id.slice(0, 8)}
-                      …/render?preset=
-                      {activeCustomPresetId
-                        ? `custom:${activeCustomPresetId}`
-                        : activePreset.presetId}
-                      &amp;format={renderOutputFormat}
-                    </code>
-                    <a
-                      href={sonoraApi.getTrackRenderUrl(currentItem.track.id, {
-                        preset: activeCustomPresetId
-                          ? `custom:${activeCustomPresetId}`
-                          : activePreset.presetId,
-                        format: renderOutputFormat,
-                        intensity: Number(
-                          (effectIntensityPercent / 100).toFixed(2),
-                        ),
-                        download: true,
-                      })}
-                      download
-                      className="inline-flex items-center gap-2 rounded-lg bg-[var(--sn-accent-primary)] px-3.5 py-2 text-xs font-semibold text-black transition-opacity hover:opacity-90"
-                    >
-                      <span>
-                        Download Rendered {renderOutputFormat.toUpperCase()} (
-                        {activePreset.name})
-                      </span>
-                    </a>
-                  </div>
-                </div>
-              </div>
-            ) : sheetTab === 'lyrics' ? (
-              /* Synchronized Lyrics & Plain Lyrics Tab */
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h4 className="text-sm font-semibold">
-                      Synchronized Lyrics (LRC)
-                    </h4>
-                    <p className="sn-text-secondary text-xs">
-                      Source:{' '}
-                      {trackLyrics?.source === 'embedded'
-                        ? 'Embedded Audio Tag'
-                        : trackLyrics?.source === 'sidecar'
-                          ? 'Sidecar .lrc / .txt File'
-                          : trackLyrics?.source === 'lrclib'
-                            ? 'LRCLIB Community Database'
-                            : 'No lyrics found'}{' '}
-                      ·{' '}
-                      {trackLyrics?.isSynced
-                        ? `${String(trackLyrics.lines.length)} timestamped lines (click a line to seek)`
-                        : trackLyrics?.rawLyrics
-                          ? 'Unsynchronized plain text'
-                          : 'Checks embedded tags, sidecar .lrc, and LRCLIB'}
-                    </p>
-                  </div>
-                  <Button
-                    variant="secondary"
-                    disabled={isLoadingLyrics}
-                    onClick={() => {
-                      loadCurrentTrackLyrics(currentItem.track.id, true);
-                    }}
-                  >
-                    {isLoadingLyrics ? 'Resolving...' : 'Refresh Lyrics'}
-                  </Button>
-                </div>
-
-                {isLoadingLyrics ? (
-                  <div className="sn-surface p-6 text-center">
-                    <p className="sn-text-secondary text-sm">
-                      Resolving lyrics from embedded tags, sidecar files, and
-                      LRCLIB...
-                    </p>
-                  </div>
-                ) : trackLyrics &&
-                  trackLyrics.isSynced &&
-                  trackLyrics.lines.length > 0 ? (
+                  {/* Server-Side Render & Download (ffmpeg) */}
                   <div
-                    className="max-h-80 space-y-1.5 overflow-y-auto rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-3"
-                    role="region"
-                    aria-label="Synchronized lyrics lines"
+                    className="sn-surface space-y-3 p-4"
+                    aria-label="Server-side ffmpeg effect rendering"
                   >
-                    {trackLyrics.lines.map((line, idx) => {
-                      const isActive = idx === activeLyricIndex;
-                      const lineSec = Math.floor(line.timeMs / 1000);
-                      return (
-                        <button
-                          key={`${String(line.timeMs)}-${String(idx)}`}
-                          ref={isActive ? activeLyricLineRef : null}
-                          type="button"
-                          onClick={() => {
-                            seekToSeconds(lineSec);
-                          }}
-                          className={`sn-row-btn flex w-full items-baseline gap-3 rounded-lg px-3 py-2 text-left transition-colors ${
-                            isActive
-                              ? 'bg-[var(--sn-bg-surface)] font-semibold text-[var(--sn-accent-primary)]'
-                              : 'sn-text-secondary hover:text-[var(--sn-text-primary)]'
-                          }`}
-                        >
-                          <span className="sn-tabular sn-text-muted w-12 shrink-0 text-xs">
-                            {formatDurationSeconds(lineSec)}
-                          </span>
-                          <span className="flex-1 text-sm">
-                            {line.text || '♪'}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                ) : trackLyrics?.rawLyrics ? (
-                  <div
-                    className="max-h-80 overflow-y-auto whitespace-pre-wrap rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-4 text-sm leading-relaxed"
-                    role="region"
-                    aria-label="Plain track lyrics"
-                  >
-                    {trackLyrics.rawLyrics}
-                  </div>
-                ) : (
-                  <div className="sn-surface p-6 text-center">
-                    <p className="sn-text-secondary text-sm">
-                      No embedded, sidecar (.lrc), or LRCLIB lyrics available
-                      for &ldquo;{currentItem.track.title}&rdquo;.
-                    </p>
-                  </div>
-                )}
-              </div>
-            ) : (
-              /* Queue Management Tab */
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <p className="sn-text-secondary text-xs">
-                    {String(queue.items.length)} tracks in playback queue
-                  </p>
-                  <Button
-                    variant="ghost"
-                    disabled={queue.items.length === 0}
-                    onClick={clearQueue}
-                  >
-                    Clear Queue
-                  </Button>
-                </div>
-
-                <ul className="divide-y divide-[var(--sn-border-subtle)] rounded-xl border border-[var(--sn-border-subtle)]">
-                  {queue.items.map((item, idx) => {
-                    const isActive = idx === queue.currentIndex;
-                    return (
-                      <li
-                        key={item.queueItemId}
-                        className="flex items-center justify-between gap-2 px-3 py-2"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            selectQueueIndex(idx);
-                          }}
-                          className="sn-row-btn flex min-w-0 flex-1 items-center gap-3 text-left"
-                        >
-                          <span className="sn-tabular sn-text-muted w-6 text-xs">
-                            {isActive ? '▶' : String(idx + 1).padStart(2, '0')}
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <p
-                              className={`truncate text-sm font-medium ${
-                                isActive ? 'sn-text-accent font-semibold' : ''
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <h4 className="text-sm font-semibold">
+                          Server-Side Render &amp; Download (<code>ffmpeg</code>
+                          )
+                        </h4>
+                        <p className="sn-text-secondary text-xs">
+                          Render &ldquo;{currentItem.track.title}&rdquo; through
+                          the server-side <code>ffmpeg</code> filter chain for{' '}
+                          <strong>
+                            {activeCustomPresetId
+                              ? (customPresets.find(
+                                  (p) => p.id === activeCustomPresetId,
+                                )?.name ?? activePreset.name)
+                              : activePreset.name}
+                          </strong>{' '}
+                          into a seekable cached file for offline downloads or
+                          OpenSubsonic clients.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {(['mp3', 'flac', 'wav', 'opus', 'aac'] as const).map(
+                          (fmt) => (
+                            <button
+                              key={fmt}
+                              type="button"
+                              onClick={() => {
+                                setRenderOutputFormat(fmt);
+                              }}
+                              className={`rounded-lg border px-2.5 py-1 text-xs font-medium uppercase transition-colors ${
+                                renderOutputFormat === fmt
+                                  ? 'border-[var(--sn-accent-primary)] bg-[var(--sn-bg-elevated)] text-[var(--sn-accent-primary)]'
+                                  : 'border-[var(--sn-border-subtle)] sn-text-secondary hover:text-[var(--sn-text-primary)]'
                               }`}
                             >
-                              {item.track.title}
-                            </p>
-                            <p className="sn-text-secondary truncate text-xs">
-                              {item.artistCredit ?? 'Sonora Studio'} ·{' '}
-                              {formatDurationSeconds(
-                                Math.round(item.track.durationMs / 1000),
-                              )}
-                            </p>
-                          </div>
-                        </button>
+                              {fmt}
+                            </button>
+                          ),
+                        )}
+                      </div>
+                    </div>
 
-                        <div className="flex items-center gap-1">
-                          <IconButton
-                            ariaLabel={`Move ${item.track.title} up`}
-                            disabled={idx === 0}
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                      <code className="sn-text-muted truncate rounded bg-[var(--sn-bg-elevated)] px-2 py-1 text-[11px]">
+                        GET /api/v1/tracks/{currentItem.track.id.slice(0, 8)}
+                        …/render?preset=
+                        {activeCustomPresetId
+                          ? `custom:${activeCustomPresetId}`
+                          : activePreset.presetId}
+                        &amp;format={renderOutputFormat}
+                      </code>
+                      <a
+                        href={sonoraApi.getTrackRenderUrl(
+                          currentItem.track.id,
+                          {
+                            preset: activeCustomPresetId
+                              ? `custom:${activeCustomPresetId}`
+                              : activePreset.presetId,
+                            format: renderOutputFormat,
+                            intensity: Number(
+                              (effectIntensityPercent / 100).toFixed(2),
+                            ),
+                            download: true,
+                          },
+                        )}
+                        download
+                        className="inline-flex items-center gap-2 rounded-lg bg-[var(--sn-accent-primary)] px-3.5 py-2 text-xs font-semibold text-black transition-opacity hover:opacity-90"
+                      >
+                        <span>
+                          Download Rendered {renderOutputFormat.toUpperCase()} (
+                          {activePreset.name})
+                        </span>
+                      </a>
+                    </div>
+                  </div>
+                </div>
+              ) : sheetTab === 'lyrics' ? (
+                /* Synchronized Lyrics & Plain Lyrics Tab */
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h4 className="text-sm font-semibold">
+                        Synchronized Lyrics (LRC)
+                      </h4>
+                      <p className="sn-text-secondary text-xs">
+                        Source:{' '}
+                        {trackLyrics?.source === 'embedded'
+                          ? 'Embedded Audio Tag'
+                          : trackLyrics?.source === 'sidecar'
+                            ? 'Sidecar .lrc / .txt File'
+                            : trackLyrics?.source === 'lrclib'
+                              ? 'LRCLIB Community Database'
+                              : 'No lyrics found'}{' '}
+                        ·{' '}
+                        {trackLyrics?.isSynced
+                          ? `${String(trackLyrics.lines.length)} timestamped lines (click a line to seek)`
+                          : trackLyrics?.rawLyrics
+                            ? 'Unsynchronized plain text'
+                            : 'Checks embedded tags, sidecar .lrc, and LRCLIB'}
+                      </p>
+                    </div>
+                    <Button
+                      variant="secondary"
+                      disabled={isLoadingLyrics}
+                      onClick={() => {
+                        loadCurrentTrackLyrics(currentItem.track.id, true);
+                      }}
+                    >
+                      {isLoadingLyrics ? 'Resolving...' : 'Refresh Lyrics'}
+                    </Button>
+                  </div>
+
+                  {isLoadingLyrics ? (
+                    <div className="sn-surface p-6 text-center">
+                      <p className="sn-text-secondary text-sm">
+                        Resolving lyrics from embedded tags, sidecar files, and
+                        LRCLIB...
+                      </p>
+                    </div>
+                  ) : trackLyrics &&
+                    trackLyrics.isSynced &&
+                    trackLyrics.lines.length > 0 ? (
+                    <div
+                      className="max-h-80 space-y-1.5 overflow-y-auto rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-3"
+                      role="region"
+                      aria-label="Synchronized lyrics lines"
+                    >
+                      {trackLyrics.lines.map((line, idx) => {
+                        const isActive = idx === activeLyricIndex;
+                        const lineSec = Math.floor(line.timeMs / 1000);
+                        return (
+                          <button
+                            key={`${String(line.timeMs)}-${String(idx)}`}
+                            ref={isActive ? activeLyricLineRef : null}
+                            type="button"
                             onClick={() => {
-                              moveInQueue(idx, idx - 1);
+                              seekToSeconds(lineSec);
                             }}
+                            className={`sn-row-btn flex w-full items-baseline gap-3 rounded-lg px-3 py-2 text-left transition-colors ${
+                              isActive
+                                ? 'bg-[var(--sn-bg-surface)] font-semibold text-[var(--sn-accent-primary)]'
+                                : 'sn-text-secondary hover:text-[var(--sn-text-primary)]'
+                            }`}
                           >
-                            <span aria-hidden="true">↑</span>
-                          </IconButton>
-                          <IconButton
-                            ariaLabel={`Move ${item.track.title} down`}
-                            disabled={idx === queue.items.length - 1}
+                            <span className="sn-tabular sn-text-muted w-12 shrink-0 text-xs">
+                              {formatDurationSeconds(lineSec)}
+                            </span>
+                            <span className="flex-1 text-sm">
+                              {line.text || '♪'}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : trackLyrics?.rawLyrics ? (
+                    <div
+                      className="max-h-80 overflow-y-auto whitespace-pre-wrap rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-4 text-sm leading-relaxed"
+                      role="region"
+                      aria-label="Plain track lyrics"
+                    >
+                      {trackLyrics.rawLyrics}
+                    </div>
+                  ) : (
+                    <div className="sn-surface p-6 text-center">
+                      <p className="sn-text-secondary text-sm">
+                        No embedded, sidecar (.lrc), or LRCLIB lyrics available
+                        for &ldquo;{currentItem.track.title}&rdquo;.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                /* Queue Management Tab */
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <p className="sn-text-secondary text-xs">
+                      {String(queue.items.length)} tracks in playback queue
+                    </p>
+                    <Button
+                      variant="ghost"
+                      disabled={queue.items.length === 0}
+                      onClick={clearQueue}
+                    >
+                      Clear Queue
+                    </Button>
+                  </div>
+
+                  <ul className="divide-y divide-[var(--sn-border-subtle)] rounded-xl border border-[var(--sn-border-subtle)]">
+                    {queue.items.map((item, idx) => {
+                      const isActive = idx === queue.currentIndex;
+                      return (
+                        <li
+                          key={item.queueItemId}
+                          className="flex items-center justify-between gap-2 px-3 py-2"
+                        >
+                          <button
+                            type="button"
                             onClick={() => {
-                              moveInQueue(idx, idx + 1);
+                              selectQueueIndex(idx);
                             }}
+                            className="sn-row-btn flex min-w-0 flex-1 items-center gap-3 text-left"
                           >
-                            <span aria-hidden="true">↓</span>
-                          </IconButton>
-                          <IconButton
-                            ariaLabel={`Remove ${item.track.title} from queue`}
-                            onClick={() => {
-                              removeFromQueue(item.queueItemId);
-                            }}
-                          >
-                            <span aria-hidden="true">✕</span>
-                          </IconButton>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            )}
+                            <span className="sn-tabular sn-text-muted w-6 text-xs">
+                              {isActive
+                                ? '▶'
+                                : String(idx + 1).padStart(2, '0')}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <p
+                                className={`truncate text-sm font-medium ${
+                                  isActive ? 'sn-text-accent font-semibold' : ''
+                                }`}
+                              >
+                                {item.track.title}
+                              </p>
+                              <p className="sn-text-secondary truncate text-xs">
+                                {item.artistCredit ?? 'Sonora Studio'} ·{' '}
+                                {formatDurationSeconds(
+                                  Math.round(item.track.durationMs / 1000),
+                                )}
+                              </p>
+                            </div>
+                          </button>
+
+                          <div className="flex items-center gap-1">
+                            <IconButton
+                              ariaLabel={`Move ${item.track.title} up`}
+                              disabled={idx === 0}
+                              onClick={() => {
+                                moveInQueue(idx, idx - 1);
+                              }}
+                            >
+                              <span aria-hidden="true">↑</span>
+                            </IconButton>
+                            <IconButton
+                              ariaLabel={`Move ${item.track.title} down`}
+                              disabled={idx === queue.items.length - 1}
+                              onClick={() => {
+                                moveInQueue(idx, idx + 1);
+                              }}
+                            >
+                              <span aria-hidden="true">↓</span>
+                            </IconButton>
+                            <IconButton
+                              ariaLabel={`Remove ${item.track.title} from queue`}
+                              onClick={() => {
+                                removeFromQueue(item.queueItemId);
+                              }}
+                            >
+                              <span aria-hidden="true">✕</span>
+                            </IconButton>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+            </div>
           </div>
-        </Sheet>
+        </div>
       ) : null}
     </PlayerContext.Provider>
   );
