@@ -1133,22 +1133,22 @@ export function PlayerProvider({
 
       {children}
 
-      {/* Persistent Fixed Bottom HiFi Player Bar (docked flush at bottom edge) */}
+      {/* Persistent Fixed Bottom Apple Music Liquid Glass Player Bar */}
       <footer
         aria-label="Docked mini audio player"
-        className="sn-mini-player fixed bottom-0 left-0 right-0 h-20 bg-studio-surface/95 backdrop-blur-2xl border-t border-white/10 z-50 px-4 sm:px-8 flex items-center justify-between gap-4"
+        className="sn-mini-player fixed bottom-0 left-0 right-0 h-20 z-50 px-4 sm:px-8 flex items-center justify-between gap-4"
         data-art-tint={artworkTint}
       >
         {currentItem ? (
           <>
-            {/* Left: Track Info */}
-            <div className="flex items-center gap-3 min-w-0 flex-1 sm:w-1/4 sm:flex-none">
+            {/* Left: Artwork & Track Identity */}
+            <div className="flex items-center gap-3.5 min-w-0 flex-1 sm:w-1/4 sm:flex-none">
               <button
                 type="button"
                 onClick={() => {
                   setPlayerSheetOpen(true);
                 }}
-                className="sn-row-btn flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left cursor-pointer"
+                className="sn-row-btn flex min-w-0 flex-1 items-center gap-3.5 rounded-xl text-left cursor-pointer group"
                 aria-label={`Open full player for ${currentItem.track.title}`}
               >
                 <Cover
@@ -1161,7 +1161,7 @@ export function PlayerProvider({
                   }
                   tint={artworkTint}
                   size="sm"
-                  className="w-11 h-11 rounded-lg shrink-0"
+                  className="w-12 h-12 rounded-[10px] shrink-0 shadow-md group-hover:scale-[1.03] transition-transform"
                 />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
@@ -1175,12 +1175,12 @@ export function PlayerProvider({
                         <span className="w-0.5 bg-brand eq-bar-3 rounded-full" />
                       </span>
                     ) : null}
-                    <h4 className="font-semibold text-white text-xs truncate hover:underline">
+                    <h4 className="font-semibold text-white text-[13px] truncate group-hover:text-brand transition-colors">
                       {currentItem.track.title}
                     </h4>
                   </div>
-                  <p className="text-[11px] text-studio-muted truncate">
-                    {currentItem.artistCredit ?? 'Studio Artist'}
+                  <p className="text-[12px] text-studio-muted truncate">
+                    {currentItem.artistCredit ?? 'Künstler'}
                   </p>
                 </div>
               </button>
@@ -1211,9 +1211,9 @@ export function PlayerProvider({
               </button>
             </div>
 
-            {/* Center: Transport & Scrubber */}
+            {/* Center: Apple Music Transport & Scrubber */}
             <div className="flex flex-col items-center max-w-xl shrink-0 sm:flex-1 px-1 sm:px-4">
-              <div className="flex items-center gap-3 sm:gap-5 mb-0 sm:mb-1">
+              <div className="flex items-center gap-4 sm:gap-6 mb-0 sm:mb-1.5">
                 <button
                   type="button"
                   aria-label="Toggle shuffle"
@@ -1225,7 +1225,7 @@ export function PlayerProvider({
                   }`}
                 >
                   <svg
-                    className="w-3.5 h-3.5"
+                    className="w-4 h-4"
                     fill="none"
                     stroke="currentColor"
                     viewBox="0 0 24 24"
@@ -1247,7 +1247,7 @@ export function PlayerProvider({
                   className="hidden sm:inline-flex text-studio-light hover:text-white transition cursor-pointer"
                 >
                   <svg
-                    className="w-4 h-4 fill-current"
+                    className="w-5 h-5 fill-current"
                     viewBox="0 0 24 24"
                     aria-hidden="true"
                   >
@@ -1263,9 +1263,7 @@ export function PlayerProvider({
                       : `Play ${currentItem.track.title}`
                   }
                   onClick={togglePlayPause}
-                  className={`w-9 h-9 rounded-full bg-white text-studio-base hover:scale-105 active:scale-90 transition-all duration-200 flex items-center justify-center shadow cursor-pointer ${
-                    isPlaying ? 'sn-playing-glow' : ''
-                  }`}
+                  className="w-9 h-9 rounded-full bg-white text-black hover:scale-105 active:scale-95 transition-all duration-200 flex items-center justify-center shadow-md cursor-pointer"
                 >
                   {isPlaying ? (
                     <svg
@@ -1293,7 +1291,7 @@ export function PlayerProvider({
                   className="text-studio-light hover:text-white transition cursor-pointer"
                 >
                   <svg
-                    className="w-4 h-4 fill-current"
+                    className="w-5 h-5 fill-current"
                     viewBox="0 0 24 24"
                     aria-hidden="true"
                   >
@@ -1312,7 +1310,7 @@ export function PlayerProvider({
                   }`}
                 >
                   <svg
-                    className="w-3.5 h-3.5"
+                    className="w-4 h-4"
                     fill="none"
                     stroke="currentColor"
                     viewBox="0 0 24 24"
@@ -1329,7 +1327,7 @@ export function PlayerProvider({
               </div>
 
               <div className="hidden sm:flex w-full items-center gap-2.5">
-                <span className="text-[10px] font-mono text-studio-muted w-8 text-right">
+                <span className="text-[11px] font-medium tabular-nums text-studio-muted w-8 text-right">
                   {formatDurationSeconds(positionSec)}
                 </span>
                 <div className="relative flex-1 flex items-center">
@@ -1347,39 +1345,49 @@ export function PlayerProvider({
                     onChange={(e) => {
                       seekToSeconds(Number(e.target.value));
                     }}
-                    className="w-full h-1 bg-white/15 rounded-full appearance-none cursor-pointer accent-brand"
+                    className="w-full h-1 bg-white/15 rounded-full appearance-none cursor-pointer accent-white hover:accent-brand"
                   />
                 </div>
-                <span className="text-[10px] font-mono text-studio-muted w-8">
+                <span className="text-[11px] font-medium tabular-nums text-studio-muted w-8">
                   {formatDurationSeconds(durationSec)}
                 </span>
               </div>
             </div>
 
-            {/* Right: DAC Chip, Volume & Vollbild Toggle */}
-            <div className="flex items-center justify-end gap-2.5 sm:w-1/4 shrink-0">
+            {/* Right: Lossless Pill, Volume & Full-Screen Toggle */}
+            <div className="flex items-center justify-end gap-3 sm:w-1/4 shrink-0">
               <button
                 type="button"
                 onClick={() => {
                   setSheetTab('effects');
                   setPlayerSheetOpen(true);
                 }}
-                title="Audio-Ausgabe & DSP"
-                className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 font-mono text-[10px] text-studio-muted hover:text-white transition cursor-pointer"
+                title="Klang & Lossless-Qualität"
+                className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/[0.06] hover:bg-white/[0.12] text-[10px] font-semibold tracking-wider uppercase text-studio-muted hover:text-white transition cursor-pointer"
               >
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                <svg
+                  className="w-3.5 h-3.5 text-brand"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  aria-hidden="true"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M2 12c2.5-4 5.5-4 8 0s5.5 4 8 0 4-4 4-4"
+                  />
+                </svg>
                 <span>
                   {activePreset.presetId !== 'off' && !isEffectBypassed
-                    ? `DSP · ${getBuiltInAudioPresetEntry(activePreset.presetId).shortLabel}`
-                    : `Bit-Perfect ${
-                        currentItem.track.sampleRateHz
-                          ? `${String(Math.round((currentItem.track.sampleRateHz / 1000) * 10) / 10)} kHz`
-                          : '192 kHz'
-                      } · USB DAC`}
+                    ? getBuiltInAudioPresetEntry(activePreset.presetId)
+                        .shortLabel
+                    : 'Lossless'}
                 </span>
               </button>
 
-              <div className="hidden lg:flex items-center gap-2 border-l border-white/10 pl-3">
+              <div className="hidden lg:flex items-center gap-2">
                 <button
                   type="button"
                   aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
@@ -1411,7 +1419,7 @@ export function PlayerProvider({
                   onChange={(e) => {
                     setVolumePercent(Number(e.target.value));
                   }}
-                  className="w-16 h-1 bg-white/15 rounded-full appearance-none cursor-pointer accent-brand"
+                  className="w-20 h-1 bg-white/15 rounded-full appearance-none cursor-pointer accent-white hover:accent-brand"
                 />
               </div>
 
@@ -1421,7 +1429,7 @@ export function PlayerProvider({
                 onClick={() => {
                   setPlayerSheetOpen(true);
                 }}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-white transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-xs font-semibold text-white transition cursor-pointer"
                 title="Vollbild-Player öffnen"
               >
                 <svg
@@ -1443,38 +1451,41 @@ export function PlayerProvider({
             </div>
           </>
         ) : (
-          /* Standby HiFi Player Bar when no track is loaded yet */
+          /* Standby Apple Music Player Bar when no track is loaded yet */
           <>
-            <div className="flex items-center gap-3 flex-1 sm:w-1/3 min-w-0">
-              <Cover
-                title="Studio Standby"
-                subtitle="Bit-Perfect Audio Engine"
-                tint="amber"
-                size="sm"
-                className="w-10 h-10 rounded-lg shrink-0"
-              />
+            <div className="flex items-center gap-3.5 flex-1 sm:w-1/3 min-w-0">
+              <div className="w-11 h-11 rounded-[10px] bg-white/[0.06] flex items-center justify-center text-studio-muted shrink-0">
+                <svg
+                  className="w-5 h-5"
+                  fill="currentColor"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
+                </svg>
+              </div>
               <div className="min-w-0">
-                <h4 className="font-semibold text-white text-xs truncate">
+                <h4 className="font-semibold text-white text-[13px] truncate">
                   Bereit für Wiedergabe
                 </h4>
-                <p className="text-[11px] text-studio-muted truncate">
+                <p className="text-[12px] text-studio-muted truncate">
                   Wähle ein Album oder einen Titel zum Abspielen
                 </p>
               </div>
             </div>
 
-            <div className="hidden sm:flex flex-col items-center max-w-xl flex-1 px-4 opacity-50">
-              <div className="flex items-center gap-5 mb-1">
+            <div className="hidden sm:flex flex-col items-center max-w-xl flex-1 px-4 opacity-40">
+              <div className="flex items-center gap-6 mb-1.5">
                 <span className="text-studio-muted">
                   <svg
-                    className="w-4 h-4 fill-current"
+                    className="w-5 h-5 fill-current"
                     viewBox="0 0 24 24"
                     aria-hidden="true"
                   >
                     <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" />
                   </svg>
                 </span>
-                <span className="w-8 h-8 rounded-full bg-white/20 text-white flex items-center justify-center">
+                <span className="w-9 h-9 rounded-full bg-white/20 text-white flex items-center justify-center">
                   <svg
                     className="w-4 h-4 fill-current ml-0.5"
                     viewBox="0 0 24 24"
@@ -1485,7 +1496,7 @@ export function PlayerProvider({
                 </span>
                 <span className="text-studio-muted">
                   <svg
-                    className="w-4 h-4 fill-current"
+                    className="w-5 h-5 fill-current"
                     viewBox="0 0 24 24"
                     aria-hidden="true"
                   >
@@ -1494,46 +1505,55 @@ export function PlayerProvider({
                 </span>
               </div>
               <div className="w-full flex items-center gap-2.5">
-                <span className="text-[10px] font-mono text-studio-muted w-7 text-right">
-                  00:00
+                <span className="text-[11px] tabular-nums text-studio-muted w-7 text-right">
+                  0:00
                 </span>
                 <div className="flex-1 h-1 bg-white/10 rounded-full overflow-hidden" />
-                <span className="text-[10px] font-mono text-studio-muted w-7">
-                  00:00
+                <span className="text-[11px] tabular-nums text-studio-muted w-7">
+                  0:00
                 </span>
               </div>
             </div>
 
             <div className="hidden sm:flex items-center justify-end gap-3 sm:w-1/3">
-              <span className="hidden md:inline-flex items-center gap-1.5 font-mono text-[10px] text-studio-muted bg-white/5 border border-white/5 px-2.5 py-1 rounded-lg">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                Bit-Perfect 192 kHz · USB DAC
+              <span className="hidden md:inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-studio-muted bg-white/[0.05] px-2.5 py-1 rounded-md">
+                Lossless Audio
               </span>
             </div>
           </>
         )}
       </footer>
 
-      {/* IMMERSIVE FULL-SCREEN PLAYER (VOLLBILD-PLAYER) */}
+      {/* APPLE MUSIC IMMERSIVE FULL-SCREEN PLAYER (VOLLBILD-PLAYER) */}
       {currentItem && isPlayerSheetOpen ? (
         <div
           role="dialog"
           aria-modal="true"
           aria-label={`${currentItem.track.title} — Now Playing`}
           data-art-tint={artworkTint}
-          className="sn-fullscreen-enter fixed inset-0 z-[70] bg-studio-base/95 backdrop-blur-3xl flex flex-col overflow-hidden"
+          className="sn-fullscreen-enter fixed inset-0 z-[70] bg-[#09090b]/95 backdrop-blur-3xl flex flex-col overflow-hidden"
         >
-          {/* Ambient Blurred Artwork Glow */}
+          {/* Apple Music Multi-Orb Dynamic Artwork Mesh Background */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 overflow-hidden z-0"
           >
-            <div className="sn-orb-float absolute -top-24 left-1/4 w-[38rem] h-[38rem] rounded-full bg-brand/15 blur-[150px]" />
-            <div className="sn-orb-float-slow absolute bottom-[-8rem] right-1/4 w-[32rem] h-[32rem] rounded-full bg-white/5 blur-[140px]" />
+            <div
+              className="sn-orb-float absolute -top-28 left-1/5 w-[44rem] h-[44rem] rounded-full opacity-40 blur-[140px]"
+              style={{ background: 'var(--sn-mesh-1)' }}
+            />
+            <div
+              className="sn-orb-float-slow absolute bottom-[-10rem] right-1/5 w-[40rem] h-[40rem] rounded-full opacity-35 blur-[150px]"
+              style={{ background: 'var(--sn-mesh-2)' }}
+            />
+            <div
+              className="sn-orb-float absolute top-1/3 right-1/3 w-[30rem] h-[30rem] rounded-full opacity-25 blur-[130px]"
+              style={{ background: 'var(--sn-mesh-3)' }}
+            />
           </div>
 
           {/* Full-Screen Top Bar */}
-          <header className="relative z-10 flex flex-wrap items-center justify-between gap-3 px-4 sm:px-8 h-16 border-b border-white/5 shrink-0">
+          <header className="relative z-10 flex flex-wrap items-center justify-between gap-3 px-5 sm:px-10 h-16 shrink-0">
             <div className="flex items-center gap-3">
               <button
                 type="button"
@@ -1541,10 +1561,10 @@ export function PlayerProvider({
                 onClick={() => {
                   setPlayerSheetOpen(false);
                 }}
-                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 active:scale-95 border border-white/10 text-xs font-medium text-white transition-all cursor-pointer"
+                className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/[0.1] hover:bg-white/[0.16] active:scale-95 text-xs font-semibold text-white transition-all cursor-pointer"
               >
                 <svg
-                  className="w-4 h-4 text-studio-muted"
+                  className="w-4 h-4 text-white/80"
                   fill="none"
                   stroke="currentColor"
                   viewBox="0 0 24 24"
@@ -1553,21 +1573,33 @@ export function PlayerProvider({
                   <path
                     strokeLinecap="round"
                     strokeLinejoin="round"
-                    strokeWidth="2"
+                    strokeWidth="2.2"
                     d="M19 9l-7 7-7-7"
                   />
                 </svg>
                 <span>Vollbild schließen</span>
               </button>
 
-              <div className="hidden md:flex items-center gap-2 px-3 py-1 rounded-full bg-white/5 border border-white/10 text-[11px] font-mono text-studio-muted">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              <div className="hidden md:flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/[0.08] text-[11px] font-semibold tracking-wide text-white/80">
+                <svg
+                  className="w-3.5 h-3.5 text-brand"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  aria-hidden="true"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M2 12c2.5-4 5.5-4 8 0s5.5 4 8 0 4-4 4-4"
+                  />
+                </svg>
                 <span>
-                  {currentItem.track.codec.toUpperCase()} ·{' '}
+                  Lossless · {currentItem.track.codec.toUpperCase()}{' '}
                   {currentItem.track.sampleRateHz
                     ? `${String(Math.round(currentItem.track.sampleRateHz / 100) / 10)} kHz`
-                    : 'PCM'}{' '}
-                  · {String(currentItem.track.bitsPerSample ?? 24)}-Bit
+                    : '24-Bit'}
                 </span>
               </div>
             </div>
@@ -1581,30 +1613,30 @@ export function PlayerProvider({
                 );
               }}
               items={[
-                { id: 'now-playing', label: 'Vollbild-Player' },
+                { id: 'now-playing', label: 'Wiedergabe' },
                 {
                   id: 'lyrics',
                   label: 'Lyrics',
                   badge:
                     trackLyrics && trackLyrics.source !== 'none'
                       ? trackLyrics.isSynced
-                        ? 'LRC'
-                        : 'TXT'
+                        ? 'Live'
+                        : 'Text'
                       : undefined,
                 },
                 {
                   id: 'effects',
-                  label: 'Audio FX',
+                  label: 'Klang & EQ',
                   badge:
                     activePreset.presetId !== 'off'
                       ? isEffectBypassed
-                        ? 'BYP'
+                        ? 'Aus'
                         : `${String(effectIntensityPercent)}%`
                       : undefined,
                 },
                 {
                   id: 'queue',
-                  label: 'Warteschlange',
+                  label: 'Nächste Titel',
                   badge: String(queue.items.length),
                 },
               ]}
@@ -1612,20 +1644,18 @@ export function PlayerProvider({
           </header>
 
           {/* Full-Screen Main Content */}
-          <div className="relative z-10 flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10">
+          <div className="relative z-10 flex-1 overflow-y-auto px-5 sm:px-10 py-6 sm:py-10">
             <div
               key={sheetTab}
               className="sn-page-enter mx-auto w-full max-w-5xl"
             >
               {sheetTab === 'now-playing' ? (
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center min-h-[68vh]">
-                  {/* Left: Large Studio Artwork */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-14 items-center min-h-[68vh]">
+                  {/* Left: Floating Apple Music Album Artwork */}
                   <div className="lg:col-span-6 flex flex-col items-center justify-center">
                     <div
-                      className={`relative w-64 h-64 sm:w-80 sm:h-80 lg:w-96 lg:h-96 rounded-3xl overflow-hidden shadow-2xl shadow-black/80 border border-white/10 bg-studio-elevated transition-all duration-500 ease-out ${
-                        isPlaying
-                          ? 'scale-100 sn-playing-glow'
-                          : 'scale-[0.95] opacity-90'
+                      className={`relative w-64 h-64 sm:w-80 sm:h-80 lg:w-[25rem] lg:h-[25rem] rounded-[28px] overflow-hidden shadow-[0_32px_90px_rgba(0,0,0,0.75)] ring-1 ring-white/15 transition-all duration-500 ease-out ${
+                        isPlaying ? 'scale-100' : 'scale-[0.93] opacity-85'
                       }`}
                     >
                       <Cover
@@ -1640,31 +1670,22 @@ export function PlayerProvider({
                         size="fill"
                         className="border-0 rounded-none"
                       />
-                      <div className="absolute top-3 left-3 bg-black/65 backdrop-blur-md text-white font-mono text-[10px] px-2.5 py-1 rounded-lg border border-white/10">
-                        {currentItem.track.codec.toUpperCase()}{' '}
-                        {String(currentItem.track.bitsPerSample ?? 24)}/
-                        {currentItem.track.sampleRateHz
-                          ? String(
-                              Math.round(currentItem.track.sampleRateHz / 1000),
-                            )
-                          : '96'}
-                      </div>
                     </div>
                   </div>
 
-                  {/* Right: Calm, Focused Track Controls & Essential Studio Strip */}
-                  <div className="lg:col-span-6 flex flex-col justify-center space-y-6">
+                  {/* Right: Apple Music Track Controls & Sound Profile */}
+                  <div className="lg:col-span-6 flex flex-col justify-center space-y-7">
                     {/* Track Identity & Favorite */}
                     <div className="flex items-start justify-between gap-4">
                       <div className="min-w-0 flex-1">
-                        <p className="font-mono text-[11px] uppercase tracking-widest text-brand mb-1">
-                          {currentItem.albumTitle ?? 'Studio Album'}
-                        </p>
                         <h2 className="text-2xl sm:text-4xl font-bold text-white tracking-tight truncate">
                           {currentItem.track.title}
                         </h2>
-                        <p className="text-base sm:text-lg text-studio-muted truncate mt-1">
+                        <p className="text-lg sm:text-xl font-medium text-white/75 truncate mt-1">
                           {currentItem.artistCredit ?? 'Sonora Studio'}
+                          {currentItem.albumTitle
+                            ? ` — ${currentItem.albumTitle}`
+                            : ''}
                         </p>
                       </div>
 
@@ -1678,10 +1699,10 @@ export function PlayerProvider({
                         onClick={() => {
                           onToggleFavoriteTrack(currentItem.track.id);
                         }}
-                        className={`p-3 rounded-full border transition shrink-0 cursor-pointer ${
+                        className={`p-3 rounded-full transition shrink-0 cursor-pointer ${
                           isCurrentStarred
-                            ? 'bg-brand/15 border-brand/40 text-brand'
-                            : 'bg-white/5 border-white/10 text-studio-muted hover:text-white'
+                            ? 'bg-brand text-white shadow-lg shadow-brand/30'
+                            : 'bg-white/[0.1] text-white/75 hover:bg-white/[0.18] hover:text-white'
                         }`}
                       >
                         <svg
@@ -1706,16 +1727,16 @@ export function PlayerProvider({
                       onChange={seekToSeconds}
                     />
 
-                    {/* Clean SVG Transport Row */}
+                    {/* Apple Music Transport Row */}
                     <div className="flex items-center justify-between px-2 py-1">
                       <button
                         type="button"
                         aria-label="Toggle shuffle"
                         onClick={toggleShuffle}
-                        className={`p-2.5 rounded-xl transition cursor-pointer ${
+                        className={`p-2.5 rounded-full transition cursor-pointer ${
                           queue.shuffle
-                            ? 'text-brand bg-brand/15'
-                            : 'text-studio-muted hover:text-white'
+                            ? 'text-white bg-white/20'
+                            : 'text-white/60 hover:text-white'
                         }`}
                       >
                         <svg
@@ -1738,10 +1759,10 @@ export function PlayerProvider({
                         type="button"
                         aria-label="Previous track"
                         onClick={prevTrack}
-                        className="p-2.5 text-studio-light hover:text-white transition cursor-pointer"
+                        className="p-2.5 text-white/85 hover:text-white active:scale-90 transition cursor-pointer"
                       >
                         <svg
-                          className="w-8 h-8 fill-current"
+                          className="w-9 h-9 fill-current"
                           viewBox="0 0 24 24"
                           aria-hidden="true"
                         >
@@ -1753,7 +1774,7 @@ export function PlayerProvider({
                         type="button"
                         aria-label={isPlaying ? 'Pause' : 'Play'}
                         onClick={togglePlayPause}
-                        className="w-16 h-16 rounded-full bg-white text-studio-base hover:scale-105 transition flex items-center justify-center shadow-2xl cursor-pointer"
+                        className="w-16 h-16 rounded-full bg-white text-black hover:scale-105 active:scale-95 transition flex items-center justify-center shadow-2xl cursor-pointer"
                       >
                         {isPlaying ? (
                           <svg
@@ -1778,10 +1799,10 @@ export function PlayerProvider({
                         type="button"
                         aria-label="Next track"
                         onClick={nextTrack}
-                        className="p-2.5 text-studio-light hover:text-white transition cursor-pointer"
+                        className="p-2.5 text-white/85 hover:text-white active:scale-90 transition cursor-pointer"
                       >
                         <svg
-                          className="w-8 h-8 fill-current"
+                          className="w-9 h-9 fill-current"
                           viewBox="0 0 24 24"
                           aria-hidden="true"
                         >
@@ -1793,10 +1814,10 @@ export function PlayerProvider({
                         type="button"
                         aria-label="Cycle repeat mode"
                         onClick={cycleRepeat}
-                        className={`p-2.5 rounded-xl transition cursor-pointer ${
+                        className={`p-2.5 rounded-full transition cursor-pointer ${
                           queue.repeat !== 'off'
-                            ? 'text-brand bg-brand/15'
-                            : 'text-studio-muted hover:text-white'
+                            ? 'text-white bg-white/20'
+                            : 'text-white/60 hover:text-white'
                         }`}
                       >
                         <svg
@@ -1816,13 +1837,13 @@ export function PlayerProvider({
                       </button>
                     </div>
 
-                    {/* Clean Volume Row */}
-                    <div className="flex items-center gap-3 pt-2 border-t border-white/10">
+                    {/* Apple Music Volume Bar */}
+                    <div className="flex items-center gap-3 pt-1">
                       <button
                         type="button"
                         aria-label={isMuted ? 'Unmute' : 'Mute'}
                         onClick={toggleMute}
-                        className="text-studio-muted hover:text-white transition cursor-pointer"
+                        className="text-white/60 hover:text-white transition cursor-pointer"
                       >
                         <svg
                           className="w-5 h-5"
@@ -1849,32 +1870,34 @@ export function PlayerProvider({
                         onChange={(e) => {
                           setVolumePercent(Number(e.target.value));
                         }}
-                        className="flex-1 h-1.5 bg-white/15 rounded-full appearance-none cursor-pointer accent-brand"
+                        className="flex-1 h-1.5 bg-white/20 rounded-full appearance-none cursor-pointer accent-white"
                       />
-                      <span className="font-mono text-xs text-studio-muted w-10 text-right">
+                      <span className="text-xs font-medium tabular-nums text-white/70 w-10 text-right">
                         {isMuted ? '0%' : `${String(volumePercent)}%`}
                       </span>
                     </div>
 
-                    {/* Minimal Quick-Switch Pills for Presets & Stream Profile */}
+                    {/* Frosted Glass Sound Profile Strip */}
                     <div
-                      className="rounded-2xl bg-white/[0.03] border border-white/10 p-4 space-y-3"
+                      className="rounded-2xl bg-white/[0.07] backdrop-blur-xl border border-white/10 p-4 space-y-3"
                       aria-label="Quick audio effect preset picker"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-mono uppercase tracking-wider text-studio-muted">
+                        <span className="text-xs font-medium text-white/70">
                           Klangprofil:{' '}
-                          <strong className="text-white">
+                          <strong className="text-white font-semibold">
                             {activePreset.name}
                           </strong>
                         </span>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-3">
                           <button
                             type="button"
                             onClick={toggleEffectBypass}
-                            className="text-xs font-mono text-studio-muted hover:text-white transition cursor-pointer"
+                            className="text-xs font-medium text-white/60 hover:text-white transition cursor-pointer"
                           >
-                            {isEffectBypassed ? 'Bypassed (A/B)' : 'A/B Bypass'}
+                            {isEffectBypassed
+                              ? 'Bypass aktiv'
+                              : 'A/B Vergleich'}
                           </button>
                           <button
                             type="button"
@@ -1883,7 +1906,7 @@ export function PlayerProvider({
                             }}
                             className="text-xs font-semibold text-brand hover:underline cursor-pointer"
                           >
-                            DSP Studio →
+                            Klang &amp; EQ →
                           </button>
                         </div>
                       </div>
@@ -1900,10 +1923,10 @@ export function PlayerProvider({
                               onClick={() => {
                                 selectBuiltInPreset(entry.presetId);
                               }}
-                              className={`px-3 py-1.5 rounded-xl text-xs font-medium transition cursor-pointer ${
+                              className={`px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
                                 isSelected
-                                  ? 'bg-brand text-studio-base font-semibold'
-                                  : 'bg-white/5 hover:bg-white/10 text-studio-light'
+                                  ? 'bg-white text-black shadow-sm'
+                                  : 'bg-white/[0.08] hover:bg-white/[0.15] text-white/85'
                               }`}
                             >
                               {entry.shortLabel}

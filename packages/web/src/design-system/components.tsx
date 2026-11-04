@@ -319,7 +319,7 @@ export function Tabs({
 }
 
 /* ==========================================================================
-   6. Cover (1:1 Album Art Frame with Restrained Palette SVG Sleeve)
+   6. Cover (1:1 Apple Music Editorial Mesh Artwork Frame)
    ========================================================================== */
 export interface CoverProps {
   title: string;
@@ -331,41 +331,78 @@ export interface CoverProps {
   className?: string | undefined;
 }
 
-const TINT_PALETTES: Record<
-  ArtworkTintId,
-  { bgStart: string; bgEnd: string; ring: string; center: string }
-> = {
-  amber: {
-    bgStart: '#2d2112',
-    bgEnd: '#141316',
-    ring: '#e5a93c',
-    center: '#f2b954',
+const EDITORIAL_PALETTES: ReadonlyArray<{
+  baseStart: string;
+  baseEnd: string;
+  orb1: string;
+  orb2: string;
+  orb3: string;
+  accent: string;
+}> = [
+  {
+    // Apple Music Crimson & Electric Violet
+    baseStart: '#180614',
+    baseEnd: '#090712',
+    orb1: '#fa243c',
+    orb2: '#9333ea',
+    orb3: '#f59e0b',
+    accent: '#ff8da1',
   },
-  cobalt: {
-    bgStart: '#132238',
-    bgEnd: '#11141c',
-    ring: '#4b8be8',
-    center: '#9dc0f5',
+  {
+    // Spatial Cobalt & Cyan Glow
+    baseStart: '#071326',
+    baseEnd: '#060a14',
+    orb1: '#2563eb',
+    orb2: '#06b6d4',
+    orb3: '#6366f1',
+    accent: '#93c5fd',
   },
-  emerald: {
-    bgStart: '#102a21',
-    bgEnd: '#111615',
-    ring: '#34d399',
-    center: '#9be0c2',
+  {
+    // Nordic Aurora Emerald & Deep Teal
+    baseStart: '#061f1a',
+    baseEnd: '#060d10',
+    orb1: '#10b981',
+    orb2: '#0ea5e9',
+    orb3: '#a855f7',
+    accent: '#6ee7b7',
   },
-  rose: {
-    bgStart: '#2f1520',
-    bgEnd: '#151217',
-    ring: '#e0637e',
-    center: '#f2a7b8',
+  {
+    // Sunset Coral, Rose & Indigo
+    baseStart: '#230b14',
+    baseEnd: '#0c0816',
+    orb1: '#f43f5e',
+    orb2: '#fb923c',
+    orb3: '#4f46e5',
+    accent: '#fda4af',
   },
-  slate: {
-    bgStart: '#1f242d',
-    bgEnd: '#121418',
-    ring: '#8a94a6',
-    center: '#d0d5df',
+  {
+    // Midnight Indigo & Rose Quartz
+    baseStart: '#110d24',
+    baseEnd: '#080711',
+    orb1: '#6366f1',
+    orb2: '#ec4899',
+    orb3: '#38bdf8',
+    accent: '#c7d2fe',
   },
-};
+  {
+    // Warm Analog Gold & Ruby
+    baseStart: '#241208',
+    baseEnd: '#0d090a',
+    orb1: '#f59e0b',
+    orb2: '#e11d48',
+    orb3: '#8b5cf6',
+    accent: '#fde68a',
+  },
+];
+
+function computeTitleHash(input: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return Math.abs(hash);
+}
 
 export function Cover({
   title,
@@ -376,25 +413,42 @@ export function Cover({
   src,
   className = '',
 }: CoverProps) {
+  const uid = useId().replace(/:/g, '');
   const sizeClasses =
     size === 'sm'
       ? 'w-10 h-10 rounded-lg'
       : size === 'md'
         ? 'w-16 h-16 rounded-xl'
         : size === 'lg'
-          ? 'w-36 h-36 rounded-xl'
+          ? 'w-36 h-36 rounded-2xl'
           : size === 'fill'
             ? 'w-full h-full rounded-xl'
-            : 'w-64 h-64 sm:w-72 sm:h-72 rounded-2xl';
+            : 'w-64 h-64 sm:w-72 sm:h-72 rounded-3xl';
 
-  const palette = TINT_PALETTES[tint];
+  const seed = computeTitleHash(`${title}:${subtitle ?? ''}:${tint}`);
+  const palette = EDITORIAL_PALETTES[seed % EDITORIAL_PALETTES.length] ?? {
+    baseStart: '#140b18',
+    baseEnd: '#09090b',
+    orb1: '#fa243c',
+    orb2: '#7c3aed',
+    orb3: '#f59e0b',
+    accent: '#fda4af',
+  };
+  const orb1X = 22 + (seed % 56);
+  const orb1Y = 18 + ((seed >> 3) % 48);
+  const orb2X = 35 + ((seed >> 6) % 58);
+  const orb2Y = 42 + ((seed >> 9) % 48);
+  const orb3X = 18 + ((seed >> 12) % 64);
+  const orb3Y = 58 + ((seed >> 15) % 34);
+  const showEditorialText = size === 'lg' || size === 'xl' || size === 'fill';
+
   const candidateUrl = src ?? imageUrl;
   const resolvedSrc = candidateUrl ? candidateUrl : undefined;
   const [useFallbackSvg, setUseFallbackSvg] = useState(false);
 
   return (
     <div
-      className={`relative shrink-0 select-none overflow-hidden border border-white/10 bg-studio-elevated ${sizeClasses} ${className}`.trim()}
+      className={`relative shrink-0 select-none overflow-hidden ring-1 ring-white/10 bg-studio-elevated ${sizeClasses} ${className}`.trim()}
       aria-label={
         subtitle ? `${title} by ${subtitle} cover art` : `${title} cover art`
       }
@@ -412,67 +466,87 @@ export function Cover({
           }}
         />
       ) : (
-        <svg
-          viewBox="0 0 120 120"
-          className="block h-full w-full"
-          aria-hidden="true"
-        >
-          <defs>
-            <linearGradient
-              id={`grad-${tint}`}
-              x1="0%"
-              y1="0%"
-              x2="100%"
-              y2="100%"
+        <div className="relative h-full w-full overflow-hidden">
+          <svg
+            viewBox="0 0 120 120"
+            className="block h-full w-full"
+            aria-hidden="true"
+            preserveAspectRatio="xMidYMid slice"
+          >
+            <defs>
+              <linearGradient
+                id={`bg-${uid}`}
+                x1="0%"
+                y1="0%"
+                x2="100%"
+                y2="100%"
+              >
+                <stop offset="0%" stopColor={palette.baseStart} />
+                <stop offset="100%" stopColor={palette.baseEnd} />
+              </linearGradient>
+              <radialGradient id={`o1-${uid}`} cx="50%" cy="50%" r="55%">
+                <stop offset="0%" stopColor={palette.orb1} stopOpacity="0.82" />
+                <stop offset="100%" stopColor={palette.orb1} stopOpacity="0" />
+              </radialGradient>
+              <radialGradient id={`o2-${uid}`} cx="50%" cy="50%" r="55%">
+                <stop offset="0%" stopColor={palette.orb2} stopOpacity="0.72" />
+                <stop offset="100%" stopColor={palette.orb2} stopOpacity="0" />
+              </radialGradient>
+              <radialGradient id={`o3-${uid}`} cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor={palette.orb3} stopOpacity="0.55" />
+                <stop offset="100%" stopColor={palette.orb3} stopOpacity="0" />
+              </radialGradient>
+            </defs>
+            <rect width="120" height="120" fill={`url(#bg-${uid})`} />
+            <circle cx={orb1X} cy={orb1Y} r="58" fill={`url(#o1-${uid})`} />
+            <circle cx={orb2X} cy={orb2Y} r="52" fill={`url(#o2-${uid})`} />
+            <circle cx={orb3X} cy={orb3Y} r="46" fill={`url(#o3-${uid})`} />
+            {/* Subtle Apple Music Editorial Glass Arc */}
+            <path
+              d={`M -10 ${String(65 + (seed % 25))} Q 60 ${String(25 + (seed % 30))} 130 ${String(75 - (seed % 20))}`}
+              fill="none"
+              stroke="rgba(255,255,255,0.16)"
+              strokeWidth="1.2"
+            />
+            <circle
+              cx={92 - (seed % 28)}
+              cy={28 + (seed % 22)}
+              r={14 + (seed % 10)}
+              fill="rgba(255,255,255,0.06)"
+              stroke="rgba(255,255,255,0.14)"
+              strokeWidth="0.75"
+            />
+          </svg>
+
+          {showEditorialText ? (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 flex flex-col justify-between p-3.5 sm:p-4 bg-gradient-to-t from-black/55 via-black/10 to-transparent"
             >
-              <stop offset="0%" stopColor={palette.bgStart} />
-              <stop offset="100%" stopColor={palette.bgEnd} />
-            </linearGradient>
-          </defs>
-          <rect width="120" height="120" fill={`url(#grad-${tint})`} />
-          <circle
-            cx="60"
-            cy="60"
-            r="44"
-            fill="none"
-            stroke={palette.ring}
-            strokeOpacity="0.22"
-            strokeWidth="1.25"
-          />
-          <circle
-            cx="60"
-            cy="60"
-            r="31"
-            fill="none"
-            stroke={palette.ring}
-            strokeOpacity="0.38"
-            strokeWidth="1"
-          />
-          <circle
-            cx="60"
-            cy="60"
-            r="19"
-            fill="none"
-            stroke={palette.ring}
-            strokeOpacity="0.25"
-            strokeWidth="0.75"
-          />
-          <circle
-            cx="60"
-            cy="60"
-            r="11.5"
-            fill={palette.ring}
-            fillOpacity="0.88"
-          />
-          <circle cx="60" cy="60" r="3.5" fill={palette.center} />
-        </svg>
+              <div className="flex items-center justify-between">
+                <span className="text-[9px] font-semibold uppercase tracking-[0.16em] text-white/75">
+                  {subtitle ? subtitle.slice(0, 20) : 'Sonora Music'}
+                </span>
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: palette.accent }}
+                />
+              </div>
+              <div>
+                <p className="line-clamp-2 text-xs sm:text-sm font-bold leading-tight tracking-tight text-white drop-shadow-sm">
+                  {title}
+                </p>
+              </div>
+            </div>
+          ) : null}
+        </div>
       )}
     </div>
   );
 }
 
 /* ==========================================================================
-   7. List & TrackRow (HiFi Studio Track Row with Mono Format Badge & Actions)
+   7. List & TrackRow (Apple Music Track Row with Hover Play & Clean Rhythm)
    ========================================================================== */
 export interface TrackRowProps {
   trackNumber?: number | undefined;
@@ -516,19 +590,21 @@ export function TrackRow({
   trailingSlot,
 }: TrackRowProps) {
   const resolvedNum = trackNumber ?? index ?? 1;
-  const resolvedCodec = codec ?? codecBadge ?? 'FLAC';
+  const resolvedCodec = codec ?? codecBadge;
   const resolvedStarred = isStarred ?? isFavorite ?? false;
   const handlePlay = onPlayToggle ?? onPlay;
   const handleStar = onStarToggle ?? onToggleFavorite;
 
   return (
     <li
-      className={`group flex items-center justify-between gap-3 border-b border-white/5 px-3 py-2.5 text-xs transition-colors last:border-b-0 ${
-        isPlaying ? 'bg-white/[0.03]' : 'hover:bg-white/[0.04]'
+      className={`group flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-[13px] transition-colors ${
+        isPlaying
+          ? 'bg-white/[0.08]'
+          : 'hover:bg-white/[0.05] even:bg-white/[0.015]'
       }`}
     >
       <div className="flex min-w-0 flex-1 items-center gap-3">
-        <span className="sn-tabular w-6 shrink-0 text-right font-mono text-studio-muted">
+        <span className="sn-tabular w-6 shrink-0 text-center text-xs text-studio-muted">
           {isPlaying ? (
             <span
               className="inline-flex h-3 items-end gap-0.5"
@@ -539,7 +615,15 @@ export function TrackRow({
               <span className="eq-bar-3 w-0.5 rounded-full bg-brand" />
             </span>
           ) : (
-            String(resolvedNum).padStart(2, '0')
+            <>
+              <span className="group-hover:hidden">{String(resolvedNum)}</span>
+              <span
+                className="hidden group-hover:inline text-white"
+                aria-hidden="true"
+              >
+                ▶
+              </span>
+            </>
           )}
         </span>
 
@@ -550,10 +634,10 @@ export function TrackRow({
           className="sn-row-btn flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg py-0.5 text-left"
         >
           <Cover title={album} subtitle={artist} tint={tint} size="sm" />
-          <div className="min-w-0 flex-1 grid grid-cols-1 sm:grid-cols-[1.4fr_1fr_1fr] items-center gap-2">
+          <div className="min-w-0 flex-1 grid grid-cols-1 sm:grid-cols-[1.5fr_1fr_1fr] items-center gap-2">
             <p
-              className={`truncate font-semibold transition-colors ${
-                isPlaying ? 'text-brand' : 'text-white group-hover:text-brand'
+              className={`truncate font-medium transition-colors ${
+                isPlaying ? 'text-brand font-semibold' : 'text-white'
               }`}
             >
               {title}
@@ -567,19 +651,11 @@ export function TrackRow({
       </div>
 
       <div className="flex shrink-0 items-center gap-2">
-        <span
-          className={`sn-tabular hidden rounded px-1.5 py-0.5 font-mono text-[10px] sm:inline-block ${
-            isPlaying
-              ? 'border border-brand/20 bg-brand/10 text-brand'
-              : 'bg-white/5 text-studio-muted'
-          }`}
-        >
-          {resolvedCodec}
-        </span>
-
-        <span className="sn-tabular w-11 text-right font-mono text-studio-muted">
-          {formatDurationSeconds(durationSeconds)}
-        </span>
+        {resolvedCodec ? (
+          <span className="hidden rounded px-1.5 py-0.5 text-[10px] font-medium tracking-wide text-studio-muted bg-white/[0.05] sm:inline-block">
+            {resolvedCodec}
+          </span>
+        ) : null}
 
         {handleStar ? (
           <IconButton
@@ -594,7 +670,9 @@ export function TrackRow({
             <span
               aria-hidden="true"
               className={`text-sm leading-none ${
-                resolvedStarred ? 'text-brand' : 'text-studio-muted'
+                resolvedStarred
+                  ? 'text-brand'
+                  : 'text-studio-muted opacity-0 group-hover:opacity-100'
               }`}
             >
               {resolvedStarred ? '♥' : '♡'}
@@ -602,10 +680,14 @@ export function TrackRow({
           </IconButton>
         ) : null}
 
+        <span className="sn-tabular w-11 text-right text-xs text-studio-muted">
+          {formatDurationSeconds(durationSeconds)}
+        </span>
+
         {onAddToQueue && (
           <IconButton label={`Queue ${title}`} onClick={onAddToQueue}>
-            <span aria-hidden="true" className="font-mono text-xs">
-              +Q
+            <span aria-hidden="true" className="text-xs font-medium">
+              +
             </span>
           </IconButton>
         )}
@@ -624,10 +706,7 @@ export function List({
   children: ReactNode;
 }) {
   return (
-    <ul
-      aria-label={ariaLabel}
-      className="divide-y divide-white/5 border-t border-white/10"
-    >
+    <ul aria-label={ariaLabel} className="space-y-0.5">
       {children}
     </ul>
   );

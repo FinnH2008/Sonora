@@ -15,7 +15,6 @@ export interface AuthSetupViewProps {
   setupTokenRequired: boolean;
   theme: ThemeMode;
   onToggleTheme: () => void;
-  onOpenGallery: () => void;
   onAuthenticated: (user: PublicUserDto, seedDemoOnFinish?: boolean) => void;
 }
 
@@ -93,7 +92,6 @@ export function AuthSetupView({
   setupTokenRequired,
   theme,
   onToggleTheme,
-  onOpenGallery,
   onAuthenticated,
 }: AuthSetupViewProps) {
   const { pushToast } = useToast();
@@ -534,108 +532,61 @@ export function AuthSetupView({
       data-theme={theme}
       data-art-tint="amber"
     >
-      {/* Subtle Ambient Studio Glow */}
+      {/* Apple Music Ambient Crimson & Violet Glow */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 overflow-hidden z-0"
       >
-        <div className="sn-orb-float absolute -top-40 left-1/4 w-[36rem] h-[36rem] rounded-full bg-brand/10 blur-[130px]" />
-        <div className="sn-orb-float-slow absolute bottom-[-10rem] right-1/5 w-[30rem] h-[30rem] rounded-full bg-amber-500/5 blur-[120px]" />
+        <div className="sn-orb-float absolute -top-40 left-1/4 w-[40rem] h-[40rem] rounded-full bg-brand/15 blur-[150px]" />
+        <div className="sn-orb-float-slow absolute bottom-[-10rem] right-1/5 w-[34rem] h-[34rem] rounded-full bg-indigo-500/12 blur-[140px]" />
       </div>
 
-      {/* Top Studio Glass Bar */}
-      <header className="sticky top-0 z-30 h-16 bg-studio-base/80 backdrop-blur-2xl border-b border-white/5 px-4 sm:px-8 flex items-center justify-between">
+      {/* Top Apple Music Liquid Glass Bar */}
+      <header className="sticky top-0 z-30 h-14 sn-apple-glass border-b border-white/[0.07] px-4 sm:px-8 flex items-center justify-between">
         <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-brand/15 border border-brand/30 flex items-center justify-center text-brand shadow-sm">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-[9px] bg-gradient-to-br from-[#ff3b5c] to-[#d70015] flex items-center justify-center text-white shadow-md shadow-brand/25">
               <svg
                 className="w-4 h-4"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
+                fill="currentColor"
                 viewBox="0 0 24 24"
                 aria-hidden="true"
               >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"
-                />
+                <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
               </svg>
             </div>
-            <div>
-              <div className="flex items-baseline">
-                <h1 className="font-bold text-base tracking-tight text-white uppercase">
-                  {brandName}
-                </h1>
-                <span className="hidden sm:inline-block text-[10px] font-mono text-brand bg-brand/10 px-1.5 py-0.5 rounded ml-1.5 uppercase tracking-wider">
-                  Studio
-                </span>
-              </div>
-              <p className="text-[11px] text-studio-muted hidden sm:block">
-                Self-Hosted Multi-User Music Server · OpenSubsonic Compatible
-              </p>
+            <div className="flex items-baseline gap-2">
+              <h1 className="font-bold text-lg tracking-tight text-white">
+                {brandName}
+              </h1>
+              <span className="hidden sm:inline-block text-[11px] font-medium text-studio-muted">
+                Music
+              </span>
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <div className="hidden md:flex items-center gap-2 px-2.5 py-1 rounded-lg bg-white/5 border border-white/5 text-[11px] font-mono text-studio-muted">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              <span>Bit-Perfect 192 kHz · Lossless</span>
-            </div>
-            {!setupRequired ? (
-              <button
-                type="button"
-                onClick={() => {
-                  if (showOnboardingWizard) {
-                    setInteractiveWizardActive(false);
-                    setCreatedAdmin(null);
-                  } else {
-                    void handleStartInteractiveOnboarding();
-                  }
-                }}
-                className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition cursor-pointer ${
-                  showOnboardingWizard
-                    ? 'bg-brand/15 border-brand/40 text-brand'
-                    : 'bg-white/5 hover:bg-white/10 border-white/10 text-studio-light'
-                }`}
-              >
-                {showOnboardingWizard
-                  ? 'Zur Anmeldung'
-                  : '6-Schritte Onboarding'}
-              </button>
-            ) : null}
             <Button
-              variant="secondary"
-              onClick={onOpenGallery}
+              variant="ghost"
+              onClick={onToggleTheme}
               className="whitespace-nowrap"
             >
-              <span className="sm:hidden">Gallery</span>
-              <span className="hidden sm:inline">Design System Gallery</span>
+              {theme === 'dark' ? 'Light' : 'Dark'}
             </Button>
-            <span className="hidden sm:inline-flex">
-              <Button
-                variant="ghost"
-                onClick={onToggleTheme}
-                className="whitespace-nowrap"
-              >
-                {theme === 'dark' ? 'Light' : 'Dark'}
-              </Button>
-            </span>
           </div>
         </div>
       </header>
 
-      {/* Centered, Calm Studio Entry & Onboarding Card */}
+      {/* Centered Apple Music Liquid Glass Card */}
       <main className="relative z-10 flex-1 flex items-center justify-center px-4 py-10 sm:px-6">
-        <section className="sn-page-enter sn-surface w-full max-w-xl rounded-3xl border border-white/10 p-6 sm:p-9 shadow-2xl space-y-6">
-          {/* Calm Header */}
+        <section className="sn-page-enter sn-apple-glass w-full max-w-xl rounded-[28px] border border-white/10 p-6 sm:p-10 shadow-2xl space-y-6">
+          {/* Clean Editorial Header */}
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-mono uppercase tracking-widest text-brand">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-brand">
                 {showOnboardingWizard
-                  ? `Setup-Assistent · Schritt ${String(wizardStep)}/6`
-                  : 'Private Listening Room'}
+                  ? `Einrichtung · Schritt ${String(wizardStep)} von 6`
+                  : 'Apple Music Design Edition'}
               </span>
               {!setupRequired ? (
                 <button
@@ -648,7 +599,7 @@ export function AuthSetupView({
                       void handleStartInteractiveOnboarding();
                     }
                   }}
-                  className="text-xs font-mono text-studio-muted hover:text-brand transition cursor-pointer"
+                  className="text-xs font-medium text-studio-muted hover:text-brand transition cursor-pointer"
                 >
                   {showOnboardingWizard
                     ? '← Zur Anmeldung'
@@ -663,8 +614,8 @@ export function AuthSetupView({
             </h2>
             <p className="text-studio-muted text-sm leading-relaxed">
               {showOnboardingWizard
-                ? 'Configure your administrator account, lossless library folders, and default streaming pipeline.'
-                : 'Stream original FLAC, WAV, Opus, and MP3 masters in your browser with gapless playback and real-time DSP.'}
+                ? 'Richte dein Administratorkonto, deine Musikordner und die Wiedergabequalität ein.'
+                : 'Deine persönliche Musikmediathek in verlustfreier Studioqualität.'}
             </p>
           </div>
 
