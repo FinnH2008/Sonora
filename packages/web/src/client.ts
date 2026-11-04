@@ -6,13 +6,16 @@ import type {
   AlbumRadioResponse,
   Artist,
   ArtistDetailResponse,
+  AudioPresetsListResponse,
   AuditLogEntry,
   BuildMixRequest,
   BuildMixResponse,
+  CreateCustomAudioPresetRequest,
   CreateJamSessionRequest,
   CreateLibraryRequest,
   CreatePlaylistRequest,
   CreateSmartPlaylistRequest,
+  CustomAudioPreset,
   Favorite,
   FavoriteEntityType,
   FavoritesResponse,
@@ -52,6 +55,7 @@ import type {
   TrackDetailResponse,
   TrackLyricsResponse,
   TrackRadioResponse,
+  UpdateCustomAudioPresetRequest,
   UpdatePlaylistRequest,
   UpdateSmartPlaylistRequest,
   UpdateUserScrobbleSettingsRequest,
@@ -789,6 +793,44 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
     getJamEventsUrl(sessionId: string): string {
       const qs = buildQuery({ apiKey: options.apiKey });
       return `${baseUrl}/api/v1/jams/${encodeURIComponent(sessionId)}/events${qs}`;
+    },
+
+    listAudioPresets(): Promise<AudioPresetsListResponse> {
+      return requestJson<AudioPresetsListResponse>('/api/v1/audio-presets');
+    },
+
+    createCustomAudioPreset(
+      body: CreateCustomAudioPresetRequest,
+    ): Promise<{ preset: CustomAudioPreset }> {
+      return requestJson<{ preset: CustomAudioPreset }>(
+        '/api/v1/audio-presets',
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+        },
+      );
+    },
+
+    updateCustomAudioPreset(
+      id: string,
+      body: UpdateCustomAudioPresetRequest,
+    ): Promise<{ preset: CustomAudioPreset }> {
+      return requestJson<{ preset: CustomAudioPreset }>(
+        `/api/v1/audio-presets/${encodeURIComponent(id)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(body),
+        },
+      );
+    },
+
+    deleteCustomAudioPreset(id: string): Promise<{ deleted: boolean }> {
+      return requestJson<{ deleted: boolean }>(
+        `/api/v1/audio-presets/${encodeURIComponent(id)}`,
+        {
+          method: 'DELETE',
+        },
+      );
     },
 
     getCoverUrl(

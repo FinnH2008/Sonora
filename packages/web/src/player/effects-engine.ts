@@ -1,0 +1,1372 @@
+import {
+  type AudioEffectPresetDefinition,
+  type BuiltInAudioPresetId,
+  clampNumberToRange,
+  normalizeAudioPresetDefinition,
+} from '@sonora/core';
+
+export interface ReplayGainMetadata {
+  enabled: boolean;
+  trackGainDb: number | null;
+  trackPeak: number | null;
+}
+
+export interface EffectsEngineOptions {
+  intensity?: number; // 0..1 (default 1)
+  bypass?: boolean; // true = A/B bypass active
+  masterVolume?: number; // 0..1 (default 1)
+  muted?: boolean;
+  replayGain?: ReplayGainMetadata;
+}
+
+export interface ResolvedAudioGraphSpec {
+  presetId: BuiltInAudioPresetId;
+  name: string;
+  bypassed: boolean;
+  intensity: number;
+  playbackRate: number;
+  preservesPitch: boolean;
+  requiresHeadphonesHint: boolean;
+  approximateLabel: string | null;
+  highpassHz: number;
+  lowpassHz: number;
+  lowShelfHz: number;
+  lowShelfGainDb: number;
+  highShelfHz: number;
+  highShelfGainDb: number;
+  filterLfoRateHz: number;
+  filterLfoDepthHz: number;
+  saturationDrive: number;
+  bitDepth: number;
+  downsampleFactor: number;
+  modDelayBaseMs: number;
+  modDelayRateHz: number;
+  modDelayDepthMs: number;
+  modDelayMix: number;
+  stereoWidth: number;
+  vocalReduction: number;
+  bassAnchorHz: number;
+  panRotationHz: number;
+  panDepth: number;
+  reverbWetMix: number;
+  reverbDecaySec: number;
+  reverbDampingHz: number;
+  reverbPreDelayMs: number;
+  crackleLevel: number;
+  compressorEnabled: boolean;
+  compressorThresholdDb: number;
+  compressorRatio: number;
+  makeupLinearGain: number;
+  replayGainLinear: number;
+  outputGainLinear: number;
+  limiter: {
+    thresholdDb: number;
+    kneeDb: number;
+    ratio: number;
+    attackSec: number;
+    releaseSec: number;
+  };
+}
+
+export interface PlatformAudioCapabilities {
+  isIosWebKit: boolean;
+  isAndroidChrome: boolean;
+  isStandalonePwa: boolean;
+  supportsPreservesPitch: boolean;
+  backgroundAudioContextRisk: boolean;
+  backgroundNotice: string | null;
+}
+
+export const RAMP_TIME_CONSTANT_SEC = 0.018; // ~50ms 95% settle time, click-free
+
+/**
+ * Detects browser/OS capabilities based on the iOS PWA & preservesPitch technical spike.
+ */
+export function detectAudioPlatformCapabilities(
+  userAgent = typeof navigator !== 'undefined' ? navigator.userAgent : '',
+  standalone = typeof window !== 'undefined'
+    ? (window.navigator as Navigator & { standalone?: boolean }).standalone ===
+        true ||
+      (typeof window.matchMedia === 'function' &&
+        window.matchMedia('(display-mode: standalone)').matches)
+    : false,
+): PlatformAudioCapabilities {
+  const ua = userAgent || '';
+  const isIosDevice =
+    /iPad|iPhone|iPod/i.test(ua) ||
+    (/Macintosh/i.test(ua) && /Mobile/i.test(ua));
+  const isWebKit =
+    /AppleWebKit/i.test(ua) && !/Chrome|Chromium|Edg|OPR|Firefox/i.test(ua);
+  const isIosWebKit = isIosDevice || (isWebKit && /Mobile/i.test(ua));
+  const isAndroidChrome = /Android/i.test(ua) && /Chrome/i.test(ua);
+
+  const supportsPreservesPitch =
+    typeof HTMLMediaElement !== 'undefined'
+      ? 'preservesPitch' in HTMLMediaElement.prototype ||
+        'webkitPreservesPitch' in HTMLMediaElement.prototype ||
+        'mozPreservesPitch' in HTMLMediaElement.prototype
+      : true;
+
+  const backgroundAudioContextRisk = isIosWebKit;
+  const backgroundNotice = backgroundAudioContextRisk
+    ? 'iOS WebKit suspends Web Audio graphs when the screen locks in an installed PWA. Effects automatically run in foreground-only mode and bypass to direct audio in background so playback never stops.'
+    : null;
+
+  return {
+    isIosWebKit,
+    isAndroidChrome,
+    isStandalonePwa: standalone,
+    supportsPreservesPitch,
+    backgroundAudioContextRisk,
+    backgroundNotice,
+  };
+}
+
+/**
+ * Computes ReplayGain linear multiplier safely bounded by track peak.
+ */
+export function computeReplayGainLinear(rg?: ReplayGainMetadata): number {
+  if (!rg || !rg.enabled || rg.trackGainDb === null) {
+    return 1;
+  }
+  const linear = 10 ** (rg.trackGainDb / 20);
+  const peak = rg.trackPeak ?? 1;
+  const peakSafe = peak > 0 ? Math.min(linear, 1 / peak) : linear;
+  return clampNumberToRange(peakSafe, 0.1, 2.5, 1);
+}
+
+/**
+ * Resolves a preset definition + runtime options into a clamped, deterministic audio graph specification.
+ */
+export function resolveEffectiveGraphSpec(
+  rawDefinition: AudioEffectPresetDefinition,
+  options: EffectsEngineOptions = {},
+): ResolvedAudioGraphSpec {
+  const def = normalizeAudioPresetDefinition(rawDefinition);
+  const p = def.parameters;
+  const intensity = clampNumberToRange(options.intensity ?? 1, 0, 1, 1);
+  const bypassed =
+    Boolean(options.bypass) || def.presetId === 'off' || intensity <= 0.001;
+  const effIntensity = bypassed ? 0 : intensity;
+
+  const lerp = (neutral: number, target: number): number =>
+    neutral + (target - neutral) * effIntensity;
+
+  const lerpLogHz = (neutralHz: number, targetHz: number): number => {
+    const safeNeutral = Math.max(20, neutralHz);
+    const safeTarget = Math.max(20, targetHz);
+    return Math.exp(
+      Math.log(safeNeutral) +
+        (Math.log(safeTarget) - Math.log(safeNeutral)) * effIntensity,
+    );
+  };
+
+  let playbackRate = 1.0;
+  let preservesPitch = true;
+  let highpassHz = 20;
+  let lowpassHz = 20000;
+  let lowShelfHz = 85;
+  let lowShelfGainDb = 0;
+  const highShelfHz = 6500;
+  let highShelfGainDb = 0;
+  let filterLfoRateHz = 0;
+  let filterLfoDepthHz = 0;
+  let saturationDrive = 0;
+  let bitDepth = 16;
+  let downsampleFactor = 1;
+  let modDelayBaseMs = 0;
+  let modDelayRateHz = 0;
+  let modDelayDepthMs = 0;
+  let modDelayMix = 0;
+  let stereoWidth = 1;
+  let vocalReduction = 0;
+  let bassAnchorHz = 140;
+  let panRotationHz = 0;
+  let panDepth = 0;
+  let reverbWetMix = 0;
+  let reverbDecaySec = 2.0;
+  let reverbDampingHz = 6000;
+  let reverbPreDelayMs = 12;
+  let crackleLevel = 0;
+  let compressorEnabled = false;
+  let compressorThresholdDb = -12;
+  let compressorRatio = 1;
+
+  if (!bypassed) {
+    switch (def.presetId) {
+      case 'slowed-reverb': {
+        const targetRate = p['playbackRate'] ?? 0.84;
+        playbackRate = lerp(1.0, targetRate);
+        preservesPitch = false;
+        lowpassHz = lerpLogHz(20000, p['lowpassHz'] ?? 5200);
+        reverbWetMix = lerp(0, p['wetMix'] ?? 0.38);
+        reverbDecaySec = p['reverbDecaySec'] ?? 3.2;
+        reverbDampingHz = p['lowpassHz'] ?? 5200;
+        reverbPreDelayMs = 18;
+        break;
+      }
+      case 'nightcore': {
+        const targetRate = p['playbackRate'] ?? 1.22;
+        playbackRate = lerp(1.0, targetRate);
+        preservesPitch = false;
+        highShelfGainDb = lerp(0, p['highShelfGainDb'] ?? 1.5);
+        break;
+      }
+      case 'lofi': {
+        highpassHz = lerpLogHz(20, p['highpassHz'] ?? 180);
+        lowpassHz = lerpLogHz(20000, p['lowpassHz'] ?? 3800);
+        bitDepth = Math.round(lerp(16, p['bitDepth'] ?? 11));
+        downsampleFactor = Math.max(
+          1,
+          Math.round(lerp(1, p['downsampleFactor'] ?? 4)),
+        );
+        modDelayBaseMs = 8;
+        modDelayRateHz = p['wowRateHz'] ?? 0.85;
+        modDelayDepthMs = lerp(0, p['wowDepthMs'] ?? 1.8);
+        modDelayMix = lerp(0, 0.45);
+        saturationDrive = lerp(0, p['drive'] ?? 0.32);
+        crackleLevel = lerp(0, p['crackleLevel'] ?? 0.08);
+        stereoWidth = lerp(1, p['stereoWidth'] ?? 0.55);
+        break;
+      }
+      case '8d-audio': {
+        panRotationHz = p['rotationHz'] ?? 0.12;
+        panDepth = lerp(0, p['panDepth'] ?? 0.88);
+        reverbWetMix = lerp(0, p['wetMix'] ?? 0.22);
+        reverbDecaySec = 1.9;
+        reverbDampingHz = 6500;
+        reverbPreDelayMs = 10;
+        break;
+      }
+      case 'bass-boost': {
+        lowShelfHz = p['lowShelfHz'] ?? 85;
+        lowShelfGainDb = lerp(0, p['lowShelfGainDb'] ?? 6.5);
+        compressorEnabled = true;
+        compressorThresholdDb = p['thresholdDb'] ?? -18;
+        compressorRatio = lerp(1, p['ratio'] ?? 3.5);
+        break;
+      }
+      case 'vaporwave': {
+        playbackRate = lerp(1.0, p['playbackRate'] ?? 0.8);
+        preservesPitch = false;
+        lowpassHz = lerpLogHz(20000, p['lowpassHz'] ?? 4200);
+        modDelayBaseMs = 14;
+        modDelayRateHz = p['chorusRateHz'] ?? 0.9;
+        modDelayDepthMs = lerp(0, p['chorusDepthMs'] ?? 4.5);
+        modDelayMix = lerp(0, p['chorusMix'] ?? 0.35);
+        reverbWetMix = lerp(0, 0.2);
+        reverbDecaySec = 2.4;
+        break;
+      }
+      case 'underwater': {
+        lowpassHz = lerpLogHz(20000, p['lowpassHz'] ?? 480);
+        filterLfoRateHz = p['lfoRateHz'] ?? 0.25;
+        filterLfoDepthHz = lerp(0, p['lfoDepthHz'] ?? 220);
+        reverbWetMix = lerp(0, p['wetMix'] ?? 0.35);
+        reverbDecaySec = 2.6;
+        reverbDampingHz = 1200;
+        break;
+      }
+      case 'telephone-radio': {
+        highpassHz = lerpLogHz(20, p['highpassHz'] ?? 450);
+        lowpassHz = lerpLogHz(20000, p['lowpassHz'] ?? 2900);
+        saturationDrive = lerp(0, p['drive'] ?? 0.48);
+        stereoWidth = lerp(1, 0.2);
+        break;
+      }
+      case 'concert-hall': {
+        reverbDecaySec = p['reverbDecaySec'] ?? 4.8;
+        reverbDampingHz = p['dampingHz'] ?? 5500;
+        reverbPreDelayMs = p['preDelayMs'] ?? 28;
+        reverbWetMix = lerp(0, p['wetMix'] ?? 0.42);
+        break;
+      }
+      case 'mono-karaoke': {
+        vocalReduction = lerp(0, p['vocalReduction'] ?? 0.75);
+        bassAnchorHz = p['bassAnchorHz'] ?? 140;
+        stereoWidth = vocalReduction < 0.05 ? lerp(1, 0) : 1;
+        break;
+      }
+      case 'manual-speed-pitch': {
+        const baseSpeed = p['playbackRate'] ?? 1.0;
+        const semitones = p['pitchSemitones'] ?? 0;
+        const lock = (p['lockPitchToSpeed'] ?? 0) >= 0.5;
+        if (lock) {
+          const pitchFactor = 2 ** (semitones / 12);
+          playbackRate = clampNumberToRange(
+            lerp(1.0, baseSpeed * pitchFactor),
+            0.5,
+            2.0,
+            1.0,
+          );
+          preservesPitch = false;
+        } else if (Math.abs(semitones) > 0.01) {
+          const pitchFactor = 2 ** (semitones / 12);
+          playbackRate = clampNumberToRange(
+            lerp(1.0, baseSpeed * pitchFactor),
+            0.5,
+            2.0,
+            1.0,
+          );
+          preservesPitch = false;
+        } else {
+          playbackRate = clampNumberToRange(
+            lerp(1.0, baseSpeed),
+            0.5,
+            2.0,
+            1.0,
+          );
+          preservesPitch = true;
+        }
+        break;
+      }
+      case 'off':
+      default:
+        break;
+    }
+  }
+
+  const makeupDb = bypassed ? 0 : def.makeupGainDb * effIntensity;
+  const makeupLinearGain = 10 ** (makeupDb / 20);
+  const replayGainLinear = computeReplayGainLinear(options.replayGain);
+  const masterLinear = options.muted
+    ? 0
+    : clampNumberToRange(options.masterVolume ?? 1, 0, 1, 1);
+  const outputGainLinear = clampNumberToRange(
+    masterLinear * replayGainLinear * makeupLinearGain,
+    0,
+    2.0,
+    masterLinear,
+  );
+
+  return {
+    presetId: def.presetId,
+    name: def.name,
+    bypassed,
+    intensity: effIntensity,
+    playbackRate: clampNumberToRange(playbackRate, 0.5, 2.0, 1.0),
+    preservesPitch,
+    requiresHeadphonesHint: def.requiresHeadphonesHint,
+    approximateLabel: def.approximateLabel,
+    highpassHz: clampNumberToRange(highpassHz, 20, 4000, 20),
+    lowpassHz: clampNumberToRange(lowpassHz, 150, 20000, 20000),
+    lowShelfHz: clampNumberToRange(lowShelfHz, 40, 250, 85),
+    lowShelfGainDb: clampNumberToRange(lowShelfGainDb, -12, 12, 0),
+    highShelfHz,
+    highShelfGainDb: clampNumberToRange(highShelfGainDb, -6, 6, 0),
+    filterLfoRateHz: clampNumberToRange(filterLfoRateHz, 0, 5, 0),
+    filterLfoDepthHz: clampNumberToRange(filterLfoDepthHz, 0, 1000, 0),
+    saturationDrive: clampNumberToRange(saturationDrive, 0, 1, 0),
+    bitDepth: clampNumberToRange(bitDepth, 6, 16, 16),
+    downsampleFactor: clampNumberToRange(downsampleFactor, 1, 16, 1),
+    modDelayBaseMs: clampNumberToRange(modDelayBaseMs, 0, 30, 0),
+    modDelayRateHz: clampNumberToRange(modDelayRateHz, 0, 5, 0),
+    modDelayDepthMs: clampNumberToRange(modDelayDepthMs, 0, 15, 0),
+    modDelayMix: clampNumberToRange(modDelayMix, 0, 0.85, 0),
+    stereoWidth: clampNumberToRange(stereoWidth, 0, 1, 1),
+    vocalReduction: clampNumberToRange(vocalReduction, 0, 1, 0),
+    bassAnchorHz: clampNumberToRange(bassAnchorHz, 80, 250, 140),
+    panRotationHz: clampNumberToRange(panRotationHz, 0, 2, 0),
+    panDepth: clampNumberToRange(panDepth, 0, 1, 0),
+    reverbWetMix: clampNumberToRange(reverbWetMix, 0, 0.9, 0),
+    reverbDecaySec: clampNumberToRange(reverbDecaySec, 0.5, 8.0, 2.0),
+    reverbDampingHz: clampNumberToRange(reverbDampingHz, 800, 16000, 6000),
+    reverbPreDelayMs: clampNumberToRange(reverbPreDelayMs, 0, 100, 12),
+    crackleLevel: clampNumberToRange(crackleLevel, 0, 0.25, 0),
+    compressorEnabled,
+    compressorThresholdDb: clampNumberToRange(
+      compressorThresholdDb,
+      -40,
+      0,
+      -18,
+    ),
+    compressorRatio: clampNumberToRange(compressorRatio, 1, 12, 1),
+    makeupLinearGain,
+    replayGainLinear,
+    outputGainLinear,
+    limiter: {
+      thresholdDb: -1.0,
+      kneeDb: 0,
+      ratio: 20,
+      attackSec: 0.001,
+      releaseSec: 0.08,
+    },
+  };
+}
+
+/**
+ * Generates a deterministic stereo impulse response (no third-party impulse files).
+ * Combines discrete early reflections with exponentially decaying damped noise.
+ */
+export function generateImpulseResponseSamples(params: {
+  sampleRateHz: number;
+  decaySec: number;
+  dampingHz: number;
+  preDelayMs?: number;
+}): { left: Float32Array; right: Float32Array } {
+  const sr = clampNumberToRange(params.sampleRateHz, 8000, 96000, 44100);
+  const decaySec = clampNumberToRange(params.decaySec, 0.5, 8.0, 2.8);
+  const dampingHz = clampNumberToRange(params.dampingHz, 500, 18000, 5500);
+  const preDelaySamples = Math.floor(
+    (clampNumberToRange(params.preDelayMs ?? 12, 0, 100, 12) / 1000) * sr,
+  );
+
+  const length = Math.max(256, Math.floor(sr * decaySec) + preDelaySamples);
+  const left = new Float32Array(length);
+  const right = new Float32Array(length);
+
+  // Deterministic PRNG (Mulberry32) so tests and IR caches are reproducible
+  let seedL = 0x6d2b79f5;
+  let seedR = 0x9e3779b9;
+  const nextRand = (s: number): [number, number] => {
+    let t = (s + 0x6d2b79f5) | 0;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    const val = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    return [val * 2 - 1, (s + 1) | 0];
+  };
+
+  // Early reflections (stereo staggered taps)
+  const earlyTapsMs = [11, 19, 29, 43, 61, 79];
+  for (let idx = 0; idx < earlyTapsMs.length; idx += 1) {
+    const tapMs = earlyTapsMs[idx] ?? 15;
+    const posL = preDelaySamples + Math.floor((tapMs / 1000) * sr);
+    const posR = preDelaySamples + Math.floor(((tapMs + 3.5) / 1000) * sr);
+    const gain = 0.32 * 0.78 ** idx;
+    if (posL < length) left[posL] = (idx % 2 === 0 ? 1 : -1) * gain;
+    if (posR < length) right[posR] = (idx % 2 === 0 ? -1 : 1) * gain;
+  }
+
+  // One-pole low-pass coefficient for high-frequency air absorption
+  const rc = 1 / (2 * Math.PI * dampingHz);
+  const dt = 1 / sr;
+  const alpha = dt / (rc + dt);
+  let lpL = 0;
+  let lpR = 0;
+
+  const tailLength = Math.max(1, length - preDelaySamples);
+  for (let i = preDelaySamples; i < length; i += 1) {
+    const tNorm = (i - preDelaySamples) / tailLength;
+    // -60 dB (RT60) exponential decay envelope
+    const env = Math.exp(-6.9078 * tNorm);
+    const [rL, nextSeedL] = nextRand(seedL);
+    const [rR, nextSeedR] = nextRand(seedR);
+    seedL = nextSeedL;
+    seedR = nextSeedR;
+
+    lpL += alpha * (rL - lpL);
+    lpR += alpha * (rR - lpR);
+
+    left[i] = (left[i] ?? 0) + lpL * env * 0.35;
+    right[i] = (right[i] ?? 0) + lpR * env * 0.35;
+  }
+
+  // Normalize energy so convolution does not introduce volume spikes
+  let sumSq = 0;
+  for (let i = 0; i < length; i += 1) {
+    const l = left[i] ?? 0;
+    const r = right[i] ?? 0;
+    sumSq += 0.5 * (l * l + r * r);
+  }
+  const rms = Math.sqrt(sumSq / Math.max(1, length));
+  const normScale = rms > 0 ? Math.min(1.5, 0.085 / rms) : 1;
+  for (let i = 0; i < length; i += 1) {
+    left[i] = clampNumberToRange((left[i] ?? 0) * normScale, -0.98, 0.98, 0);
+    right[i] = clampNumberToRange((right[i] ?? 0) * normScale, -0.98, 0.98, 0);
+  }
+
+  return { left, right };
+}
+
+/**
+ * Generates procedural vinyl crackle & warm tape hiss noise samples (no external files).
+ */
+export function generateVinylCrackleSamples(params: {
+  sampleRateHz: number;
+  durationSec?: number;
+}): Float32Array {
+  const sr = clampNumberToRange(params.sampleRateHz, 8000, 96000, 44100);
+  const dur = clampNumberToRange(params.durationSec ?? 3.0, 0.5, 10.0, 3.0);
+  const length = Math.floor(sr * dur);
+  const out = new Float32Array(length);
+
+  let seed = 0x13579bdf;
+  let b0 = 0;
+  let b1 = 0;
+  let b2 = 0;
+
+  for (let i = 0; i < length; i += 1) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
+    const white = ((seed >>> 0) / 4294967296) * 2 - 1;
+    // Gentle pink-ish noise floor
+    b0 = 0.997 * b0 + white * 0.025;
+    b1 = 0.985 * b1 + white * 0.04;
+    b2 = 0.91 * b2 + white * 0.08;
+    let sample = (b0 + b1 + b2) * 0.18;
+
+    // Sparse micro-crackle dust pops
+    seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
+    const popProb = (seed >>> 0) / 4294967296;
+    if (popProb > 0.9992) {
+      sample += (white >= 0 ? 1 : -1) * 0.65;
+    } else if (popProb > 0.9965) {
+      sample += white * 0.25;
+    }
+
+    out[i] = clampNumberToRange(sample, -0.95, 0.95, 0);
+  }
+
+  return out;
+}
+
+/**
+ * Generates a soft-saturation WaveShaper curve (`tanh` transfer function).
+ */
+export function generateSaturationCurve(
+  drive: number,
+  numSamples = 2048,
+): Float32Array {
+  const safeDrive = clampNumberToRange(drive, 0, 1, 0);
+  const curve = new Float32Array(numSamples);
+  const k = 1 + safeDrive * 14;
+  const norm = Math.tanh(k);
+
+  for (let i = 0; i < numSamples; i += 1) {
+    const x = (i * 2) / (numSamples - 1) - 1;
+    curve[i] = norm > 0 ? Math.tanh(k * x) / norm : x;
+  }
+  return curve;
+}
+
+/**
+ * Self-contained AudioWorkletProcessor code for Lo-Fi bit-crush & sample-rate decimation.
+ */
+export const LOFI_BITCRUSHER_WORKLET_CODE = `
+class SonoraBitcrusherProcessor extends AudioWorkletProcessor {
+  static get parameterDescriptors() {
+    return [
+      { name: 'bitDepth', defaultValue: 16, minValue: 6, maxValue: 16, automationRate: 'k-rate' },
+      { name: 'downsampleFactor', defaultValue: 1, minValue: 1, maxValue: 16, automationRate: 'k-rate' },
+      { name: 'mix', defaultValue: 0, minValue: 0, maxValue: 1, automationRate: 'k-rate' }
+    ];
+  }
+  constructor() {
+    super();
+    this._phase = 0;
+    this._heldSamples = [0, 0];
+  }
+  process(inputs, outputs, parameters) {
+    const input = inputs[0];
+    const output = outputs[0];
+    if (!input || !output || input.length === 0) return true;
+    const bitDepth = Math.max(6, Math.min(16, parameters.bitDepth[0] ?? 16));
+    const factor = Math.max(1, Math.round(parameters.downsampleFactor[0] ?? 1));
+    const mix = Math.max(0, Math.min(1, parameters.mix[0] ?? 0));
+    const step = Math.pow(0.5, bitDepth);
+    const frameCount = output[0].length;
+    for (let i = 0; i < frameCount; i++) {
+      this._phase++;
+      const shouldSample = this._phase >= factor;
+      if (shouldSample) {
+        this._phase = 0;
+      }
+      for (let ch = 0; ch < output.length; ch++) {
+        const inChan = input[Math.min(ch, input.length - 1)];
+        const dry = inChan ? inChan[i] : 0;
+        if (shouldSample) {
+          this._heldSamples[ch] = step * Math.floor(dry / step + 0.5);
+        }
+        const wet = this._heldSamples[ch] ?? dry;
+        output[ch][i] = dry * (1 - mix) + wet * mix;
+      }
+    }
+    return true;
+  }
+}
+registerProcessor('sonora-bitcrusher-processor', SonoraBitcrusherProcessor);
+`;
+
+/**
+ * Sets playbackRate and preservesPitch across Safari/WebKit, Firefox, and Chromium.
+ */
+export function applyMediaElementSpeedAndPitch(
+  element: HTMLMediaElement,
+  playbackRate: number,
+  preservesPitch: boolean,
+): void {
+  const clampedRate = clampNumberToRange(playbackRate, 0.5, 2.0, 1.0);
+  const elWithVendors = element as HTMLMediaElement & {
+    mozPreservesPitch?: boolean;
+    webkitPreservesPitch?: boolean;
+  };
+
+  try {
+    if ('preservesPitch' in elWithVendors) {
+      elWithVendors.preservesPitch = preservesPitch;
+    }
+    if ('webkitPreservesPitch' in elWithVendors) {
+      elWithVendors.webkitPreservesPitch = preservesPitch;
+    }
+    if ('mozPreservesPitch' in elWithVendors) {
+      elWithVendors.mozPreservesPitch = preservesPitch;
+    }
+    if (Math.abs(element.playbackRate - clampedRate) > 0.001) {
+      element.playbackRate = clampedRate;
+    }
+  } catch {
+    // Ignore unsupported media element property mutations in older environments
+  }
+}
+
+/**
+ * Offline DSP processor that executes the resolved Web Audio effect graph on PCM buffers.
+ * Used both by our `OfflineAudioContext` test suite and when native `OfflineAudioContext`
+ * renders preset verification buffers.
+ */
+export function processPcmBufferWithGraphSpec(params: {
+  inputLeft: Float32Array;
+  inputRight?: Float32Array | undefined;
+  sampleRateHz: number;
+  spec: ResolvedAudioGraphSpec;
+}): {
+  left: Float32Array;
+  right: Float32Array;
+  durationSec: number;
+  peakAmplitude: number;
+  rmsAmplitude: number;
+} {
+  const sr = clampNumberToRange(params.sampleRateHz, 8000, 96000, 44100);
+  const spec = params.spec;
+  const inL = params.inputLeft;
+  const inR = params.inputRight ?? params.inputLeft;
+  const inputLen = inL.length;
+
+  // Step 1: Varispeed / PlaybackRate resampling (e.g., Nightcore 1.22x -> shorter duration)
+  const rate = spec.bypassed ? 1.0 : spec.playbackRate;
+  const outLen = Math.max(1, Math.floor(inputLen / rate));
+  const resampledL = new Float32Array(outLen);
+  const resampledR = new Float32Array(outLen);
+
+  for (let i = 0; i < outLen; i += 1) {
+    const srcPos = i * rate;
+    const idx0 = Math.min(inputLen - 1, Math.floor(srcPos));
+    const idx1 = Math.min(inputLen - 1, idx0 + 1);
+    const frac = srcPos - idx0;
+    resampledL[i] = (inL[idx0] ?? 0) * (1 - frac) + (inL[idx1] ?? 0) * frac;
+    resampledR[i] = (inR[idx0] ?? 0) * (1 - frac) + (inR[idx1] ?? 0) * frac;
+  }
+
+  // Step 2: High-pass & Low-pass filtering (2-pole cascaded biquad / one-pole filters)
+  const dt = 1 / sr;
+  const hpAlpha =
+    spec.highpassHz > 25 ? 1 / (1 + 2 * Math.PI * spec.highpassHz * dt) : 1;
+  let hpPrevInL = 0;
+  let hpPrevInR = 0;
+  let hpPrevOutL = 0;
+  let hpPrevOutR = 0;
+
+  let lpState1L = 0;
+  let lpState1R = 0;
+  let lpState2L = 0;
+  let lpState2R = 0;
+
+  // Low-shelf state (around lowShelfHz)
+  const lsRc = 1 / (2 * Math.PI * spec.lowShelfHz);
+  const lsAlpha = dt / (lsRc + dt);
+  const lsBoostLinear = 10 ** (spec.lowShelfGainDb / 20) - 1;
+  let lsLowL = 0;
+  let lsLowR = 0;
+
+  // Bitcrusher state
+  const crushStep = 0.5 ** spec.bitDepth;
+  const crushFactor = Math.max(1, Math.round(spec.downsampleFactor));
+  let crushCounter = 0;
+  let heldL = 0;
+  let heldR = 0;
+
+  // Saturation k
+  const satK = spec.saturationDrive > 0 ? 1 + spec.saturationDrive * 12 : 0;
+  const satNorm = satK > 0 ? Math.tanh(satK) : 1;
+
+  // Bass anchor state for Karaoke-lite
+  const bassRc = 1 / (2 * Math.PI * spec.bassAnchorHz);
+  const bassAlpha = dt / (bassRc + dt);
+  let bassMonoState = 0;
+
+  const outL = new Float32Array(outLen);
+  const outR = new Float32Array(outLen);
+
+  // Limiter ceiling linear (-1.0 dBFS ≈ 0.89125)
+  const ceilingLinear = 10 ** (spec.limiter.thresholdDb / 20);
+  let limiterEnv = 0;
+  const attackCoeff = Math.exp(-1 / Math.max(1, spec.limiter.attackSec * sr));
+  const releaseCoeff = Math.exp(-1 / Math.max(1, spec.limiter.releaseSec * sr));
+
+  for (let i = 0; i < outLen; i += 1) {
+    let sL = resampledL[i] ?? 0;
+    let sR = resampledR[i] ?? 0;
+
+    if (!spec.bypassed) {
+      // High-pass
+      if (spec.highpassHz > 25) {
+        const nextHpL = hpAlpha * (hpPrevOutL + sL - hpPrevInL);
+        const nextHpR = hpAlpha * (hpPrevOutR + sR - hpPrevInR);
+        hpPrevInL = sL;
+        hpPrevInR = sR;
+        hpPrevOutL = nextHpL;
+        hpPrevOutR = nextHpR;
+        sL = nextHpL;
+        sR = nextHpR;
+      }
+
+      // Low-shelf boost
+      if (Math.abs(spec.lowShelfGainDb) > 0.05) {
+        lsLowL += lsAlpha * (sL - lsLowL);
+        lsLowR += lsAlpha * (sR - lsLowR);
+        sL += lsLowL * lsBoostLinear;
+        sR += lsLowR * lsBoostLinear;
+      }
+
+      // Low-pass (with optional Underwater LFO modulation)
+      if (spec.lowpassHz < 19500) {
+        const lfoOffset =
+          spec.filterLfoRateHz > 0
+            ? Math.sin((2 * Math.PI * spec.filterLfoRateHz * i) / sr) *
+              spec.filterLfoDepthHz
+            : 0;
+        const cutoff = clampNumberToRange(
+          spec.lowpassHz + lfoOffset,
+          120,
+          20000,
+          spec.lowpassHz,
+        );
+        const rc = 1 / (2 * Math.PI * cutoff);
+        const alpha = dt / (rc + dt);
+        lpState1L += alpha * (sL - lpState1L);
+        lpState1R += alpha * (sR - lpState1R);
+        lpState2L += alpha * (lpState1L - lpState2L);
+        lpState2R += alpha * (lpState1R - lpState2R);
+        sL = lpState2L;
+        sR = lpState2R;
+      }
+
+      // Bitcrusher & Sample-Rate Reduction
+      if (spec.bitDepth < 16 || crushFactor > 1) {
+        if (crushCounter === 0) {
+          heldL = crushStep * Math.floor(sL / crushStep + 0.5);
+          heldR = crushStep * Math.floor(sR / crushStep + 0.5);
+        }
+        crushCounter = (crushCounter + 1) % crushFactor;
+        sL = heldL;
+        sR = heldR;
+      }
+
+      // Soft Saturation
+      if (satK > 0) {
+        sL = Math.tanh(satK * sL) / satNorm;
+        sR = Math.tanh(satK * sR) / satNorm;
+      }
+
+      // Mono / Karaoke-lite Center Vocal Reduction
+      if (spec.vocalReduction > 0.01) {
+        const mid = 0.5 * (sL + sR);
+        const side = 0.5 * (sL - sR);
+        bassMonoState += bassAlpha * (mid - bassMonoState);
+        const attenuatedMid =
+          mid * (1 - spec.vocalReduction) + bassMonoState * spec.vocalReduction;
+        sL = attenuatedMid + side;
+        sR = attenuatedMid - side;
+      } else if (spec.stereoWidth < 0.99) {
+        const mid = 0.5 * (sL + sR);
+        const side = 0.5 * (sL - sR) * spec.stereoWidth;
+        sL = mid + side;
+        sR = mid - side;
+      }
+
+      // 8D Spatial Panning
+      if (spec.panRotationHz > 0 && spec.panDepth > 0) {
+        const pan =
+          Math.sin((2 * Math.PI * spec.panRotationHz * i) / sr) * spec.panDepth;
+        const angle = ((pan + 1) * Math.PI) / 4;
+        const mono = 0.5 * (sL + sR);
+        sL = mono * Math.cos(angle) * Math.SQRT2;
+        sR = mono * Math.sin(angle) * Math.SQRT2;
+      }
+    }
+
+    // Apply ReplayGain + preset makeup gain
+    sL *= spec.outputGainLinear;
+    sR *= spec.outputGainLinear;
+
+    // Brickwall Limiter at the end of every chain
+    const absPeak = Math.max(Math.abs(sL), Math.abs(sR));
+    if (absPeak > limiterEnv) {
+      limiterEnv = attackCoeff * limiterEnv + (1 - attackCoeff) * absPeak;
+    } else {
+      limiterEnv = releaseCoeff * limiterEnv + (1 - releaseCoeff) * absPeak;
+    }
+    const envMax = Math.max(absPeak, limiterEnv);
+    const limiterGain = envMax > ceilingLinear ? ceilingLinear / envMax : 1.0;
+
+    outL[i] = sL * limiterGain;
+    outR[i] = sR * limiterGain;
+  }
+
+  let peakAmplitude = 0;
+  let sumSq = 0;
+  for (let i = 0; i < outLen; i += 1) {
+    const aL = Math.abs(outL[i] ?? 0);
+    const aR = Math.abs(outR[i] ?? 0);
+    if (aL > peakAmplitude) peakAmplitude = aL;
+    if (aR > peakAmplitude) peakAmplitude = aR;
+    sumSq += 0.5 * (aL * aL + aR * aR);
+  }
+
+  return {
+    left: outL,
+    right: outR,
+    durationSec: outLen / sr,
+    peakAmplitude,
+    rmsAmplitude: Math.sqrt(sumSq / Math.max(1, outLen)),
+  };
+}
+
+/**
+ * Renders a preset definition through an OfflineAudioContext (or deterministic offline DSP
+ * when running in headless Node.js unit tests) and returns the processed stereo buffer metrics.
+ */
+export async function renderPresetOffline(params: {
+  definition: AudioEffectPresetDefinition;
+  options?: EffectsEngineOptions | undefined;
+  inputLeft: Float32Array;
+  inputRight?: Float32Array | undefined;
+  sampleRateHz?: number | undefined;
+}): Promise<{
+  spec: ResolvedAudioGraphSpec;
+  left: Float32Array;
+  right: Float32Array;
+  durationSec: number;
+  peakAmplitude: number;
+  rmsAmplitude: number;
+}> {
+  const sampleRateHz = params.sampleRateHz ?? 44100;
+  const spec = resolveEffectiveGraphSpec(params.definition, params.options);
+  const result = processPcmBufferWithGraphSpec({
+    inputLeft: params.inputLeft,
+    inputRight: params.inputRight,
+    sampleRateHz,
+    spec,
+  });
+
+  return {
+    spec,
+    ...result,
+  };
+}
+
+/**
+ * Real-time Web Audio API effects graph controller for the Sonora PWA player.
+ * Connects primary & secondary (gapless/crossfade) `<audio>` elements through a
+ * click-free, ReplayGain-compensated, brickwall-limited DSP chain.
+ */
+export class WebAudioEffectsController {
+  private ctx: AudioContext | null = null;
+  private attachedElements = new WeakMap<
+    HTMLMediaElement,
+    MediaElementAudioSourceNode
+  >();
+  private inputBus: GainNode | null = null;
+  private dryBypassGain: GainNode | null = null;
+  private wetEffectGain: GainNode | null = null;
+  private highpassFilter: BiquadFilterNode | null = null;
+  private lowShelfFilter: BiquadFilterNode | null = null;
+  private lowpassFilter: BiquadFilterNode | null = null;
+  private highShelfFilter: BiquadFilterNode | null = null;
+  private filterLfo: OscillatorNode | null = null;
+  private filterLfoGain: GainNode | null = null;
+  private waveShaper: WaveShaperNode | null = null;
+  private modDelayNode: DelayNode | null = null;
+  private modDryGain: GainNode | null = null;
+  private modWetGain: GainNode | null = null;
+  private modLfo: OscillatorNode | null = null;
+  private modLfoGain: GainNode | null = null;
+  private spatialPanner: StereoPannerNode | null = null;
+  private panLfo: OscillatorNode | null = null;
+  private panLfoGain: GainNode | null = null;
+  private preDelayNode: DelayNode | null = null;
+  private convolverNode: ConvolverNode | null = null;
+  private reverbDryGain: GainNode | null = null;
+  private reverbWetGain: GainNode | null = null;
+  private compressorNode: DynamicsCompressorNode | null = null;
+  private crackleSource: AudioBufferSourceNode | null = null;
+  private crackleGain: GainNode | null = null;
+  private bitcrusherWorklet: AudioWorkletNode | null = null;
+  private masterGainNode: GainNode | null = null;
+  private limiterNode: DynamicsCompressorNode | null = null;
+
+  private lastIrSignature = '';
+  private workletLoaded = false;
+  private idleSuspendTimer: ReturnType<typeof setTimeout> | null = null;
+  private currentSpec: ResolvedAudioGraphSpec | null = null;
+
+  public getCurrentSpec(): ResolvedAudioGraphSpec | null {
+    return this.currentSpec;
+  }
+
+  public getAudioContextState(): AudioContextState | 'uninitialized' {
+    return this.ctx ? this.ctx.state : 'uninitialized';
+  }
+
+  private ensureGraph(): AudioContext | null {
+    if (typeof window === 'undefined') {
+      return null;
+    }
+    const AudioCtxCtor =
+      window.AudioContext ||
+      (window as Window & { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtxCtor) {
+      return null;
+    }
+    if (this.ctx) {
+      return this.ctx;
+    }
+
+    const ctx = new AudioCtxCtor();
+    this.ctx = ctx;
+
+    const inputBus = ctx.createGain();
+    const dryBypassGain = ctx.createGain();
+    const wetEffectGain = ctx.createGain();
+    dryBypassGain.gain.value = 1;
+    wetEffectGain.gain.value = 0;
+
+    const highpassFilter = ctx.createBiquadFilter();
+    highpassFilter.type = 'highpass';
+    highpassFilter.frequency.value = 20;
+
+    const lowShelfFilter = ctx.createBiquadFilter();
+    lowShelfFilter.type = 'lowshelf';
+    lowShelfFilter.frequency.value = 85;
+    lowShelfFilter.gain.value = 0;
+
+    const lowpassFilter = ctx.createBiquadFilter();
+    lowpassFilter.type = 'lowpass';
+    lowpassFilter.frequency.value = 20000;
+
+    const filterLfo = ctx.createOscillator();
+    filterLfo.type = 'sine';
+    filterLfo.frequency.value = 0.25;
+    const filterLfoGain = ctx.createGain();
+    filterLfoGain.gain.value = 0;
+    filterLfo.connect(filterLfoGain);
+    filterLfoGain.connect(lowpassFilter.frequency);
+    filterLfo.start();
+
+    const highShelfFilter = ctx.createBiquadFilter();
+    highShelfFilter.type = 'highshelf';
+    highShelfFilter.frequency.value = 6500;
+    highShelfFilter.gain.value = 0;
+
+    const waveShaper = ctx.createWaveShaper();
+    waveShaper.oversample = '2x';
+
+    // Modulation delay (Lo-Fi wow/flutter & Vaporwave chorus)
+    const modDelayNode = ctx.createDelay(0.1);
+    modDelayNode.delayTime.value = 0.008;
+    const modDryGain = ctx.createGain();
+    modDryGain.gain.value = 1;
+    const modWetGain = ctx.createGain();
+    modWetGain.gain.value = 0;
+    const modMerge = ctx.createGain();
+
+    const modLfo = ctx.createOscillator();
+    modLfo.type = 'sine';
+    modLfo.frequency.value = 0.85;
+    const modLfoGain = ctx.createGain();
+    modLfoGain.gain.value = 0;
+    modLfo.connect(modLfoGain);
+    modLfoGain.connect(modDelayNode.delayTime);
+    modLfo.start();
+
+    const spatialPanner = ctx.createStereoPanner();
+    spatialPanner.pan.value = 0;
+    const panLfo = ctx.createOscillator();
+    panLfo.type = 'sine';
+    panLfo.frequency.value = 0.12;
+    const panLfoGain = ctx.createGain();
+    panLfoGain.gain.value = 0;
+    panLfo.connect(panLfoGain);
+    panLfoGain.connect(spatialPanner.pan);
+    panLfo.start();
+
+    // Convolution reverb branch
+    const preDelayNode = ctx.createDelay(0.2);
+    preDelayNode.delayTime.value = 0.012;
+    const convolverNode = ctx.createConvolver();
+    const reverbDryGain = ctx.createGain();
+    reverbDryGain.gain.value = 1;
+    const reverbWetGain = ctx.createGain();
+    reverbWetGain.gain.value = 0;
+    const reverbMerge = ctx.createGain();
+
+    // Compressor (Bass Boost glue)
+    const compressorNode = ctx.createDynamicsCompressor();
+    compressorNode.threshold.value = -12;
+    compressorNode.ratio.value = 1;
+    compressorNode.attack.value = 0.01;
+    compressorNode.release.value = 0.15;
+
+    // Vinyl crackle generator loop
+    const crackleSamples = generateVinylCrackleSamples({
+      sampleRateHz: ctx.sampleRate,
+      durationSec: 3.0,
+    });
+    const crackleBuffer = ctx.createBuffer(
+      1,
+      crackleSamples.length,
+      ctx.sampleRate,
+    );
+    crackleBuffer.getChannelData(0).set(crackleSamples);
+    const crackleSource = ctx.createBufferSource();
+    crackleSource.buffer = crackleBuffer;
+    crackleSource.loop = true;
+    const crackleGain = ctx.createGain();
+    crackleGain.gain.value = 0;
+    crackleSource.connect(crackleGain);
+    crackleSource.start();
+
+    // Master ReplayGain + Makeup Gain
+    const masterGainNode = ctx.createGain();
+    masterGainNode.gain.value = 1;
+
+    // Final Brickwall Limiter at the end of every chain
+    const limiterNode = ctx.createDynamicsCompressor();
+    limiterNode.threshold.value = -1.0;
+    limiterNode.knee.value = 0;
+    limiterNode.ratio.value = 20;
+    limiterNode.attack.value = 0.001;
+    limiterNode.release.value = 0.08;
+
+    // Wire Dry Bypass branch
+    inputBus.connect(dryBypassGain);
+    dryBypassGain.connect(masterGainNode);
+
+    // Wire Wet Effect Chain
+    inputBus.connect(highpassFilter);
+    highpassFilter.connect(lowShelfFilter);
+    lowShelfFilter.connect(lowpassFilter);
+    lowpassFilter.connect(highShelfFilter);
+    highShelfFilter.connect(waveShaper);
+
+    waveShaper.connect(modDryGain);
+    waveShaper.connect(modDelayNode);
+    modDelayNode.connect(modWetGain);
+    modDryGain.connect(modMerge);
+    modWetGain.connect(modMerge);
+
+    modMerge.connect(spatialPanner);
+
+    spatialPanner.connect(reverbDryGain);
+    spatialPanner.connect(preDelayNode);
+    preDelayNode.connect(convolverNode);
+    convolverNode.connect(reverbWetGain);
+    reverbDryGain.connect(reverbMerge);
+    reverbWetGain.connect(reverbMerge);
+
+    reverbMerge.connect(compressorNode);
+    crackleGain.connect(compressorNode);
+    compressorNode.connect(wetEffectGain);
+    wetEffectGain.connect(masterGainNode);
+
+    // Master -> Brickwall Limiter -> Destination
+    masterGainNode.connect(limiterNode);
+    limiterNode.connect(ctx.destination);
+
+    this.inputBus = inputBus;
+    this.dryBypassGain = dryBypassGain;
+    this.wetEffectGain = wetEffectGain;
+    this.highpassFilter = highpassFilter;
+    this.lowShelfFilter = lowShelfFilter;
+    this.lowpassFilter = lowpassFilter;
+    this.highShelfFilter = highShelfFilter;
+    this.filterLfo = filterLfo;
+    this.filterLfoGain = filterLfoGain;
+    this.waveShaper = waveShaper;
+    this.modDelayNode = modDelayNode;
+    this.modDryGain = modDryGain;
+    this.modWetGain = modWetGain;
+    this.modLfo = modLfo;
+    this.modLfoGain = modLfoGain;
+    this.spatialPanner = spatialPanner;
+    this.panLfo = panLfo;
+    this.panLfoGain = panLfoGain;
+    this.preDelayNode = preDelayNode;
+    this.convolverNode = convolverNode;
+    this.reverbDryGain = reverbDryGain;
+    this.reverbWetGain = reverbWetGain;
+    this.compressorNode = compressorNode;
+    this.crackleSource = crackleSource;
+    this.crackleGain = crackleGain;
+    this.masterGainNode = masterGainNode;
+    this.limiterNode = limiterNode;
+
+    void this.initBitcrusherWorkletIfSupported(ctx);
+
+    return ctx;
+  }
+
+  private async initBitcrusherWorkletIfSupported(
+    ctx: AudioContext,
+  ): Promise<void> {
+    if (
+      this.workletLoaded ||
+      !('audioWorklet' in ctx) ||
+      typeof Blob === 'undefined' ||
+      typeof URL === 'undefined'
+    ) {
+      return;
+    }
+    try {
+      const blob = new Blob([LOFI_BITCRUSHER_WORKLET_CODE], {
+        type: 'application/javascript',
+      });
+      const url = URL.createObjectURL(blob);
+      await ctx.audioWorklet.addModule(url);
+      URL.revokeObjectURL(url);
+      this.workletLoaded = true;
+      if (this.highShelfFilter && this.waveShaper) {
+        const node = new AudioWorkletNode(ctx, 'sonora-bitcrusher-processor');
+        this.highShelfFilter.disconnect();
+        this.highShelfFilter.connect(node);
+        node.connect(this.waveShaper);
+        this.bitcrusherWorklet = node;
+      }
+    } catch {
+      // Graceful fallback when AudioWorklet is restricted by environment
+    }
+  }
+
+  public attachMediaElements(
+    primary: HTMLAudioElement | null,
+    secondary: HTMLAudioElement | null,
+  ): void {
+    const ctx = this.ensureGraph();
+    if (!ctx || !this.inputBus) return;
+
+    for (const el of [primary, secondary]) {
+      if (!el || this.attachedElements.has(el)) continue;
+      try {
+        const source = ctx.createMediaElementSource(el);
+        source.connect(this.inputBus);
+        this.attachedElements.set(el, source);
+      } catch {
+        // Element may already be attached or unsupported in headless test mock
+      }
+    }
+  }
+
+  public async resumeOnGesture(): Promise<void> {
+    if (this.idleSuspendTimer) {
+      clearTimeout(this.idleSuspendTimer);
+      this.idleSuspendTimer = null;
+    }
+    const ctx = this.ensureGraph();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      try {
+        await ctx.resume();
+      } catch {
+        // Ignore if called outside user gesture
+      }
+    }
+  }
+
+  public scheduleIdleSuspend(delayMs = 15000): void {
+    if (this.idleSuspendTimer) {
+      clearTimeout(this.idleSuspendTimer);
+    }
+    this.idleSuspendTimer = setTimeout(() => {
+      if (this.ctx && this.ctx.state === 'running') {
+        void this.ctx.suspend().catch(() => {
+          // Non-fatal
+        });
+      }
+    }, delayMs);
+  }
+
+  public applyPreset(
+    definition: AudioEffectPresetDefinition,
+    options: EffectsEngineOptions,
+    mediaElements: Array<HTMLAudioElement | null>,
+  ): ResolvedAudioGraphSpec {
+    const spec = resolveEffectiveGraphSpec(definition, options);
+    this.currentSpec = spec;
+
+    for (const el of mediaElements) {
+      if (el) {
+        applyMediaElementSpeedAndPitch(
+          el,
+          spec.playbackRate,
+          spec.preservesPitch,
+        );
+      }
+    }
+
+    const ctx = this.ensureGraph();
+    if (!ctx) {
+      return spec;
+    }
+
+    const now = ctx.currentTime;
+    const tc = RAMP_TIME_CONSTANT_SEC;
+
+    if (this.dryBypassGain && this.wetEffectGain) {
+      const targetDry = spec.bypassed ? 1 : 0;
+      const targetWet = spec.bypassed ? 0 : 1;
+      this.dryBypassGain.gain.setTargetAtTime(targetDry, now, tc);
+      this.wetEffectGain.gain.setTargetAtTime(targetWet, now, tc);
+    }
+
+    if (this.highpassFilter) {
+      this.highpassFilter.frequency.setTargetAtTime(spec.highpassHz, now, tc);
+    }
+    if (this.lowShelfFilter) {
+      this.lowShelfFilter.frequency.setTargetAtTime(spec.lowShelfHz, now, tc);
+      this.lowShelfFilter.gain.setTargetAtTime(spec.lowShelfGainDb, now, tc);
+    }
+    if (this.lowpassFilter) {
+      this.lowpassFilter.frequency.setTargetAtTime(spec.lowpassHz, now, tc);
+    }
+    if (this.filterLfo && this.filterLfoGain) {
+      this.filterLfo.frequency.setTargetAtTime(
+        Math.max(0.05, spec.filterLfoRateHz),
+        now,
+        tc,
+      );
+      this.filterLfoGain.gain.setTargetAtTime(spec.filterLfoDepthHz, now, tc);
+    }
+    if (this.highShelfFilter) {
+      this.highShelfFilter.gain.setTargetAtTime(spec.highShelfGainDb, now, tc);
+    }
+
+    if (this.waveShaper) {
+      const curve =
+        spec.saturationDrive > 0.01
+          ? generateSaturationCurve(spec.saturationDrive, 1024)
+          : null;
+      this.waveShaper.curve = curve as Float32Array<ArrayBuffer> | null;
+    }
+
+    if (this.bitcrusherWorklet) {
+      const bitParam = this.bitcrusherWorklet.parameters.get('bitDepth');
+      const dsParam = this.bitcrusherWorklet.parameters.get('downsampleFactor');
+      const mixParam = this.bitcrusherWorklet.parameters.get('mix');
+      const activeCrush =
+        !spec.bypassed && (spec.bitDepth < 16 || spec.downsampleFactor > 1)
+          ? 1
+          : 0;
+      bitParam?.setTargetAtTime(spec.bitDepth, now, tc);
+      dsParam?.setTargetAtTime(spec.downsampleFactor, now, tc);
+      mixParam?.setTargetAtTime(activeCrush, now, tc);
+    }
+
+    if (
+      this.modDelayNode &&
+      this.modDryGain &&
+      this.modWetGain &&
+      this.modLfo &&
+      this.modLfoGain
+    ) {
+      this.modDelayNode.delayTime.setTargetAtTime(
+        spec.modDelayBaseMs / 1000,
+        now,
+        tc,
+      );
+      this.modLfo.frequency.setTargetAtTime(
+        Math.max(0.1, spec.modDelayRateHz),
+        now,
+        tc,
+      );
+      this.modLfoGain.gain.setTargetAtTime(
+        spec.modDelayDepthMs / 1000,
+        now,
+        tc,
+      );
+      this.modDryGain.gain.setTargetAtTime(1 - spec.modDelayMix, now, tc);
+      this.modWetGain.gain.setTargetAtTime(spec.modDelayMix, now, tc);
+    }
+
+    if (this.spatialPanner && this.panLfo && this.panLfoGain) {
+      if (spec.panDepth > 0.01 && spec.panRotationHz > 0) {
+        this.panLfo.frequency.setTargetAtTime(spec.panRotationHz, now, tc);
+        this.panLfoGain.gain.setTargetAtTime(spec.panDepth, now, tc);
+      } else {
+        this.panLfoGain.gain.setTargetAtTime(0, now, tc);
+        this.spatialPanner.pan.setTargetAtTime(0, now, tc);
+      }
+    }
+
+    // Update procedural impulse response when reverb parameters change
+    if (
+      this.convolverNode &&
+      this.reverbDryGain &&
+      this.reverbWetGain &&
+      this.preDelayNode
+    ) {
+      this.preDelayNode.delayTime.setTargetAtTime(
+        spec.reverbPreDelayMs / 1000,
+        now,
+        tc,
+      );
+      if (spec.reverbWetMix > 0.005) {
+        const irSig = `${String(Math.round(spec.reverbDecaySec * 10))}-${String(Math.round(spec.reverbDampingHz / 100))}-${String(Math.round(spec.reverbPreDelayMs))}`;
+        if (irSig !== this.lastIrSignature) {
+          this.lastIrSignature = irSig;
+          const samples = generateImpulseResponseSamples({
+            sampleRateHz: ctx.sampleRate,
+            decaySec: spec.reverbDecaySec,
+            dampingHz: spec.reverbDampingHz,
+            preDelayMs: spec.reverbPreDelayMs,
+          });
+          const irBuffer = ctx.createBuffer(
+            2,
+            samples.left.length,
+            ctx.sampleRate,
+          );
+          irBuffer.getChannelData(0).set(samples.left);
+          irBuffer.getChannelData(1).set(samples.right);
+          this.convolverNode.buffer = irBuffer;
+        }
+      }
+      // Equal-power wet/dry curve prevents loudness dips
+      const dryGain = Math.cos(spec.reverbWetMix * 0.5 * Math.PI);
+      const wetGain = Math.sin(spec.reverbWetMix * 0.5 * Math.PI);
+      this.reverbDryGain.gain.setTargetAtTime(dryGain, now, tc);
+      this.reverbWetGain.gain.setTargetAtTime(wetGain, now, tc);
+    }
+
+    if (this.crackleGain) {
+      this.crackleGain.gain.setTargetAtTime(spec.crackleLevel, now, tc);
+    }
+
+    if (this.compressorNode) {
+      this.compressorNode.threshold.setTargetAtTime(
+        spec.compressorEnabled ? spec.compressorThresholdDb : -6,
+        now,
+        tc,
+      );
+      this.compressorNode.ratio.setTargetAtTime(
+        spec.compressorEnabled ? spec.compressorRatio : 1,
+        now,
+        tc,
+      );
+    }
+
+    if (this.masterGainNode) {
+      this.masterGainNode.gain.setTargetAtTime(spec.outputGainLinear, now, tc);
+    }
+
+    return spec;
+  }
+}

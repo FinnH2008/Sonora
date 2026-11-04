@@ -1,4 +1,4 @@
-import type { AdminAnalysisStatus, AiPlaylistsStatusResponse, Album, AlbumDetailResponse, AlbumRadioResponse, Artist, ArtistDetailResponse, AuditLogEntry, BuildMixRequest, BuildMixResponse, CreateJamSessionRequest, CreateLibraryRequest, CreatePlaylistRequest, CreateSmartPlaylistRequest, Favorite, FavoriteEntityType, FavoritesResponse, GenerateAiPlaylistRequest, GenerateAiPlaylistResponse, GenreSummary, InviteJamUserRequest, JamControlAction, JamSession, JamSessionsListResponse, JamSuggestion, Library, ListeningStatsResponse, PaginatedResponse, PlayHistoryEntry, PlayHistoryResponse, Playlist, PlaylistDetailEntry, PlaylistDetailResponse, PreviewSmartPlaylistResponse, RecordPlayRequest, ResolveJamSuggestionRequest, RoleName, ScanRun, ScrobbleFlushResponse, ScrobbleStatusResponse, SearchResponse, Setting, SimilarTracksResponse, SmartPlaylist, SmartPlaylistDetailResponse, SmartPlaylistRules, StatsRange, SuggestJamTrackRequest, Track, TrackAudioFeatures, TrackDetailResponse, TrackLyricsResponse, TrackRadioResponse, UpdatePlaylistRequest, UpdateSmartPlaylistRequest, UpdateUserScrobbleSettingsRequest, UserRatingsResponse, UserTrackRating } from '@sonora/core';
+import type { AdminAnalysisStatus, AiPlaylistsStatusResponse, Album, AlbumDetailResponse, AlbumRadioResponse, Artist, ArtistDetailResponse, AudioPresetsListResponse, AuditLogEntry, BuildMixRequest, BuildMixResponse, CreateCustomAudioPresetRequest, CreateJamSessionRequest, CreateLibraryRequest, CreatePlaylistRequest, CreateSmartPlaylistRequest, CustomAudioPreset, Favorite, FavoriteEntityType, FavoritesResponse, GenerateAiPlaylistRequest, GenerateAiPlaylistResponse, GenreSummary, InviteJamUserRequest, JamControlAction, JamSession, JamSessionsListResponse, JamSuggestion, Library, ListeningStatsResponse, PaginatedResponse, PlayHistoryEntry, PlayHistoryResponse, Playlist, PlaylistDetailEntry, PlaylistDetailResponse, PreviewSmartPlaylistResponse, RecordPlayRequest, ResolveJamSuggestionRequest, RoleName, ScanRun, ScrobbleFlushResponse, ScrobbleStatusResponse, SearchResponse, Setting, SimilarTracksResponse, SmartPlaylist, SmartPlaylistDetailResponse, SmartPlaylistRules, StatsRange, SuggestJamTrackRequest, Track, TrackAudioFeatures, TrackDetailResponse, TrackLyricsResponse, TrackRadioResponse, UpdateCustomAudioPresetRequest, UpdatePlaylistRequest, UpdateSmartPlaylistRequest, UpdateUserScrobbleSettingsRequest, UserRatingsResponse, UserTrackRating } from '@sonora/core';
 export interface PublicUserDto {
     id: string;
     username: string;
@@ -243,6 +243,16 @@ export declare function createSonoraApiClient(options?: SonoraClientOptions): {
         session: JamSession;
     }>;
     getJamEventsUrl(sessionId: string): string;
+    listAudioPresets(): Promise<AudioPresetsListResponse>;
+    createCustomAudioPreset(body: CreateCustomAudioPresetRequest): Promise<{
+        preset: CustomAudioPreset;
+    }>;
+    updateCustomAudioPreset(id: string, body: UpdateCustomAudioPresetRequest): Promise<{
+        preset: CustomAudioPreset;
+    }>;
+    deleteCustomAudioPreset(id: string): Promise<{
+        deleted: boolean;
+    }>;
     getCoverUrl(id: string, size?: "128" | "256" | "512" | "original"): string;
     getStreamUrl(trackId: string, params?: {
         format?: "raw" | "opus" | "mp3" | "aac";
@@ -506,6 +516,16 @@ export declare const sonoraApi: {
         session: JamSession;
     }>;
     getJamEventsUrl(sessionId: string): string;
+    listAudioPresets(): Promise<AudioPresetsListResponse>;
+    createCustomAudioPreset(body: CreateCustomAudioPresetRequest): Promise<{
+        preset: CustomAudioPreset;
+    }>;
+    updateCustomAudioPreset(id: string, body: UpdateCustomAudioPresetRequest): Promise<{
+        preset: CustomAudioPreset;
+    }>;
+    deleteCustomAudioPreset(id: string): Promise<{
+        deleted: boolean;
+    }>;
     getCoverUrl(id: string, size?: "128" | "256" | "512" | "original"): string;
     getStreamUrl(trackId: string, params?: {
         format?: "raw" | "opus" | "mp3" | "aac";

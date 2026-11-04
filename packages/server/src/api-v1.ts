@@ -7,8 +7,10 @@ import {
   type Album,
   AlbumsListQuerySchema,
   type Artist,
+  BUILT_IN_AUDIO_PRESETS,
   BuildMixRequestSchema,
   buildOpenApiV1Spec,
+  CreateCustomAudioPresetRequestSchema,
   CreateJamSessionRequestSchema,
   CreateLibraryRequestSchema,
   CreatePlaylistRequestSchema,
@@ -46,6 +48,7 @@ import {
   TrackLyricsQuerySchema,
   TracksListQuerySchema,
   TransferJamHostRequestSchema,
+  UpdateCustomAudioPresetRequestSchema,
   UpdatePlaylistRequestSchema,
   UpdateSmartPlaylistRequestSchema,
   UpdateUserScrobbleSettingsRequestSchema,
@@ -1592,7 +1595,81 @@ export function registerApiV1Routes(
         userId: ctx.user.id,
         rawResponse: reply.raw,
       });
-      reply.hijack();
+      return reply.hijack();
+    },
+  );
+
+  // Per-User Web Audio Effect Presets
+  app.get(
+    '/api/v1/audio-presets',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const ctx = authenticateRequest(request);
+      const customPresets = repos.audioPresets.listByUser(ctx.user.id);
+      return reply.status(200).send({
+        builtInPresets: BUILT_IN_AUDIO_PRESETS.map(
+          (entry) => entry.defaultDefinition,
+        ),
+        customPresets,
+      });
+    },
+  );
+
+  app.post(
+    '/api/v1/audio-presets',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const ctx = authenticateRequest(request);
+      const parsed = CreateCustomAudioPresetRequestSchema.safeParse(
+        request.body ?? {},
+      );
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+      const preset = repos.audioPresets.create({
+        userId: ctx.user.id,
+        name: parsed.data.name,
+        definition: parsed.data.definition,
+      });
+      return reply.status(201).send({ preset });
+    },
+  );
+
+  app.patch<{ Params: { id: string } }>(
+    '/api/v1/audio-presets/:id',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const ctx = authenticateRequest(request);
+      const parsed = UpdateCustomAudioPresetRequestSchema.safeParse(
+        request.body ?? {},
+      );
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+      const preset = repos.audioPresets.update({
+        id: request.params.id,
+        actorUserId: ctx.user.id,
+        name: parsed.data.name,
+        definition: parsed.data.definition,
+      });
+      return reply.status(200).send({ preset });
+    },
+  );
+
+  app.delete<{ Params: { id: string } }>(
+    '/api/v1/audio-presets/:id',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const ctx = authenticateRequest(request);
+      repos.audioPresets.delete({
+        id: request.params.id,
+        actorUserId: ctx.user.id,
+      });
+      return reply.status(200).send({ deleted: true });
     },
   );
 

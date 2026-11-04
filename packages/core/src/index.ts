@@ -142,6 +142,29 @@ export {
   type YearInReviewStat,
   YearInReviewStatSchema,
 } from './api-v1.js';
+export {
+  AUDIO_PRESET_SCHEMA_VERSION,
+  type AudioEffectPresetDefinition,
+  AudioEffectPresetDefinitionSchema,
+  type AudioPresetParameterSpec,
+  AudioPresetParameterSpecSchema,
+  type AudioPresetsListResponse,
+  AudioPresetsListResponseSchema,
+  BUILT_IN_AUDIO_PRESETS,
+  type BuiltInAudioPresetCatalogEntry,
+  type BuiltInAudioPresetId,
+  BuiltInAudioPresetIdSchema,
+  type CreateCustomAudioPresetRequest,
+  CreateCustomAudioPresetRequestSchema,
+  type CustomAudioPreset,
+  CustomAudioPresetSchema,
+  clampNumberToRange,
+  clampPresetParameters,
+  getBuiltInAudioPresetEntry,
+  normalizeAudioPresetDefinition,
+  type UpdateCustomAudioPresetRequest,
+  UpdateCustomAudioPresetRequestSchema,
+} from './audio-presets.js';
 export { DEFAULT_APP_NAME } from './constants.js';
 export {
   type AiPlaylistStrategy,

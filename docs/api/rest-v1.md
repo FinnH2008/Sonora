@@ -97,6 +97,13 @@ Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/
 - `DELETE /api/v1/jams/:id`: Host closes the session, broadcasting `jam:closed` and terminating all open SSE connections.
 - `GET /api/v1/jams/:id/events`: Authenticated `text/event-stream` (SSE) endpoint for session members. Emits `jam:init` upon connection/reconnection, `jam:state` on transport/queue changes, periodic `jam:sync` heartbeats for client drift correction (`calculateJamDriftCorrection`), `jam:participants`, `jam:suggestions`, `jam:host_changed`, and `jam:closed`.
 
+### Per-User Web Audio Effect Presets
+
+- `GET /api/v1/audio-presets`: Returns `{ builtInPresets, customPresets }`, containing all versioned (`version: 1`) built-in Web Audio effect preset definitions (`off`, `slowed-reverb`, `nightcore`, `lofi`, `8d-audio`, `bass-boost`, `vaporwave`, `underwater`, `telephone-radio`, `concert-hall`, `mono-karaoke`, `manual-speed-pitch`) and the authenticated user's saved custom presets.
+- `POST /api/v1/audio-presets`: Validates and clamps `{ name, definition }` via `CreateCustomAudioPresetRequestSchema` and persists a per-user custom audio preset in `user_audio_presets`.
+- `PATCH /api/v1/audio-presets/:id`: Renames or updates the parameter definition of a user-owned custom audio preset (owner only).
+- `DELETE /api/v1/audio-presets/:id`: Deletes a user-owned custom audio preset (owner only).
+
 ### Cover Art
 
 - `GET /api/v1/cover/:id?size=128|256|512|original`: Resolves `:id` as an album ID or track ID, verifies path containment inside `COVER_CACHE_DIR` via `fs.realpathSync`, and streams the cached cover art image with `ETag` and `304 Not Modified` support.

@@ -49,7 +49,7 @@ export declare function useCatalogLookup(): {
         fileSizeBytes: number;
         fileMtimeMs: number;
         fileHashSha256: string;
-        codec: "flac" | "mp3" | "aac" | "vorbis" | "opus" | "wav";
+        codec: "opus" | "mp3" | "aac" | "flac" | "vorbis" | "wav";
         container: string;
         bitrateKbps: number | null;
         sampleRateHz: number | null;

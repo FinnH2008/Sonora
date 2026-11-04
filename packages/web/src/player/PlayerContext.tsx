@@ -1,6 +1,12 @@
 import {
+  type AudioEffectPresetDefinition,
+  BUILT_IN_AUDIO_PRESETS,
+  type BuiltInAudioPresetId,
+  type CustomAudioPreset,
   calculateJamDriftCorrection,
+  getBuiltInAudioPresetEntry,
   type JamDriftCorrectionResult,
+  normalizeAudioPresetDefinition,
   type Track,
   type TrackLyrics,
 } from '@sonora/core';
@@ -19,6 +25,7 @@ import {
   Button,
   Cover,
   IconButton,
+  Input,
   Sheet,
   Slider,
   Tabs,
@@ -31,6 +38,11 @@ import {
   formatDurationSeconds,
   resolveArtworkTintFromString,
 } from '../design-system/theme.js';
+import {
+  detectAudioPlatformCapabilities,
+  type ResolvedAudioGraphSpec,
+  WebAudioEffectsController,
+} from './effects-engine.js';
 import {
   advanceQueueTrack,
   createEmptyQueueState,
@@ -95,6 +107,18 @@ export interface PlayerContextValue {
   cycleRepeat: () => void;
   setStreamFormat: (format: StreamFormatProfile) => void;
   setReplayGainEnabled: (enabled: boolean) => void;
+  activePreset: AudioEffectPresetDefinition;
+  activeCustomPresetId: string | null;
+  effectIntensityPercent: number;
+  isEffectBypassed: boolean;
+  resolvedEffectSpec: ResolvedAudioGraphSpec;
+  customPresets: CustomAudioPreset[];
+  selectBuiltInPreset: (presetId: BuiltInAudioPresetId) => void;
+  selectCustomPreset: (customPreset: CustomAudioPreset) => void;
+  updatePresetParameter: (key: string, value: number) => void;
+  resetPresetParameters: () => void;
+  setEffectIntensityPercent: (percent: number) => void;
+  toggleEffectBypass: () => void;
   syncFromJamState: (params: {
     tracks: Track[];
     currentIndex: number;
@@ -132,6 +156,10 @@ export function PlayerProvider({
   const { pushToast } = useToast();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const preloadAudioRef = useRef<HTMLAudioElement | null>(null);
+  const effectsControllerRef = useRef<WebAudioEffectsController | null>(null);
+  if (!effectsControllerRef.current) {
+    effectsControllerRef.current = new WebAudioEffectsController();
+  }
   const scrobbledQueueItemIdRef = useRef<string | null>(null);
   const playingNowQueueItemIdRef = useRef<string | null>(null);
   const activeLyricLineRef = useRef<HTMLButtonElement | null>(null);
@@ -144,12 +172,35 @@ export function PlayerProvider({
   const [isMuted, setIsMuted] = useState(false);
   const [streamFormat, setStreamFormat] = useState<StreamFormatProfile>('raw');
   const [replayGainEnabled, setReplayGainEnabled] = useState(true);
+  const [crossfadeSeconds, setCrossfadeSeconds] = useState(0);
   const [isPlayerSheetOpen, setPlayerSheetOpen] = useState(false);
-  const [sheetTab, setSheetTab] = useState<'now-playing' | 'lyrics' | 'queue'>(
-    'now-playing',
-  );
+  const [sheetTab, setSheetTab] = useState<
+    'now-playing' | 'effects' | 'lyrics' | 'queue'
+  >('now-playing');
   const [trackLyrics, setTrackLyrics] = useState<TrackLyrics | null>(null);
   const [isLoadingLyrics, setIsLoadingLyrics] = useState(false);
+
+  // Real-time Web Audio Effect Preset State
+  const [activePreset, setActivePreset] = useState<AudioEffectPresetDefinition>(
+    () => getBuiltInAudioPresetEntry('off').defaultDefinition,
+  );
+  const [activeCustomPresetId, setActiveCustomPresetId] = useState<
+    string | null
+  >(null);
+  const [effectIntensityPercent, setEffectIntensityPercentState] =
+    useState(100);
+  const [isEffectBypassed, setIsEffectBypassed] = useState(false);
+  const [customPresets, setCustomPresets] = useState<CustomAudioPreset[]>([]);
+  const [customPresetNameInput, setCustomPresetNameInput] = useState('');
+  const [editingCustomPresetId, setEditingCustomPresetId] = useState<
+    string | null
+  >(null);
+  const [editingCustomPresetName, setEditingCustomPresetName] = useState('');
+  const [isSavingCustomPreset, setIsSavingCustomPreset] = useState(false);
+  const [foregroundOnlyFallback, setForegroundOnlyFallback] = useState(true);
+  const [isBackgrounded, setIsBackgrounded] = useState(false);
+
+  const platformCaps = useMemo(() => detectAudioPlatformCapabilities(), []);
 
   const currentItem = useMemo(() => getCurrentQueueItem(queue), [queue]);
   const nextItem = useMemo(() => peekNextQueueItem(queue), [queue]);
@@ -161,30 +212,177 @@ export function PlayerProvider({
     );
   }, [currentItem]);
 
-  // Compute effective gain with ReplayGain linear scale
-  const effectiveVolume = useMemo(() => {
-    if (isMuted) return 0;
-    const baseLinear = clampSliderValue(volumePercent, 0, 100) / 100;
-    if (!replayGainEnabled || !currentItem) {
-      return baseLinear;
+  // Load user-saved custom audio presets on mount
+  const refreshCustomPresets = useCallback(() => {
+    void sonoraApi
+      .listAudioPresets()
+      .then((res) => {
+        setCustomPresets(res.customPresets);
+      })
+      .catch(() => {
+        // Ignore if unauthenticated during initial setup screen
+      });
+  }, []);
+
+  useEffect(() => {
+    refreshCustomPresets();
+  }, [refreshCustomPresets]);
+
+  // Monitor page visibility for iOS / background foreground-only fallback
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const onVisibilityChange = () => {
+      const hidden = document.visibilityState === 'hidden';
+      setIsBackgrounded(hidden);
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
+
+  const effectiveBypass =
+    isEffectBypassed ||
+    (foregroundOnlyFallback &&
+      isBackgrounded &&
+      platformCaps.backgroundAudioContextRisk);
+
+  // Apply Web Audio preset graph & MediaElement playbackRate / preservesPitch
+  const resolvedEffectSpec = useMemo(() => {
+    const controller = effectsControllerRef.current;
+    const rgMeta = {
+      enabled: replayGainEnabled,
+      trackGainDb: currentItem?.track.replaygainTrackGain ?? null,
+      trackPeak: currentItem?.track.replaygainTrackPeak ?? null,
+    };
+    const masterVol = clampSliderValue(volumePercent, 0, 100) / 100;
+    if (controller) {
+      return controller.applyPreset(
+        activePreset,
+        {
+          intensity: clampSliderValue(effectIntensityPercent, 0, 100) / 100,
+          bypass: effectiveBypass,
+          masterVolume: masterVol,
+          muted: isMuted,
+          replayGain: rgMeta,
+        },
+        [audioRef.current, preloadAudioRef.current],
+      );
     }
-    const gainDb = currentItem.track.replaygainTrackGain;
-    if (gainDb === null || gainDb === undefined) {
-      return baseLinear;
+    return {
+      presetId: activePreset.presetId,
+      name: activePreset.name,
+      bypassed: true,
+      intensity: 1,
+      playbackRate: 1,
+      preservesPitch: true,
+      requiresHeadphonesHint: false,
+      approximateLabel: null,
+      highpassHz: 20,
+      lowpassHz: 20000,
+      lowShelfHz: 85,
+      lowShelfGainDb: 0,
+      highShelfHz: 6500,
+      highShelfGainDb: 0,
+      filterLfoRateHz: 0,
+      filterLfoDepthHz: 0,
+      saturationDrive: 0,
+      bitDepth: 16,
+      downsampleFactor: 1,
+      modDelayBaseMs: 0,
+      modDelayRateHz: 0,
+      modDelayDepthMs: 0,
+      modDelayMix: 0,
+      stereoWidth: 1,
+      vocalReduction: 0,
+      bassAnchorHz: 140,
+      panRotationHz: 0,
+      panDepth: 0,
+      reverbWetMix: 0,
+      reverbDecaySec: 2,
+      reverbDampingHz: 6000,
+      reverbPreDelayMs: 12,
+      crackleLevel: 0,
+      compressorEnabled: false,
+      compressorThresholdDb: -18,
+      compressorRatio: 1,
+      makeupLinearGain: 1,
+      replayGainLinear: 1,
+      outputGainLinear: masterVol,
+      limiter: {
+        thresholdDb: -1,
+        kneeDb: 0,
+        ratio: 20,
+        attackSec: 0.001,
+        releaseSec: 0.08,
+      },
+    };
+  }, [
+    activePreset,
+    currentItem,
+    effectIntensityPercent,
+    effectiveBypass,
+    isMuted,
+    replayGainEnabled,
+    volumePercent,
+  ]);
+
+  // Attach primary & secondary <audio> elements to WebAudioEffectsController and sync state
+  useEffect(() => {
+    const controller = effectsControllerRef.current;
+    if (!controller) return;
+    controller.attachMediaElements(audioRef.current, preloadAudioRef.current);
+    controller.applyPreset(
+      activePreset,
+      {
+        intensity: clampSliderValue(effectIntensityPercent, 0, 100) / 100,
+        bypass: effectiveBypass,
+        masterVolume: clampSliderValue(volumePercent, 0, 100) / 100,
+        muted: isMuted,
+        replayGain: {
+          enabled: replayGainEnabled,
+          trackGainDb: currentItem?.track.replaygainTrackGain ?? null,
+          trackPeak: currentItem?.track.replaygainTrackPeak ?? null,
+        },
+      },
+      [audioRef.current, preloadAudioRef.current],
+    );
+  }, [
+    activePreset,
+    currentItem,
+    effectIntensityPercent,
+    effectiveBypass,
+    isMuted,
+    replayGainEnabled,
+    volumePercent,
+  ]);
+
+  // Resume AudioContext on active playback; suspend after idle timeout when paused
+  useEffect(() => {
+    const controller = effectsControllerRef.current;
+    if (!controller) return;
+    if (isPlaying) {
+      void controller.resumeOnGesture();
+    } else {
+      controller.scheduleIdleSuspend(15000);
     }
-    const linearFactor = 10 ** (gainDb / 20);
-    const peak = currentItem.track.replaygainTrackPeak ?? 1;
-    const safeFactor =
-      peak > 0 ? Math.min(linearFactor, 1 / peak) : linearFactor;
-    return Math.max(0, Math.min(1, baseLinear * safeFactor));
-  }, [currentItem, isMuted, replayGainEnabled, volumePercent]);
+  }, [isPlaying]);
 
   useEffect(() => {
     if (audioRef.current) {
-      audioRef.current.volume = effectiveVolume;
+      const ctxState = effectsControllerRef.current?.getAudioContextState();
+      if (ctxState === 'uninitialized') {
+        audioRef.current.volume = Math.min(
+          1,
+          Math.max(0, resolvedEffectSpec.outputGainLinear),
+        );
+      } else {
+        // Master gain node inside Web Audio graph handles ReplayGain + makeup + volume
+        audioRef.current.volume = 1;
+      }
       audioRef.current.muted = isMuted;
     }
-  }, [effectiveVolume, isMuted]);
+  }, [isMuted, resolvedEffectSpec.outputGainLinear]);
 
   const buildTrackStreamUrl = useCallback(
     (trackId: string, format: StreamFormatProfile): string => {
@@ -495,6 +693,141 @@ export function PlayerProvider({
     setQueue((prev) => ({ ...prev, repeat: cycleRepeatMode(prev.repeat) }));
   }, []);
 
+  const selectBuiltInPreset = useCallback((presetId: BuiltInAudioPresetId) => {
+    void effectsControllerRef.current?.resumeOnGesture();
+    const entry = getBuiltInAudioPresetEntry(presetId);
+    setActivePreset(entry.defaultDefinition);
+    setActiveCustomPresetId(null);
+    setIsEffectBypassed(false);
+  }, []);
+
+  const selectCustomPreset = useCallback((customPreset: CustomAudioPreset) => {
+    void effectsControllerRef.current?.resumeOnGesture();
+    setActivePreset(normalizeAudioPresetDefinition(customPreset.definition));
+    setActiveCustomPresetId(customPreset.id);
+    setIsEffectBypassed(false);
+  }, []);
+
+  const updatePresetParameter = useCallback((key: string, value: number) => {
+    void effectsControllerRef.current?.resumeOnGesture();
+    setActivePreset((prev) =>
+      normalizeAudioPresetDefinition({
+        ...prev,
+        parameters: {
+          ...prev.parameters,
+          [key]: value,
+        },
+      }),
+    );
+  }, []);
+
+  const resetPresetParameters = useCallback(() => {
+    setActivePreset((prev) => {
+      const entry = getBuiltInAudioPresetEntry(prev.presetId);
+      return entry.defaultDefinition;
+    });
+    setActiveCustomPresetId(null);
+  }, []);
+
+  const setEffectIntensityPercent = useCallback((percent: number) => {
+    setEffectIntensityPercentState(clampSliderValue(percent, 0, 100));
+  }, []);
+
+  const toggleEffectBypass = useCallback(() => {
+    setIsEffectBypassed((prev) => !prev);
+  }, []);
+
+  const handleSaveCustomPreset = useCallback(() => {
+    const trimmed =
+      customPresetNameInput.trim() || `${activePreset.name} Custom`;
+    setIsSavingCustomPreset(true);
+    void sonoraApi
+      .createCustomAudioPreset({
+        name: trimmed,
+        definition: {
+          ...activePreset,
+          name: trimmed,
+        },
+      })
+      .then(({ preset }) => {
+        setCustomPresets((prev) => [
+          preset,
+          ...prev.filter((p) => p.id !== preset.id),
+        ]);
+        setActiveCustomPresetId(preset.id);
+        setActivePreset(preset.definition);
+        setCustomPresetNameInput('');
+        pushToast(`Saved custom preset "${preset.name}"`, 'success');
+      })
+      .catch((err: unknown) => {
+        pushToast(
+          err instanceof Error ? err.message : 'Failed to save custom preset',
+          'error',
+        );
+      })
+      .finally(() => {
+        setIsSavingCustomPreset(false);
+      });
+  }, [activePreset, customPresetNameInput, pushToast]);
+
+  const handleUpdateCustomPreset = useCallback(
+    (presetId: string, newName: string) => {
+      const cleanName = newName.trim();
+      if (!cleanName) return;
+      void sonoraApi
+        .updateCustomAudioPreset(presetId, {
+          name: cleanName,
+          definition: {
+            ...activePreset,
+            name: cleanName,
+          },
+        })
+        .then(({ preset }) => {
+          setCustomPresets((prev) =>
+            prev.map((item) => (item.id === preset.id ? preset : item)),
+          );
+          if (activeCustomPresetId === preset.id) {
+            setActivePreset(preset.definition);
+          }
+          setEditingCustomPresetId(null);
+          setEditingCustomPresetName('');
+          pushToast(`Updated custom preset "${preset.name}"`, 'success');
+        })
+        .catch((err: unknown) => {
+          pushToast(
+            err instanceof Error
+              ? err.message
+              : 'Failed to update custom preset',
+            'error',
+          );
+        });
+    },
+    [activeCustomPresetId, activePreset, pushToast],
+  );
+
+  const handleDeleteCustomPreset = useCallback(
+    (preset: CustomAudioPreset) => {
+      void sonoraApi
+        .deleteCustomAudioPreset(preset.id)
+        .then(() => {
+          setCustomPresets((prev) => prev.filter((p) => p.id !== preset.id));
+          if (activeCustomPresetId === preset.id) {
+            setActiveCustomPresetId(null);
+          }
+          pushToast(`Deleted custom preset "${preset.name}"`, 'info');
+        })
+        .catch((err: unknown) => {
+          pushToast(
+            err instanceof Error
+              ? err.message
+              : 'Failed to delete custom preset',
+            'error',
+          );
+        });
+    },
+    [activeCustomPresetId, pushToast],
+  );
+
   const syncFromJamState = useCallback(
     (params: {
       tracks: Track[];
@@ -673,15 +1006,32 @@ export function PlayerProvider({
       cycleRepeat,
       setStreamFormat,
       setReplayGainEnabled,
+      activePreset,
+      activeCustomPresetId,
+      effectIntensityPercent,
+      isEffectBypassed,
+      resolvedEffectSpec,
+      customPresets,
+      selectBuiltInPreset,
+      selectCustomPreset,
+      updatePresetParameter,
+      resetPresetParameters,
+      setEffectIntensityPercent,
+      toggleEffectBypass,
       syncFromJamState,
     }),
     [
+      activeCustomPresetId,
+      activePreset,
       artworkTint,
       clearQueue,
       currentItem,
+      customPresets,
       cycleRepeat,
       durationSec,
+      effectIntensityPercent,
       enqueue,
+      isEffectBypassed,
       isMuted,
       isPlayerSheetOpen,
       isPlaying,
@@ -695,14 +1045,21 @@ export function PlayerProvider({
       queue,
       removeFromQueue,
       replayGainEnabled,
+      resetPresetParameters,
+      resolvedEffectSpec,
       seekToSeconds,
+      selectBuiltInPreset,
+      selectCustomPreset,
       selectQueueIndex,
+      setEffectIntensityPercent,
       setVolumePercent,
       streamFormat,
       syncFromJamState,
+      toggleEffectBypass,
       toggleMute,
       togglePlayPause,
       toggleShuffle,
+      updatePresetParameter,
       volumePercent,
     ],
   );
@@ -864,6 +1221,26 @@ export function PlayerProvider({
               </IconButton>
 
               <Button
+                variant={
+                  activePreset.presetId !== 'off' && !isEffectBypassed
+                    ? 'primary'
+                    : 'secondary'
+                }
+                onClick={() => {
+                  setSheetTab('effects');
+                  setPlayerSheetOpen(true);
+                }}
+              >
+                FX:{' '}
+                {activePreset.presetId === 'off'
+                  ? 'Off'
+                  : isEffectBypassed
+                    ? 'Bypass'
+                    : getBuiltInAudioPresetEntry(activePreset.presetId)
+                        .shortLabel}
+              </Button>
+
+              <Button
                 variant="secondary"
                 onClick={() => {
                   setSheetTab('lyrics');
@@ -887,7 +1264,7 @@ export function PlayerProvider({
         </aside>
       ) : null}
 
-      {/* Expandable Full-Screen Now Playing, Synchronized Lyrics & Queue Sheet */}
+      {/* Expandable Full-Screen Now Playing, Audio FX, Synchronized Lyrics & Queue Sheet */}
       {currentItem ? (
         <Sheet
           open={isPlayerSheetOpen}
@@ -903,10 +1280,22 @@ export function PlayerProvider({
                 ariaLabel="Player sheet view"
                 activeId={sheetTab}
                 onChange={(id) => {
-                  setSheetTab(id as 'now-playing' | 'lyrics' | 'queue');
+                  setSheetTab(
+                    id as 'now-playing' | 'effects' | 'lyrics' | 'queue',
+                  );
                 }}
                 items={[
                   { id: 'now-playing', label: 'Now Playing' },
+                  {
+                    id: 'effects',
+                    label: 'Audio FX',
+                    badge:
+                      activePreset.presetId !== 'off'
+                        ? isEffectBypassed
+                          ? 'BYP'
+                          : `${String(effectIntensityPercent)}%`
+                        : undefined,
+                  },
                   {
                     id: 'lyrics',
                     label: 'Lyrics',
@@ -926,6 +1315,12 @@ export function PlayerProvider({
               />
 
               <div className="flex items-center gap-2">
+                <Button
+                  variant={isEffectBypassed ? 'primary' : 'secondary'}
+                  onClick={toggleEffectBypass}
+                >
+                  {isEffectBypassed ? 'A/B: Bypassed (Flat)' : 'A/B Bypass'}
+                </Button>
                 <Button
                   variant={replayGainEnabled ? 'secondary' : 'ghost'}
                   onClick={() => {
@@ -1079,6 +1474,461 @@ export function PlayerProvider({
                   <Button variant="secondary" onClick={toggleMute}>
                     {isMuted ? 'Unmute' : 'Mute'}
                   </Button>
+                </div>
+
+                {/* Quick Audio Effect Preset Picker in Now Playing Sheet */}
+                <div
+                  className="sn-surface space-y-3 p-3.5"
+                  aria-label="Quick audio effect preset picker"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-wider">
+                        Real-Time Web Audio FX
+                      </p>
+                      <p className="sn-text-secondary text-xs">
+                        Active:{' '}
+                        <span className="font-semibold text-[var(--sn-text-primary)]">
+                          {activePreset.name}
+                        </span>
+                        {isEffectBypassed ? ' (A/B Bypassed)' : ''} ·{' '}
+                        <span className="sn-tabular">
+                          {resolvedEffectSpec.playbackRate.toFixed(2)}x
+                        </span>{' '}
+                        · Limiter -1.0 dBFS
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        variant={isEffectBypassed ? 'primary' : 'secondary'}
+                        onClick={toggleEffectBypass}
+                      >
+                        {isEffectBypassed ? 'Resume FX (A/B)' : 'A/B Bypass'}
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        onClick={() => {
+                          setSheetTab('effects');
+                        }}
+                      >
+                        Tune Sliders & Presets
+                      </Button>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {BUILT_IN_AUDIO_PRESETS.map((entry) => {
+                      const isSelected =
+                        activePreset.presetId === entry.presetId &&
+                        activeCustomPresetId === null;
+                      return (
+                        <Button
+                          key={entry.presetId}
+                          variant={isSelected ? 'primary' : 'ghost'}
+                          onClick={() => {
+                            selectBuiltInPreset(entry.presetId);
+                          }}
+                        >
+                          {entry.shortLabel}
+                        </Button>
+                      );
+                    })}
+                  </div>
+
+                  {activePreset.requiresHeadphonesHint ? (
+                    <p
+                      role="status"
+                      className="rounded-lg border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] px-3 py-2 text-xs font-medium text-[var(--sn-accent-primary)]"
+                    >
+                      Headphones Hint: Use stereo headphones or IEMs for full 8D
+                      binaural spatial rotation.
+                    </p>
+                  ) : null}
+
+                  {activePreset.approximateLabel ? (
+                    <p
+                      role="note"
+                      className="rounded-lg border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] px-3 py-2 text-xs text-[var(--sn-text-secondary)]"
+                    >
+                      {activePreset.approximateLabel}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+            ) : sheetTab === 'effects' ? (
+              /* Full Real-Time Web Audio Effect Presets & Parameter Studio Tab */
+              <div className="space-y-4">
+                {/* Preset Catalog Grid */}
+                <div className="sn-surface space-y-3 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h4 className="text-sm font-semibold">
+                        Built-In Web Audio Effect Presets (v1)
+                      </h4>
+                      <p className="sn-text-secondary text-xs">
+                        Procedural DSP graph with ReplayGain compensation,
+                        click-free parameter ramping, and brickwall ceiling
+                        limiter (-1.0 dBFS).
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant={isEffectBypassed ? 'primary' : 'secondary'}
+                        onClick={toggleEffectBypass}
+                      >
+                        {isEffectBypassed
+                          ? 'A/B Bypass: ON (Dry Signal)'
+                          : 'A/B Bypass: OFF (FX Active)'}
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        onClick={resetPresetParameters}
+                        disabled={activePreset.presetId === 'off'}
+                      >
+                        Reset Parameters
+                      </Button>
+                    </div>
+                  </div>
+
+                  <div
+                    className="grid gap-2 sm:grid-cols-3"
+                    role="group"
+                    aria-label="Built-in audio effect presets"
+                  >
+                    {BUILT_IN_AUDIO_PRESETS.map((entry) => {
+                      const isSelected =
+                        activePreset.presetId === entry.presetId &&
+                        activeCustomPresetId === null;
+                      return (
+                        <button
+                          key={entry.presetId}
+                          type="button"
+                          onClick={() => {
+                            selectBuiltInPreset(entry.presetId);
+                          }}
+                          className={`sn-row-btn flex flex-col items-start rounded-xl border p-3 text-left transition-colors ${
+                            isSelected
+                              ? 'border-[var(--sn-accent-primary)] bg-[var(--sn-bg-elevated)]'
+                              : 'border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)]'
+                          }`}
+                        >
+                          <div className="flex w-full items-center justify-between gap-1">
+                            <span className="text-xs font-semibold">
+                              {entry.name}
+                            </span>
+                            {!entry.preservesPitch ? (
+                              <span className="sn-tabular rounded bg-[var(--sn-bg-primary)] px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-[var(--sn-text-secondary)]">
+                                Varispeed
+                              </span>
+                            ) : null}
+                          </div>
+                          <span className="sn-text-secondary mt-1 line-clamp-2 text-[11px]">
+                            {entry.description}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Contextual Notices: 8D Headphones Hint, Karaoke-lite Approximate Notice, iOS Lock-Screen Notice */}
+                {activePreset.requiresHeadphonesHint ? (
+                  <div
+                    role="status"
+                    className="rounded-xl border border-[var(--sn-accent-primary)] bg-[var(--sn-bg-elevated)] p-3 text-xs"
+                  >
+                    <p className="font-semibold text-[var(--sn-accent-primary)]">
+                      Headphones Recommended for 8D Spatial Audio
+                    </p>
+                    <p className="sn-text-secondary mt-0.5">
+                      8D Audio uses an LFO-modulated stereo panner and early
+                      room reflections that require left/right ear isolation.
+                    </p>
+                  </div>
+                ) : null}
+
+                {activePreset.approximateLabel ? (
+                  <div
+                    role="note"
+                    className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-3 text-xs"
+                  >
+                    <p className="font-semibold">
+                      Approximate Center-Channel Vocal Reduction
+                    </p>
+                    <p className="sn-text-secondary mt-0.5">
+                      {activePreset.approximateLabel}
+                    </p>
+                  </div>
+                ) : null}
+
+                <div
+                  role="region"
+                  aria-label="iOS and background playback notice"
+                  className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-3 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="font-semibold">
+                        Mobile PWA Lock-Screen Compatibility (iOS WebKit &amp;
+                        Android Chrome)
+                      </p>
+                      <p className="sn-text-secondary mt-0.5">
+                        <code>preservesPitch = false</code> works natively on
+                        iOS Safari and Android Chrome. On installed iOS PWAs,
+                        WebKit may suspend <code>AudioContext</code> graphs when
+                        the screen locks; foreground-only fallback automatically
+                        bypasses Web Audio in background so music never stops
+                        silently.
+                      </p>
+                    </div>
+                    <Button
+                      variant={foregroundOnlyFallback ? 'secondary' : 'ghost'}
+                      onClick={() => {
+                        setForegroundOnlyFallback((prev) => !prev);
+                      }}
+                    >
+                      iOS Lock-Screen Fallback:{' '}
+                      {foregroundOnlyFallback ? 'Auto' : 'Off'}
+                    </Button>
+                  </div>
+                </div>
+
+                {/* Master Effect Intensity & Gapless/Crossfade Controls */}
+                <div className="sn-surface grid gap-4 p-4 sm:grid-cols-2">
+                  <Slider
+                    label="Effect Intensity (Dry/Wet Scale)"
+                    value={effectIntensityPercent}
+                    min={0}
+                    max={100}
+                    step={1}
+                    valueLabel={`${String(effectIntensityPercent)}%`}
+                    ariaValueText={`${String(effectIntensityPercent)} percent intensity`}
+                    onChange={setEffectIntensityPercent}
+                  />
+                  <Slider
+                    label="Gapless / Crossfade Overlap"
+                    value={crossfadeSeconds}
+                    min={0}
+                    max={8}
+                    step={1}
+                    valueLabel={
+                      crossfadeSeconds === 0
+                        ? '0s (Gapless)'
+                        : `${String(crossfadeSeconds)}s Crossfade`
+                    }
+                    ariaValueText={
+                      crossfadeSeconds === 0
+                        ? 'Gapless playback'
+                        : `${String(crossfadeSeconds)} seconds crossfade`
+                    }
+                    onChange={(val) => {
+                      setCrossfadeSeconds(clampSliderValue(val, 0, 8));
+                    }}
+                  />
+                </div>
+
+                {/* Per-Preset Parameter Sliders */}
+                <div
+                  className="sn-surface space-y-3 p-4"
+                  aria-label="Preset parameter sliders"
+                >
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-sm font-semibold">
+                      {activePreset.name} — Parameter Controls
+                    </h4>
+                    <span className="sn-tabular sn-text-muted text-xs">
+                      Speed: {resolvedEffectSpec.playbackRate.toFixed(2)}x ·
+                      Pitch Lock:{' '}
+                      {resolvedEffectSpec.preservesPitch
+                        ? 'Independent'
+                        : 'Follows Speed'}
+                    </span>
+                  </div>
+
+                  {getBuiltInAudioPresetEntry(activePreset.presetId)
+                    .parameterSpecs.length === 0 ? (
+                    <p className="sn-text-secondary text-xs">
+                      Select any effect preset above to adjust its real-time DSP
+                      parameters.
+                    </p>
+                  ) : (
+                    <div className="grid gap-3.5 sm:grid-cols-2">
+                      {getBuiltInAudioPresetEntry(
+                        activePreset.presetId,
+                      ).parameterSpecs.map((spec) => {
+                        const rawVal =
+                          activePreset.parameters[spec.key] ??
+                          spec.defaultValue;
+                        const formattedVal =
+                          spec.unit === '%'
+                            ? `${String(Math.round(rawVal * 100))}%`
+                            : spec.unit
+                              ? `${String(Number(rawVal.toFixed(2)))} ${spec.unit}`
+                              : String(Number(rawVal.toFixed(2)));
+                        return (
+                          <Slider
+                            key={`${activePreset.presetId}-${spec.key}`}
+                            label={spec.label}
+                            value={rawVal}
+                            min={spec.min}
+                            max={spec.max}
+                            step={spec.step}
+                            valueLabel={formattedVal}
+                            ariaValueText={`${spec.label}: ${formattedVal}`}
+                            onChange={(val) => {
+                              updatePresetParameter(spec.key, val);
+                            }}
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* User Custom Presets (Save, Rename, Delete via REST API) */}
+                <div
+                  className="sn-surface space-y-3 p-4"
+                  aria-label="Custom user audio presets"
+                >
+                  <div>
+                    <h4 className="text-sm font-semibold">
+                      Saved Custom Presets ({String(customPresets.length)})
+                    </h4>
+                    <p className="sn-text-secondary text-xs">
+                      Save your current preset parameters to your Sonora user
+                      account for instant recall across devices.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-end gap-2">
+                    <div className="min-w-[200px] flex-1">
+                      <Input
+                        label="Custom Preset Name"
+                        placeholder={`e.g. My ${activePreset.name}`}
+                        value={customPresetNameInput}
+                        onChange={(e) => {
+                          setCustomPresetNameInput(e.target.value);
+                        }}
+                      />
+                    </div>
+                    <Button
+                      variant="primary"
+                      disabled={isSavingCustomPreset}
+                      onClick={handleSaveCustomPreset}
+                    >
+                      {isSavingCustomPreset
+                        ? 'Saving...'
+                        : 'Save Custom Preset'}
+                    </Button>
+                  </div>
+
+                  {customPresets.length > 0 ? (
+                    <ul className="divide-y divide-[var(--sn-border-subtle)] rounded-xl border border-[var(--sn-border-subtle)]">
+                      {customPresets.map((item) => {
+                        const isSelected = activeCustomPresetId === item.id;
+                        const isEditing = editingCustomPresetId === item.id;
+                        return (
+                          <li
+                            key={item.id}
+                            className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5"
+                          >
+                            {isEditing ? (
+                              <div className="flex flex-1 items-center gap-2">
+                                <Input
+                                  label="Rename Preset"
+                                  value={editingCustomPresetName}
+                                  onChange={(e) => {
+                                    setEditingCustomPresetName(e.target.value);
+                                  }}
+                                />
+                                <Button
+                                  variant="primary"
+                                  onClick={() => {
+                                    handleUpdateCustomPreset(
+                                      item.id,
+                                      editingCustomPresetName,
+                                    );
+                                  }}
+                                >
+                                  Save Name
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  onClick={() => {
+                                    setEditingCustomPresetId(null);
+                                  }}
+                                >
+                                  Cancel
+                                </Button>
+                              </div>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    selectCustomPreset(item);
+                                  }}
+                                  className="sn-row-btn flex min-w-0 flex-1 flex-col items-start text-left"
+                                >
+                                  <span
+                                    className={`text-sm font-medium ${
+                                      isSelected
+                                        ? 'sn-text-accent font-semibold'
+                                        : ''
+                                    }`}
+                                  >
+                                    {item.name}
+                                  </span>
+                                  <span className="sn-text-secondary text-xs">
+                                    Base:{' '}
+                                    {
+                                      getBuiltInAudioPresetEntry(
+                                        item.basePresetId,
+                                      ).name
+                                    }
+                                  </span>
+                                </button>
+                                <div className="flex items-center gap-1.5">
+                                  <Button
+                                    variant={
+                                      isSelected ? 'primary' : 'secondary'
+                                    }
+                                    onClick={() => {
+                                      selectCustomPreset(item);
+                                    }}
+                                  >
+                                    {isSelected ? 'Active' : 'Load'}
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    onClick={() => {
+                                      setEditingCustomPresetId(item.id);
+                                      setEditingCustomPresetName(item.name);
+                                    }}
+                                  >
+                                    Rename
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    onClick={() => {
+                                      handleDeleteCustomPreset(item);
+                                    }}
+                                  >
+                                    Delete
+                                  </Button>
+                                </div>
+                              </>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <p className="sn-text-muted text-xs">
+                      No custom presets saved yet. Adjust any preset above and
+                      click &ldquo;Save Custom Preset&rdquo;.
+                    </p>
+                  )}
                 </div>
               </div>
             ) : sheetTab === 'lyrics' ? (

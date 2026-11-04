@@ -1,0 +1,354 @@
+import {
+  AUDIO_PRESET_SCHEMA_VERSION,
+  AudioEffectPresetDefinitionSchema,
+  BUILT_IN_AUDIO_PRESETS,
+  clampPresetParameters,
+  getBuiltInAudioPresetEntry,
+  normalizeAudioPresetDefinition,
+} from '@sonora/core';
+import { describe, expect, it } from 'vitest';
+import {
+  applyMediaElementSpeedAndPitch,
+  computeReplayGainLinear,
+  detectAudioPlatformCapabilities,
+  generateImpulseResponseSamples,
+  generateSaturationCurve,
+  generateVinylCrackleSamples,
+  renderPresetOffline,
+  resolveEffectiveGraphSpec,
+} from '../player/effects-engine.js';
+
+function createSineWave(params: {
+  frequencyHz: number;
+  sampleRateHz: number;
+  durationSec: number;
+  amplitude?: number;
+  phaseOffsetRad?: number;
+}): Float32Array {
+  const length = Math.floor(params.sampleRateHz * params.durationSec);
+  const out = new Float32Array(length);
+  const amp = params.amplitude ?? 0.5;
+  const phase = params.phaseOffsetRad ?? 0;
+  for (let i = 0; i < length; i += 1) {
+    out[i] =
+      amp *
+      Math.sin(
+        (2 * Math.PI * params.frequencyHz * i) / params.sampleRateHz + phase,
+      );
+  }
+  return out;
+}
+
+describe('Web Audio Effect Presets & OfflineAudioContext DSP Engine', () => {
+  it('validates all built-in versioned preset definitions and clamps out-of-range parameters', () => {
+    expect(BUILT_IN_AUDIO_PRESETS.length).toBe(12);
+
+    for (const entry of BUILT_IN_AUDIO_PRESETS) {
+      const parsed = AudioEffectPresetDefinitionSchema.safeParse(
+        entry.defaultDefinition,
+      );
+      expect(parsed.success).toBe(true);
+      expect(entry.defaultDefinition.version).toBe(AUDIO_PRESET_SCHEMA_VERSION);
+    }
+
+    // Clamp extreme out-of-range parameters on Slowed + Reverb
+    const clampedSlowed = clampPresetParameters('slowed-reverb', {
+      playbackRate: 0.1, // below min 0.75
+      wetMix: 5.0, // above max 1.0
+      reverbDecaySec: 99, // above max 6.0
+      lowpassHz: 100, // below min 1500
+    });
+    expect(clampedSlowed['playbackRate']).toBe(0.75);
+    expect(clampedSlowed['wetMix']).toBe(1.0);
+    expect(clampedSlowed['reverbDecaySec']).toBe(6.0);
+    expect(clampedSlowed['lowpassHz']).toBe(1500);
+
+    // Clamp extreme out-of-range parameters on Nightcore
+    const clampedNightcore = clampPresetParameters('nightcore', {
+      playbackRate: 3.0, // above max 1.35
+      highShelfGainDb: -99, // below min -3
+    });
+    expect(clampedNightcore['playbackRate']).toBe(1.35);
+    expect(clampedNightcore['highShelfGainDb']).toBe(-3);
+
+    // Contextual metadata: 8D requires headphones hint; Mono/Karaoke-lite has approximate label
+    const eightD = getBuiltInAudioPresetEntry('8d-audio');
+    expect(eightD.requiresHeadphonesHint).toBe(true);
+
+    const karaoke = getBuiltInAudioPresetEntry('mono-karaoke');
+    expect(karaoke.approximateLabel).toContain('Approximate');
+  });
+
+  it('builds deterministic graph specifications for every preset with ReplayGain and A/B bypass', () => {
+    for (const entry of BUILT_IN_AUDIO_PRESETS) {
+      const activeSpec = resolveEffectiveGraphSpec(entry.defaultDefinition, {
+        intensity: 1,
+        bypass: false,
+        masterVolume: 0.85,
+        replayGain: {
+          enabled: true,
+          trackGainDb: -4.2,
+          trackPeak: 0.91,
+        },
+      });
+
+      expect(activeSpec.limiter.thresholdDb).toBe(-1.0);
+      expect(activeSpec.limiter.ratio).toBe(20);
+      expect(activeSpec.outputGainLinear).toBeGreaterThan(0);
+      expect(activeSpec.outputGainLinear).toBeLessThanOrEqual(2.0);
+
+      // Verify A/B bypass returns neutral playbackRate and filter cutoffs without clipping
+      const bypassedSpec = resolveEffectiveGraphSpec(entry.defaultDefinition, {
+        intensity: 1,
+        bypass: true,
+        masterVolume: 0.85,
+      });
+      expect(bypassedSpec.bypassed).toBe(true);
+      expect(bypassedSpec.playbackRate).toBe(1.0);
+      expect(bypassedSpec.lowpassHz).toBe(20000);
+      expect(bypassedSpec.highpassHz).toBe(20);
+    }
+
+    // Verify ReplayGain peak protection
+    const rgSafe = computeReplayGainLinear({
+      enabled: true,
+      trackGainDb: 6.0, // ~2.0x linear
+      trackPeak: 0.8, // max safe scale is 1 / 0.8 = 1.25
+    });
+    expect(rgSafe).toBeCloseTo(1.25, 3);
+  });
+
+  it('generates procedural stereo impulse responses, vinyl crackle, and saturation curves without external files', () => {
+    const ir = generateImpulseResponseSamples({
+      sampleRateHz: 16000,
+      decaySec: 2.0,
+      dampingHz: 4500,
+      preDelayMs: 20,
+    });
+    expect(ir.left.length).toBeGreaterThan(32000);
+    expect(ir.right.length).toBe(ir.left.length);
+    for (let i = 0; i < ir.left.length; i += 1) {
+      expect(Math.abs(ir.left[i] ?? 0)).toBeLessThan(1.0);
+      expect(Math.abs(ir.right[i] ?? 0)).toBeLessThan(1.0);
+    }
+
+    const crackle = generateVinylCrackleSamples({
+      sampleRateHz: 16000,
+      durationSec: 1.0,
+    });
+    expect(crackle.length).toBe(16000);
+    for (let i = 0; i < crackle.length; i += 1) {
+      expect(Math.abs(crackle[i] ?? 0)).toBeLessThan(1.0);
+    }
+
+    const curve = generateSaturationCurve(0.6, 512);
+    expect(curve.length).toBe(512);
+    expect(curve[0]).toBeCloseTo(-1, 3);
+    expect(curve[511]).toBeCloseTo(1, 3);
+  });
+
+  it('OfflineAudioContext test: verifies Nightcore and Slowed+Reverb duration ratios and preservesPitch=false', async () => {
+    const sampleRateHz = 16000;
+    const inputTone = createSineWave({
+      frequencyHz: 440,
+      sampleRateHz,
+      durationSec: 1.0,
+      amplitude: 0.5,
+    });
+
+    const nightcoreDef = normalizeAudioPresetDefinition({
+      presetId: 'nightcore',
+      parameters: { playbackRate: 1.25, highShelfGainDb: 1.5 },
+    });
+    const nightcoreOut = await renderPresetOffline({
+      definition: nightcoreDef,
+      inputLeft: inputTone,
+      sampleRateHz,
+    });
+
+    expect(nightcoreOut.spec.preservesPitch).toBe(false);
+    expect(nightcoreOut.spec.playbackRate).toBeCloseTo(1.25, 3);
+    // 1.0s input at 1.25x speed renders to 0.80s output duration
+    expect(nightcoreOut.durationSec).toBeCloseTo(0.8, 2);
+
+    const slowedDef = normalizeAudioPresetDefinition({
+      presetId: 'slowed-reverb',
+      parameters: {
+        playbackRate: 0.8,
+        wetMix: 0.35,
+        reverbDecaySec: 2.5,
+        lowpassHz: 5000,
+      },
+    });
+    const slowedOut = await renderPresetOffline({
+      definition: slowedDef,
+      inputLeft: inputTone,
+      sampleRateHz,
+    });
+
+    expect(slowedOut.spec.preservesPitch).toBe(false);
+    expect(slowedOut.spec.playbackRate).toBeCloseTo(0.8, 3);
+    // 1.0s input at 0.80x speed renders to 1.25s output duration
+    expect(slowedOut.durationSec).toBeCloseTo(1.25, 2);
+  });
+
+  it('OfflineAudioContext test: verifies low-pass high-frequency attenuation in Underwater and Lo-Fi presets', async () => {
+    const sampleRateHz = 24000;
+    const lowFreqSine = createSineWave({
+      frequencyHz: 180,
+      sampleRateHz,
+      durationSec: 0.5,
+      amplitude: 0.5,
+    });
+    const highFreqSine = createSineWave({
+      frequencyHz: 7500,
+      sampleRateHz,
+      durationSec: 0.5,
+      amplitude: 0.5,
+    });
+
+    const underwaterDef =
+      getBuiltInAudioPresetEntry('underwater').defaultDefinition;
+
+    const lowOut = await renderPresetOffline({
+      definition: underwaterDef,
+      inputLeft: lowFreqSine,
+      sampleRateHz,
+    });
+    const highOut = await renderPresetOffline({
+      definition: underwaterDef,
+      inputLeft: highFreqSine,
+      sampleRateHz,
+    });
+
+    // High-frequency 7.5 kHz tone must be strongly attenuated (< 15% of low-frequency RMS)
+    expect(highOut.rmsAmplitude).toBeLessThan(lowOut.rmsAmplitude * 0.15);
+
+    // Lo-Fi preset also attenuates 7.5 kHz relative to 400 Hz passband
+    const lofiDef = getBuiltInAudioPresetEntry('lofi').defaultDefinition;
+    const midFreqSine = createSineWave({
+      frequencyHz: 400,
+      sampleRateHz,
+      durationSec: 0.5,
+      amplitude: 0.5,
+    });
+    const lofiMidOut = await renderPresetOffline({
+      definition: lofiDef,
+      inputLeft: midFreqSine,
+      sampleRateHz,
+    });
+    const lofiHighOut = await renderPresetOffline({
+      definition: lofiDef,
+      inputLeft: highFreqSine,
+      sampleRateHz,
+    });
+    expect(lofiHighOut.rmsAmplitude).toBeLessThan(
+      lofiMidOut.rmsAmplitude * 0.45,
+    );
+  });
+
+  it('OfflineAudioContext test: enforces brickwall limiter ceiling so hot signals never clip above 0 dBFS', async () => {
+    const sampleRateHz = 16000;
+    // Extreme +12 dBFS hot input signal (amplitude = 4.0)
+    const hotInput = createSineWave({
+      frequencyHz: 110,
+      sampleRateHz,
+      durationSec: 0.5,
+      amplitude: 4.0,
+    });
+
+    for (const presetId of [
+      'off',
+      'bass-boost',
+      'telephone-radio',
+      'lofi',
+      'concert-hall',
+    ] as const) {
+      const def = getBuiltInAudioPresetEntry(presetId).defaultDefinition;
+      const rendered = await renderPresetOffline({
+        definition: def,
+        inputLeft: hotInput,
+        sampleRateHz,
+      });
+
+      // Limiter ceiling is -1.0 dBFS (~0.89125 linear), strictly < 1.0 (never clips)
+      expect(rendered.peakAmplitude).toBeLessThanOrEqual(0.9);
+      expect(rendered.peakAmplitude).toBeGreaterThan(0.1);
+    }
+  });
+
+  it('OfflineAudioContext test: Mono & Karaoke-lite attenuates center-panned vocals while preserving stereo sides', async () => {
+    const sampleRateHz = 16000;
+    // Center-panned 1 kHz vocal signal (L === R)
+    const centerVocal = createSineWave({
+      frequencyHz: 1000,
+      sampleRateHz,
+      durationSec: 0.4,
+      amplitude: 0.5,
+    });
+    // Hard-panned stereo side signal (L = -R)
+    const sideRight = createSineWave({
+      frequencyHz: 1000,
+      sampleRateHz,
+      durationSec: 0.4,
+      amplitude: 0.5,
+      phaseOffsetRad: Math.PI,
+    });
+
+    const karaokeFullDef = normalizeAudioPresetDefinition({
+      presetId: 'mono-karaoke',
+      parameters: { vocalReduction: 1.0, bassAnchorHz: 120 },
+    });
+
+    const centerOut = await renderPresetOffline({
+      definition: karaokeFullDef,
+      inputLeft: centerVocal,
+      inputRight: centerVocal,
+      sampleRateHz,
+    });
+    const sideOut = await renderPresetOffline({
+      definition: karaokeFullDef,
+      inputLeft: centerVocal,
+      inputRight: sideRight,
+      sampleRateHz,
+    });
+
+    // Center-panned 1 kHz vocal is strongly cancelled compared to out-of-phase stereo sides
+    expect(centerOut.rmsAmplitude).toBeLessThan(sideOut.rmsAmplitude * 0.25);
+  });
+
+  it('detects iOS WebKit PWA background AudioContext risk and applies preservesPitch vendor properties', () => {
+    const iosPwa = detectAudioPlatformCapabilities(
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1',
+      true,
+    );
+    expect(iosPwa.isIosWebKit).toBe(true);
+    expect(iosPwa.isStandalonePwa).toBe(true);
+    expect(iosPwa.backgroundAudioContextRisk).toBe(true);
+    expect(iosPwa.backgroundNotice).toContain('iOS WebKit');
+
+    const androidChrome = detectAudioPlatformCapabilities(
+      'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
+      true,
+    );
+    expect(androidChrome.isAndroidChrome).toBe(true);
+    expect(androidChrome.isIosWebKit).toBe(false);
+    expect(androidChrome.backgroundAudioContextRisk).toBe(false);
+
+    const mockMediaEl = {
+      playbackRate: 1.0,
+      preservesPitch: true,
+      webkitPreservesPitch: true,
+      mozPreservesPitch: true,
+    } as unknown as HTMLMediaElement & {
+      webkitPreservesPitch: boolean;
+      mozPreservesPitch: boolean;
+    };
+
+    applyMediaElementSpeedAndPitch(mockMediaEl, 0.84, false);
+    expect(mockMediaEl.playbackRate).toBeCloseTo(0.84, 3);
+    expect(mockMediaEl.preservesPitch).toBe(false);
+    expect(mockMediaEl.webkitPreservesPitch).toBe(false);
+    expect(mockMediaEl.mozPreservesPitch).toBe(false);
+  });
+});

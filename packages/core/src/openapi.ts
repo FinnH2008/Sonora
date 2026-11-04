@@ -988,6 +988,67 @@ export function buildOpenApiV1Spec(
           },
         },
       },
+      '/api/v1/audio-presets': {
+        get: {
+          operationId: 'listAudioPresets',
+          summary:
+            'List built-in Web Audio effect presets and custom presets saved by the authenticated user',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          responses: {
+            '200': {
+              description: 'Built-in and user-saved audio effect presets',
+            },
+          },
+        },
+        post: {
+          operationId: 'createCustomAudioPreset',
+          summary:
+            'Save a custom versioned Web Audio effect preset for the authenticated user',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          responses: {
+            '201': { description: 'Created custom audio preset' },
+          },
+        },
+      },
+      '/api/v1/audio-presets/{id}': {
+        patch: {
+          operationId: 'updateCustomAudioPreset',
+          summary:
+            'Rename or update parameters of a custom Web Audio effect preset (owner only)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'Updated custom audio preset' },
+            '403': { description: 'Not custom preset owner' },
+            '404': { description: 'Custom preset not found' },
+          },
+        },
+        delete: {
+          operationId: 'deleteCustomAudioPreset',
+          summary: 'Delete a custom Web Audio effect preset (owner only)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'Deleted custom audio preset' },
+            '403': { description: 'Not custom preset owner' },
+            '404': { description: 'Custom preset not found' },
+          },
+        },
+      },
       '/api/v1/cover/{id}': {
         get: {
           operationId: 'getCoverArt',

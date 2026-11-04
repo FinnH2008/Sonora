@@ -1,6 +1,7 @@
-import { type JamDriftCorrectionResult, type Track } from '@sonora/core';
+import { type AudioEffectPresetDefinition, type BuiltInAudioPresetId, type CustomAudioPreset, type JamDriftCorrectionResult, type Track } from '@sonora/core';
 import { type ReactNode } from 'react';
 import { type ArtworkTintPreset } from '../design-system/theme.js';
+import { type ResolvedAudioGraphSpec } from './effects-engine.js';
 import { type QueueItem, type QueueState, type StreamFormatProfile } from './queue.js';
 export interface PlayerContextValue {
     queue: QueueState;
@@ -45,6 +46,18 @@ export interface PlayerContextValue {
     cycleRepeat: () => void;
     setStreamFormat: (format: StreamFormatProfile) => void;
     setReplayGainEnabled: (enabled: boolean) => void;
+    activePreset: AudioEffectPresetDefinition;
+    activeCustomPresetId: string | null;
+    effectIntensityPercent: number;
+    isEffectBypassed: boolean;
+    resolvedEffectSpec: ResolvedAudioGraphSpec;
+    customPresets: CustomAudioPreset[];
+    selectBuiltInPreset: (presetId: BuiltInAudioPresetId) => void;
+    selectCustomPreset: (customPreset: CustomAudioPreset) => void;
+    updatePresetParameter: (key: string, value: number) => void;
+    resetPresetParameters: () => void;
+    setEffectIntensityPercent: (percent: number) => void;
+    toggleEffectBypass: () => void;
     syncFromJamState: (params: {
         tracks: Track[];
         currentIndex: number;

@@ -8,12 +8,16 @@ import {
   type ApiKey,
   type Artist,
   type AudioCodec,
+  type AudioEffectPresetDefinition,
+  AudioEffectPresetDefinitionSchema,
   type AudioFeatureAnalysisStatus,
   type AuditLogEntry,
   type BuildMixItem,
   type BuildMixRequest,
   BuildMixRequestSchema,
   type BuildMixResponse,
+  type BuiltInAudioPresetId,
+  type CustomAudioPreset,
   computeAuthoritativeJamPositionMs,
   DatabaseError,
   type Favorite,
@@ -38,6 +42,7 @@ import {
   type MonthlyListenStat,
   type MusicalKey,
   type MusicalScale,
+  normalizeAudioPresetDefinition,
   normalizeCatalogKey,
   NotFoundError,
   type PlayHistoryEntry,
@@ -5794,6 +5799,162 @@ export function createRepositories(db: SqliteDatabase) {
     },
   };
 
+  interface UserAudioPresetRow {
+    id: string;
+    user_id: string;
+    name: string;
+    base_preset_id: BuiltInAudioPresetId;
+    definition_json: string;
+    created_at: string;
+    updated_at: string;
+  }
+
+  function mapUserAudioPresetRow(row: UserAudioPresetRow): CustomAudioPreset {
+    let parsedDef: AudioEffectPresetDefinition;
+    try {
+      const raw: unknown = JSON.parse(row.definition_json);
+      const checked = AudioEffectPresetDefinitionSchema.safeParse(raw);
+      if (checked.success) {
+        parsedDef = normalizeAudioPresetDefinition({
+          ...checked.data,
+          name: row.name,
+        });
+      } else {
+        parsedDef = normalizeAudioPresetDefinition({
+          presetId: row.base_preset_id,
+          name: row.name,
+        });
+      }
+    } catch {
+      parsedDef = normalizeAudioPresetDefinition({
+        presetId: row.base_preset_id,
+        name: row.name,
+      });
+    }
+
+    return {
+      id: row.id,
+      userId: row.user_id,
+      name: row.name,
+      basePresetId: row.base_preset_id,
+      definition: parsedDef,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  const audioPresets = {
+    listByUser(userId: string): CustomAudioPreset[] {
+      const rows = db
+        .prepare<[string], UserAudioPresetRow>(
+          `SELECT id, user_id, name, base_preset_id, definition_json, created_at, updated_at
+           FROM user_audio_presets
+           WHERE user_id = ?
+           ORDER BY updated_at DESC, created_at DESC`,
+        )
+        .all(userId);
+      return rows.map(mapUserAudioPresetRow);
+    },
+
+    getById(id: string): CustomAudioPreset {
+      const row = db
+        .prepare<[string], UserAudioPresetRow>(
+          `SELECT id, user_id, name, base_preset_id, definition_json, created_at, updated_at
+           FROM user_audio_presets
+           WHERE id = ?`,
+        )
+        .get(id);
+      if (!row) {
+        throw new NotFoundError(`Custom audio preset not found: ${id}`);
+      }
+      return mapUserAudioPresetRow(row);
+    },
+
+    create(params: {
+      userId: string;
+      name: string;
+      definition: AudioEffectPresetDefinition;
+    }): CustomAudioPreset {
+      const cleanName = params.name.trim();
+      if (!cleanName) {
+        throw new ValidationError('Preset name is required');
+      }
+      const normalized = normalizeAudioPresetDefinition({
+        ...params.definition,
+        name: cleanName,
+      });
+      const id = generateId();
+      const now = nowIso();
+      try {
+        db.prepare(
+          `INSERT INTO user_audio_presets (
+             id, user_id, name, base_preset_id, definition_json, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          id,
+          params.userId,
+          cleanName,
+          normalized.presetId,
+          JSON.stringify(normalized),
+          now,
+          now,
+        );
+      } catch (err) {
+        throw new DatabaseError('Failed to save custom audio preset', {
+          cause: err,
+        });
+      }
+      return this.getById(id);
+    },
+
+    update(params: {
+      id: string;
+      actorUserId: string;
+      name?: string | undefined;
+      definition?: AudioEffectPresetDefinition | undefined;
+    }): CustomAudioPreset {
+      const existing = this.getById(params.id);
+      if (existing.userId !== params.actorUserId) {
+        throw new ForbiddenError(
+          'You can only modify your own custom audio presets',
+        );
+      }
+      const nextName =
+        params.name !== undefined ? params.name.trim() : existing.name;
+      if (!nextName) {
+        throw new ValidationError('Preset name cannot be empty');
+      }
+      const rawDef = params.definition ?? existing.definition;
+      const normalized = normalizeAudioPresetDefinition({
+        ...rawDef,
+        name: nextName,
+      });
+      const now = nowIso();
+      db.prepare(
+        `UPDATE user_audio_presets
+         SET name = ?, base_preset_id = ?, definition_json = ?, updated_at = ?
+         WHERE id = ?`,
+      ).run(
+        nextName,
+        normalized.presetId,
+        JSON.stringify(normalized),
+        now,
+        params.id,
+      );
+      return this.getById(params.id);
+    },
+
+    delete(params: { id: string; actorUserId: string }): void {
+      const existing = this.getById(params.id);
+      if (existing.userId !== params.actorUserId) {
+        throw new ForbiddenError(
+          'You can only delete your own custom audio presets',
+        );
+      }
+      db.prepare('DELETE FROM user_audio_presets WHERE id = ?').run(params.id);
+    },
+  };
+
   return {
     roles,
     users,
@@ -5817,6 +5978,7 @@ export function createRepositories(db: SqliteDatabase) {
     scrobbling,
     stats,
     jams,
+    audioPresets,
   };
 }
 
