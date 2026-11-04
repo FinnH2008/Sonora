@@ -6,13 +6,7 @@ import {
   sonoraApi,
   SonoraApiClientError,
 } from '../client.js';
-import {
-  Button,
-  Cover,
-  Input,
-  Tabs,
-  useToast,
-} from '../design-system/components.js';
+import { Button, Input, Tabs, useToast } from '../design-system/components.js';
 import type { ThemeMode } from '../design-system/theme.js';
 
 export interface AuthSetupViewProps {
@@ -402,29 +396,59 @@ export function AuthSetupView({
 
   return (
     <div className="sn-app-shell" data-theme={theme} data-art-tint="amber">
-      <header className="sn-hairline-b sticky top-0 z-20 backdrop-blur-md">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+      <header className="sticky top-0 z-20 h-16 bg-studio-base/80 backdrop-blur-2xl border-b border-white/5 px-4 sm:px-8 flex items-center justify-between">
+        <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <Cover
-              title={brandName}
-              subtitle="Audio Server"
-              tint="amber"
-              size="sm"
-            />
+            <div className="w-8 h-8 rounded-lg bg-brand/15 border border-brand/30 flex items-center justify-center text-brand">
+              <svg
+                className="w-4 h-4"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"
+                />
+              </svg>
+            </div>
             <div>
-              <h1 className="text-lg font-bold tracking-tight">{brandName}</h1>
-              <p className="sn-text-secondary text-xs">
+              <div className="flex items-baseline">
+                <h1 className="font-bold text-base tracking-tight text-white uppercase">
+                  {brandName}
+                </h1>
+                <span className="text-[10px] font-mono text-brand bg-brand/10 px-1.5 py-0.5 rounded ml-1.5 uppercase tracking-wider">
+                  Studio
+                </span>
+              </div>
+              <p className="text-[11px] text-studio-muted hidden sm:block">
                 Self-Hosted Multi-User Music Server · OpenSubsonic Compatible
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <Button variant="secondary" onClick={onOpenGallery}>
-              Design System Gallery
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="hidden md:flex items-center gap-2 px-2.5 py-1 rounded-lg bg-white/5 border border-white/5 text-[11px] font-mono text-studio-muted">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              <span>Bit-Perfect 192 kHz · Lossless</span>
+            </div>
+            <Button
+              variant="secondary"
+              onClick={onOpenGallery}
+              className="whitespace-nowrap"
+            >
+              <span className="sm:hidden">Gallery</span>
+              <span className="hidden sm:inline">Design System Gallery</span>
             </Button>
-            <Button variant="ghost" onClick={onToggleTheme}>
-              {theme === 'dark' ? 'Light Theme' : 'Dark Theme'}
+            <Button
+              variant="ghost"
+              onClick={onToggleTheme}
+              className="whitespace-nowrap"
+            >
+              {theme === 'dark' ? 'Light' : 'Dark'}
             </Button>
           </div>
         </div>

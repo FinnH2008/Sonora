@@ -1141,88 +1141,227 @@ export function PlayerProvider({
 
       {children}
 
-      {/* Persistent Docked Mini-Player */}
-      {currentItem ? (
-        <aside
-          aria-label="Docked mini audio player"
-          className="sn-mini-player"
-          data-art-tint={artworkTint}
-        >
-          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
-            <button
-              type="button"
-              onClick={() => {
-                setPlayerSheetOpen(true);
-              }}
-              className="sn-row-btn flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left"
-              aria-label={`Open full player for ${currentItem.track.title}`}
-            >
-              <Cover
-                title={currentItem.track.title}
-                subtitle={currentItem.artistCredit ?? 'Sonora Studio'}
-                src={
-                  currentItem.track.coverArtPath
-                    ? sonoraApi.getCoverUrl(currentItem.track.id, '128')
-                    : null
-                }
-                tint={artworkTint}
-                size="sm"
-              />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold">
-                  {currentItem.track.title}
-                </p>
-                <p className="sn-text-secondary truncate text-xs">
-                  {currentItem.artistCredit ?? 'Studio Artist'} ·{' '}
-                  <span className="sn-tabular">
-                    {formatDurationSeconds(positionSec)} /{' '}
-                    {formatDurationSeconds(durationSec)}
-                  </span>
-                </p>
-              </div>
-            </button>
+      {/* Persistent Floating Bottom HiFi Player Dock */}
+      <footer
+        aria-label="Docked mini audio player"
+        className="sn-mini-player fixed bottom-3 left-4 right-4 h-16 bg-studio-base/85 backdrop-blur-2xl border border-white/10 rounded-2xl z-50 px-4 sm:px-5 flex items-center justify-between gap-3 shadow-2xl shadow-black/50"
+        data-art-tint={artworkTint}
+      >
+        {currentItem ? (
+          <>
+            {/* Left: Track Info */}
+            <div className="flex items-center gap-3 min-w-0 flex-1 sm:w-1/4 sm:flex-none">
+              <button
+                type="button"
+                onClick={() => {
+                  setPlayerSheetOpen(true);
+                }}
+                className="sn-row-btn flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left cursor-pointer"
+                aria-label={`Open full player for ${currentItem.track.title}`}
+              >
+                <Cover
+                  title={currentItem.track.title}
+                  subtitle={currentItem.artistCredit ?? 'Sonora Studio'}
+                  src={
+                    currentItem.track.coverArtPath
+                      ? sonoraApi.getCoverUrl(currentItem.track.id, '128')
+                      : null
+                  }
+                  tint={artworkTint}
+                  size="sm"
+                  className="w-10 h-10 rounded-lg shrink-0"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <h4 className="font-semibold text-white text-xs truncate hover:underline">
+                      {currentItem.track.title}
+                    </h4>
+                  </div>
+                  <p className="text-[11px] text-studio-muted truncate">
+                    {currentItem.artistCredit ?? 'Studio Artist'} —{' '}
+                    {currentItem.albumTitle ?? 'Studio Master'}
+                  </p>
+                  <p className="hidden sm:block text-[10px] font-mono text-brand/80 truncate">
+                    {currentItem.track.codec.toUpperCase()}{' '}
+                    {currentItem.track.sampleRateHz
+                      ? `${String(Math.round(currentItem.track.sampleRateHz / 1000))}k`
+                      : '96k'}{' '}
+                    · {String(currentItem.track.bitsPerSample ?? 24)}bit
+                  </p>
+                </div>
+              </button>
 
-            <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-              <IconButton
-                ariaLabel={
+              <button
+                type="button"
+                aria-label={
                   isCurrentStarred
                     ? `Remove ${currentItem.track.title} from favorites`
                     : `Save ${currentItem.track.title} to favorites`
                 }
-                active={isCurrentStarred}
                 onClick={() => {
                   onToggleFavoriteTrack(currentItem.track.id);
                 }}
-                className="sn-hide-mobile"
+                className={`sn-hide-mobile transition shrink-0 ml-1 cursor-pointer ${
+                  isCurrentStarred
+                    ? 'text-brand hover:text-brand-hover'
+                    : 'text-studio-muted hover:text-white'
+                }`}
               >
-                <span aria-hidden="true">{isCurrentStarred ? '★' : '☆'}</span>
-              </IconButton>
+                <svg
+                  className="w-4 h-4 fill-current"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                </svg>
+              </button>
+            </div>
 
-              <IconButton
-                ariaLabel="Previous track"
-                onClick={prevTrack}
-                className="sn-hide-mobile"
-              >
-                <span aria-hidden="true">⏮</span>
-              </IconButton>
+            {/* Center: Transport & Scrubber */}
+            <div className="flex flex-col items-center max-w-xl shrink-0 sm:flex-1 px-1 sm:px-4">
+              <div className="flex items-center gap-3 sm:gap-5 mb-0 sm:mb-1">
+                <button
+                  type="button"
+                  aria-label="Toggle shuffle"
+                  onClick={toggleShuffle}
+                  className={`hidden sm:inline-flex transition cursor-pointer ${
+                    queue.shuffle
+                      ? 'text-brand'
+                      : 'text-studio-muted hover:text-white'
+                  }`}
+                >
+                  <svg
+                    className="w-3.5 h-3.5"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth="2"
+                      d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"
+                    />
+                  </svg>
+                </button>
 
-              <IconButton
-                ariaLabel={
-                  isPlaying
-                    ? `Pause ${currentItem.track.title}`
-                    : `Play ${currentItem.track.title}`
-                }
-                variant="surface"
-                active={isPlaying}
-                onClick={togglePlayPause}
-              >
-                <span aria-hidden="true">{isPlaying ? '⏸' : '▶'}</span>
-              </IconButton>
+                <button
+                  type="button"
+                  aria-label="Previous track"
+                  onClick={prevTrack}
+                  className="hidden sm:inline-flex text-studio-light hover:text-white transition cursor-pointer"
+                >
+                  <svg
+                    className="w-4 h-4 fill-current"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" />
+                  </svg>
+                </button>
 
-              <IconButton ariaLabel="Next track" onClick={nextTrack}>
-                <span aria-hidden="true">⏭</span>
-              </IconButton>
+                <button
+                  type="button"
+                  aria-label={
+                    isPlaying
+                      ? `Pause ${currentItem.track.title}`
+                      : `Play ${currentItem.track.title}`
+                  }
+                  onClick={togglePlayPause}
+                  className="w-8 h-8 rounded-full bg-white text-studio-base hover:scale-105 transition flex items-center justify-center shadow cursor-pointer"
+                >
+                  {isPlaying ? (
+                    <svg
+                      className="w-4 h-4 fill-current"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
+                    </svg>
+                  ) : (
+                    <svg
+                      className="w-4 h-4 fill-current ml-0.5"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <path d="M8 5v14l11-7z" />
+                    </svg>
+                  )}
+                </button>
 
+                <button
+                  type="button"
+                  aria-label="Next track"
+                  onClick={nextTrack}
+                  className="text-studio-light hover:text-white transition cursor-pointer"
+                >
+                  <svg
+                    className="w-4 h-4 fill-current"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" />
+                  </svg>
+                </button>
+
+                <button
+                  type="button"
+                  aria-label="Cycle repeat mode"
+                  onClick={cycleRepeat}
+                  className={`hidden sm:inline-flex transition cursor-pointer ${
+                    queue.repeat !== 'off'
+                      ? 'text-brand'
+                      : 'text-studio-muted hover:text-white'
+                  }`}
+                >
+                  <svg
+                    className="w-3.5 h-3.5"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth="2"
+                      d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                    />
+                  </svg>
+                </button>
+              </div>
+
+              <div className="hidden sm:flex w-full items-center gap-2.5">
+                <span className="text-[10px] font-mono text-studio-muted w-8 text-right">
+                  {formatDurationSeconds(positionSec)}
+                </span>
+                <div className="relative flex-1 flex items-center">
+                  <input
+                    type="range"
+                    aria-label="Seek playback position"
+                    min={0}
+                    max={Math.max(1, durationSec)}
+                    step={1}
+                    value={clampSliderValue(
+                      positionSec,
+                      0,
+                      Math.max(1, durationSec),
+                    )}
+                    onChange={(e) => {
+                      seekToSeconds(Number(e.target.value));
+                    }}
+                    className="w-full h-1 bg-white/15 rounded-full appearance-none cursor-pointer accent-brand"
+                  />
+                </div>
+                <span className="text-[10px] font-mono text-studio-muted w-8">
+                  {formatDurationSeconds(durationSec)}
+                </span>
+              </div>
+            </div>
+
+            {/* Right: FX, Lyrics, Queue & Volume Controls */}
+            <div className="flex items-center justify-end gap-2 sm:w-1/4 shrink-0">
               <Button
                 variant={
                   activePreset.presetId !== 'off' && !isEffectBypassed
@@ -1243,29 +1382,166 @@ export function PlayerProvider({
                         .shortLabel}
               </Button>
 
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setSheetTab('lyrics');
-                  setPlayerSheetOpen(true);
-                }}
-              >
-                Lyrics
-              </Button>
+              <span className="hidden md:inline-flex">
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setSheetTab('lyrics');
+                    setPlayerSheetOpen(true);
+                  }}
+                >
+                  Lyrics
+                </Button>
+              </span>
 
-              <Button
-                variant="secondary"
+              <span className="hidden sm:inline-flex">
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setSheetTab('queue');
+                    setPlayerSheetOpen(true);
+                  }}
+                >
+                  Queue ({String(queue.items.length)})
+                </Button>
+              </span>
+
+              <div className="hidden xl:flex items-center gap-2 border-l border-white/10 pl-3">
+                <button
+                  type="button"
+                  aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
+                  onClick={toggleMute}
+                  className="text-studio-muted hover:text-white transition cursor-pointer"
+                >
+                  <svg
+                    className="w-4 h-4"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth="2"
+                      d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"
+                    />
+                  </svg>
+                </button>
+                <input
+                  type="range"
+                  aria-label="Master volume"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={isMuted ? 0 : volumePercent}
+                  onChange={(e) => {
+                    setVolumePercent(Number(e.target.value));
+                  }}
+                  className="w-16 h-1 bg-white/15 rounded-full appearance-none cursor-pointer accent-brand"
+                />
+              </div>
+
+              <button
+                type="button"
+                aria-label="Open full player sheet"
                 onClick={() => {
-                  setSheetTab('queue');
                   setPlayerSheetOpen(true);
                 }}
+                className="text-studio-muted hover:text-white transition ml-1 cursor-pointer"
+                title="Vollbild / Player Sheet"
               >
-                Queue ({String(queue.items.length)})
-              </Button>
+                <svg
+                  className="w-4 h-4"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth="2"
+                    d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"
+                  />
+                </svg>
+              </button>
             </div>
-          </div>
-        </aside>
-      ) : null}
+          </>
+        ) : (
+          /* Standby HiFi Player Dock when no track is loaded yet */
+          <>
+            <div className="flex items-center gap-3 flex-1 sm:w-1/3 min-w-0">
+              <Cover
+                title="Studio Standby"
+                subtitle="Bit-Perfect Audio Engine"
+                tint="amber"
+                size="sm"
+                className="w-10 h-10 rounded-lg shrink-0"
+              />
+              <div className="min-w-0">
+                <h4 className="font-semibold text-white text-xs truncate">
+                  Bereit für Wiedergabe
+                </h4>
+                <p className="text-[11px] text-studio-muted truncate">
+                  Wähle ein Album oder einen Titel zum Abspielen
+                </p>
+                <p className="hidden sm:block text-[10px] font-mono text-brand/80 truncate">
+                  FLAC / WAV · Web Audio DSP bereit
+                </p>
+              </div>
+            </div>
+
+            <div className="hidden sm:flex flex-col items-center max-w-xl flex-1 px-4 opacity-60">
+              <div className="flex items-center gap-5 mb-1.5">
+                <span className="text-studio-muted">
+                  <svg
+                    className="w-4 h-4 fill-current"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" />
+                  </svg>
+                </span>
+                <span className="w-8 h-8 rounded-full bg-white/20 text-white flex items-center justify-center">
+                  <svg
+                    className="w-4 h-4 fill-current ml-0.5"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path d="M8 5v14l11-7z" />
+                  </svg>
+                </span>
+                <span className="text-studio-muted">
+                  <svg
+                    className="w-4 h-4 fill-current"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" />
+                  </svg>
+                </span>
+              </div>
+              <div className="w-full flex items-center gap-2.5">
+                <span className="text-[10px] font-mono text-studio-muted w-7 text-right">
+                  00:00
+                </span>
+                <div className="flex-1 h-1 bg-white/10 rounded-full overflow-hidden" />
+                <span className="text-[10px] font-mono text-studio-muted w-7">
+                  00:00
+                </span>
+              </div>
+            </div>
+
+            <div className="hidden sm:flex items-center justify-end gap-3 sm:w-1/3">
+              <span className="hidden md:inline-flex items-center gap-1.5 font-mono text-[10px] text-studio-muted bg-white/5 border border-white/5 px-2.5 py-1 rounded-lg">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                FX: {activePreset.name}
+              </span>
+            </div>
+          </>
+        )}
+      </footer>
 
       {/* Expandable Full-Screen Now Playing, Audio FX, Synchronized Lyrics & Queue Sheet */}
       {currentItem ? (

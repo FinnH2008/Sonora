@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="de"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Sonova HiFi Studio</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script>
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              DEFAULT: '#E5A93C', // Warm HiFi Amber/Champagne
+              hover: '#F2B954',
+              soft: 'rgba(229, 169, 60, 0.12)',
+              border: 'rgba(229, 169, 60, 0.35)',
+            },
+            studio: {
+              base: '#111315',      // Background deep graphite
+              surface: '#181B1E',   // Card & component container
+              elevated: '#212529',  // Hover / modal / raised elements
+              border: '#2C3136',    // Clean subtle dividers
+              line: '#373D44',      // Active or stronger borders
+              muted: '#7E8691',     // Secondary gray text
+              light: '#EDF0F3',     // Primary crisp text
+            }
+          },
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    body { font-feature-settings: "cv02", "cv03", "cv04", "cv11"; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #111315; }
+    ::-webkit-scrollbar-thumb { background: #2C3136; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #373D44; }
+  </style>
+</head>
+<body class="bg-studio-base text-studio-light font-sans antialiased min-h-screen selection:bg-brand selection:text-studio-base flex flex-col">
+<!-- TOP APP BAR -->
+<header class="fixed top-0 left-0 right-0 h-16 bg-studio-base/80 backdrop-blur-2xl border-b border-white/5 z-40 px-8 flex items-center justify-between">
+<div class="flex items-center gap-8">
+<div class="flex items-center gap-3 select-none">
+<img alt="Sonova Logo" class="h-6 w-auto object-contain brightness-95" src="https://lh3.googleusercontent.com/aida/AEtjO1U0n3k0PPSkoBeZpJfxk9ZamNrGjgxFgCYl9xRX_Z6CWSVLgE3d2xgjyAZR55kQ-QgVFuP6hgqAq3gBamIipAcwniZaGP5zTd7_e4VCrY4KqCJ9PUdZKiu5Xx9pGHidQW_6XwnvYWDym20NqPead24xhP8DfgYbtqBxUgA5YVof_2omA3r8uL8XxJP_OOyIi5noKSJqccSPolfFXbDYqkl0na0O6PfT4I92Iw_RA3hT"/>
+<span class="text-sm font-semibold tracking-tight text-white">SONOVA</span>
+<span class="text-[10px] font-mono text-studio-muted tracking-wider uppercase px-2 py-0.5 rounded bg-white/5">Studio</span>
+</div>
+<div class="hidden md:flex items-center gap-1 text-studio-muted">
+<button class="w-7 h-7 rounded-lg hover:bg-white/5 hover:text-white flex items-center justify-center transition-colors">
+<span class="material-symbols-outlined text-[18px]">arrow_back</span>
+</button>
+<button class="w-7 h-7 rounded-lg hover:bg-white/5 hover:text-white flex items-center justify-center transition-colors">
+<span class="material-symbols-outlined text-[18px]">arrow_forward</span>
+</button>
+</div>
+</div>
+<div class="flex-1 max-w-lg mx-6">
+<div class="relative flex items-center">
+<span class="material-symbols-outlined absolute left-3.5 text-studio-muted text-[16px]">search</span>
+<input class="w-full bg-white/5 border border-white/5 hover:border-white/10 text-xs text-studio-light placeholder-studio-muted pl-9 pr-14 py-2 rounded-xl focus:outline-none focus:border-brand/40 focus:bg-white/10 transition-all" placeholder="Bibliothek, Alben oder Interpreten durchsuchen…" type="text"/>
+<kbd class="absolute right-3 text-[10px] font-mono text-studio-muted bg-white/5 px-1.5 py-0.5 rounded border border-white/10">⌘K</kbd>
+</div>
+</div>
+<div class="flex items-center gap-4">
+<div class="hidden lg:flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-white/5 border border-white/5 text-xs text-studio-muted font-mono">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+<span class="text-studio-light font-medium text-[11px]">Bit-Perfect 192 kHz</span>
+<span class="text-studio-muted text-[10px]">· USB DAC</span>
+</div>
+<button class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-medium text-studio-light transition-colors border border-white/5">
+<span class="material-symbols-outlined text-[15px] text-brand">sync</span>
+<span>Sync</span>
+</button>
+<div class="w-7 h-7 rounded-full bg-gradient-to-tr from-brand to-amber-200 text-studio-base font-bold text-[11px] flex items-center justify-center shadow">
+JD
+</div>
+</div>
+</header>
+<!-- MAIN WRAPPER (SIDEBAR + MAIN CONTENT) -->
+<div class="flex pt-16 pb-24 min-h-screen">
+<!-- LEFT NAVIGATION SIDEBAR -->
+<aside class="fixed left-0 top-16 bottom-24 w-60 bg-studio-base/90 backdrop-blur-xl border-r border-white/5 flex flex-col justify-between py-5 px-3 select-none z-30">
+<div class="space-y-6">
+<div class="space-y-1">
+<a class="flex items-center gap-3 px-3 py-2 rounded-xl bg-white/10 text-white font-medium text-xs transition-all" href="#">
+<span class="material-symbols-outlined text-[18px] text-brand" style="font-variation-settings: 'FILL' 1;">home</span>
+<span>Startseite</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 rounded-xl text-studio-muted hover:text-white hover:bg-white/5 font-medium text-xs transition-colors" href="#">
+<span class="material-symbols-outlined text-[18px]">explore</span>
+<span>Entdecken</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 rounded-xl text-studio-muted hover:text-white hover:bg-white/5 font-medium text-xs transition-colors" href="#">
+<span class="material-symbols-outlined text-[18px]">radio</span>
+<span>Hi-Res Radios</span>
+</a>
+</div>
+<div>
+<div class="px-3 pb-2 text-[10px] font-semibold text-studio-muted uppercase tracking-wider">
+Meine Bibliothek
+</div>
+<div class="space-y-0.5">
+<a class="flex items-center justify-between px-3 py-1.5 rounded-lg text-studio-muted hover:text-white hover:bg-white/5 text-xs transition-colors" href="#">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[17px]">album</span>
+<span>Alben</span>
+</div>
+<span class="text-[11px] font-mono text-studio-muted/70">2.418</span>
+</a>
+<a class="flex items-center justify-between px-3 py-1.5 rounded-lg text-studio-muted hover:text-white hover:bg-white/5 text-xs transition-colors" href="#">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[17px]">artist</span>
+<span>Künstler</span>
+</div>
+<span class="text-[11px] font-mono text-studio-muted/70">842</span>
+</a>
+<a class="flex items-center justify-between px-3 py-1.5 rounded-lg text-studio-muted hover:text-white hover:bg-white/5 text-xs transition-colors" href="#">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[17px]">music_note</span>
+<span>Titel</span>
+</div>
+<span class="text-[11px] font-mono text-studio-muted/70">38.9k</span>
+</a>
+<a class="flex items-center justify-between px-3 py-1.5 rounded-lg text-studio-muted hover:text-white hover:bg-white/5 text-xs transition-colors" href="#">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[17px]">playlist_play</span>
+<span>Playlists</span>
+</div>
+<span class="text-[11px] font-mono text-studio-muted/70">18</span>
+</a>
+</div>
+</div>
+<div>
+<div class="flex items-center justify-between px-3 pb-2">
+<span class="text-[10px] font-semibold text-studio-muted uppercase tracking-wider">Playlists</span>
+<button class="w-5 h-5 rounded hover:bg-white/5 text-studio-muted hover:text-white flex items-center justify-center transition-colors">
+<span class="material-symbols-outlined text-[15px]">add</span>
+</button>
+</div>
+<div class="space-y-0.5 text-xs">
+<a class="block px-3 py-1.5 rounded-lg text-studio-muted hover:text-white hover:bg-white/5 truncate transition-colors" href="#">
+Audiophile Referenz (DSD)
+</a>
+<a class="block px-3 py-1.5 rounded-lg text-studio-muted hover:text-white hover:bg-white/5 truncate transition-colors" href="#">
+Late Night Studio Sessions
+</a>
+<a class="block px-3 py-1.5 rounded-lg text-studio-muted hover:text-white hover:bg-white/5 truncate transition-colors" href="#">
+Acoustic &amp; Jazz Rarities
+</a>
+<a class="block px-3 py-1.5 rounded-lg text-studio-muted hover:text-white hover:bg-white/5 truncate transition-colors" href="#">
+Vinyl 24-Bit Archiv Rips
+</a>
+</div>
+</div>
+</div>
+<div class="p-3 rounded-xl bg-white/5 border border-white/5 text-[11px] space-y-2">
+<div class="flex items-center justify-between text-studio-muted">
+<div class="flex items-center gap-2">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+<span class="text-studio-light font-medium">Server bereit</span>
+</div>
+<span class="font-mono text-[10px]">192.168.1.140</span>
+</div>
+<div class="w-full bg-white/10 h-1 rounded-full overflow-hidden">
+<div class="bg-brand h-full rounded-full" style="width: 63%"></div>
+</div>
+<div class="flex justify-between text-[10px] text-studio-muted">
+<span>Speicher</span>
+<span>1.4 TB / 3.8 TB</span>
+</div>
+</div>
+</aside>
+<!-- MAIN CENTRAL DASHBOARD CONTENT -->
+<main class="ml-60 flex-1 px-8 py-7 overflow-x-hidden"><!-- SECTION 1: WEITERSPIELEN (HERO / RESUME) -->
+<section class="mb-10">
+<div class="flex items-baseline justify-between mb-5">
+<div>
+<h1 class="text-2xl font-bold tracking-tight text-white">Weiterspielen</h1>
+<p class="text-xs text-studio-muted mt-1">Zuletzt gehörte Master-Aufnahmen nahtlos fortsetzen</p>
+</div>
+<span class="text-xs font-mono text-studio-muted">4 Alben</span>
+</div>
+<div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">
+<!-- Card 1: Aphex Twin (Current Playback) -->
+<article class="bg-white/5 hover:bg-white/10 border border-white/5 hover:border-brand/30 rounded-2xl p-3.5 flex flex-col justify-between transition-all group">
+<div>
+<div class="relative w-full aspect-square rounded-xl overflow-hidden bg-studio-base mb-3 shadow-md">
+<img class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-102" data-alt="Minimalist abstract album artwork with industrial typography and concrete texture for Aphex Twin Selected Ambient Works, sharp graphite geometry with vibrant toxic yellow-green signal accents, bit-perfect aesthetic." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDy-bCSWlJwUvTrHJyU7Qjtxfylu5UUoZQMogKevqoMvVpKxtPXuQDPafS7dsasEaFIEcwLiddfKQOUohlKkiqEnDklxcg-0YyfbawG4X6BC0HFJbjcSowGDMzGxHIjwmtAMPccJDxjxciGV0DWemMLNfuWJhX9NTV2LgbPfXq83bO0goqV3T3WyJVYGlEG33z2wDQ9gocd1dlBGiSvregehMKHP6X7x7EiLs4UEA8"/>
+<span class="absolute top-2.5 left-2.5 bg-black/60 backdrop-blur-md text-white font-mono text-[10px] px-2 py-0.5 rounded border border-white/10">
+FLAC 24/96
+</span>
+<button class="absolute bottom-2.5 right-2.5 w-10 h-10 rounded-full bg-brand text-studio-base flex items-center justify-center shadow-lg transition-transform hover:scale-105 active:scale-95">
+<span class="material-symbols-outlined text-[22px]" style="font-variation-settings: 'FILL' 1;">pause</span>
+</button>
+</div>
+<h2 class="font-semibold text-sm text-white truncate tracking-tight group-hover:text-brand transition-colors">
+Selected Ambient Works 85-92
+</h2>
+<p class="text-xs text-studio-muted truncate mt-0.5">Aphex Twin</p>
+</div>
+<div class="mt-3 pt-2.5 border-t border-white/5">
+<div class="w-full bg-white/10 h-1 rounded-full overflow-hidden mb-1.5">
+<div class="bg-brand h-full rounded-full" style="width: 64%"></div>
+</div>
+<div class="flex justify-between text-[10px] text-studio-muted font-mono">
+<span class="text-brand font-medium">Titel 03 / 13</span>
+<span>-01:41</span>
+</div>
+</div>
+</article>
+<!-- Card 2: Radiohead -->
+<article class="bg-white/5 hover:bg-white/10 border border-white/5 hover:border-white/15 rounded-2xl p-3.5 flex flex-col justify-between transition-all group">
+<div>
+<div class="relative w-full aspect-square rounded-xl overflow-hidden bg-studio-base mb-3 shadow-md">
+<img class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-102" data-alt="Album art for Radiohead In Rainbows, striking raw abstract spectrum digital noise on jet black basalt background, sharp brutalist audio equipment cover design." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAVZb_gWJ7wGOCDOd0sPtACnjgikRtv0MdbwmSmEXJyzjLGjuPFliOv8aL6pH0T-SxmLwGonUsiNV50dhwTld40sq-orT5rvJI6UQAXA6NO8fCnSUPdXqOnf1Q2g2zxCB1i01q_ETGXMfcYy2tKZBV_V8z23qExoVdphryu9dt9IVo7OVz80pYGMjqhWo3OLWwSJf1MJsB6zJ5qvQlypVPScV9jI7n-iePyfl_EilQ"/>
+<span class="absolute top-2.5 left-2.5 bg-black/60 backdrop-blur-md text-white font-mono text-[10px] px-2 py-0.5 rounded border border-white/10">
+DSD 64
+</span>
+<button class="absolute bottom-2.5 right-2.5 w-10 h-10 rounded-full bg-black/60 backdrop-blur-md text-white hover:bg-brand hover:text-studio-base flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all border border-white/15">
+<span class="material-symbols-outlined text-[22px]" style="font-variation-settings: 'FILL' 1;">play_arrow</span>
+</button>
+</div>
+<h2 class="font-semibold text-sm text-white truncate tracking-tight group-hover:text-brand transition-colors">
+In Rainbows
+</h2>
+<p class="text-xs text-studio-muted truncate mt-0.5">Radiohead</p>
+</div>
+<div class="mt-3 pt-2.5 border-t border-white/5">
+<div class="w-full bg-white/10 h-1 rounded-full overflow-hidden mb-1.5">
+<div class="bg-white/40 h-full rounded-full" style="width: 42%"></div>
+</div>
+<div class="flex justify-between text-[10px] text-studio-muted font-mono">
+<span>Titel 04 / 10</span>
+<span>Gestern</span>
+</div>
+</div>
+</article>
+<!-- Card 3: Floating Points & Pharoah Sanders -->
+<article class="bg-white/5 hover:bg-white/10 border border-white/5 hover:border-white/15 rounded-2xl p-3.5 flex flex-col justify-between transition-all group">
+<div>
+<div class="relative w-full aspect-square rounded-xl overflow-hidden bg-studio-base mb-3 shadow-md">
+<img class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-102" data-alt="Album art for Promises by Floating Points and Pharoah Sanders, architectural technical blueprint style, austere graphite tones with high-contrast lines on midnight canvas." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAWOlBb1J66_JJqd9uX9VI31a58nUkC6r87ePPAnZd3v3El2nuH9VmyvPScdCHZ_OwROPcCUjOse3zMzQNxRlS_SF1b_oqRoHx29U3TT_YDEUECmlPfxZa_ws3-UyoNRAhjDXtwrN9cFQiMUzQNaysbg26-RWYgpY2jcFbecFy4KpUtoOB0CxQbfEvhNyrhs4TNT7pWL8iaRiqZrQzlf_Hcu2tq2JpOwEWuObLrLow"/>
+<span class="absolute top-2.5 left-2.5 bg-black/60 backdrop-blur-md text-white font-mono text-[10px] px-2 py-0.5 rounded border border-white/10">
+FLAC 24/192
+</span>
+<button class="absolute bottom-2.5 right-2.5 w-10 h-10 rounded-full bg-black/60 backdrop-blur-md text-white hover:bg-brand hover:text-studio-base flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all border border-white/15">
+<span class="material-symbols-outlined text-[22px]" style="font-variation-settings: 'FILL' 1;">play_arrow</span>
+</button>
+</div>
+<h2 class="font-semibold text-sm text-white truncate tracking-tight group-hover:text-brand transition-colors">
+Promises
+</h2>
+<p class="text-xs text-studio-muted truncate mt-0.5">Floating Points, Pharoah Sanders</p>
+</div>
+<div class="mt-3 pt-2.5 border-t border-white/5">
+<div class="w-full bg-white/10 h-1 rounded-full overflow-hidden mb-1.5">
+<div class="bg-white/40 h-full rounded-full" style="width: 78%"></div>
+</div>
+<div class="flex justify-between text-[10px] text-studio-muted font-mono">
+<span>Movement 06</span>
+<span>Vor 3 Tagen</span>
+</div>
+</div>
+</article>
+<!-- Card 4: Portishead -->
+<article class="bg-white/5 hover:bg-white/10 border border-white/5 hover:border-white/15 rounded-2xl p-3.5 flex flex-col justify-between transition-all group">
+<div>
+<div class="relative w-full aspect-square rounded-xl overflow-hidden bg-studio-base mb-3 shadow-md">
+<img class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-102" data-alt="Monochrome dark moody album cover for Portishead Dummy, cold industrial graphic contrast, raw studio film still on dark slate floor." src="https://lh3.googleusercontent.com/aida-public/AB6AXuB1YHlTF9sQ-LY7xEeekV38lMx_m8WbFdsNG1qRrw0_oyBlEQdF4XLPo285K1WrN1va06YAEJyacgBZhpM6HaNIGLd1Zc6Ses6slS3rbMT4bLb6lyb1ItoCxL38stIYfOHNvZC_NE2qnj-xyDCqp5Fu0i4-DBmUehrNLVlSQDCV2G_5OF8bKHp-3XdEyonpk69QxD56ZQfjJqDJf1z_Xd1ZX2bltncl2bkmCRuxeyk"/>
+<span class="absolute top-2.5 left-2.5 bg-black/60 backdrop-blur-md text-white font-mono text-[10px] px-2 py-0.5 rounded border border-white/10">
+FLAC 16/44.1
+</span>
+<button class="absolute bottom-2.5 right-2.5 w-10 h-10 rounded-full bg-black/60 backdrop-blur-md text-white hover:bg-brand hover:text-studio-base flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all border border-white/15">
+<span class="material-symbols-outlined text-[22px]" style="font-variation-settings: 'FILL' 1;">play_arrow</span>
+</button>
+</div>
+<h2 class="font-semibold text-sm text-white truncate tracking-tight group-hover:text-brand transition-colors">
+Dummy
+</h2>
+<p class="text-xs text-studio-muted truncate mt-0.5">Portishead</p>
+</div>
+<div class="mt-3 pt-2.5 border-t border-white/5">
+<div class="w-full bg-white/10 h-1 rounded-full overflow-hidden mb-1.5">
+<div class="bg-white/40 h-full rounded-full" style="width: 18%"></div>
+</div>
+<div class="flex justify-between text-[10px] text-studio-muted font-mono">
+<span>Titel 02 / 11</span>
+<span>Pausiert</span>
+</div>
+</div>
+</article>
+</div>
+</section>
+<!-- SECTION 2: NEU HINZUGEFÜGT (ARCHIV) -->
+<section class="mb-10">
+<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+<div>
+<h2 class="text-lg font-bold tracking-tight text-white">Neu im Archiv</h2>
+<p class="text-xs text-studio-muted mt-0.5">Kürzlich indizierte Master-Aufnahmen</p>
+</div>
+<!-- Discreet Filter Pills -->
+<div class="flex items-center gap-1.5">
+<button class="px-3 py-1 rounded-lg bg-white/10 text-white font-medium text-xs border border-white/10 transition-colors">
+Alle (128)
+</button>
+<button class="px-3 py-1 rounded-lg text-studio-muted hover:text-white hover:bg-white/5 font-medium text-xs transition-colors">
+FLAC Lossless
+</button>
+<button class="px-3 py-1 rounded-lg text-studio-muted hover:text-white hover:bg-white/5 font-medium text-xs transition-colors">
+DSD / SACD
+</button>
+<button class="px-3 py-1 rounded-lg text-studio-muted hover:text-white hover:bg-white/5 font-medium text-xs transition-colors">
+Vinyl Rips
+</button>
+</div>
+</div>
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+<!-- Album 1: Nils Frahm -->
+<div class="group cursor-pointer">
+<div class="relative aspect-square rounded-xl overflow-hidden bg-white/5 mb-2.5 shadow-sm">
+<img class="w-full h-full object-cover group-hover:scale-102 transition-transform duration-300" data-alt="Nils Frahm Music For Animals album visual, ambient conceptual brutalist photograph of vast quiet concrete monolith in fog, stark monochrome with microscopic gray details." src="https://lh3.googleusercontent.com/aida-public/AB6AXuA5jp7eZl3BrQ_bTUOg4g1Oz8hBvS09vPtmq-upfMVFl_Nnxwo55IIuJ2P9dVbFrhlH9ITi6A0LA_R8OkDDcH-j5ukIKNrtu7KhAsEBmuU38DXXBKTJNPyQMgI0jk2U3w_T3xMub8MuJkpCz9-1bBn7WUJOuHyPeonHlsH168wGrNN8ajkUUavFSDYFQq-nRUSdlrEB8Wqts89d0RaXBD8FLwLKpTzwIkQWomso4wk"/>
+<span class="absolute bottom-2 left-2 bg-black/60 backdrop-blur-md text-[10px] font-mono text-studio-muted px-2 py-0.5 rounded border border-white/10">FLAC 24/96</span>
+</div>
+<h3 class="font-semibold text-xs text-white truncate group-hover:text-brand transition-colors">Music For Animals</h3>
+<p class="text-xs text-studio-muted truncate mt-0.5">Nils Frahm</p>
+</div>
+<!-- Album 2: Boards of Canada -->
+<div class="group cursor-pointer">
+<div class="relative aspect-square rounded-xl overflow-hidden bg-white/5 mb-2.5 shadow-sm">
+<img class="w-full h-full object-cover group-hover:scale-102 transition-transform duration-300" data-alt="Boards of Canada Geogaddi cover art, surreal high-contrast solarized orange and dark shadow silhouette, analog tape texture on black void." src="https://lh3.googleusercontent.com/aida-public/AB6AXuBP94NiPzHaSSwocYCkn_52ByHwpqQCFCzdg-Lm2atQI7hrxgLrEty3JsnODbXGMIDzf-dv-RU9DS84BhggYN0sYQN0YkU0mCN4VwQk9CVMnXzadjbo5hViOTsuhAQV4aTwYzbyhpSJ5Uw9etdvgKzvZ50OD1uLcBU0OSzl9hs3vQbFv3vFbPUMO9r-G9iNyKMG1tMlgy84yPfp7y_TJeq0GzRGI_IFhKzF1wDUyHk"/>
+<span class="absolute bottom-2 left-2 bg-black/60 backdrop-blur-md text-[10px] font-mono text-studio-muted px-2 py-0.5 rounded border border-white/10">FLAC 16/44.1</span>
+</div>
+<h3 class="font-semibold text-xs text-white truncate group-hover:text-brand transition-colors">Geogaddi</h3>
+<p class="text-xs text-studio-muted truncate mt-0.5">Boards of Canada</p>
+</div>
+<!-- Album 3: Jon Hopkins -->
+<div class="group cursor-pointer">
+<div class="relative aspect-square rounded-xl overflow-hidden bg-white/5 mb-2.5 shadow-sm">
+<img class="w-full h-full object-cover group-hover:scale-102 transition-transform duration-300" data-alt="Jon Hopkins Singularity album art, cosmic deep space nebula and cosmic geometry rendered in stark ultra-sharp monochrome with pinpoint stars, scientific aesthetics." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDgJuxIHS6XDyuZdwBaZeB8-I-T05j_-EZ0b35eV9a08JKzgv7_VKAjCZJRaOuzsg0UdhurjgQnKvoowDwLqjQ1YFRc5zOswRods33evP2teMRo7rrlWjbVuJ5XngXY5HHULfg8DS1GjISV8mpAultvo9nF7mrsrG4uitx8c0ZGHi6GKUSGJkSO2opzZ7QXXKtbmsyjknV80RjAOnRm80fI7M_5PKls4oBjlzCSvMY"/>
+<span class="absolute bottom-2 left-2 bg-black/60 backdrop-blur-md text-[10px] font-mono text-studio-muted px-2 py-0.5 rounded border border-white/10">FLAC 24/96</span>
+</div>
+<h3 class="font-semibold text-xs text-white truncate group-hover:text-brand transition-colors">Singularity</h3>
+<p class="text-xs text-studio-muted truncate mt-0.5">Jon Hopkins</p>
+</div>
+<!-- Album 4: Ryuichi Sakamoto -->
+<div class="group cursor-pointer">
+<div class="relative aspect-square rounded-xl overflow-hidden bg-white/5 mb-2.5 shadow-sm">
+<img class="w-full h-full object-cover group-hover:scale-102 transition-transform duration-300" data-alt="Ryuichi Sakamoto album 12 minimalist artwork, single graphite circular sound vibration ring against deep matte textured grey concrete canvas, zen brutalist precision." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDuTPzuuVGuQQVB6x0PkSJpS4jsdPuk2qPBDJQV-w08v8d1drhZGQYp5AL5gnwH8DJwclZjZ85_u83gp_iYn-6Lp6dfr2ShRRUe1zO7sFycz_tPEeiHU0QXV7aua0lpS33CkBOQYaukaHfj2HGuBtTVy6dFwBL2p1BFybDxju-JpGA6n58fVKuHxM0SgHshhehFDHtCP7gfxA-6wGdwN27whruixgWqFrAUZRUabHs"/>
+<span class="absolute bottom-2 left-2 bg-black/60 backdrop-blur-md text-[10px] font-mono text-studio-muted px-2 py-0.5 rounded border border-white/10">DSD 128</span>
+</div>
+<h3 class="font-semibold text-xs text-white truncate group-hover:text-brand transition-colors">12</h3>
+<p class="text-xs text-studio-muted truncate mt-0.5">Ryuichi Sakamoto</p>
+</div>
+</div>
+</section>
+<!-- SECTION 3: WIEDERGABEVERLAUF (TABLE) -->
+<section class="mb-6">
+<div class="flex items-center justify-between mb-4">
+<div>
+<h2 class="text-lg font-bold tracking-tight text-white">Wiedergabeverlauf</h2>
+<p class="text-xs text-studio-muted mt-0.5">Bitperfekte Direct-ASIO Audio-Historie</p>
+</div>
+<button class="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-xs font-medium text-studio-muted hover:text-white border border-white/5 transition-colors">
+Historie exportieren
+</button>
+</div>
+<div class="border-t border-white/5">
+<table class="w-full text-left text-xs border-collapse select-none">
+<thead>
+<tr class="text-[11px] font-medium text-studio-muted border-b border-white/5">
+<th class="w-10 py-3 text-center">#</th>
+<th class="py-3">Titel</th>
+<th class="py-3">Künstler</th>
+<th class="py-3 hidden md:table-cell">Album</th>
+<th class="py-3 text-center">Format</th>
+<th class="py-3 text-right hidden lg:table-cell">Bitrate</th>
+<th class="w-16 py-3 text-right pr-2">Dauer</th>
+<th class="w-8 py-3"></th>
+</tr>
+</thead>
+<tbody class="divide-y divide-white/5">
+<!-- Row 1: Playing -->
+<tr class="hover:bg-white/5 transition-colors group">
+<td class="py-3 text-center">
+<span class="material-symbols-outlined text-[15px] text-brand">volume_up</span>
+</td>
+<td class="py-3 font-medium text-brand">
+Ageispolis
+</td>
+<td class="py-3 text-white">Aphex Twin</td>
+<td class="py-3 text-studio-muted truncate max-w-[200px] hidden md:table-cell">Selected Ambient Works 85-92</td>
+<td class="py-3 text-center">
+<span class="font-mono text-[10px] text-brand bg-brand/10 px-2 py-0.5 rounded border border-brand/20">FLAC 24/96</span>
+</td>
+<td class="py-3 text-right font-mono text-studio-muted hidden lg:table-cell">3.140 kbps</td>
+<td class="py-3 text-right font-mono text-brand pr-2">05:23</td>
+<td class="py-3 text-center">
+<button class="w-6 h-6 rounded hover:bg-white/10 text-studio-muted hover:text-white flex items-center justify-center transition-colors">
+<span class="material-symbols-outlined text-[16px]">more_horiz</span>
+</button>
+</td>
+</tr>
+<!-- Row 2: Radiohead -->
+<tr class="hover:bg-white/5 transition-colors group">
+<td class="py-3 text-center font-mono text-studio-muted">2</td>
+<td class="py-3 font-medium text-white group-hover:text-brand transition-colors">15 Step</td>
+<td class="py-3 text-studio-muted">Radiohead</td>
+<td class="py-3 text-studio-muted truncate max-w-[200px] hidden md:table-cell">In Rainbows</td>
+<td class="py-3 text-center">
+<span class="font-mono text-[10px] text-studio-muted bg-white/5 px-2 py-0.5 rounded">DSD 64</span>
+</td>
+<td class="py-3 text-right font-mono text-studio-muted hidden lg:table-cell">5.645 kbps</td>
+<td class="py-3 text-right font-mono text-studio-muted pr-2">03:57</td>
+<td class="py-3 text-center">
+<button class="w-6 h-6 rounded hover:bg-white/10 text-studio-muted hover:text-white flex items-center justify-center transition-colors">
+<span class="material-symbols-outlined text-[16px]">more_horiz</span>
+</button>
+</td>
+</tr>
+<!-- Row 3: Floating Points -->
+<tr class="hover:bg-white/5 transition-colors group">
+<td class="py-3 text-center font-mono text-studio-muted">3</td>
+<td class="py-3 font-medium text-white group-hover:text-brand transition-colors">Movement 6</td>
+<td class="py-3 text-studio-muted">Floating Points, Pharoah Sanders</td>
+<td class="py-3 text-studio-muted truncate max-w-[200px] hidden md:table-cell">Promises</td>
+<td class="py-3 text-center">
+<span class="font-mono text-[10px] text-studio-muted bg-white/5 px-2 py-0.5 rounded">FLAC 24/192</span>
+</td>
+<td class="py-3 text-right font-mono text-studio-muted hidden lg:table-cell">4.620 kbps</td>
+<td class="py-3 text-right font-mono text-studio-muted pr-2">08:50</td>
+<td class="py-3 text-center">
+<button class="w-6 h-6 rounded hover:bg-white/10 text-studio-muted hover:text-white flex items-center justify-center transition-colors">
+<span class="material-symbols-outlined text-[16px]">more_horiz</span>
+</button>
+</td>
+</tr>
+<!-- Row 4: Portishead -->
+<tr class="hover:bg-white/5 transition-colors group">
+<td class="py-3 text-center font-mono text-studio-muted">4</td>
+<td class="py-3 font-medium text-white group-hover:text-brand transition-colors">Sour Times</td>
+<td class="py-3 text-studio-muted">Portishead</td>
+<td class="py-3 text-studio-muted truncate max-w-[200px] hidden md:table-cell">Dummy</td>
+<td class="py-3 text-center">
+<span class="font-mono text-[10px] text-studio-muted bg-white/5 px-2 py-0.5 rounded">FLAC 16/44.1</span>
+</td>
+<td class="py-3 text-right font-mono text-studio-muted hidden lg:table-cell">890 kbps</td>
+<td class="py-3 text-right font-mono text-studio-muted pr-2">04:14</td>
+<td class="py-3 text-center">
+<button class="w-6 h-6 rounded hover:bg-white/10 text-studio-muted hover:text-white flex items-center justify-center transition-colors">
+<span class="material-symbols-outlined text-[16px]">more_horiz</span>
+</button>
+</td>
+</tr>
+<!-- Row 5: Brian Eno -->
+<tr class="hover:bg-white/5 transition-colors group">
+<td class="py-3 text-center font-mono text-studio-muted">5</td>
+<td class="py-3 font-medium text-white group-hover:text-brand transition-colors">Emerald and Stone</td>
+<td class="py-3 text-studio-muted">Brian Eno</td>
+<td class="py-3 text-studio-muted truncate max-w-[200px] hidden md:table-cell">Small Craft on a Milk Sea</td>
+<td class="py-3 text-center">
+<span class="font-mono text-[10px] text-studio-muted bg-white/5 px-2 py-0.5 rounded">FLAC 24/44.1</span>
+</td>
+<td class="py-3 text-right font-mono text-studio-muted hidden lg:table-cell">1.420 kbps</td>
+<td class="py-3 text-right font-mono text-studio-muted pr-2">02:12</td>
+<td class="py-3 text-center">
+<button class="w-6 h-6 rounded hover:bg-white/10 text-studio-muted hover:text-white flex items-center justify-center transition-colors">
+<span class="material-symbols-outlined text-[16px]">more_horiz</span>
+</button>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section></main>
+</div>
+<!-- PERSISTENT CLEAN HIFI PLAYER BAR (BOTTOM DOCK) -->
+<footer class="fixed bottom-3 left-4 right-4 h-16 bg-studio-base/85 backdrop-blur-2xl border border-white/10 rounded-2xl z-50 px-5 select-none flex items-center justify-between shadow-2xl shadow-black/50">
+<!-- Left: Track Details -->
+<div class="flex items-center gap-3 w-1/4 min-w-[240px]">
+<div class="w-10 h-10 rounded-lg bg-white/5 border border-white/10 overflow-hidden flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[20px] text-brand">album</span>
+</div>
+<div class="flex flex-col min-w-0 pr-2">
+<span class="text-xs font-semibold text-white truncate tracking-tight hover:underline cursor-pointer">
+Pneuma (Live Paris 2024)
+</span>
+<span class="text-[11px] text-studio-muted truncate">TOOL — Fear Inoculum</span>
+<span class="text-[10px] font-mono text-brand/80">FLAC 96k · 24bit</span>
+</div>
+<button class="w-7 h-7 rounded-full hover:bg-white/5 flex items-center justify-center text-studio-muted hover:text-rose-400 transition-colors shrink-0">
+<span class="material-symbols-outlined text-[18px]">favorite</span>
+</button>
+</div>
+<!-- Center: Playback Controls & Scrubber -->
+<div class="flex flex-col items-center justify-center flex-1 max-w-xl px-4">
+<div class="flex items-center gap-3 mb-1">
+<button class="w-7 h-7 rounded-full hover:bg-white/5 flex items-center justify-center text-studio-muted hover:text-white transition-colors">
+<span class="material-symbols-outlined text-[17px]">shuffle</span>
+</button>
+<button class="w-7 h-7 rounded-full hover:bg-white/5 flex items-center justify-center text-studio-muted hover:text-white transition-colors">
+<span class="material-symbols-outlined text-[20px]">skip_previous</span>
+</button>
+<button class="w-8 h-8 rounded-full bg-white text-studio-base flex items-center justify-center hover:bg-white/90 active:scale-95 transition-all">
+<span class="material-symbols-outlined text-[22px]" style="font-variation-settings: 'FILL' 1;">play_arrow</span>
+</button>
+<button class="w-7 h-7 rounded-full hover:bg-white/5 flex items-center justify-center text-studio-muted hover:text-white transition-colors">
+<span class="material-symbols-outlined text-[20px]">skip_next</span>
+</button>
+<button class="w-7 h-7 rounded-full hover:bg-white/5 flex items-center justify-center text-studio-muted hover:text-white transition-colors">
+<span class="material-symbols-outlined text-[17px]">repeat</span>
+</button>
+</div>
+<div class="w-full flex items-center gap-2.5 font-mono text-[11px] text-studio-muted">
+<span class="text-[10px]">01:42</span>
+<div class="relative flex-1 h-2 flex items-center cursor-pointer group">
+<div class="w-full h-1 bg-white/10 rounded-full group-hover:h-1.5 transition-all overflow-hidden relative">
+<div class="absolute left-0 top-0 bottom-0 bg-brand rounded-full" style="width: 39%"></div>
+</div>
+</div>
+<span class="text-[10px]">04:18</span>
+</div>
+</div>
+<!-- Right: Volume & Auxiliary Controls -->
+<div class="flex items-center justify-end gap-3 w-1/4 min-w-[240px]">
+<button class="w-7 h-7 rounded-full hover:bg-white/5 flex items-center justify-center text-studio-muted hover:text-white transition-colors" title="Warteschlange">
+<span class="material-symbols-outlined text-[18px]">queue_music</span>
+</button>
+<div class="flex items-center gap-2 pl-2 border-l border-white/10">
+<button class="text-studio-muted hover:text-white">
+<span class="material-symbols-outlined text-[18px]">volume_up</span>
+</button>
+<div class="w-16 h-2 flex items-center cursor-pointer group relative">
+<div class="w-full h-1 bg-white/10 rounded-full group-hover:h-1.5 transition-all overflow-hidden">
+<div class="h-full bg-white/80 rounded-full" style="width: 72%"></div>
+</div>
+</div>
+</div>
+<button class="w-7 h-7 rounded-full hover:bg-white/5 flex items-center justify-center text-studio-muted hover:text-white transition-colors" title="Vollbild">
+<span class="material-symbols-outlined text-[18px]">fullscreen</span>
+</button>
+</div>
+</footer>
+</body></html>

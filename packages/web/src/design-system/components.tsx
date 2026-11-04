@@ -325,9 +325,10 @@ export interface CoverProps {
   title: string;
   subtitle?: string | undefined;
   tint?: ArtworkTintId | undefined;
-  size?: 'sm' | 'md' | 'lg' | 'xl' | undefined;
+  size?: 'sm' | 'md' | 'lg' | 'xl' | 'fill' | undefined;
   imageUrl?: string | null | undefined;
   src?: string | null | undefined;
+  className?: string | undefined;
 }
 
 const TINT_PALETTES: Record<
@@ -335,32 +336,32 @@ const TINT_PALETTES: Record<
   { bgStart: string; bgEnd: string; ring: string; center: string }
 > = {
   amber: {
-    bgStart: '#2b1810',
-    bgEnd: '#141115',
-    ring: '#e07a3c',
-    center: '#f4c095',
+    bgStart: '#2d2112',
+    bgEnd: '#141316',
+    ring: '#e5a93c',
+    center: '#f2b954',
   },
   cobalt: {
-    bgStart: '#101d33',
-    bgEnd: '#0f131c',
-    ring: '#4484e4',
+    bgStart: '#132238',
+    bgEnd: '#11141c',
+    ring: '#4b8be8',
     center: '#9dc0f5',
   },
   emerald: {
-    bgStart: '#0f2920',
-    bgEnd: '#0e1514',
-    ring: '#3ea87a',
+    bgStart: '#102a21',
+    bgEnd: '#111615',
+    ring: '#34d399',
     center: '#9be0c2',
   },
   rose: {
-    bgStart: '#2d141d',
-    bgEnd: '#151116',
-    ring: '#d65c76',
+    bgStart: '#2f1520',
+    bgEnd: '#151217',
+    ring: '#e0637e',
     center: '#f2a7b8',
   },
   slate: {
-    bgStart: '#1d222b',
-    bgEnd: '#111318',
+    bgStart: '#1f242d',
+    bgEnd: '#121418',
     ring: '#8a94a6',
     center: '#d0d5df',
   },
@@ -373,24 +374,27 @@ export function Cover({
   size = 'md',
   imageUrl,
   src,
+  className = '',
 }: CoverProps) {
   const sizeClasses =
     size === 'sm'
-      ? 'w-11 h-11 rounded-md'
+      ? 'w-10 h-10 rounded-lg'
       : size === 'md'
-        ? 'w-16 h-16 rounded-lg'
+        ? 'w-16 h-16 rounded-xl'
         : size === 'lg'
           ? 'w-36 h-36 rounded-xl'
-          : 'w-64 h-64 sm:w-72 sm:h-72 rounded-2xl';
+          : size === 'fill'
+            ? 'w-full h-full rounded-xl'
+            : 'w-64 h-64 sm:w-72 sm:h-72 rounded-2xl';
 
   const palette = TINT_PALETTES[tint];
-  const resolvedSrc =
-    imageUrl && !imageUrl.startsWith('/api/v1/cover/') ? imageUrl : undefined;
+  const candidateUrl = src ?? imageUrl;
+  const resolvedSrc = candidateUrl ? candidateUrl : undefined;
   const [useFallbackSvg, setUseFallbackSvg] = useState(false);
 
   return (
     <div
-      className={`relative shrink-0 select-none overflow-hidden border border-white/10 ${sizeClasses}`}
+      className={`relative shrink-0 select-none overflow-hidden border border-white/10 bg-studio-elevated ${sizeClasses} ${className}`.trim()}
       aria-label={
         subtitle ? `${title} by ${subtitle} cover art` : `${title} cover art`
       }
@@ -429,27 +433,36 @@ export function Cover({
           <circle
             cx="60"
             cy="60"
-            r="42"
+            r="44"
             fill="none"
             stroke={palette.ring}
-            strokeOpacity="0.28"
+            strokeOpacity="0.22"
             strokeWidth="1.25"
           />
           <circle
             cx="60"
             cy="60"
-            r="28"
+            r="31"
             fill="none"
             stroke={palette.ring}
-            strokeOpacity="0.45"
+            strokeOpacity="0.38"
             strokeWidth="1"
           />
           <circle
             cx="60"
             cy="60"
-            r="11"
+            r="19"
+            fill="none"
+            stroke={palette.ring}
+            strokeOpacity="0.25"
+            strokeWidth="0.75"
+          />
+          <circle
+            cx="60"
+            cy="60"
+            r="11.5"
             fill={palette.ring}
-            fillOpacity="0.85"
+            fillOpacity="0.88"
           />
           <circle cx="60" cy="60" r="3.5" fill={palette.center} />
         </svg>
@@ -459,7 +472,7 @@ export function Cover({
 }
 
 /* ==========================================================================
-   7. List & TrackRow (Media List with Unboxed Metadata & >=44px Actions)
+   7. List & TrackRow (HiFi Studio Track Row with Mono Format Badge & Actions)
    ========================================================================== */
 export interface TrackRowProps {
   trackNumber?: number | undefined;
@@ -503,46 +516,68 @@ export function TrackRow({
   trailingSlot,
 }: TrackRowProps) {
   const resolvedNum = trackNumber ?? index ?? 1;
-  const resolvedCodec = codec ?? codecBadge ?? 'AUDIO';
+  const resolvedCodec = codec ?? codecBadge ?? 'FLAC';
   const resolvedStarred = isStarred ?? isFavorite ?? false;
   const handlePlay = onPlayToggle ?? onPlay;
   const handleStar = onStarToggle ?? onToggleFavorite;
 
   return (
-    <li className="sn-hairline-b flex items-center justify-between gap-3 rounded-lg px-3 py-2.5 transition-colors last:border-b-0 hover:bg-white/[0.03]">
+    <li
+      className={`group flex items-center justify-between gap-3 border-b border-white/5 px-3 py-2.5 text-xs transition-colors last:border-b-0 ${
+        isPlaying ? 'bg-white/[0.03]' : 'hover:bg-white/[0.04]'
+      }`}
+    >
       <div className="flex min-w-0 flex-1 items-center gap-3">
-        <span className="sn-tabular sn-text-muted w-6 shrink-0 text-right text-xs">
-          {String(resolvedNum).padStart(2, '0')}
+        <span className="sn-tabular w-6 shrink-0 text-right font-mono text-studio-muted">
+          {isPlaying ? (
+            <span
+              className="inline-flex h-3 items-end gap-0.5"
+              aria-hidden="true"
+            >
+              <span className="eq-bar-1 w-0.5 rounded-full bg-brand" />
+              <span className="eq-bar-2 w-0.5 rounded-full bg-brand" />
+              <span className="eq-bar-3 w-0.5 rounded-full bg-brand" />
+            </span>
+          ) : (
+            String(resolvedNum).padStart(2, '0')
+          )}
         </span>
 
         <button
           type="button"
           onClick={handlePlay}
           aria-label={isPlaying ? `Pause ${title}` : `Play ${title}`}
-          className="sn-row-btn flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-md py-1 text-left"
+          className="sn-row-btn flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg py-0.5 text-left"
         >
           <Cover title={album} subtitle={artist} tint={tint} size="sm" />
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 grid grid-cols-1 sm:grid-cols-[1.4fr_1fr_1fr] items-center gap-2">
             <p
-              className={`truncate text-sm font-semibold ${
-                isPlaying ? 'sn-text-accent' : 'sn-text-primary'
+              className={`truncate font-semibold transition-colors ${
+                isPlaying ? 'text-brand' : 'text-white group-hover:text-brand'
               }`}
             >
               {title}
             </p>
-            <p className="sn-text-secondary mt-0.5 truncate text-xs">
-              <span>{artist}</span>
-              <span aria-hidden="true"> · </span>
-              <span>{album}</span>
-              <span aria-hidden="true"> · </span>
-              <span className="sn-tabular sn-text-muted">{resolvedCodec}</span>
+            <p className="truncate text-studio-muted">{artist}</p>
+            <p className="hidden truncate text-studio-muted sm:block">
+              {album}
             </p>
           </div>
         </button>
       </div>
 
-      <div className="flex shrink-0 items-center gap-1">
-        <span className="sn-tabular sn-text-muted mr-2 hidden text-xs sm:inline">
+      <div className="flex shrink-0 items-center gap-2">
+        <span
+          className={`sn-tabular hidden rounded px-1.5 py-0.5 font-mono text-[10px] sm:inline-block ${
+            isPlaying
+              ? 'border border-brand/20 bg-brand/10 text-brand'
+              : 'bg-white/5 text-studio-muted'
+          }`}
+        >
+          {resolvedCodec}
+        </span>
+
+        <span className="sn-tabular w-11 text-right font-mono text-studio-muted">
           {formatDurationSeconds(durationSeconds)}
         </span>
 
@@ -556,7 +591,12 @@ export function TrackRow({
             active={resolvedStarred}
             onClick={handleStar}
           >
-            <span aria-hidden="true" className="text-base leading-none">
+            <span
+              aria-hidden="true"
+              className={`text-sm leading-none ${
+                resolvedStarred ? 'text-brand' : 'text-studio-muted'
+              }`}
+            >
               {resolvedStarred ? '♥' : '♡'}
             </span>
           </IconButton>
@@ -564,7 +604,7 @@ export function TrackRow({
 
         {onAddToQueue && (
           <IconButton label={`Queue ${title}`} onClick={onAddToQueue}>
-            <span aria-hidden="true" className="font-mono text-sm">
+            <span aria-hidden="true" className="font-mono text-xs">
               +Q
             </span>
           </IconButton>
@@ -584,7 +624,10 @@ export function List({
   children: ReactNode;
 }) {
   return (
-    <ul aria-label={ariaLabel} className="divide-y divide-transparent">
+    <ul
+      aria-label={ariaLabel}
+      className="divide-y divide-white/5 border-t border-white/10"
+    >
       {children}
     </ul>
   );

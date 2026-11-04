@@ -49,7 +49,7 @@ export declare function useCatalogLookup(): {
         fileSizeBytes: number;
         fileMtimeMs: number;
         fileHashSha256: string;
-        codec: "flac" | "mp3" | "aac" | "vorbis" | "opus" | "wav";
+        codec: "opus" | "mp3" | "aac" | "flac" | "vorbis" | "wav";
         container: string;
         bitrateKbps: number | null;
         sampleRateHz: number | null;
@@ -113,6 +113,9 @@ export declare function AlbumsView(props: CatalogSharedProps & {
     selectedAlbumId: string | null;
     onClearSelectedAlbum: () => void;
 }): import("react").JSX.Element;
-export declare function SearchCatalogView(props: CatalogSharedProps): import("react").JSX.Element;
+export declare function SearchCatalogView(props: CatalogSharedProps & {
+    externalQuery?: string | undefined;
+    onExternalQueryChange?: ((next: string) => void) | undefined;
+}): import("react").JSX.Element;
 export declare function formatTrackSpecs(track: Track): string;
 //# sourceMappingURL=CatalogViews.d.ts.map

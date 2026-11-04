@@ -61,11 +61,12 @@ export interface CoverProps {
     title: string;
     subtitle?: string | undefined;
     tint?: ArtworkTintId | undefined;
-    size?: 'sm' | 'md' | 'lg' | 'xl' | undefined;
+    size?: 'sm' | 'md' | 'lg' | 'xl' | 'fill' | undefined;
     imageUrl?: string | null | undefined;
     src?: string | null | undefined;
+    className?: string | undefined;
 }
-export declare function Cover({ title, subtitle, tint, size, imageUrl, src, }: CoverProps): import("react").JSX.Element;
+export declare function Cover({ title, subtitle, tint, size, imageUrl, src, className, }: CoverProps): import("react").JSX.Element;
 export interface TrackRowProps {
     trackNumber?: number | undefined;
     index?: number | undefined;
