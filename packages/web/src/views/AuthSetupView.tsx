@@ -104,30 +104,80 @@ const WIZARD_CHAPTERS: ReadonlyArray<{
 ];
 
 const AUDIO_FORMAT_TIERS: ReadonlyArray<{
-  id: 'opus' | 'raw' | 'mp3';
+  id: 'raw' | 'opus' | 'mp3';
   title: string;
   subtitle: string;
   detail: string;
+  defaultKbps: 320 | 512 | 9216;
 }> = [
+  {
+    id: 'raw',
+    title: 'Hi-Res & Studio Lossless',
+    subtitle: 'Bis zu 24-Bit / 192 kHz · 9.216 kbps',
+    detail:
+      'Überträgt FLAC, WAV und ALAC bit-perfekt 1:1 ohne Transcoding an DAC & Endgerät.',
+    defaultKbps: 9216,
+  },
   {
     id: 'opus',
     title: 'High-Efficiency Opus',
-    subtitle: 'Empfohlen für iPhone & WLAN',
+    subtitle: 'iPhone & WLAN · bis 512 kbps',
     detail:
-      'Transparente Klangqualität schon ab 192 kbps bei minimaler Latenz.',
-  },
-  {
-    id: 'raw',
-    title: 'Bit-Perfect Lossless',
-    subtitle: 'Unveränderter Studio-Stream',
-    detail:
-      'Überträgt FLAC, WAV und ALAC ohne Transcoding 1:1 an das Endgerät.',
+      'Transparente Studio-Klangqualität bis 512 kbps bei minimaler Latenz.',
+    defaultKbps: 512,
   },
   {
     id: 'mp3',
     title: 'Universal MP3',
-    subtitle: 'Maximale Kompatibilität',
+    subtitle: 'Maximale Kompatibilität · 320 kbps',
     detail: 'Klassisches Streaming für ältere Receiver, Autoradios & Browser.',
+    defaultKbps: 320,
+  },
+];
+
+export type AudioResolutionKbps = 256 | 320 | 512 | 1411 | 4608 | 9216;
+
+const AUDIO_RESOLUTION_TIERS: ReadonlyArray<{
+  kbps: AudioResolutionKbps;
+  label: string;
+  spec: string;
+  isHiRes: boolean;
+}> = [
+  {
+    kbps: 256,
+    label: '256 kbps',
+    spec: 'High Efficiency',
+    isHiRes: false,
+  },
+  {
+    kbps: 320,
+    label: '320 kbps',
+    spec: 'Extreme Stream',
+    isHiRes: false,
+  },
+  {
+    kbps: 512,
+    label: '512 kbps',
+    spec: 'Studio Opus Max',
+    isHiRes: false,
+  },
+  {
+    kbps: 1411,
+    label: '1.411 kbps',
+    spec: 'CD Lossless · 16-Bit / 44.1 kHz',
+    isHiRes: true,
+  },
+  {
+    kbps: 4608,
+    label: '4.608 kbps',
+    spec: 'Hi-Res · 24-Bit / 96 kHz',
+    isHiRes: true,
+  },
+  {
+    kbps: 9216,
+    label: '9.216 kbps',
+    spec: 'Hi-Res Master · 24-Bit / 192 kHz',
+    isHiRes: true,
   },
 ];
 
@@ -186,13 +236,12 @@ export function AuthSetupView({
   const [isScanning, setIsScanning] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
 
-  // Step 5: Optional server settings
+  // Step 5: Optional server settings (Hi-Res Lossless up to 9216 kbps supported)
   const [defaultTranscodeFormat, setDefaultTranscodeFormat] = useState<
     'opus' | 'mp3' | 'raw'
-  >('opus');
-  const [defaultTranscodeBitrate, setDefaultTranscodeBitrate] = useState<
-    128 | 192 | 256 | 320
-  >(192);
+  >('raw');
+  const [defaultTranscodeBitrate, setDefaultTranscodeBitrate] =
+    useState<AudioResolutionKbps>(9216);
   const [metadataLookupEnabled, setMetadataLookupEnabled] = useState(false);
   const [preferEmbeddedArt, setPreferEmbeddedArt] = useState(true);
   const [isSavingSettings, setIsSavingSettings] = useState(false);
@@ -713,16 +762,11 @@ export function AuthSetupView({
             {/* Compact Window Header */}
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-[9px] bg-gradient-to-br from-[#fa243c] to-[#d70015] flex items-center justify-center text-white shadow-md shadow-brand/25 shrink-0">
-                  <svg
-                    className="w-4 h-4"
-                    fill="currentColor"
-                    viewBox="0 0 24 24"
-                    aria-hidden="true"
-                  >
-                    <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
-                  </svg>
-                </div>
+                <img
+                  src="/sonora-logo.png"
+                  alt={`${brandName} Logo`}
+                  className="w-8 h-8 rounded-[9px] object-cover shadow-md border border-white/10 shrink-0"
+                />
                 <span className="font-bold text-base tracking-tight text-white">
                   {brandName}
                 </span>
@@ -1310,6 +1354,7 @@ export function AuthSetupView({
                               type="button"
                               onClick={() => {
                                 setDefaultTranscodeFormat(tier.id);
+                                setDefaultTranscodeBitrate(tier.defaultKbps);
                               }}
                               className={`text-left rounded-2xl p-3.5 border transition cursor-pointer flex flex-col justify-between gap-1.5 ${
                                 selected
@@ -1333,25 +1378,71 @@ export function AuthSetupView({
                         })}
                       </div>
 
-                      {defaultTranscodeFormat !== 'raw' ? (
-                        <div className="grid grid-cols-4 gap-2">
-                          {([128, 192, 256, 320] as const).map((kbps) => (
-                            <Button
-                              key={kbps}
-                              variant={
-                                defaultTranscodeBitrate === kbps
-                                  ? 'primary'
-                                  : 'secondary'
-                              }
-                              onClick={() => {
-                                setDefaultTranscodeBitrate(kbps);
-                              }}
-                            >
-                              {String(kbps)} kbps
-                            </Button>
-                          ))}
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-white">
+                            Audio-Auflösung &amp; Bitrate
+                          </span>
+                          <span className="text-[11px] font-medium text-brand sn-tabular">
+                            {defaultTranscodeBitrate >= 1411
+                              ? 'Bit-Perfect Lossless / Hi-Res aktiv'
+                              : `${String(defaultTranscodeBitrate)} kbps Transcoding`}
+                          </span>
                         </div>
-                      ) : null}
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                          {AUDIO_RESOLUTION_TIERS.map((res) => {
+                            const isSelected =
+                              defaultTranscodeBitrate === res.kbps;
+                            return (
+                              <button
+                                key={res.kbps}
+                                type="button"
+                                onClick={() => {
+                                  setDefaultTranscodeBitrate(res.kbps);
+                                  if (res.kbps >= 1411) {
+                                    setDefaultTranscodeFormat('raw');
+                                  } else if (res.kbps === 512) {
+                                    setDefaultTranscodeFormat('opus');
+                                  } else if (defaultTranscodeFormat === 'raw') {
+                                    setDefaultTranscodeFormat('opus');
+                                  }
+                                }}
+                                className={`rounded-2xl px-3.5 py-2.5 border text-left transition cursor-pointer flex flex-col justify-between ${
+                                  isSelected
+                                    ? 'bg-brand border-brand text-white shadow-md shadow-brand/25'
+                                    : 'bg-white/[0.04] border-white/10 text-white hover:bg-white/[0.08]'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-1.5">
+                                  <span className="text-xs font-bold sn-tabular">
+                                    {res.label}
+                                  </span>
+                                  {res.isHiRes ? (
+                                    <span
+                                      className={`text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded ${
+                                        isSelected
+                                          ? 'bg-black/25 text-white'
+                                          : 'bg-brand/15 text-brand'
+                                      }`}
+                                    >
+                                      {res.kbps >= 4608 ? 'Hi-Res' : 'Lossless'}
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <span
+                                  className={`text-[10px] mt-0.5 truncate ${
+                                    isSelected
+                                      ? 'text-white/90 font-medium'
+                                      : 'text-studio-muted'
+                                  }`}
+                                >
+                                  {res.spec}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
 
                       <div className="space-y-2">
                         <button

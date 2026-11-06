@@ -67,6 +67,19 @@ export interface CoverProps {
     className?: string | undefined;
 }
 export declare function Cover({ title, subtitle, tint, size, imageUrl, src, className, }: CoverProps): import("react").JSX.Element;
+export interface TrackQualityInput {
+    codec?: string | null | undefined;
+    sampleRateHz?: number | null | undefined;
+    bitsPerSample?: number | null | undefined;
+    bitrateKbps?: number | null | undefined;
+}
+export declare function isTrackHiRes(input: TrackQualityInput): boolean;
+export declare function formatTrackHiResBadge(input: TrackQualityInput): string;
+export declare function HiResBadge({ active, label, detail, }: {
+    active?: boolean | undefined;
+    label?: string | undefined;
+    detail?: string | undefined;
+}): import("react").JSX.Element;
 export interface TrackRowProps {
     trackNumber?: number | undefined;
     index?: number | undefined;
@@ -75,6 +88,10 @@ export interface TrackRowProps {
     album?: string | undefined;
     codec?: string | undefined;
     codecBadge?: string | undefined;
+    isHiRes?: boolean | undefined;
+    sampleRateHz?: number | null | undefined;
+    bitsPerSample?: number | null | undefined;
+    bitrateKbps?: number | null | undefined;
     durationSeconds: number;
     tint?: ArtworkTintId | undefined;
     isPlaying?: boolean | undefined;
@@ -87,7 +104,7 @@ export interface TrackRowProps {
     onAddToQueue?: (() => void) | undefined;
     trailingSlot?: ReactNode | undefined;
 }
-export declare function TrackRow({ trackNumber, index, title, artist, album, codec, codecBadge, durationSeconds, tint, isPlaying, isStarred, isFavorite, onPlayToggle, onPlay, onStarToggle, onToggleFavorite, onAddToQueue, trailingSlot, }: TrackRowProps): import("react").JSX.Element;
+export declare function TrackRow({ trackNumber, index, title, artist, album, codec, codecBadge, isHiRes, sampleRateHz, bitsPerSample, bitrateKbps, durationSeconds, tint, isPlaying, isStarred, isFavorite, onPlayToggle, onPlay, onStarToggle, onToggleFavorite, onAddToQueue, trailingSlot, }: TrackRowProps): import("react").JSX.Element;
 export declare function List({ ariaLabel, children, }: {
     ariaLabel: string;
     children: ReactNode;

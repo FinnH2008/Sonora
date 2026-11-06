@@ -10,14 +10,17 @@ export const TranscodeFormatSchema = z.enum(['opus', 'mp3', 'aac']);
 export type TranscodeFormat = z.infer<typeof TranscodeFormatSchema>;
 
 export const ALLOWED_TRANSCODE_BITRATES = [
-  32, 48, 64, 96, 128, 160, 192, 256, 320,
+  32, 48, 64, 96, 128, 160, 192, 256, 320, 512,
 ] as const;
+
+export const HIRES_LOSSLESS_BITRATES = [1411, 4608, 9216] as const;
 
 export interface TranscodeProfile {
   format: TranscodeFormat;
   contentType: string;
   extension: string;
   defaultBitrateKbps: number;
+  maxBitrateKbps: number;
 }
 
 export const TRANSCODE_PROFILES: Record<TranscodeFormat, TranscodeProfile> = {
@@ -25,19 +28,22 @@ export const TRANSCODE_PROFILES: Record<TranscodeFormat, TranscodeProfile> = {
     format: 'opus',
     contentType: 'audio/ogg; codecs=opus',
     extension: 'ogg',
-    defaultBitrateKbps: 128,
+    defaultBitrateKbps: 256,
+    maxBitrateKbps: 512,
   },
   mp3: {
     format: 'mp3',
     contentType: 'audio/mpeg',
     extension: 'mp3',
-    defaultBitrateKbps: 192,
+    defaultBitrateKbps: 320,
+    maxBitrateKbps: 320,
   },
   aac: {
     format: 'aac',
     contentType: 'audio/mp4',
     extension: 'm4a',
-    defaultBitrateKbps: 128,
+    defaultBitrateKbps: 256,
+    maxBitrateKbps: 512,
   },
 };
 
@@ -45,18 +51,23 @@ export function normalizeTranscodeBitrate(
   format: TranscodeFormat,
   requestedKbps?: number,
 ): number {
+  const profile = TRANSCODE_PROFILES[format];
   if (
     requestedKbps === undefined ||
     !Number.isFinite(requestedKbps) ||
     requestedKbps <= 0
   ) {
-    return TRANSCODE_PROFILES[format].defaultBitrateKbps;
+    return profile.defaultBitrateKbps;
   }
-  const clamped = Math.max(32, Math.min(320, Math.round(requestedKbps)));
-  // Snap to nearest allowed bitrate
+  const clamped = Math.max(
+    32,
+    Math.min(profile.maxBitrateKbps, Math.round(requestedKbps)),
+  );
+  // Snap to nearest allowed bitrate not exceeding the codec's maxBitrateKbps
   let best: number = ALLOWED_TRANSCODE_BITRATES[0];
   let bestDiff = Math.abs(clamped - best);
   for (const candidate of ALLOWED_TRANSCODE_BITRATES) {
+    if (candidate > profile.maxBitrateKbps) continue;
     const diff = Math.abs(clamped - candidate);
     if (diff < bestDiff) {
       best = candidate;
@@ -75,7 +86,14 @@ export function buildFfmpegArgs(
   format: TranscodeFormat,
   bitrateKbps: number,
 ): string[] {
-  const rateArg = `${String(bitrateKbps)}k`;
+  // libopus caps stereo bitrate at 510k in ffmpeg
+  const effectiveKbps =
+    format === 'opus'
+      ? Math.min(510, bitrateKbps)
+      : format === 'mp3'
+        ? Math.min(320, bitrateKbps)
+        : Math.min(512, bitrateKbps);
+  const rateArg = `${String(effectiveKbps)}k`;
   const baseArgs = [
     '-hide_banner',
     '-loglevel',

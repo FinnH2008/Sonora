@@ -15,5 +15,6 @@ export declare function evaluatePasswordStrength(password: string): {
     score: number;
     label: string;
 };
+export type AudioResolutionKbps = 256 | 320 | 512 | 1411 | 4608 | 9216;
 export declare function AuthSetupView({ brandName, setupRequired, setupTokenRequired, theme, onToggleTheme, onAuthenticated, onJoinPartyCode, initialWizardOpen, }: AuthSetupViewProps): import("react").JSX.Element;
 //# sourceMappingURL=AuthSetupView.d.ts.map

@@ -1331,7 +1331,12 @@ export function registerSubsonicRoutes(
             );
           }
 
-          if (rawFormat === 'raw' && (!maxBitRate || maxBitRate <= 0)) {
+          if (
+            (rawFormat === 'raw' && (!maxBitRate || maxBitRate <= 0)) ||
+            rawFormat === 'flac' ||
+            rawFormat === 'hires' ||
+            maxBitRate >= 1411
+          ) {
             const contentType = resolveAudioContentType(
               track.codec,
               safeFilePath,

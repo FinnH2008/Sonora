@@ -27,6 +27,9 @@ import {
   IconButton,
   Input,
   Slider,
+  formatTrackHiResBadge,
+  HiResBadge,
+  isTrackHiRes,
   Tabs,
   useToast,
 } from '../design-system/components.js';
@@ -388,9 +391,12 @@ export function PlayerProvider({
   const buildTrackStreamUrl = useCallback(
     (trackId: string, format: StreamFormatProfile): string => {
       if (format === 'raw') {
-        return sonoraApi.getStreamUrl(trackId, { format: 'raw' });
+        return sonoraApi.getStreamUrl(trackId, {
+          format: 'raw',
+          maxBitrate: 9216,
+        });
       }
-      const defaultBitrate = format === 'opus' ? 128 : 192;
+      const defaultBitrate = format === 'opus' ? 512 : 320;
       return sonoraApi.getStreamUrl(trackId, {
         format,
         maxBitrate: defaultBitrate,
@@ -1178,6 +1184,14 @@ export function PlayerProvider({
                     <h4 className="font-semibold text-white text-[13px] truncate group-hover:text-brand transition-colors">
                       {currentItem.track.title}
                     </h4>
+                    {streamFormat === 'raw' &&
+                    isTrackHiRes(currentItem.track) ? (
+                      <HiResBadge
+                        active={isPlaying}
+                        label="HI-RES"
+                        detail={formatTrackHiResBadge(currentItem.track)}
+                      />
+                    ) : null}
                   </div>
                   <p className="text-[12px] text-studio-muted truncate">
                     {currentItem.artistCredit ?? 'Künstler'}
@@ -1354,7 +1368,7 @@ export function PlayerProvider({
               </div>
             </div>
 
-            {/* Right: Lossless Pill, Volume & Full-Screen Toggle */}
+            {/* Right: Hi-Res / Lossless Pill, Volume & Full-Screen Toggle */}
             <div className="flex items-center justify-end gap-3 sm:w-1/4 shrink-0">
               <button
                 type="button"
@@ -1362,11 +1376,11 @@ export function PlayerProvider({
                   setSheetTab('effects');
                   setPlayerSheetOpen(true);
                 }}
-                title="Klang & Lossless-Qualität"
-                className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/[0.06] hover:bg-white/[0.12] text-[10px] font-semibold tracking-wider uppercase text-studio-muted hover:text-white transition cursor-pointer"
+                title="Hi-Res Audio & Klang-Qualität"
+                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-400/12 hover:bg-amber-400/20 border border-amber-400/30 text-[10px] font-bold tracking-wider uppercase text-amber-300 transition cursor-pointer"
               >
                 <svg
-                  className="w-3.5 h-3.5 text-brand"
+                  className="w-3.5 h-3.5 text-amber-300"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -1383,7 +1397,11 @@ export function PlayerProvider({
                   {activePreset.presetId !== 'off' && !isEffectBypassed
                     ? getBuiltInAudioPresetEntry(activePreset.presetId)
                         .shortLabel
-                    : 'Lossless'}
+                    : streamFormat === 'raw' && isTrackHiRes(currentItem.track)
+                      ? formatTrackHiResBadge(currentItem.track)
+                      : streamFormat === 'opus'
+                        ? 'OPUS 512K'
+                        : `${streamFormat.toUpperCase()} 320K`}
                 </span>
               </button>
 
@@ -1454,20 +1472,18 @@ export function PlayerProvider({
           /* Standby Apple Music Player Bar when no track is loaded yet */
           <>
             <div className="flex items-center gap-3.5 flex-1 sm:w-1/3 min-w-0">
-              <div className="w-11 h-11 rounded-[10px] bg-white/[0.06] flex items-center justify-center text-studio-muted shrink-0">
-                <svg
-                  className="w-5 h-5"
-                  fill="currentColor"
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                >
-                  <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
-                </svg>
-              </div>
+              <img
+                src="/sonora-logo.png"
+                alt=""
+                className="w-11 h-11 rounded-[10px] object-cover shadow-md border border-white/10 shrink-0"
+              />
               <div className="min-w-0">
-                <h4 className="font-semibold text-white text-[13px] truncate">
-                  Bereit für Wiedergabe
-                </h4>
+                <div className="flex items-center gap-2">
+                  <h4 className="font-semibold text-white text-[13px] truncate">
+                    Bereit für Wiedergabe
+                  </h4>
+                  <HiResBadge label="HI-RES READY" />
+                </div>
                 <p className="text-[12px] text-studio-muted truncate">
                   Wähle ein Album oder einen Titel zum Abspielen
                 </p>
@@ -1516,8 +1532,8 @@ export function PlayerProvider({
             </div>
 
             <div className="hidden sm:flex items-center justify-end gap-3 sm:w-1/3">
-              <span className="hidden md:inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-studio-muted bg-white/[0.05] px-2.5 py-1 rounded-md">
-                Lossless Audio
+              <span className="hidden md:inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-300 bg-amber-400/12 border border-amber-400/30 px-2.5 py-1 rounded-md">
+                Hi-Res Lossless · 9.216 kbps
               </span>
             </div>
           </>
@@ -1596,10 +1612,15 @@ export function PlayerProvider({
                   />
                 </svg>
                 <span>
-                  Lossless · {currentItem.track.codec.toUpperCase()}{' '}
-                  {currentItem.track.sampleRateHz
-                    ? `${String(Math.round(currentItem.track.sampleRateHz / 100) / 10)} kHz`
-                    : '24-Bit'}
+                  {streamFormat === 'raw'
+                    ? `Hi-Res Lossless · ${currentItem.track.codec.toUpperCase()} ${
+                        currentItem.track.sampleRateHz
+                          ? `${String(Math.round(currentItem.track.sampleRateHz / 100) / 10)} kHz`
+                          : '24-Bit / 192 kHz'
+                      }`
+                    : streamFormat === 'opus'
+                      ? 'Studio Opus · 512 kbps'
+                      : `${streamFormat.toUpperCase()} · 320 kbps`}
                 </span>
               </div>
             </div>
@@ -1677,16 +1698,39 @@ export function PlayerProvider({
                   <div className="lg:col-span-6 flex flex-col justify-center space-y-7">
                     {/* Track Identity & Favorite */}
                     <div className="flex items-start justify-between gap-4">
-                      <div className="min-w-0 flex-1">
-                        <h2 className="text-2xl sm:text-4xl font-bold text-white tracking-tight truncate">
-                          {currentItem.track.title}
-                        </h2>
-                        <p className="text-lg sm:text-xl font-medium text-white/75 truncate mt-1">
-                          {currentItem.artistCredit ?? 'Sonora Studio'}
-                          {currentItem.albumTitle
-                            ? ` — ${currentItem.albumTitle}`
-                            : ''}
-                        </p>
+                      <div className="min-w-0 flex-1 space-y-2">
+                        <div>
+                          <h2 className="text-2xl sm:text-4xl font-bold text-white tracking-tight truncate">
+                            {currentItem.track.title}
+                          </h2>
+                          <p className="text-lg sm:text-xl font-medium text-white/75 truncate mt-1">
+                            {currentItem.artistCredit ?? 'Sonora Studio'}
+                            {currentItem.albumTitle
+                              ? ` — ${currentItem.albumTitle}`
+                              : ''}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {streamFormat === 'raw' &&
+                          isTrackHiRes(currentItem.track) ? (
+                            <HiResBadge
+                              active
+                              label={formatTrackHiResBadge(currentItem.track)}
+                            />
+                          ) : null}
+                          <span className="inline-flex items-center gap-1.5 rounded bg-white/[0.08] px-2 py-0.5 text-[11px] font-medium text-white/80 sn-tabular">
+                            {currentItem.track.codec.toUpperCase()}
+                            {currentItem.track.sampleRateHz
+                              ? ` · ${String(Math.round(currentItem.track.sampleRateHz / 100) / 10)} kHz`
+                              : ' · 24-Bit'}
+                            {streamFormat === 'raw'
+                              ? ' · Bit-Perfect Direct'
+                              : streamFormat === 'opus'
+                                ? ' · 512 kbps Opus'
+                                : ' · 320 kbps'}
+                          </span>
+                        </div>
                       </div>
 
                       <button
@@ -1940,6 +1984,76 @@ export function PlayerProvider({
               ) : sheetTab === 'effects' ? (
                 /* Full Real-Time Web Audio Effect Presets & Parameter Studio Tab */
                 <div className="space-y-4">
+                  {/* Live Streaming Resolution & Hi-Res Selector */}
+                  <div className="sn-surface space-y-3 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-sm font-semibold">
+                          Streaming-Auflösung &amp; Hi-Res Lossless
+                        </h4>
+                        <p className="sn-text-secondary text-xs">
+                          Wähle zwischen unkomprimiertem Hi-Res Master (bis
+                          24-Bit / 192 kHz · 9.216 kbps) und adaptiven
+                          Hochbitraten-Streams.
+                        </p>
+                      </div>
+                      <span className="sn-tabular rounded-md bg-brand/15 px-2.5 py-1 text-xs font-bold text-brand">
+                        {streamFormat === 'raw'
+                          ? '9.216 kbps · Hi-Res Lossless'
+                          : streamFormat === 'opus'
+                            ? '512 kbps · Studio Opus'
+                            : '320 kbps · Extreme'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {(
+                        [
+                          {
+                            id: 'raw',
+                            title: 'Hi-Res Lossless',
+                            sub: 'Bis 9.216 kbps · 24-Bit / 192 kHz',
+                          },
+                          {
+                            id: 'opus',
+                            title: 'Studio Opus',
+                            sub: '512 kbps · Ultra Low-Latency',
+                          },
+                          {
+                            id: 'aac',
+                            title: 'Apple AAC',
+                            sub: '320 kbps · AirPlay / iOS',
+                          },
+                          {
+                            id: 'mp3',
+                            title: 'Extreme MP3',
+                            sub: '320 kbps · Universal',
+                          },
+                        ] as const
+                      ).map((tier) => {
+                        const active = streamFormat === tier.id;
+                        return (
+                          <button
+                            key={tier.id}
+                            type="button"
+                            onClick={() => {
+                              setStreamFormat(tier.id);
+                            }}
+                            className={`rounded-xl border p-3 text-left transition cursor-pointer ${
+                              active
+                                ? 'border-brand bg-brand/15 text-white'
+                                : 'border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] text-white/80 hover:text-white'
+                            }`}
+                          >
+                            <p className="text-xs font-bold">{tier.title}</p>
+                            <p className="text-[11px] text-studio-muted mt-0.5 sn-tabular">
+                              {tier.sub}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   {/* Preset Catalog Grid */}
                   <div className="sn-surface space-y-3 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">

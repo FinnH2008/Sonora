@@ -203,4 +203,18 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(matrix[6]?.[6]).toBe(true);
     expect(matrix[3]?.[3]).toBe(true);
   });
+
+  it('accurately detects Hi-Res and Lossless track quality and formats badges', async () => {
+    const { isTrackHiRes, formatTrackHiResBadge } =
+      await import('../design-system/components.js');
+    expect(isTrackHiRes({ codec: 'flac', sampleRateHz: 96000 })).toBe(true);
+    expect(isTrackHiRes({ codec: 'wav', sampleRateHz: 48000 })).toBe(true);
+    expect(isTrackHiRes({ codec: 'mp3', bitrateKbps: 320 })).toBe(false);
+    expect(formatTrackHiResBadge({ codec: 'flac', sampleRateHz: 96000 })).toBe(
+      'HI-RES · 96 kHz',
+    );
+    expect(formatTrackHiResBadge({ codec: 'mp3', bitrateKbps: 320 })).toBe(
+      'MP3',
+    );
+  });
 });

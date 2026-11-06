@@ -555,22 +555,11 @@ function StudioShellFrame({
             }}
             className="group flex items-center gap-3 px-2 py-1 cursor-pointer text-left w-full"
           >
-            <div className="w-8 h-8 rounded-[10px] bg-gradient-to-br from-[#fa243c] to-[#ff5e78] flex items-center justify-center text-white shadow-md shadow-[#fa243c]/25 transition-transform duration-300 group-hover:scale-105 group-active:scale-95">
-              <svg
-                className="w-4 h-4"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.4"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"
-                />
-              </svg>
-            </div>
+            <img
+              src="/sonora-logo.png"
+              alt={`${brandName} Logo`}
+              className="w-8 h-8 rounded-[10px] object-cover shadow-md border border-white/10 transition-transform duration-300 group-hover:scale-105 group-active:scale-95 shrink-0"
+            />
             <span className="font-bold text-[17px] tracking-tight text-white">
               {brandName}
             </span>
@@ -922,22 +911,11 @@ function StudioShellFrame({
             }}
             className="lg:hidden flex items-center gap-2 cursor-pointer"
           >
-            <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-[#fa243c] to-[#ff5e78] flex items-center justify-center text-white shadow-sm">
-              <svg
-                className="w-3.5 h-3.5"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.4"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"
-                />
-              </svg>
-            </div>
+            <img
+              src="/sonora-logo.png"
+              alt={`${brandName} Logo`}
+              className="w-7 h-7 rounded-lg object-cover shadow-sm border border-white/10 shrink-0"
+            />
             <span className="font-bold text-sm tracking-tight text-white">
               {brandName}
             </span>

@@ -199,8 +199,11 @@ export function applyReplayGainHeaders(
 }
 
 const StreamQuerySchema = z.object({
-  format: z.enum(['raw', 'opus', 'mp3', 'aac']).optional().default('raw'),
-  maxBitrate: z.coerce.number().int().min(32).max(320).optional(),
+  format: z
+    .enum(['raw', 'flac', 'hires', 'opus', 'mp3', 'aac'])
+    .optional()
+    .default('raw'),
+  maxBitrate: z.coerce.number().int().min(32).max(9216).optional(),
   apiKey: z.string().optional(),
 });
 
@@ -366,9 +369,16 @@ export function registerStreamRoutes(
     applyReplayGainHeaders(reply, track);
 
     const requestedFormat = parsedQuery.data.format;
-    if (requestedFormat === 'raw') {
+    const isHiResOrLossless =
+      requestedFormat === 'raw' ||
+      requestedFormat === 'flac' ||
+      requestedFormat === 'hires' ||
+      (parsedQuery.data.maxBitrate !== undefined &&
+        parsedQuery.data.maxBitrate >= 1411);
+    if (isHiResOrLossless) {
       const contentType = resolveAudioContentType(track.codec, safeFilePath);
       const etag = `"${track.fileHashSha256}-${String(track.fileSizeBytes)}"`;
+      reply.header('X-Sonora-Stream-Quality', 'Hi-Res-Lossless');
       return serveSeekableFile(
         request,
         reply,

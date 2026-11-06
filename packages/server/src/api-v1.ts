@@ -2259,7 +2259,7 @@ export function registerApiV1Routes(
           year: item.year,
           genres: item.genres,
           durationMs: item.durationMs,
-          sampleRateHz: 16000,
+          sampleRateHz: 48000,
           channels: 1,
           frequencyHz: item.frequencyHz,
           chordFrequenciesHz: item.chordFrequenciesHz,

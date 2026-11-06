@@ -268,10 +268,10 @@ export function AdminConsoleView() {
   // Server settings form state
   const [transcodeFormat, setTranscodeFormat] = useState<
     'opus' | 'mp3' | 'raw'
-  >('opus');
+  >('raw');
   const [transcodeBitrate, setTranscodeBitrate] = useState<
-    128 | 192 | 256 | 320
-  >(192);
+    256 | 320 | 512 | 1411 | 4608 | 9216
+  >(9216);
   const [metadataLookup, setMetadataLookup] = useState(false);
   const [preferEmbeddedArt, setPreferEmbeddedArt] = useState(true);
   const [aiEnabled, setAiEnabled] = useState(false);
@@ -1478,20 +1478,34 @@ export function AdminConsoleView() {
 
               <div className="space-y-2">
                 <p className="text-xs font-semibold">
-                  Default Transcode Bitrate (kbps)
+                  Audio Resolution &amp; Bitrate (kbps / Hi-Res)
                 </p>
                 <div className="flex flex-wrap gap-2">
-                  {([128, 192, 256, 320] as const).map((kbps) => (
+                  {(
+                    [
+                      { kbps: 256, label: '256 kbps' },
+                      { kbps: 320, label: '320 kbps' },
+                      { kbps: 512, label: '512 kbps (Opus Max)' },
+                      { kbps: 1411, label: '1.411 kbps (CD Lossless)' },
+                      { kbps: 4608, label: '4.608 kbps (Hi-Res 96 kHz)' },
+                      { kbps: 9216, label: '9.216 kbps (Hi-Res 192 kHz)' },
+                    ] as const
+                  ).map((item) => (
                     <Button
-                      key={kbps}
+                      key={item.kbps}
                       variant={
-                        transcodeBitrate === kbps ? 'primary' : 'secondary'
+                        transcodeBitrate === item.kbps ? 'primary' : 'secondary'
                       }
                       onClick={() => {
-                        setTranscodeBitrate(kbps);
+                        setTranscodeBitrate(item.kbps);
+                        if (item.kbps >= 1411) {
+                          setTranscodeFormat('raw');
+                        } else if (item.kbps === 512) {
+                          setTranscodeFormat('opus');
+                        }
                       }}
                     >
-                      {String(kbps)} kbps
+                      {item.label}
                     </Button>
                   ))}
                 </div>

@@ -548,6 +548,96 @@ export function Cover({
 /* ==========================================================================
    7. List & TrackRow (Apple Music Track Row with Hover Play & Clean Rhythm)
    ========================================================================== */
+export interface TrackQualityInput {
+  codec?: string | null | undefined;
+  sampleRateHz?: number | null | undefined;
+  bitsPerSample?: number | null | undefined;
+  bitrateKbps?: number | null | undefined;
+}
+
+export function isTrackHiRes(input: TrackQualityInput): boolean {
+  const normalizedCodec = (input.codec ?? '').trim().toLowerCase();
+  const isLosslessCodec =
+    normalizedCodec === 'flac' ||
+    normalizedCodec === 'wav' ||
+    normalizedCodec === 'alac' ||
+    normalizedCodec.includes('hi-res') ||
+    normalizedCodec.includes('hires') ||
+    normalizedCodec.includes('lossless');
+
+  if (
+    (input.sampleRateHz !== null &&
+      input.sampleRateHz !== undefined &&
+      input.sampleRateHz >= 48000) ||
+    (input.bitsPerSample !== null &&
+      input.bitsPerSample !== undefined &&
+      input.bitsPerSample >= 24) ||
+    (input.bitrateKbps !== null &&
+      input.bitrateKbps !== undefined &&
+      input.bitrateKbps >= 1411)
+  ) {
+    return true;
+  }
+
+  return isLosslessCodec;
+}
+
+export function formatTrackHiResBadge(input: TrackQualityInput): string {
+  const codecUpper = (input.codec ?? 'WAV').trim().toUpperCase();
+  if (!isTrackHiRes(input)) {
+    return codecUpper;
+  }
+  if (
+    input.sampleRateHz !== null &&
+    input.sampleRateHz !== undefined &&
+    input.sampleRateHz >= 44100
+  ) {
+    const khz = Math.round(input.sampleRateHz / 100) / 10;
+    return `HI-RES · ${String(khz)} kHz`;
+  }
+  return `HI-RES · ${codecUpper}`;
+}
+
+export function HiResBadge({
+  active = false,
+  label = 'HI-RES',
+  detail,
+}: {
+  active?: boolean | undefined;
+  label?: string | undefined;
+  detail?: string | undefined;
+}) {
+  return (
+    <span
+      title={
+        detail ??
+        'Hi-Res Lossless Audio (unkomprimierter Bit-Perfect Studio-Stream)'
+      }
+      className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider sn-tabular shrink-0 border transition-colors ${
+        active
+          ? 'bg-amber-400/20 border-amber-400/50 text-amber-300 shadow-sm shadow-amber-500/10'
+          : 'bg-amber-400/12 border-amber-400/30 text-amber-300/90'
+      }`}
+    >
+      <svg
+        className="w-2.5 h-2.5 text-amber-300 shrink-0"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.5"
+        aria-hidden="true"
+      >
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="M2 12c2.5-4 5.5-4 8 0s5.5 4 8 0 4-4 4-4"
+        />
+      </svg>
+      <span>{label}</span>
+    </span>
+  );
+}
+
 export interface TrackRowProps {
   trackNumber?: number | undefined;
   index?: number | undefined;
@@ -556,6 +646,10 @@ export interface TrackRowProps {
   album?: string | undefined;
   codec?: string | undefined;
   codecBadge?: string | undefined;
+  isHiRes?: boolean | undefined;
+  sampleRateHz?: number | null | undefined;
+  bitsPerSample?: number | null | undefined;
+  bitrateKbps?: number | null | undefined;
   durationSeconds: number;
   tint?: ArtworkTintId | undefined;
   isPlaying?: boolean | undefined;
@@ -577,6 +671,10 @@ export function TrackRow({
   album = 'Studio Master',
   codec,
   codecBadge,
+  isHiRes,
+  sampleRateHz,
+  bitsPerSample,
+  bitrateKbps,
   durationSeconds,
   tint = 'amber',
   isPlaying = false,
@@ -591,6 +689,14 @@ export function TrackRow({
 }: TrackRowProps) {
   const resolvedNum = trackNumber ?? index ?? 1;
   const resolvedCodec = codec ?? codecBadge;
+  const resolvedHiRes =
+    isHiRes ??
+    isTrackHiRes({
+      codec: resolvedCodec,
+      sampleRateHz,
+      bitsPerSample,
+      bitrateKbps,
+    });
   const resolvedStarred = isStarred ?? isFavorite ?? false;
   const handlePlay = onPlayToggle ?? onPlay;
   const handleStar = onStarToggle ?? onToggleFavorite;
@@ -635,13 +741,26 @@ export function TrackRow({
         >
           <Cover title={album} subtitle={artist} tint={tint} size="sm" />
           <div className="min-w-0 flex-1 grid grid-cols-1 sm:grid-cols-[1.5fr_1fr_1fr] items-center gap-2">
-            <p
-              className={`truncate font-medium transition-colors ${
-                isPlaying ? 'text-brand font-semibold' : 'text-white'
-              }`}
-            >
-              {title}
-            </p>
+            <div className="min-w-0 flex items-center gap-2">
+              <p
+                className={`truncate font-medium transition-colors ${
+                  isPlaying ? 'text-brand font-semibold' : 'text-white'
+                }`}
+              >
+                {title}
+              </p>
+              {resolvedHiRes ? (
+                <HiResBadge
+                  active={isPlaying}
+                  label={isPlaying ? 'HI-RES AKTIV' : 'HI-RES'}
+                  detail={
+                    resolvedCodec
+                      ? `Hi-Res Lossless (${resolvedCodec})`
+                      : 'Hi-Res Lossless'
+                  }
+                />
+              ) : null}
+            </div>
             <p className="truncate text-studio-muted">{artist}</p>
             <p className="hidden truncate text-studio-muted sm:block">
               {album}
@@ -652,7 +771,13 @@ export function TrackRow({
 
       <div className="flex shrink-0 items-center gap-2">
         {resolvedCodec ? (
-          <span className="hidden rounded px-1.5 py-0.5 text-[10px] font-medium tracking-wide text-studio-muted bg-white/[0.05] sm:inline-block">
+          <span
+            className={`hidden rounded px-1.5 py-0.5 text-[10px] font-medium tracking-wide sm:inline-block ${
+              resolvedHiRes
+                ? 'bg-amber-400/10 text-amber-300 border border-amber-400/25'
+                : 'text-studio-muted bg-white/[0.05]'
+            }`}
+          >
             {resolvedCodec}
           </span>
         ) : null}
