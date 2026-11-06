@@ -320,15 +320,7 @@ export function AuthSetupView({
   ]);
 
   async function ensureWizardAdminSession(): Promise<PublicUserDto | null> {
-    if (createdAdmin) return createdAdmin;
-    if (setupRequired) return null;
-    try {
-      const res = await sonoraApi.devPreviewLogin();
-      setCreatedAdmin(res.user);
-      return res.user;
-    } catch {
-      return null;
-    }
+    return createdAdmin;
   }
 
   async function loadFolderBrowser(subpath: string) {
@@ -610,24 +602,6 @@ export function AuthSetupView({
     }
   }
 
-  async function handleQuickStudioPreviewLogin() {
-    setFormError(null);
-    setIsSubmitting(true);
-    try {
-      const res = await sonoraApi.devPreviewLogin();
-      pushToast(`Angemeldet als ${res.user.username}`, 'success');
-      onAuthenticated(res.user);
-    } catch (err) {
-      const msg =
-        err instanceof SonoraApiClientError
-          ? err.message
-          : 'Schnellstart derzeit nicht verfügbar';
-      setFormError(msg);
-    } finally {
-      setIsSubmitting(false);
-    }
-  }
-
   async function handleRedeemInviteSubmit(e: FormEvent) {
     e.preventDefault();
     setFormError(null);
@@ -901,18 +875,7 @@ export function AuthSetupView({
                       </div>
 
                       <div className="flex items-center justify-between gap-3 pt-1">
-                        {!setupRequired ? (
-                          <Button
-                            variant="ghost"
-                            onClick={() => {
-                              void handleQuickStudioPreviewLogin();
-                            }}
-                          >
-                            Direkt zum Player
-                          </Button>
-                        ) : (
-                          <span />
-                        )}
+                        <span />
                         <Button
                           variant="primary"
                           onClick={() => {
@@ -1576,10 +1539,9 @@ export function AuthSetupView({
                           onClick={() => {
                             if (createdAdmin) {
                               onAuthenticated(createdAdmin, true);
-                            } else {
-                              void handleQuickStudioPreviewLogin();
                             }
                           }}
+                          disabled={!createdAdmin}
                         >
                           {brandName} öffnen →
                         </Button>
@@ -1686,17 +1648,6 @@ export function AuthSetupView({
                       </Button>
 
                       <div className="pt-3 border-t border-white/[0.07] flex flex-col gap-2">
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          disabled={isSubmitting}
-                          onClick={() => {
-                            void handleQuickStudioPreviewLogin();
-                          }}
-                          className="w-full"
-                        >
-                          Studio-Vorschau direkt starten
-                        </Button>
                         <button
                           type="button"
                           onClick={() => {

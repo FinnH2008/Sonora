@@ -6,7 +6,7 @@ import {
   runMigrations,
   type SqliteDatabase,
 } from '@sonora/db';
-import { buildServer } from '../app.js';
+import { buildServer, redactSensitiveUrlQuery } from '../app.js';
 import { SESSION_COOKIE_NAME } from '../auth.js';
 import {
   hashPasswordArgon2id,
@@ -595,6 +595,60 @@ describe('@sonora/server auth, user management & first-run onboarding', () => {
     expect(actions).toContain('admin.invitation_created');
     expect(actions).toContain('user.invite_redeemed');
     expect(actions).toContain('auth.account_locked');
+
+    await app.close();
+  });
+
+  it('rejects forged development session tokens and redacts sensitive URL query parameters', async () => {
+    expect(
+      redactSensitiveUrlQuery(
+        '/api/stream/track-1?format=mp3&sessionToken=snr_sess_secret&apiKey=snr_key_secret&p=pass&t=tok',
+      ),
+    ).toBe(
+      '/api/stream/track-1?format=mp3&sessionToken=[REDACTED]&apiKey=[REDACTED]&p=[REDACTED]&t=[REDACTED]',
+    );
+    expect(redactSensitiveUrlQuery('/api/v1/albums')).toBe('/api/v1/albums');
+
+    const config = parseEnvConfig({
+      NODE_ENV: 'development',
+      LOG_LEVEL: 'silent',
+      DATABASE_PATH: ':memory:',
+    });
+    activeDb = createDatabase(':memory:');
+    runMigrations(activeDb);
+
+    const app = await buildServer({
+      config,
+      db: activeDb,
+      staticDir: '/non-existent-static-dir',
+      argon2Params: TEST_ARGON2ID_PARAMS,
+    });
+
+    const setupRes = await app.inject({
+      method: 'POST',
+      url: '/api/setup',
+      payload: {
+        username: 'admin',
+        password: 'StrongAdminPassword123!',
+      },
+    });
+    expect(setupRes.statusCode).toBe(201);
+
+    const devSessionRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/dev-session',
+    });
+    expect(devSessionRes.statusCode).toBe(404);
+
+    const forgedToken = `snr_sess_${'a'.repeat(64)}`;
+    const forgedMeRes = await app.inject({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers: {
+        'x-sonora-session': forgedToken,
+      },
+    });
+    expect(forgedMeRes.statusCode).toBe(401);
 
     await app.close();
   });

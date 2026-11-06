@@ -11,7 +11,11 @@ export {
   type RegisterApiV1RoutesOptions,
   registerApiV1Routes,
 } from './api-v1.js';
-export { type BuildServerOptions, buildServer } from './app.js';
+export {
+  type BuildServerOptions,
+  buildServer,
+  redactSensitiveUrlQuery,
+} from './app.js';
 export {
   type AuthContext,
   type PublicApiKey,

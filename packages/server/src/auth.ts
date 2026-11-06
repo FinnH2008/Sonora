@@ -263,33 +263,7 @@ export function registerAuthAndSetupRoutes(
 
     for (const rawCookieToken of candidateTokens) {
       const tokenHash = sha256Hex(rawCookieToken);
-      let session = repos.sessions.findActiveByTokenHash(tokenHash);
-      if (
-        !session &&
-        config.NODE_ENV === 'development' &&
-        /^snr_sess_[0-9a-f]{64}$/.test(rawCookieToken)
-      ) {
-        const existingRow = db
-          .prepare('SELECT id FROM sessions WHERE token_hash = ?')
-          .get(tokenHash) as { id: string } | undefined;
-        if (!existingRow) {
-          const devAdmin = repos.users
-            .listUsers()
-            .find((u) => u.roleName === 'admin' && u.isActive);
-          if (devAdmin) {
-            const expiresAt = new Date(
-              Date.now() + config.SESSION_TTL_HOURS * 3600 * 1000,
-            ).toISOString();
-            session = repos.sessions.createSession({
-              userId: devAdmin.id,
-              tokenHash,
-              ipAddress: request.ip,
-              userAgent: request.headers['user-agent'] ?? null,
-              expiresAt,
-            });
-          }
-        }
-      }
+      const session = repos.sessions.findActiveByTokenHash(tokenHash);
       if (session) {
         const user = repos.users.getUserById(session.userId);
         if (user.isActive) {
@@ -503,46 +477,6 @@ export function registerAuthAndSetupRoutes(
       sessionToken: rawToken,
     });
   });
-
-  if (config.NODE_ENV !== 'production') {
-    app.post('/api/auth/dev-session', async (request, reply) => {
-      const allUsers = repos.users.listUsers();
-      let adminUser = allUsers.find(
-        (u) => u.roleName === 'admin' && u.isActive,
-      );
-      if (!adminUser) {
-        const passwordHash = hashPasswordArgon2id(
-          'StudioMaster!2026',
-          argon2Params,
-        );
-        adminUser = repos.users.createUser({
-          username: 'admin',
-          passwordHash,
-          roleName: 'admin',
-        });
-        repos.settings.setSetting('setup.locked', true, adminUser.id);
-      }
-
-      const { rawToken, tokenHash } = generateSessionToken();
-      const expiresAt = new Date(
-        Date.now() + config.SESSION_TTL_HOURS * 3600 * 1000,
-      ).toISOString();
-
-      repos.sessions.createSession({
-        userId: adminUser.id,
-        tokenHash,
-        ipAddress: request.ip,
-        userAgent: request.headers['user-agent'] ?? null,
-        expiresAt,
-      });
-
-      setSessionCookie(reply, rawToken, request);
-      return reply.status(200).send({
-        user: toPublicUser(adminUser),
-        sessionToken: rawToken,
-      });
-    });
-  }
 
   app.post(
     '/api/auth/logout',

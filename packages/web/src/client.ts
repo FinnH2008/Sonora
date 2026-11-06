@@ -307,12 +307,6 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       });
     },
 
-    devPreviewLogin(): Promise<{ user: PublicUserDto }> {
-      return requestJson<{ user: PublicUserDto }>('/api/auth/dev-session', {
-        method: 'POST',
-      });
-    },
-
     async logout(): Promise<{ status: string }> {
       try {
         return await requestJson<{ status: string }>('/api/auth/logout', {

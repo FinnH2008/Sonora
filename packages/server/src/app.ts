@@ -48,6 +48,29 @@ export interface BuildServerOptions {
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const defaultWebDist = path.resolve(currentDir, '../../web/dist');
 
+const SENSITIVE_QUERY_KEYS = new Set(['sessiontoken', 'apikey', 'p', 't']);
+
+export function redactSensitiveUrlQuery(rawUrl: string): string {
+  const qIndex = rawUrl.indexOf('?');
+  if (qIndex === -1) {
+    return rawUrl;
+  }
+  const pathname = rawUrl.slice(0, qIndex);
+  const query = rawUrl.slice(qIndex + 1);
+  const redactedParts = query.split('&').map((part) => {
+    const eqIndex = part.indexOf('=');
+    if (eqIndex === -1) {
+      return part;
+    }
+    const key = part.slice(0, eqIndex);
+    if (SENSITIVE_QUERY_KEYS.has(key.toLowerCase())) {
+      return `${key}=[REDACTED]`;
+    }
+    return part;
+  });
+  return `${pathname}?${redactedParts.join('&')}`;
+}
+
 export async function buildServer(
   options: BuildServerOptions,
 ): Promise<FastifyInstance> {
@@ -57,12 +80,24 @@ export async function buildServer(
   const app = Fastify({
     logger: {
       level: config.LOG_LEVEL,
+      serializers: {
+        req(request) {
+          return {
+            method: request.method,
+            url: redactSensitiveUrlQuery(request.url),
+            host: request.headers.host,
+            remoteAddress: request.ip,
+          };
+        },
+      },
       redact: {
         paths: [
           'req.headers.authorization',
           'req.headers.cookie',
           'req.headers["x-api-key"]',
+          'req.headers["x-sonora-session"]',
           'res.headers["set-cookie"]',
+          'res.headers["x-sonora-session"]',
         ],
         censor: '[REDACTED]',
       },
