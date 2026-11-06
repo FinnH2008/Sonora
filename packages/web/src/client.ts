@@ -27,9 +27,14 @@ import type {
   JamSession,
   JamSessionsListResponse,
   JamSuggestion,
+  JoinPartyGuestRequest,
   Library,
   ListeningStatsResponse,
+  ManagePartyGuestRequest,
   PaginatedResponse,
+  PartyGuestActionRequest,
+  PartyGuestEntry,
+  PartyGuestStateResponse,
   PlayHistoryEntry,
   PlayHistoryResponse,
   Playlist,
@@ -56,6 +61,7 @@ import type {
   TrackLyricsResponse,
   TrackRadioResponse,
   UpdateCustomAudioPresetRequest,
+  UpdatePartyPermissionsRequest,
   UpdatePlaylistRequest,
   UpdateSmartPlaylistRequest,
   UpdateUserScrobbleSettingsRequest,
@@ -229,6 +235,17 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       } catch {
         // Fallback to status code message
       }
+      if (
+        response.status === 401 &&
+        !path.startsWith('/api/auth/login') &&
+        !path.startsWith('/api/setup') &&
+        !path.startsWith('/api/auth/invite')
+      ) {
+        setActiveSessionToken(null);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('sonora:unauthorized'));
+        }
+      }
       throw new SonoraApiClientError(response.status, code, message);
     }
 
@@ -310,13 +327,22 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       return requestJson<{ user: PublicUserDto }>('/api/auth/me');
     },
 
-    getSessionBootstrap(): Promise<{
+    async getSessionBootstrap(): Promise<{
       authenticated: boolean;
       user: PublicUserDto | null;
       setupRequired: boolean;
       setupTokenRequired: boolean;
     }> {
-      return requestJson('/api/auth/session');
+      const result = await requestJson<{
+        authenticated: boolean;
+        user: PublicUserDto | null;
+        setupRequired: boolean;
+        setupTokenRequired: boolean;
+      }>('/api/auth/session');
+      if (!result.authenticated) {
+        setActiveSessionToken(null);
+      }
+      return result;
     },
 
     redeemInvitation(body: {
@@ -864,6 +890,77 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
         sessionToken: getActiveSessionToken(),
       });
       return `${baseUrl}/api/v1/jams/${encodeURIComponent(sessionId)}/events${qs}`;
+    },
+
+    updatePartyPermissions(
+      sessionId: string,
+      body: UpdatePartyPermissionsRequest,
+    ): Promise<{ session: JamSession }> {
+      return requestJson<{ session: JamSession }>(
+        `/api/v1/jams/${encodeURIComponent(sessionId)}/party-permissions`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(body),
+        },
+      );
+    },
+
+    managePartyGuest(
+      sessionId: string,
+      guestId: string,
+      body: ManagePartyGuestRequest,
+    ): Promise<{ session: JamSession }> {
+      return requestJson<{ session: JamSession }>(
+        `/api/v1/jams/${encodeURIComponent(sessionId)}/party-guests/${encodeURIComponent(guestId)}/manage`,
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+        },
+      );
+    },
+
+    joinPartyGuest(
+      inviteCode: string,
+      body: JoinPartyGuestRequest,
+    ): Promise<{ session: JamSession; guest: PartyGuestEntry }> {
+      return requestJson<{ session: JamSession; guest: PartyGuestEntry }>(
+        `/api/v1/party/${encodeURIComponent(inviteCode)}/join`,
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+        },
+      );
+    },
+
+    getPartyGuestState(
+      inviteCode: string,
+      params?: { guestId?: string; q?: string },
+    ): Promise<PartyGuestStateResponse> {
+      const qs = buildQuery({
+        guestId: params?.guestId,
+        q: params?.q,
+      });
+      return requestJson<PartyGuestStateResponse>(
+        `/api/v1/party/${encodeURIComponent(inviteCode)}/state${qs}`,
+      );
+    },
+
+    applyPartyGuestAction(
+      inviteCode: string,
+      body: PartyGuestActionRequest,
+    ): Promise<{
+      session: JamSession;
+      guest: PartyGuestEntry;
+      remainingQuota: number;
+      cooldownRemainingSec: number;
+    }> {
+      return requestJson(
+        `/api/v1/party/${encodeURIComponent(inviteCode)}/action`,
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+        },
+      );
     },
 
     listAudioPresets(): Promise<AudioPresetsListResponse> {

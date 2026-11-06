@@ -1,4 +1,4 @@
-import type { AdminAnalysisStatus, AiPlaylistsStatusResponse, Album, AlbumDetailResponse, AlbumRadioResponse, Artist, ArtistDetailResponse, AudioPresetsListResponse, AuditLogEntry, BuildMixRequest, BuildMixResponse, CreateCustomAudioPresetRequest, CreateJamSessionRequest, CreateLibraryRequest, CreatePlaylistRequest, CreateSmartPlaylistRequest, CustomAudioPreset, Favorite, FavoriteEntityType, FavoritesResponse, GenerateAiPlaylistRequest, GenerateAiPlaylistResponse, GenreSummary, InviteJamUserRequest, JamControlAction, JamSession, JamSessionsListResponse, JamSuggestion, Library, ListeningStatsResponse, PaginatedResponse, PlayHistoryEntry, PlayHistoryResponse, Playlist, PlaylistDetailEntry, PlaylistDetailResponse, PreviewSmartPlaylistResponse, RecordPlayRequest, ResolveJamSuggestionRequest, RoleName, ScanRun, ScrobbleFlushResponse, ScrobbleStatusResponse, SearchResponse, Setting, SimilarTracksResponse, SmartPlaylist, SmartPlaylistDetailResponse, SmartPlaylistRules, StatsRange, SuggestJamTrackRequest, Track, TrackAudioFeatures, TrackDetailResponse, TrackLyricsResponse, TrackRadioResponse, UpdateCustomAudioPresetRequest, UpdatePlaylistRequest, UpdateSmartPlaylistRequest, UpdateUserScrobbleSettingsRequest, UserRatingsResponse, UserTrackRating } from '@sonora/core';
+import type { AdminAnalysisStatus, AiPlaylistsStatusResponse, Album, AlbumDetailResponse, AlbumRadioResponse, Artist, ArtistDetailResponse, AudioPresetsListResponse, AuditLogEntry, BuildMixRequest, BuildMixResponse, CreateCustomAudioPresetRequest, CreateJamSessionRequest, CreateLibraryRequest, CreatePlaylistRequest, CreateSmartPlaylistRequest, CustomAudioPreset, Favorite, FavoriteEntityType, FavoritesResponse, GenerateAiPlaylistRequest, GenerateAiPlaylistResponse, GenreSummary, InviteJamUserRequest, JamControlAction, JamSession, JamSessionsListResponse, JamSuggestion, JoinPartyGuestRequest, Library, ListeningStatsResponse, ManagePartyGuestRequest, PaginatedResponse, PartyGuestActionRequest, PartyGuestEntry, PartyGuestStateResponse, PlayHistoryEntry, PlayHistoryResponse, Playlist, PlaylistDetailEntry, PlaylistDetailResponse, PreviewSmartPlaylistResponse, RecordPlayRequest, ResolveJamSuggestionRequest, RoleName, ScanRun, ScrobbleFlushResponse, ScrobbleStatusResponse, SearchResponse, Setting, SimilarTracksResponse, SmartPlaylist, SmartPlaylistDetailResponse, SmartPlaylistRules, StatsRange, SuggestJamTrackRequest, Track, TrackAudioFeatures, TrackDetailResponse, TrackLyricsResponse, TrackRadioResponse, UpdateCustomAudioPresetRequest, UpdatePartyPermissionsRequest, UpdatePlaylistRequest, UpdateSmartPlaylistRequest, UpdateUserScrobbleSettingsRequest, UserRatingsResponse, UserTrackRating } from '@sonora/core';
 export interface PublicUserDto {
     id: string;
     username: string;
@@ -246,6 +246,26 @@ export declare function createSonoraApiClient(options?: SonoraClientOptions): {
         session: JamSession;
     }>;
     getJamEventsUrl(sessionId: string): string;
+    updatePartyPermissions(sessionId: string, body: UpdatePartyPermissionsRequest): Promise<{
+        session: JamSession;
+    }>;
+    managePartyGuest(sessionId: string, guestId: string, body: ManagePartyGuestRequest): Promise<{
+        session: JamSession;
+    }>;
+    joinPartyGuest(inviteCode: string, body: JoinPartyGuestRequest): Promise<{
+        session: JamSession;
+        guest: PartyGuestEntry;
+    }>;
+    getPartyGuestState(inviteCode: string, params?: {
+        guestId?: string;
+        q?: string;
+    }): Promise<PartyGuestStateResponse>;
+    applyPartyGuestAction(inviteCode: string, body: PartyGuestActionRequest): Promise<{
+        session: JamSession;
+        guest: PartyGuestEntry;
+        remainingQuota: number;
+        cooldownRemainingSec: number;
+    }>;
     listAudioPresets(): Promise<AudioPresetsListResponse>;
     createCustomAudioPreset(body: CreateCustomAudioPresetRequest): Promise<{
         preset: CustomAudioPreset;
@@ -529,6 +549,26 @@ export declare const sonoraApi: {
         session: JamSession;
     }>;
     getJamEventsUrl(sessionId: string): string;
+    updatePartyPermissions(sessionId: string, body: UpdatePartyPermissionsRequest): Promise<{
+        session: JamSession;
+    }>;
+    managePartyGuest(sessionId: string, guestId: string, body: ManagePartyGuestRequest): Promise<{
+        session: JamSession;
+    }>;
+    joinPartyGuest(inviteCode: string, body: JoinPartyGuestRequest): Promise<{
+        session: JamSession;
+        guest: PartyGuestEntry;
+    }>;
+    getPartyGuestState(inviteCode: string, params?: {
+        guestId?: string;
+        q?: string;
+    }): Promise<PartyGuestStateResponse>;
+    applyPartyGuestAction(inviteCode: string, body: PartyGuestActionRequest): Promise<{
+        session: JamSession;
+        guest: PartyGuestEntry;
+        remainingQuota: number;
+        cooldownRemainingSec: number;
+    }>;
     listAudioPresets(): Promise<AudioPresetsListResponse>;
     createCustomAudioPreset(body: CreateCustomAudioPresetRequest): Promise<{
         preset: CustomAudioPreset;

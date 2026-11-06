@@ -8,6 +8,10 @@ import {
   type JamSessionSummary,
   type JamSuggestion,
   NotFoundError,
+  type PartyGuestActionRequest,
+  type PartyGuestEntry,
+  type PartyGuestStateResponse,
+  type UpdatePartyPermissionsRequest,
 } from '@sonora/core';
 import type { SonoraRepositories } from '@sonora/db';
 
@@ -95,6 +99,7 @@ export class JamSessionManager {
     invitedUserIds?: string[] | undefined;
     isPlaying?: boolean | undefined;
     positionMs?: number | undefined;
+    partyPermissions?: UpdatePartyPermissionsRequest | undefined;
   }): JamSession {
     return this.repos.jams.createSession({
       ...input,
@@ -332,6 +337,129 @@ export class JamSessionManager {
   }): void {
     this.repos.jams.closeSession(params);
     this.closeSessionConnections(params.sessionId, 'host_closed');
+  }
+
+  public updatePartyPermissions(params: {
+    sessionId: string;
+    actorUserId: string;
+    updates: UpdatePartyPermissionsRequest;
+  }): JamSession {
+    const session = this.repos.jams.updatePartyPermissions({
+      sessionId: params.sessionId,
+      actorUserId: params.actorUserId,
+      updates: params.updates,
+      connectedUserIds: this.getConnectedUserIds(params.sessionId),
+      nowMs: this.nowFn(),
+    });
+    this.broadcastToSession(params.sessionId, {
+      type: 'jam:state',
+      session,
+      actorUserId: params.actorUserId,
+      reason: 'party:permissions_updated',
+    });
+    return session;
+  }
+
+  public managePartyGuest(params: {
+    sessionId: string;
+    actorUserId: string;
+    guestId: string;
+    action: 'reset_quota' | 'toggle_block' | 'remove';
+  }): JamSession {
+    const session = this.repos.jams.managePartyGuest({
+      sessionId: params.sessionId,
+      actorUserId: params.actorUserId,
+      guestId: params.guestId,
+      action: params.action,
+      connectedUserIds: this.getConnectedUserIds(params.sessionId),
+      nowMs: this.nowFn(),
+    });
+    this.broadcastToSession(params.sessionId, {
+      type: 'jam:state',
+      session,
+      actorUserId: params.actorUserId,
+      reason: `party:guest_${params.action}`,
+    });
+    return session;
+  }
+
+  public joinPartyGuest(params: {
+    inviteCode: string;
+    nickname: string;
+    guestId?: string | undefined;
+  }): { session: JamSession; guest: PartyGuestEntry } {
+    const existing = this.repos.jams.getSessionByInviteCode(params.inviteCode, {
+      nowMs: this.nowFn(),
+    });
+    const connectedIds = existing
+      ? this.getConnectedUserIds(existing.id)
+      : undefined;
+    const result = this.repos.jams.joinPartyGuest({
+      inviteCode: params.inviteCode,
+      nickname: params.nickname,
+      guestId: params.guestId,
+      connectedUserIds: connectedIds,
+      nowMs: this.nowFn(),
+    });
+    this.broadcastToSession(result.session.id, {
+      type: 'jam:state',
+      session: result.session,
+      actorUserId: null,
+      reason: 'party:guest_joined',
+    });
+    return result;
+  }
+
+  public getPartyGuestState(params: {
+    inviteCode: string;
+    guestId?: string | undefined;
+    searchQuery?: string | undefined;
+  }): PartyGuestStateResponse {
+    const existing = this.repos.jams.getSessionByInviteCode(params.inviteCode, {
+      nowMs: this.nowFn(),
+    });
+    const connectedIds = existing
+      ? this.getConnectedUserIds(existing.id)
+      : undefined;
+    return this.repos.jams.getPartyGuestState({
+      inviteCode: params.inviteCode,
+      guestId: params.guestId,
+      searchQuery: params.searchQuery,
+      connectedUserIds: connectedIds,
+      nowMs: this.nowFn(),
+    });
+  }
+
+  public applyPartyGuestAction(params: {
+    inviteCode: string;
+    request: PartyGuestActionRequest;
+  }): {
+    session: JamSession;
+    guest: PartyGuestEntry;
+    remainingQuota: number;
+    cooldownRemainingSec: number;
+  } {
+    const existing = this.repos.jams.getSessionByInviteCode(params.inviteCode, {
+      nowMs: this.nowFn(),
+    });
+    const connectedIds = existing
+      ? this.getConnectedUserIds(existing.id)
+      : undefined;
+    const result = this.repos.jams.applyPartyGuestAction({
+      inviteCode: params.inviteCode,
+      request: params.request,
+      connectedUserIds: connectedIds,
+      nowMs: this.nowFn(),
+    });
+
+    this.broadcastToSession(result.session.id, {
+      type: 'jam:state',
+      session: result.session,
+      actorUserId: null,
+      reason: `party:${params.request.action}`,
+    });
+
+    return result;
   }
 
   public attachSseClient(params: {

@@ -11,6 +11,9 @@ import {
   JamRoleSchema,
   JamSessionSchema,
   JamSuggestionSchema,
+  PartyGuestEntrySchema,
+  PartyPermissionsSchema,
+  PartyQueueModeSchema,
   PlayHistoryEntrySchema,
   PlaylistSchema,
   PlaylistTrackEntrySchema,
@@ -525,9 +528,78 @@ export const CreateJamSessionRequestSchema = z.object({
   invitedUserIds: z.array(z.string().min(1)).max(100).optional(),
   isPlaying: z.boolean().optional(),
   positionMs: z.number().int().nonnegative().optional(),
+  partyPermissions: PartyPermissionsSchema.partial().optional(),
 });
 export type CreateJamSessionRequest = z.infer<
   typeof CreateJamSessionRequestSchema
+>;
+
+export const UpdatePartyPermissionsRequestSchema = z.object({
+  partyModeEnabled: z.boolean().optional(),
+  guestAccessEnabled: z.boolean().optional(),
+  queueMode: PartyQueueModeSchema.optional(),
+  maxTracksPerGuest: z.number().int().min(1).max(100).optional(),
+  cooldownSeconds: z.number().int().min(0).max(3600).optional(),
+  allowGuestPlayPause: z.boolean().optional(),
+  allowGuestSkip: z.boolean().optional(),
+  allowGuestRemoveTrack: z.boolean().optional(),
+  sessionTimeoutMinutes: z.number().int().min(0).max(1440).optional(),
+});
+export type UpdatePartyPermissionsRequest = z.infer<
+  typeof UpdatePartyPermissionsRequestSchema
+>;
+
+export const ManagePartyGuestRequestSchema = z.object({
+  action: z.enum(['reset_quota', 'toggle_block', 'remove']),
+});
+export type ManagePartyGuestRequest = z.infer<
+  typeof ManagePartyGuestRequestSchema
+>;
+
+export const JoinPartyGuestRequestSchema = z.object({
+  nickname: z.string().trim().min(1, 'Name ist erforderlich').max(40),
+  guestId: z.string().trim().min(1).max(80).optional(),
+});
+export type JoinPartyGuestRequest = z.infer<typeof JoinPartyGuestRequestSchema>;
+
+export const PartyGuestActionRequestSchema = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('add_track'),
+    guestId: z.string().trim().min(1),
+    trackId: z.string().trim().min(1),
+    note: z.string().trim().max(240).optional(),
+  }),
+  z.object({
+    action: z.literal('play'),
+    guestId: z.string().trim().min(1),
+  }),
+  z.object({
+    action: z.literal('pause'),
+    guestId: z.string().trim().min(1),
+  }),
+  z.object({
+    action: z.literal('next'),
+    guestId: z.string().trim().min(1),
+  }),
+  z.object({
+    action: z.literal('remove_queue_index'),
+    guestId: z.string().trim().min(1),
+    index: z.number().int().nonnegative(),
+  }),
+]);
+export type PartyGuestActionRequest = z.infer<
+  typeof PartyGuestActionRequestSchema
+>;
+
+export const PartyGuestStateResponseSchema = z.object({
+  session: JamSessionSchema,
+  guest: PartyGuestEntrySchema.nullable(),
+  remainingQuota: z.number().int().nonnegative(),
+  cooldownRemainingSec: z.number().int().nonnegative(),
+  catalogTracks: z.array(TrackSchema),
+});
+export type PartyGuestStateResponse = z.infer<
+  typeof PartyGuestStateResponseSchema
 >;
 
 export const JoinJamSessionRequestSchema = z.object({
@@ -596,6 +668,11 @@ export const JamControlActionSchema = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('remove_queue_index'),
     index: z.number().int().nonnegative(),
+  }),
+  z.object({
+    action: z.literal('move_queue_item'),
+    fromIndex: z.number().int().nonnegative(),
+    toIndex: z.number().int().nonnegative(),
   }),
 ]);
 export type JamControlAction = z.infer<typeof JamControlActionSchema>;

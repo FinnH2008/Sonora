@@ -20,6 +20,7 @@ import {
   type CustomAudioPreset,
   computeAuthoritativeJamPositionMs,
   DatabaseError,
+  DEFAULT_PARTY_PERMISSIONS,
   type Favorite,
   type FavoriteEntityType,
   ForbiddenError,
@@ -45,6 +46,11 @@ import {
   normalizeAudioPresetDefinition,
   normalizeCatalogKey,
   NotFoundError,
+  type PartyGuestActionRequest,
+  type PartyGuestEntry,
+  PartyGuestEntrySchema,
+  type PartyPermissions,
+  PartyPermissionsSchema,
   type PlayHistoryEntry,
   type Playlist,
   type PlaylistTrackEntry,
@@ -75,6 +81,7 @@ import {
   type TrackAudioFeatures,
   type TrackLyrics,
   type TrackRadioResponse,
+  type UpdatePartyPermissionsRequest,
   type User,
   type UserScrobbleSettings,
   type UserTrackRating,
@@ -4691,8 +4698,32 @@ export function createRepositories(db: SqliteDatabase) {
     playback_rate: number;
     revision: number;
     invited_user_ids_json: string;
+    party_permissions_json?: string;
+    party_guests_json?: string;
     created_at: string;
     updated_at: string;
+  }
+
+  // Ensure existing on-disk SQLite databases have party_permissions_json and party_guests_json columns
+  try {
+    const jamColumns = db
+      .prepare<[], { name: string }>('PRAGMA table_info(jam_sessions)')
+      .all()
+      .map((c) => c.name);
+    if (jamColumns.length > 0) {
+      if (!jamColumns.includes('party_permissions_json')) {
+        db.exec(
+          "ALTER TABLE jam_sessions ADD COLUMN party_permissions_json TEXT NOT NULL DEFAULT '{}'",
+        );
+      }
+      if (!jamColumns.includes('party_guests_json')) {
+        db.exec(
+          "ALTER TABLE jam_sessions ADD COLUMN party_guests_json TEXT NOT NULL DEFAULT '[]'",
+        );
+      }
+    }
+  } catch {
+    // Table may not exist if migrations have not been run yet
   }
 
   interface JamParticipantRow {
@@ -4717,6 +4748,7 @@ export function createRepositories(db: SqliteDatabase) {
   }
 
   const StringIdsArraySchema = z.array(z.string().min(1));
+  const PartyGuestsArraySchema = z.array(PartyGuestEntrySchema);
 
   function parseStringIdsArray(raw: string): string[] {
     try {
@@ -4725,6 +4757,45 @@ export function createRepositories(db: SqliteDatabase) {
       return res.success ? res.data : [];
     } catch {
       return [];
+    }
+  }
+
+  function parsePartyPermissions(raw?: string): PartyPermissions {
+    if (!raw) return { ...DEFAULT_PARTY_PERMISSIONS };
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      const res = PartyPermissionsSchema.safeParse(parsed);
+      return res.success ? res.data : { ...DEFAULT_PARTY_PERMISSIONS };
+    } catch {
+      return { ...DEFAULT_PARTY_PERMISSIONS };
+    }
+  }
+
+  function parsePartyGuests(raw?: string): PartyGuestEntry[] {
+    if (!raw) return [];
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      const res = PartyGuestsArraySchema.safeParse(parsed);
+      return res.success ? res.data : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function assertPartySessionNotTimedOut(
+    row: JamSessionRow,
+    permissions: PartyPermissions,
+    nowMs: number,
+  ): void {
+    if (permissions.sessionTimeoutMinutes <= 0) return;
+    const createdMs = Date.parse(row.created_at);
+    if (
+      Number.isFinite(createdMs) &&
+      nowMs - createdMs > permissions.sessionTimeoutMinutes * 60_000
+    ) {
+      throw new ForbiddenError(
+        'Diese Party-Session ist abgelaufen (Timeout erreicht).',
+      );
     }
   }
 
@@ -4866,6 +4937,9 @@ export function createRepositories(db: SqliteDatabase) {
       nowMs,
     );
 
+    const partyPermissions = parsePartyPermissions(row.party_permissions_json);
+    const partyGuests = parsePartyGuests(row.party_guests_json);
+
     return {
       id: row.id,
       name: row.name,
@@ -4888,6 +4962,8 @@ export function createRepositories(db: SqliteDatabase) {
       invitedUserIds,
       participants,
       suggestions,
+      partyPermissions,
+      partyGuests,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -4917,6 +4993,9 @@ export function createRepositories(db: SqliteDatabase) {
       invitedUserIds?: string[] | undefined;
       isPlaying?: boolean | undefined;
       positionMs?: number | undefined;
+      partyPermissions?:
+        | { [K in keyof PartyPermissions]?: PartyPermissions[K] | undefined }
+        | undefined;
       nowMs?: number | undefined;
       connectedUserIds?: ReadonlySet<string> | undefined;
     }): JamSession {
@@ -4968,6 +5047,10 @@ export function createRepositories(db: SqliteDatabase) {
 
       const isPlaying = Boolean(input.isPlaying && currentTrackId);
       const basePositionMs = Math.max(0, Math.round(input.positionMs ?? 0));
+      const initialPermissions = PartyPermissionsSchema.parse({
+        ...DEFAULT_PARTY_PERMISSIONS,
+        ...(input.partyPermissions ?? {}),
+      });
 
       const tx = db.transaction(() => {
         db.prepare(
@@ -4976,8 +5059,9 @@ export function createRepositories(db: SqliteDatabase) {
              current_track_id, queue_track_ids_json, current_index,
              is_playing, base_position_ms, anchor_server_time_ms,
              playback_rate, revision, invited_user_ids_json,
+             party_permissions_json, party_guests_json,
              created_at, updated_at
-           ) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, 1.0, 1, ?, ?, ?)`,
+           ) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, 1.0, 1, ?, ?, '[]', ?, ?)`,
         ).run(
           id,
           input.name.trim(),
@@ -4990,6 +5074,7 @@ export function createRepositories(db: SqliteDatabase) {
           basePositionMs,
           nowMs,
           JSON.stringify([...invitedSet]),
+          JSON.stringify(initialPermissions),
           now,
           now,
         );
@@ -5613,6 +5698,36 @@ export function createRepositories(db: SqliteDatabase) {
           }
           break;
         }
+        case 'move_queue_item': {
+          if (
+            control.fromIndex < 0 ||
+            control.fromIndex >= queueIds.length ||
+            control.toIndex < 0 ||
+            control.toIndex >= queueIds.length
+          ) {
+            throw new ValidationError('Queue index out of bounds');
+          }
+          if (control.fromIndex !== control.toIndex) {
+            const [moved] = queueIds.splice(control.fromIndex, 1);
+            if (moved) {
+              queueIds.splice(control.toIndex, 0, moved);
+              if (currentIndex === control.fromIndex) {
+                currentIndex = control.toIndex;
+              } else if (
+                control.fromIndex < currentIndex &&
+                control.toIndex >= currentIndex
+              ) {
+                currentIndex = Math.max(0, currentIndex - 1);
+              } else if (
+                control.fromIndex > currentIndex &&
+                control.toIndex <= currentIndex
+              ) {
+                currentIndex = Math.min(queueIds.length - 1, currentIndex + 1);
+              }
+            }
+          }
+          break;
+        }
       }
 
       db.prepare(
@@ -5796,6 +5911,461 @@ export function createRepositories(db: SqliteDatabase) {
          SET last_seen_at = ?
          WHERE session_id = ? AND user_id = ?`,
       ).run(nowIso(), sessionId, userId);
+    },
+
+    updatePartyPermissions(params: {
+      sessionId: string;
+      actorUserId: string;
+      updates: UpdatePartyPermissionsRequest;
+      connectedUserIds?: ReadonlySet<string> | undefined;
+      nowMs?: number | undefined;
+    }): JamSession {
+      const row = selectJamSessionRowById(params.sessionId);
+      if (!row || row.status !== 'active') {
+        throw new NotFoundError('Active Jam session not found');
+      }
+      const actor = findUserByIdOptional(params.actorUserId);
+      const isAdmin = actor?.roleName === 'admin';
+      if (row.host_user_id !== params.actorUserId && !isAdmin) {
+        throw new ForbiddenError(
+          'Only the session host or an administrator can update Party permissions',
+        );
+      }
+
+      const currentPermissions = parsePartyPermissions(
+        row.party_permissions_json,
+      );
+      const merged = PartyPermissionsSchema.parse({
+        ...currentPermissions,
+        ...params.updates,
+      });
+      const now = nowIso();
+
+      db.prepare(
+        `UPDATE jam_sessions
+         SET party_permissions_json = ?, revision = revision + 1, updated_at = ?
+         WHERE id = ?`,
+      ).run(JSON.stringify(merged), now, params.sessionId);
+
+      const updated = selectJamSessionRowById(params.sessionId);
+      if (!updated) throw new NotFoundError('Jam session not found');
+      return hydrateJamSessionRow(updated, {
+        connectedUserIds: params.connectedUserIds,
+        nowMs: params.nowMs,
+      });
+    },
+
+    managePartyGuest(params: {
+      sessionId: string;
+      actorUserId: string;
+      guestId: string;
+      action: 'reset_quota' | 'toggle_block' | 'remove';
+      connectedUserIds?: ReadonlySet<string> | undefined;
+      nowMs?: number | undefined;
+    }): JamSession {
+      const row = selectJamSessionRowById(params.sessionId);
+      if (!row || row.status !== 'active') {
+        throw new NotFoundError('Active Jam session not found');
+      }
+      const actor = findUserByIdOptional(params.actorUserId);
+      const isAdmin = actor?.roleName === 'admin';
+      if (row.host_user_id !== params.actorUserId && !isAdmin) {
+        throw new ForbiddenError(
+          'Only the session host or an administrator can manage Party guests',
+        );
+      }
+
+      let guests = parsePartyGuests(row.party_guests_json);
+      const targetIdx = guests.findIndex((g) => g.guestId === params.guestId);
+      if (targetIdx === -1) {
+        throw new NotFoundError('Party guest not found');
+      }
+
+      if (params.action === 'remove') {
+        guests = guests.filter((g) => g.guestId !== params.guestId);
+      } else {
+        guests = guests.map((g) => {
+          if (g.guestId !== params.guestId) return g;
+          if (params.action === 'reset_quota') {
+            return {
+              ...g,
+              tracksAddedCount: 0,
+              lastActionAtMs: null,
+            };
+          }
+          return {
+            ...g,
+            isBlocked: !g.isBlocked,
+          };
+        });
+      }
+
+      const now = nowIso();
+      db.prepare(
+        `UPDATE jam_sessions
+         SET party_guests_json = ?, revision = revision + 1, updated_at = ?
+         WHERE id = ?`,
+      ).run(JSON.stringify(guests), now, params.sessionId);
+
+      const updated = selectJamSessionRowById(params.sessionId);
+      if (!updated) throw new NotFoundError('Jam session not found');
+      return hydrateJamSessionRow(updated, {
+        connectedUserIds: params.connectedUserIds,
+        nowMs: params.nowMs,
+      });
+    },
+
+    joinPartyGuest(params: {
+      inviteCode: string;
+      nickname: string;
+      guestId?: string | undefined;
+      connectedUserIds?: ReadonlySet<string> | undefined;
+      nowMs?: number | undefined;
+    }): { session: JamSession; guest: PartyGuestEntry } {
+      const nowMs = params.nowMs ?? Date.now();
+      const normalizedCode = params.inviteCode.trim().toUpperCase();
+      const row = db
+        .prepare<[string], JamSessionRow>(
+          `SELECT
+             js.*,
+             u.username AS host_username
+           FROM jam_sessions js
+           INNER JOIN users u ON u.id = js.host_user_id
+           WHERE UPPER(js.invite_code) = ? AND js.status = 'active'`,
+        )
+        .get(normalizedCode);
+
+      if (!row) {
+        throw new NotFoundError(
+          'Keine aktive Party-Session mit diesem Code gefunden.',
+        );
+      }
+
+      const permissions = parsePartyPermissions(row.party_permissions_json);
+      if (!permissions.partyModeEnabled || !permissions.guestAccessEnabled) {
+        throw new ForbiddenError(
+          'Der Gast-Zugang für diese Party-Session wurde vom Admin deaktiviert.',
+        );
+      }
+      assertPartySessionNotTimedOut(row, permissions, nowMs);
+
+      const cleanNickname = params.nickname.trim().slice(0, 40);
+      if (!cleanNickname) {
+        throw new ValidationError('Bitte gib deinen Namen ein.');
+      }
+
+      const guests = parsePartyGuests(row.party_guests_json);
+      const requestedId = params.guestId?.trim();
+      let guest = requestedId
+        ? guests.find((g) => g.guestId === requestedId)
+        : undefined;
+
+      const now = nowIso();
+      if (guest) {
+        guest = {
+          ...guest,
+          nickname: cleanNickname,
+        };
+        const idx = guests.findIndex((g) => g.guestId === guest?.guestId);
+        if (idx >= 0) {
+          guests[idx] = guest;
+        }
+      } else {
+        guest = {
+          guestId: `guest_${generateId().slice(0, 12)}`,
+          nickname: cleanNickname,
+          tracksAddedCount: 0,
+          lastActionAtMs: null,
+          isBlocked: false,
+          joinedAt: now,
+        };
+        guests.push(guest);
+      }
+
+      db.prepare(
+        `UPDATE jam_sessions
+         SET party_guests_json = ?, revision = revision + 1, updated_at = ?
+         WHERE id = ?`,
+      ).run(JSON.stringify(guests), now, row.id);
+
+      const updated = selectJamSessionRowById(row.id);
+      if (!updated) throw new NotFoundError('Jam session not found');
+      const session = hydrateJamSessionRow(updated, {
+        connectedUserIds: params.connectedUserIds,
+        nowMs,
+      });
+
+      return { session, guest };
+    },
+
+    getPartyGuestState(params: {
+      inviteCode: string;
+      guestId?: string | undefined;
+      searchQuery?: string | undefined;
+      connectedUserIds?: ReadonlySet<string> | undefined;
+      nowMs?: number | undefined;
+    }): {
+      session: JamSession;
+      guest: PartyGuestEntry | null;
+      remainingQuota: number;
+      cooldownRemainingSec: number;
+      catalogTracks: Track[];
+    } {
+      const nowMs = params.nowMs ?? Date.now();
+      const normalizedCode = params.inviteCode.trim().toUpperCase();
+      const row = db
+        .prepare<[string], JamSessionRow>(
+          `SELECT
+             js.*,
+             u.username AS host_username
+           FROM jam_sessions js
+           INNER JOIN users u ON u.id = js.host_user_id
+           WHERE UPPER(js.invite_code) = ? AND js.status = 'active'`,
+        )
+        .get(normalizedCode);
+
+      if (!row) {
+        throw new NotFoundError(
+          'Keine aktive Party-Session mit diesem Code gefunden.',
+        );
+      }
+
+      const permissions = parsePartyPermissions(row.party_permissions_json);
+      const guests = parsePartyGuests(row.party_guests_json);
+      const guest = params.guestId
+        ? (guests.find((g) => g.guestId === params.guestId) ?? null)
+        : null;
+
+      const remainingQuota = guest
+        ? Math.max(0, permissions.maxTracksPerGuest - guest.tracksAddedCount)
+        : permissions.maxTracksPerGuest;
+
+      let cooldownRemainingSec = 0;
+      if (
+        guest &&
+        permissions.cooldownSeconds > 0 &&
+        guest.lastActionAtMs !== null
+      ) {
+        const elapsedMs = Math.max(0, nowMs - guest.lastActionAtMs);
+        const requiredMs = permissions.cooldownSeconds * 1000;
+        if (elapsedMs < requiredMs) {
+          cooldownRemainingSec = Math.ceil((requiredMs - elapsedMs) / 1000);
+        }
+      }
+
+      const session = hydrateJamSessionRow(row, {
+        connectedUserIds: params.connectedUserIds,
+        nowMs,
+      });
+
+      const allTracks = catalog.listActiveTracks();
+      const q = params.searchQuery?.trim().toLowerCase() ?? '';
+      const filteredTracks = q
+        ? allTracks
+            .filter((t) => t.title.toLowerCase().includes(q))
+            .slice(0, 60)
+        : allTracks.slice(0, 60);
+
+      return {
+        session,
+        guest,
+        remainingQuota,
+        cooldownRemainingSec,
+        catalogTracks: filteredTracks,
+      };
+    },
+
+    applyPartyGuestAction(params: {
+      inviteCode: string;
+      request: PartyGuestActionRequest;
+      connectedUserIds?: ReadonlySet<string> | undefined;
+      nowMs?: number | undefined;
+    }): {
+      session: JamSession;
+      guest: PartyGuestEntry;
+      remainingQuota: number;
+      cooldownRemainingSec: number;
+    } {
+      const nowMs = params.nowMs ?? Date.now();
+      const normalizedCode = params.inviteCode.trim().toUpperCase();
+      const row = db
+        .prepare<[string], JamSessionRow>(
+          `SELECT
+             js.*,
+             u.username AS host_username
+           FROM jam_sessions js
+           INNER JOIN users u ON u.id = js.host_user_id
+           WHERE UPPER(js.invite_code) = ? AND js.status = 'active'`,
+        )
+        .get(normalizedCode);
+
+      if (!row) {
+        throw new NotFoundError(
+          'Keine aktive Party-Session mit diesem Code gefunden.',
+        );
+      }
+
+      const permissions = parsePartyPermissions(row.party_permissions_json);
+      if (!permissions.partyModeEnabled || !permissions.guestAccessEnabled) {
+        throw new ForbiddenError(
+          'Der Party-Modus für Gäste ist derzeit deaktiviert.',
+        );
+      }
+      assertPartySessionNotTimedOut(row, permissions, nowMs);
+
+      const guests = parsePartyGuests(row.party_guests_json);
+      const guestIdx = guests.findIndex(
+        (g) => g.guestId === params.request.guestId,
+      );
+      const existingGuest = guestIdx >= 0 ? guests[guestIdx] : undefined;
+      if (!existingGuest) {
+        throw new ForbiddenError(
+          'Bitte tritt der Party zuerst mit deinem Namen bei.',
+        );
+      }
+      if (existingGuest.isBlocked) {
+        throw new ForbiddenError(
+          'Dein Gast-Zugang wurde vom Admin für diese Session gesperrt.',
+        );
+      }
+
+      let updatedGuest = { ...existingGuest };
+      const req = params.request;
+
+      if (req.action === 'add_track') {
+        if (updatedGuest.tracksAddedCount >= permissions.maxTracksPerGuest) {
+          throw new ForbiddenError(
+            `Limit erreicht: Maximal ${String(permissions.maxTracksPerGuest)} Lieder pro Gast erlaubt.`,
+          );
+        }
+        if (
+          permissions.cooldownSeconds > 0 &&
+          updatedGuest.lastActionAtMs !== null
+        ) {
+          const elapsedMs = Math.max(0, nowMs - updatedGuest.lastActionAtMs);
+          const requiredMs = permissions.cooldownSeconds * 1000;
+          if (elapsedMs < requiredMs) {
+            const waitSec = Math.ceil((requiredMs - elapsedMs) / 1000);
+            throw new ForbiddenError(
+              `Timeout aktiv: Bitte warte noch ${String(waitSec)}s bis zum nächsten Lied.`,
+            );
+          }
+        }
+
+        const track = findTrackByIdOptional(req.trackId);
+        if (!track) {
+          throw new NotFoundError(`Track not found: ${req.trackId}`);
+        }
+
+        updatedGuest = {
+          ...updatedGuest,
+          tracksAddedCount: updatedGuest.tracksAddedCount + 1,
+          lastActionAtMs: nowMs,
+        };
+        guests[guestIdx] = updatedGuest;
+
+        const now = nowIso();
+        db.prepare(
+          `UPDATE jam_sessions SET party_guests_json = ?, updated_at = ? WHERE id = ?`,
+        ).run(JSON.stringify(guests), now, row.id);
+
+        if (permissions.queueMode === 'direct') {
+          this.applyControlAction({
+            sessionId: row.id,
+            actorUserId: row.host_user_id,
+            control: {
+              action: 'append_queue',
+              trackId: track.id,
+              playNext: false,
+            },
+            connectedUserIds: params.connectedUserIds,
+            nowMs,
+          });
+        } else {
+          // Approval mode: store as a pending suggestion under host user with guest attribution
+          const suggestionId = generateId();
+          const guestNote = req.note?.trim()
+            ? `[Party-Gast ${updatedGuest.nickname}] ${req.note.trim()}`
+            : `Vorgeschlagen von Party-Gast ${updatedGuest.nickname}`;
+          db.prepare(
+            `INSERT INTO jam_suggestions (
+               id, session_id, user_id, track_id, note, status, created_at, resolved_at
+             ) VALUES (?, ?, ?, ?, ?, 'pending', ?, NULL)`,
+          ).run(
+            suggestionId,
+            row.id,
+            row.host_user_id,
+            track.id,
+            guestNote,
+            now,
+          );
+          db.prepare(
+            `UPDATE jam_sessions SET revision = revision + 1, updated_at = ? WHERE id = ?`,
+          ).run(now, row.id);
+        }
+      } else if (req.action === 'play' || req.action === 'pause') {
+        if (!permissions.allowGuestPlayPause) {
+          throw new ForbiddenError(
+            'Play/Pause ist für Gäste durch den Admin deaktiviert.',
+          );
+        }
+        this.applyControlAction({
+          sessionId: row.id,
+          actorUserId: row.host_user_id,
+          control: { action: req.action },
+          connectedUserIds: params.connectedUserIds,
+          nowMs,
+        });
+      } else if (req.action === 'next') {
+        if (!permissions.allowGuestSkip) {
+          throw new ForbiddenError(
+            'Überspringen (Skip) ist für Gäste durch den Admin deaktiviert.',
+          );
+        }
+        this.applyControlAction({
+          sessionId: row.id,
+          actorUserId: row.host_user_id,
+          control: { action: 'next' },
+          connectedUserIds: params.connectedUserIds,
+          nowMs,
+        });
+      } else if (req.action === 'remove_queue_index') {
+        if (!permissions.allowGuestRemoveTrack) {
+          throw new ForbiddenError(
+            'Das Entfernen von Liedern ist für Gäste durch den Admin deaktiviert.',
+          );
+        }
+        this.applyControlAction({
+          sessionId: row.id,
+          actorUserId: row.host_user_id,
+          control: { action: 'remove_queue_index', index: req.index },
+          connectedUserIds: params.connectedUserIds,
+          nowMs,
+        });
+      }
+
+      const updatedRow = selectJamSessionRowById(row.id);
+      if (!updatedRow) throw new NotFoundError('Jam session not found');
+      const session = hydrateJamSessionRow(updatedRow, {
+        connectedUserIds: params.connectedUserIds,
+        nowMs,
+      });
+
+      const remainingQuota = Math.max(
+        0,
+        permissions.maxTracksPerGuest - updatedGuest.tracksAddedCount,
+      );
+      const cooldownRemainingSec =
+        req.action === 'add_track' && permissions.cooldownSeconds > 0
+          ? permissions.cooldownSeconds
+          : 0;
+
+      return {
+        session,
+        guest: updatedGuest,
+        remainingQuota,
+        cooldownRemainingSec,
+      };
     },
   };
 

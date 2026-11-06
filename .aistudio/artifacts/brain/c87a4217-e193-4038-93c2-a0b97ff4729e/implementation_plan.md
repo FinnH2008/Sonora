@@ -1,144 +1,103 @@
-# Prompt 16 — Shared Listening Sessions (Jam)
+# Sonora — Dynamisch Skalierendes Einzel-Fenster-Setup & Login
 
-Deliver real-time shared listening sessions (**Jam**) where a host creates a session, invited users join and hear the same track in sync with server-authoritative playback position and automatic client drift correction, hosts control transport/queue while listeners suggest tracks, and sessions enforce per-session authorization, host succession, reconnection sync, and clean teardown.
+Neugestaltung der kompletten Anmeldung und Ersteinrichtung als **ein einziges, zentriertes Liquid-Glass-Fenster**, das sich ohne seitliche Zusatzspalten Schritt für Schritt weiterklicken lässt und seine Breite sowie Höhe flüssig an den jeweiligen Schritt-Inhalt anpasst.
 
-## User Review & Critical Decisions
+### User Review & Critical Decisions
 
 > [!IMPORTANT]
-> Review the architectural decisions below before implementation begins:
-> - **Zero-Dependency Real-Time Transport (SSE + REST & Node HTTP)**: In compliance with `AGENTS.md` Rule 3 (Dependency Governance), real-time session broadcasts use **Server-Sent Events (`GET /api/v1/jams/:id/events`)** paired with authenticated **REST mutation endpoints (`POST /api/v1/jams/:id/...`)** on the same Fastify port (`3000`). No third-party WebSocket packages are needed.
-> - **Server-Authoritative Playback Clock**: The server never trusts client clocks. It stores `(isPlaying, basePositionMs, anchorServerTimeMs, playbackRate, revision)` and computes the exact `currentPositionMs` at emission time (`serverTimeMs`). Clients run a deterministic drift-correction loop (hard seek when drift `> 1200 ms`, soft convergence when `250–1200 ms`, no-op below `250 ms` to prevent audio jitter).
-> - **Per-Session Authorization & Roles**: Sessions are isolated and protected by explicit user invitations (`invitedUserIds`) and a cryptographic `inviteCode`. Only session members can subscribe to events or view session state; only the `host` can control playback/queue or approve suggestions; `listener` members can suggest tracks.
-> - **Host Change, Reconnect & Clean Teardown**: Hosts can transfer ownership explicitly; if the host leaves while listeners remain, ownership automatically promotes the earliest-joined participant. All open event streams and heartbeat timers are torn down on session close and Fastify `onClose`.
+> Alle drei Kernentscheidungen aus deinen Antworten sind verbindlich in diesen Plan übernommen:
+
+- **Bestätigte Entscheidung 1 (Dynamische Größen-Animation)**: Es gibt immer **nur ein einziges Fenster** auf dem Bildschirm. Beim Klick auf „Weiter“ oder „Zurück“ skaliert dieses Fenster seine Breite (z. B. kompakt `460px` bei Login/Willkommen, mittel `540px` beim Admin-Konto/Scan, breit `680px` beim Ordner-Browser & den Audio-Karten) und seine Höhe sanft per Feder-/Cubic-Bezier-Übergang passend zum jeweiligen Inhalt.
+- **Bestätigte Entscheidung 2 (Fortschrittsanzeige)**: Am oberen Rand des Fensters verläuft eine **dünne, durchgehende Fortschrittslinie** (`2px` hoch, Apple-Music-Crimson `#fa243c`), die sich beim Weiterklicken fließend von Schritt 1 bis 6 füllt — ohne überladene Schritt-Tabellen oder Seitenleisten.
+- **Bestätigte Entscheidung 3 (Fokussiertes Login-Fenster)**: Auch die normale Anmeldung verzichtet komplett auf eine zweite Spalte und erscheint als **ein einzelnes, fokussiertes Fenster** mit integriertem Umschalter für *Anmelden*, *Party-Code* und *Einladung* sowie direktem Einstieg in den Setup-Assistenten.
 
 ---
 
-## 1. Overview & Core Concept
+### 1. Overview & Core Concept
 
-- **What It Does**:
-  1. **Create & Invite**: Any authenticated user can create a **Jam Session**, invite specific users by username, or share an 8-character cryptographic **Invite Code**.
-  2. **Synchronized Playback & Drift Correction**: Joined listeners automatically load the active Jam track and queue in their player, syncing play/pause state and track position against the server-authoritative clock with periodic heartbeat syncs (`jam:sync`).
-  3. **Role-Based Collaboration**: The **Host** controls play, pause, seek, skip, and queue ordering. **Listeners** can browse the catalog and submit **Track Suggestions** with an optional note, which the Host can accept (enqueueing into the shared queue) or dismiss in real time.
-  4. **Resilience & Lifecycle**: Supports seamless SSE reconnection with immediate state snapshot reconciliation (`jam:init`), explicit or automatic host handoff, and leak-free teardown.
+- **Was es tut**: Statt mehrerer nebeneinanderliegender Boxen oder einer permanenten Kapitel-Seitenleiste schwebt ein einzelnes, edles Apple-Music-Glasfenster mittig über dem dunklen Studio-Hintergrund. Jede Aktion führt über einen klaren „Weiter“-Button im unteren Fensterrand nahtlos zum nächsten Schritt, während das Fenster organisch mitwächst oder sich zusammenzieht.
+- **Zielgruppe & Kontext**: Administratoren bei der Ersteinrichtung ihres selbstgehosteten Musikservers sowie wiederkehrende Hörer und Party-Gäste auf Desktop, iPad und iPhone.
+- **Kernmehrwert**: Maximale Ruhe und Konzentration auf genau eine Aufgabe pro Schritt — wie beim Einrichten eines neuen Mac, iPhones oder Apple-Music-Profils.
 
 ---
 
-## 2. User Experience & Visual Design
+### 2. User Experience & Visual Design
 
-- **Key User Flows**:
-  1. **Jam Lobby & Session Creation (`Jam` Navigation Tab)**:
-     - Create a new Jam session (with a custom room name and initial queue from the current player or library tracks), join an existing Jam via Invite Code, or rejoin an active session you were invited to.
-  2. **Live Jam Studio View**:
-     - **Authoritative Now Playing Header**: Shows the live track, host badge, sync status indicator (`In Sync · Δ 18ms`), invite code copy badge, and direct user invite input.
-     - **Host Transport & Shared Queue**: Host sees active transport controls (`Play/Pause`, `Seek`, `Next/Prev`, `Remove from Queue`). Listeners see a live-synced progress bar with a `Synced to Host` indicator and a `Resync Now` button.
-     - **Listener Track Suggestions Panel**: Listeners pick any library track (with an optional short note) and click **Suggest Track**. Suggestions appear live for all participants; the Host gets **Accept & Queue** / **Play Next** / **Decline** buttons.
-     - **Participants & Host Handoff**: Displays online/reconnecting status for every member; the Host can click **Make Host** next to any listener to transfer control, or **Leave / End Jam**.
+- **Schritt-für-Schritt-Ablauf im Einzel-Fenster**:
+  1. **Anmelde-Modus (Kompakt · `460px` Breite)**:
+     - Ein einzelnes Fenster mit dezenter Marken-Kopfzeile, einem 3-Wege-Segment-Umschalter (*Anmelden* · *Party-Code* · *Einladung*), den jeweiligen Eingabefeldern, dem primären Crimson-Button sowie zwei ruhigen Fußzeilen-Aktionen (*Studio-Vorschau starten* und *Setup-Assistent starten*).
+  2. **Schritt 1 — Willkommen (Kompakt · `480px` Breite)**:
+     - Dünne Fortschrittslinie oben bei `16 %`. Kurze, einladende Vorstellung von Sonora mit drei klaren Kernpunkten und einem einzigen großen Button **„Einrichtung starten →“**.
+  3. **Schritt 2 — Administrator-Konto (Mittel · `520px` Breite)**:
+     - Das Fenster wächst sanft auf `520px`. Fortschrittslinie bei `33 %`. Eingabe für Benutzername & Passwort (inkl. 1-Klick-Passphrase-Generator und 5-Segment-Sicherheitsanzeige) sowie eine auswählbare Karte für die automatische CC0-Referenzmediathek. Unten: **„← Zurück“** und **„Konto erstellen & weiter →“**.
+  4. **Schritt 3 — Musikordner verbinden (Breit · `680px` Breite)**:
+     - Für den `MEDIA_ROOT`-Ordner-Explorer weitet sich das Fenster geschmeidig auf `680px` (`50 %` Fortschritt). Übersichtliche Ordnerliste mit Audio-Zähler, direkter Pfad-Übernahme und einer Liste bereits verbundener Ordner. Unten: **„← Zurück“** und **„Weiter zum Scan →“**.
+  5. **Schritt 4 — Mediathek indizieren (Mittel · `540px` Breite)**:
+     - Das Fenster zieht sich wieder fokussiert auf `540px` zusammen (`66 %` Fortschritt). Großer Scan-Auslöser mit Echtzeit-Ergebnisanzeige (geprüfte Dateien, neu hinzugefügte Titel, Cover-Art) und **„Weiter zu Klang & Streaming →“**.
+  6. **Schritt 5 — Klang & Streaming (Breit · `640px` Breite)**:
+     - Das Fenster öffnet sich auf `640px` (`83 %` Fortschritt) für die drei nebeneinanderliegenden Audio-Qualitätskarten (*High-Efficiency Opus*, *Bit-Perfect Lossless*, *Universal MP3*), die Bitraten-Auswahl und Metadaten-Schalter. Unten: **„← Zurück“**, **„Überspringen“** und **„Speichern & weiter →“**.
+  7. **Schritt 6 — Bereit zum Abspielen (Mittel · `520px` Breite)**:
+     - Fortschrittslinie erreicht `100 %`. Kompakte Abschluss-Ansicht mit Hinweisen zur iPhone-/Android-/Desktop-Installation (PWA) und dem finalen Button **„Sonora Studio öffnen →“**.
+
+- **Visual Identity & Theme**:
+  - *Ästhetische Richtung*: Apple Music / macOS Setup Assistant — ein einzelnes, tiefenscharfes Frosted-Glass-Fenster (`backdrop-filter: blur(48px) saturate(190%)`, `rounded-[28px]`) vor einem ruhigen, dunklen Ambient-Hintergrund (`#0a0a0c`).
+  - *Farbverteilung (60-30-10)*: 60 % tiefschwarze Studio-Bühne, 30 % transluzente Glas-Oberfläche mit feinen Haarlinien (`border-white/[0.08]`), 10 % Apple-Music-Crimson (`#fa243c`) für die obere Fortschrittslinie und den primären „Weiter“-Button.
+  - *Typografie & Hierarchie*: Klare Sans-Serif-Überschriften (`text-2xl sm:text-3xl font-bold tracking-tight`), ruhiger Fließtext und tabellarische Ziffern (`tabular-nums`) für Dateizähler und Bitraten.
+  - *Interaktive Skalierung & Motion*: Das zentrale Fenster nutzt sanfte CSS-/Motion-Übergänge (`transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]`) für `max-width` sowie eine animierte Höhenanpassung über einen internen `ResizeObserver`-Wrapper, sodass das Fenster beim Schrittwechsel flüssig atmet, statt hart zu springen.
 
 ---
 
-## 3. Technical Architecture & Data Strategy
+### 3. Key Product Decisions & Trade-Offs
 
-### Architecture & Data Flow Diagram
+- **Entscheidung 1: Ein einziges selbstskalierendes Fenster statt Split-Screen**
+  - *Gewählter Ansatz*: Entfernen aller linken Seitenleisten, Marketing-Spalten und separaten Zusatzkarten außerhalb des Hauptfensters.
+  - *Warum*: Mehrere gleichzeitige Boxen lenken das Auge ab. Ein einzelnes zentriertes Fenster, das je nach Aufgabe seine optimale Breite und Höhe annimmt, wirkt deutlich hochwertiger und führt den Nutzer zwingend durch den Prozess.
+  - *Verworfene Alternative*: Feste Fenstergröße für alle Schritte (wäre für den Login zu klobig und für den Ordner-Browser zu eng).
+- **Entscheidung 2: Durchgehende 2px-Fortschrittslinie im oberen Fensterrand**
+  - *Gewählter Ansatz*: Eine nahtlos in die obere Fensterkante eingelassene Fortschrittslinie (`h-0.5 bg-brand transition-all duration-500`) kombiniert mit einer dezenten Textzeile (`Schritt X von 6`) über dem Fenstertitel.
+  - *Warum*: Zeigt jederzeit klar an, wie weit man im Setup ist, ohne Platz für klickbare Schritt-Tabellen zu verschwenden.
+- **Entscheidung 3: Party-Code direkt als Tab im Einzel-Fenster**
+  - *Gewählter Ansatz*: Statt einer separaten Karte außerhalb des Login-Fensters wird *Party-Code* direkt als dritter Tab neben *Anmelden* und *Einladung* in das einzelne Fenster integriert.
+  - *Warum*: Bewahrt das strikte Ein-Fenster-Prinzip auch auf dem Anmeldebildschirm, ohne die Schnellbeitritts-Funktion für Party-Gäste zu verlieren.
+
+---
+
+### 4. Technical Architecture & Data Strategy *(Technical Reference)*
+
+- **Architektur- & Komponenten-Diagramm**:
 
 ```
-┌────────────────────────────────────────────────────────────────────────────┐
-│                            @sonora/web (PWA)                               │
-│  ┌─────────────────────────┐  ┌──────────────────────┐  ┌───────────────┐  │
-│  │ JamView (Lobby, Shared  │  │ EventSource Client   │  │ PlayerContext │  │
-│  │ Queue, Suggestions,     │◄─┤ GET /jams/:id/events ├─►│ Drift Correct │  │
-│  │ Participant Roster)     │  │ (Auto-Reconnect)     │  │ (<audio> sync)│  │
-│  └────────────┬────────────┘  └──────────▲───────────┘  └───────────────┘  │
-└───────────────┼──────────────────────────┼─────────────────────────────────┘
-                │ POST /jams/:id/control   │ SSE: jam:init, jam:state,
-                │ POST /jams/:id/suggest   │      jam:sync, jam:participants,
-                ▼                          │      jam:suggestions, jam:closed
-┌──────────────────────────────────────────┴─────────────────────────────────┐
-│                         @sonora/server (Fastify)                           │
-│  ┌─────────────────────────┐  ┌──────────────────────┐  ┌───────────────┐  │
-│  │ JamSessionManager       │  │ Authoritative Clock  │  │ Per-Session   │  │
-│  │ (SSE Subscriber Registry│  │ pos = base +         │  │ Auth Guard &  │  │
-│  │  & Clean Teardown)      │  │ (now - anchor) * rate│  │ Role Checks   │  │
-│  └────────────┬────────────┘  └──────────┬───────────┘  └───────┬───────┘  │
-└───────────────┼──────────────────────────┼──────────────────────┼──────────┘
-                │                          │                      │
-                ▼                          ▼                      ▼
-┌────────────────────────────────────────────────────────────────────────────┐
-│                   @sonora/db (SQLite Migration 006)                        │
-│  [jam_sessions]         [jam_participants]         [jam_suggestions]       │
-└────────────────────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────┐
+│                    Vollbild-Hintergrundbühne (100dvh)                   │
+│                                                                         │
+│         ┌─────────────────────────────────────────────────────┐         │
+│         │  ═══ Durchgehende 2px Fortschrittslinie (0–100%) ═  │         │
+│         │  [ Sonoras Emblem ]                [ Hell/Dunkel ]  │         │
+│         ├─────────────────────────────────────────────────────┤         │
+│         │                                                     │         │
+│         │     Dynamisch skalierender Inhalts-Container        │         │
+│         │     (ResizeObserver-Höhenübergang + Schritt-Breite) │         │
+│         │                                                     │         │
+│         │     • Login / Party-Code / Einladung (460px)        │         │
+│         │     • Schritt 1: Willkommen          (480px)        │         │
+│         │     • Schritt 2: Admin-Konto         (520px)        │         │
+│         │     • Schritt 3: Ordner-Browser      (680px)        │         │
+│         │     • Schritt 4: Mediathek-Scan      (540px)        │         │
+│         │     • Schritt 5: Klang & Streaming   (640px)        │         │
+│         │     • Schritt 6: App & Abschluss     (520px)        │         │
+│         │                                                     │         │
+│         ├─────────────────────────────────────────────────────┤         │
+│         │  [ ← Zurück ]            [ Überspringen ] [ Weiter ]│         │
+│         └─────────────────────────────────────────────────────┘         │
+└─────────────────────────────────────────────────────────────────────────┘
 ```
 
-### Pure Clock & Drift Functions (`packages/core` / `packages/server/src/jam.ts`)
+- **Datenmodell & State**:
+  - `wizardStep` (`1..6`): Steuert den aktiven Einrichtungsschritt, die Zielbreite des Fensters (`STEP_WIDTH_CLASS[wizardStep]`) und den Füllstand der oberen Fortschrittslinie (`(wizardStep / 6) * 100`).
+  - `authMode` (`'login' | 'party' | 'invite'`): Steuert den aktiven Tab im Einzel-Fenster, wenn sich die Ansicht im Anmeldemodus befindet.
+  - `contentHeight` (`number | 'auto'`): Gemessen über einen `ResizeObserver` auf dem inneren Schritt-Inhalt, damit die Höhe des äußeren Glas-Fensters bei jedem Klick auf „Weiter“ oder „Zurück“ weich per CSS-Transition interpoliert wird.
 
-- `computeAuthoritativePositionMs(state, nowMs)`:
-  - When `isPlaying === false` or `!currentTrackId`, returns `state.basePositionMs`.
-  - When `isPlaying === true`, computes `state.basePositionMs + Math.max(0, nowMs - state.anchorServerTimeMs) * state.playbackRate`, clamped to `[0, trackDurationMs]` when known.
-- `calculateDriftCorrection(localPositionMs, serverPositionMs, elapsedSinceReceiptMs, isPlaying, playbackRate)`:
-  - Computes `expectedPositionMs = isPlaying ? serverPositionMs + elapsedSinceReceiptMs * playbackRate : serverPositionMs`.
-  - Computes `driftMs = localPositionMs - expectedPositionMs` and `absDriftMs = Math.abs(driftMs)`.
-  - Returns `{ action: 'none' | 'soft_seek' | 'hard_seek', targetPositionMs, driftMs }` with thresholds:
-    - `absDriftMs < 250`: `'none'` (prevent micro-stutters)
-    - `250 <= absDriftMs <= 1200`: `'soft_seek'`
-    - `absDriftMs > 1200`: `'hard_seek'`
-
-### Data Model & Migration (`packages/db/migrations/006_jam_sessions.sql`)
-
-1. **`jam_sessions`**:
-   - `id TEXT PRIMARY KEY`
-   - `name TEXT NOT NULL`
-   - `host_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE`
-   - `invite_code TEXT NOT NULL UNIQUE`
-   - `status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'closed'))`
-   - `current_track_id TEXT REFERENCES tracks(id) ON DELETE SET NULL`
-   - `queue_track_ids_json TEXT NOT NULL DEFAULT '[]'`
-   - `current_index INTEGER NOT NULL DEFAULT 0`
-   - `is_playing INTEGER NOT NULL DEFAULT 0 CHECK (is_playing IN (0, 1))`
-   - `base_position_ms INTEGER NOT NULL DEFAULT 0`
-   - `anchor_server_time_ms INTEGER NOT NULL DEFAULT 0`
-   - `playback_rate REAL NOT NULL DEFAULT 1.0`
-   - `revision INTEGER NOT NULL DEFAULT 1`
-   - `invited_user_ids_json TEXT NOT NULL DEFAULT '[]'`
-   - `created_at TEXT NOT NULL`, `updated_at TEXT NOT NULL`
-2. **`jam_participants`**:
-   - `session_id TEXT NOT NULL REFERENCES jam_sessions(id) ON DELETE CASCADE`
-   - `user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE`
-   - `role TEXT NOT NULL CHECK (role IN ('host', 'listener'))`
-   - `joined_at TEXT NOT NULL`
-   - `last_seen_at TEXT NOT NULL`
-   - `PRIMARY KEY (session_id, user_id)`
-3. **`jam_suggestions`**:
-   - `id TEXT PRIMARY KEY`
-   - `session_id TEXT NOT NULL REFERENCES jam_sessions(id) ON DELETE CASCADE`
-   - `user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE`
-   - `track_id TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE`
-   - `note TEXT`
-   - `status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'rejected'))`
-   - `created_at TEXT NOT NULL`, `resolved_at TEXT`
-
-### REST & SSE Endpoints (`packages/server/src/api-v1.ts` & `packages/server/src/jam.ts`)
-
-- `GET /api/v1/jams` — List active Jam sessions where the authenticated user is a participant or explicitly invited.
-- `POST /api/v1/jams` — Create a new Jam session (`{ name, initialTrackIds?, currentTrackId? }`).
-- `GET /api/v1/jams/:id` — Get full authoritative Jam session state (requires session membership or invitation).
-- `POST /api/v1/jams/:id/invite` — Host invites a user by `username` or `userId`.
-- `POST /api/v1/jams/:id/join` — Join by session ID (requires user to be in `invitedUserIds` or provide valid `inviteCode`).
-- `POST /api/v1/jams/join` — Join by `inviteCode` (`{ inviteCode }`).
-- `POST /api/v1/jams/:id/leave` — Leave session (triggers automatic host succession if host leaves and listeners remain, or closes session if empty).
-- `POST /api/v1/jams/:id/host` — Host transfers host role to another participant (`{ newHostUserId }`).
-- `POST /api/v1/jams/:id/control` — Host-only playback/queue mutation (`play`, `pause`, `seek`, `next`, `previous`, `set_queue`, `append_queue`, `remove_queue_item`, `select_queue_index`).
-- `POST /api/v1/jams/:id/suggestions` — Member suggests a track (`{ trackId, note? }`).
-- `POST /api/v1/jams/:id/suggestions/:suggestionId/resolve` — Host approves (`accept`, optionally `playNext: true`) or rejects (`reject`) a suggestion.
-- `DELETE /api/v1/jams/:id` — Host closes and tears down the session.
-- `GET /api/v1/jams/:id/events` — Authenticated SSE stream emitting `jam:init`, `jam:state`, `jam:sync`, `jam:participants`, `jam:suggestions`, `jam:host_changed`, and `jam:closed`.
-
----
-
-## 4. Verification & Test Plan
-
-- **Unit & Integration Tests (`packages/server/src/__tests__/jam.test.ts`)**:
-  1. **Pure Clock & Drift Unit Tests**: Verify `computeAuthoritativePositionMs` across play/pause/seek transitions and `calculateDriftCorrection` across `<250ms` (no-op), `250–1200ms` (soft seek), and `>1200ms` (hard seek) thresholds.
-  2. **Per-Session Authorization**: Verify uninvited users receive `403 FORBIDDEN` when attempting to view, join without code, subscribe to SSE, or suggest tracks; verify invited users and users with a valid `inviteCode` can join.
-  3. **Role Enforcement (Host vs. Listener)**: Verify host can play, pause, seek, and advance tracks while listeners receive `403 FORBIDDEN` on `/control`; verify listeners can suggest tracks and host can accept them into the shared queue.
-  4. **Host Change & Succession**: Verify explicit host transfer (`POST /api/v1/jams/:id/host`) swaps roles and permissions; verify that when the host leaves (`POST /api/v1/jams/:id/leave`), the next participant automatically becomes `host`.
-  5. **Real-Time SSE Stream, Reconnect & Clean Teardown**: Connect a real HTTP client to `GET /api/v1/jams/:id/events`, verify initial `jam:init` snapshot, trigger host `play`/`seek` and verify real-time `jam:state` broadcast with advancing server-authoritative position, disconnect and reconnect to verify state reconciliation, and close the session to verify `jam:closed` and stream termination.
-- **Quality Gates**: `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, plus headless Chromium verification via `playwright-cli`.
+- **Interaktives State-Mapping**:
+  - **Klick auf „Weiter“ / Formular-Submit**: Validiert die Eingaben des aktuellen Schritts (z. B. Admin-Konto in Schritt 2 über `POST /api/setup`, Ordner-Auswahl in Schritt 3 über `POST /api/v1/admin/libraries`, Scan in Schritt 4 über `POST /api/v1/admin/libraries/:id/scan`, Audio-Vorgaben in Schritt 5 über `PUT /api/v1/admin/settings/:key`) und schaltet `wizardStep` um `+1` weiter.
+  - **Klick auf „← Zurück“**: Schaltet `wizardStep` um `-1` zurück (sofern Schritt 2 noch nicht dauerhaft gesperrt ist bzw. ab Schritt 3 zurück bis Schritt 3), wobei sich das Fenster wieder auf die Zielgröße des vorherigen Schritts anpasst.
+  - **Party-Code-Tab**: Prüft den 6-stelligen Code und wechselt direkt in die mobile Party-Gastansicht (`/?party=<CODE>`).

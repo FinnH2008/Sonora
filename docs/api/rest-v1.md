@@ -91,7 +91,12 @@ Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/
 - `POST /api/v1/jams/:id/join`: Joins a Jam session as an invited user or by presenting the session's `inviteCode`.
 - `POST /api/v1/jams/:id/leave`: Leaves a Jam session. If the `host` leaves while listeners remain, the earliest-joined participant is automatically promoted to `host`; if no participants remain, the session is closed and torn down.
 - `POST /api/v1/jams/:id/host`: Host transfers host control (`{ newHostUserId }`) to another active participant.
-- `POST /api/v1/jams/:id/control`: Host-only playback and shared queue mutations (`play`, `pause`, `seek`, `next`, `previous`, `select_queue_index`, `set_queue`, `append_queue`, `remove_queue_index`).
+- `POST /api/v1/jams/:id/control`: Host-only playback and shared queue mutations (`play`, `pause`, `seek`, `next`, `previous`, `select_queue_index`, `set_queue`, `append_queue`, `play_next_queue`, `move_queue_item`, `remove_queue_index`).
+- `PUT /api/v1/jams/:id/party-permissions`: Host/Admin live configuration of QR Party Mode permissions (`guestAccessEnabled`, `queueMode: 'direct' | 'approval'`, `maxTracksPerGuest`, `cooldownSeconds`, `allowGuestPlayPause`, `allowGuestSkip`, `allowGuestRemoveTrack`, `sessionTimeoutMinutes`).
+- `POST /api/v1/jams/:id/party-guests/:guestId/manage`: Host/Admin management of connected QR party guests (`action: 'reset_quota' | 'toggle_block' | 'remove'`).
+- `POST /api/v1/party/:inviteCode/join`: Public QR-code guest onboarding (`{ nickname, guestId? }`) returning live `PartyGuestStateResponse`.
+- `GET /api/v1/party/:inviteCode/state`: Public QR-code guest state endpoint (`?guestId=&q=`) returning live Now Playing state, shared queue, remaining song quota, active cooldown seconds, and searchable catalog tracks.
+- `POST /api/v1/party/:inviteCode/action`: Public QR-code guest queue & transport actions (`add_track`, `play`, `pause`, `skip`, `remove_queue_index`) enforcing `maxTracksPerGuest`, `cooldownSeconds`, `sessionTimeoutMinutes`, and guest transport flags.
 - `POST /api/v1/jams/:id/suggestions`: Session members suggest a catalog track (`{ trackId, note? }`) to the host.
 - `POST /api/v1/jams/:id/suggestions/:suggestionId/resolve`: Host accepts (`decision: 'accept'`, optionally `playNext: true`) or rejects (`decision: 'reject'`) a track suggestion.
 - `DELETE /api/v1/jams/:id`: Host closes the session, broadcasting `jam:closed` and terminating all open SSE connections.

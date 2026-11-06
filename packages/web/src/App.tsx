@@ -30,7 +30,7 @@ import {
   SearchCatalogView,
   useCatalogLookup,
 } from './views/CatalogViews.js';
-import { JamView } from './views/JamView.js';
+import { JamView, PartyGuestMobileView } from './views/JamView.js';
 import {
   FavoritesView,
   PlayHistoryView,
@@ -62,6 +62,13 @@ function SonoraStudioRoot() {
   const queryClient = useQueryClient();
   const [theme, setTheme] = useState<ThemeMode>('dark');
 
+  const [partyInviteCode, setPartyInviteCode] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get('party')?.trim().toUpperCase();
+    return code && code.length >= 4 ? code : null;
+  });
+  const [showOnboardingOverlay, setShowOnboardingOverlay] = useState(false);
+
   const healthQuery = useQuery({
     queryKey: ['healthz'],
     queryFn: fetchHealth,
@@ -71,9 +78,34 @@ function SonoraStudioRoot() {
     queryKey: ['auth', 'bootstrap'],
     queryFn: () => sonoraApi.getSessionBootstrap(),
     retry: false,
+    enabled: !partyInviteCode,
   });
 
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      void queryClient.invalidateQueries({ queryKey: ['auth', 'bootstrap'] });
+    };
+    window.addEventListener('sonora:unauthorized', handleUnauthorized);
+    return () => {
+      window.removeEventListener('sonora:unauthorized', handleUnauthorized);
+    };
+  }, [queryClient]);
+
   const brandName = healthQuery.data?.appName ?? DEFAULT_APP_NAME;
+
+  if (partyInviteCode) {
+    return (
+      <PartyGuestMobileView
+        inviteCode={partyInviteCode}
+        onExitGuestMode={() => {
+          const url = new URL(window.location.href);
+          url.searchParams.delete('party');
+          window.history.replaceState({}, '', url.toString());
+          setPartyInviteCode(null);
+        }}
+      />
+    );
+  }
 
   if (authQuery.isLoading) {
     return (
@@ -92,17 +124,26 @@ function SonoraStudioRoot() {
     setupTokenRequired: false,
   };
 
-  if (!bootstrap.user) {
+  if (!bootstrap.user || showOnboardingOverlay) {
     return (
       <AuthSetupView
         brandName={brandName}
         setupRequired={bootstrap.setupRequired}
         setupTokenRequired={bootstrap.setupTokenRequired}
+        initialWizardOpen={showOnboardingOverlay}
         theme={theme}
         onToggleTheme={() => {
           setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
         }}
+        onJoinPartyCode={(code) => {
+          const url = new URL(window.location.href);
+          url.searchParams.set('party', code);
+          window.history.replaceState({}, '', url.toString());
+          setShowOnboardingOverlay(false);
+          setPartyInviteCode(code);
+        }}
         onAuthenticated={() => {
+          setShowOnboardingOverlay(false);
           void queryClient.invalidateQueries({ queryKey: ['auth'] });
           void queryClient.invalidateQueries({ queryKey: ['catalog'] });
         }}
@@ -121,6 +162,9 @@ function SonoraStudioRoot() {
       onToggleTheme={() => {
         setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
       }}
+      onOpenOnboarding={() => {
+        setShowOnboardingOverlay(true);
+      }}
       onSignedOut={() => {
         pushToast('Signed out of session', 'info');
         void queryClient.invalidateQueries({ queryKey: ['auth'] });
@@ -135,6 +179,7 @@ function AuthenticatedStudioApp({
   onRefetchHealth,
   theme,
   onToggleTheme,
+  onOpenOnboarding,
   onSignedOut,
 }: {
   user: PublicUserDto;
@@ -142,12 +187,16 @@ function AuthenticatedStudioApp({
   onRefetchHealth: () => void;
   theme: ThemeMode;
   onToggleTheme: () => void;
+  onOpenOnboarding: () => void;
   onSignedOut: () => void;
 }) {
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
 
-  const [activeNav, setActiveNav] = useState<StudioNavSection>('overview');
+  const [activeNav, setActiveNav] = useState<StudioNavSection>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('remote') === '1' ? 'jam' : 'overview';
+  });
   const [selectedArtistId, setSelectedArtistId] = useState<string | null>(null);
   const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(null);
 
@@ -235,6 +284,7 @@ function AuthenticatedStudioApp({
         onRefetchHealth={onRefetchHealth}
         theme={theme}
         onToggleTheme={onToggleTheme}
+        onOpenOnboarding={onOpenOnboarding}
         onSignedOut={onSignedOut}
         activeNav={activeNav}
         setActiveNav={setActiveNav}
@@ -264,6 +314,7 @@ function StudioShellFrame({
   onRefetchHealth,
   theme,
   onToggleTheme,
+  onOpenOnboarding,
   onSignedOut,
   activeNav,
   setActiveNav,
@@ -284,6 +335,7 @@ function StudioShellFrame({
   onRefetchHealth: () => void;
   theme: ThemeMode;
   onToggleTheme: () => void;
+  onOpenOnboarding: () => void;
   onSignedOut: () => void;
   activeNav: StudioNavSection;
   setActiveNav: (nav: StudioNavSection) => void;
@@ -446,6 +498,11 @@ function StudioShellFrame({
       id: 'playlists',
       label: 'Playlists',
       badge: playlists.length > 0 ? String(playlists.length) : undefined,
+    },
+    {
+      id: 'jam',
+      label: 'Party & Remote',
+      badge: 'QR',
     },
   ];
 
@@ -803,6 +860,53 @@ function StudioShellFrame({
                 </span>
               ) : null}
             </button>
+
+            <div className="pt-4 pb-1 px-3">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-studio-muted/80">
+                Live &amp; iPhone
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                navigateTo('jam');
+              }}
+              className={`sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-lg text-[13px] cursor-pointer ${
+                activeNav === 'jam'
+                  ? 'bg-brand text-white font-semibold shadow-sm shadow-brand/25'
+                  : 'text-studio-light/85 hover:text-white hover:bg-white/[0.06] font-medium'
+              }`}
+            >
+              <span className="flex items-center gap-3">
+                <svg
+                  className={`w-4 h-4 shrink-0 ${
+                    activeNav === 'jam' ? 'text-white' : 'text-brand'
+                  }`}
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth="2"
+                    d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"
+                  />
+                </svg>
+                Party &amp; Remote
+              </span>
+              <span
+                className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                  activeNav === 'jam'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-brand/20 text-brand'
+                }`}
+              >
+                QR
+              </span>
+            </button>
           </nav>
         </div>
       </aside>
@@ -1006,6 +1110,21 @@ function StudioShellFrame({
                   <span>Admin Studio &amp; Einstellungen</span>
                 </button>
               ) : null}
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setProfileMenuOpen(false);
+                  onOpenOnboarding();
+                }}
+                className="sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-studio-light hover:text-white hover:bg-white/[0.08] transition cursor-pointer"
+              >
+                <span>Setup-Assistent &amp; Onboarding</span>
+                <span className="text-[10px] font-medium text-brand">
+                  6 Schritte
+                </span>
+              </button>
 
               <div className="my-1 border-t border-white/[0.06]" />
 

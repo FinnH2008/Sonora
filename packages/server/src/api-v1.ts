@@ -26,9 +26,12 @@ import {
   JamControlActionSchema,
   JoinJamByCodeRequestSchema,
   JoinJamSessionRequestSchema,
+  JoinPartyGuestRequestSchema,
   ListeningStatsQuerySchema,
+  ManagePartyGuestRequestSchema,
   NotFoundError,
   type PaginatedResponse,
+  PartyGuestActionRequestSchema,
   type PlayHistoryItem,
   type Playlist,
   type PlaylistDetailEntry,
@@ -49,6 +52,7 @@ import {
   TracksListQuerySchema,
   TransferJamHostRequestSchema,
   UpdateCustomAudioPresetRequestSchema,
+  UpdatePartyPermissionsRequestSchema,
   UpdatePlaylistRequestSchema,
   UpdateSmartPlaylistRequestSchema,
   UpdateUserScrobbleSettingsRequestSchema,
@@ -1364,6 +1368,7 @@ export function registerApiV1Routes(
         invitedUserIds: parsed.data.invitedUserIds,
         isPlaying: parsed.data.isPlaying,
         positionMs: parsed.data.positionMs,
+        partyPermissions: parsed.data.partyPermissions,
       });
 
       return reply.status(201).send({ session });
@@ -1596,6 +1601,109 @@ export function registerApiV1Routes(
         rawResponse: reply.raw,
       });
       return reply.hijack();
+    },
+  );
+
+  // Party Mode Admin Configuration & Guest QR Endpoints
+  app.put<{ Params: { id: string } }>(
+    '/api/v1/jams/:id/party-permissions',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const ctx = authenticateRequest(request);
+      const parsed = UpdatePartyPermissionsRequestSchema.safeParse(
+        request.body ?? {},
+      );
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      const session = jamManager.updatePartyPermissions({
+        sessionId: request.params.id,
+        actorUserId: ctx.user.id,
+        updates: parsed.data,
+      });
+
+      return reply.status(200).send({ session });
+    },
+  );
+
+  app.post<{ Params: { id: string; guestId: string } }>(
+    '/api/v1/jams/:id/party-guests/:guestId/manage',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const ctx = authenticateRequest(request);
+      const parsed = ManagePartyGuestRequestSchema.safeParse(
+        request.body ?? {},
+      );
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      const session = jamManager.managePartyGuest({
+        sessionId: request.params.id,
+        actorUserId: ctx.user.id,
+        guestId: request.params.guestId,
+        action: parsed.data.action,
+      });
+
+      return reply.status(200).send({ session });
+    },
+  );
+
+  app.post<{ Params: { inviteCode: string } }>(
+    '/api/v1/party/:inviteCode/join',
+    async (request, reply) => {
+      const parsed = JoinPartyGuestRequestSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      const result = jamManager.joinPartyGuest({
+        inviteCode: request.params.inviteCode,
+        nickname: parsed.data.nickname,
+        guestId: parsed.data.guestId,
+      });
+
+      return reply.status(200).send(result);
+    },
+  );
+
+  app.get<{
+    Params: { inviteCode: string };
+    Querystring: { guestId?: string; q?: string };
+  }>('/api/v1/party/:inviteCode/state', async (request, reply) => {
+    const result = jamManager.getPartyGuestState({
+      inviteCode: request.params.inviteCode,
+      guestId: request.query.guestId,
+      searchQuery: request.query.q,
+    });
+    return reply.status(200).send(result);
+  });
+
+  app.post<{ Params: { inviteCode: string } }>(
+    '/api/v1/party/:inviteCode/action',
+    async (request, reply) => {
+      const parsed = PartyGuestActionRequestSchema.safeParse(
+        request.body ?? {},
+      );
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      const result = jamManager.applyPartyGuestAction({
+        inviteCode: request.params.inviteCode,
+        request: parsed.data,
+      });
+
+      return reply.status(200).send(result);
     },
   );
 

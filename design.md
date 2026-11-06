@@ -97,3 +97,22 @@ Dieses Dokument definiert die verbindliche Design-Sprache für **Sonora** (orien
     1. **Live-Lyrics**: Große, weich scrollende Liedtext-Zeilen (`text-2xl sm:text-3xl font-bold`), bei denen die aktive Zeile klar weiß leuchtet und inaktive Zeilen sanft abgedunkelt/weichgezeichnet (`opacity-35 blur-[0.4px]`) zurücktreten.
     2. **Als Nächstes (Warteschlange)**: Übersichtliche Liste der kommenden Titel inkl. Shuffle/Repeat und Klangprofil-Schnellwahl.
     3. **Audio FX / DSP Studio**: Echtzeit-Web-Audio-Presets und parametrischer Equalizer.
+
+---
+
+## 6. iPhone Party-Modus (QR-Code) & Admin Remote
+
+- **Party-Gastansicht (`/?party=<CODE>`)**:
+  - Optimiert für iPhone-Displays (`min-h-[100dvh]`, `env(safe-area-inset-top)`, `env(safe-area-inset-bottom)`, große Touch-Ziele `>= 44px`).
+  - Gäste scannen den QR-Code ohne Benutzerkonto, sehen live das aktuelle Cover + Fortschritt, ihr verbleibendes Song-Kontingent (`Noch X von Y Liedern frei`) sowie einen sekundengenauen Countdown bei aktivem Cooldown (`Timeout: 00:45`).
+- **iPhone Admin Remote (`Party & Remote`)**:
+  - Vier daumenfreundliche Segmente: **Admin Remote** (Master-Transport, Scrubber, Lautstärke, DSP-Preset-Schnellwahl, Live-Cockpit), **Warteschlange** (Sortieren per `↑`/`↓`, Sofort-Start, Song-Wünsche annehmen/ablehnen), **Party-Regeln** (Song-Limit pro Gast, Cooldown-Timeout, Direkt- vs. Freigabe-Modus, Gast-Transportrechte) und **QR-Code & Gäste** (Vollbild-QR-Code, Kontingent-Reset, Gäste sperren/entfernen).
+
+---
+
+## 7. Studio Onboarding & Sign-In (Dynamisch Skalierendes Einzel-Fenster)
+
+- **Ein einziges zentriertes Liquid-Glass-Fenster (`rounded-[28px]`) ohne externe Zusatzspalten**:
+  - **Dynamische Breiten- & Höhen-Animation**: Das einzelne Fenster passt seine Breite (`460px` bis `680px`) und seine Höhe (über `ResizeObserver` + `cubic-bezier(0.16, 1, 0.3, 1)`) bei jedem Klick auf „Weiter“ oder „Zurück“ fließend an den jeweiligen Schritt-Inhalt an.
+  - **Durchgehende 2px-Fortschrittslinie**: Am oberen Fensterrand verläuft im Setup-Assistenten eine dünne Crimson-Fortschrittslinie (`h-0.5 bg-brand`), die sich von Schritt 1 bis 6 füllt.
+  - **Anmelde-Modus im selben Einzel-Fenster (`460px`)**: Integrierter 3-Wege-Umschalter (_Anmelden_ · _Party-Code_ · _Einladung_) sowie direkter Schnellstart für die Studio-Vorschau und den 6-Schritte-Setup-Assistenten.

@@ -15,6 +15,8 @@ CREATE TABLE IF NOT EXISTS jam_sessions (
   playback_rate REAL NOT NULL DEFAULT 1.0,
   revision INTEGER NOT NULL DEFAULT 1,
   invited_user_ids_json TEXT NOT NULL DEFAULT '[]',
+  party_permissions_json TEXT NOT NULL DEFAULT '{}',
+  party_guests_json TEXT NOT NULL DEFAULT '[]',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );

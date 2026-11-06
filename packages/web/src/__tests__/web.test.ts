@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_APP_NAME, type Track, ValidationError } from '@sonora/core';
 import { parseHealthPayload } from '../api.js';
+import { encodeQrMatrix } from '../design-system/qrcode.js';
 import {
   clampSliderValue,
   COLOR_TOKENS_SPEC,
@@ -189,5 +190,17 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(
       evaluatePasswordStrength('StudioMaster!2026').score,
     ).toBeGreaterThanOrEqual(5);
+  });
+
+  it('generates valid square ISO/IEC 18004 QR code matrices with finder patterns for Party URLs', () => {
+    const matrix = encodeQrMatrix('https://sonora.local/?party=AB12CD34');
+    expect(matrix.length).toBeGreaterThanOrEqual(21);
+    expect(matrix[0]?.length).toBe(matrix.length);
+    // Top-left 7x7 finder pattern outer corners are dark (true)
+    expect(matrix[0]?.[0]).toBe(true);
+    expect(matrix[0]?.[6]).toBe(true);
+    expect(matrix[6]?.[0]).toBe(true);
+    expect(matrix[6]?.[6]).toBe(true);
+    expect(matrix[3]?.[3]).toBe(true);
   });
 });

@@ -299,13 +299,13 @@ export function AdminConsoleView() {
   const scansQuery = useQuery({
     queryKey: ['admin', 'scans'],
     queryFn: () => sonoraApi.adminListScans(),
-    refetchInterval: 4000,
+    refetchInterval: (query) => (query.state.status === 'error' ? false : 4000),
   });
 
   const analysisQuery = useQuery({
     queryKey: ['admin', 'analysis'],
     queryFn: () => sonoraApi.adminGetAnalysisStatus(),
-    refetchInterval: 4000,
+    refetchInterval: (query) => (query.state.status === 'error' ? false : 4000),
   });
 
   const usersQuery = useQuery({

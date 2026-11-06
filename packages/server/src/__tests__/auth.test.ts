@@ -278,6 +278,44 @@ describe('@sonora/server auth, user management & first-run onboarding', () => {
     expect(afterLogoutRes.statusCode).toBe(401);
     expect(repos.sessions.findActiveByTokenHash(tokenHash)).toBeNull();
 
+    // Login again and verify that a stale cookie does NOT shadow a valid sessionToken query/header fallback
+    const reloginRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: {
+        username: 'alice',
+        password: 'AliceSecretPassword123!',
+      },
+    });
+    expect(reloginRes.statusCode).toBe(200);
+    const freshToken = (reloginRes.json() as { sessionToken: string })
+      .sessionToken;
+    expect(freshToken).toBeTruthy();
+
+    const withStaleCookieAndValidQuery = await app.inject({
+      method: 'GET',
+      url: `/api/auth/me?sessionToken=${encodeURIComponent(freshToken)}`,
+      cookies: {
+        [SESSION_COOKIE_NAME]: sessionToken ?? 'snr_sess_stale_cookie_token',
+      },
+    });
+    expect(withStaleCookieAndValidQuery.statusCode).toBe(200);
+    expect(withStaleCookieAndValidQuery.json().user.username).toBe('alice');
+
+    // Conversely, a stale fallback header does NOT shadow a valid session cookie
+    const withValidCookieAndStaleHeader = await app.inject({
+      method: 'GET',
+      url: '/api/auth/me',
+      cookies: {
+        [SESSION_COOKIE_NAME]: freshToken,
+      },
+      headers: {
+        'x-sonora-session': sessionToken ?? 'snr_sess_stale_header_token',
+      },
+    });
+    expect(withValidCookieAndStaleHeader.statusCode).toBe(200);
+    expect(withValidCookieAndStaleHeader.json().user.username).toBe('alice');
+
     await app.close();
   });
 

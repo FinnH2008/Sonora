@@ -619,6 +619,44 @@ export const JamSuggestionSchema = z.object({
 });
 export type JamSuggestion = z.infer<typeof JamSuggestionSchema>;
 
+export const PartyQueueModeSchema = z.enum(['direct', 'approval']);
+export type PartyQueueMode = z.infer<typeof PartyQueueModeSchema>;
+
+export const PartyPermissionsSchema = z.object({
+  partyModeEnabled: z.boolean().default(true),
+  guestAccessEnabled: z.boolean().default(true),
+  queueMode: PartyQueueModeSchema.default('direct'),
+  maxTracksPerGuest: z.number().int().min(1).max(100).default(5),
+  cooldownSeconds: z.number().int().min(0).max(3600).default(60),
+  allowGuestPlayPause: z.boolean().default(false),
+  allowGuestSkip: z.boolean().default(false),
+  allowGuestRemoveTrack: z.boolean().default(false),
+  sessionTimeoutMinutes: z.number().int().min(0).max(1440).default(240),
+});
+export type PartyPermissions = z.infer<typeof PartyPermissionsSchema>;
+
+export const DEFAULT_PARTY_PERMISSIONS: PartyPermissions = {
+  partyModeEnabled: true,
+  guestAccessEnabled: true,
+  queueMode: 'direct',
+  maxTracksPerGuest: 5,
+  cooldownSeconds: 60,
+  allowGuestPlayPause: false,
+  allowGuestSkip: false,
+  allowGuestRemoveTrack: false,
+  sessionTimeoutMinutes: 240,
+};
+
+export const PartyGuestEntrySchema = z.object({
+  guestId: z.string().min(1),
+  nickname: z.string().min(1).max(40),
+  tracksAddedCount: z.number().int().nonnegative(),
+  lastActionAtMs: z.number().int().nonnegative().nullable(),
+  isBlocked: z.boolean().default(false),
+  joinedAt: z.string(),
+});
+export type PartyGuestEntry = z.infer<typeof PartyGuestEntrySchema>;
+
 export const JamSessionSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
@@ -641,6 +679,8 @@ export const JamSessionSchema = z.object({
   invitedUserIds: z.array(z.string().min(1)),
   participants: z.array(JamParticipantSchema),
   suggestions: z.array(JamSuggestionSchema),
+  partyPermissions: PartyPermissionsSchema.optional(),
+  partyGuests: z.array(PartyGuestEntrySchema).optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

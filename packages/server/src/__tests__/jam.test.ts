@@ -617,4 +617,266 @@ describe('Prompt 16: Shared Listening Sessions (Jam)', () => {
       db.close();
     }
   });
+
+  it('enforces Party Mode QR guest permissions, maxTracksPerGuest quota, cooldownSeconds timeout, guest blocking, and Admin Remote queue reordering', async () => {
+    const track1Path = path.join(mediaRoot, '01 - Party Opener.wav');
+    const track2Path = path.join(mediaRoot, '02 - Club Groove.wav');
+    const track3Path = path.join(mediaRoot, '03 - Late Night Drop.wav');
+
+    writeSyntheticAudioFile(track1Path, {
+      title: 'Party Opener',
+      artists: ['DJ Sonora'],
+      album: 'Party Pack',
+      trackNumber: 1,
+      year: 2025,
+      genres: ['Dance'],
+      durationMs: 60_000,
+      sampleRateHz: 8000,
+      channels: 1,
+      frequencyHz: 440,
+    });
+    writeSyntheticAudioFile(track2Path, {
+      title: 'Club Groove',
+      artists: ['DJ Sonora'],
+      album: 'Party Pack',
+      trackNumber: 2,
+      year: 2025,
+      genres: ['Dance'],
+      durationMs: 60_000,
+      sampleRateHz: 8000,
+      channels: 1,
+      frequencyHz: 523.25,
+    });
+    writeSyntheticAudioFile(track3Path, {
+      title: 'Late Night Drop',
+      artists: ['DJ Sonora'],
+      album: 'Party Pack',
+      trackNumber: 3,
+      year: 2025,
+      genres: ['Dance'],
+      durationMs: 60_000,
+      sampleRateHz: 8000,
+      channels: 1,
+      frequencyHz: 659.25,
+    });
+
+    const db = createDatabase(':memory:');
+    runMigrations(db);
+    const repos = createRepositories(db);
+    const lib = repos.libraries.createLibrary({
+      name: 'Party Library',
+      rootPath: mediaRoot,
+      isEnabled: true,
+    });
+    await scanLibrary(repos, lib.id, { coverCacheDir });
+
+    const tracks = repos.catalog.listActiveTracks();
+    expect(tracks.length).toBe(3);
+    const [track1, track2, track3] = tracks;
+    if (!track1 || !track2 || !track3) {
+      throw new Error('Expected 3 indexed tracks');
+    }
+
+    const config = parseEnvConfig({
+      NODE_ENV: 'test',
+      PORT: '3000',
+      HOST: '127.0.0.1',
+      LOG_LEVEL: 'silent',
+      DATABASE_PATH: ':memory:',
+      MEDIA_ROOT: mediaRoot,
+      COVER_CACHE_DIR: coverCacheDir,
+      TRANSCODE_CACHE_DIR: transcodeCacheDir,
+      SETUP_TOKEN_REQUIRED: 'false',
+      AUDIO_ANALYSIS_ENABLED: 'false',
+    });
+
+    const app = await buildServer({
+      config,
+      db,
+      argon2Params: TEST_ARGON2ID_PARAMS,
+    });
+
+    try {
+      const setupRes = await app.inject({
+        method: 'POST',
+        url: '/api/setup',
+        payload: { username: 'adminhost', password: 'AdminPassword!123' },
+      });
+      expect(setupRes.statusCode).toBe(201);
+      const adminCookie = setupRes.headers['set-cookie'];
+      const adminCookieStr = Array.isArray(adminCookie)
+        ? (adminCookie[0] ?? '')
+        : (adminCookie ?? '');
+
+      // 1. Admin creates a Party Jam session
+      const createRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/jams',
+        headers: { cookie: adminCookieStr },
+        payload: {
+          name: 'iPhone QR Party',
+          initialTrackIds: [track1.id],
+          currentTrackId: track1.id,
+          isPlaying: true,
+          positionMs: 0,
+        },
+      });
+      expect(createRes.statusCode).toBe(201);
+      const jam = (createRes.json() as { session: JamSession }).session;
+
+      // 2. Admin configures granular Party rules: maxTracksPerGuest = 1, cooldownSeconds = 60, allowGuestPlayPause = false
+      const updatePermsRes = await app.inject({
+        method: 'PUT',
+        url: `/api/v1/jams/${jam.id}/party-permissions`,
+        headers: { cookie: adminCookieStr },
+        payload: {
+          guestAccessEnabled: true,
+          queueMode: 'direct',
+          maxTracksPerGuest: 1,
+          cooldownSeconds: 60,
+          allowGuestPlayPause: false,
+          allowGuestSkip: false,
+          allowGuestRemoveTrack: false,
+        },
+      });
+      expect(updatePermsRes.statusCode).toBe(200);
+      const updatedSession = (updatePermsRes.json() as { session: JamSession })
+        .session;
+      expect(updatedSession.partyPermissions?.maxTracksPerGuest).toBe(1);
+      expect(updatedSession.partyPermissions?.cooldownSeconds).toBe(60);
+
+      // 3. Unauthenticated iPhone guest scans QR code and joins via /api/v1/party/:inviteCode/join
+      const joinGuestRes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/party/${jam.inviteCode}/join`,
+        payload: { nickname: 'Max iPhone' },
+      });
+      expect(joinGuestRes.statusCode).toBe(200);
+      const guestJoinBody = joinGuestRes.json() as {
+        session: JamSession;
+        guest: { guestId: string; nickname: string; tracksAddedCount: number };
+      };
+      expect(guestJoinBody.guest.nickname).toBe('Max iPhone');
+      const guestId = guestJoinBody.guest.guestId;
+
+      const stateRes = await app.inject({
+        method: 'GET',
+        url: `/api/v1/party/${jam.inviteCode}/state?guestId=${encodeURIComponent(guestId)}`,
+      });
+      expect(stateRes.statusCode).toBe(200);
+      const stateBody = stateRes.json() as { remainingQuota: number };
+      expect(stateBody.remainingQuota).toBe(1);
+
+      // 4. Guest adds 1st song to the queue -> succeeds
+      const addFirstRes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/party/${jam.inviteCode}/action`,
+        payload: {
+          guestId,
+          action: 'add_track',
+          trackId: track2.id,
+        },
+      });
+      expect(addFirstRes.statusCode).toBe(200);
+      const afterFirstAdd = addFirstRes.json() as {
+        session: JamSession;
+        remainingQuota: number;
+        cooldownRemainingSec: number;
+      };
+      expect(afterFirstAdd.remainingQuota).toBe(0);
+      expect(afterFirstAdd.cooldownRemainingSec).toBeGreaterThan(0);
+      expect(afterFirstAdd.session.queueTracks.map((t) => t.id)).toEqual([
+        track1.id,
+        track2.id,
+      ]);
+
+      // 5. Guest tries to add a 2nd song -> rejected (403 Forbidden due to maxTracksPerGuest = 1)
+      const addSecondRes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/party/${jam.inviteCode}/action`,
+        payload: {
+          guestId,
+          action: 'add_track',
+          trackId: track3.id,
+        },
+      });
+      expect(addSecondRes.statusCode).toBe(403);
+
+      // 6. Guest tries to pause playback while allowGuestPlayPause is false -> rejected (403)
+      const guestPauseDenied = await app.inject({
+        method: 'POST',
+        url: `/api/v1/party/${jam.inviteCode}/action`,
+        payload: {
+          guestId,
+          action: 'pause',
+        },
+      });
+      expect(guestPauseDenied.statusCode).toBe(403);
+
+      // 7. Admin resets guest quota and sets cooldownSeconds = 0 + allowGuestPlayPause = true
+      await app.inject({
+        method: 'PUT',
+        url: `/api/v1/jams/${jam.id}/party-permissions`,
+        headers: { cookie: adminCookieStr },
+        payload: {
+          cooldownSeconds: 0,
+          maxTracksPerGuest: 2,
+          allowGuestPlayPause: true,
+        },
+      });
+
+      const resetQuotaRes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/jams/${jam.id}/party-guests/${guestId}/manage`,
+        headers: { cookie: adminCookieStr },
+        payload: { action: 'reset_quota' },
+      });
+      expect(resetQuotaRes.statusCode).toBe(200);
+
+      // 8. Guest can now add track3 and toggle pause
+      const addThirdRes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/party/${jam.inviteCode}/action`,
+        payload: {
+          guestId,
+          action: 'add_track',
+          trackId: track3.id,
+        },
+      });
+      expect(addThirdRes.statusCode).toBe(200);
+
+      const guestPauseAllowed = await app.inject({
+        method: 'POST',
+        url: `/api/v1/party/${jam.inviteCode}/action`,
+        payload: {
+          guestId,
+          action: 'pause',
+        },
+      });
+      expect(guestPauseAllowed.statusCode).toBe(200);
+
+      // 9. Admin Remote reorders queue using move_queue_item
+      const moveQueueRes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/jams/${jam.id}/control`,
+        headers: { cookie: adminCookieStr },
+        payload: {
+          action: 'move_queue_item',
+          fromIndex: 2,
+          toIndex: 1,
+        },
+      });
+      expect(moveQueueRes.statusCode).toBe(200);
+      const reordered = (moveQueueRes.json() as { session: JamSession })
+        .session;
+      expect(reordered.queueTrackIds).toEqual([
+        track1.id,
+        track3.id,
+        track2.id,
+      ]);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
 });
