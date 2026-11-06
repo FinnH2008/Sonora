@@ -1,0 +1,11 @@
+# Normalize line endings to LF so Prettier (`format:check`) passes on every OS.
+* text=auto eol=lf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.woff2 binary
