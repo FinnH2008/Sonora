@@ -298,8 +298,8 @@
 
 .sn-apple-glass {
   background-color: var(--sn-bg-glass);
-  backdrop-filter: blur(48px) saturate(195%);
-  -webkit-backdrop-filter: blur(48px) saturate(195%);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
 }
 
 .sn-surface {
@@ -613,20 +613,24 @@
 .sn-tablist {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 0.2rem;
-  padding: 0.2rem;
-  background-color: rgba(255, 255, 255, 0.07);
-  border-radius: 0.65rem;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  background-color: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 0.75rem;
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
 }
 
 [data-theme="light"] .sn-tablist {
-  background-color: rgba(0, 0, 0, 0.06);
+  background-color: rgba(0, 0, 0, 0.05);
+  border-color: rgba(0, 0, 0, 0.07);
 }
 
 .sn-tab {
-  min-height: 1.875rem;
-  padding: 0.25rem 0.85rem;
-  border-radius: 0.5rem;
+  min-height: 2rem;
+  padding: 0.28rem 0.9rem;
+  border-radius: 0.55rem;
   font-size: 0.75rem;
   font-weight: 500;
   white-space: nowrap;
@@ -634,25 +638,39 @@
   background-color: transparent;
   cursor: pointer;
   transition:
-    background-color var(--sn-duration-fast) var(--sn-ease-out),
     color var(--sn-duration-fast) var(--sn-ease-out),
-    box-shadow var(--sn-duration-fast) var(--sn-ease-out);
+    transform var(--sn-duration-fast) var(--sn-ease-out);
 }
 
 .sn-tab:hover {
   color: var(--sn-text-primary);
 }
 
-.sn-tab[aria-selected="true"] {
-  background-color: rgba(255, 255, 255, 0.16);
-  color: var(--sn-text-primary);
-  font-weight: 600;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+.sn-tab:active {
+  transform: scale(0.97);
 }
 
-[data-theme="light"] .sn-tab[aria-selected="true"] {
-  background-color: #ffffff;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+.sn-tab[aria-selected="true"] {
+  color: var(--sn-text-primary);
+  font-weight: 600;
+}
+
+.sn-tab-active-pill {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.18) 0%,
+    rgba(255, 255, 255, 0.11) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 2px 8px rgba(0, 0, 0, 0.28);
+}
+
+[data-theme="light"] .sn-tab-active-pill {
+  background: #ffffff;
+  border-color: rgba(0, 0, 0, 0.08);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
 }
 
 /* Apple Music Liquid-Glass Bottom Player Bar */
@@ -830,6 +848,114 @@
 
 .sn-nav-item:active {
   transform: scale(0.98);
+}
+
+/* Zero-Filter Radial Ambient Orbs */
+.sn-ambient-orb-primary {
+  background: radial-gradient(
+    circle,
+    rgba(250, 36, 60, 0.085) 0%,
+    rgba(250, 36, 60, 0.025) 45%,
+    transparent 72%
+  );
+}
+
+.sn-ambient-orb-secondary {
+  background: radial-gradient(
+    circle,
+    rgba(99, 102, 241, 0.055) 0%,
+    rgba(99, 102, 241, 0.015) 45%,
+    transparent 72%
+  );
+}
+
+/* Luxury Studio Sidebar & Top Navigation Architecture */
+.sn-sidebar-luxury {
+  background: linear-gradient(
+    180deg,
+    rgba(22, 22, 27, 0.88) 0%,
+    rgba(13, 13, 16, 0.92) 100%
+  );
+  backdrop-filter: blur(24px) saturate(185%);
+  -webkit-backdrop-filter: blur(24px) saturate(185%);
+  box-shadow:
+    inset -1px 0 0 rgba(255, 255, 255, 0.06),
+    12px 0 40px -16px rgba(0, 0, 0, 0.55);
+}
+
+[data-theme="light"] .sn-sidebar-luxury {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.9) 0%,
+    rgba(245, 245, 248, 0.94) 100%
+  );
+  box-shadow:
+    inset -1px 0 0 rgba(0, 0, 0, 0.07),
+    8px 0 32px -12px rgba(0, 0, 0, 0.06);
+}
+
+.sn-sidebar-active-pill {
+  background: linear-gradient(
+    135deg,
+    #fa243c 0%,
+    #e01b32 55%,
+    #c8142b 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 8px 22px -4px rgba(250, 36, 60, 0.48),
+    0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
+.sn-topbar-luxury {
+  background: linear-gradient(
+    180deg,
+    rgba(18, 18, 22, 0.84) 0%,
+    rgba(14, 14, 18, 0.76) 100%
+  );
+  backdrop-filter: blur(24px) saturate(185%);
+  -webkit-backdrop-filter: blur(24px) saturate(185%);
+  box-shadow:
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06),
+    0 8px 32px -12px rgba(0, 0, 0, 0.42);
+}
+
+[data-theme="light"] .sn-topbar-luxury {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.86) 0%,
+    rgba(248, 248, 250, 0.78) 100%
+  );
+  box-shadow:
+    inset 0 -1px 0 rgba(0, 0, 0, 0.07),
+    0 8px 28px -12px rgba(0, 0, 0, 0.06);
+}
+
+.sn-topbar-dock {
+  background-color: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 4px 16px rgba(0, 0, 0, 0.22);
+}
+
+[data-theme="light"] .sn-topbar-dock {
+  background-color: rgba(0, 0, 0, 0.045);
+  border-color: rgba(0, 0, 0, 0.08);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+}
+
+.sn-topbar-active-pill {
+  background: linear-gradient(
+    135deg,
+    rgba(250, 36, 60, 0.92) 0%,
+    rgba(218, 20, 44, 0.88) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 4px 14px rgba(250, 36, 60, 0.38);
 }
 
 @media (prefers-reduced-motion: reduce) {

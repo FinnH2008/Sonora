@@ -217,4 +217,45 @@ describe('@sonora/web api client, design system & playback engine', () => {
       'MP3',
     );
   });
+
+  it('resolves contextual breadcrumbs and manages navigation history stack', async () => {
+    const { resolveStudioBreadcrumb, pushNavigationHistory } =
+      await import('../App.js');
+    expect(resolveStudioBreadcrumb('overview')).toEqual({
+      category: 'Entdecken',
+      sectionLabel: 'Start',
+      detailLabel: null,
+    });
+    expect(
+      resolveStudioBreadcrumb('albums', {
+        selectedAlbumTitle: 'Nachtflug in 96kHz',
+      }),
+    ).toEqual({
+      category: 'Mediathek',
+      sectionLabel: 'Alben',
+      detailLabel: 'Nachtflug in 96kHz',
+    });
+
+    const step1 = pushNavigationHistory(['overview'], 0, 'albums');
+    expect(step1).toEqual({
+      history: ['overview', 'albums'],
+      index: 1,
+    });
+    // Navigating to the same section does not duplicate the tail entry
+    const stepSame = pushNavigationHistory(
+      step1.history,
+      step1.index,
+      'albums',
+    );
+    expect(stepSame).toEqual({
+      history: ['overview', 'albums'],
+      index: 1,
+    });
+    // Navigating after going back truncates forward history
+    const stepBranch = pushNavigationHistory(step1.history, 0, 'artists');
+    expect(stepBranch).toEqual({
+      history: ['overview', 'artists'],
+      index: 1,
+    });
+  });
 });

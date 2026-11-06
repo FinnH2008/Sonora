@@ -1,103 +1,93 @@
-# Sonora — Dynamisch Skalierendes Einzel-Fenster-Setup & Login
+# Zweifach Einklappbare Linke Studio-Navigation mit Glas-Reiter
 
-Neugestaltung der kompletten Anmeldung und Ersteinrichtung als **ein einziges, zentriertes Liquid-Glass-Fenster**, das sich ohne seitliche Zusatzspalten Schritt für Schritt weiterklicken lässt und seine Breite sowie Höhe flüssig an den jeweiligen Schritt-Inhalt anpasst.
+Dieser Plan ersetzt alle überladenen horizontalen Zusatz-Navigationsleisten durch eine einzige, ruhige und luxuriös animierte linke Seitenleiste, die sich über einen dezenten vertikalen Glas-Reiter mittig am Rand zweifach einklappen lässt: von der vollen Ansicht über kompakte kleine Symbole bis zum vollständigen Ausblenden.
 
-### User Review & Critical Decisions
+## User Review & Critical Decisions
 
 > [!IMPORTANT]
-> Alle drei Kernentscheidungen aus deinen Antworten sind verbindlich in diesen Plan übernommen:
+> Die folgenden Architekturentscheidungen setzen Ihre bestätigten Vorgaben aus der Rückfrage-Runde direkt um:
 
-- **Bestätigte Entscheidung 1 (Dynamische Größen-Animation)**: Es gibt immer **nur ein einziges Fenster** auf dem Bildschirm. Beim Klick auf „Weiter“ oder „Zurück“ skaliert dieses Fenster seine Breite (z. B. kompakt `460px` bei Login/Willkommen, mittel `540px` beim Admin-Konto/Scan, breit `680px` beim Ordner-Browser & den Audio-Karten) und seine Höhe sanft per Feder-/Cubic-Bezier-Übergang passend zum jeweiligen Inhalt.
-- **Bestätigte Entscheidung 2 (Fortschrittsanzeige)**: Am oberen Rand des Fensters verläuft eine **dünne, durchgehende Fortschrittslinie** (`2px` hoch, Apple-Music-Crimson `#fa243c`), die sich beim Weiterklicken fließend von Schritt 1 bis 6 füllt — ohne überladene Schritt-Tabellen oder Seitenleisten.
-- **Bestätigte Entscheidung 3 (Fokussiertes Login-Fenster)**: Auch die normale Anmeldung verzichtet komplett auf eine zweite Spalte und erscheint als **ein einzelnes, fokussiertes Fenster** mit integriertem Umschalter für *Anmelden*, *Party-Code* und *Einladung* sowie direktem Einstieg in den Setup-Assistenten.
-
----
-
-### 1. Overview & Core Concept
-
-- **Was es tut**: Statt mehrerer nebeneinanderliegender Boxen oder einer permanenten Kapitel-Seitenleiste schwebt ein einzelnes, edles Apple-Music-Glasfenster mittig über dem dunklen Studio-Hintergrund. Jede Aktion führt über einen klaren „Weiter“-Button im unteren Fensterrand nahtlos zum nächsten Schritt, während das Fenster organisch mitwächst oder sich zusammenzieht.
-- **Zielgruppe & Kontext**: Administratoren bei der Ersteinrichtung ihres selbstgehosteten Musikservers sowie wiederkehrende Hörer und Party-Gäste auf Desktop, iPad und iPhone.
-- **Kernmehrwert**: Maximale Ruhe und Konzentration auf genau eine Aufgabe pro Schritt — wie beim Einrichten eines neuen Mac, iPhones oder Apple-Music-Profils.
+- **Bestätigte Entscheidung 1 — Zweifach einklappbarer 3-Stufen-Zyklus (`Voll` ↔ `Icons` ↔ `Komplett weg`)**: Die linke Leiste schaltet schrittweise zwischen **Stufe 1 (Voll, 236 px)**, **Stufe 2 (Kleine Symbole, 64 px)** und **Stufe 3 (Komplett ausgeblendet, 0 px)** und von dort wieder schrittweise zurück (`0 px` → `64 px` → `236 px`).
+- **Bestätigte Entscheidung 2 — Vertikaler Glas-Reiter mittig am linken Rand**: Direkt an der rechten Außenkante der Seitenleiste sitzt auf mittlerer Bildschirmhöhe (`top-1/2 -translate-y-1/2`) ein schlanker, vertikaler Liquid-Glass-Reiter. Gleitet die Leiste komplett nach links weg (`0 px`), haftet dieser Reiter dezent am linken Bildschirmrand, sodass die Navigation jederzeit mit einem Klick wieder hervorgeholt werden kann.
+- **Bestätigte Entscheidung 3 — Radikale Entschlackung & Minimal-Kopfzeile**: Der mehrzeilige horizontale Reiter-Block über dem Inhalt (siehe Ihr Screenshot) sowie das mittige Topbar-Dock werden vollständig entfernt. Oben verbleiben lediglich ein kleiner Such-Button (`⌘K`) und der Profil-Button.
 
 ---
 
-### 2. User Experience & Visual Design
+## 1. Overview & Core Concept
 
-- **Schritt-für-Schritt-Ablauf im Einzel-Fenster**:
-  1. **Anmelde-Modus (Kompakt · `460px` Breite)**:
-     - Ein einzelnes Fenster mit dezenter Marken-Kopfzeile, einem 3-Wege-Segment-Umschalter (*Anmelden* · *Party-Code* · *Einladung*), den jeweiligen Eingabefeldern, dem primären Crimson-Button sowie zwei ruhigen Fußzeilen-Aktionen (*Studio-Vorschau starten* und *Setup-Assistent starten*).
-  2. **Schritt 1 — Willkommen (Kompakt · `480px` Breite)**:
-     - Dünne Fortschrittslinie oben bei `16 %`. Kurze, einladende Vorstellung von Sonora mit drei klaren Kernpunkten und einem einzigen großen Button **„Einrichtung starten →“**.
-  3. **Schritt 2 — Administrator-Konto (Mittel · `520px` Breite)**:
-     - Das Fenster wächst sanft auf `520px`. Fortschrittslinie bei `33 %`. Eingabe für Benutzername & Passwort (inkl. 1-Klick-Passphrase-Generator und 5-Segment-Sicherheitsanzeige) sowie eine auswählbare Karte für die automatische CC0-Referenzmediathek. Unten: **„← Zurück“** und **„Konto erstellen & weiter →“**.
-  4. **Schritt 3 — Musikordner verbinden (Breit · `680px` Breite)**:
-     - Für den `MEDIA_ROOT`-Ordner-Explorer weitet sich das Fenster geschmeidig auf `680px` (`50 %` Fortschritt). Übersichtliche Ordnerliste mit Audio-Zähler, direkter Pfad-Übernahme und einer Liste bereits verbundener Ordner. Unten: **„← Zurück“** und **„Weiter zum Scan →“**.
-  5. **Schritt 4 — Mediathek indizieren (Mittel · `540px` Breite)**:
-     - Das Fenster zieht sich wieder fokussiert auf `540px` zusammen (`66 %` Fortschritt). Großer Scan-Auslöser mit Echtzeit-Ergebnisanzeige (geprüfte Dateien, neu hinzugefügte Titel, Cover-Art) und **„Weiter zu Klang & Streaming →“**.
-  6. **Schritt 5 — Klang & Streaming (Breit · `640px` Breite)**:
-     - Das Fenster öffnet sich auf `640px` (`83 %` Fortschritt) für die drei nebeneinanderliegenden Audio-Qualitätskarten (*High-Efficiency Opus*, *Bit-Perfect Lossless*, *Universal MP3*), die Bitraten-Auswahl und Metadaten-Schalter. Unten: **„← Zurück“**, **„Überspringen“** und **„Speichern & weiter →“**.
-  7. **Schritt 6 — Bereit zum Abspielen (Mittel · `520px` Breite)**:
-     - Fortschrittslinie erreicht `100 %`. Kompakte Abschluss-Ansicht mit Hinweisen zur iPhone-/Android-/Desktop-Installation (PWA) und dem finalen Button **„Sonora Studio öffnen →“**.
+- **What It Does**: Bündelt die gesamte App-Navigation in einer einzigen, aufgeräumten linken vertikalen Leiste mit 3 Breitenstufen (`236 px`, `64 px`, `0 px`) und einem mitfahrenden seitlichen Reiter-Griff.
+- **Target Audience / Persona**: Hörerinnen und Hörer, die eine aufgeräumte, fokussierte High-End-Musikoberfläche wünschen, bei der Album-Cover und Musik im Mittelpunkt stehen und die Navigation bei Bedarf komplett aus dem Sichtfeld verschwinden kann.
+- **Key Value**: Kein doppeltes oder mehrzeiliges Navigations-Chaos mehr; maximale Bühnenfläche für Alben und Player bei gleichzeitig sofortiger Erreichbarkeit über den seitlichen Glas-Reiter.
 
+---
+
+## 2. User Experience & Visual Design
+
+- **Key User Flows**:
+  1. **Stufe 1 — Vollansicht (`expanded`, 236 px)**: Zeigt das Sonora-Logo oben, eine klare, vertikale Liste der Bereiche (*Start*, *Suche*, *Alben*, *Künstler*, *Titel*, *Playlists*, *Hörverlauf*, *Party & Remote*, *Admin Studio*) mit gleitender Karmesin-Aktiv-Pille und einen kompakten Status am unteren Rand.
+  2. **Erster Klick auf den Reiter → Stufe 2 — Kleine Symbole (`compact`, 64 px)**: Die Leiste zieht sich per sanfter Federphysik (`motion`) auf eine schmale Symbol-Schiene zusammen. Textlabels und Zähler blenden weich aus; es bleiben nur die präzisen, kleineren Symbole (mit Tooltip beim Überfahren) sowie die gleitende Aktiv-Pille.
+  3. **Zweiter Klick auf den Reiter → Stufe 3 — Komplett ausgeblendet (`hidden`, 0 px)**: Die Symbol-Leiste gleitet vollständig nach links aus dem Sichtfeld (`width: 0`). Der Hauptinhalt nutzt nun 100 % der Bildschirmbreite. Am linken Bildschirmrand bleibt mittig nur der dezente vertikale Glas-Reiter (`18 px` breit, `64 px` hoch) mit animiertem Chevron-Pfeil und feiner Karmesin-Akzentlinie sichtbar.
+  4. **Rückweg über den Reiter (`hidden` → `compact` → `expanded`)**: Ein Klick auf den Reiter am linken Rand holt zuerst die dezente Symbol-Leiste (`64 px`) hervor; der nächste Klick öffnet wieder die volle Ansicht (`236 px`). Zusätzlich zeigt der Reiter einen feinen Stufen-Indikator (3 Mikro-Punkte für die aktuelle Stufe).
 - **Visual Identity & Theme**:
-  - *Ästhetische Richtung*: Apple Music / macOS Setup Assistant — ein einzelnes, tiefenscharfes Frosted-Glass-Fenster (`backdrop-filter: blur(48px) saturate(190%)`, `rounded-[28px]`) vor einem ruhigen, dunklen Ambient-Hintergrund (`#0a0a0c`).
-  - *Farbverteilung (60-30-10)*: 60 % tiefschwarze Studio-Bühne, 30 % transluzente Glas-Oberfläche mit feinen Haarlinien (`border-white/[0.08]`), 10 % Apple-Music-Crimson (`#fa243c`) für die obere Fortschrittslinie und den primären „Weiter“-Button.
-  - *Typografie & Hierarchie*: Klare Sans-Serif-Überschriften (`text-2xl sm:text-3xl font-bold tracking-tight`), ruhiger Fließtext und tabellarische Ziffern (`tabular-nums`) für Dateizähler und Bitraten.
-  - *Interaktive Skalierung & Motion*: Das zentrale Fenster nutzt sanfte CSS-/Motion-Übergänge (`transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]`) für `max-width` sowie eine animierte Höhenanpassung über einen internen `ResizeObserver`-Wrapper, sodass das Fenster beim Schrittwechsel flüssig atmet, statt hart zu springen.
+  - *Aesthetic Direction*: Minimalistisches High-End-Audio-Studio – ruhig, dunkel-transluzent, frei von doppelten Menüleisten oder verschachtelten Boxen.
+  - *Color Palette & Mood*: Tiefes Obsidian-Glas (`--sn-bg-canvas: #09090b`, Sidebar `rgba(18, 18, 22, 0.9)`) mit feiner vertikaler Haarlinie (`rgba(255, 255, 255, 0.07)`) und Karmesin-Akzent (`#fa243c`) für den aktiven Bereich.
+  - *Typography & Hierarchy*: Einzelzeilige, ruhige Beschriftungen (`13 px`, `font-medium`), tabellarische Zähler (`tabular-nums`) nur in der ausgeklappten Stufe, kein Umbruch in zwei Zeilen.
+  - *Component Styling & Layout*: Die Hauptbühne (`<main>`) passt ihren linken Abstand (`padding-left` / `margin-left`) synchron zur aktuellen Stufe (`236 px` → `64 px` → `0 px`) mit derselben Feder-Charakteristik an.
+- **Interactive Feedback & Motion**:
+  - Federanimierte Breiten- und Positionsübergänge (`type: 'spring', stiffness: 360, damping: 34`) für Seitenleiste, Reiter und Hauptinhalt.
+  - Gleitende Aktiv-Markierung (`layoutId="sn-sidebar-active-pill"`) sowohl im Vollmodus als auch im kompakten Symbol-Modus.
 
 ---
 
-### 3. Key Product Decisions & Trade-Offs
+## 3. Key Product Decisions & Trade-Offs
 
-- **Entscheidung 1: Ein einziges selbstskalierendes Fenster statt Split-Screen**
-  - *Gewählter Ansatz*: Entfernen aller linken Seitenleisten, Marketing-Spalten und separaten Zusatzkarten außerhalb des Hauptfensters.
-  - *Warum*: Mehrere gleichzeitige Boxen lenken das Auge ab. Ein einzelnes zentriertes Fenster, das je nach Aufgabe seine optimale Breite und Höhe annimmt, wirkt deutlich hochwertiger und führt den Nutzer zwingend durch den Prozess.
-  - *Verworfene Alternative*: Feste Fenstergröße für alle Schritte (wäre für den Login zu klobig und für den Ordner-Browser zu eng).
-- **Entscheidung 2: Durchgehende 2px-Fortschrittslinie im oberen Fensterrand**
-  - *Gewählter Ansatz*: Eine nahtlos in die obere Fensterkante eingelassene Fortschrittslinie (`h-0.5 bg-brand transition-all duration-500`) kombiniert mit einer dezenten Textzeile (`Schritt X von 6`) über dem Fenstertitel.
-  - *Warum*: Zeigt jederzeit klar an, wie weit man im Setup ist, ohne Platz für klickbare Schritt-Tabellen zu verschwenden.
-- **Entscheidung 3: Party-Code direkt als Tab im Einzel-Fenster**
-  - *Gewählter Ansatz*: Statt einer separaten Karte außerhalb des Login-Fensters wird *Party-Code* direkt als dritter Tab neben *Anmelden* und *Einladung* in das einzelne Fenster integriert.
-  - *Warum*: Bewahrt das strikte Ein-Fenster-Prinzip auch auf dem Anmeldebildschirm, ohne die Schnellbeitritts-Funktion für Party-Gäste zu verlieren.
+- **Decision 1 — Bidirektionaler 3-Stufen-Reiter (`expanded` → `compact` → `hidden` → `compact` → `expanded`)**:
+  - *Chosen Approach*: Eine deterministische Zustandsmaschine mit Modus (`expanded` | `compact` | `hidden`) und Schaltrichtung (`shrinking` | `expanding`), sodass jeder Klick auf den mittigen Reiter exakt eine Stufe weiter schaltet (Voll → Kleine Symbole → Komplett weg → Kleine Symbole → Voll). Zusätzlich erlaubt das Tastenkürzel `⌘B` / `Ctrl+B` jederzeit denselben Stufenwechsel.
+  - *Why*: Ein einziger, aufgeräumter Reiter ohne mehrere verwirrende Einzel-Buttons erfüllt exakt das gewünschte „zweimal einklappen und wieder zurück“-Verhalten.
+  - *Alternatives Considered*: Zwei separate Pfeil-Buttons am Reiter wurden verworfen, da ein einzelner eleganter Griff ruhiger und intuitiver wirkt.
+- **Decision 2 — Vereinheitlichung für alle Bildschirmbreiten**:
+  - *Chosen Approach*: Entfernung des mehrzeiligen `<Tabs>`-Blocks über dem Hauptinhalt und des Topbar-Docks. Auch auf schmaleren Fenstern wird ausschließlich die linke 3-Stufen-Leiste genutzt (die sich dort bei Bedarf auf kleine Symbole oder komplett auf `0 px` einklappen lässt).
+  - *Why*: Verhindert das im Screenshot gezeigte Umbruch-Chaos vieler Reiter und sorgt für ein konsistentes, ruhiges Erscheinungsbild.
 
 ---
 
-### 4. Technical Architecture & Data Strategy *(Technical Reference)*
+## 4. Technical Architecture & Data Strategy *(Technical Reference)*
 
-- **Architektur- & Komponenten-Diagramm**:
+- **Architecture & Component Diagram**:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
-│                    Vollbild-Hintergrundbühne (100dvh)                   │
-│                                                                         │
-│         ┌─────────────────────────────────────────────────────┐         │
-│         │  ═══ Durchgehende 2px Fortschrittslinie (0–100%) ═  │         │
-│         │  [ Sonoras Emblem ]                [ Hell/Dunkel ]  │         │
-│         ├─────────────────────────────────────────────────────┤         │
-│         │                                                     │         │
-│         │     Dynamisch skalierender Inhalts-Container        │         │
-│         │     (ResizeObserver-Höhenübergang + Schritt-Breite) │         │
-│         │                                                     │         │
-│         │     • Login / Party-Code / Einladung (460px)        │         │
-│         │     • Schritt 1: Willkommen          (480px)        │         │
-│         │     • Schritt 2: Admin-Konto         (520px)        │         │
-│         │     • Schritt 3: Ordner-Browser      (680px)        │         │
-│         │     • Schritt 4: Mediathek-Scan      (540px)        │         │
-│         │     • Schritt 5: Klang & Streaming   (640px)        │         │
-│         │     • Schritt 6: App & Abschluss     (520px)        │         │
-│         │                                                     │         │
-│         ├─────────────────────────────────────────────────────┤         │
-│         │  [ ← Zurück ]            [ Überspringen ] [ Weiter ]│         │
-│         └─────────────────────────────────────────────────────┘         │
-└─────────────────────────────────────────────────────────────────────────┘
+│                       StudioShellFrame (App State)                      │
+│  • sidebarMode: 'expanded' (236px) | 'compact' (64px) | 'hidden' (0px)  │
+│  • cycleDirection: 'shrinking' | 'expanding'                            │
+└───────────────────┬─────────────────────────────────┬───────────────────┘
+                    │                                 │
+                    ▼                                 ▼
+┌───────────────────────────────────────┐ ┌───────────────────────────────┐
+│   Left Collapsible Sidebar + Reiter   │ │    Minimal Top Header Bar     │
+│  ┌─────────────────────────────────┐  │ │  • Rechts: Kleiner Such-Btn   │
+│  │ Panel (236px / 64px / 0px)      │──┼─┤    (⌘K Overlay) & Profil-Menü │
+│  │  • Brand Header                 │  │ └───────────────┬───────────────┘
+│  │  • 1-Spalten Nav-Liste          │  │                 │
+│  │    mit Spring Active Pill       │  │                 ▼
+│  └─────────────────────────────────┘  │ ┌───────────────────────────────┐
+│  ┌─────────────────────────────────┐  │ │   Main Stage Content Area     │
+│  │ Mittiger Vertikaler Glas-Reiter │  │ │  • Synchrones Links-Offset    │
+│  │  • Sitzt an rechter Leistenkante│  │ │    (236px -> 64px -> 0px)     │
+│  │  • Bleibt bei 0px am linken Rand│  │ │  • AnimatePresence View-Swap  │
+│  └─────────────────────────────────┘  │ └───────────────────────────────┘
+└───────────────────────────────────────┘
 ```
 
-- **Datenmodell & State**:
-  - `wizardStep` (`1..6`): Steuert den aktiven Einrichtungsschritt, die Zielbreite des Fensters (`STEP_WIDTH_CLASS[wizardStep]`) und den Füllstand der oberen Fortschrittslinie (`(wizardStep / 6) * 100`).
-  - `authMode` (`'login' | 'party' | 'invite'`): Steuert den aktiven Tab im Einzel-Fenster, wenn sich die Ansicht im Anmeldemodus befindet.
-  - `contentHeight` (`number | 'auto'`): Gemessen über einen `ResizeObserver` auf dem inneren Schritt-Inhalt, damit die Höhe des äußeren Glas-Fensters bei jedem Klick auf „Weiter“ oder „Zurück“ weich per CSS-Transition interpoliert wird.
-
-- **Interaktives State-Mapping**:
-  - **Klick auf „Weiter“ / Formular-Submit**: Validiert die Eingaben des aktuellen Schritts (z. B. Admin-Konto in Schritt 2 über `POST /api/setup`, Ordner-Auswahl in Schritt 3 über `POST /api/v1/admin/libraries`, Scan in Schritt 4 über `POST /api/v1/admin/libraries/:id/scan`, Audio-Vorgaben in Schritt 5 über `PUT /api/v1/admin/settings/:key`) und schaltet `wizardStep` um `+1` weiter.
-  - **Klick auf „← Zurück“**: Schaltet `wizardStep` um `-1` zurück (sofern Schritt 2 noch nicht dauerhaft gesperrt ist bzw. ab Schritt 3 zurück bis Schritt 3), wobei sich das Fenster wieder auf die Zielgröße des vorherigen Schritts anpasst.
-  - **Party-Code-Tab**: Prüft den 6-stelligen Code und wechselt direkt in die mobile Party-Gastansicht (`/?party=<CODE>`).
+- **Data Model & State**:
+  - `SidebarCollapseStage`: `'expanded' | 'compact' | 'hidden'`
+  - `SidebarCycleState`: `{ stage: SidebarCollapseStage; direction: 'shrinking' | 'expanding' }`
+  - Reine Übergangsfunktion `advanceSidebarStage(current: SidebarCycleState): SidebarCycleState`:
+    - `expanded` → `{ stage: 'compact', direction: 'shrinking' }`
+    - `compact` (wenn `shrinking`) → `{ stage: 'hidden', direction: 'expanding' }`
+    - `hidden` → `{ stage: 'compact', direction: 'expanding' }`
+    - `compact` (wenn `expanding`) → `{ stage: 'expanded', direction: 'shrinking' }`
+- **Interactive Component & State Mapping**:
+  - **Mittiger Glas-Reiter (`<button aria-label="...">`)**: Ruft `advanceSidebarStage` auf, zeigt je nach nächster Schaltrichtung einen feinen linken (`‹`) oder rechten (`›`) Chevron sowie 3 dezente Stufen-Punkte und besitzt einen vollwertigen Touch-Hitbox-Bereich.
+  - **Kompakter Such-Trigger oben rechts**: Öffnet bzw. fokussiert die Suche (`activeNav = 'search'`) ohne dauerhafte Suchleisten-Überladung in der Kopfzeile.
+  - **Profil-Menü oben rechts**: Kompakter Avatar-Button für Konto, Admin-Studio, Theme-Wechsel und Abmeldung.

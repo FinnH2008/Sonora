@@ -48,6 +48,7 @@ export interface TabItem {
     id: string;
     label: string;
     badge?: string | undefined;
+    icon?: ReactNode | undefined;
 }
 export interface TabsProps {
     ariaLabel: string;

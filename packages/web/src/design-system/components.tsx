@@ -1,3 +1,4 @@
+import { motion } from 'motion/react';
 import {
   createContext,
   type InputHTMLAttributes,
@@ -232,12 +233,13 @@ export function Slider({
 }
 
 /* ==========================================================================
-   5. Tabs (Segmented ARIA Tablist with Arrow-Key Navigation)
+   5. Tabs (Segmented ARIA Tablist with Arrow-Key Navigation & Spring Pill)
    ========================================================================== */
 export interface TabItem {
   id: string;
   label: string;
   badge?: string | undefined;
+  icon?: ReactNode | undefined;
 }
 
 export interface TabsProps {
@@ -255,6 +257,7 @@ export function Tabs({
   activeId,
   onChange,
 }: TabsProps) {
+  const tablistId = useId();
   const resolvedTabs = tabs ?? items ?? [];
 
   function handleKeyDown(e: KeyboardEvent<HTMLDivElement>) {
@@ -303,11 +306,29 @@ export function Tabs({
             onClick={() => {
               onChange(tab.id);
             }}
-            className="sn-tab"
+            className="sn-tab relative inline-flex items-center gap-1.5"
           >
-            {tab.label}
+            {selected ? (
+              <motion.span
+                layoutId={`sn-tab-pill-${tablistId}`}
+                aria-hidden="true"
+                className="sn-tab-active-pill pointer-events-none absolute inset-0 rounded-[0.55rem]"
+                transition={{
+                  type: 'spring',
+                  stiffness: 420,
+                  damping: 32,
+                  mass: 0.75,
+                }}
+              />
+            ) : null}
+            {tab.icon ? (
+              <span className="relative z-10 flex items-center shrink-0">
+                {tab.icon}
+              </span>
+            ) : null}
+            <span className="relative z-10">{tab.label}</span>
             {tab.badge ? (
-              <span className="sn-tabular ml-1.5 opacity-80">
+              <span className="sn-tabular relative z-10 ml-1 opacity-80">
                 ({tab.badge})
               </span>
             ) : null}

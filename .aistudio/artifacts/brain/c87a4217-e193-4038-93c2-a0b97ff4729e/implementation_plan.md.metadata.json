@@ -1,6 +1,6 @@
 {
-  "summary": "Architektur- und UX-Plan für das einfensterige, dynamisch skalierende Apple-Music-Onboarding und Login-Fenster in Sonora mit durchgehender Fortschrittslinie am oberen Fensterrand und sanfter Größen-Animation pro Schritt.",
-  "updatedAt": "2026-11-06T07:30:41.458406464Z",
+  "summary": "Architektur- und UX-Plan für die entschlackte, zweifach einklappbare linke Studio-Navigationsleiste (Voll -> Kleine Symbole -> Komplett ausgeblendet) mit vertikalem Glas-Reiter am linken Rand und minimalistischer Kopfzeile.",
+  "updatedAt": "2026-11-06T09:32:18.189437177Z",
   "requestFeedback": true,
   "userFacing": true
 }
