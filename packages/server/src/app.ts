@@ -77,22 +77,13 @@ export async function buildServer(
   const { config, db, staticDir = defaultWebDist } = options;
   const repos = createRepositories(db);
 
-  const app = Fastify({
+  const app: FastifyInstance = Fastify({
     trustProxy: config.TRUST_PROXY,
     logger: {
       level: config.LOG_LEVEL,
-      serializers: {
-        req(request) {
-          return {
-            method: request.method,
-            url: redactSensitiveUrlQuery(request.url),
-            host: request.headers.host,
-            remoteAddress: request.ip,
-          };
-        },
-      },
       redact: {
         paths: [
+          'req.url',
           'req.headers.authorization',
           'req.headers.cookie',
           'req.headers["x-api-key"]',
@@ -100,7 +91,16 @@ export async function buildServer(
           'res.headers["set-cookie"]',
           'res.headers["x-sonora-session"]',
         ],
-        censor: '[REDACTED]',
+        censor(value: unknown, pathParts: string[]) {
+          if (
+            pathParts[0] === 'req' &&
+            pathParts[1] === 'url' &&
+            typeof value === 'string'
+          ) {
+            return redactSensitiveUrlQuery(value);
+          }
+          return '[REDACTED]';
+        },
       },
     },
   });

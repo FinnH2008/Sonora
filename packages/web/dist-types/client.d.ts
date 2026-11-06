@@ -87,9 +87,6 @@ export declare function createSonoraApiClient(options?: SonoraClientOptions): {
     }): Promise<{
         user: PublicUserDto;
     }>;
-    devPreviewLogin(): Promise<{
-        user: PublicUserDto;
-    }>;
     logout(): Promise<{
         status: string;
     }>;
@@ -388,9 +385,6 @@ export declare const sonoraApi: {
         username: string;
         password: string;
     }): Promise<{
-        user: PublicUserDto;
-    }>;
-    devPreviewLogin(): Promise<{
         user: PublicUserDto;
     }>;
     logout(): Promise<{
