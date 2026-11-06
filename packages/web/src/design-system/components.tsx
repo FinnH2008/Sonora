@@ -613,14 +613,22 @@ export function HiResBadge({
         detail ??
         'Hi-Res Lossless Audio (unkomprimierter Bit-Perfect Studio-Stream)'
       }
-      className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider sn-tabular shrink-0 border transition-colors ${
+      className={`inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider sn-tabular shrink-0 border transition-all duration-300 ${
         active
-          ? 'bg-amber-400/20 border-amber-400/50 text-amber-300 shadow-sm shadow-amber-500/10'
+          ? 'sn-hires-active bg-amber-400/20 border-amber-300/65 text-amber-200'
           : 'bg-amber-400/12 border-amber-400/30 text-amber-300/90'
       }`}
     >
+      {active ? (
+        <span className="relative flex h-1.5 w-1.5 shrink-0" aria-hidden="true">
+          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-300 opacity-75" />
+          <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-amber-300" />
+        </span>
+      ) : null}
       <svg
-        className="w-2.5 h-2.5 text-amber-300 shrink-0"
+        className={`w-2.5 h-2.5 text-amber-300 shrink-0 ${
+          active ? 'sn-hires-wave' : ''
+        }`}
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"

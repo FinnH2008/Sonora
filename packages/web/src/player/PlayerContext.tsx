@@ -1377,10 +1377,22 @@ export function PlayerProvider({
                   setPlayerSheetOpen(true);
                 }}
                 title="Hi-Res Audio & Klang-Qualität"
-                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-400/12 hover:bg-amber-400/20 border border-amber-400/30 text-[10px] font-bold tracking-wider uppercase text-amber-300 transition cursor-pointer"
+                className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-400/12 hover:bg-amber-400/20 border border-amber-400/30 text-[10px] font-bold tracking-wider uppercase text-amber-300 transition cursor-pointer ${
+                  isPlaying &&
+                  streamFormat === 'raw' &&
+                  isTrackHiRes(currentItem.track)
+                    ? 'sn-hires-active'
+                    : ''
+                }`}
               >
                 <svg
-                  className="w-3.5 h-3.5 text-amber-300"
+                  className={`w-3.5 h-3.5 text-amber-300 ${
+                    isPlaying &&
+                    streamFormat === 'raw' &&
+                    isTrackHiRes(currentItem.track)
+                      ? 'sn-hires-wave'
+                      : ''
+                  }`}
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -1596,9 +1608,23 @@ export function PlayerProvider({
                 <span>Vollbild schließen</span>
               </button>
 
-              <div className="hidden md:flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/[0.08] text-[11px] font-semibold tracking-wide text-white/80">
+              <div
+                className={`hidden md:flex items-center gap-1.5 px-3 py-1 rounded-full border text-[11px] font-semibold tracking-wide transition-all ${
+                  isPlaying &&
+                  streamFormat === 'raw' &&
+                  isTrackHiRes(currentItem.track)
+                    ? 'sn-hires-active bg-amber-400/15 border-amber-300/60 text-amber-200'
+                    : 'bg-white/[0.08] border-white/10 text-white/80'
+                }`}
+              >
                 <svg
-                  className="w-3.5 h-3.5 text-brand"
+                  className={`w-3.5 h-3.5 ${
+                    isPlaying &&
+                    streamFormat === 'raw' &&
+                    isTrackHiRes(currentItem.track)
+                      ? 'text-amber-300 sn-hires-wave'
+                      : 'text-brand'
+                  }`}
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -1715,7 +1741,7 @@ export function PlayerProvider({
                           {streamFormat === 'raw' &&
                           isTrackHiRes(currentItem.track) ? (
                             <HiResBadge
-                              active
+                              active={isPlaying}
                               label={formatTrackHiResBadge(currentItem.track)}
                             />
                           ) : null}

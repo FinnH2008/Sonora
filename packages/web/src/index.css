@@ -237,6 +237,53 @@
   animation: eq-play 0.86s ease-in-out infinite 0.28s;
 }
 
+/* Subtle Hi-Res Audio Premium Pulse & Waveform Breathing */
+@keyframes sn-hires-pulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 0 rgba(251, 191, 36, 0.22),
+      0 0 12px rgba(251, 191, 36, 0.14);
+    border-color: rgba(251, 191, 36, 0.45);
+    background-color: rgba(251, 191, 36, 0.16);
+  }
+  50% {
+    box-shadow:
+      0 0 0 3px rgba(251, 191, 36, 0.08),
+      0 0 20px rgba(251, 191, 36, 0.34);
+    border-color: rgba(252, 211, 77, 0.8);
+    background-color: rgba(251, 191, 36, 0.26);
+  }
+}
+
+@keyframes sn-hires-wave {
+  0%,
+  100% {
+    transform: scaleY(1);
+    opacity: 0.88;
+  }
+  50% {
+    transform: scaleY(1.28);
+    opacity: 1;
+  }
+}
+
+.sn-hires-active {
+  animation: sn-hires-pulse 2.6s ease-in-out infinite;
+}
+
+.sn-hires-wave {
+  transform-origin: center;
+  animation: sn-hires-wave 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sn-hires-active,
+  .sn-hires-wave {
+    animation: none;
+  }
+}
+
 /* Apple Music Liquid Glass & Surface Utilities */
 .sn-app-shell {
   min-height: 100dvh;
