@@ -1,4 +1,5 @@
 import type { Library, ScanRun } from '@sonora/core';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   type FormEvent,
   useEffect,
@@ -148,7 +149,13 @@ export function AuthSetupView({
   const [wizardStep, setWizardStep] = useState<OnboardingStep>(
     setupRequired ? 1 : 1,
   );
+  const [stepDirection, setStepDirection] = useState<1 | -1>(1);
   const [createdAdmin, setCreatedAdmin] = useState<PublicUserDto | null>(null);
+
+  function goToStep(nextStep: OnboardingStep) {
+    setStepDirection(nextStep >= wizardStep ? 1 : -1);
+    setWizardStep(nextStep);
+  }
 
   // Sign-In mode tabs inside the single window
   const [authMode, setAuthMode] = useState<'login' | 'party' | 'invite'>(
@@ -307,6 +314,7 @@ export function AuthSetupView({
 
   async function handleStartInteractiveOnboarding() {
     setFormError(null);
+    setStepDirection(1);
     setInteractiveWizardActive(true);
     if (!setupRequired && !createdAdmin) {
       await ensureWizardAdminSession();
@@ -332,7 +340,7 @@ export function AuthSetupView({
 
     if (!setupRequired && createdAdmin) {
       if (continueInWizard) {
-        setWizardStep(3);
+        goToStep(3);
         await loadFolderBrowser('');
       } else {
         onAuthenticated(createdAdmin, seedDemoLibrary);
@@ -383,7 +391,7 @@ export function AuthSetupView({
       }
 
       if (continueInWizard) {
-        setWizardStep(3);
+        goToStep(3);
         await loadFolderBrowser('');
       } else {
         onAuthenticated(res.user, seedDemoLibrary);
@@ -502,7 +510,7 @@ export function AuthSetupView({
         ),
       ]);
       pushToast('Audio- & Streaming-Vorgaben gespeichert', 'success');
-      setWizardStep(6);
+      goToStep(6);
     } catch (err) {
       pushToast(
         err instanceof Error
@@ -651,34 +659,55 @@ export function AuthSetupView({
       </div>
 
       {/* SINGLE DYNAMICALLY SCALING WINDOW */}
-      <main
-        style={{
-          maxWidth: `${String(targetMaxWidthPx)}px`,
+      <motion.main
+        initial={{ opacity: 0, scale: 0.96, y: 10 }}
+        animate={{
+          opacity: 1,
+          scale: 1,
+          y: 0,
+          maxWidth: targetMaxWidthPx,
         }}
-        className="relative z-10 w-full sn-apple-glass rounded-[28px] border border-white/[0.09] shadow-2xl overflow-hidden transition-[max-width] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"
+        transition={{
+          type: 'spring',
+          stiffness: 320,
+          damping: 32,
+          mass: 0.9,
+        }}
+        className="relative z-10 w-full sn-apple-glass rounded-[28px] border border-white/[0.09] shadow-2xl overflow-hidden"
       >
         {/* Thin Continuous Progress Line at Top Window Edge */}
         <div
           aria-hidden="true"
           className="w-full h-0.5 bg-white/[0.06] overflow-hidden"
         >
-          <div
-            className="h-full bg-brand transition-all duration-500 ease-out"
-            style={{
+          <motion.div
+            className="h-full bg-brand"
+            initial={false}
+            animate={{
               width: `${String(progressPercentage)}%`,
               opacity: showOnboardingWizard ? 1 : 0,
+            }}
+            transition={{
+              type: 'spring',
+              stiffness: 260,
+              damping: 30,
             }}
           />
         </div>
 
         {/* Animated Height Container */}
-        <div
-          style={
-            measuredHeight !== null
-              ? { height: `${String(measuredHeight)}px` }
-              : undefined
-          }
-          className="transition-[height] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] overflow-hidden"
+        <motion.div
+          initial={false}
+          animate={{
+            height: measuredHeight !== null ? measuredHeight : 'auto',
+          }}
+          transition={{
+            type: 'spring',
+            stiffness: 320,
+            damping: 32,
+            mass: 0.9,
+          }}
+          className="overflow-hidden"
         >
           <div ref={contentMeasureRef} className="p-6 sm:p-9 space-y-6">
             {/* Compact Window Header */}
@@ -709,6 +738,7 @@ export function AuthSetupView({
                   <button
                     type="button"
                     onClick={() => {
+                      setStepDirection(-1);
                       setInteractiveWizardActive(false);
                       setCreatedAdmin(null);
                     }}
@@ -727,139 +757,809 @@ export function AuthSetupView({
               </div>
             </div>
 
-            {showOnboardingWizard ? (
-              /* ============================================================
-                 SINGLE-WINDOW 6-STEP SETUP WIZARD
-                 ============================================================ */
-              <div
-                key={`step-${String(wizardStep)}`}
-                className="sn-page-enter space-y-6"
-              >
-                <div className="space-y-1">
-                  <p className="text-xs font-medium text-brand">
-                    {currentChapter?.numberLabel} · {currentChapter?.subtitle}
-                  </p>
-                  <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-                    {currentChapter?.title}
-                  </h1>
-                </div>
-
-                {wizardStep === 1 ? (
-                  <div className="space-y-5">
-                    <p className="text-sm text-studio-light/90 leading-relaxed">
-                      Richte deinen persönlichen Musikserver in wenigen Klicks
-                      ein — mit verlustfreiem Streaming, automatischer
-                      Cover-Erkennung und dem iPhone Party-Modus per QR-Code.
+            <AnimatePresence
+              mode="popLayout"
+              initial={false}
+              custom={stepDirection}
+            >
+              {showOnboardingWizard ? (
+                /* ============================================================
+                   SINGLE-WINDOW 6-STEP SETUP WIZARD
+                   ============================================================ */
+                <motion.div
+                  key={`step-${String(wizardStep)}`}
+                  custom={stepDirection}
+                  initial={{
+                    opacity: 0,
+                    x: stepDirection * 24,
+                    scale: 0.985,
+                  }}
+                  animate={{
+                    opacity: 1,
+                    x: 0,
+                    scale: 1,
+                  }}
+                  exit={{
+                    opacity: 0,
+                    x: stepDirection * -24,
+                    scale: 0.985,
+                  }}
+                  transition={{
+                    type: 'spring',
+                    stiffness: 360,
+                    damping: 34,
+                    mass: 0.85,
+                  }}
+                  className="space-y-6"
+                >
+                  <div className="space-y-1">
+                    <p className="text-xs font-medium text-brand">
+                      {currentChapter?.numberLabel} · {currentChapter?.subtitle}
                     </p>
+                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+                      {currentChapter?.title}
+                    </h1>
+                  </div>
 
-                    <div className="divide-y divide-white/[0.07] border-y border-white/[0.07] text-xs sm:text-sm">
-                      <div className="py-3.5 flex items-start gap-3.5">
-                        <span className="font-bold text-brand sn-tabular pt-0.5">
-                          01
-                        </span>
-                        <div>
-                          <p className="font-semibold text-white">
-                            Administrator-Konto &amp; Tresor
-                          </p>
-                          <p className="text-xs text-studio-muted mt-0.5 leading-relaxed">
-                            Schützt deinen Server dauerhaft mit
-                            Argon2id-Verschlüsselung.
-                          </p>
+                  {wizardStep === 1 ? (
+                    <div className="space-y-5">
+                      <p className="text-sm text-studio-light/90 leading-relaxed">
+                        Richte deinen persönlichen Musikserver in wenigen Klicks
+                        ein — mit verlustfreiem Streaming, automatischer
+                        Cover-Erkennung und dem iPhone Party-Modus per QR-Code.
+                      </p>
+
+                      <div className="divide-y divide-white/[0.07] border-y border-white/[0.07] text-xs sm:text-sm">
+                        <div className="py-3.5 flex items-start gap-3.5">
+                          <span className="font-bold text-brand sn-tabular pt-0.5">
+                            01
+                          </span>
+                          <div>
+                            <p className="font-semibold text-white">
+                              Administrator-Konto &amp; Tresor
+                            </p>
+                            <p className="text-xs text-studio-muted mt-0.5 leading-relaxed">
+                              Schützt deinen Server dauerhaft mit
+                              Argon2id-Verschlüsselung.
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="py-3.5 flex items-start gap-3.5">
+                          <span className="font-bold text-brand sn-tabular pt-0.5">
+                            02
+                          </span>
+                          <div>
+                            <p className="font-semibold text-white">
+                              Musikordner &amp; Referenz-Archiv
+                            </p>
+                            <p className="text-xs text-studio-muted mt-0.5 leading-relaxed">
+                              Verbinde eigene Ordner oder starte sofort mit 5
+                              synthetisierten Lossless-Tracks.
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="py-3.5 flex items-start gap-3.5">
+                          <span className="font-bold text-brand sn-tabular pt-0.5">
+                            03
+                          </span>
+                          <div>
+                            <p className="font-semibold text-white">
+                              Klangprofil &amp; iPhone-App
+                            </p>
+                            <p className="text-xs text-studio-muted mt-0.5 leading-relaxed">
+                              Wähle zwischen Lossless und Opus und füge Sonora
+                              zum Home-Bildschirm hinzu.
+                            </p>
+                          </div>
                         </div>
                       </div>
 
-                      <div className="py-3.5 flex items-start gap-3.5">
-                        <span className="font-bold text-brand sn-tabular pt-0.5">
-                          02
-                        </span>
-                        <div>
-                          <p className="font-semibold text-white">
-                            Musikordner &amp; Referenz-Archiv
-                          </p>
-                          <p className="text-xs text-studio-muted mt-0.5 leading-relaxed">
-                            Verbinde eigene Ordner oder starte sofort mit 5
-                            synthetisierten Lossless-Tracks.
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="py-3.5 flex items-start gap-3.5">
-                        <span className="font-bold text-brand sn-tabular pt-0.5">
-                          03
-                        </span>
-                        <div>
-                          <p className="font-semibold text-white">
-                            Klangprofil &amp; iPhone-App
-                          </p>
-                          <p className="text-xs text-studio-muted mt-0.5 leading-relaxed">
-                            Wähle zwischen Lossless und Opus und füge Sonora zum
-                            Home-Bildschirm hinzu.
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-3 pt-1">
-                      {!setupRequired ? (
+                      <div className="flex items-center justify-between gap-3 pt-1">
+                        {!setupRequired ? (
+                          <Button
+                            variant="ghost"
+                            onClick={() => {
+                              void handleQuickStudioPreviewLogin();
+                            }}
+                          >
+                            Direkt zum Player
+                          </Button>
+                        ) : (
+                          <span />
+                        )}
                         <Button
-                          variant="ghost"
+                          variant="primary"
                           onClick={() => {
-                            void handleQuickStudioPreviewLogin();
+                            goToStep(2);
                           }}
                         >
-                          Direkt zum Player
+                          Weiter →
                         </Button>
-                      ) : (
-                        <span />
-                      )}
-                      <Button
-                        variant="primary"
-                        onClick={() => {
-                          setWizardStep(2);
-                        }}
-                      >
-                        Weiter →
-                      </Button>
+                      </div>
                     </div>
-                  </div>
-                ) : wizardStep === 2 ? (
-                  <form
-                    onSubmit={handleSetupSubmit}
-                    className="space-y-4"
-                    noValidate
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-xs text-studio-muted">
-                        Lege die Zugangsdaten für den Hauptadministrator fest.
-                      </p>
+                  ) : wizardStep === 2 ? (
+                    <form
+                      onSubmit={handleSetupSubmit}
+                      className="space-y-4"
+                      noValidate
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs text-studio-muted">
+                          Lege die Zugangsdaten für den Hauptadministrator fest.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={handleGenerateStrongPassphrase}
+                          className="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-xs font-medium text-white transition cursor-pointer shrink-0"
+                        >
+                          Passphrase erzeugen
+                        </button>
+                      </div>
+
+                      <Input
+                        label="Benutzername"
+                        name="username"
+                        autoComplete="username"
+                        placeholder="admin"
+                        value={username}
+                        onChange={(e) => {
+                          setUsername(e.target.value);
+                        }}
+                      />
+
+                      <div className="space-y-1.5">
+                        <div className="relative">
+                          <Input
+                            label="Passwort"
+                            name="password"
+                            type={showPassword ? 'text' : 'password'}
+                            autoComplete="new-password"
+                            placeholder="Mindestens 8 Zeichen"
+                            value={password}
+                            onChange={(e) => {
+                              setPassword(e.target.value);
+                            }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowPassword((prev) => !prev);
+                            }}
+                            className="absolute right-3.5 top-8 text-xs font-medium text-studio-muted hover:text-white cursor-pointer"
+                          >
+                            {showPassword ? 'Verbergen' : 'Anzeigen'}
+                          </button>
+                        </div>
+
+                        <div
+                          className="grid grid-cols-5 gap-1.5 pt-1"
+                          aria-hidden="true"
+                        >
+                          {[1, 2, 3, 4, 5].map((bar) => (
+                            <div
+                              key={bar}
+                              className={`h-1 rounded-full transition-all ${
+                                password.length > 0 &&
+                                bar <= passwordStrength.score
+                                  ? bar >= 4
+                                    ? 'bg-emerald-400'
+                                    : 'bg-brand'
+                                  : 'bg-white/10'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                        <p className="text-[11px] text-studio-muted">
+                          {passwordStrength.label}
+                        </p>
+                      </div>
+
+                      {setupTokenRequired ? (
+                        <Input
+                          label="Ersteinrichtungs-Token"
+                          name="setupToken"
+                          placeholder="Aus dem Server-Startprotokoll kopieren"
+                          value={setupToken}
+                          onChange={(e) => {
+                            setSetupToken(e.target.value);
+                          }}
+                        />
+                      ) : null}
+
                       <button
                         type="button"
-                        onClick={handleGenerateStrongPassphrase}
-                        className="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-xs font-medium text-white transition cursor-pointer shrink-0"
+                        onClick={() => {
+                          setSeedDemoLibrary((prev) => !prev);
+                        }}
+                        className={`w-full text-left rounded-2xl p-3.5 border transition cursor-pointer flex items-start gap-3 ${
+                          seedDemoLibrary
+                            ? 'bg-brand/10 border-brand/40 text-white'
+                            : 'bg-white/[0.03] border-white/10 text-studio-light hover:bg-white/[0.06]'
+                        }`}
                       >
-                        Passphrase erzeugen
+                        <span
+                          className={`mt-0.5 w-4 h-4 rounded flex items-center justify-center text-[11px] font-bold shrink-0 ${
+                            seedDemoLibrary
+                              ? 'bg-brand text-white'
+                              : 'border border-white/25 text-transparent'
+                          }`}
+                        >
+                          ✓
+                        </span>
+                        <div className="space-y-0.5">
+                          <p className="text-xs font-semibold text-white">
+                            Studio-Referenzmediathek (CC0) automatisch anlegen
+                          </p>
+                          <p className="text-[11px] text-studio-muted leading-relaxed">
+                            Erstellt 5 Lossless-Tracks mit Cover-Art zum
+                            sofortigen Ausprobieren.
+                          </p>
+                        </div>
                       </button>
+
+                      {formError ? (
+                        <p
+                          role="alert"
+                          className="sn-text-danger rounded-xl border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
+                        >
+                          {formError}
+                        </p>
+                      ) : null}
+
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.07]">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          onClick={() => {
+                            goToStep(1);
+                          }}
+                        >
+                          ← Zurück
+                        </Button>
+
+                        <Button
+                          type="submit"
+                          variant="primary"
+                          disabled={isSubmitting}
+                        >
+                          {isSubmitting ? 'Erstelle Konto…' : 'Weiter →'}
+                        </Button>
+                      </div>
+                    </form>
+                  ) : wizardStep === 3 ? (
+                    <div className="space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs text-studio-muted">
+                          Server-Verzeichnis:{' '}
+                          <span className="text-white font-medium">
+                            {browseData?.mediaRoot ?? './music'}
+                          </span>
+                        </p>
+                        <Button
+                          variant="secondary"
+                          onClick={() => {
+                            void handleSeedDemoInStep3();
+                          }}
+                        >
+                          + Referenz-Archiv erzeugen
+                        </Button>
+                      </div>
+
+                      <div className="rounded-2xl bg-black/25 border border-white/[0.08] p-3.5 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/[0.07]">
+                          <p className="truncate text-xs font-semibold text-white">
+                            {browseData?.currentPath ??
+                              'Verzeichnis wird geladen…'}
+                          </p>
+                          <div className="flex items-center gap-1.5">
+                            {browseData?.parentRelativePath !== null &&
+                            browseData?.parentRelativePath !== undefined ? (
+                              <Button
+                                variant="ghost"
+                                onClick={() => {
+                                  void loadFolderBrowser(
+                                    browseData.parentRelativePath ?? '',
+                                  );
+                                }}
+                              >
+                                ↑ Höher
+                              </Button>
+                            ) : null}
+                            <Button
+                              variant="secondary"
+                              onClick={() => {
+                                if (browseData) {
+                                  setNewLibPath(browseData.currentPath);
+                                  setNewLibName(
+                                    browseData.relativePath
+                                      ? (browseData.relativePath
+                                          .split('/')
+                                          .pop() ?? 'Musikarchiv')
+                                      : 'Hauptmediathek',
+                                  );
+                                }
+                              }}
+                            >
+                              Ordner wählen
+                            </Button>
+                          </div>
+                        </div>
+
+                        {isBrowsing ? (
+                          <p className="text-studio-muted py-3 text-xs">
+                            Durchsuche Musikverzeichnis…
+                          </p>
+                        ) : browseData && browseData.directories.length > 0 ? (
+                          <ul className="max-h-40 divide-y divide-white/[0.06] overflow-y-auto">
+                            {browseData.directories.map((dir) => (
+                              <li
+                                key={dir.relativePath}
+                                className="flex items-center justify-between gap-3 py-2 text-xs"
+                              >
+                                <div className="min-w-0">
+                                  <p className="truncate font-semibold text-white">
+                                    {dir.name}
+                                  </p>
+                                  <p className="text-studio-muted sn-tabular text-[11px]">
+                                    {String(dir.audioFileCount)} Audiodateien
+                                  </p>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-1.5">
+                                  <Button
+                                    variant="ghost"
+                                    onClick={() => {
+                                      void loadFolderBrowser(dir.relativePath);
+                                    }}
+                                  >
+                                    Öffnen
+                                  </Button>
+                                  <Button
+                                    variant="secondary"
+                                    onClick={() => {
+                                      setNewLibPath(dir.fullPath);
+                                      setNewLibName(dir.name);
+                                    }}
+                                  >
+                                    Auswählen
+                                  </Button>
+                                </div>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="py-1.5 text-xs text-studio-muted">
+                            Keine Unterordner (
+                            {String(browseData?.audioFileCount ?? 0)} direkte
+                            Audiodateien).
+                          </p>
+                        )}
+                      </div>
+
+                      <form
+                        onSubmit={handleAddLibraryInWizard}
+                        className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end"
+                        noValidate
+                      >
+                        <div className="sm:col-span-5">
+                          <Input
+                            label="Name der Mediathek"
+                            placeholder="Lossless Archiv"
+                            value={newLibName}
+                            onChange={(e) => {
+                              setNewLibName(e.target.value);
+                            }}
+                          />
+                        </div>
+                        <div className="sm:col-span-5">
+                          <Input
+                            label="Ordnerpfad"
+                            placeholder={browseData?.mediaRoot ?? '/data/music'}
+                            value={newLibPath}
+                            onChange={(e) => {
+                              setNewLibPath(e.target.value);
+                            }}
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <Button
+                            type="submit"
+                            variant="secondary"
+                            className="w-full"
+                          >
+                            + Ordner
+                          </Button>
+                        </div>
+                      </form>
+
+                      {libraries.length > 0 ? (
+                        <ul className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.08] bg-black/20 text-xs max-h-28 overflow-y-auto">
+                          {libraries.map((lib) => (
+                            <li
+                              key={lib.id}
+                              className="flex items-center justify-between px-3.5 py-2"
+                            >
+                              <span className="font-semibold text-white">
+                                {lib.name}
+                              </span>
+                              <span className="text-studio-muted truncate pl-3">
+                                {lib.rootPath}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+
+                      {step3Error ? (
+                        <p
+                          role="alert"
+                          className="sn-text-danger rounded-xl border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
+                        >
+                          {step3Error}
+                        </p>
+                      ) : null}
+
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.07]">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          onClick={() => {
+                            goToStep(2);
+                          }}
+                        >
+                          ← Zurück
+                        </Button>
+                        <Button
+                          variant="primary"
+                          onClick={() => {
+                            goToStep(4);
+                          }}
+                        >
+                          Weiter →
+                        </Button>
+                      </div>
                     </div>
+                  ) : wizardStep === 4 ? (
+                    <div className="space-y-5">
+                      <p className="text-xs sm:text-sm text-studio-muted leading-relaxed">
+                        Liest alle Künstler-, Album- und ReplayGain-Tags aus und
+                        erzeugt hochauflösende Cover-Vorschauen.
+                      </p>
 
-                    <Input
-                      label="Benutzername"
-                      name="username"
-                      autoComplete="username"
-                      placeholder="admin"
-                      value={username}
-                      onChange={(e) => {
-                        setUsername(e.target.value);
-                      }}
-                    />
+                      <div className="rounded-2xl bg-black/25 border border-white/[0.08] p-4 flex items-center justify-between gap-4">
+                        <div>
+                          <p className="text-sm font-semibold text-white">
+                            {String(libraries.length)} Musikordner verbunden
+                          </p>
+                          <p className="text-xs text-studio-muted mt-0.5">
+                            Bereit für die Katalog-Indizierung
+                          </p>
+                        </div>
+                        <Button
+                          variant="primary"
+                          disabled={isScanning || libraries.length === 0}
+                          onClick={() => {
+                            void handleStartWizardScan();
+                          }}
+                        >
+                          {isScanning ? 'Scanne…' : 'Jetzt scannen'}
+                        </Button>
+                      </div>
 
-                    <div className="space-y-1.5">
+                      {scanError ? (
+                        <p
+                          role="alert"
+                          className="sn-text-danger rounded-xl border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
+                        >
+                          {scanError}
+                        </p>
+                      ) : null}
+
+                      {scanRuns.length > 0 ? (
+                        <div className="space-y-2 rounded-2xl bg-black/25 border border-white/[0.08] p-3.5 text-xs">
+                          {scanRuns.slice(0, 2).map((run) => (
+                            <div
+                              key={run.id}
+                              className="flex items-center justify-between gap-2"
+                            >
+                              <span className="font-semibold text-emerald-400">
+                                ✓ {run.status}
+                              </span>
+                              <span className="text-studio-light sn-tabular">
+                                {String(run.filesScanned)} Dateien · +
+                                {String(run.tracksAdded)} neu
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : null}
+
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.07]">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          onClick={() => {
+                            goToStep(3);
+                          }}
+                        >
+                          ← Zurück
+                        </Button>
+                        <Button
+                          variant="primary"
+                          onClick={() => {
+                            goToStep(5);
+                          }}
+                        >
+                          Weiter →
+                        </Button>
+                      </div>
+                    </div>
+                  ) : wizardStep === 5 ? (
+                    <form
+                      onSubmit={handleSaveOptionalSettings}
+                      className="space-y-5"
+                      noValidate
+                    >
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        {AUDIO_FORMAT_TIERS.map((tier) => {
+                          const selected = defaultTranscodeFormat === tier.id;
+                          return (
+                            <button
+                              key={tier.id}
+                              type="button"
+                              onClick={() => {
+                                setDefaultTranscodeFormat(tier.id);
+                              }}
+                              className={`text-left rounded-2xl p-3.5 border transition cursor-pointer flex flex-col justify-between gap-1.5 ${
+                                selected
+                                  ? 'bg-brand/12 border-brand text-white shadow-sm'
+                                  : 'bg-white/[0.03] border-white/10 text-studio-light hover:bg-white/[0.06]'
+                              }`}
+                            >
+                              <div>
+                                <p className="text-xs font-bold text-white">
+                                  {tier.title}
+                                </p>
+                                <p className="text-[11px] font-medium text-brand mt-0.5">
+                                  {tier.subtitle}
+                                </p>
+                              </div>
+                              <p className="text-[11px] text-studio-muted leading-relaxed">
+                                {tier.detail}
+                              </p>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {defaultTranscodeFormat !== 'raw' ? (
+                        <div className="grid grid-cols-4 gap-2">
+                          {([128, 192, 256, 320] as const).map((kbps) => (
+                            <Button
+                              key={kbps}
+                              variant={
+                                defaultTranscodeBitrate === kbps
+                                  ? 'primary'
+                                  : 'secondary'
+                              }
+                              onClick={() => {
+                                setDefaultTranscodeBitrate(kbps);
+                              }}
+                            >
+                              {String(kbps)} kbps
+                            </Button>
+                          ))}
+                        </div>
+                      ) : null}
+
+                      <div className="space-y-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPreferEmbeddedArt((prev) => !prev);
+                          }}
+                          className="w-full rounded-xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/10 flex items-center justify-between px-3.5 py-2.5 text-left text-xs text-white transition cursor-pointer"
+                        >
+                          <span>Eingebettete Cover-Art bevorzugen</span>
+                          <span
+                            className={`font-semibold ${
+                              preferEmbeddedArt
+                                ? 'text-brand'
+                                : 'text-studio-muted'
+                            }`}
+                          >
+                            {preferEmbeddedArt ? 'Aktiv' : 'Aus'}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMetadataLookupEnabled((prev) => !prev);
+                          }}
+                          className="w-full rounded-xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/10 flex items-center justify-between px-3.5 py-2.5 text-left text-xs text-white transition cursor-pointer"
+                        >
+                          <span>MusicBrainz-Metadaten ergänzen</span>
+                          <span
+                            className={`font-semibold ${
+                              metadataLookupEnabled
+                                ? 'text-brand'
+                                : 'text-studio-muted'
+                            }`}
+                          >
+                            {metadataLookupEnabled ? 'Aktiv' : 'Aus'}
+                          </span>
+                        </button>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.07]">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          onClick={() => {
+                            goToStep(4);
+                          }}
+                        >
+                          ← Zurück
+                        </Button>
+                        <div className="flex items-center gap-2">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() => {
+                              goToStep(6);
+                            }}
+                          >
+                            Überspringen
+                          </Button>
+                          <Button
+                            type="submit"
+                            variant="primary"
+                            disabled={isSavingSettings}
+                          >
+                            {isSavingSettings ? 'Speichere…' : 'Weiter →'}
+                          </Button>
+                        </div>
+                      </div>
+                    </form>
+                  ) : (
+                    <div className="space-y-5">
+                      <p className="text-sm text-studio-light/90 leading-relaxed">
+                        <strong>{brandName}</strong> ist fertig eingerichtet.
+                        Installiere die App optional direkt auf deinem
+                        Home-Bildschirm für Vollbild und Lockscreen-Steuerung.
+                      </p>
+
+                      <div className="divide-y divide-white/[0.07] border-y border-white/[0.07] text-xs">
+                        <div className="py-3 flex items-center justify-between gap-3">
+                          <span className="font-semibold text-white">
+                            iPhone &amp; iPad (Safari)
+                          </span>
+                          <span className="text-studio-muted">
+                            Teilen → Zum Home-Bildschirm
+                          </span>
+                        </div>
+                        <div className="py-3 flex items-center justify-between gap-3">
+                          <span className="font-semibold text-white">
+                            Android (Chrome)
+                          </span>
+                          <span className="text-studio-muted">
+                            Menü → App installieren
+                          </span>
+                        </div>
+                        <div className="py-3 flex items-center justify-between gap-3">
+                          <span className="font-semibold text-white">
+                            Mac &amp; PC
+                          </span>
+                          <span className="text-studio-muted">
+                            Installations-Symbol in der Adressleiste
+                          </span>
+                        </div>
+                      </div>
+
+                      {deferredPrompt && !pwaInstalled ? (
+                        <Button
+                          variant="secondary"
+                          className="w-full"
+                          onClick={() => {
+                            void handleInstallPwaClick();
+                          }}
+                        >
+                          {brandName} jetzt als App installieren
+                        </Button>
+                      ) : null}
+
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.07]">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          onClick={() => {
+                            goToStep(5);
+                          }}
+                        >
+                          ← Zurück
+                        </Button>
+                        <Button
+                          variant="primary"
+                          onClick={() => {
+                            if (createdAdmin) {
+                              onAuthenticated(createdAdmin, true);
+                            } else {
+                              void handleQuickStudioPreviewLogin();
+                            }
+                          }}
+                        >
+                          {brandName} öffnen →
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </motion.div>
+              ) : (
+                /* ============================================================
+                   SINGLE-WINDOW FOCUSED LOGIN / PARTY-CODE / INVITE
+                   ============================================================ */
+                <motion.div
+                  key={`auth-${authMode}`}
+                  initial={{ opacity: 0, y: 8, scale: 0.99 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -8, scale: 0.99 }}
+                  transition={{
+                    type: 'spring',
+                    stiffness: 360,
+                    damping: 34,
+                    mass: 0.85,
+                  }}
+                  className="space-y-5"
+                >
+                  <div className="space-y-1">
+                    <h1 className="text-2xl font-bold tracking-tight text-white">
+                      Willkommen bei {brandName}
+                    </h1>
+                    <p className="text-xs sm:text-sm text-studio-muted">
+                      Verlustfreies Musik-Streaming &amp; iPhone Party-Modus.
+                    </p>
+                  </div>
+
+                  <Tabs
+                    ariaLabel="Anmeldemodus"
+                    activeId={authMode}
+                    onChange={(id) => {
+                      setAuthMode(id as 'login' | 'party' | 'invite');
+                      setFormError(null);
+                    }}
+                    items={[
+                      { id: 'login', label: 'Anmelden' },
+                      { id: 'party', label: 'Party-Code' },
+                      { id: 'invite', label: 'Einladung' },
+                    ]}
+                  />
+
+                  {authMode === 'login' ? (
+                    <form
+                      onSubmit={handleLoginSubmit}
+                      className="space-y-4"
+                      noValidate
+                    >
+                      <Input
+                        label="Benutzername"
+                        name="username"
+                        autoComplete="username"
+                        placeholder="Dein Benutzername"
+                        value={username}
+                        onChange={(e) => {
+                          setUsername(e.target.value);
+                        }}
+                      />
+
                       <div className="relative">
                         <Input
                           label="Passwort"
                           name="password"
                           type={showPassword ? 'text' : 'password'}
-                          autoComplete="new-password"
-                          placeholder="Mindestens 8 Zeichen"
+                          autoComplete="current-password"
+                          placeholder="Dein Passwort"
                           value={password}
                           onChange={(e) => {
                             setPassword(e.target.value);
@@ -876,768 +1576,143 @@ export function AuthSetupView({
                         </button>
                       </div>
 
-                      <div
-                        className="grid grid-cols-5 gap-1.5 pt-1"
-                        aria-hidden="true"
-                      >
-                        {[1, 2, 3, 4, 5].map((bar) => (
-                          <div
-                            key={bar}
-                            className={`h-1 rounded-full transition-all ${
-                              password.length > 0 &&
-                              bar <= passwordStrength.score
-                                ? bar >= 4
-                                  ? 'bg-emerald-400'
-                                  : 'bg-brand'
-                                : 'bg-white/10'
-                            }`}
-                          />
-                        ))}
-                      </div>
-                      <p className="text-[11px] text-studio-muted">
-                        {passwordStrength.label}
-                      </p>
-                    </div>
-
-                    {setupTokenRequired ? (
-                      <Input
-                        label="Ersteinrichtungs-Token"
-                        name="setupToken"
-                        placeholder="Aus dem Server-Startprotokoll kopieren"
-                        value={setupToken}
-                        onChange={(e) => {
-                          setSetupToken(e.target.value);
-                        }}
-                      />
-                    ) : null}
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSeedDemoLibrary((prev) => !prev);
-                      }}
-                      className={`w-full text-left rounded-2xl p-3.5 border transition cursor-pointer flex items-start gap-3 ${
-                        seedDemoLibrary
-                          ? 'bg-brand/10 border-brand/40 text-white'
-                          : 'bg-white/[0.03] border-white/10 text-studio-light hover:bg-white/[0.06]'
-                      }`}
-                    >
-                      <span
-                        className={`mt-0.5 w-4 h-4 rounded flex items-center justify-center text-[11px] font-bold shrink-0 ${
-                          seedDemoLibrary
-                            ? 'bg-brand text-white'
-                            : 'border border-white/25 text-transparent'
-                        }`}
-                      >
-                        ✓
-                      </span>
-                      <div className="space-y-0.5">
-                        <p className="text-xs font-semibold text-white">
-                          Studio-Referenzmediathek (CC0) automatisch anlegen
+                      {formError ? (
+                        <p
+                          role="alert"
+                          className="sn-text-danger rounded-xl border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
+                        >
+                          {formError}
                         </p>
-                        <p className="text-[11px] text-studio-muted leading-relaxed">
-                          Erstellt 5 Lossless-Tracks mit Cover-Art zum
-                          sofortigen Ausprobieren.
-                        </p>
-                      </div>
-                    </button>
-
-                    {formError ? (
-                      <p
-                        role="alert"
-                        className="sn-text-danger rounded-xl border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
-                      >
-                        {formError}
-                      </p>
-                    ) : null}
-
-                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.07]">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        onClick={() => {
-                          setWizardStep(1);
-                        }}
-                      >
-                        ← Zurück
-                      </Button>
+                      ) : null}
 
                       <Button
                         type="submit"
                         variant="primary"
                         disabled={isSubmitting}
+                        className="w-full"
                       >
-                        {isSubmitting ? 'Erstelle Konto…' : 'Weiter →'}
+                        {isSubmitting ? 'Melde an…' : 'Anmelden'}
                       </Button>
-                    </div>
-                  </form>
-                ) : wizardStep === 3 ? (
-                  <div className="space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-xs text-studio-muted">
-                        Server-Verzeichnis:{' '}
-                        <span className="text-white font-medium">
-                          {browseData?.mediaRoot ?? './music'}
-                        </span>
-                      </p>
-                      <Button
-                        variant="secondary"
-                        onClick={() => {
-                          void handleSeedDemoInStep3();
-                        }}
-                      >
-                        + Referenz-Archiv erzeugen
-                      </Button>
-                    </div>
 
-                    <div className="rounded-2xl bg-black/25 border border-white/[0.08] p-3.5 space-y-2.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/[0.07]">
-                        <p className="truncate text-xs font-semibold text-white">
-                          {browseData?.currentPath ??
-                            'Verzeichnis wird geladen…'}
-                        </p>
-                        <div className="flex items-center gap-1.5">
-                          {browseData?.parentRelativePath !== null &&
-                          browseData?.parentRelativePath !== undefined ? (
-                            <Button
-                              variant="ghost"
-                              onClick={() => {
-                                void loadFolderBrowser(
-                                  browseData.parentRelativePath ?? '',
-                                );
-                              }}
-                            >
-                              ↑ Höher
-                            </Button>
-                          ) : null}
-                          <Button
-                            variant="secondary"
-                            onClick={() => {
-                              if (browseData) {
-                                setNewLibPath(browseData.currentPath);
-                                setNewLibName(
-                                  browseData.relativePath
-                                    ? (browseData.relativePath
-                                        .split('/')
-                                        .pop() ?? 'Musikarchiv')
-                                    : 'Hauptmediathek',
-                                );
-                              }
-                            }}
-                          >
-                            Ordner wählen
-                          </Button>
-                        </div>
-                      </div>
-
-                      {isBrowsing ? (
-                        <p className="text-studio-muted py-3 text-xs">
-                          Durchsuche Musikverzeichnis…
-                        </p>
-                      ) : browseData && browseData.directories.length > 0 ? (
-                        <ul className="max-h-40 divide-y divide-white/[0.06] overflow-y-auto">
-                          {browseData.directories.map((dir) => (
-                            <li
-                              key={dir.relativePath}
-                              className="flex items-center justify-between gap-3 py-2 text-xs"
-                            >
-                              <div className="min-w-0">
-                                <p className="truncate font-semibold text-white">
-                                  {dir.name}
-                                </p>
-                                <p className="text-studio-muted sn-tabular text-[11px]">
-                                  {String(dir.audioFileCount)} Audiodateien
-                                </p>
-                              </div>
-                              <div className="flex shrink-0 items-center gap-1.5">
-                                <Button
-                                  variant="ghost"
-                                  onClick={() => {
-                                    void loadFolderBrowser(dir.relativePath);
-                                  }}
-                                >
-                                  Öffnen
-                                </Button>
-                                <Button
-                                  variant="secondary"
-                                  onClick={() => {
-                                    setNewLibPath(dir.fullPath);
-                                    setNewLibName(dir.name);
-                                  }}
-                                >
-                                  Auswählen
-                                </Button>
-                              </div>
-                            </li>
-                          ))}
-                        </ul>
-                      ) : (
-                        <p className="py-1.5 text-xs text-studio-muted">
-                          Keine Unterordner (
-                          {String(browseData?.audioFileCount ?? 0)} direkte
-                          Audiodateien).
-                        </p>
-                      )}
-                    </div>
-
-                    <form
-                      onSubmit={handleAddLibraryInWizard}
-                      className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end"
-                      noValidate
-                    >
-                      <div className="sm:col-span-5">
-                        <Input
-                          label="Name der Mediathek"
-                          placeholder="Lossless Archiv"
-                          value={newLibName}
-                          onChange={(e) => {
-                            setNewLibName(e.target.value);
-                          }}
-                        />
-                      </div>
-                      <div className="sm:col-span-5">
-                        <Input
-                          label="Ordnerpfad"
-                          placeholder={browseData?.mediaRoot ?? '/data/music'}
-                          value={newLibPath}
-                          onChange={(e) => {
-                            setNewLibPath(e.target.value);
-                          }}
-                        />
-                      </div>
-                      <div className="sm:col-span-2">
-                        <Button
-                          type="submit"
-                          variant="secondary"
-                          className="w-full"
-                        >
-                          + Ordner
-                        </Button>
-                      </div>
-                    </form>
-
-                    {libraries.length > 0 ? (
-                      <ul className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.08] bg-black/20 text-xs max-h-28 overflow-y-auto">
-                        {libraries.map((lib) => (
-                          <li
-                            key={lib.id}
-                            className="flex items-center justify-between px-3.5 py-2"
-                          >
-                            <span className="font-semibold text-white">
-                              {lib.name}
-                            </span>
-                            <span className="text-studio-muted truncate pl-3">
-                              {lib.rootPath}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : null}
-
-                    {step3Error ? (
-                      <p
-                        role="alert"
-                        className="sn-text-danger rounded-xl border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
-                      >
-                        {step3Error}
-                      </p>
-                    ) : null}
-
-                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.07]">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        onClick={() => {
-                          setWizardStep(2);
-                        }}
-                      >
-                        ← Zurück
-                      </Button>
-                      <Button
-                        variant="primary"
-                        onClick={() => {
-                          setWizardStep(4);
-                        }}
-                      >
-                        Weiter →
-                      </Button>
-                    </div>
-                  </div>
-                ) : wizardStep === 4 ? (
-                  <div className="space-y-5">
-                    <p className="text-xs sm:text-sm text-studio-muted leading-relaxed">
-                      Liest alle Künstler-, Album- und ReplayGain-Tags aus und
-                      erzeugt hochauflösende Cover-Vorschauen.
-                    </p>
-
-                    <div className="rounded-2xl bg-black/25 border border-white/[0.08] p-4 flex items-center justify-between gap-4">
-                      <div>
-                        <p className="text-sm font-semibold text-white">
-                          {String(libraries.length)} Musikordner verbunden
-                        </p>
-                        <p className="text-xs text-studio-muted mt-0.5">
-                          Bereit für die Katalog-Indizierung
-                        </p>
-                      </div>
-                      <Button
-                        variant="primary"
-                        disabled={isScanning || libraries.length === 0}
-                        onClick={() => {
-                          void handleStartWizardScan();
-                        }}
-                      >
-                        {isScanning ? 'Scanne…' : 'Jetzt scannen'}
-                      </Button>
-                    </div>
-
-                    {scanError ? (
-                      <p
-                        role="alert"
-                        className="sn-text-danger rounded-xl border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
-                      >
-                        {scanError}
-                      </p>
-                    ) : null}
-
-                    {scanRuns.length > 0 ? (
-                      <div className="space-y-2 rounded-2xl bg-black/25 border border-white/[0.08] p-3.5 text-xs">
-                        {scanRuns.slice(0, 2).map((run) => (
-                          <div
-                            key={run.id}
-                            className="flex items-center justify-between gap-2"
-                          >
-                            <span className="font-semibold text-emerald-400">
-                              ✓ {run.status}
-                            </span>
-                            <span className="text-studio-light sn-tabular">
-                              {String(run.filesScanned)} Dateien · +
-                              {String(run.tracksAdded)} neu
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    ) : null}
-
-                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.07]">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        onClick={() => {
-                          setWizardStep(3);
-                        }}
-                      >
-                        ← Zurück
-                      </Button>
-                      <Button
-                        variant="primary"
-                        onClick={() => {
-                          setWizardStep(5);
-                        }}
-                      >
-                        Weiter →
-                      </Button>
-                    </div>
-                  </div>
-                ) : wizardStep === 5 ? (
-                  <form
-                    onSubmit={handleSaveOptionalSettings}
-                    className="space-y-5"
-                    noValidate
-                  >
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                      {AUDIO_FORMAT_TIERS.map((tier) => {
-                        const selected = defaultTranscodeFormat === tier.id;
-                        return (
-                          <button
-                            key={tier.id}
-                            type="button"
-                            onClick={() => {
-                              setDefaultTranscodeFormat(tier.id);
-                            }}
-                            className={`text-left rounded-2xl p-3.5 border transition cursor-pointer flex flex-col justify-between gap-1.5 ${
-                              selected
-                                ? 'bg-brand/12 border-brand text-white shadow-sm'
-                                : 'bg-white/[0.03] border-white/10 text-studio-light hover:bg-white/[0.06]'
-                            }`}
-                          >
-                            <div>
-                              <p className="text-xs font-bold text-white">
-                                {tier.title}
-                              </p>
-                              <p className="text-[11px] font-medium text-brand mt-0.5">
-                                {tier.subtitle}
-                              </p>
-                            </div>
-                            <p className="text-[11px] text-studio-muted leading-relaxed">
-                              {tier.detail}
-                            </p>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {defaultTranscodeFormat !== 'raw' ? (
-                      <div className="grid grid-cols-4 gap-2">
-                        {([128, 192, 256, 320] as const).map((kbps) => (
-                          <Button
-                            key={kbps}
-                            variant={
-                              defaultTranscodeBitrate === kbps
-                                ? 'primary'
-                                : 'secondary'
-                            }
-                            onClick={() => {
-                              setDefaultTranscodeBitrate(kbps);
-                            }}
-                          >
-                            {String(kbps)} kbps
-                          </Button>
-                        ))}
-                      </div>
-                    ) : null}
-
-                    <div className="space-y-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPreferEmbeddedArt((prev) => !prev);
-                        }}
-                        className="w-full rounded-xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/10 flex items-center justify-between px-3.5 py-2.5 text-left text-xs text-white transition cursor-pointer"
-                      >
-                        <span>Eingebettete Cover-Art bevorzugen</span>
-                        <span
-                          className={`font-semibold ${
-                            preferEmbeddedArt
-                              ? 'text-brand'
-                              : 'text-studio-muted'
-                          }`}
-                        >
-                          {preferEmbeddedArt ? 'Aktiv' : 'Aus'}
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMetadataLookupEnabled((prev) => !prev);
-                        }}
-                        className="w-full rounded-xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/10 flex items-center justify-between px-3.5 py-2.5 text-left text-xs text-white transition cursor-pointer"
-                      >
-                        <span>MusicBrainz-Metadaten ergänzen</span>
-                        <span
-                          className={`font-semibold ${
-                            metadataLookupEnabled
-                              ? 'text-brand'
-                              : 'text-studio-muted'
-                          }`}
-                        >
-                          {metadataLookupEnabled ? 'Aktiv' : 'Aus'}
-                        </span>
-                      </button>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.07]">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        onClick={() => {
-                          setWizardStep(4);
-                        }}
-                      >
-                        ← Zurück
-                      </Button>
-                      <div className="flex items-center gap-2">
+                      <div className="pt-3 border-t border-white/[0.07] flex flex-col gap-2">
                         <Button
                           type="button"
-                          variant="ghost"
+                          variant="secondary"
+                          disabled={isSubmitting}
                           onClick={() => {
-                            setWizardStep(6);
-                          }}
-                        >
-                          Überspringen
-                        </Button>
-                        <Button
-                          type="submit"
-                          variant="primary"
-                          disabled={isSavingSettings}
-                        >
-                          {isSavingSettings ? 'Speichere…' : 'Weiter →'}
-                        </Button>
-                      </div>
-                    </div>
-                  </form>
-                ) : (
-                  <div className="space-y-5">
-                    <p className="text-sm text-studio-light/90 leading-relaxed">
-                      <strong>{brandName}</strong> ist fertig eingerichtet.
-                      Installiere die App optional direkt auf deinem
-                      Home-Bildschirm für Vollbild und Lockscreen-Steuerung.
-                    </p>
-
-                    <div className="divide-y divide-white/[0.07] border-y border-white/[0.07] text-xs">
-                      <div className="py-3 flex items-center justify-between gap-3">
-                        <span className="font-semibold text-white">
-                          iPhone &amp; iPad (Safari)
-                        </span>
-                        <span className="text-studio-muted">
-                          Teilen → Zum Home-Bildschirm
-                        </span>
-                      </div>
-                      <div className="py-3 flex items-center justify-between gap-3">
-                        <span className="font-semibold text-white">
-                          Android (Chrome)
-                        </span>
-                        <span className="text-studio-muted">
-                          Menü → App installieren
-                        </span>
-                      </div>
-                      <div className="py-3 flex items-center justify-between gap-3">
-                        <span className="font-semibold text-white">
-                          Mac &amp; PC
-                        </span>
-                        <span className="text-studio-muted">
-                          Installations-Symbol in der Adressleiste
-                        </span>
-                      </div>
-                    </div>
-
-                    {deferredPrompt && !pwaInstalled ? (
-                      <Button
-                        variant="secondary"
-                        className="w-full"
-                        onClick={() => {
-                          void handleInstallPwaClick();
-                        }}
-                      >
-                        {brandName} jetzt als App installieren
-                      </Button>
-                    ) : null}
-
-                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.07]">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        onClick={() => {
-                          setWizardStep(5);
-                        }}
-                      >
-                        ← Zurück
-                      </Button>
-                      <Button
-                        variant="primary"
-                        onClick={() => {
-                          if (createdAdmin) {
-                            onAuthenticated(createdAdmin, true);
-                          } else {
                             void handleQuickStudioPreviewLogin();
-                          }
-                        }}
-                      >
-                        {brandName} öffnen →
-                      </Button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            ) : (
-              /* ============================================================
-                 SINGLE-WINDOW FOCUSED LOGIN / PARTY-CODE / INVITE
-                 ============================================================ */
-              <div key={`auth-${authMode}`} className="sn-page-enter space-y-5">
-                <div className="space-y-1">
-                  <h1 className="text-2xl font-bold tracking-tight text-white">
-                    Willkommen bei {brandName}
-                  </h1>
-                  <p className="text-xs sm:text-sm text-studio-muted">
-                    Verlustfreies Musik-Streaming &amp; iPhone Party-Modus.
-                  </p>
-                </div>
+                          }}
+                          className="w-full"
+                        >
+                          Studio-Vorschau direkt starten
+                        </Button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void handleStartInteractiveOnboarding();
+                          }}
+                          className="w-full py-2 text-xs font-medium text-studio-muted hover:text-white transition cursor-pointer"
+                        >
+                          Einrichtungs-Assistent starten (6 Schritte) →
+                        </button>
+                      </div>
+                    </form>
+                  ) : authMode === 'party' ? (
+                    <form
+                      onSubmit={handleJoinPartySubmit}
+                      className="space-y-4"
+                      noValidate
+                    >
+                      <p className="text-xs text-studio-muted leading-relaxed">
+                        Gib den 6-stelligen Party-Code ein, um ohne
+                        Benutzerkonto direkt Lieder in die Warteschlange
+                        einzureihen.
+                      </p>
 
-                <Tabs
-                  ariaLabel="Anmeldemodus"
-                  activeId={authMode}
-                  onChange={(id) => {
-                    setAuthMode(id as 'login' | 'party' | 'invite');
-                    setFormError(null);
-                  }}
-                  items={[
-                    { id: 'login', label: 'Anmelden' },
-                    { id: 'party', label: 'Party-Code' },
-                    { id: 'invite', label: 'Einladung' },
-                  ]}
-                />
-
-                {authMode === 'login' ? (
-                  <form
-                    onSubmit={handleLoginSubmit}
-                    className="space-y-4"
-                    noValidate
-                  >
-                    <Input
-                      label="Benutzername"
-                      name="username"
-                      autoComplete="username"
-                      placeholder="Dein Benutzername"
-                      value={username}
-                      onChange={(e) => {
-                        setUsername(e.target.value);
-                      }}
-                    />
-
-                    <div className="relative">
                       <Input
-                        label="Passwort"
+                        label="Party-Code"
+                        name="partyCode"
+                        placeholder="z. B. A7K9Q2"
+                        value={partyQuickCode}
+                        onChange={(e) => {
+                          setPartyQuickCode(e.target.value.toUpperCase());
+                        }}
+                      />
+
+                      <Button
+                        type="submit"
+                        variant="primary"
+                        className="w-full"
+                      >
+                        Party-Warteschlange öffnen →
+                      </Button>
+                    </form>
+                  ) : (
+                    <form
+                      onSubmit={handleRedeemInviteSubmit}
+                      className="space-y-4"
+                      noValidate
+                    >
+                      <Input
+                        label="Einmaliger Einladungs-Code"
+                        name="invitationToken"
+                        placeholder="snr_inv_..."
+                        value={invitationToken}
+                        onChange={(e) => {
+                          setInvitationToken(e.target.value);
+                        }}
+                      />
+
+                      <Input
+                        label="Gewünschter Benutzername"
+                        name="username"
+                        autoComplete="username"
+                        placeholder="Mindestens 3 Zeichen"
+                        value={username}
+                        onChange={(e) => {
+                          setUsername(e.target.value);
+                        }}
+                      />
+
+                      <Input
+                        label="Neues Passwort"
                         name="password"
                         type={showPassword ? 'text' : 'password'}
-                        autoComplete="current-password"
-                        placeholder="Dein Passwort"
+                        autoComplete="new-password"
+                        placeholder="Mindestens 8 Zeichen"
                         value={password}
                         onChange={(e) => {
                           setPassword(e.target.value);
                         }}
                       />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowPassword((prev) => !prev);
-                        }}
-                        className="absolute right-3.5 top-8 text-xs font-medium text-studio-muted hover:text-white cursor-pointer"
-                      >
-                        {showPassword ? 'Verbergen' : 'Anzeigen'}
-                      </button>
-                    </div>
 
-                    {formError ? (
-                      <p
-                        role="alert"
-                        className="sn-text-danger rounded-xl border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
-                      >
-                        {formError}
-                      </p>
-                    ) : null}
+                      {formError ? (
+                        <p
+                          role="alert"
+                          className="sn-text-danger rounded-xl border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
+                        >
+                          {formError}
+                        </p>
+                      ) : null}
 
-                    <Button
-                      type="submit"
-                      variant="primary"
-                      disabled={isSubmitting}
-                      className="w-full"
-                    >
-                      {isSubmitting ? 'Melde an…' : 'Anmelden'}
-                    </Button>
-
-                    <div className="pt-3 border-t border-white/[0.07] flex flex-col gap-2">
                       <Button
-                        type="button"
-                        variant="secondary"
+                        type="submit"
+                        variant="primary"
                         disabled={isSubmitting}
-                        onClick={() => {
-                          void handleQuickStudioPreviewLogin();
-                        }}
                         className="w-full"
                       >
-                        Studio-Vorschau direkt starten
+                        {isSubmitting
+                          ? 'Löse Einladung ein…'
+                          : 'Konto erstellen & anmelden'}
                       </Button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void handleStartInteractiveOnboarding();
-                        }}
-                        className="w-full py-2 text-xs font-medium text-studio-muted hover:text-white transition cursor-pointer"
-                      >
-                        Einrichtungs-Assistent starten (6 Schritte) →
-                      </button>
-                    </div>
-                  </form>
-                ) : authMode === 'party' ? (
-                  <form
-                    onSubmit={handleJoinPartySubmit}
-                    className="space-y-4"
-                    noValidate
-                  >
-                    <p className="text-xs text-studio-muted leading-relaxed">
-                      Gib den 6-stelligen Party-Code ein, um ohne Benutzerkonto
-                      direkt Lieder in die Warteschlange einzureihen.
-                    </p>
-
-                    <Input
-                      label="Party-Code"
-                      name="partyCode"
-                      placeholder="z. B. A7K9Q2"
-                      value={partyQuickCode}
-                      onChange={(e) => {
-                        setPartyQuickCode(e.target.value.toUpperCase());
-                      }}
-                    />
-
-                    <Button type="submit" variant="primary" className="w-full">
-                      Party-Warteschlange öffnen →
-                    </Button>
-                  </form>
-                ) : (
-                  <form
-                    onSubmit={handleRedeemInviteSubmit}
-                    className="space-y-4"
-                    noValidate
-                  >
-                    <Input
-                      label="Einmaliger Einladungs-Code"
-                      name="invitationToken"
-                      placeholder="snr_inv_..."
-                      value={invitationToken}
-                      onChange={(e) => {
-                        setInvitationToken(e.target.value);
-                      }}
-                    />
-
-                    <Input
-                      label="Gewünschter Benutzername"
-                      name="username"
-                      autoComplete="username"
-                      placeholder="Mindestens 3 Zeichen"
-                      value={username}
-                      onChange={(e) => {
-                        setUsername(e.target.value);
-                      }}
-                    />
-
-                    <Input
-                      label="Neues Passwort"
-                      name="password"
-                      type={showPassword ? 'text' : 'password'}
-                      autoComplete="new-password"
-                      placeholder="Mindestens 8 Zeichen"
-                      value={password}
-                      onChange={(e) => {
-                        setPassword(e.target.value);
-                      }}
-                    />
-
-                    {formError ? (
-                      <p
-                        role="alert"
-                        className="sn-text-danger rounded-xl border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
-                      >
-                        {formError}
-                      </p>
-                    ) : null}
-
-                    <Button
-                      type="submit"
-                      variant="primary"
-                      disabled={isSubmitting}
-                      className="w-full"
-                    >
-                      {isSubmitting
-                        ? 'Löse Einladung ein…'
-                        : 'Konto erstellen & anmelden'}
-                    </Button>
-                  </form>
-                )}
-              </div>
-            )}
+                    </form>
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
-        </div>
-      </main>
+        </motion.div>
+      </motion.main>
     </div>
   );
 }
