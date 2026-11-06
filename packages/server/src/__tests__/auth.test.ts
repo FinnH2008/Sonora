@@ -58,6 +58,25 @@ describe('@sonora/server auth, user management & first-run onboarding', () => {
     expect(
       verifyPasswordArgon2id('CorrectHorseBatteryStaple!', 'invalid'),
     ).toBe(false);
+    // Reject tampered PHC strings with excessive memory, iterations, or parallelism
+    expect(
+      verifyPasswordArgon2id(
+        'CorrectHorseBatteryStaple!',
+        hash.replace('m=1024,t=1,p=1', 'm=99999999,t=1,p=1'),
+      ),
+    ).toBe(false);
+    expect(
+      verifyPasswordArgon2id(
+        'CorrectHorseBatteryStaple!',
+        hash.replace('m=1024,t=1,p=1', 'm=1024,t=999,p=1'),
+      ),
+    ).toBe(false);
+    expect(
+      verifyPasswordArgon2id(
+        'CorrectHorseBatteryStaple!',
+        hash.replace('m=1024,t=1,p=1', 'm=1024,t=1,p=64'),
+      ),
+    ).toBe(false);
   });
 
   it('enforces atomic first-run setup lock under concurrent requests and permanently returns 404 afterwards', async () => {

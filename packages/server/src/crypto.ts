@@ -45,6 +45,13 @@ export function hashPasswordArgon2id(
   return `$argon2id$v=19$m=${String(params.m)},t=${String(params.t)},p=${String(params.p)}$${saltB64}$${hashB64}`;
 }
 
+const MIN_ARGON2_MEMORY_KIB = 1024;
+const MAX_ARGON2_MEMORY_KIB = 131_072; // 128 MiB safety ceiling
+const MIN_ARGON2_TIME_COST = 1;
+const MAX_ARGON2_TIME_COST = 10;
+const MIN_ARGON2_PARALLELISM = 1;
+const MAX_ARGON2_PARALLELISM = 8;
+
 export function verifyPasswordArgon2id(
   password: string,
   phcString: string,
@@ -72,12 +79,18 @@ export function verifyPasswordArgon2id(
   const p = paramMap.get('p');
 
   if (
-    !m ||
-    !t ||
-    !p ||
-    !Number.isFinite(m) ||
-    !Number.isFinite(t) ||
-    !Number.isFinite(p)
+    m === undefined ||
+    t === undefined ||
+    p === undefined ||
+    !Number.isInteger(m) ||
+    !Number.isInteger(t) ||
+    !Number.isInteger(p) ||
+    m < MIN_ARGON2_MEMORY_KIB ||
+    m > MAX_ARGON2_MEMORY_KIB ||
+    t < MIN_ARGON2_TIME_COST ||
+    t > MAX_ARGON2_TIME_COST ||
+    p < MIN_ARGON2_PARALLELISM ||
+    p > MAX_ARGON2_PARALLELISM
   ) {
     return false;
   }
@@ -85,7 +98,12 @@ export function verifyPasswordArgon2id(
   try {
     const salt = Buffer.from(saltB64, 'base64');
     const expectedHash = Buffer.from(hashB64, 'base64');
-    if (salt.length < 8 || expectedHash.length < 16) {
+    if (
+      salt.length < 8 ||
+      salt.length > 64 ||
+      expectedHash.length < 16 ||
+      expectedHash.length > 64
+    ) {
       return false;
     }
 
