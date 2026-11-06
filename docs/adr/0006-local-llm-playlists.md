@@ -1,4 +1,4 @@
-# ADR 0003: Natural-Language Playlists via Local OpenAI-Compatible LLM (Ollama)
+# ADR 0006: Natural-Language Playlists via Local OpenAI-Compatible LLM (Ollama)
 
 - **Status**: Accepted
 - **Date**: 2026-11-02

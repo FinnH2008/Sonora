@@ -8,26 +8,23 @@ Every direct runtime and development dependency in the monorepo has been audited
 
 ## 1. Runtime Dependencies
 
-| Package                 | Version     | SPDX License   | AGPL-3.0 Compatible | Purpose in Sonora                                                  |
-| :---------------------- | :---------- | :------------- | :------------------ | :----------------------------------------------------------------- |
-| `@fastify/cookie`       | `^11.1.5`   | `MIT`          | Yes                 | Cookie parsing and signing for `sonora_session` (`@sonora/server`) |
-| `@fastify/static`       | `^10.1.8`   | `MIT`          | Yes                 | Static asset serving for the compiled `@sonora/web` PWA            |
-| `@google/genai`         | `^2.4.0`    | `Apache-2.0`   | Yes                 | Workspace environment template dependency                          |
-| `@noble/hashes`         | `^2.4.0`    | `MIT`          | Yes                 | Audited RFC 9106 Argon2id password hashing (`@sonora/server`)      |
-| `@tailwindcss/vite`     | `^4.3.3`    | `MIT`          | Yes                 | Tailwind CSS v4 Vite compilation (`@sonora/web`)                   |
-| `@tanstack/react-query` | `^5.105.0`  | `MIT`          | Yes                 | Client-side API caching and state synchronization (`@sonora/web`)  |
-| `@vitejs/plugin-react`  | `^6.1.1`    | `MIT`          | Yes                 | React 19 Vite compiler plugin (`@sonora/web`)                      |
-| `better-sqlite3`        | `^13.0.3`   | `MIT`          | Yes                 | Synchronous SQLite driver with WAL & FTS5 (`@sonora/db`)           |
-| `dotenv`                | `^17.2.3`   | `BSD-2-Clause` | Yes                 | Local `.env` file loader                                           |
-| `express`               | `^4.21.2`   | `MIT`          | Yes                 | Workspace environment compatibility package                        |
-| `fastify`               | `^5.12.7`   | `MIT`          | Yes                 | HTTP server and structured Pino logging (`@sonora/server`)         |
-| `lucide-react`          | `^0.546.0`  | `ISC`          | Yes                 | Icon primitives (`@sonora/web`)                                    |
-| `motion`                | `^12.23.24` | `MIT`          | Yes                 | UI animation utilities (`@sonora/web`)                             |
-| `music-metadata`        | `^12.3.3`   | `MIT`          | Yes                 | Pure-JavaScript audio tag & cover art parser (`@sonora/scanner`)   |
-| `react`                 | `^19.0.1`   | `MIT`          | Yes                 | UI component library (`@sonora/web`)                               |
-| `react-dom`             | `^19.0.1`   | `MIT`          | Yes                 | DOM renderer for React 19 (`@sonora/web`)                          |
-| `vite`                  | `^8.3.0`    | `MIT`          | Yes                 | Frontend bundler (`@sonora/web`)                                   |
-| `zod`                   | `^4.6.7`    | `MIT`          | Yes                 | Runtime schema validation and OpenAPI generation (`@sonora/core`)  |
+| Package                 | Version     | SPDX License | AGPL-3.0 Compatible | Purpose in Sonora                                                  |
+| :---------------------- | :---------- | :----------- | :------------------ | :----------------------------------------------------------------- |
+| `@fastify/cookie`       | `^11.1.5`   | `MIT`        | Yes                 | Cookie parsing and signing for `sonora_session` (`@sonora/server`) |
+| `@fastify/static`       | `^10.1.8`   | `MIT`        | Yes                 | Static asset serving for the compiled `@sonora/web` PWA            |
+| `@noble/hashes`         | `^2.4.0`    | `MIT`        | Yes                 | Audited RFC 9106 Argon2id password hashing (`@sonora/server`)      |
+| `@tailwindcss/vite`     | `^4.3.3`    | `MIT`        | Yes                 | Tailwind CSS v4 Vite compilation (`@sonora/web`)                   |
+| `@tanstack/react-query` | `^5.105.0`  | `MIT`        | Yes                 | Client-side API caching and state synchronization (`@sonora/web`)  |
+| `@vitejs/plugin-react`  | `^6.1.1`    | `MIT`        | Yes                 | React 19 Vite compiler plugin (`@sonora/web`)                      |
+| `better-sqlite3`        | `^13.0.3`   | `MIT`        | Yes                 | Synchronous SQLite driver with WAL & FTS5 (`@sonora/db`)           |
+| `fastify`               | `^5.12.7`   | `MIT`        | Yes                 | HTTP server and structured Pino logging (`@sonora/server`)         |
+| `lucide-react`          | `^0.546.0`  | `ISC`        | Yes                 | Icon primitives (`@sonora/web`)                                    |
+| `motion`                | `^12.23.24` | `MIT`        | Yes                 | UI animation utilities (`@sonora/web`)                             |
+| `music-metadata`        | `^12.3.3`   | `MIT`        | Yes                 | Pure-JavaScript audio tag & cover art parser (`@sonora/scanner`)   |
+| `react`                 | `^19.0.1`   | `MIT`        | Yes                 | UI component library (`@sonora/web`)                               |
+| `react-dom`             | `^19.0.1`   | `MIT`        | Yes                 | DOM renderer for React 19 (`@sonora/web`)                          |
+| `vite`                  | `^8.3.0`    | `MIT`        | Yes                 | Frontend bundler (`@sonora/web`)                                   |
+| `zod`                   | `^4.6.7`    | `MIT`        | Yes                 | Runtime schema validation and OpenAPI generation (`@sonora/core`)  |
 
 ---
 
@@ -37,7 +34,6 @@ Every direct runtime and development dependency in the monorepo has been audited
 | :---------------------- | :--------- | :----------- | :------------------ | :------------------------------------------ |
 | `@eslint/js`            | `^10.0.1`  | `MIT`        | Yes                 | ESLint core rules                           |
 | `@types/better-sqlite3` | `^9.6.0`   | `MIT`        | Yes                 | TypeScript definitions for `better-sqlite3` |
-| `@types/express`        | `^4.17.21` | `MIT`        | Yes                 | TypeScript definitions                      |
 | `@types/node`           | `^22.14.0` | `MIT`        | Yes                 | TypeScript definitions for Node.js 22       |
 | `@types/react`          | `^19.3.0`  | `MIT`        | Yes                 | TypeScript definitions for React 19         |
 | `@types/react-dom`      | `^19.3.0`  | `MIT`        | Yes                 | TypeScript definitions for React DOM 19     |
