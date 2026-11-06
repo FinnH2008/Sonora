@@ -33,6 +33,7 @@ export const EnvConfigSchema = z.object({
   NODE_ENV: NodeEnvSchema.default('development'),
   HOST: z.string().trim().min(1).default('0.0.0.0'),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+  TRUST_PROXY: BooleanEnvFlagSchema,
   DATABASE_PATH: z.string().trim().min(1).default('./data/sonora.db'),
   MEDIA_ROOT: z.string().trim().min(1).default('./music'),
   LOG_LEVEL: LogLevelSchema.default('info'),

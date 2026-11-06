@@ -78,6 +78,7 @@ export async function buildServer(
   const repos = createRepositories(db);
 
   const app = Fastify({
+    trustProxy: config.TRUST_PROXY,
     logger: {
       level: config.LOG_LEVEL,
       serializers: {

@@ -143,15 +143,31 @@ export function registerAuthAndSetupRoutes(
   // Per-IP sliding window login rate limiter (max 15 login attempts per 60 seconds per IP)
   const ipLoginAttempts = new Map<string, number[]>();
   const MAX_IP_ATTEMPTS_PER_MINUTE = 15;
+  const MAX_TRACKED_RATE_LIMIT_IPS = 1024;
   const LOCKOUT_THRESHOLD = 5;
+
+  function pruneExpiredIpAttempts(windowStart: number): void {
+    for (const [trackedIp, timestamps] of ipLoginAttempts.entries()) {
+      const active = timestamps.filter((t) => t > windowStart);
+      if (active.length === 0) {
+        ipLoginAttempts.delete(trackedIp);
+      } else {
+        ipLoginAttempts.set(trackedIp, active);
+      }
+    }
+  }
 
   function checkIpRateLimit(ip: string): void {
     const nowMs = Date.now();
     const windowStart = nowMs - 60_000;
+    if (ipLoginAttempts.size >= MAX_TRACKED_RATE_LIMIT_IPS) {
+      pruneExpiredIpAttempts(windowStart);
+    }
     const recent = (ipLoginAttempts.get(ip) ?? []).filter(
       (t) => t > windowStart,
     );
     if (recent.length >= MAX_IP_ATTEMPTS_PER_MINUTE) {
+      ipLoginAttempts.set(ip, recent);
       throw new RateLimitError('Too many login attempts from this IP address');
     }
     recent.push(nowMs);
@@ -170,15 +186,24 @@ export function registerAuthAndSetupRoutes(
     }
   }
 
+  function isTrustedForwardedHttps(request?: FastifyRequest): boolean {
+    if (!config.TRUST_PROXY) {
+      return false;
+    }
+    return (
+      request?.protocol === 'https' ||
+      request?.headers['x-forwarded-proto'] === 'https'
+    );
+  }
+
   function setSessionCookie(
     reply: FastifyReply,
     rawToken: string,
     request?: FastifyRequest,
   ): void {
     const maxAgeSeconds = config.SESSION_TTL_HOURS * 3600;
-    const isForwardedHttps = request?.headers['x-forwarded-proto'] === 'https';
     const useCrossSiteCookie =
-      config.NODE_ENV !== 'production' && isForwardedHttps;
+      config.NODE_ENV !== 'production' && isTrustedForwardedHttps(request);
     reply.setCookie(SESSION_COOKIE_NAME, rawToken, {
       path: '/',
       httpOnly: true,
@@ -193,9 +218,8 @@ export function registerAuthAndSetupRoutes(
     reply: FastifyReply,
     request?: FastifyRequest,
   ): void {
-    const isForwardedHttps = request?.headers['x-forwarded-proto'] === 'https';
     const useCrossSiteCookie =
-      config.NODE_ENV !== 'production' && isForwardedHttps;
+      config.NODE_ENV !== 'production' && isTrustedForwardedHttps(request);
     reply.clearCookie(SESSION_COOKIE_NAME, {
       path: '/',
       httpOnly: true,

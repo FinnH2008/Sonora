@@ -650,6 +650,23 @@ describe('@sonora/server auth, user management & first-run onboarding', () => {
     });
     expect(forgedMeRes.statusCode).toBe(401);
 
+    // Without TRUST_PROXY=true, client-supplied X-Forwarded-Proto: https must not force SameSite=None
+    const loginSpoofProto = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      headers: {
+        'x-forwarded-proto': 'https',
+      },
+      payload: {
+        username: 'admin',
+        password: 'StrongAdminPassword123!',
+      },
+    });
+    expect(loginSpoofProto.statusCode).toBe(200);
+    const spoofSetCookie = String(loginSpoofProto.headers['set-cookie'] ?? '');
+    expect(spoofSetCookie.toLowerCase()).toContain('samesite=lax');
+    expect(spoofSetCookie.toLowerCase()).not.toContain('samesite=none');
+
     await app.close();
   });
 });
