@@ -1865,6 +1865,8 @@ export function registerApiV1Routes(
     '/usr',
     '/boot',
     '/var/log',
+    '/windows',
+    '/system32',
   ];
 
   function countAudioFilesOneLevel(dirPath: string): number {
@@ -1917,7 +1919,11 @@ export function registerApiV1Routes(
           : path.resolve(realMediaRoot, trimmed);
 
     const relCandidate = path.relative(realMediaRoot, candidate);
-    if (relCandidate.startsWith('..') || path.isAbsolute(relCandidate)) {
+    if (
+      relCandidate === '..' ||
+      relCandidate.startsWith(`..${path.sep}`) ||
+      path.isAbsolute(relCandidate)
+    ) {
       throw new ForbiddenError(
         'Requested directory escapes configured MEDIA_ROOT',
       );
@@ -1938,7 +1944,11 @@ export function registerApiV1Routes(
 
     const realTarget = fs.realpathSync(candidate);
     const relReal = path.relative(realMediaRoot, realTarget);
-    if (relReal.startsWith('..') || path.isAbsolute(relReal)) {
+    if (
+      relReal === '..' ||
+      relReal.startsWith(`..${path.sep}`) ||
+      path.isAbsolute(relReal)
+    ) {
       throw new ForbiddenError(
         'Symbolic link target escapes configured MEDIA_ROOT',
       );
@@ -2000,7 +2010,11 @@ export function registerApiV1Routes(
           }
           const childReal = fs.realpathSync(childCandidate);
           const childRel = path.relative(realMediaRoot, childReal);
-          if (childRel.startsWith('..') || path.isAbsolute(childRel)) {
+          if (
+            childRel === '..' ||
+            childRel.startsWith(`..${path.sep}`) ||
+            path.isAbsolute(childRel)
+          ) {
             continue;
           }
           const normalizedChildRel = childRel.split(path.sep).join('/');
@@ -2061,10 +2075,23 @@ export function registerApiV1Routes(
         ? path.resolve(rawRoot)
         : path.resolve(config.MEDIA_ROOT, rawRoot);
 
+      const normalizedRawPosix = rawRoot
+        .replace(/\\/g, '/')
+        .replace(/\/+$/, '')
+        .toLowerCase();
+      const normalizedCandidatePosix = candidateRoot
+        .replace(/\\/g, '/')
+        .replace(/^[a-zA-Z]:/, '')
+        .replace(/\/+$/, '')
+        .toLowerCase();
+
       for (const prefix of FORBIDDEN_SYSTEM_PREFIXES) {
+        const lowerPrefix = prefix.toLowerCase();
         if (
-          candidateRoot === prefix ||
-          candidateRoot.startsWith(`${prefix}/`)
+          normalizedRawPosix === lowerPrefix ||
+          normalizedRawPosix.startsWith(`${lowerPrefix}/`) ||
+          normalizedCandidatePosix === lowerPrefix ||
+          normalizedCandidatePosix.startsWith(`${lowerPrefix}/`)
         ) {
           throw new ForbiddenError(
             `Library rootPath '${candidateRoot}' is a restricted system directory`,

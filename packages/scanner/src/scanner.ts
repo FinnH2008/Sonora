@@ -41,7 +41,7 @@ export function resolveSafeMediaPath(
   const resolvedTarget = path.resolve(resolvedRoot, relativePath);
   const rel = path.relative(resolvedRoot, resolvedTarget);
 
-  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
     throw new ValidationError('Path traversal outside media root is forbidden');
   }
 
@@ -173,7 +173,11 @@ export async function walkLibraryAudioFiles(
     }
 
     const relToRoot = path.relative(canonicalRoot, canonicalDir);
-    if (relToRoot.startsWith('..') || path.isAbsolute(relToRoot)) {
+    if (
+      relToRoot === '..' ||
+      relToRoot.startsWith(`..${path.sep}`) ||
+      path.isAbsolute(relToRoot)
+    ) {
       errors.push({
         filePath: currentRelDir || '.',
         error: 'Symlink target points outside library media root',
@@ -218,6 +222,19 @@ export async function walkLibraryAudioFiles(
         } else if (stat.isFile()) {
           const ext = path.extname(entry.name).toLowerCase();
           if (SUPPORTED_AUDIO_EXTENSIONS.has(ext)) {
+            const canonicalFile = await fs.promises.realpath(safeFullPath);
+            const fileRelToRoot = path.relative(canonicalRoot, canonicalFile);
+            if (
+              fileRelToRoot === '..' ||
+              fileRelToRoot.startsWith(`..${path.sep}`) ||
+              path.isAbsolute(fileRelToRoot)
+            ) {
+              errors.push({
+                filePath: entryRelPath,
+                error: 'Symlink target points outside library media root',
+              });
+              continue;
+            }
             discovered.push({
               relativePath: entryRelPath,
               fullPath: safeFullPath,

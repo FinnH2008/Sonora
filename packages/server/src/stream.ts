@@ -153,7 +153,8 @@ export function verifySafeLibraryFilePath(
   const relative = path.relative(realRoot, realFile);
   if (
     relative === '' ||
-    relative.startsWith('..') ||
+    relative === '..' ||
+    relative.startsWith(`..${path.sep}`) ||
     path.isAbsolute(relative)
   ) {
     throw new ForbiddenError(

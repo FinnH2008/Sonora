@@ -51,6 +51,16 @@ describe('@sonora/scanner', () => {
       resolved.endsWith(path.join('music', 'artist', 'album', '01-track.flac')),
     ).toBe(true);
 
+    const doubleDotFilename = resolveSafeMediaPath(
+      mediaRoot,
+      '..2026_Remaster/01-track.flac',
+    );
+    expect(
+      doubleDotFilename.endsWith(
+        path.join('music', '..2026_Remaster', '01-track.flac'),
+      ),
+    ).toBe(true);
+
     expect(() => resolveSafeMediaPath(mediaRoot, '../etc/passwd')).toThrow(
       ValidationError,
     );
@@ -273,7 +283,11 @@ describe('@sonora/scanner', () => {
 
     // Recursive symlink loop pointing back to mediaRoot
     const loopLink = path.join(mediaRoot, 'recursive-loop');
-    fs.symlinkSync(mediaRoot, loopLink, 'dir');
+    fs.symlinkSync(
+      mediaRoot,
+      loopLink,
+      process.platform === 'win32' ? 'junction' : 'dir',
+    );
 
     const manager = new BackgroundScanManager(repos, coverCacheDir);
     const scanRun = await manager.triggerScan(library.id);
