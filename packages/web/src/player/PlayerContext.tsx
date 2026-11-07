@@ -60,6 +60,7 @@ import {
   setQueueTracks,
   type StreamFormatProfile,
 } from './queue.js';
+import { loadPlayerPrefs, savePlayerPrefs } from '../prefs.js';
 
 export interface PlayerContextValue {
   queue: QueueState;
@@ -193,10 +194,24 @@ export function PlayerProvider({
     const audio = audioRef.current;
     return audio ? audio.currentTime : positionSecRef.current;
   }, []);
-  const [volumePercent, setVolumeState] = useState(85);
-  const [isMuted, setIsMuted] = useState(false);
-  const [streamFormat, setStreamFormat] = useState<StreamFormatProfile>('raw');
-  const [replayGainEnabled, setReplayGainEnabled] = useState(true);
+  const [initialPrefs] = useState(() => loadPlayerPrefs());
+  const [volumePercent, setVolumeState] = useState(initialPrefs.volumePercent);
+  const [isMuted, setIsMuted] = useState(initialPrefs.isMuted);
+  const [streamFormat, setStreamFormat] = useState<StreamFormatProfile>(
+    initialPrefs.streamFormat,
+  );
+  const [replayGainEnabled, setReplayGainEnabled] = useState(
+    initialPrefs.replayGainEnabled,
+  );
+
+  useEffect(() => {
+    savePlayerPrefs({
+      volumePercent,
+      isMuted,
+      streamFormat,
+      replayGainEnabled,
+    });
+  }, [volumePercent, isMuted, streamFormat, replayGainEnabled]);
   const [crossfadeSeconds, setCrossfadeSeconds] = useState(0);
   const [isPlayerSheetOpen, setPlayerSheetOpen] = useState(false);
   const [sheetTab, setSheetTab] = useState<

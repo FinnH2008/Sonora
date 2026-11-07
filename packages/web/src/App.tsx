@@ -22,6 +22,7 @@ import {
 } from './design-system/components.js';
 import type { ThemeMode } from './design-system/theme.js';
 import { PlayerProvider, usePlayer } from './player/PlayerContext.js';
+import { loadUiPrefs, saveUiPrefs } from './prefs.js';
 import { resolvePlayerShortcut } from './shortcuts.js';
 import {
   AdminConsoleView,
@@ -167,7 +168,10 @@ export default function App() {
 function SonoraStudioRoot() {
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
-  const [theme, setTheme] = useState<ThemeMode>('dark');
+  const [theme, setTheme] = useState<ThemeMode>(() => loadUiPrefs().theme);
+  useEffect(() => {
+    saveUiPrefs({ theme });
+  }, [theme]);
 
   const [partyInviteCode, setPartyInviteCode] = useState<string | null>(() => {
     const params = new URLSearchParams(window.location.search);
@@ -481,7 +485,12 @@ function StudioShellFrame({
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
   const [isSyncingLibrary, setIsSyncingLibrary] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(
+    () => loadUiPrefs().isSidebarCollapsed,
+  );
+  useEffect(() => {
+    saveUiPrefs({ isSidebarCollapsed });
+  }, [isSidebarCollapsed]);
   const [navHistory, setNavHistory] = useState<StudioNavSection[]>([
     'overview',
   ]);
