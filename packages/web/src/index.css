@@ -866,6 +866,39 @@ body {
   animation: sn-fullscreen-in 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+.sn-fullscreen-shell {
+  background-color: rgba(9, 9, 11, 0.94);
+  color: var(--sn-text-primary);
+  backdrop-filter: blur(48px) saturate(190%);
+  -webkit-backdrop-filter: blur(48px) saturate(190%);
+  overscroll-behavior: contain;
+}
+
+[data-theme='light'] .sn-fullscreen-shell {
+  background-color: rgba(245, 245, 247, 0.92);
+}
+
+.sn-fullscreen-panel {
+  background-color: rgba(255, 255, 255, 0.045);
+  border: 1px solid var(--sn-border-subtle);
+  border-radius: 1.5rem;
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  overscroll-behavior: contain;
+}
+
+[data-theme='light'] .sn-fullscreen-panel {
+  background-color: rgba(255, 255, 255, 0.78);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.06);
+}
+
+.sn-lyric-line {
+  transition:
+    opacity 240ms var(--sn-ease-out),
+    transform 240ms var(--sn-ease-out),
+    color 240ms var(--sn-ease-out);
+}
+
 .sn-orb-float {
   animation: sn-orb-drift 18s ease-in-out infinite alternate;
 }

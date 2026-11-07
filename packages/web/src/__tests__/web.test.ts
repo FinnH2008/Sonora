@@ -276,4 +276,25 @@ describe('@sonora/web api client, design system & playback engine', () => {
       'logout',
     ]);
   });
+
+  it('resolves Apple Music split-stage fullscreen player layout across tabs', async () => {
+    const { resolveFullscreenStageLayout } =
+      await import('../player/PlayerContext.js');
+    expect(resolveFullscreenStageLayout('now-playing')).toEqual({
+      hasSidePanel: false,
+      activePanel: null,
+    });
+    expect(resolveFullscreenStageLayout('lyrics')).toEqual({
+      hasSidePanel: true,
+      activePanel: 'lyrics',
+    });
+    expect(resolveFullscreenStageLayout('queue')).toEqual({
+      hasSidePanel: true,
+      activePanel: 'queue',
+    });
+    expect(resolveFullscreenStageLayout('effects')).toEqual({
+      hasSidePanel: true,
+      activePanel: 'effects',
+    });
+  });
 });
