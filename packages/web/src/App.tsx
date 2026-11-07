@@ -22,6 +22,7 @@ import {
 } from './design-system/components.js';
 import type { ThemeMode } from './design-system/theme.js';
 import { PlayerProvider, usePlayer } from './player/PlayerContext.js';
+import { resolvePlayerShortcut } from './shortcuts.js';
 import {
   AdminConsoleView,
   ApiKeysAccountView,
@@ -522,21 +523,41 @@ function StudioShellFrame({
     }
   }
 
-  // Global Cmd+K / Ctrl+K shortcut to focus search bar, Cmd+B for sidebar, & Escape/click-outside for profile menu
+  // Always points at the freshest closures so the global listeners below can be registered exactly once.
+  const shortcutHandlersRef = useRef({
+    navigateTo,
+    isSidebarCollapsed,
+    player,
+  });
+  shortcutHandlersRef.current = { navigateTo, isSidebarCollapsed, player };
+
+  // Global shortcuts: Cmd/Ctrl+K search, Cmd/Ctrl+B sidebar, Escape/click-outside for profile menu,
+  // plus player keys (Space, M, Arrow left/right) when no editable control has focus.
   useEffect(() => {
     function onKeyDown(e: globalThis.KeyboardEvent) {
+      const handlers = shortcutHandlersRef.current;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        if (isSidebarCollapsed) {
+        if (handlers.isSidebarCollapsed) {
           setIsSidebarCollapsed(false);
         }
         searchInputRef.current?.focus();
-        navigateTo('search');
+        handlers.navigateTo('search');
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
         e.preventDefault();
         setIsSidebarCollapsed((prev) => !prev);
       } else if (e.key === 'Escape') {
         setProfileMenuOpen(false);
+      } else if (!e.metaKey && !e.ctrlKey && !e.altKey) {
+        const action = resolvePlayerShortcut(e.key, e.target);
+        if (!action) return;
+        e.preventDefault();
+        const { player: p } = handlers;
+        if (action === 'toggle-play') p.togglePlayPause();
+        else if (action === 'toggle-mute') p.toggleMute();
+        else if (action === 'seek-back')
+          p.seekToSeconds(p.getPositionSec() - 5);
+        else p.seekToSeconds(p.getPositionSec() + 5);
       }
     }
     function onPointerDown(e: globalThis.MouseEvent) {
@@ -554,7 +575,7 @@ function StudioShellFrame({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('mousedown', onPointerDown);
     };
-  });
+  }, []);
 
   async function handleQuickSync() {
     setIsSyncingLibrary(true);
