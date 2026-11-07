@@ -1,5 +1,5 @@
 import type { Album, Artist, FavoriteEntityType, Track } from '@sonora/core';
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import {
   Button,
   Input,
@@ -14,7 +14,10 @@ import {
   type TrackSortKey,
 } from '../track-library.js';
 import { useCatalogLookup } from './CatalogViews.js';
-import { FavoritesView } from './PlaylistsAndFavoritesView.js';
+
+const FavoritesView = lazy(async () => ({
+  default: (await import('./PlaylistsAndFavoritesView.js')).FavoritesView,
+}));
 
 type TitlesTab = 'all' | 'favorites';
 
@@ -104,14 +107,20 @@ export function TitlesView({
       </div>
 
       {tab === 'favorites' ? (
-        <FavoritesView
-          tracks={favoriteTracks}
-          albums={favoriteAlbums}
-          artists={favoriteArtists}
-          onToggleFavorite={onToggleFavorite}
-          onSelectAlbum={onSelectAlbum}
-          onSelectArtist={onSelectArtist}
-        />
+        <Suspense
+          fallback={
+            <p className="sn-text-secondary text-sm">Lade Favoriten…</p>
+          }
+        >
+          <FavoritesView
+            tracks={favoriteTracks}
+            albums={favoriteAlbums}
+            artists={favoriteArtists}
+            onToggleFavorite={onToggleFavorite}
+            onSelectAlbum={onSelectAlbum}
+            onSelectArtist={onSelectArtist}
+          />
+        </Suspense>
       ) : (
         <section className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">

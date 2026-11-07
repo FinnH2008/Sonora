@@ -8,7 +8,15 @@ import {
 } from '@sonora/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  lazy,
+  type ReactNode,
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { fetchHealth } from './api.js';
 import { type PublicUserDto, sonoraApi } from './client.js';
 import {
@@ -25,23 +33,50 @@ import { PlayerProvider, usePlayer } from './player/PlayerContext.js';
 import { loadUiPrefs, saveUiPrefs } from './prefs.js';
 import { resolvePlayerShortcut } from './shortcuts.js';
 import {
-  AdminConsoleView,
-  ApiKeysAccountView,
-} from './views/AccountAndAdminView.js';
-import { AuthSetupView } from './views/AuthSetupView.js';
-import {
   AlbumsView,
   ArtistsView,
   HomeCatalogView,
   SearchCatalogView,
   useCatalogLookup,
 } from './views/CatalogViews.js';
-import { JamView, PartyGuestMobileView } from './views/JamView.js';
 import { TitlesView } from './views/TitlesView.js';
-import {
-  PlayHistoryView,
-  PlaylistsView,
-} from './views/PlaylistsAndFavoritesView.js';
+
+// Heavy secondary views are split into their own chunks and loaded on demand.
+const AdminConsoleView = lazy(async () => ({
+  default: (await import('./views/AccountAndAdminView.js')).AdminConsoleView,
+}));
+const ApiKeysAccountView = lazy(async () => ({
+  default: (await import('./views/AccountAndAdminView.js')).ApiKeysAccountView,
+}));
+const AuthSetupView = lazy(async () => ({
+  default: (await import('./views/AuthSetupView.js')).AuthSetupView,
+}));
+const JamView = lazy(async () => ({
+  default: (await import('./views/JamView.js')).JamView,
+}));
+const PartyGuestMobileView = lazy(async () => ({
+  default: (await import('./views/JamView.js')).PartyGuestMobileView,
+}));
+const PlayHistoryView = lazy(async () => ({
+  default: (await import('./views/PlaylistsAndFavoritesView.js'))
+    .PlayHistoryView,
+}));
+const PlaylistsView = lazy(async () => ({
+  default: (await import('./views/PlaylistsAndFavoritesView.js')).PlaylistsView,
+}));
+
+function ViewFallback() {
+  return (
+    <div
+      className="space-y-4 p-4"
+      role="status"
+      aria-label="Ansicht wird geladen"
+    >
+      <Skeleton className="h-10 w-56" />
+      <Skeleton className="h-64 w-full" />
+    </div>
+  );
+}
 
 export type StudioNavSection =
   | 'overview'
@@ -208,15 +243,17 @@ function SonoraStudioRoot() {
 
   if (partyInviteCode) {
     return (
-      <PartyGuestMobileView
-        inviteCode={partyInviteCode}
-        onExitGuestMode={() => {
-          const url = new URL(window.location.href);
-          url.searchParams.delete('party');
-          window.history.replaceState({}, '', url.toString());
-          setPartyInviteCode(null);
-        }}
-      />
+      <Suspense fallback={<ViewFallback />}>
+        <PartyGuestMobileView
+          inviteCode={partyInviteCode}
+          onExitGuestMode={() => {
+            const url = new URL(window.location.href);
+            url.searchParams.delete('party');
+            window.history.replaceState({}, '', url.toString());
+            setPartyInviteCode(null);
+          }}
+        />
+      </Suspense>
     );
   }
 
@@ -239,28 +276,30 @@ function SonoraStudioRoot() {
 
   if (!bootstrap.user || showOnboardingOverlay) {
     return (
-      <AuthSetupView
-        brandName={brandName}
-        setupRequired={bootstrap.setupRequired}
-        setupTokenRequired={bootstrap.setupTokenRequired}
-        initialWizardOpen={showOnboardingOverlay}
-        theme={theme}
-        onToggleTheme={() => {
-          setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
-        }}
-        onJoinPartyCode={(code) => {
-          const url = new URL(window.location.href);
-          url.searchParams.set('party', code);
-          window.history.replaceState({}, '', url.toString());
-          setShowOnboardingOverlay(false);
-          setPartyInviteCode(code);
-        }}
-        onAuthenticated={() => {
-          setShowOnboardingOverlay(false);
-          void queryClient.invalidateQueries({ queryKey: ['auth'] });
-          void queryClient.invalidateQueries({ queryKey: ['catalog'] });
-        }}
-      />
+      <Suspense fallback={<ViewFallback />}>
+        <AuthSetupView
+          brandName={brandName}
+          setupRequired={bootstrap.setupRequired}
+          setupTokenRequired={bootstrap.setupTokenRequired}
+          initialWizardOpen={showOnboardingOverlay}
+          theme={theme}
+          onToggleTheme={() => {
+            setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+          }}
+          onJoinPartyCode={(code) => {
+            const url = new URL(window.location.href);
+            url.searchParams.set('party', code);
+            window.history.replaceState({}, '', url.toString());
+            setShowOnboardingOverlay(false);
+            setPartyInviteCode(code);
+          }}
+          onAuthenticated={() => {
+            setShowOnboardingOverlay(false);
+            void queryClient.invalidateQueries({ queryKey: ['auth'] });
+            void queryClient.invalidateQueries({ queryKey: ['catalog'] });
+          }}
+        />
+      </Suspense>
     );
   }
 
@@ -1810,69 +1849,71 @@ function StudioShellFrame({
                 ease: [0.22, 1, 0.36, 1],
               }}
             >
-              {activeNav === 'overview' ? (
-                <HomeCatalogView {...sharedCatalogProps} />
-              ) : activeNav === 'artists' ? (
-                <ArtistsView
-                  {...sharedCatalogProps}
-                  selectedArtistId={selectedArtistId}
-                  onClearSelectedArtist={() => {
-                    setSelectedArtistId(null);
-                  }}
-                />
-              ) : activeNav === 'albums' ? (
-                <AlbumsView
-                  {...sharedCatalogProps}
-                  selectedAlbumId={selectedAlbumId}
-                  onClearSelectedAlbum={() => {
-                    setSelectedAlbumId(null);
-                  }}
-                />
-              ) : activeNav === 'search' ? (
-                <SearchCatalogView
-                  {...sharedCatalogProps}
-                  externalQuery={globalSearchQuery}
-                  onExternalQueryChange={setGlobalSearchQuery}
-                />
-              ) : activeNav === 'playlists' ? (
-                <PlaylistsView
-                  currentUserId={user.id}
-                  playlists={playlists}
-                  favoriteTrackIds={favoriteTrackIds}
-                  onToggleFavoriteTrack={(trackId) => {
-                    onToggleFavorite('track', trackId);
-                  }}
-                />
-              ) : activeNav === 'jam' ? (
-                <JamView currentUser={user} />
-              ) : activeNav === 'favorites' ? (
-                <TitlesView
-                  favoriteTracks={favoritesData?.tracks ?? []}
-                  favoriteAlbums={favoritesData?.albums ?? []}
-                  favoriteArtists={favoritesData?.artists ?? []}
-                  favoriteTrackIds={favoriteTrackIds}
-                  onToggleFavorite={onToggleFavorite}
-                  onSelectAlbum={(albumId) => {
-                    setSelectedAlbumId(albumId);
-                    navigateTo('albums');
-                  }}
-                  onSelectArtist={(artistId) => {
-                    setSelectedArtistId(artistId);
-                    navigateTo('artists');
-                  }}
-                />
-              ) : activeNav === 'history' ? (
-                <PlayHistoryView
-                  favoriteTrackIds={favoriteTrackIds}
-                  onToggleFavoriteTrack={(trackId) => {
-                    onToggleFavorite('track', trackId);
-                  }}
-                />
-              ) : activeNav === 'account' ? (
-                <ApiKeysAccountView user={user} />
-              ) : activeNav === 'admin' && isAdmin ? (
-                <AdminConsoleView />
-              ) : null}
+              <Suspense fallback={<ViewFallback />}>
+                {activeNav === 'overview' ? (
+                  <HomeCatalogView {...sharedCatalogProps} />
+                ) : activeNav === 'artists' ? (
+                  <ArtistsView
+                    {...sharedCatalogProps}
+                    selectedArtistId={selectedArtistId}
+                    onClearSelectedArtist={() => {
+                      setSelectedArtistId(null);
+                    }}
+                  />
+                ) : activeNav === 'albums' ? (
+                  <AlbumsView
+                    {...sharedCatalogProps}
+                    selectedAlbumId={selectedAlbumId}
+                    onClearSelectedAlbum={() => {
+                      setSelectedAlbumId(null);
+                    }}
+                  />
+                ) : activeNav === 'search' ? (
+                  <SearchCatalogView
+                    {...sharedCatalogProps}
+                    externalQuery={globalSearchQuery}
+                    onExternalQueryChange={setGlobalSearchQuery}
+                  />
+                ) : activeNav === 'playlists' ? (
+                  <PlaylistsView
+                    currentUserId={user.id}
+                    playlists={playlists}
+                    favoriteTrackIds={favoriteTrackIds}
+                    onToggleFavoriteTrack={(trackId) => {
+                      onToggleFavorite('track', trackId);
+                    }}
+                  />
+                ) : activeNav === 'jam' ? (
+                  <JamView currentUser={user} />
+                ) : activeNav === 'favorites' ? (
+                  <TitlesView
+                    favoriteTracks={favoritesData?.tracks ?? []}
+                    favoriteAlbums={favoritesData?.albums ?? []}
+                    favoriteArtists={favoritesData?.artists ?? []}
+                    favoriteTrackIds={favoriteTrackIds}
+                    onToggleFavorite={onToggleFavorite}
+                    onSelectAlbum={(albumId) => {
+                      setSelectedAlbumId(albumId);
+                      navigateTo('albums');
+                    }}
+                    onSelectArtist={(artistId) => {
+                      setSelectedArtistId(artistId);
+                      navigateTo('artists');
+                    }}
+                  />
+                ) : activeNav === 'history' ? (
+                  <PlayHistoryView
+                    favoriteTrackIds={favoriteTrackIds}
+                    onToggleFavoriteTrack={(trackId) => {
+                      onToggleFavorite('track', trackId);
+                    }}
+                  />
+                ) : activeNav === 'account' ? (
+                  <ApiKeysAccountView user={user} />
+                ) : activeNav === 'admin' && isAdmin ? (
+                  <AdminConsoleView />
+                ) : null}
+              </Suspense>
             </motion.div>
           </AnimatePresence>
         </main>

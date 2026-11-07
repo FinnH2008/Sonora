@@ -18,6 +18,19 @@ export default defineConfig({
   build: {
     outDir: path.resolve(currentDir, 'dist'),
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks(id: string) {
+          if (!id.includes('node_modules')) return undefined;
+          if (id.includes('motion')) return 'vendor-motion';
+          if (id.includes('@tanstack')) return 'vendor-query';
+          if (/node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) {
+            return 'vendor-react';
+          }
+          return undefined;
+        },
+      },
+    },
   },
   server: {
     port: 3000,
