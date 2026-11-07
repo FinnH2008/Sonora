@@ -1320,7 +1320,7 @@ export function PlayerProvider({
                         : `Play ${currentItem.track.title}`
                     }
                     onClick={togglePlayPause}
-                    className="w-9 h-9 rounded-full bg-white text-black hover:scale-105 active:scale-95 transition-all duration-200 flex items-center justify-center shadow-md cursor-pointer"
+                    className="w-9 h-9 rounded-full bg-[var(--sn-text-primary)] text-[var(--sn-bg-canvas)] hover:scale-105 active:scale-95 transition-all duration-200 flex items-center justify-center shadow-md cursor-pointer"
                   >
                     {isPlaying ? (
                       <svg
@@ -1891,7 +1891,7 @@ export function PlayerProvider({
                           type="button"
                           aria-label={isPlaying ? 'Pause' : 'Play'}
                           onClick={togglePlayPause}
-                          className="w-16 h-16 rounded-full bg-white text-black hover:scale-105 active:scale-95 transition flex items-center justify-center shadow-2xl cursor-pointer"
+                          className="w-16 h-16 rounded-full bg-[var(--sn-text-primary)] text-[var(--sn-bg-canvas)] hover:scale-105 active:scale-95 transition flex items-center justify-center shadow-2xl cursor-pointer"
                         >
                           {isPlaying ? (
                             <svg
@@ -2042,7 +2042,7 @@ export function PlayerProvider({
                                 }}
                                 className={`px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
                                   isSelected
-                                    ? 'bg-white text-black shadow-sm'
+                                    ? 'bg-[var(--sn-text-primary)] text-[var(--sn-bg-canvas)] shadow-sm'
                                     : 'bg-white/[0.08] hover:bg-white/[0.15] text-white/85'
                                 }`}
                               >

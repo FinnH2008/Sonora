@@ -367,7 +367,7 @@ export function QrCodeSvg({
       height={size}
       role="img"
       aria-label={`QR-Code für ${value}`}
-      className={`rounded-2xl bg-white p-2 shadow-xl ${className}`}
+      className={`rounded-2xl bg-[#ffffff] p-2 shadow-xl ${className}`}
       shapeRendering="crispEdges"
     >
       <rect

@@ -171,6 +171,8 @@ function SonoraStudioRoot() {
   const [theme, setTheme] = useState<ThemeMode>(() => loadUiPrefs().theme);
   useEffect(() => {
     saveUiPrefs({ theme });
+    // Portal-like surfaces (mini player, sheets, body) live outside the shell wrapper.
+    document.documentElement.dataset.theme = theme;
   }, [theme]);
 
   const [partyInviteCode, setPartyInviteCode] = useState<string | null>(() => {

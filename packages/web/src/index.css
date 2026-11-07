@@ -99,6 +99,45 @@
   --sn-shadow-sheet: 0 -16px 48px rgba(0, 0, 0, 0.14);
 }
 
+/*
+ * Light-mode remap for components that use Tailwind's white/studio palette.
+ * Tailwind utilities read these variables, so text-white, bg-white/[x],
+ * border-white/[x] and text-studio-* automatically become dark-on-light.
+ */
+[data-theme='light'] {
+  --color-white: #1d1d1f;
+  --color-studio-base: #f5f5f7;
+  --color-studio-surface: #ffffff;
+  --color-studio-elevated: #ffffff;
+  --color-studio-border: #d2d2d7;
+  --color-studio-line: #e5e5ea;
+  --color-studio-muted: #6e6e73;
+  --color-studio-light: #1d1d1f;
+  --color-brand-soft: rgba(215, 0, 21, 0.1);
+}
+
+/* Saturated or scrimmed surfaces keep white foregrounds in both themes. */
+[data-theme='light']
+  :is(
+    .bg-brand,
+    .bg-black\/55,
+    .bg-black\/60,
+    .sn-btn-primary,
+    .sn-btn-danger,
+    .sn-sidebar-active-pill,
+    .sn-topbar-active-pill
+  ) {
+  --color-white: #ffffff;
+}
+
+html {
+  background-color: var(--sn-bg-canvas);
+}
+
+body {
+  background-color: var(--sn-bg-canvas);
+  color: var(--sn-text-primary);
+}
 /* Dynamic Apple Music Artwork Mesh Tints */
 [data-art-tint='amber'] {
   --sn-art-tint: rgba(245, 158, 11, 0.18);
@@ -976,4 +1015,26 @@
   .sn-hide-mobile {
     display: none !important;
   }
+}
+
+/* Light-mode counterparts for hover/surface fills defined with white alphas */
+[data-theme='light'] .sn-btn-ghost:hover:not(:disabled),
+[data-theme='light'] .sn-icon-btn-ghost:hover:not(:disabled) {
+  background-color: rgba(0, 0, 0, 0.06);
+}
+
+[data-theme='light'] .sn-icon-btn-surface {
+  background-color: rgba(0, 0, 0, 0.05);
+}
+
+[data-theme='light'] .sn-icon-btn-surface:hover:not(:disabled) {
+  background-color: rgba(0, 0, 0, 0.09);
+}
+
+[data-theme='light'] .sn-skeleton {
+  background-color: rgba(0, 0, 0, 0.07);
+}
+
+[data-theme='light'] .sn-slider::-moz-range-track {
+  background-color: rgba(0, 0, 0, 0.15);
 }
