@@ -17,6 +17,7 @@ import {
   resolveArtworkTintFromString,
 } from '../design-system/theme.js';
 import { usePlayer, usePlayerTime } from '../player/PlayerContext.js';
+import { buildResumeEntries } from '../resume.js';
 
 export interface CatalogSharedProps {
   isAdmin: boolean;
@@ -143,21 +144,29 @@ export function HomeCatalogView(props: CatalogSharedProps) {
     }
   }
 
-  // Build "Weiterspielen" 4-card resume showcase (Cover, Titel, Künstler, Fortschrittsbalken)
+  // "Weiterspielen": real play history (one card per track) with stored progress.
+  const historyQuery = useQuery({
+    queryKey: ['history', 'resume'],
+    queryFn: () => sonoraApi.listHistory(30),
+  });
+  const resume = useMemo(
+    () => buildResumeEntries(historyQuery.data?.items ?? [], tracks, 4),
+    [historyQuery.data, tracks],
+  );
+  const resumeTracks = useMemo(
+    () => resume.entries.map((entry) => entry.track),
+    [resume],
+  );
   const resumeCards = useMemo(() => {
-    const sourceTracks = tracks.slice(0, 4);
-    const defaultProgress = [62, 35, 80, 18];
-    return sourceTracks.map((track, idx) => {
+    return resume.entries.map((entry, idx) => {
+      const { track } = entry;
       const meta = metaByTrackId[track.id];
       const isActiveTrack = player.currentItem?.track.id === track.id;
       const isPlayingNow = isActiveTrack && player.isPlaying;
-      const pct =
+      const livePct =
         isActiveTrack && durationSec > 0
-          ? Math.min(
-              100,
-              Math.max(4, Math.round((positionSec / durationSec) * 100)),
-            )
-          : (defaultProgress[idx % defaultProgress.length] ?? 45);
+          ? Math.min(100, Math.round((positionSec / durationSec) * 100))
+          : null;
 
       return {
         track,
@@ -167,18 +176,17 @@ export function HomeCatalogView(props: CatalogSharedProps) {
         tint: resolveArtworkTintFromString(meta?.albumTitle ?? track.title),
         isActiveTrack,
         isPlayingNow,
-        progressPct: pct,
+        progressPct: livePct ?? entry.storedProgressPct ?? 0,
       };
     });
   }, [
+    durationSec,
     metaByTrackId,
     player.currentItem?.track.id,
-    durationSec,
     player.isPlaying,
     positionSec,
-    tracks,
+    resume,
   ]);
-
   const displayedHistoryTracks = showAllTracks ? tracks : tracks.slice(0, 8);
 
   return (
@@ -255,7 +263,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
         <section>
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-xl font-bold text-white tracking-tight flex items-center gap-1.5">
-              <span>Weiterspielen</span>
+              <span>{resume.fromHistory ? 'Weiterspielen' : 'Entdecken'}</span>
               <span className="text-studio-muted font-normal text-lg">›</span>
             </h2>
           </div>
@@ -269,7 +277,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                   if (card.isActiveTrack) {
                     player.togglePlayPause();
                   } else {
-                    player.playTrackList(tracks, card.idx, metaByTrackId);
+                    player.playTrackList(resumeTracks, card.idx, metaByTrackId);
                   }
                 }}
                 role="button"
@@ -280,7 +288,11 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                     if (card.isActiveTrack) {
                       player.togglePlayPause();
                     } else {
-                      player.playTrackList(tracks, card.idx, metaByTrackId);
+                      player.playTrackList(
+                        resumeTracks,
+                        card.idx,
+                        metaByTrackId,
+                      );
                     }
                   }
                 }}
@@ -313,7 +325,11 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                       if (card.isActiveTrack) {
                         player.togglePlayPause();
                       } else {
-                        player.playTrackList(tracks, card.idx, metaByTrackId);
+                        player.playTrackList(
+                          resumeTracks,
+                          card.idx,
+                          metaByTrackId,
+                        );
                       }
                     }}
                     className={
