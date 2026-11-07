@@ -14,3 +14,4 @@ music/
 .env*
 !.env.example
 
+dist-types/

@@ -1,1 +1,0 @@
-{"version":3,"file":"qrcode.d.ts","sourceRoot":"","sources":["../../src/design-system/qrcode.tsx"],"names":[],"mappings":"AAwIA,wBAAgB,cAAc,CAAC,IAAI,EAAE,MAAM,GAAG,OAAO,EAAE,EAAE,CAiNxD;AAED,MAAM,WAAW,cAAc;IAC7B,KAAK,EAAE,MAAM,CAAC;IACd,IAAI,CAAC,EAAE,MAAM,CAAC;IACd,SAAS,CAAC,EAAE,MAAM,CAAC;CACpB;AAED,wBAAgB,SAAS,CAAC,EACxB,KAAK,EACL,IAAU,EACV,SAAc,GACf,EAAE,cAAc,+BAuChB"}
