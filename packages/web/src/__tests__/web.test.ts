@@ -22,7 +22,10 @@ import {
   removeQueueItem,
   setQueueTracks,
 } from '../player/queue.js';
-import { evaluatePasswordStrength } from '../views/AuthSetupView.js';
+import {
+  evaluatePasswordStrength,
+  shouldShowOnboardingWizard,
+} from '../views/AuthSetupView.js';
 
 function makeFixtureTrack(id: string, title: string): Track {
   return {
@@ -257,5 +260,20 @@ describe('@sonora/web api client, design system & playback engine', () => {
       history: ['overview', 'artists'],
       index: 1,
     });
+  });
+
+  it('shows onboarding wizard only when setup is required or in progress and keeps profile menu focused', async () => {
+    const { resolveProfileMenuItems } = await import('../App.js');
+    expect(shouldShowOnboardingWizard(false, false)).toBe(false);
+    expect(shouldShowOnboardingWizard(true, false)).toBe(true);
+    expect(shouldShowOnboardingWizard(false, true)).toBe(true);
+
+    expect(resolveProfileMenuItems(false)).toEqual(['account', 'logout']);
+    expect(resolveProfileMenuItems(true)).toEqual([
+      'account',
+      'admin',
+      'sync',
+      'logout',
+    ]);
   });
 });

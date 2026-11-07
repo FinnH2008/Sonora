@@ -35,6 +35,14 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
+export function shouldShowOnboardingWizard(
+  setupRequired: boolean,
+  hasCreatedAdmin: boolean,
+  interactiveWizardActive = false,
+): boolean {
+  return setupRequired || hasCreatedAdmin || interactiveWizardActive;
+}
+
 export function evaluatePasswordStrength(password: string): {
   score: number;
   label: string;
@@ -283,8 +291,11 @@ export function AuthSetupView({
     };
   }, []);
 
-  const showOnboardingWizard =
-    setupRequired || createdAdmin !== null || interactiveWizardActive;
+  const showOnboardingWizard = shouldShowOnboardingWizard(
+    setupRequired,
+    createdAdmin !== null,
+    interactiveWizardActive,
+  );
 
   useLayoutEffect(() => {
     const el = contentMeasureRef.current;
@@ -351,16 +362,6 @@ export function AuthSetupView({
     } finally {
       setIsBrowsing(false);
     }
-  }
-
-  async function handleStartInteractiveOnboarding() {
-    setFormError(null);
-    setStepDirection(1);
-    setInteractiveWizardActive(true);
-    if (!setupRequired && !createdAdmin) {
-      await ensureWizardAdminSession();
-    }
-    setWizardStep(1);
   }
 
   function handleGenerateStrongPassphrase() {
@@ -1646,18 +1647,6 @@ export function AuthSetupView({
                       >
                         {isSubmitting ? 'Melde an…' : 'Anmelden'}
                       </Button>
-
-                      <div className="pt-3 border-t border-white/[0.07] flex flex-col gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            void handleStartInteractiveOnboarding();
-                          }}
-                          className="w-full py-2 text-xs font-medium text-studio-muted hover:text-white transition cursor-pointer"
-                        >
-                          Einrichtungs-Assistent starten (6 Schritte) →
-                        </button>
-                      </div>
                     </form>
                   ) : authMode === 'party' ? (
                     <form

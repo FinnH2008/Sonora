@@ -192,6 +192,16 @@ export function pushNavigationHistory(
   };
 }
 
+export type ProfileMenuAction = 'account' | 'admin' | 'sync' | 'logout';
+
+export function resolveProfileMenuItems(
+  isAdmin: boolean,
+): ReadonlyArray<ProfileMenuAction> {
+  return isAdmin
+    ? ['account', 'admin', 'sync', 'logout']
+    : ['account', 'logout'];
+}
+
 export default function App() {
   return (
     <ToastProvider>
@@ -215,7 +225,6 @@ function SonoraStudioRoot() {
     const code = params.get('party')?.trim().toUpperCase();
     return code && code.length >= 4 ? code : null;
   });
-  const [showOnboardingOverlay, setShowOnboardingOverlay] = useState(false);
 
   const healthQuery = useQuery({
     queryKey: ['healthz'],
@@ -274,14 +283,13 @@ function SonoraStudioRoot() {
     setupTokenRequired: false,
   };
 
-  if (!bootstrap.user || showOnboardingOverlay) {
+  if (!bootstrap.user) {
     return (
       <Suspense fallback={<ViewFallback />}>
         <AuthSetupView
           brandName={brandName}
           setupRequired={bootstrap.setupRequired}
           setupTokenRequired={bootstrap.setupTokenRequired}
-          initialWizardOpen={showOnboardingOverlay}
           theme={theme}
           onToggleTheme={() => {
             setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
@@ -290,11 +298,9 @@ function SonoraStudioRoot() {
             const url = new URL(window.location.href);
             url.searchParams.set('party', code);
             window.history.replaceState({}, '', url.toString());
-            setShowOnboardingOverlay(false);
             setPartyInviteCode(code);
           }}
           onAuthenticated={() => {
-            setShowOnboardingOverlay(false);
             void queryClient.invalidateQueries({ queryKey: ['auth'] });
             void queryClient.invalidateQueries({ queryKey: ['catalog'] });
           }}
@@ -314,9 +320,6 @@ function SonoraStudioRoot() {
       onToggleTheme={() => {
         setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
       }}
-      onOpenOnboarding={() => {
-        setShowOnboardingOverlay(true);
-      }}
       onSignedOut={() => {
         pushToast('Signed out of session', 'info');
         void queryClient.invalidateQueries({ queryKey: ['auth'] });
@@ -331,7 +334,6 @@ function AuthenticatedStudioApp({
   onRefetchHealth,
   theme,
   onToggleTheme,
-  onOpenOnboarding,
   onSignedOut,
 }: {
   user: PublicUserDto;
@@ -339,7 +341,6 @@ function AuthenticatedStudioApp({
   onRefetchHealth: () => void;
   theme: ThemeMode;
   onToggleTheme: () => void;
-  onOpenOnboarding: () => void;
   onSignedOut: () => void;
 }) {
   const { pushToast } = useToast();
@@ -436,7 +437,6 @@ function AuthenticatedStudioApp({
         onRefetchHealth={onRefetchHealth}
         theme={theme}
         onToggleTheme={onToggleTheme}
-        onOpenOnboarding={onOpenOnboarding}
         onSignedOut={onSignedOut}
         activeNav={activeNav}
         setActiveNav={setActiveNav}
@@ -474,7 +474,6 @@ function StudioShellFrame({
   onRefetchHealth,
   theme,
   onToggleTheme,
-  onOpenOnboarding,
   onSignedOut,
   activeNav,
   setActiveNav,
@@ -495,7 +494,6 @@ function StudioShellFrame({
   onRefetchHealth: () => void;
   theme: ThemeMode;
   onToggleTheme: () => void;
-  onOpenOnboarding: () => void;
   onSignedOut: () => void;
   activeNav: StudioNavSection;
   setActiveNav: (nav: StudioNavSection) => void;
@@ -1544,7 +1542,7 @@ function StudioShellFrame({
           ref={profileMenuRef}
           className="relative flex items-center gap-2 shrink-0 ml-auto lg:ml-0"
         >
-          {/* Quick Command Search Trigger (Desktop) */}
+          {/* Quick Command Search Trigger (only when sidebar search is hidden) */}
           <button
             type="button"
             onClick={() => {
@@ -1558,7 +1556,11 @@ function StudioShellFrame({
             }}
             aria-label="Schnellsuche öffnen"
             title="Suche öffnen (⌘K)"
-            className="hidden sm:inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs text-studio-light/85 hover:text-white transition cursor-pointer"
+            className={`${
+              isSidebarCollapsed
+                ? 'hidden sm:inline-flex'
+                : 'hidden sm:inline-flex lg:hidden'
+            } items-center gap-2 px-2.5 py-1 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs text-studio-light/85 hover:text-white transition cursor-pointer`}
           >
             <svg
               className="w-3.5 h-3.5 text-brand"
@@ -1680,42 +1682,16 @@ function StudioShellFrame({
                   damping: 30,
                   mass: 0.7,
                 }}
-                className="sn-apple-glass absolute right-0 top-11 w-64 rounded-2xl border border-white/10 shadow-2xl p-1.5 z-50 text-[13px] origin-top-right"
+                className="sn-apple-glass absolute right-0 top-11 w-56 rounded-2xl border border-white/10 shadow-2xl p-1.5 z-50 text-[13px] origin-top-right"
               >
                 <div className="px-3 py-2 border-b border-white/[0.06] mb-1">
                   <p className="font-semibold text-white truncate">
                     {user.username}
                   </p>
                   <p className="text-[11px] text-studio-muted truncate">
-                    {user.roleName === 'admin' ? 'Administrator' : 'Mitglied'} ·{' '}
-                    {String(tracks.length)} Titel
+                    {user.roleName === 'admin' ? 'Administrator' : 'Mitglied'}
                   </p>
                 </div>
-
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    navigateTo('jam');
-                  }}
-                  className="sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-studio-light hover:text-white hover:bg-white/[0.08] transition cursor-pointer"
-                >
-                  <span>Hi-Res Radios &amp; Jam</span>
-                  <span className="text-[10px] font-medium text-brand">
-                    Live
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    navigateTo('history');
-                  }}
-                  className="sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-studio-light hover:text-white hover:bg-white/[0.08] transition cursor-pointer"
-                >
-                  <span>Statistiken &amp; Verlauf</span>
-                </button>
 
                 <button
                   type="button"
@@ -1725,58 +1701,43 @@ function StudioShellFrame({
                   }}
                   className="sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-studio-light hover:text-white hover:bg-white/[0.08] transition cursor-pointer"
                 >
-                  <span>API Keys &amp; Konto</span>
+                  <span>Konto &amp; API-Schlüssel</span>
                 </button>
 
                 {isAdmin ? (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      navigateTo('admin');
-                    }}
-                    className="sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-studio-light hover:text-white hover:bg-white/[0.08] transition cursor-pointer"
-                  >
-                    <span>Admin Studio &amp; Einstellungen</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        navigateTo('admin');
+                      }}
+                      className="sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-studio-light hover:text-white hover:bg-white/[0.08] transition cursor-pointer"
+                    >
+                      <span>Server-Verwaltung</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={isSyncingLibrary}
+                      onClick={() => {
+                        setProfileMenuOpen(false);
+                        void handleQuickSync();
+                      }}
+                      className="sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-studio-light hover:text-white hover:bg-white/[0.08] transition cursor-pointer disabled:opacity-50"
+                    >
+                      <span>
+                        {isSyncingLibrary
+                          ? 'Scanne Mediathek…'
+                          : 'Mediathek neu scannen'}
+                      </span>
+                      <span className="text-[11px] font-medium text-brand">
+                        Sync
+                      </span>
+                    </button>
+                  </>
                 ) : null}
-
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setProfileMenuOpen(false);
-                    onOpenOnboarding();
-                  }}
-                  className="sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-studio-light hover:text-white hover:bg-white/[0.08] transition cursor-pointer"
-                >
-                  <span>Setup-Assistent &amp; Onboarding</span>
-                  <span className="text-[10px] font-medium text-brand">
-                    6 Schritte
-                  </span>
-                </button>
-
-                <div className="my-1 border-t border-white/[0.06]" />
-
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={isSyncingLibrary}
-                  onClick={() => {
-                    setProfileMenuOpen(false);
-                    void handleQuickSync();
-                  }}
-                  className="sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-studio-light hover:text-white hover:bg-white/[0.08] transition cursor-pointer disabled:opacity-50"
-                >
-                  <span>
-                    {isSyncingLibrary
-                      ? 'Synchronisiere Mediathek…'
-                      : 'Mediathek synchronisieren'}
-                  </span>
-                  <span className="text-[11px] font-medium text-brand">
-                    Sync
-                  </span>
-                </button>
 
                 <button
                   type="button"
@@ -1785,9 +1746,9 @@ function StudioShellFrame({
                     setProfileMenuOpen(false);
                     onToggleTheme();
                   }}
-                  className="sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-studio-light hover:text-white hover:bg-white/[0.08] transition cursor-pointer"
+                  className="sm:hidden sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-studio-light hover:text-white hover:bg-white/[0.08] transition cursor-pointer"
                 >
-                  <span>Darstellung wechseln</span>
+                  <span>Darstellung</span>
                   <span className="text-[11px] text-studio-muted">
                     {theme === 'dark' ? 'Hell' : 'Dunkel'}
                   </span>
