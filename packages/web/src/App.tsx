@@ -37,8 +37,8 @@ import {
   useCatalogLookup,
 } from './views/CatalogViews.js';
 import { JamView, PartyGuestMobileView } from './views/JamView.js';
+import { TitlesView } from './views/TitlesView.js';
 import {
-  FavoritesView,
   PlayHistoryView,
   PlaylistsView,
 } from './views/PlaylistsAndFavoritesView.js';
@@ -88,7 +88,7 @@ const SECTION_META: Record<
   favorites: {
     category: 'Mediathek',
     label: 'Titel',
-    subtitle: 'Gespeicherte Titel & Favoriten',
+    subtitle: 'Alle Titel & Favoriten',
   },
   playlists: {
     category: 'Mediathek',
@@ -1844,10 +1844,11 @@ function StudioShellFrame({
               ) : activeNav === 'jam' ? (
                 <JamView currentUser={user} />
               ) : activeNav === 'favorites' ? (
-                <FavoritesView
-                  tracks={favoritesData?.tracks ?? []}
-                  albums={favoritesData?.albums ?? []}
-                  artists={favoritesData?.artists ?? []}
+                <TitlesView
+                  favoriteTracks={favoritesData?.tracks ?? []}
+                  favoriteAlbums={favoritesData?.albums ?? []}
+                  favoriteArtists={favoritesData?.artists ?? []}
+                  favoriteTrackIds={favoriteTrackIds}
                   onToggleFavorite={onToggleFavorite}
                   onSelectAlbum={(albumId) => {
                     setSelectedAlbumId(albumId);
