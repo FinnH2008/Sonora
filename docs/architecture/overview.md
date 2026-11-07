@@ -27,7 +27,7 @@ graph TD
 
 ### 2. `@sonora/db`
 
-- **Responsibility**: Manages the `better-sqlite3` connection (WAL mode, `foreign_keys = ON`), forward-only numbered SQL migrations (`packages/db/migrations/*.sql`), full-text search index (`tracks_fts`), and typed repository functions using parameterized queries exclusively.
+- **Responsibility**: Manages the `better-sqlite3` connection (WAL mode, `foreign_keys = ON`), forward-only numbered SQL migrations (`packages/db/migrations/*.sql`), full-text search index (`tracks_fts`), and typed repository slices (`packages/db/src/repositories/{shared,auth-admin-repos,catalog-playlist-repos,discovery-repos,media-stats-repos,jam-repos}.ts`) composed via `createRepositories(db)` using parameterized queries exclusively.
 
 ### 3. `@sonora/scanner`
 
@@ -43,9 +43,9 @@ graph TD
   - `GET /healthz`: Minimal liveness check (`{ status: "ok", appName }`).
   - `/api/setup/*` & `/api/v1/auth/*`: First-run setup lock, Argon2id password auth, HttpOnly cookie sessions, rate limiting, and hashed API keys.
   - `/api/stream/:trackId`: Authenticated HTTP Range streaming and bounded `ffmpeg` transcoding with on-disk LRU cache.
-  - `/api/v1/*` & `/api/v1/openapi.json`: Native REST API and generated OpenAPI 3.1 specification.
+  - `/api/v1/*` & `/api/v1/openapi.json`: Native REST API organized into domain route modules (`packages/server/src/api-v1/{shared,catalog-routes,playlists-routes,user-media-routes,jam-routes,admin-routes}.ts`) and generated OpenAPI 3.1 specification.
   - `/rest/*`: OpenSubsonic protocol routes.
 
 ### 6. `@sonora/web`
 
-- **Responsibility**: Mobile-first React 19 + TanStack Query PWA with CSS variable design tokens (light/dark themes), component gallery, gapless/preload playback engine with Media Session API, first-run onboarding wizard, library browser, and admin console.
+- **Responsibility**: Mobile-first React 19 + TanStack Query PWA with CSS variable design tokens (light/dark themes persisted in `localStorage`), decoupled playback clock (`PlayerTimeContext`), code-split secondary views, component gallery, gapless/preload playback engine with Media Session API, first-run onboarding wizard, library browser (`TitlesView`, `CatalogViews`), and admin console.

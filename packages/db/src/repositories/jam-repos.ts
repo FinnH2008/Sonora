@@ -1,0 +1,1730 @@
+import crypto from 'node:crypto';
+import {
+  computeAuthoritativeJamPositionMs,
+  DatabaseError,
+  DEFAULT_PARTY_PERMISSIONS,
+  ForbiddenError,
+  type JamControlAction,
+  type JamParticipant,
+  type JamRole,
+  type JamSession,
+  type JamSessionStatus,
+  type JamSessionSummary,
+  type JamSuggestion,
+  type JamSuggestionStatus,
+  NotFoundError,
+  type PartyGuestActionRequest,
+  type PartyGuestEntry,
+  PartyGuestEntrySchema,
+  type PartyPermissions,
+  PartyPermissionsSchema,
+  type Track,
+  type UpdatePartyPermissionsRequest,
+  ValidationError,
+} from '@sonora/core';
+import { z } from 'zod';
+import type { SqliteDatabase } from '../index.js';
+import type { createAuthAndAdminRepositories } from './auth-admin-repos.js';
+import type { createCatalogAndPlaylistRepositories } from './catalog-playlist-repos.js';
+
+type UsersRepo = ReturnType<typeof createAuthAndAdminRepositories>['users'];
+type CatalogRepo = ReturnType<
+  typeof createCatalogAndPlaylistRepositories
+>['catalog'];
+import { nowIso, generateId } from './shared.js';
+
+export function createJamRepositories(
+  db: SqliteDatabase,
+  users: UsersRepo,
+  catalog: CatalogRepo,
+) {
+  interface JamSessionRow {
+    id: string;
+    name: string;
+    host_user_id: string;
+    host_username: string;
+    invite_code: string;
+    status: JamSessionStatus;
+    current_track_id: string | null;
+    queue_track_ids_json: string;
+    current_index: number;
+    is_playing: number;
+    base_position_ms: number;
+    anchor_server_time_ms: number;
+    playback_rate: number;
+    revision: number;
+    invited_user_ids_json: string;
+    party_permissions_json?: string;
+    party_guests_json?: string;
+    created_at: string;
+    updated_at: string;
+  }
+
+  // Ensure existing on-disk SQLite databases have party_permissions_json and party_guests_json columns
+  try {
+    const jamColumns = db
+      .prepare<[], { name: string }>('PRAGMA table_info(jam_sessions)')
+      .all()
+      .map((c) => c.name);
+    if (jamColumns.length > 0) {
+      if (!jamColumns.includes('party_permissions_json')) {
+        db.exec(
+          "ALTER TABLE jam_sessions ADD COLUMN party_permissions_json TEXT NOT NULL DEFAULT '{}'",
+        );
+      }
+      if (!jamColumns.includes('party_guests_json')) {
+        db.exec(
+          "ALTER TABLE jam_sessions ADD COLUMN party_guests_json TEXT NOT NULL DEFAULT '[]'",
+        );
+      }
+    }
+  } catch {
+    // Table may not exist if migrations have not been run yet
+  }
+
+  interface JamParticipantRow {
+    session_id: string;
+    user_id: string;
+    username: string;
+    role: JamRole;
+    joined_at: string;
+    last_seen_at: string;
+  }
+
+  interface JamSuggestionRow {
+    id: string;
+    session_id: string;
+    user_id: string;
+    username: string;
+    track_id: string;
+    note: string | null;
+    status: JamSuggestionStatus;
+    created_at: string;
+    resolved_at: string | null;
+  }
+
+  const StringIdsArraySchema = z.array(z.string().min(1));
+  const PartyGuestsArraySchema = z.array(PartyGuestEntrySchema);
+
+  function parseStringIdsArray(raw: string): string[] {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      const res = StringIdsArraySchema.safeParse(parsed);
+      return res.success ? res.data : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function parsePartyPermissions(raw?: string): PartyPermissions {
+    if (!raw) return { ...DEFAULT_PARTY_PERMISSIONS };
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      const res = PartyPermissionsSchema.safeParse(parsed);
+      return res.success ? res.data : { ...DEFAULT_PARTY_PERMISSIONS };
+    } catch {
+      return { ...DEFAULT_PARTY_PERMISSIONS };
+    }
+  }
+
+  function parsePartyGuests(raw?: string): PartyGuestEntry[] {
+    if (!raw) return [];
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      const res = PartyGuestsArraySchema.safeParse(parsed);
+      return res.success ? res.data : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function assertPartySessionNotTimedOut(
+    row: JamSessionRow,
+    permissions: PartyPermissions,
+    nowMs: number,
+  ): void {
+    if (permissions.sessionTimeoutMinutes <= 0) return;
+    const createdMs = Date.parse(row.created_at);
+    if (
+      Number.isFinite(createdMs) &&
+      nowMs - createdMs > permissions.sessionTimeoutMinutes * 60_000
+    ) {
+      throw new ForbiddenError(
+        'Diese Party-Session ist abgelaufen (Timeout erreicht).',
+      );
+    }
+  }
+
+  function generateJamInviteCode(): string {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const bytes = crypto.randomBytes(8);
+    let out = '';
+    for (const b of bytes) {
+      out += alphabet[b % alphabet.length] ?? 'A';
+    }
+    return out;
+  }
+
+  function findUserByIdOptional(userId: string) {
+    try {
+      return users.getUserById(userId);
+    } catch {
+      return null;
+    }
+  }
+
+  function findTrackByIdOptional(trackId: string): Track | null {
+    try {
+      return catalog.getTrackById(trackId);
+    } catch {
+      return null;
+    }
+  }
+
+  function hydrateJamSessionRow(
+    row: JamSessionRow,
+    options?: {
+      connectedUserIds?: ReadonlySet<string> | undefined;
+      nowMs?: number | undefined;
+    },
+  ): JamSession {
+    const nowMs = options?.nowMs ?? Date.now();
+    const connectedSet = options?.connectedUserIds;
+    const queueTrackIds = parseStringIdsArray(row.queue_track_ids_json);
+    const invitedUserIds = parseStringIdsArray(row.invited_user_ids_json);
+
+    const queueTracks: Track[] = [];
+    const trackById = new Map<string, Track>();
+    for (const trackId of queueTrackIds) {
+      const existing = trackById.get(trackId);
+      if (existing) {
+        queueTracks.push(existing);
+        continue;
+      }
+      const fetched = findTrackByIdOptional(trackId);
+      if (fetched) {
+        trackById.set(trackId, fetched);
+        queueTracks.push(fetched);
+      }
+    }
+
+    let currentTrack: Track | null = null;
+    if (row.current_track_id) {
+      currentTrack =
+        trackById.get(row.current_track_id) ??
+        findTrackByIdOptional(row.current_track_id) ??
+        null;
+    }
+
+    const participantRows = db
+      .prepare<[string], JamParticipantRow>(
+        `SELECT
+           jp.session_id,
+           jp.user_id,
+           u.username,
+           jp.role,
+           jp.joined_at,
+           jp.last_seen_at
+         FROM jam_participants jp
+         INNER JOIN users u ON u.id = jp.user_id
+         WHERE jp.session_id = ?
+         ORDER BY CASE WHEN jp.role = 'host' THEN 0 ELSE 1 END ASC, jp.joined_at ASC`,
+      )
+      .all(row.id);
+
+    const participants: JamParticipant[] = participantRows.map((p) => ({
+      sessionId: p.session_id,
+      userId: p.user_id,
+      username: p.username,
+      role: p.role,
+      connected: connectedSet ? connectedSet.has(p.user_id) : false,
+      joinedAt: p.joined_at,
+      lastSeenAt: p.last_seen_at,
+    }));
+
+    const suggestionRows = db
+      .prepare<[string], JamSuggestionRow>(
+        `SELECT
+           js.id,
+           js.session_id,
+           js.user_id,
+           u.username,
+           js.track_id,
+           js.note,
+           js.status,
+           js.created_at,
+           js.resolved_at
+         FROM jam_suggestions js
+         INNER JOIN users u ON u.id = js.user_id
+         WHERE js.session_id = ?
+         ORDER BY js.created_at DESC
+         LIMIT 50`,
+      )
+      .all(row.id);
+
+    const suggestions: JamSuggestion[] = [];
+    for (const s of suggestionRows) {
+      const track =
+        trackById.get(s.track_id) ?? findTrackByIdOptional(s.track_id);
+      if (!track) continue;
+      suggestions.push({
+        id: s.id,
+        sessionId: s.session_id,
+        userId: s.user_id,
+        username: s.username,
+        trackId: s.track_id,
+        track,
+        note: s.note,
+        status: s.status,
+        createdAt: s.created_at,
+        resolvedAt: s.resolved_at,
+      });
+    }
+
+    const isPlaying = row.is_playing === 1;
+    const currentPositionMs = computeAuthoritativeJamPositionMs(
+      {
+        isPlaying,
+        basePositionMs: row.base_position_ms,
+        anchorServerTimeMs: row.anchor_server_time_ms,
+        playbackRate: row.playback_rate,
+        trackDurationMs: currentTrack?.durationMs ?? null,
+      },
+      nowMs,
+    );
+
+    const partyPermissions = parsePartyPermissions(row.party_permissions_json);
+    const partyGuests = parsePartyGuests(row.party_guests_json);
+
+    return {
+      id: row.id,
+      name: row.name,
+      hostUserId: row.host_user_id,
+      hostUsername: row.host_username,
+      inviteCode: row.invite_code,
+      status: row.status,
+      currentTrackId: row.current_track_id,
+      currentTrack,
+      queueTrackIds,
+      queueTracks,
+      currentIndex: row.current_index,
+      isPlaying,
+      basePositionMs: row.base_position_ms,
+      anchorServerTimeMs: row.anchor_server_time_ms,
+      currentPositionMs,
+      serverTimeMs: nowMs,
+      playbackRate: row.playback_rate,
+      revision: row.revision,
+      invitedUserIds,
+      participants,
+      suggestions,
+      partyPermissions,
+      partyGuests,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  function selectJamSessionRowById(
+    sessionId: string,
+  ): JamSessionRow | undefined {
+    return db
+      .prepare<[string], JamSessionRow>(
+        `SELECT
+           js.*,
+           u.username AS host_username
+         FROM jam_sessions js
+         INNER JOIN users u ON u.id = js.host_user_id
+         WHERE js.id = ?`,
+      )
+      .get(sessionId);
+  }
+
+  const jams = {
+    createSession(input: {
+      name: string;
+      hostUserId: string;
+      initialTrackIds?: string[] | undefined;
+      currentTrackId?: string | null | undefined;
+      invitedUserIds?: string[] | undefined;
+      isPlaying?: boolean | undefined;
+      positionMs?: number | undefined;
+      partyPermissions?:
+        | { [K in keyof PartyPermissions]?: PartyPermissions[K] | undefined }
+        | undefined;
+      nowMs?: number | undefined;
+      connectedUserIds?: ReadonlySet<string> | undefined;
+    }): JamSession {
+      const now = nowIso();
+      const nowMs = input.nowMs ?? Date.now();
+      const id = generateId();
+
+      const validQueueIds: string[] = [];
+      for (const tid of input.initialTrackIds ?? []) {
+        if (findTrackByIdOptional(tid)) {
+          validQueueIds.push(tid);
+        }
+      }
+
+      let currentTrackId: string | null = null;
+      let currentIndex = 0;
+
+      if (input.currentTrackId && findTrackByIdOptional(input.currentTrackId)) {
+        currentTrackId = input.currentTrackId;
+        const idx = validQueueIds.indexOf(currentTrackId);
+        if (idx >= 0) {
+          currentIndex = idx;
+        } else {
+          validQueueIds.unshift(currentTrackId);
+          currentIndex = 0;
+        }
+      } else if (validQueueIds.length > 0) {
+        currentTrackId = validQueueIds[0] ?? null;
+        currentIndex = 0;
+      }
+
+      const invitedSet = new Set<string>();
+      for (const uid of input.invitedUserIds ?? []) {
+        if (uid !== input.hostUserId && findUserByIdOptional(uid)) {
+          invitedSet.add(uid);
+        }
+      }
+
+      let inviteCode = generateJamInviteCode();
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const collision = db
+          .prepare<[string], { id: string }>(
+            'SELECT id FROM jam_sessions WHERE invite_code = ?',
+          )
+          .get(inviteCode);
+        if (!collision) break;
+        inviteCode = generateJamInviteCode();
+      }
+
+      const isPlaying = Boolean(input.isPlaying && currentTrackId);
+      const basePositionMs = Math.max(0, Math.round(input.positionMs ?? 0));
+      const initialPermissions = PartyPermissionsSchema.parse({
+        ...DEFAULT_PARTY_PERMISSIONS,
+        ...(input.partyPermissions ?? {}),
+      });
+
+      const tx = db.transaction(() => {
+        db.prepare(
+          `INSERT INTO jam_sessions (
+             id, name, host_user_id, invite_code, status,
+             current_track_id, queue_track_ids_json, current_index,
+             is_playing, base_position_ms, anchor_server_time_ms,
+             playback_rate, revision, invited_user_ids_json,
+             party_permissions_json, party_guests_json,
+             created_at, updated_at
+           ) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, 1.0, 1, ?, ?, '[]', ?, ?)`,
+        ).run(
+          id,
+          input.name.trim(),
+          input.hostUserId,
+          inviteCode,
+          currentTrackId,
+          JSON.stringify(validQueueIds),
+          currentIndex,
+          isPlaying ? 1 : 0,
+          basePositionMs,
+          nowMs,
+          JSON.stringify([...invitedSet]),
+          JSON.stringify(initialPermissions),
+          now,
+          now,
+        );
+
+        db.prepare(
+          `INSERT INTO jam_participants (
+             session_id, user_id, role, joined_at, last_seen_at
+           ) VALUES (?, ?, 'host', ?, ?)`,
+        ).run(id, input.hostUserId, now, now);
+      });
+
+      tx();
+
+      const row = selectJamSessionRowById(id);
+      if (!row) {
+        throw new DatabaseError('Failed to create Jam session');
+      }
+      return hydrateJamSessionRow(row, {
+        connectedUserIds: input.connectedUserIds,
+        nowMs,
+      });
+    },
+
+    getSessionById(
+      sessionId: string,
+      options?: {
+        connectedUserIds?: ReadonlySet<string> | undefined;
+        nowMs?: number | undefined;
+      },
+    ): JamSession | undefined {
+      const row = selectJamSessionRowById(sessionId);
+      if (!row) return undefined;
+      return hydrateJamSessionRow(row, options);
+    },
+
+    getSessionByInviteCode(
+      inviteCode: string,
+      options?: {
+        connectedUserIds?: ReadonlySet<string> | undefined;
+        nowMs?: number | undefined;
+      },
+    ): JamSession | undefined {
+      const normalized = inviteCode.trim().toUpperCase();
+      const row = db
+        .prepare<[string], JamSessionRow>(
+          `SELECT
+             js.*,
+             u.username AS host_username
+           FROM jam_sessions js
+           INNER JOIN users u ON u.id = js.host_user_id
+           WHERE UPPER(js.invite_code) = ? AND js.status = 'active'`,
+        )
+        .get(normalized);
+      if (!row) return undefined;
+      return hydrateJamSessionRow(row, options);
+    },
+
+    isUserParticipant(sessionId: string, userId: string): boolean {
+      const row = db
+        .prepare<[string, string], { role: JamRole }>(
+          `SELECT role FROM jam_participants WHERE session_id = ? AND user_id = ?`,
+        )
+        .get(sessionId, userId);
+      return Boolean(row);
+    },
+
+    canUserViewSession(sessionId: string, userId: string): boolean {
+      const row = selectJamSessionRowById(sessionId);
+      if (!row || row.status !== 'active') return false;
+      if (row.host_user_id === userId) return true;
+      if (this.isUserParticipant(sessionId, userId)) return true;
+      const invited = parseStringIdsArray(row.invited_user_ids_json);
+      return invited.includes(userId);
+    },
+
+    listAccessibleSessions(
+      userId: string,
+      options?: {
+        connectedUsersBySession?:
+          ReadonlyMap<string, ReadonlySet<string>> | undefined;
+        nowMs?: number | undefined;
+      },
+    ): JamSessionSummary[] {
+      const rows = db
+        .prepare<[], JamSessionRow>(
+          `SELECT
+             js.*,
+             u.username AS host_username
+           FROM jam_sessions js
+           INNER JOIN users u ON u.id = js.host_user_id
+           WHERE js.status = 'active'
+           ORDER BY js.updated_at DESC
+           LIMIT 50`,
+        )
+        .all();
+
+      const results: JamSessionSummary[] = [];
+      for (const row of rows) {
+        const participantRows = db
+          .prepare<[string], { user_id: string; role: JamRole }>(
+            `SELECT user_id, role FROM jam_participants WHERE session_id = ?`,
+          )
+          .all(row.id);
+
+        const myParticipant = participantRows.find((p) => p.user_id === userId);
+        const invitedIds = parseStringIdsArray(row.invited_user_ids_json);
+        const isInvited = invitedIds.includes(userId);
+
+        if (!myParticipant && !isInvited) {
+          continue;
+        }
+
+        const connectedSet = options?.connectedUsersBySession?.get(row.id);
+        let connectedCount = 0;
+        if (connectedSet) {
+          for (const p of participantRows) {
+            if (connectedSet.has(p.user_id)) {
+              connectedCount += 1;
+            }
+          }
+        }
+
+        const currentTrack = row.current_track_id
+          ? (findTrackByIdOptional(row.current_track_id) ?? null)
+          : null;
+
+        results.push({
+          id: row.id,
+          name: row.name,
+          hostUserId: row.host_user_id,
+          hostUsername: row.host_username,
+          currentTrack,
+          isPlaying: row.is_playing === 1,
+          participantCount: participantRows.length,
+          connectedCount,
+          myRole: myParticipant?.role ?? null,
+          isInvited,
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+        });
+      }
+
+      return results;
+    },
+
+    inviteUser(params: {
+      sessionId: string;
+      actorUserId: string;
+      targetUserId: string;
+      connectedUserIds?: ReadonlySet<string> | undefined;
+      nowMs?: number | undefined;
+    }): JamSession {
+      const row = selectJamSessionRowById(params.sessionId);
+      if (!row || row.status !== 'active') {
+        throw new NotFoundError('Active Jam session not found');
+      }
+      if (row.host_user_id !== params.actorUserId) {
+        throw new ForbiddenError('Only the Jam host can invite users');
+      }
+      const targetUser = findUserByIdOptional(params.targetUserId);
+      if (!targetUser || !targetUser.isActive) {
+        throw new NotFoundError('Target user not found');
+      }
+
+      const invited = new Set(parseStringIdsArray(row.invited_user_ids_json));
+      invited.add(targetUser.id);
+      const now = nowIso();
+
+      db.prepare(
+        `UPDATE jam_sessions
+         SET invited_user_ids_json = ?, revision = revision + 1, updated_at = ?
+         WHERE id = ?`,
+      ).run(JSON.stringify([...invited]), now, params.sessionId);
+
+      const updated = selectJamSessionRowById(params.sessionId);
+      if (!updated) throw new NotFoundError('Jam session not found');
+      return hydrateJamSessionRow(updated, {
+        connectedUserIds: params.connectedUserIds,
+        nowMs: params.nowMs,
+      });
+    },
+
+    joinSession(params: {
+      sessionId: string;
+      userId: string;
+      inviteCode?: string | undefined;
+      connectedUserIds?: ReadonlySet<string> | undefined;
+      nowMs?: number | undefined;
+    }): JamSession {
+      const row = selectJamSessionRowById(params.sessionId);
+      if (!row || row.status !== 'active') {
+        throw new NotFoundError('Active Jam session not found');
+      }
+
+      const existing = db
+        .prepare<[string, string], { role: JamRole }>(
+          `SELECT role FROM jam_participants WHERE session_id = ? AND user_id = ?`,
+        )
+        .get(params.sessionId, params.userId);
+
+      const now = nowIso();
+      if (existing) {
+        db.prepare(
+          `UPDATE jam_participants SET last_seen_at = ? WHERE session_id = ? AND user_id = ?`,
+        ).run(now, params.sessionId, params.userId);
+        return hydrateJamSessionRow(row, {
+          connectedUserIds: params.connectedUserIds,
+          nowMs: params.nowMs,
+        });
+      }
+
+      const invitedIds = parseStringIdsArray(row.invited_user_ids_json);
+      const isExplicitlyInvited = invitedIds.includes(params.userId);
+      const providedCode = params.inviteCode?.trim().toUpperCase() ?? '';
+      const hasValidCode =
+        providedCode.length > 0 &&
+        providedCode === row.invite_code.toUpperCase();
+
+      if (!isExplicitlyInvited && !hasValidCode) {
+        throw new ForbiddenError(
+          'You are not invited to this Jam session and did not provide a valid invite code',
+        );
+      }
+
+      const tx = db.transaction(() => {
+        db.prepare(
+          `INSERT INTO jam_participants (
+             session_id, user_id, role, joined_at, last_seen_at
+           ) VALUES (?, ?, 'listener', ?, ?)`,
+        ).run(params.sessionId, params.userId, now, now);
+
+        db.prepare(
+          `UPDATE jam_sessions
+           SET revision = revision + 1, updated_at = ?
+           WHERE id = ?`,
+        ).run(now, params.sessionId);
+      });
+      tx();
+
+      const updated = selectJamSessionRowById(params.sessionId);
+      if (!updated) throw new NotFoundError('Jam session not found');
+      return hydrateJamSessionRow(updated, {
+        connectedUserIds: params.connectedUserIds,
+        nowMs: params.nowMs,
+      });
+    },
+
+    leaveSession(params: {
+      sessionId: string;
+      userId: string;
+      connectedUserIds?: ReadonlySet<string> | undefined;
+      nowMs?: number | undefined;
+    }): {
+      status: JamSessionStatus;
+      previousHostUserId: string;
+      newHostUserId: string | null;
+      newHostUsername: string | null;
+      session: JamSession | null;
+    } {
+      const row = selectJamSessionRowById(params.sessionId);
+      if (!row || row.status !== 'active') {
+        throw new NotFoundError('Active Jam session not found');
+      }
+
+      const existing = db
+        .prepare<[string, string], { role: JamRole }>(
+          `SELECT role FROM jam_participants WHERE session_id = ? AND user_id = ?`,
+        )
+        .get(params.sessionId, params.userId);
+
+      if (!existing) {
+        throw new ForbiddenError(
+          'You are not a participant of this Jam session',
+        );
+      }
+
+      const now = nowIso();
+      const previousHostUserId = row.host_user_id;
+
+      const tx = db.transaction(
+        (): {
+          nextStatus: JamSessionStatus;
+          newHostUserId: string | null;
+          newHostUsername: string | null;
+        } => {
+          db.prepare(
+            `DELETE FROM jam_participants WHERE session_id = ? AND user_id = ?`,
+          ).run(params.sessionId, params.userId);
+
+          const remaining = db
+            .prepare<[string], JamParticipantRow>(
+              `SELECT
+                 jp.session_id,
+                 jp.user_id,
+                 u.username,
+                 jp.role,
+                 jp.joined_at,
+                 jp.last_seen_at
+               FROM jam_participants jp
+               INNER JOIN users u ON u.id = jp.user_id
+               WHERE jp.session_id = ?
+               ORDER BY jp.joined_at ASC, jp.user_id ASC`,
+            )
+            .all(params.sessionId);
+
+          const firstRemaining = remaining[0];
+          if (!firstRemaining) {
+            db.prepare(
+              `UPDATE jam_sessions
+               SET status = 'closed', is_playing = 0, revision = revision + 1, updated_at = ?
+               WHERE id = ?`,
+            ).run(now, params.sessionId);
+            return {
+              nextStatus: 'closed',
+              newHostUserId: null,
+              newHostUsername: null,
+            };
+          }
+
+          if (params.userId === previousHostUserId) {
+            db.prepare(
+              `UPDATE jam_participants
+               SET role = 'host'
+               WHERE session_id = ? AND user_id = ?`,
+            ).run(params.sessionId, firstRemaining.user_id);
+
+            db.prepare(
+              `UPDATE jam_sessions
+               SET host_user_id = ?, revision = revision + 1, updated_at = ?
+               WHERE id = ?`,
+            ).run(firstRemaining.user_id, now, params.sessionId);
+
+            return {
+              nextStatus: 'active',
+              newHostUserId: firstRemaining.user_id,
+              newHostUsername: firstRemaining.username,
+            };
+          }
+
+          db.prepare(
+            `UPDATE jam_sessions
+             SET revision = revision + 1, updated_at = ?
+             WHERE id = ?`,
+          ).run(now, params.sessionId);
+
+          return {
+            nextStatus: 'active',
+            newHostUserId: row.host_user_id,
+            newHostUsername: row.host_username,
+          };
+        },
+      );
+
+      const { nextStatus, newHostUserId, newHostUsername } = tx();
+
+      if (nextStatus === 'closed') {
+        return {
+          status: 'closed',
+          previousHostUserId,
+          newHostUserId: null,
+          newHostUsername: null,
+          session: null,
+        };
+      }
+
+      const updated = selectJamSessionRowById(params.sessionId);
+      return {
+        status: 'active',
+        previousHostUserId,
+        newHostUserId,
+        newHostUsername,
+        session: updated
+          ? hydrateJamSessionRow(updated, {
+              connectedUserIds: params.connectedUserIds,
+              nowMs: params.nowMs,
+            })
+          : null,
+      };
+    },
+
+    transferHost(params: {
+      sessionId: string;
+      actorUserId: string;
+      newHostUserId: string;
+      connectedUserIds?: ReadonlySet<string> | undefined;
+      nowMs?: number | undefined;
+    }): {
+      previousHostUserId: string;
+      newHostUserId: string;
+      newHostUsername: string;
+      session: JamSession;
+    } {
+      const row = selectJamSessionRowById(params.sessionId);
+      if (!row || row.status !== 'active') {
+        throw new NotFoundError('Active Jam session not found');
+      }
+      if (row.host_user_id !== params.actorUserId) {
+        throw new ForbiddenError(
+          'Only the current Jam host can transfer host control',
+        );
+      }
+
+      const targetParticipant = db
+        .prepare<[string, string], JamParticipantRow>(
+          `SELECT
+             jp.session_id,
+             jp.user_id,
+             u.username,
+             jp.role,
+             jp.joined_at,
+             jp.last_seen_at
+           FROM jam_participants jp
+           INNER JOIN users u ON u.id = jp.user_id
+           WHERE jp.session_id = ? AND jp.user_id = ?`,
+        )
+        .get(params.sessionId, params.newHostUserId);
+
+      if (!targetParticipant) {
+        throw new ValidationError(
+          'New host must be an active participant of this Jam session',
+        );
+      }
+
+      const now = nowIso();
+      const previousHostUserId = row.host_user_id;
+
+      const tx = db.transaction(() => {
+        db.prepare(
+          `UPDATE jam_participants
+           SET role = 'listener'
+           WHERE session_id = ? AND user_id = ?`,
+        ).run(params.sessionId, previousHostUserId);
+
+        db.prepare(
+          `UPDATE jam_participants
+           SET role = 'host'
+           WHERE session_id = ? AND user_id = ?`,
+        ).run(params.sessionId, params.newHostUserId);
+
+        db.prepare(
+          `UPDATE jam_sessions
+           SET host_user_id = ?, revision = revision + 1, updated_at = ?
+           WHERE id = ?`,
+        ).run(params.newHostUserId, now, params.sessionId);
+      });
+
+      tx();
+
+      const updated = selectJamSessionRowById(params.sessionId);
+      if (!updated) throw new NotFoundError('Jam session not found');
+      return {
+        previousHostUserId,
+        newHostUserId: params.newHostUserId,
+        newHostUsername: targetParticipant.username,
+        session: hydrateJamSessionRow(updated, {
+          connectedUserIds: params.connectedUserIds,
+          nowMs: params.nowMs,
+        }),
+      };
+    },
+
+    applyControlAction(params: {
+      sessionId: string;
+      actorUserId: string;
+      control: JamControlAction;
+      connectedUserIds?: ReadonlySet<string> | undefined;
+      nowMs?: number | undefined;
+    }): JamSession {
+      const row = selectJamSessionRowById(params.sessionId);
+      if (!row || row.status !== 'active') {
+        throw new NotFoundError('Active Jam session not found');
+      }
+      if (row.host_user_id !== params.actorUserId) {
+        throw new ForbiddenError(
+          'Only the Jam host can control playback or queue',
+        );
+      }
+
+      const nowMs = params.nowMs ?? Date.now();
+      const now = nowIso();
+      let queueIds = parseStringIdsArray(row.queue_track_ids_json);
+      let currentIndex = row.current_index;
+      let currentTrackId = row.current_track_id;
+      let isPlaying = row.is_playing === 1;
+      const currentTrack = currentTrackId
+        ? (findTrackByIdOptional(currentTrackId) ?? null)
+        : null;
+
+      let basePositionMs = computeAuthoritativeJamPositionMs(
+        {
+          isPlaying,
+          basePositionMs: row.base_position_ms,
+          anchorServerTimeMs: row.anchor_server_time_ms,
+          playbackRate: row.playback_rate,
+          trackDurationMs: currentTrack?.durationMs ?? null,
+        },
+        nowMs,
+      );
+
+      const { control } = params;
+      switch (control.action) {
+        case 'play': {
+          if (typeof control.positionMs === 'number') {
+            basePositionMs = Math.max(0, Math.round(control.positionMs));
+          }
+          if (!currentTrackId && queueIds.length > 0) {
+            currentIndex = Math.min(currentIndex, queueIds.length - 1);
+            currentTrackId = queueIds[currentIndex] ?? null;
+          }
+          isPlaying = Boolean(currentTrackId);
+          break;
+        }
+        case 'pause': {
+          if (typeof control.positionMs === 'number') {
+            basePositionMs = Math.max(0, Math.round(control.positionMs));
+          }
+          isPlaying = false;
+          break;
+        }
+        case 'seek': {
+          const maxDur = currentTrack?.durationMs ?? null;
+          const requested = Math.max(0, Math.round(control.positionMs));
+          basePositionMs =
+            maxDur !== null && maxDur > 0
+              ? Math.min(requested, maxDur)
+              : requested;
+          break;
+        }
+        case 'next': {
+          if (queueIds.length > 0) {
+            const nextIdx = Math.min(currentIndex + 1, queueIds.length - 1);
+            currentIndex = nextIdx;
+            currentTrackId = queueIds[currentIndex] ?? null;
+            basePositionMs = 0;
+          }
+          break;
+        }
+        case 'previous': {
+          if (basePositionMs > 3000) {
+            basePositionMs = 0;
+          } else if (queueIds.length > 0) {
+            const prevIdx = Math.max(0, currentIndex - 1);
+            currentIndex = prevIdx;
+            currentTrackId = queueIds[currentIndex] ?? null;
+            basePositionMs = 0;
+          }
+          break;
+        }
+        case 'select_queue_index': {
+          if (control.index < 0 || control.index >= queueIds.length) {
+            throw new ValidationError('Queue index out of bounds');
+          }
+          currentIndex = control.index;
+          currentTrackId = queueIds[currentIndex] ?? null;
+          basePositionMs = 0;
+          if (typeof control.isPlaying === 'boolean') {
+            isPlaying = control.isPlaying && Boolean(currentTrackId);
+          }
+          break;
+        }
+        case 'set_queue': {
+          const validIds: string[] = [];
+          for (const tid of control.trackIds) {
+            if (findTrackByIdOptional(tid)) {
+              validIds.push(tid);
+            }
+          }
+          queueIds = validIds;
+          if (queueIds.length === 0) {
+            currentIndex = 0;
+            currentTrackId = null;
+            basePositionMs = 0;
+            isPlaying = false;
+          } else {
+            currentIndex = Math.min(
+              Math.max(0, control.currentIndex ?? 0),
+              queueIds.length - 1,
+            );
+            currentTrackId = queueIds[currentIndex] ?? null;
+            basePositionMs = 0;
+            if (typeof control.isPlaying === 'boolean') {
+              isPlaying = control.isPlaying;
+            }
+          }
+          break;
+        }
+        case 'append_queue': {
+          const track = findTrackByIdOptional(control.trackId);
+          if (!track) {
+            throw new NotFoundError(`Track not found: ${control.trackId}`);
+          }
+          if (queueIds.length === 0) {
+            queueIds = [track.id];
+            currentIndex = 0;
+            currentTrackId = track.id;
+            basePositionMs = 0;
+          } else if (control.playNext) {
+            const insertAt = Math.min(currentIndex + 1, queueIds.length);
+            queueIds.splice(insertAt, 0, track.id);
+          } else {
+            queueIds.push(track.id);
+          }
+          break;
+        }
+        case 'remove_queue_index': {
+          if (control.index < 0 || control.index >= queueIds.length) {
+            throw new ValidationError('Queue index out of bounds');
+          }
+          queueIds.splice(control.index, 1);
+          if (queueIds.length === 0) {
+            currentIndex = 0;
+            currentTrackId = null;
+            basePositionMs = 0;
+            isPlaying = false;
+          } else if (control.index < currentIndex) {
+            currentIndex = Math.max(0, currentIndex - 1);
+          } else if (control.index === currentIndex) {
+            currentIndex = Math.min(currentIndex, queueIds.length - 1);
+            currentTrackId = queueIds[currentIndex] ?? null;
+            basePositionMs = 0;
+          }
+          break;
+        }
+        case 'move_queue_item': {
+          if (
+            control.fromIndex < 0 ||
+            control.fromIndex >= queueIds.length ||
+            control.toIndex < 0 ||
+            control.toIndex >= queueIds.length
+          ) {
+            throw new ValidationError('Queue index out of bounds');
+          }
+          if (control.fromIndex !== control.toIndex) {
+            const [moved] = queueIds.splice(control.fromIndex, 1);
+            if (moved) {
+              queueIds.splice(control.toIndex, 0, moved);
+              if (currentIndex === control.fromIndex) {
+                currentIndex = control.toIndex;
+              } else if (
+                control.fromIndex < currentIndex &&
+                control.toIndex >= currentIndex
+              ) {
+                currentIndex = Math.max(0, currentIndex - 1);
+              } else if (
+                control.fromIndex > currentIndex &&
+                control.toIndex <= currentIndex
+              ) {
+                currentIndex = Math.min(queueIds.length - 1, currentIndex + 1);
+              }
+            }
+          }
+          break;
+        }
+      }
+
+      db.prepare(
+        `UPDATE jam_sessions
+         SET current_track_id = ?,
+             queue_track_ids_json = ?,
+             current_index = ?,
+             is_playing = ?,
+             base_position_ms = ?,
+             anchor_server_time_ms = ?,
+             revision = revision + 1,
+             updated_at = ?
+         WHERE id = ?`,
+      ).run(
+        currentTrackId,
+        JSON.stringify(queueIds),
+        currentIndex,
+        isPlaying ? 1 : 0,
+        basePositionMs,
+        nowMs,
+        now,
+        params.sessionId,
+      );
+
+      const updated = selectJamSessionRowById(params.sessionId);
+      if (!updated) throw new NotFoundError('Jam session not found');
+      return hydrateJamSessionRow(updated, {
+        connectedUserIds: params.connectedUserIds,
+        nowMs,
+      });
+    },
+
+    createSuggestion(params: {
+      sessionId: string;
+      userId: string;
+      trackId: string;
+      note?: string | null | undefined;
+    }): JamSuggestion {
+      const row = selectJamSessionRowById(params.sessionId);
+      if (!row || row.status !== 'active') {
+        throw new NotFoundError('Active Jam session not found');
+      }
+      if (!this.isUserParticipant(params.sessionId, params.userId)) {
+        throw new ForbiddenError(
+          'Only participants of this Jam session can suggest tracks',
+        );
+      }
+      const track = findTrackByIdOptional(params.trackId);
+      if (!track) {
+        throw new NotFoundError(`Track not found: ${params.trackId}`);
+      }
+      const user = findUserByIdOptional(params.userId);
+      if (!user) {
+        throw new NotFoundError('User not found');
+      }
+
+      const id = generateId();
+      const now = nowIso();
+      const cleanNote = params.note?.trim() ? params.note.trim() : null;
+
+      db.prepare(
+        `INSERT INTO jam_suggestions (
+           id, session_id, user_id, track_id, note, status, created_at, resolved_at
+         ) VALUES (?, ?, ?, ?, ?, 'pending', ?, NULL)`,
+      ).run(id, params.sessionId, params.userId, track.id, cleanNote, now);
+
+      db.prepare(
+        `UPDATE jam_sessions SET revision = revision + 1, updated_at = ? WHERE id = ?`,
+      ).run(now, params.sessionId);
+
+      return {
+        id,
+        sessionId: params.sessionId,
+        userId: params.userId,
+        username: user.username,
+        trackId: track.id,
+        track,
+        note: cleanNote,
+        status: 'pending',
+        createdAt: now,
+        resolvedAt: null,
+      };
+    },
+
+    resolveSuggestion(params: {
+      sessionId: string;
+      suggestionId: string;
+      actorUserId: string;
+      decision: 'accept' | 'reject';
+      playNext?: boolean | undefined;
+      connectedUserIds?: ReadonlySet<string> | undefined;
+      nowMs?: number | undefined;
+    }): JamSession {
+      const row = selectJamSessionRowById(params.sessionId);
+      if (!row || row.status !== 'active') {
+        throw new NotFoundError('Active Jam session not found');
+      }
+      if (row.host_user_id !== params.actorUserId) {
+        throw new ForbiddenError(
+          'Only the Jam host can resolve track suggestions',
+        );
+      }
+
+      const suggestion = db
+        .prepare<
+          [string, string],
+          { id: string; track_id: string; status: JamSuggestionStatus }
+        >(
+          `SELECT id, track_id, status
+           FROM jam_suggestions
+           WHERE id = ? AND session_id = ?`,
+        )
+        .get(params.suggestionId, params.sessionId);
+
+      if (!suggestion) {
+        throw new NotFoundError('Track suggestion not found');
+      }
+      if (suggestion.status !== 'pending') {
+        throw new ValidationError('Track suggestion has already been resolved');
+      }
+
+      const now = nowIso();
+      const newStatus: JamSuggestionStatus =
+        params.decision === 'accept' ? 'accepted' : 'rejected';
+
+      const tx = db.transaction(() => {
+        db.prepare(
+          `UPDATE jam_suggestions
+           SET status = ?, resolved_at = ?
+           WHERE id = ?`,
+        ).run(newStatus, now, suggestion.id);
+
+        if (params.decision === 'accept') {
+          this.applyControlAction({
+            sessionId: params.sessionId,
+            actorUserId: params.actorUserId,
+            control: {
+              action: 'append_queue',
+              trackId: suggestion.track_id,
+              playNext: params.playNext,
+            },
+            connectedUserIds: params.connectedUserIds,
+            nowMs: params.nowMs,
+          });
+        } else {
+          db.prepare(
+            `UPDATE jam_sessions SET revision = revision + 1, updated_at = ? WHERE id = ?`,
+          ).run(now, params.sessionId);
+        }
+      });
+
+      tx();
+
+      const updated = selectJamSessionRowById(params.sessionId);
+      if (!updated) throw new NotFoundError('Jam session not found');
+      return hydrateJamSessionRow(updated, {
+        connectedUserIds: params.connectedUserIds,
+        nowMs: params.nowMs,
+      });
+    },
+
+    closeSession(params: { sessionId: string; actorUserId: string }): void {
+      const row = selectJamSessionRowById(params.sessionId);
+      if (!row || row.status !== 'active') {
+        throw new NotFoundError('Active Jam session not found');
+      }
+      if (row.host_user_id !== params.actorUserId) {
+        throw new ForbiddenError('Only the Jam host can close the session');
+      }
+      const now = nowIso();
+      db.prepare(
+        `UPDATE jam_sessions
+         SET status = 'closed', is_playing = 0, revision = revision + 1, updated_at = ?
+         WHERE id = ?`,
+      ).run(now, params.sessionId);
+    },
+
+    touchParticipant(sessionId: string, userId: string): void {
+      db.prepare(
+        `UPDATE jam_participants
+         SET last_seen_at = ?
+         WHERE session_id = ? AND user_id = ?`,
+      ).run(nowIso(), sessionId, userId);
+    },
+
+    updatePartyPermissions(params: {
+      sessionId: string;
+      actorUserId: string;
+      updates: UpdatePartyPermissionsRequest;
+      connectedUserIds?: ReadonlySet<string> | undefined;
+      nowMs?: number | undefined;
+    }): JamSession {
+      const row = selectJamSessionRowById(params.sessionId);
+      if (!row || row.status !== 'active') {
+        throw new NotFoundError('Active Jam session not found');
+      }
+      const actor = findUserByIdOptional(params.actorUserId);
+      const isAdmin = actor?.roleName === 'admin';
+      if (row.host_user_id !== params.actorUserId && !isAdmin) {
+        throw new ForbiddenError(
+          'Only the session host or an administrator can update Party permissions',
+        );
+      }
+
+      const currentPermissions = parsePartyPermissions(
+        row.party_permissions_json,
+      );
+      const merged = PartyPermissionsSchema.parse({
+        ...currentPermissions,
+        ...params.updates,
+      });
+      const now = nowIso();
+
+      db.prepare(
+        `UPDATE jam_sessions
+         SET party_permissions_json = ?, revision = revision + 1, updated_at = ?
+         WHERE id = ?`,
+      ).run(JSON.stringify(merged), now, params.sessionId);
+
+      const updated = selectJamSessionRowById(params.sessionId);
+      if (!updated) throw new NotFoundError('Jam session not found');
+      return hydrateJamSessionRow(updated, {
+        connectedUserIds: params.connectedUserIds,
+        nowMs: params.nowMs,
+      });
+    },
+
+    managePartyGuest(params: {
+      sessionId: string;
+      actorUserId: string;
+      guestId: string;
+      action: 'reset_quota' | 'toggle_block' | 'remove';
+      connectedUserIds?: ReadonlySet<string> | undefined;
+      nowMs?: number | undefined;
+    }): JamSession {
+      const row = selectJamSessionRowById(params.sessionId);
+      if (!row || row.status !== 'active') {
+        throw new NotFoundError('Active Jam session not found');
+      }
+      const actor = findUserByIdOptional(params.actorUserId);
+      const isAdmin = actor?.roleName === 'admin';
+      if (row.host_user_id !== params.actorUserId && !isAdmin) {
+        throw new ForbiddenError(
+          'Only the session host or an administrator can manage Party guests',
+        );
+      }
+
+      let guests = parsePartyGuests(row.party_guests_json);
+      const targetIdx = guests.findIndex((g) => g.guestId === params.guestId);
+      if (targetIdx === -1) {
+        throw new NotFoundError('Party guest not found');
+      }
+
+      if (params.action === 'remove') {
+        guests = guests.filter((g) => g.guestId !== params.guestId);
+      } else {
+        guests = guests.map((g) => {
+          if (g.guestId !== params.guestId) return g;
+          if (params.action === 'reset_quota') {
+            return {
+              ...g,
+              tracksAddedCount: 0,
+              lastActionAtMs: null,
+            };
+          }
+          return {
+            ...g,
+            isBlocked: !g.isBlocked,
+          };
+        });
+      }
+
+      const now = nowIso();
+      db.prepare(
+        `UPDATE jam_sessions
+         SET party_guests_json = ?, revision = revision + 1, updated_at = ?
+         WHERE id = ?`,
+      ).run(JSON.stringify(guests), now, params.sessionId);
+
+      const updated = selectJamSessionRowById(params.sessionId);
+      if (!updated) throw new NotFoundError('Jam session not found');
+      return hydrateJamSessionRow(updated, {
+        connectedUserIds: params.connectedUserIds,
+        nowMs: params.nowMs,
+      });
+    },
+
+    joinPartyGuest(params: {
+      inviteCode: string;
+      nickname: string;
+      guestId?: string | undefined;
+      connectedUserIds?: ReadonlySet<string> | undefined;
+      nowMs?: number | undefined;
+    }): { session: JamSession; guest: PartyGuestEntry } {
+      const nowMs = params.nowMs ?? Date.now();
+      const normalizedCode = params.inviteCode.trim().toUpperCase();
+      const row = db
+        .prepare<[string], JamSessionRow>(
+          `SELECT
+             js.*,
+             u.username AS host_username
+           FROM jam_sessions js
+           INNER JOIN users u ON u.id = js.host_user_id
+           WHERE UPPER(js.invite_code) = ? AND js.status = 'active'`,
+        )
+        .get(normalizedCode);
+
+      if (!row) {
+        throw new NotFoundError(
+          'Keine aktive Party-Session mit diesem Code gefunden.',
+        );
+      }
+
+      const permissions = parsePartyPermissions(row.party_permissions_json);
+      if (!permissions.partyModeEnabled || !permissions.guestAccessEnabled) {
+        throw new ForbiddenError(
+          'Der Gast-Zugang fâ”œâ•r diese Party-Session wurde vom Admin deaktiviert.',
+        );
+      }
+      assertPartySessionNotTimedOut(row, permissions, nowMs);
+
+      const cleanNickname = params.nickname.trim().slice(0, 40);
+      if (!cleanNickname) {
+        throw new ValidationError('Bitte gib deinen Namen ein.');
+      }
+
+      const guests = parsePartyGuests(row.party_guests_json);
+      const requestedId = params.guestId?.trim();
+      let guest = requestedId
+        ? guests.find((g) => g.guestId === requestedId)
+        : undefined;
+
+      const now = nowIso();
+      if (guest) {
+        guest = {
+          ...guest,
+          nickname: cleanNickname,
+        };
+        const idx = guests.findIndex((g) => g.guestId === guest?.guestId);
+        if (idx >= 0) {
+          guests[idx] = guest;
+        }
+      } else {
+        guest = {
+          guestId: `guest_${generateId().slice(0, 12)}`,
+          nickname: cleanNickname,
+          tracksAddedCount: 0,
+          lastActionAtMs: null,
+          isBlocked: false,
+          joinedAt: now,
+        };
+        guests.push(guest);
+      }
+
+      db.prepare(
+        `UPDATE jam_sessions
+         SET party_guests_json = ?, revision = revision + 1, updated_at = ?
+         WHERE id = ?`,
+      ).run(JSON.stringify(guests), now, row.id);
+
+      const updated = selectJamSessionRowById(row.id);
+      if (!updated) throw new NotFoundError('Jam session not found');
+      const session = hydrateJamSessionRow(updated, {
+        connectedUserIds: params.connectedUserIds,
+        nowMs,
+      });
+
+      return { session, guest };
+    },
+
+    getPartyGuestState(params: {
+      inviteCode: string;
+      guestId?: string | undefined;
+      searchQuery?: string | undefined;
+      connectedUserIds?: ReadonlySet<string> | undefined;
+      nowMs?: number | undefined;
+    }): {
+      session: JamSession;
+      guest: PartyGuestEntry | null;
+      remainingQuota: number;
+      cooldownRemainingSec: number;
+      catalogTracks: Track[];
+    } {
+      const nowMs = params.nowMs ?? Date.now();
+      const normalizedCode = params.inviteCode.trim().toUpperCase();
+      const row = db
+        .prepare<[string], JamSessionRow>(
+          `SELECT
+             js.*,
+             u.username AS host_username
+           FROM jam_sessions js
+           INNER JOIN users u ON u.id = js.host_user_id
+           WHERE UPPER(js.invite_code) = ? AND js.status = 'active'`,
+        )
+        .get(normalizedCode);
+
+      if (!row) {
+        throw new NotFoundError(
+          'Keine aktive Party-Session mit diesem Code gefunden.',
+        );
+      }
+
+      const permissions = parsePartyPermissions(row.party_permissions_json);
+      const guests = parsePartyGuests(row.party_guests_json);
+      const guest = params.guestId
+        ? (guests.find((g) => g.guestId === params.guestId) ?? null)
+        : null;
+
+      const remainingQuota = guest
+        ? Math.max(0, permissions.maxTracksPerGuest - guest.tracksAddedCount)
+        : permissions.maxTracksPerGuest;
+
+      let cooldownRemainingSec = 0;
+      if (
+        guest &&
+        permissions.cooldownSeconds > 0 &&
+        guest.lastActionAtMs !== null
+      ) {
+        const elapsedMs = Math.max(0, nowMs - guest.lastActionAtMs);
+        const requiredMs = permissions.cooldownSeconds * 1000;
+        if (elapsedMs < requiredMs) {
+          cooldownRemainingSec = Math.ceil((requiredMs - elapsedMs) / 1000);
+        }
+      }
+
+      const session = hydrateJamSessionRow(row, {
+        connectedUserIds: params.connectedUserIds,
+        nowMs,
+      });
+
+      const allTracks = catalog.listActiveTracks();
+      const q = params.searchQuery?.trim().toLowerCase() ?? '';
+      const filteredTracks = q
+        ? allTracks
+            .filter((t) => t.title.toLowerCase().includes(q))
+            .slice(0, 60)
+        : allTracks.slice(0, 60);
+
+      return {
+        session,
+        guest,
+        remainingQuota,
+        cooldownRemainingSec,
+        catalogTracks: filteredTracks,
+      };
+    },
+
+    applyPartyGuestAction(params: {
+      inviteCode: string;
+      request: PartyGuestActionRequest;
+      connectedUserIds?: ReadonlySet<string> | undefined;
+      nowMs?: number | undefined;
+    }): {
+      session: JamSession;
+      guest: PartyGuestEntry;
+      remainingQuota: number;
+      cooldownRemainingSec: number;
+    } {
+      const nowMs = params.nowMs ?? Date.now();
+      const normalizedCode = params.inviteCode.trim().toUpperCase();
+      const row = db
+        .prepare<[string], JamSessionRow>(
+          `SELECT
+             js.*,
+             u.username AS host_username
+           FROM jam_sessions js
+           INNER JOIN users u ON u.id = js.host_user_id
+           WHERE UPPER(js.invite_code) = ? AND js.status = 'active'`,
+        )
+        .get(normalizedCode);
+
+      if (!row) {
+        throw new NotFoundError(
+          'Keine aktive Party-Session mit diesem Code gefunden.',
+        );
+      }
+
+      const permissions = parsePartyPermissions(row.party_permissions_json);
+      if (!permissions.partyModeEnabled || !permissions.guestAccessEnabled) {
+        throw new ForbiddenError(
+          'Der Party-Modus fâ”œâ•r Gâ”œÃ±ste ist derzeit deaktiviert.',
+        );
+      }
+      assertPartySessionNotTimedOut(row, permissions, nowMs);
+
+      const guests = parsePartyGuests(row.party_guests_json);
+      const guestIdx = guests.findIndex(
+        (g) => g.guestId === params.request.guestId,
+      );
+      const existingGuest = guestIdx >= 0 ? guests[guestIdx] : undefined;
+      if (!existingGuest) {
+        throw new ForbiddenError(
+          'Bitte tritt der Party zuerst mit deinem Namen bei.',
+        );
+      }
+      if (existingGuest.isBlocked) {
+        throw new ForbiddenError(
+          'Dein Gast-Zugang wurde vom Admin fâ”œâ•r diese Session gesperrt.',
+        );
+      }
+
+      let updatedGuest = { ...existingGuest };
+      const req = params.request;
+
+      if (req.action === 'add_track') {
+        if (updatedGuest.tracksAddedCount >= permissions.maxTracksPerGuest) {
+          throw new ForbiddenError(
+            `Limit erreicht: Maximal ${String(permissions.maxTracksPerGuest)} Lieder pro Gast erlaubt.`,
+          );
+        }
+        if (
+          permissions.cooldownSeconds > 0 &&
+          updatedGuest.lastActionAtMs !== null
+        ) {
+          const elapsedMs = Math.max(0, nowMs - updatedGuest.lastActionAtMs);
+          const requiredMs = permissions.cooldownSeconds * 1000;
+          if (elapsedMs < requiredMs) {
+            const waitSec = Math.ceil((requiredMs - elapsedMs) / 1000);
+            throw new ForbiddenError(
+              `Timeout aktiv: Bitte warte noch ${String(waitSec)}s bis zum nâ”œÃ±chsten Lied.`,
+            );
+          }
+        }
+
+        const track = findTrackByIdOptional(req.trackId);
+        if (!track) {
+          throw new NotFoundError(`Track not found: ${req.trackId}`);
+        }
+
+        updatedGuest = {
+          ...updatedGuest,
+          tracksAddedCount: updatedGuest.tracksAddedCount + 1,
+          lastActionAtMs: nowMs,
+        };
+        guests[guestIdx] = updatedGuest;
+
+        const now = nowIso();
+        db.prepare(
+          `UPDATE jam_sessions SET party_guests_json = ?, updated_at = ? WHERE id = ?`,
+        ).run(JSON.stringify(guests), now, row.id);
+
+        if (permissions.queueMode === 'direct') {
+          this.applyControlAction({
+            sessionId: row.id,
+            actorUserId: row.host_user_id,
+            control: {
+              action: 'append_queue',
+              trackId: track.id,
+              playNext: false,
+            },
+            connectedUserIds: params.connectedUserIds,
+            nowMs,
+          });
+        } else {
+          // Approval mode: store as a pending suggestion under host user with guest attribution
+          const suggestionId = generateId();
+          const guestNote = req.note?.trim()
+            ? `[Party-Gast ${updatedGuest.nickname}] ${req.note.trim()}`
+            : `Vorgeschlagen von Party-Gast ${updatedGuest.nickname}`;
+          db.prepare(
+            `INSERT INTO jam_suggestions (
+               id, session_id, user_id, track_id, note, status, created_at, resolved_at
+             ) VALUES (?, ?, ?, ?, ?, 'pending', ?, NULL)`,
+          ).run(
+            suggestionId,
+            row.id,
+            row.host_user_id,
+            track.id,
+            guestNote,
+            now,
+          );
+          db.prepare(
+            `UPDATE jam_sessions SET revision = revision + 1, updated_at = ? WHERE id = ?`,
+          ).run(now, row.id);
+        }
+      } else if (req.action === 'play' || req.action === 'pause') {
+        if (!permissions.allowGuestPlayPause) {
+          throw new ForbiddenError(
+            'Play/Pause ist fâ”œâ•r Gâ”œÃ±ste durch den Admin deaktiviert.',
+          );
+        }
+        this.applyControlAction({
+          sessionId: row.id,
+          actorUserId: row.host_user_id,
+          control: { action: req.action },
+          connectedUserIds: params.connectedUserIds,
+          nowMs,
+        });
+      } else if (req.action === 'next') {
+        if (!permissions.allowGuestSkip) {
+          throw new ForbiddenError(
+            'â”œÂ£berspringen (Skip) ist fâ”œâ•r Gâ”œÃ±ste durch den Admin deaktiviert.',
+          );
+        }
+        this.applyControlAction({
+          sessionId: row.id,
+          actorUserId: row.host_user_id,
+          control: { action: 'next' },
+          connectedUserIds: params.connectedUserIds,
+          nowMs,
+        });
+      } else if (req.action === 'remove_queue_index') {
+        if (!permissions.allowGuestRemoveTrack) {
+          throw new ForbiddenError(
+            'Das Entfernen von Liedern ist fâ”œâ•r Gâ”œÃ±ste durch den Admin deaktiviert.',
+          );
+        }
+        this.applyControlAction({
+          sessionId: row.id,
+          actorUserId: row.host_user_id,
+          control: { action: 'remove_queue_index', index: req.index },
+          connectedUserIds: params.connectedUserIds,
+          nowMs,
+        });
+      }
+
+      const updatedRow = selectJamSessionRowById(row.id);
+      if (!updatedRow) throw new NotFoundError('Jam session not found');
+      const session = hydrateJamSessionRow(updatedRow, {
+        connectedUserIds: params.connectedUserIds,
+        nowMs,
+      });
+
+      const remainingQuota = Math.max(
+        0,
+        permissions.maxTracksPerGuest - updatedGuest.tracksAddedCount,
+      );
+      const cooldownRemainingSec =
+        req.action === 'add_track' && permissions.cooldownSeconds > 0
+          ? permissions.cooldownSeconds
+          : 0;
+
+      return {
+        session,
+        guest: updatedGuest,
+        remainingQuota,
+        cooldownRemainingSec,
+      };
+    },
+  };
+  return {
+    jams,
+  };
+}
