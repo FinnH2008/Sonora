@@ -952,7 +952,7 @@ export function JamView({ currentUser }: JamViewProps) {
         initialTrackIds,
         currentTrackId,
         isPlaying: player.isPlaying,
-        positionMs: Math.round(player.positionSec * 1000),
+        positionMs: Math.round(player.getPositionSec() * 1000),
       });
 
       await queryClient.invalidateQueries({ queryKey: ['jams'] });

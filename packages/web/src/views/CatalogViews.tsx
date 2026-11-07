@@ -16,7 +16,7 @@ import {
   formatDurationSeconds,
   resolveArtworkTintFromString,
 } from '../design-system/theme.js';
-import { usePlayer } from '../player/PlayerContext.js';
+import { usePlayer, usePlayerTime } from '../player/PlayerContext.js';
 
 export interface CatalogSharedProps {
   isAdmin: boolean;
@@ -114,6 +114,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
   const player = usePlayer();
+  const { positionSec, durationSec } = usePlayerTime();
   const {
     albums,
     tracks,
@@ -151,13 +152,10 @@ export function HomeCatalogView(props: CatalogSharedProps) {
       const isActiveTrack = player.currentItem?.track.id === track.id;
       const isPlayingNow = isActiveTrack && player.isPlaying;
       const pct =
-        isActiveTrack && player.durationSec > 0
+        isActiveTrack && durationSec > 0
           ? Math.min(
               100,
-              Math.max(
-                4,
-                Math.round((player.positionSec / player.durationSec) * 100),
-              ),
+              Math.max(4, Math.round((positionSec / durationSec) * 100)),
             )
           : (defaultProgress[idx % defaultProgress.length] ?? 45);
 
@@ -175,9 +173,9 @@ export function HomeCatalogView(props: CatalogSharedProps) {
   }, [
     metaByTrackId,
     player.currentItem?.track.id,
-    player.durationSec,
+    durationSec,
     player.isPlaying,
-    player.positionSec,
+    positionSec,
     tracks,
   ]);
 
