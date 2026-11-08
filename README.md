@@ -1,53 +1,77 @@
-# Sonora
+# Sonora — Self-Hosted Hi-Res Audio Streaming Server & Studio PWA
 
-**Sonora** is an open-source (`AGPL-3.0-only`), self-hosted, multi-user audio streaming server with a Progressive Web App (PWA) and OpenSubsonic (`v1.16.1`) API compatibility. Audio only.
+**Sonora** ist ein quelloffener (`AGPL-3.0-only`), selbst gehosteter Multi-User-Musikstreaming-Server mit einer **Mobile-First Progressive Web App (PWA)** im Apple-Music-/Studio-Design, **Web Audio DSP & 10-Band-Equalizer**, **QR-Party-Modus & Admin Remote** sowie vollständiger **OpenSubsonic (`v1.16.1`)** API-Kompatibilität.
 
-```
-┌────────────────────────────────────────────────────────────────────────────┐
-│                     Sonora Studio PWA & OpenSubsonic                       │
-│  • 6-Step First-Run Onboarding Wizard + Mounted Volume Folder Picker       │
-│  • Lossless HTTP 206 Range Streaming + On-the-Fly ffmpeg Transcoding       │
-│  • Gapless HTML5 Audio Queue + Web Audio ReplayGain Normalization          │
-│  • OpenSubsonic (/rest) Compatible with Amperfy, Symfonium, Feishin, DSub  │
-└────────────────────────────────────────────────────────────────────────────┘
+```text
+┌────────────────────────────────────────────────────────────────────────────────┐
+│                        Sonora Studio PWA & OpenSubsonic                        │
+│  • Lossless HTTP 206 Range Streaming + On-the-Fly ffmpeg Transcoding           │
+│  • Web Audio Studio DSP, 10-Band Parametrischer EQ & Server-Side Rendering     │
+│  • QR-Party-Modus (Gäste-Jukebox) & Live Admin Remote für iPhone / Smartphone  │
+│  • 24-D Audio-Analyse, Track/Album-Radio, Smart-Playlists & Synced LRC Lyrics  │
+│  • OpenSubsonic (/rest) kompatibel mit Symfonium, Amperfy, Feishin & Supersonic│
+└────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## 1. Quickstart (60 Seconds to First Track)
+## 1. Schnellstart mit Docker (Empfohlen)
 
-### Option A: Docker Compose (Recommended for Self-Hosting)
+Sonora läuft in einem einzigen, gehärteten Container (`node:22-bookworm-slim` + `ffmpeg`, Non-Root-User `node`). Alle persistenten Daten liegen in `/data`, deine Musikdateien werden schreibgeschützt (`:ro`) unter `/music` eingebunden.
 
-1. Clone the repository and place your audio files into `./music` (or set `MUSIC_HOST_PATH=/path/to/your/music` in `.env`):
-   ```bash
-   git clone https://github.com/FinnH2008/Sonora---Audio.git
-   cd Sonora---Audio
-   mkdir -p music data
+### Schritt 1: Repository klonen & eigene Musik einbinden
+
+```bash
+git clone https://github.com/FinnH2008/Sonora---Audio.git
+cd Sonora---Audio
+mkdir -p music data
+```
+
+**Zwei Wege, um deine Lieder einzubinden:**
+
+1. **Direkt im Projektordner**: Kopiere deine Audiodateien (`FLAC`, `MP3`, `WAV`, `M4A`, `AAC`, `Opus`, `OGG`, `AIFF`, `WV`) einfach in den Ordner `./music` (auch verschachtelte Ordner wie `Künstler/Album/01 - Song.flac` werden rekursiv erkannt).
+2. **Beliebigen Host-/NAS-Ordner mounten**: Erstelle eine `.env`-Datei (oder kopiere `.env.example`) und setze `MUSIC_HOST_PATH` auf deinen bestehenden Musikordner:
+   ```env
+   MUSIC_HOST_PATH="/pfad/zu/deiner/musik"
    ```
-2. Launch the server:
-   ```bash
-   docker compose up -d --build
-   ```
-3. Open **`http://localhost:3000`** in your browser:
-   - Complete the **First-Run Onboarding Wizard** (create your administrator account, connect your `/music` folder, and start the scan).
-   - Once the administrator account is created, `/api/setup` is permanently locked (`404 Not Found`).
 
-### Option B: Local Node.js 22 Development
+### Schritt 2: Container starten
 
-Prerequisites: **Node.js 22+**, **pnpm** (`corepack enable`), and **ffmpeg** on `PATH`.
+```bash
+docker compose up -d --build
+```
+
+### Schritt 3: Web-App öffnen & Musik scannen
+
+1. Öffne **`http://localhost:3000`** im Browser (oder auf deinem Smartphone im selben WLAN über `http://<DEINE-LAN-IP>:3000`).
+2. Schließe beim ersten Start den **6-Schritte-Onboarding-Assistenten** ab:
+   - Administrator-Konto anlegen (danach wird `/api/setup` dauerhaft mit `404 Not Found` gesperrt).
+   - Mit einem Klick auf **`+ Hauptordner (/music) direkt verbinden`** dein Musikverzeichnis verknüpfen und scannen.
+3. **Automatischer Start-Scan**: Liegen beim Container-Start bereits Lieder in `/music` und ist noch keine Mediathek angelegt, registriert und scannt Sonora den Ordner `/music` automatisch im Hintergrund.
+
+---
+
+## 2. Lokale Entwicklung (Node.js 22)
+
+Voraussetzungen: **Node.js 22+**, **pnpm** (`corepack enable`) und **ffmpeg** im `PATH`.
 
 ```bash
 corepack enable
 pnpm install
 cp .env.example .env
+pnpm build
+pnpm start
+```
+
+Für den Entwicklungsmodus mit Hot-Reload:
+
+```bash
 pnpm dev
 ```
 
-Open **`http://localhost:3000`**.
-
 ---
 
-## 2. Screenshots & Feature Tour
+## 3. Funktionsüberblick & Screenshots
 
 ### First-Run Onboarding Wizard
 
@@ -61,41 +85,60 @@ Open **`http://localhost:3000`**.
 
 ![Sonora Server Administration Console](./docs/screenshots/admin-console.png)
 
-| Area                               | Highlights                                                                                                                                                                                                                                                               |
-| :--------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **First-Run Wizard**               | 6 guided steps: Welcome → Create Admin (live password strength meter) → Mounted Volume Browser (`MEDIA_ROOT`) → First Scan with live progress → Transcoding & Metadata defaults → PWA Home Screen Install guide.                                                         |
-| **Catalog & FTS5 Search**          | Browse Albums (multi-disc aware), Artists (with featured credits), Genres, and instant SQLite FTS5 full-text search across tracks, albums, and artists.                                                                                                                  |
-| **Studio Queue Player**            | Deterministic queue state machine (`Play Next`, `Add to Queue`, reorder, remove, shuffle, repeat), gapless next-track preloading, Web Audio ReplayGain normalization, Media Session lock-screen controls, and keyboard shortcuts (`Space`, `M`, `N`, `P`, `L`, `←`/`→`). |
-| **Playlists, Favorites & History** | Multi-user playlists (private or public, atomic drag/button reordering), starred tracks/albums/artists, and automatic scrobble history.                                                                                                                                  |
-| **OpenSubsonic API Keys**          | Generate per-device API keys (`snr_key_...`, stored as SHA-256) for native mobile/desktop clients (`Amperfy`, `Symfonium`, `Feishin`, `Supersonic`) or REST automation.                                                                                                  |
-| **Admin Console**                  | Visual `MEDIA_ROOT` folder picker, incremental scanner control with per-file error inspector, user management & single-use 72h invitations, per-user API key revocation, server settings editor, and filterable security audit log.                                      |
+| Bereich                                    | Highlights                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| :----------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Apple-Music-UI & Mobile Shell**          | Dunkles & helles Studio-Theme (`Design Tokens v2`), „Heute für dich“-Spotlight-Hero mit `Hi-Res Lossless`-Qualitäts-Chips, iOS-inspirierte untere 5-Tab-Navigationsleiste auf dem Smartphone und responsives 3-Zonen-Layout auf dem Desktop.                                                                                                                                                                                                                 |
+| **Studio Queue Player & DSP Engine**       | Deterministische Warteschlange (`Als Nächstes`, `Zur Warteschlange`, Drag/Move, Shuffle, Repeat), Gapless Preloading, ReplayGain-Normalisierung, einstellbares Crossfading (`0–12 s`), Sleep-Timer sowie **10-Band Parametrischer Equalizer** mit interaktiver Frequenzkurve, Kompressor, Stereo-Widener und 12 Audio-Presets (`Slowed + Reverb`, `Nightcore`, `8D Audio`, `Lo-Fi`, `Concert Hall` u.v.m.) inkl. serverseitigem `ffmpeg`-Download-Rendering. |
+| **Party-Modus (QR-Jukebox)**               | Eigene Ansicht für Live-Partys: Erzeugt einen scannbaren QR-Code fürs lokale WLAN. Gäste können ohne Account Lieder suchen und einreihen – mit konfigurierbarem Song-Limit pro Gast (`maxTracksPerGuest`), Cooldown-Timer, Direkt- oder Freigabe-Modus und Gäste-Verwaltung.                                                                                                                                                                                 |
+| **Admin Remote (iPhone-Fernbedienung)**    | Separates Live-Steuerdeck für Hosts & Admins: Echtzeit-Positions-Scrubber, Play/Pause/Skip, Warteschlangen-Sortierung und direkte Übernahme der laufenden Wiedergabe in die gemeinsame Session.                                                                                                                                                                                                                                                              |
+| **Audio-Analyse, Radio & Smart-Playlists** | Hintergrund-Analyse (BPM, musikalische Tonart, LUFS-Lautheit, Tanzbarkeit, Energie, 24-D-Audio-Embeddings), 1-Klick **Track- & Album-Radio**, interaktiver **Mix-Builder**, regelbasierte **Smart-Playlists** sowie optionale lokale KI-Playlists über Ollama.                                                                                                                                                                                               |
+| **LRC-Lyrics, Scrobbling & Statistik**     | Synchronisierte Echtzeit-Liedtexte (`LRC` aus eingebetteten Tags, `.lrc`-Sidecar-Dateien oder LRCLIB-Cache), ListenBrainz-Scrobbling mit Offline-Warteschlange und persönliche Hörstatistiken (`Year in Review`).                                                                                                                                                                                                                                            |
+| **OpenSubsonic API (`v1.16.1`)**           | Volle Unterstützung für native Mobile- und Desktop-Apps (`Symfonium`, `Amperfy`, `Feishin`, `Supersonic`, `DSub`) unter `/rest/*` (JSON & XML) mit gerätebezogenen API-Keys (`snr_key_...`).                                                                                                                                                                                                                                                                 |
+| **Admin-Studio & Sicherheit**              | Visueller `/music`-Ordner-Browser mit rekursiver Titelzählung, inkrementeller Scanner mit Datei-Fehlerinspektor, Benutzer- & Einladungsverwaltung (72h-Links), API-Key-Widerruf, Server-Settings und Sicherheits-Audit-Log.                                                                                                                                                                                                                                  |
 
 ---
 
-## 3. Configuration Reference (`.env`)
+## 4. Docker-Volumes & Verzeichnisstruktur
 
-All configuration is validated at startup via `EnvConfigSchema` in `@sonora/core`. See [`.env.example`](./.env.example).
-
-| Variable                    | Default                    | Description                                                                                                                      |
-| :-------------------------- | :------------------------- | :------------------------------------------------------------------------------------------------------------------------------- |
-| `APP_NAME`                  | `"Sonora"`                 | Single-source application brand name displayed across UI, OpenAPI, and `/healthz`.                                               |
-| `NODE_ENV`                  | `"development"`            | Runtime mode: `development`, `production`, or `test`. In `production`, enables `Secure` cookies and `Strict-Transport-Security`. |
-| `HOST`                      | `"0.0.0.0"`                | HTTP bind address.                                                                                                               |
-| `PORT`                      | `3000`                     | HTTP listen port.                                                                                                                |
-| `DATABASE_PATH`             | `"./data/sonora.db"`       | Path to the SQLite database file (or `:memory:` for tests).                                                                      |
-| `MEDIA_ROOT`                | `"./music"`                | Root directory for mounted audio libraries. The Admin Folder Browser is strictly jailed to this directory.                       |
-| `LOG_LEVEL`                 | `"info"`                   | Pino structured log level (`fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`).                                        |
-| `SETUP_TOKEN_REQUIRED`      | `"false"`                  | When `true`, prints a one-time setup token to startup logs required by `POST /api/setup`.                                        |
-| `SESSION_TTL_HOURS`         | `168`                      | Browser session cookie lifetime in hours (`168` = 7 days).                                                                       |
-| `MAX_CONCURRENT_TRANSCODES` | `2`                        | Maximum simultaneous `ffmpeg` transcoding processes (`1`–`32`).                                                                  |
-| `TRANSCODE_CACHE_DIR`       | `"./data/transcode-cache"` | On-disk directory for cached transcoded streams.                                                                                 |
-| `TRANSCODE_CACHE_MAX_BYTES` | `536870912`                | Maximum LRU transcode cache size in bytes (`512 MiB`).                                                                           |
-| `COVER_CACHE_DIR`           | `"./data/covers"`          | On-disk directory for extracted cover art and `256`/`512` thumbnails.                                                            |
-| `METRICS_ENABLED`           | `"false"`                  | When `true`, exposes Prometheus metrics at `GET /metrics`.                                                                       |
+| Pfad im Container       | Host-Bind / Volume                      | Umgebungsvariable     | Beschreibung                                                                                                   |
+| :---------------------- | :-------------------------------------- | :-------------------- | :------------------------------------------------------------------------------------------------------------- |
+| `/music`                | `${MUSIC_HOST_PATH:-./music}:/music:ro` | `MEDIA_ROOT`          | Schreibgeschütztes Hauptverzeichnis deiner Musiksammlung (`FLAC`, `MP3`, `WAV`, `M4A`, `Opus`, `OGG`, `AIFF`). |
+| `/data/sonora.db`       | `sonora_data:/data`                     | `DATABASE_PATH`       | SQLite-Datenbank im `WAL`-Modus (Nutzer, Katalog, Playlists, Favoriten, Bewertungen, Verlauf, Einstellungen).  |
+| `/data/covers`          | `sonora_data:/data`                     | `COVER_CACHE_DIR`     | Extrahierte Original-Cover sowie `256px`- und `512px`-Vorschaubilder.                                          |
+| `/data/transcode-cache` | `sonora_data:/data`                     | `TRANSCODE_CACHE_DIR` | Größenbegrenzter LRU-Cache für transkodierte Streams (`opus`, `mp3`, `aac`).                                   |
+| `/data/render-cache`    | `sonora_data:/data`                     | `RENDER_CACHE_DIR`    | Größenbegrenzter LRU-Cache für serverseitig gerenderte Audio-Effekt-Presets.                                   |
 
 ---
 
-## 4. Reverse Proxy Examples (TLS & Streaming)
+## 5. Konfiguration (`.env`)
+
+Alle Umgebungsvariablen werden beim Start durch `EnvConfigSchema` in `@sonora/core` validiert. Siehe [`.env.example`](./.env.example).
+
+| Variable                    | Standardwert               | Beschreibung                                                                                         |
+| :-------------------------- | :------------------------- | :--------------------------------------------------------------------------------------------------- |
+| `APP_NAME`                  | `"Sonora"`                 | Zentraler Anwendungsname für UI, OpenAPI und `/healthz`.                                             |
+| `NODE_ENV`                  | `"development"`            | `development`, `production` oder `test` (`production` aktiviert `Secure`-Cookies & `HSTS`).          |
+| `HOST`                      | `"0.0.0.0"`                | HTTP-Bind-Adresse.                                                                                   |
+| `PORT`                      | `3000`                     | HTTP-Port.                                                                                           |
+| `TRUST_PROXY`               | `"false"`                  | Auf `"true"` setzen, wenn Sonora hinter einem Reverse-Proxy (Caddy, Nginx, Traefik) läuft.           |
+| `DATABASE_PATH`             | `"./data/sonora.db"`       | Pfad zur SQLite-Datenbankdatei (in Docker: `/data/sonora.db`).                                       |
+| `MEDIA_ROOT`                | `"./music"`                | Wurzelverzeichnis für Musikdateien (in Docker: `/music`).                                            |
+| `MUSIC_HOST_PATH`           | `"./music"`                | Host-Pfad für `docker-compose.yml`, der nach `/music:ro` gemountet wird.                             |
+| `SETUP_TOKEN_REQUIRED`      | `"false"`                  | Wenn `"true"`, wird beim allerersten Start ein Einmal-Setup-Token im Server-Log ausgegeben.          |
+| `SESSION_TTL_HOURS`         | `168`                      | Gültigkeitsdauer von Browser-Sessions in Stunden (`168` = 7 Tage).                                   |
+| `MAX_CONCURRENT_TRANSCODES` | `2`                        | Maximale Anzahl gleichzeitiger `ffmpeg`-Transkodierungsprozesse (`1–32`).                            |
+| `TRANSCODE_CACHE_DIR`       | `"./data/transcode-cache"` | Verzeichnis für den Transcode-LRU-Cache (in Docker: `/data/transcode-cache`).                        |
+| `TRANSCODE_CACHE_MAX_BYTES` | `536870912`                | Maximale Größe des Transcode-Caches in Bytes (`512 MiB`).                                            |
+| `COVER_CACHE_DIR`           | `"./data/covers"`          | Verzeichnis für extrahierte Cover-Thumbnails (in Docker: `/data/covers`).                            |
+| `RENDER_CACHE_DIR`          | `"./data/render-cache"`    | Verzeichnis für gerenderte DSP-Preset-Audiodateien (in Docker: `/data/render-cache`).                |
+| `AUDIO_ANALYSIS_ENABLED`    | `"true"`                   | Aktiviert die Hintergrund-Audioanalyse (BPM, Tonart, LUFS, 24-D-Embeddings).                         |
+| `LRCLIB_ENABLED`            | `"true"`                   | Aktiviert den optionalen Abruf synchronisierter Liedtexte über LRCLIB (mit SQLite-Cache).            |
+| `AI_PLAYLISTS_ENABLED`      | `"false"`                  | Aktiviert natürliche Sprach-Playlists über einen lokalen OpenAI-kompatiblen Endpunkt (z. B. Ollama). |
+| `METRICS_ENABLED`           | `"false"`                  | Stellt bei `"true"` Prometheus-Metriken unter `GET /metrics` bereit.                                 |
+
+---
+
+## 6. Reverse-Proxy-Beispiele (HTTPS & Audio-Streaming)
 
 ### Caddy (`Caddyfile`)
 
@@ -124,7 +167,7 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
-        # Disable proxy buffering for HTTP 206 audio range streaming & transcoding
+        # Proxy-Buffering deaktivieren für verzögerungsfreies HTTP-206-Audio-Streaming & SSE
         proxy_buffering off;
         proxy_request_buffering off;
     }
@@ -133,34 +176,33 @@ server {
 
 ---
 
-## 5. Frequently Asked Questions (FAQ)
+## 7. Architektur & weiterführende Dokumentation
 
-- **How do I connect a mobile app like Symfonium or Amperfy?**
-  Sign in to the Sonora Web UI, open the **API Keys** tab, generate a key for your device, and configure your OpenSubsonic client with your server URL and `?apiKey=snr_key_...` (or Bearer authentication).
-- **What happens if I move or rename audio files on disk?**
-  Sonora's incremental scanner computes a `SHA-256` content hash and matches moved files by `(file_size_bytes, file_hash_sha256)`, updating `file_path` in place so your playlists, favorites, and play history remain intact.
-- **Can I reset the first-run wizard after setup?**
-  For security, `/api/setup` is permanently locked once an admin exists. Use the **Admin** tab to manage users, libraries, invitations, and settings.
-- **How do I back up my server?**
-  See the [Operations, Backup & Upgrade Guide](./docs/architecture/operations.md) for zero-downtime online SQLite backups.
+Das Monorepo ist in 6 klar getrennte `pnpm`-Workspace-Pakete unterteilt:
 
----
+- **`@sonora/core`**: Zentrale Konstanten (`DEFAULT_APP_NAME`), `zod`-Schemas, OpenAPI-3.1-Definitionen, eingebaute DSP-Presets und typisierte Fehlerklassen (`SonoraError`).
+- **`@sonora/db`**: `better-sqlite3`-Datenbankschicht (`WAL`-Modus), vorwärtsgerichtete SQL-Migrationen (`001`–`007`), FTS5-Volltextsuche (`tracks_fts`) und parametrisierte Repositories.
+- **`@sonora/scanner`**: Asynchroner, inkrementeller Audio-Scanner (`music-metadata` + `ffmpeg`), SHA-256 Move/Rename-Erkennung, Cover-Thumbnail-Generator und 24-D-Audio-Feature-Extraktor.
+- **`@sonora/subsonic`**: OpenSubsonic (`v1.16.1`) Protokoll-Mapper und XML/JSON-Serializer.
+- **`@sonora/server`**: Fastify-HTTP-Server (`/api/v1/*`, `/api/stream/*`, `/rest/*`, `/healthz`, `/metrics`), Argon2id-Authentifizierung, Rate-Limiting, Transcoding-Pipeline und Jam-/Party-SSE-Engine.
+- **`@sonora/web`**: React 19 + Vite + TanStack Query Studio-PWA mit Web-Audio-DSP-Graph, 10-Band-EQ, Party-Modus, Admin-Remote und Design System v2.
 
-## 6. Architecture, Documentation & Contributing
+### Dokumentations-Index
 
 - [Engineering Charter (`AGENTS.md`)](./AGENTS.md)
 - [Contributing Guide (`CONTRIBUTING.md`)](./CONTRIBUTING.md)
 - [Architecture Overview](./docs/architecture/overview.md)
 - [Data Model & ERD](./docs/architecture/data-model.md)
-- [Security Architecture & Review Findings](./docs/architecture/security.md)
+- [Security Architecture & Hardening](./docs/architecture/security.md)
 - [Audio Streaming & Transcoding Pipeline](./docs/architecture/streaming.md)
-- [Design System & PWA Client Architecture](./docs/architecture/design-system.md)
+- [Design System v2 & PWA Client Architecture](./docs/architecture/design-system.md)
 - [Operations, Backup & Upgrade Guide](./docs/architecture/operations.md)
-- [REST API v1 & OpenSubsonic Reference](./docs/api/rest-v1.md)
+- [REST API v1 & OpenAPI 3.1 Reference](./docs/api/rest-v1.md)
+- [OpenSubsonic Compatibility Matrix](./docs/api/opensubsonic.md)
 - [Third-Party License Inventory (`THIRD-PARTY.md`)](./THIRD-PARTY.md)
 - [Changelog (`CHANGELOG.md`)](./CHANGELOG.md)
 
-### Quality Gates for Contributors
+### Quality Gates
 
 ```bash
 pnpm format:check
@@ -172,6 +214,6 @@ pnpm build
 
 ---
 
-## 7. License
+## 8. Lizenz
 
-Licensed under the [GNU Affero General Public License v3.0 (`AGPL-3.0-only`)](./LICENSE).
+Veröffentlicht unter der [GNU Affero General Public License v3.0 (`AGPL-3.0-only`)](./LICENSE).
