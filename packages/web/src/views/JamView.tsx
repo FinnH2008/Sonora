@@ -26,6 +26,7 @@ import { usePlayer } from '../player/PlayerContext.js';
 
 export interface JamViewProps {
   currentUser: PublicUserDto;
+  mode?: 'party' | 'remote';
 }
 
 export interface PartyGuestMobileViewProps {
@@ -711,10 +712,11 @@ export function PartyGuestMobileView({
 
 type AdminRemoteTab = 'remote' | 'queue' | 'party_rules' | 'qr_guests';
 
-export function JamView({ currentUser }: JamViewProps) {
+export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
   const player = usePlayer();
+  const isRemoteMode = mode === 'remote';
 
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [liveSession, setLiveSession] = useState<JamSession | null>(null);
@@ -722,18 +724,36 @@ export function JamView({ currentUser }: JamViewProps) {
   const [lastDrift, setLastDrift] = useState<JamDriftCorrectionResult | null>(
     null,
   );
-  const [activeTab, setActiveTab] = useState<AdminRemoteTab>('remote');
+  const [activeTab, setActiveTab] = useState<AdminRemoteTab>(() =>
+    mode === 'remote' ? 'remote' : 'qr_guests',
+  );
   const [previewGuestInviteCode, setPreviewGuestInviteCode] = useState<
     string | null
   >(null);
   const [fullscreenQrOpen, setFullscreenQrOpen] = useState(false);
 
   // Lobby form state
-  const [newJamName, setNewJamName] = useState('Apple Music Party & Remote');
+  const [newJamName, setNewJamName] = useState(() =>
+    mode === 'remote' ? 'Studio Admin Remote' : 'Live QR-Party',
+  );
   const [seedWithCatalog, setSeedWithCatalog] = useState(true);
   const [isCreating, setIsCreating] = useState(false);
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [isJoiningByCode, setIsJoiningByCode] = useState(false);
+
+  useEffect(() => {
+    setActiveTab(mode === 'remote' ? 'remote' : 'qr_guests');
+    setNewJamName((prev) => {
+      if (
+        prev === 'Apple Music Party & Remote' ||
+        prev === 'Live QR-Party' ||
+        prev === 'Studio Admin Remote'
+      ) {
+        return mode === 'remote' ? 'Studio Admin Remote' : 'Live QR-Party';
+      }
+      return prev;
+    });
+  }, [mode]);
 
   // Active Jam studio form state
   const [inviteUsername, setInviteUsername] = useState('');
@@ -934,7 +954,9 @@ export function JamView({ currentUser }: JamViewProps) {
   }, [activeSessionId, applySessionSync, pushToast, queryClient]);
 
   async function handleCreateJam(openTab?: AdminRemoteTab) {
-    const trimmed = newJamName.trim() || 'Party & Remote';
+    const trimmed =
+      newJamName.trim() ||
+      (isRemoteMode ? 'Studio Admin Remote' : 'Live QR-Party');
     setIsCreating(true);
     try {
       const playerQueueIds = player.queue.items.map((i) => i.track.id);
@@ -960,8 +982,15 @@ export function JamView({ currentUser }: JamViewProps) {
       setActiveSessionId(session.id);
       if (openTab) {
         setActiveTab(openTab);
+      } else {
+        setActiveTab(isRemoteMode ? 'remote' : 'qr_guests');
       }
-      pushToast(`Party & Remote "${session.name}" gestartet`, 'success');
+      pushToast(
+        isRemoteMode
+          ? `Admin Remote "${session.name}" gestartet`
+          : `Party-Modus "${session.name}" gestartet`,
+        'success',
+      );
     } catch (err) {
       pushToast(
         err instanceof Error ? err.message : 'Failed to create Jam session',
@@ -985,6 +1014,7 @@ export function JamView({ currentUser }: JamViewProps) {
       await queryClient.invalidateQueries({ queryKey: ['jams'] });
       setLiveSession(session);
       setActiveSessionId(session.id);
+      setActiveTab(isRemoteMode ? 'remote' : 'qr_guests');
       pushToast(`Joined "${session.name}"`, 'success');
     } catch (err) {
       pushToast(
@@ -1007,6 +1037,7 @@ export function JamView({ currentUser }: JamViewProps) {
       await queryClient.invalidateQueries({ queryKey: ['jams'] });
       setLiveSession(session);
       setActiveSessionId(session.id);
+      setActiveTab(isRemoteMode ? 'remote' : 'qr_guests');
     } catch (err) {
       pushToast(
         err instanceof Error ? err.message : 'Failed to open Jam session',
@@ -1258,7 +1289,13 @@ export function JamView({ currentUser }: JamViewProps) {
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded-full bg-[#fa243c]/20 border border-[#fa243c]/40 px-2.5 py-0.5 text-[11px] font-bold text-[#ff5e78]">
-                  {isHost ? 'ADMIN REMOTE & PARTY HOST' : 'SYNCED LISTENER'}
+                  {isRemoteMode
+                    ? isHost
+                      ? 'ADMIN REMOTE HOST'
+                      : 'SYNCED REMOTE'
+                    : isHost
+                      ? 'PARTY-MODUS HOST'
+                      : 'PARTY GAST / LISTENER'}
                 </span>
                 <span
                   className={`rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold ${
@@ -1269,17 +1306,19 @@ export function JamView({ currentUser }: JamViewProps) {
                 >
                   {sseConnected ? 'LIVE SSE SYNC' : 'RECONNECTING...'}
                 </span>
-                <span
-                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                    perms.guestAccessEnabled
-                      ? 'bg-indigo-500/20 text-indigo-300'
-                      : 'bg-white/10 text-studio-muted'
-                  }`}
-                >
-                  {perms.guestAccessEnabled
-                    ? `QR Party Aktiv (${String(partyGuests.length)} Gäste)`
-                    : 'QR Party Pausiert'}
-                </span>
+                {!isRemoteMode ? (
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                      perms.guestAccessEnabled
+                        ? 'bg-indigo-500/20 text-indigo-300'
+                        : 'bg-white/10 text-studio-muted'
+                    }`}
+                  >
+                    {perms.guestAccessEnabled
+                      ? `QR Party Aktiv (${String(partyGuests.length)} Gäste)`
+                      : 'QR Party Pausiert'}
+                  </span>
+                ) : null}
                 {lastDrift ? (
                   <span className="sn-text-secondary rounded-full bg-white/5 px-2.5 py-0.5 font-mono text-[11px]">
                     Δ {lastDrift.driftMs >= 0 ? '+' : ''}
@@ -1294,17 +1333,33 @@ export function JamView({ currentUser }: JamViewProps) {
                 Host:{' '}
                 <span className="font-semibold text-white">
                   {liveSession.hostUsername}
-                </span>{' '}
-                · Max. {String(perms.maxTracksPerGuest)} Lieder/Gast · Timeout:{' '}
-                {perms.cooldownSeconds > 0
-                  ? `${String(perms.cooldownSeconds)}s`
-                  : 'Aus'}
+                </span>
+                {isRemoteMode ? (
+                  <>
+                    {' '}
+                    · Warteschlange: {String(
+                      liveSession.queueTracks.length,
+                    )}{' '}
+                    Titel · DSP: {player.activePreset.name}
+                  </>
+                ) : (
+                  <>
+                    {' '}
+                    · Max. {String(perms.maxTracksPerGuest)} Lieder/Gast ·
+                    Timeout:{' '}
+                    {perms.cooldownSeconds > 0
+                      ? `${String(perms.cooldownSeconds)}s`
+                      : 'Aus'}
+                  </>
+                )}
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/30 px-3 py-1.5">
-                <span className="sn-text-secondary text-xs">Party-Code:</span>
+                <span className="sn-text-secondary text-xs">
+                  {isRemoteMode ? 'Session-Code:' : 'Party-Code:'}
+                </span>
                 <code
                   className="font-mono text-sm font-bold tracking-wider text-[#ff5e78]"
                   data-testid="jam-invite-code"
@@ -1318,7 +1373,7 @@ export function JamView({ currentUser }: JamViewProps) {
                       void navigator.clipboard.writeText(
                         liveSession.inviteCode,
                       );
-                      pushToast('Party-Code kopiert', 'info');
+                      pushToast('Code kopiert', 'info');
                     }
                   }}
                 >
@@ -1326,14 +1381,16 @@ export function JamView({ currentUser }: JamViewProps) {
                 </Button>
               </div>
 
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setPreviewGuestInviteCode(liveSession.inviteCode);
-                }}
-              >
-                iPhone Gast-Ansicht
-              </Button>
+              {!isRemoteMode ? (
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setPreviewGuestInviteCode(liveSession.inviteCode);
+                  }}
+                >
+                  iPhone Gast-Ansicht
+                </Button>
+              ) : null}
               <Button
                 variant="secondary"
                 onClick={() => {
@@ -1364,79 +1421,110 @@ export function JamView({ currentUser }: JamViewProps) {
             </div>
           </div>
 
-          {/* iPhone-Optimized 4-Way Segmented Mode Switcher */}
+          {/* Dedicated Segmented Mode Switcher (Separated by Mode) */}
           <div
             role="tablist"
-            aria-label="Admin Remote und Party Modus Bereiche"
-            className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 rounded-2xl bg-black/40 p-1.5 border border-white/[0.07]"
+            aria-label={
+              isRemoteMode ? 'Admin Remote Bereiche' : 'Party-Modus Bereiche'
+            }
+            className={`grid gap-1.5 rounded-2xl bg-black/40 p-1.5 border border-white/[0.07] ${
+              isRemoteMode ? 'grid-cols-2' : 'grid-cols-1 sm:grid-cols-3'
+            }`}
           >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'remote'}
-              onClick={() => {
-                setActiveTab('remote');
-              }}
-              className={`min-h-[44px] rounded-xl px-3 py-2 text-xs font-bold transition cursor-pointer flex items-center justify-center gap-2 ${
-                activeTab === 'remote'
-                  ? 'bg-[#fa243c] text-white shadow-md shadow-[#fa243c]/30'
-                  : 'text-studio-muted hover:text-white hover:bg-white/[0.05]'
-              }`}
-            >
-              <span>🎛️ Admin Remote</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'queue'}
-              onClick={() => {
-                setActiveTab('queue');
-              }}
-              className={`min-h-[44px] rounded-xl px-3 py-2 text-xs font-bold transition cursor-pointer flex items-center justify-center gap-2 ${
-                activeTab === 'queue'
-                  ? 'bg-[#fa243c] text-white shadow-md shadow-[#fa243c]/30'
-                  : 'text-studio-muted hover:text-white hover:bg-white/[0.05]'
-              }`}
-            >
-              <span>
-                🎵 Warteschlange ({String(liveSession.queueTracks.length)})
-              </span>
-              {pendingSuggestions.length > 0 ? (
-                <span className="rounded-full bg-amber-400 text-black px-1.5 py-0.2 text-[10px] font-extrabold">
-                  {String(pendingSuggestions.length)}
-                </span>
-              ) : null}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'party_rules'}
-              onClick={() => {
-                setActiveTab('party_rules');
-              }}
-              className={`min-h-[44px] rounded-xl px-3 py-2 text-xs font-bold transition cursor-pointer flex items-center justify-center gap-2 ${
-                activeTab === 'party_rules'
-                  ? 'bg-[#fa243c] text-white shadow-md shadow-[#fa243c]/30'
-                  : 'text-studio-muted hover:text-white hover:bg-white/[0.05]'
-              }`}
-            >
-              <span>⚙️ Party-Regeln</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'qr_guests'}
-              onClick={() => {
-                setActiveTab('qr_guests');
-              }}
-              className={`min-h-[44px] rounded-xl px-3 py-2 text-xs font-bold transition cursor-pointer flex items-center justify-center gap-2 ${
-                activeTab === 'qr_guests'
-                  ? 'bg-[#fa243c] text-white shadow-md shadow-[#fa243c]/30'
-                  : 'text-studio-muted hover:text-white hover:bg-white/[0.05]'
-              }`}
-            >
-              <span>📱 QR-Code &amp; Gäste ({String(partyGuests.length)})</span>
-            </button>
+            {isRemoteMode ? (
+              <>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'remote'}
+                  onClick={() => {
+                    setActiveTab('remote');
+                  }}
+                  className={`min-h-[44px] rounded-xl px-3 py-2 text-xs font-bold transition cursor-pointer flex items-center justify-center gap-2 ${
+                    activeTab === 'remote'
+                      ? 'bg-[#fa243c] text-white shadow-md shadow-[#fa243c]/30'
+                      : 'text-studio-muted hover:text-white hover:bg-white/[0.05]'
+                  }`}
+                >
+                  <span>🎛️ Admin Remote</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'queue'}
+                  onClick={() => {
+                    setActiveTab('queue');
+                  }}
+                  className={`min-h-[44px] rounded-xl px-3 py-2 text-xs font-bold transition cursor-pointer flex items-center justify-center gap-2 ${
+                    activeTab === 'queue'
+                      ? 'bg-[#fa243c] text-white shadow-md shadow-[#fa243c]/30'
+                      : 'text-studio-muted hover:text-white hover:bg-white/[0.05]'
+                  }`}
+                >
+                  <span>
+                    🎵 Warteschlange ({String(liveSession.queueTracks.length)})
+                  </span>
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'qr_guests'}
+                  onClick={() => {
+                    setActiveTab('qr_guests');
+                  }}
+                  className={`min-h-[44px] rounded-xl px-3 py-2 text-xs font-bold transition cursor-pointer flex items-center justify-center gap-2 ${
+                    activeTab === 'qr_guests'
+                      ? 'bg-[#fa243c] text-white shadow-md shadow-[#fa243c]/30'
+                      : 'text-studio-muted hover:text-white hover:bg-white/[0.05]'
+                  }`}
+                >
+                  <span>
+                    📱 QR-Code &amp; Gäste ({String(partyGuests.length)})
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'party_rules'}
+                  onClick={() => {
+                    setActiveTab('party_rules');
+                  }}
+                  className={`min-h-[44px] rounded-xl px-3 py-2 text-xs font-bold transition cursor-pointer flex items-center justify-center gap-2 ${
+                    activeTab === 'party_rules'
+                      ? 'bg-[#fa243c] text-white shadow-md shadow-[#fa243c]/30'
+                      : 'text-studio-muted hover:text-white hover:bg-white/[0.05]'
+                  }`}
+                >
+                  <span>⚙️ Party-Regeln &amp; Limits</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'queue'}
+                  onClick={() => {
+                    setActiveTab('queue');
+                  }}
+                  className={`min-h-[44px] rounded-xl px-3 py-2 text-xs font-bold transition cursor-pointer flex items-center justify-center gap-2 ${
+                    activeTab === 'queue'
+                      ? 'bg-[#fa243c] text-white shadow-md shadow-[#fa243c]/30'
+                      : 'text-studio-muted hover:text-white hover:bg-white/[0.05]'
+                  }`}
+                >
+                  <span>
+                    🎵 Party-Warteschlange (
+                    {String(liveSession.queueTracks.length)})
+                  </span>
+                  {pendingSuggestions.length > 0 ? (
+                    <span className="rounded-full bg-amber-400 text-black px-1.5 py-0.2 text-[10px] font-extrabold">
+                      {String(pendingSuggestions.length)}
+                    </span>
+                  ) : null}
+                </button>
+              </>
+            )}
           </div>
         </section>
 
@@ -1705,92 +1793,34 @@ export function JamView({ currentUser }: JamViewProps) {
               ) : null}
             </section>
 
-            {/* Right Column: Live Admin Overview (Queue + Requests + QR + Guests) (6 cols) */}
+            {/* Right Column: Live Remote Queue & Track Selector (6 cols) */}
             <section className="sn-apple-glass rounded-3xl border border-white/10 p-5 sm:p-6 space-y-5 lg:col-span-6 shadow-2xl">
               <div className="flex items-center justify-between">
                 <div>
                   <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
-                    Live-Cockpit
+                    Studio-Steuerung
                   </span>
                   <h3 className="text-lg font-bold">
-                    Alles im Blick (Party, Gäste &amp; Warteschlange)
+                    Warteschlange &amp; Direktwahl
                   </h3>
                 </div>
-                <Button
-                  variant="secondary"
-                  onClick={() => {
-                    setFullscreenQrOpen(true);
-                  }}
-                >
-                  QR Vollbild
-                </Button>
-              </div>
-
-              {/* Compact QR & Rule Summary Card */}
-              <div className="flex flex-col sm:flex-row items-center gap-4 rounded-2xl border border-white/10 bg-black/30 p-4">
                 <button
                   type="button"
                   onClick={() => {
-                    setFullscreenQrOpen(true);
+                    setActiveTab('queue');
                   }}
-                  className="shrink-0 cursor-pointer transition hover:scale-105"
-                  title="QR-Code vergrößern"
+                  className="text-xs font-semibold text-[#ff5e78] hover:underline cursor-pointer"
                 >
-                  <QrCodeSvg value={partyJoinUrl} size={112} />
+                  Warteschlange bearbeiten →
                 </button>
-                <div className="space-y-2 flex-1 text-center sm:text-left">
-                  <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                    <span className="rounded-lg bg-[#fa243c]/20 px-2.5 py-0.5 font-mono text-xs font-bold text-[#ff5e78]">
-                      Code: {liveSession.inviteCode}
-                    </span>
-                    <span className="rounded-lg bg-white/10 px-2.5 py-0.5 text-xs">
-                      {perms.queueMode === 'direct'
-                        ? 'Direkt-Warteschlange'
-                        : 'Admin-Freigabe'}
-                    </span>
-                  </div>
-                  <p className="text-xs text-studio-muted">
-                    Gäste scannen den QR-Code mit dem iPhone. Aktuelles Limit:{' '}
-                    <strong className="text-white">
-                      {String(perms.maxTracksPerGuest)} Lieder/Gast
-                    </strong>
-                    , Timeout:{' '}
-                    <strong className="text-white">
-                      {perms.cooldownSeconds > 0
-                        ? `${String(perms.cooldownSeconds)}s`
-                        : 'Kein Timeout'}
-                    </strong>
-                    .
-                  </p>
-                  <div className="flex flex-wrap justify-center sm:justify-start gap-2 pt-1">
-                    <Button
-                      variant="secondary"
-                      onClick={() => {
-                        setActiveTab('party_rules');
-                      }}
-                    >
-                      Limits anpassen
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      onClick={() => {
-                        if (navigator.clipboard) {
-                          void navigator.clipboard.writeText(partyJoinUrl);
-                          pushToast('Party-Link kopiert!', 'success');
-                        }
-                      }}
-                    >
-                      Party-Link kopieren
-                    </Button>
-                  </div>
-                </div>
               </div>
 
               {/* Pending Suggestions Quick Approval */}
               {pendingSuggestions.length > 0 ? (
                 <div className="space-y-2">
                   <h4 className="text-xs font-bold uppercase tracking-wider text-amber-300">
-                    Offene Song-Wünsche ({String(pendingSuggestions.length)})
+                    Offene Titel-Vorschläge ({String(pendingSuggestions.length)}
+                    )
                   </h4>
                   <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
                     {pendingSuggestions.map((s) => (
@@ -1843,19 +1873,11 @@ export function JamView({ currentUser }: JamViewProps) {
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <h4 className="text-xs font-bold uppercase tracking-wider text-studio-muted">
-                    Warteschlange ({String(liveSession.queueTracks.length)})
+                    Aktuelle Warteschlange (
+                    {String(liveSession.queueTracks.length)})
                   </h4>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveTab('queue');
-                    }}
-                    className="text-xs font-semibold text-[#ff5e78] hover:underline cursor-pointer"
-                  >
-                    Alle bearbeiten →
-                  </button>
                 </div>
-                <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                <div className="space-y-1.5 max-h-80 overflow-y-auto pr-1">
                   {liveSession.queueTracks.map((track, idx) => {
                     const isCurrent = idx === liveSession.currentIndex;
                     return (
@@ -2759,138 +2781,412 @@ export function JamView({ currentUser }: JamViewProps) {
     );
   }
 
-  // Render Jam & Party Mode Lobby
+  // Render Separated Lobby: Party-Modus vs. Admin Remote
   const sessions = jamsQuery.data?.items ?? [];
+  const localCurrentTrack = player.currentItem?.track ?? null;
 
   return (
     <div className="space-y-6 pb-16">
-      {/* Hero Quick-Launch Card for iPhone Party Mode & Admin Remote */}
-      <section className="sn-apple-glass rounded-3xl border border-white/10 p-6 sm:p-8 shadow-2xl relative overflow-hidden">
-        <div className="max-w-2xl space-y-3">
-          <span className="inline-block rounded-full bg-[#fa243c]/20 border border-[#fa243c]/40 px-3 py-1 text-xs font-bold text-[#ff5e78]">
-            iPhone Optimiert · QR-Party &amp; Admin Remote
-          </span>
-          <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
-            Party-Modus &amp; Admin Remote
-          </h2>
-          <p className="sn-text-secondary text-sm leading-relaxed">
-            Starte eine Live-Party mit scannbarem QR-Code für deine Gäste. Als
-            Admin legst du genau fest, wie viele Songs jeder Gast einreihen
-            darf, stellst Cooldown-Timeouts ein und steuerst die komplette
-            Anlage bequem vom iPhone aus.
-          </p>
-          <div className="flex flex-wrap gap-3 pt-2">
-            <button
-              type="button"
-              disabled={isCreating}
-              onClick={() => {
-                void handleCreateJam('remote');
-              }}
-              className="min-h-[48px] px-5 rounded-2xl bg-gradient-to-r from-[#fa243c] to-[#ff4760] text-white font-bold text-sm shadow-lg shadow-[#fa243c]/30 active:scale-95 transition cursor-pointer"
-            >
-              {isCreating
-                ? 'Starte Party & Remote…'
-                : '🎛️ Admin Remote & Party sofort starten'}
-            </button>
-            <button
-              type="button"
-              disabled={isCreating}
-              onClick={() => {
-                void handleCreateJam('qr_guests');
-              }}
-              className="min-h-[48px] px-5 rounded-2xl bg-white/10 hover:bg-white/15 text-white font-bold text-sm active:scale-95 transition cursor-pointer"
-            >
-              📱 Direkt mit QR-Code starten
-            </button>
+      {isRemoteMode ? (
+        <>
+          {/* Hero Card: Dedicated Admin Remote */}
+          <section className="sn-apple-glass rounded-3xl border border-white/10 p-6 sm:p-8 shadow-2xl relative overflow-hidden">
+            <div className="max-w-2xl space-y-3">
+              <span className="inline-block rounded-full bg-[#fa243c]/20 border border-[#fa243c]/40 px-3 py-1 text-xs font-bold text-[#ff5e78]">
+                Studio-Fernbedienung · Anlage, Lautstärke &amp; DSP
+              </span>
+              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
+                Admin Remote
+              </h2>
+              <p className="sn-text-secondary text-sm leading-relaxed">
+                Steuere Wiedergabe, Master-Lautstärke, DSP-Klangprofile und die
+                Warteschlange deiner Anlage direkt oder starte eine
+                geräteübergreifende Remote-Session für dein iPhone.
+              </p>
+              <div className="flex flex-wrap gap-3 pt-2">
+                <button
+                  type="button"
+                  disabled={isCreating}
+                  onClick={() => {
+                    void handleCreateJam('remote');
+                  }}
+                  className="min-h-[48px] px-5 rounded-2xl bg-gradient-to-r from-[#fa243c] to-[#ff4760] text-white font-bold text-sm shadow-lg shadow-[#fa243c]/30 active:scale-95 transition cursor-pointer"
+                >
+                  {isCreating
+                    ? 'Starte Admin Remote…'
+                    : '🎛️ Neue Remote-Session starten'}
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {/* Direct Local Studio Remote Control Deck */}
+          <div className="grid gap-6 lg:grid-cols-12">
+            <section className="sn-apple-glass rounded-3xl border border-white/10 p-5 sm:p-6 space-y-5 lg:col-span-7 shadow-xl">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#ff5e78]">
+                    Direkt-Steuerung
+                  </span>
+                  <h3 className="text-lg font-bold">
+                    Aktiver Studio-Player &amp; Master-Pegel
+                  </h3>
+                </div>
+                <span className="rounded-full bg-white/[0.06] px-2.5 py-1 font-mono text-[11px] text-studio-muted">
+                  DSP: {player.activePreset.name}
+                </span>
+              </div>
+
+              {localCurrentTrack ? (
+                <div className="flex items-center gap-4 rounded-2xl border border-white/10 bg-black/30 p-3.5">
+                  <Cover
+                    title={localCurrentTrack.title}
+                    subtitle="Studio Player"
+                    src={
+                      localCurrentTrack.coverArtPath
+                        ? sonoraApi.getCoverUrl(localCurrentTrack.id, '256')
+                        : undefined
+                    }
+                    size="md"
+                  />
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <span className="inline-block rounded-full bg-[#fa243c]/20 px-2 py-0.5 font-mono text-[10px] font-bold text-[#ff5e78]">
+                      {player.isPlaying ? 'PLAYING' : 'PAUSED'}
+                    </span>
+                    <h4 className="font-bold text-base truncate">
+                      {localCurrentTrack.title}
+                    </h4>
+                    <p className="text-xs text-studio-muted font-mono">
+                      {localCurrentTrack.codec.toUpperCase()} ·{' '}
+                      {String(
+                        Math.round(
+                          (localCurrentTrack.sampleRateHz ?? 44100) / 1000,
+                        ),
+                      )}{' '}
+                      kHz
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-white/10 bg-black/25 p-5 text-center text-xs text-studio-muted">
+                  Kein aktiver Titel geladen. Wähle rechts einen Titel oder
+                  starte eine Remote-Session.
+                </div>
+              )}
+
+              <div className="grid grid-cols-5 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    player.seekToSeconds(
+                      Math.max(0, player.getPositionSec() - 10),
+                    );
+                  }}
+                  className="min-h-[48px] rounded-2xl bg-white/[0.07] hover:bg-white/[0.12] active:scale-95 font-mono text-xs font-bold text-white cursor-pointer transition"
+                >
+                  -10s
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    player.prevTrack();
+                  }}
+                  className="min-h-[48px] rounded-2xl bg-white/[0.09] hover:bg-white/[0.15] active:scale-95 text-xs font-bold text-white cursor-pointer transition"
+                >
+                  ⏮ Prev
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    player.togglePlayPause();
+                  }}
+                  className="min-h-[48px] rounded-2xl bg-gradient-to-r from-[#fa243c] to-[#ff4760] text-white text-xs font-extrabold shadow-lg shadow-[#fa243c]/30 active:scale-95 cursor-pointer transition"
+                >
+                  {player.isPlaying ? '⏸ Pause' : '▶ Play'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    player.nextTrack();
+                  }}
+                  className="min-h-[48px] rounded-2xl bg-white/[0.09] hover:bg-white/[0.15] active:scale-95 text-xs font-bold text-white cursor-pointer transition"
+                >
+                  Next ⏭
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    player.seekToSeconds(player.getPositionSec() + 10);
+                  }}
+                  className="min-h-[48px] rounded-2xl bg-white/[0.07] hover:bg-white/[0.12] active:scale-95 font-mono text-xs font-bold text-white cursor-pointer transition"
+                >
+                  +10s
+                </button>
+              </div>
+
+              <div className="rounded-2xl border border-white/10 bg-black/25 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex-1">
+                    <Slider
+                      label="Master-Lautstärke"
+                      min={0}
+                      max={100}
+                      value={player.isMuted ? 0 : player.volumePercent}
+                      valueLabel={
+                        player.isMuted
+                          ? 'Stumm'
+                          : `${String(player.volumePercent)}%`
+                      }
+                      onChange={(val) => {
+                        player.setVolumePercent(val);
+                      }}
+                    />
+                  </div>
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      player.toggleMute();
+                    }}
+                  >
+                    {player.isMuted ? 'Unmute' : 'Mute'}
+                  </Button>
+                </div>
+
+                <div className="space-y-1.5 pt-2 border-t border-white/[0.06]">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-studio-muted">
+                      Klang-Preset (DSP Schnellwahl)
+                    </span>
+                    <span className="font-mono text-[11px] text-[#ff5e78]">
+                      {player.activePreset.name}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {BUILT_IN_AUDIO_PRESETS.slice(0, 6).map((entry) => {
+                      const isSelected =
+                        !player.activeCustomPresetId &&
+                        player.activePreset.presetId === entry.presetId;
+                      return (
+                        <button
+                          key={entry.presetId}
+                          type="button"
+                          onClick={() => {
+                            player.selectBuiltInPreset(entry.presetId);
+                          }}
+                          className={`rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition cursor-pointer ${
+                            isSelected
+                              ? 'bg-[#fa243c] text-white'
+                              : 'bg-white/[0.06] text-studio-muted hover:text-white'
+                          }`}
+                        >
+                          {entry.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Right: Create or Connect Remote Session */}
+            <div className="space-y-6 lg:col-span-5">
+              <section className="sn-card space-y-4 p-5">
+                <div>
+                  <h3 className="text-base font-bold">Start a Jam Session</h3>
+                  <p className="sn-text-secondary text-xs">
+                    Starte eine synchronisierte Remote-Session für mehrere
+                    Geräte.
+                  </p>
+                </div>
+
+                <Input
+                  label="Jam Room Name"
+                  placeholder="Studio Admin Remote"
+                  value={newJamName}
+                  onChange={(e) => {
+                    setNewJamName(e.target.value);
+                  }}
+                />
+
+                <label className="flex items-center gap-2 text-xs">
+                  <input
+                    type="checkbox"
+                    checked={seedWithCatalog}
+                    onChange={(e) => {
+                      setSeedWithCatalog(e.target.checked);
+                    }}
+                  />
+                  <span>
+                    Aktuelle Player-Warteschlange oder Mediathek-Songs
+                    übernehmen
+                  </span>
+                </label>
+
+                <Button
+                  variant="primary"
+                  disabled={isCreating}
+                  onClick={() => {
+                    void handleCreateJam('remote');
+                  }}
+                >
+                  {isCreating ? 'Creating Jam...' : 'Create Jam Session'}
+                </Button>
+              </section>
+
+              <section className="sn-card space-y-4 p-5">
+                <div>
+                  <h3 className="text-base font-bold">Join with Invite Code</h3>
+                  <p className="sn-text-secondary text-xs">
+                    Verbinde dich über einen 8-stelligen Session-Code mit einer
+                    laufenden Anlage.
+                  </p>
+                </div>
+
+                <Input
+                  label="Invite Code"
+                  placeholder="Enter 8-character code"
+                  value={joinCodeInput}
+                  onChange={(e) => {
+                    setJoinCodeInput(e.target.value.toUpperCase());
+                  }}
+                />
+
+                <Button
+                  variant="secondary"
+                  disabled={isJoiningByCode}
+                  onClick={() => {
+                    void handleJoinByCode();
+                  }}
+                >
+                  {isJoiningByCode ? 'Joining...' : 'Join with Invite Code'}
+                </Button>
+              </section>
+            </div>
           </div>
-        </div>
-      </section>
+        </>
+      ) : (
+        <>
+          {/* Hero Card: Dedicated Party-Modus (QR Guests & Rules) */}
+          <section className="sn-apple-glass rounded-3xl border border-white/10 p-6 sm:p-8 shadow-2xl relative overflow-hidden">
+            <div className="max-w-2xl space-y-3">
+              <span className="inline-block rounded-full bg-[#fa243c]/20 border border-[#fa243c]/40 px-3 py-1 text-xs font-bold text-[#ff5e78]">
+                QR-Code Gästeliste · Song-Wünsche &amp; Limits
+              </span>
+              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
+                Party-Modus
+              </h2>
+              <p className="sn-text-secondary text-sm leading-relaxed">
+                Starte eine interaktive Live-Party mit scannbarem QR-Code für
+                deine Gäste. Lege genau fest, wie viele Songs jeder Gast
+                einreihen darf, aktiviere Cooldown-Timeouts und moderiere
+                Musikwünsche in Echtzeit.
+              </p>
+              <div className="flex flex-wrap gap-3 pt-2">
+                <button
+                  type="button"
+                  disabled={isCreating}
+                  onClick={() => {
+                    void handleCreateJam('qr_guests');
+                  }}
+                  className="min-h-[48px] px-5 rounded-2xl bg-gradient-to-r from-[#fa243c] to-[#ff4760] text-white font-bold text-sm shadow-lg shadow-[#fa243c]/30 active:scale-95 transition cursor-pointer"
+                >
+                  {isCreating
+                    ? 'Starte Live-Party…'
+                    : '📱 Live-Party mit QR-Code starten'}
+                </button>
+              </div>
+            </div>
+          </section>
 
-      <div className="grid gap-6 md:grid-cols-2">
-        {/* Create Jam Card */}
-        <section className="sn-card space-y-4 p-5">
-          <div>
-            <h3 className="text-base font-bold">Start a Jam Session</h3>
-            <p className="sn-text-secondary text-xs">
-              Eigener Raumname für deine Party oder Synchron-Session.
-            </p>
-          </div>
+          <div className="grid gap-6 md:grid-cols-2">
+            {/* Create Party Room Card */}
+            <section className="sn-card space-y-4 p-5">
+              <div>
+                <h3 className="text-base font-bold">Start a Jam Session</h3>
+                <p className="sn-text-secondary text-xs">
+                  Eigener Raumname für deine QR-Party mit Gäste-Warteschlange.
+                </p>
+              </div>
 
-          <Input
-            label="Jam Room Name"
-            placeholder="Apple Music Party & Remote"
-            value={newJamName}
-            onChange={(e) => {
-              setNewJamName(e.target.value);
-            }}
-          />
+              <Input
+                label="Jam Room Name"
+                placeholder="Live QR-Party"
+                value={newJamName}
+                onChange={(e) => {
+                  setNewJamName(e.target.value);
+                }}
+              />
 
-          <label className="flex items-center gap-2 text-xs">
-            <input
-              type="checkbox"
-              checked={seedWithCatalog}
-              onChange={(e) => {
-                setSeedWithCatalog(e.target.checked);
-              }}
-            />
-            <span>
-              Aktuelle Player-Warteschlange oder Mediathek-Songs übernehmen
-            </span>
-          </label>
+              <label className="flex items-center gap-2 text-xs">
+                <input
+                  type="checkbox"
+                  checked={seedWithCatalog}
+                  onChange={(e) => {
+                    setSeedWithCatalog(e.target.checked);
+                  }}
+                />
+                <span>
+                  Aktuelle Player-Warteschlange oder Mediathek-Songs übernehmen
+                </span>
+              </label>
 
-          <Button
-            variant="primary"
-            disabled={isCreating}
-            onClick={() => {
-              void handleCreateJam('remote');
-            }}
-          >
-            {isCreating ? 'Creating Jam...' : 'Create Jam Session'}
-          </Button>
-        </section>
-
-        {/* Join by Invite Code Card */}
-        <section className="sn-card space-y-4 p-5">
-          <div>
-            <h3 className="text-base font-bold">Join with Invite Code</h3>
-            <p className="sn-text-secondary text-xs">
-              Gib einen 8-stelligen Party-Code ein oder öffne direkt die
-              iPhone-Gastansicht.
-            </p>
-          </div>
-
-          <Input
-            label="Invite Code"
-            placeholder="Enter 8-character code"
-            value={joinCodeInput}
-            onChange={(e) => {
-              setJoinCodeInput(e.target.value.toUpperCase());
-            }}
-          />
-
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="secondary"
-              disabled={isJoiningByCode}
-              onClick={() => {
-                void handleJoinByCode();
-              }}
-            >
-              {isJoiningByCode ? 'Joining...' : 'Join with Invite Code'}
-            </Button>
-            {joinCodeInput.trim().length >= 4 ? (
               <Button
-                variant="ghost"
+                variant="primary"
+                disabled={isCreating}
                 onClick={() => {
-                  setPreviewGuestInviteCode(joinCodeInput.trim().toUpperCase());
+                  void handleCreateJam('qr_guests');
                 }}
               >
-                Als QR-Gast öffnen
+                {isCreating ? 'Creating Jam...' : 'Create Jam Session'}
               </Button>
-            ) : null}
+            </section>
+
+            {/* Join by Invite Code Card */}
+            <section className="sn-card space-y-4 p-5">
+              <div>
+                <h3 className="text-base font-bold">Join with Invite Code</h3>
+                <p className="sn-text-secondary text-xs">
+                  Gib einen 8-stelligen Party-Code ein oder öffne direkt die
+                  iPhone-Gastansicht.
+                </p>
+              </div>
+
+              <Input
+                label="Invite Code"
+                placeholder="Enter 8-character code"
+                value={joinCodeInput}
+                onChange={(e) => {
+                  setJoinCodeInput(e.target.value.toUpperCase());
+                }}
+              />
+
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="secondary"
+                  disabled={isJoiningByCode}
+                  onClick={() => {
+                    void handleJoinByCode();
+                  }}
+                >
+                  {isJoiningByCode ? 'Joining...' : 'Join with Invite Code'}
+                </Button>
+                {joinCodeInput.trim().length >= 4 ? (
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      setPreviewGuestInviteCode(
+                        joinCodeInput.trim().toUpperCase(),
+                      );
+                    }}
+                  >
+                    Als QR-Gast öffnen
+                  </Button>
+                ) : null}
+              </div>
+            </section>
           </div>
-        </section>
-      </div>
+        </>
+      )}
 
       {/* Active & Invited Sessions List */}
       <section className="sn-card space-y-4 p-5">
@@ -2900,7 +3196,9 @@ export function JamView({ currentUser }: JamViewProps) {
               Your Active &amp; Invited Jam Sessions ({String(sessions.length)})
             </h3>
             <p className="sn-text-secondary text-xs">
-              Offene Party-Räume und Admin-Remotes.
+              {isRemoteMode
+                ? 'Verfügbare Remote-Sessions für deine Anlage.'
+                : 'Offene Party-Räume für QR-Code Gäste.'}
             </p>
           </div>
           <Button
@@ -2922,7 +3220,9 @@ export function JamView({ currentUser }: JamViewProps) {
           <div className="rounded-xl border border-white/10 bg-black/20 p-6 text-center">
             <p className="font-semibold">No active Jam sessions</p>
             <p className="sn-text-secondary mt-1 text-xs">
-              Starte oben den Party-Modus oder gib einen Einladungscode ein.
+              {isRemoteMode
+                ? 'Starte oben eine neue Remote-Session oder nutze die Direkt-Steuerung.'
+                : 'Starte oben eine Live-Party mit QR-Code oder gib einen Party-Code ein.'}
             </p>
           </div>
         ) : (
@@ -2956,7 +3256,11 @@ export function JamView({ currentUser }: JamViewProps) {
                         void handleEnterOrJoinSession(item.id, isMember);
                       }}
                     >
-                      {isMember ? 'Remote & Party öffnen' : 'Accept & Join'}
+                      {isMember
+                        ? isRemoteMode
+                          ? 'Admin Remote öffnen'
+                          : 'Party-Raum öffnen'
+                        : 'Accept & Join'}
                     </Button>
                   </div>
                 </div>

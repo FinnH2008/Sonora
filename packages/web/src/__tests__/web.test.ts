@@ -238,6 +238,16 @@ describe('@sonora/web api client, design system & playback engine', () => {
       sectionLabel: 'Alben',
       detailLabel: 'Nachtflug in 96kHz',
     });
+    expect(resolveStudioBreadcrumb('jam')).toEqual({
+      category: 'Live & Studio',
+      sectionLabel: 'Party-Modus',
+      detailLabel: null,
+    });
+    expect(resolveStudioBreadcrumb('remote')).toEqual({
+      category: 'Live & Studio',
+      sectionLabel: 'Admin Remote',
+      detailLabel: null,
+    });
 
     const step1 = pushNavigationHistory(['overview'], 0, 'albums');
     expect(step1).toEqual({

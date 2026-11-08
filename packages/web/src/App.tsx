@@ -85,6 +85,7 @@ export type StudioNavSection =
   | 'search'
   | 'playlists'
   | 'jam'
+  | 'remote'
   | 'favorites'
   | 'history'
   | 'account'
@@ -137,8 +138,13 @@ const SECTION_META: Record<
   },
   jam: {
     category: 'Live & Studio',
-    label: 'Party & Remote',
-    subtitle: 'Synchronisierte Sessions & QR-Gäste',
+    label: 'Party-Modus',
+    subtitle: 'QR-Code Gästeliste, Song-Wünsche & Limits',
+  },
+  remote: {
+    category: 'Live & Studio',
+    label: 'Admin Remote',
+    subtitle: 'Anlage, Lautstärke, DSP-Klang & Warteschlange steuern',
   },
   account: {
     category: 'Konto',
@@ -348,7 +354,7 @@ function AuthenticatedStudioApp({
 
   const [activeNav, setActiveNav] = useState<StudioNavSection>(() => {
     const params = new URLSearchParams(window.location.search);
-    return params.get('remote') === '1' ? 'jam' : 'overview';
+    return params.get('remote') === '1' ? 'remote' : 'overview';
   });
   const [selectedArtistId, setSelectedArtistId] = useState<string | null>(null);
   const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(null);
@@ -823,7 +829,7 @@ function StudioShellFrame({
   const studioLiveNavItems: NavDescriptor[] = [
     {
       id: 'jam',
-      label: 'Party & Remote',
+      label: 'Party-Modus',
       badge: 'QR',
       isAccentBadge: true,
       icon: (active) => (
@@ -841,6 +847,28 @@ function StudioShellFrame({
             strokeLinejoin="round"
             strokeWidth="2"
             d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"
+          />
+        </svg>
+      ),
+    },
+    {
+      id: 'remote',
+      label: 'Admin Remote',
+      icon: (active) => (
+        <svg
+          className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
+            active ? 'text-white scale-105' : 'text-brand'
+          }`}
+          fill="none"
+          stroke="currentColor"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth="2"
+            d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"
           />
         </svg>
       ),
@@ -887,6 +915,7 @@ function StudioShellFrame({
     libraryNavItems[2],
     libraryNavItems[3],
     studioLiveNavItems[0],
+    studioLiveNavItems[1],
   ].filter((item): item is NavDescriptor => item !== undefined);
 
   const selectedAlbumObj = selectedAlbumId
@@ -1845,7 +1874,9 @@ function StudioShellFrame({
                     }}
                   />
                 ) : activeNav === 'jam' ? (
-                  <JamView currentUser={user} />
+                  <JamView currentUser={user} mode="party" />
+                ) : activeNav === 'remote' ? (
+                  <JamView currentUser={user} mode="remote" />
                 ) : activeNav === 'favorites' ? (
                   <TitlesView
                     favoriteTracks={favoritesData?.tracks ?? []}
