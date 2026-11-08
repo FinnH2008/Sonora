@@ -3,6 +3,8 @@
 @theme {
   --color-brand: #fa243c;
   --color-brand-hover: #ff3b52;
+  --color-brand-light: #ff5e78;
+  --color-brand-strong: #ff4760;
   --color-brand-soft: rgba(250, 36, 60, 0.14);
   --color-brand-border: rgba(250, 36, 60, 0.35);
 
@@ -31,7 +33,7 @@
   --sn-bg-interactive: #24242b;
   --sn-bg-glass: rgba(22, 22, 26, 0.74);
 
-  /* Typography — WCAG AA verified against #09090b / #1c1c21 */
+  /* Typography â€” WCAG AA verified against #09090b / #1c1c21 */
   --sn-text-primary: #f5f5f7; /* 17.4:1 */
   --sn-text-secondary: #a1a1aa; /* 7.6:1 */
   --sn-text-muted: #7e7e87; /* 4.8:1 */
@@ -69,7 +71,7 @@
   --sn-bg-interactive: #e8e8ed;
   --sn-bg-glass: rgba(255, 255, 255, 0.8);
 
-  /* Typography — WCAG AA verified against #f5f5f7 / #ffffff */
+  /* Typography â€” WCAG AA verified against #f5f5f7 / #ffffff */
   --sn-text-primary: #1d1d1f; /* 16.8:1 */
   --sn-text-secondary: #515154; /* 7.5:1 */
   --sn-text-muted: #6e6e73; /* 4.8:1 */
@@ -452,6 +454,28 @@ body {
 .sn-row-btn:focus-visible {
   outline: 2px solid var(--sn-focus-ring);
   outline-offset: 2px;
+}
+
+/* Global keyboard-focus baseline for every interactive element (incl. ad-hoc
+   Tailwind buttons, role="tab" switchers and native selects/checkboxes). */
+button:focus-visible,
+a:focus-visible,
+select:focus-visible,
+summary:focus-visible,
+input[type='checkbox']:focus-visible,
+[role='tab']:focus-visible,
+[role='button']:focus-visible {
+  outline: 2px solid var(--sn-focus-ring);
+  outline-offset: 2px;
+}
+
+/* Comfortable minimum touch target on coarse pointers (phones/tablets). */
+@media (pointer: coarse) {
+  button,
+  [role='tab'],
+  select {
+    min-height: 40px;
+  }
 }
 
 .sn-btn:disabled,

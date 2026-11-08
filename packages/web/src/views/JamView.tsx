@@ -262,7 +262,7 @@ export function PartyGuestMobileView({
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 overflow-hidden z-0"
       >
-        <div className="sn-orb-float absolute -top-24 left-1/2 -translate-x-1/2 w-80 h-80 rounded-full bg-[#fa243c]/20 blur-[110px]" />
+        <div className="sn-orb-float absolute -top-24 left-1/2 -translate-x-1/2 w-80 h-80 rounded-full bg-brand/20 blur-[110px]" />
         <div className="sn-orb-float-slow absolute bottom-12 right-0 w-72 h-72 rounded-full bg-indigo-500/10 blur-[110px]" />
       </div>
 
@@ -271,7 +271,7 @@ export function PartyGuestMobileView({
         {/* Top iPhone Pill Bar */}
         <header className="sn-apple-glass rounded-2xl border border-white/10 px-4 py-3 flex items-center justify-between gap-2 shadow-lg">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#fa243c] to-[#ff5e78] flex items-center justify-center text-white shadow-md shadow-[#fa243c]/30 shrink-0">
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-brand to-brand-light flex items-center justify-center text-white shadow-md shadow-brand/30 shrink-0">
               <svg
                 className="w-4 h-4"
                 fill="none"
@@ -290,7 +290,7 @@ export function PartyGuestMobileView({
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#ff5e78]">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-brand-light">
                   Party-Modus · Live
                 </span>
               </div>
@@ -340,7 +340,7 @@ export function PartyGuestMobileView({
           /* Step 1: Quick iPhone Guest Onboarding Card */
           <section className="sn-apple-glass rounded-3xl border border-white/10 p-6 space-y-4 shadow-2xl my-auto">
             <div className="space-y-1 text-center">
-              <span className="inline-block rounded-full bg-[#fa243c]/20 px-3 py-1 text-[11px] font-semibold text-[#ff5e78]">
+              <span className="inline-block rounded-full bg-brand/20 px-3 py-1 text-[11px] font-semibold text-brand-light">
                 Gast-Zugang per QR-Code
               </span>
               <h2 className="text-xl font-bold tracking-tight pt-1">
@@ -369,7 +369,7 @@ export function PartyGuestMobileView({
               onClick={() => {
                 void handleJoinParty();
               }}
-              className="w-full min-h-[48px] rounded-2xl bg-gradient-to-r from-[#fa243c] to-[#ff4760] text-white font-bold text-sm shadow-lg shadow-[#fa243c]/30 active:scale-[0.98] transition cursor-pointer disabled:opacity-50"
+              className="w-full min-h-[48px] rounded-2xl bg-gradient-to-r from-brand to-brand-strong text-white font-bold text-sm shadow-lg shadow-brand/30 active:scale-[0.98] transition cursor-pointer disabled:opacity-50"
             >
               {isJoining
                 ? 'Verbinde mit Party…'
@@ -394,7 +394,7 @@ export function PartyGuestMobileView({
                 />
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#ff5e78]">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-brand-light">
                       {session.isPlaying ? 'Jetzt läuft' : 'Pausiert'}
                     </span>
                     <span className="text-[11px] text-studio-muted truncate">
@@ -408,7 +408,7 @@ export function PartyGuestMobileView({
                     <div className="space-y-1 pt-0.5">
                       <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
                         <div
-                          className="h-full rounded-full bg-gradient-to-r from-[#fa243c] to-[#ff6b81] transition-all duration-500"
+                          className="h-full rounded-full bg-gradient-to-r from-brand to-[#ff6b81] transition-all duration-500"
                           style={{
                             width: `${String(
                               Math.min(
@@ -526,7 +526,7 @@ export function PartyGuestMobileView({
                         setSearchQuery(e.target.value);
                       }}
                       placeholder="Titel in der Mediathek suchen…"
-                      className="w-full min-h-[44px] pl-4 pr-9 rounded-2xl bg-white/[0.07] border border-white/10 text-sm text-white placeholder-studio-muted focus:outline-none focus:border-[#fa243c]"
+                      className="w-full min-h-[44px] pl-4 pr-9 rounded-2xl bg-white/[0.07] border border-white/10 text-sm text-white placeholder-studio-muted focus:outline-none focus:border-brand"
                     />
                     {searchQuery ? (
                       <button
@@ -586,7 +586,7 @@ export function PartyGuestMobileView({
                                   trackId: track.id,
                                 });
                               }}
-                              className="min-h-[42px] px-3.5 rounded-xl bg-gradient-to-r from-[#fa243c] to-[#ff4760] text-white text-xs font-bold shadow-sm active:scale-95 transition cursor-pointer disabled:opacity-40 shrink-0"
+                              className="min-h-[42px] px-3.5 rounded-xl bg-gradient-to-r from-brand to-brand-strong text-white text-xs font-bold shadow-sm active:scale-95 transition cursor-pointer disabled:opacity-40 shrink-0"
                             >
                               {isBusy
                                 ? '…'
@@ -624,7 +624,7 @@ export function PartyGuestMobileView({
                           key={`${track.id}-${String(idx)}`}
                           className={`flex items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5 text-xs ${
                             isCurrent
-                              ? 'border border-[#fa243c]/50 bg-[#fa243c]/15'
+                              ? 'border border-brand/50 bg-brand/15'
                               : 'border border-white/[0.05] bg-white/[0.03]'
                           }`}
                         >
@@ -681,7 +681,7 @@ export function PartyGuestMobileView({
                 }}
                 className={`min-h-[46px] rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-2 ${
                   guestTab === 'add'
-                    ? 'bg-[#fa243c] text-white shadow-md shadow-[#fa243c]/30'
+                    ? 'bg-brand text-white shadow-md shadow-brand/30'
                     : 'text-studio-muted hover:text-white'
                 }`}
               >
@@ -694,7 +694,7 @@ export function PartyGuestMobileView({
                 }}
                 className={`min-h-[46px] rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-2 ${
                   guestTab === 'queue'
-                    ? 'bg-[#fa243c] text-white shadow-md shadow-[#fa243c]/30'
+                    ? 'bg-brand text-white shadow-md shadow-brand/30'
                     : 'text-studio-muted hover:text-white'
                 }`}
               >
@@ -754,6 +754,23 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
       return prev;
     });
   }, [mode]);
+
+  // Live position for the direct-control scrubber (Admin Remote lobby)
+  const [localPosSec, setLocalPosSec] = useState(0);
+  const getPositionSecRef = useRef(player.getPositionSec);
+  useEffect(() => {
+    getPositionSecRef.current = player.getPositionSec;
+  }, [player.getPositionSec]);
+  useEffect(() => {
+    if (!isRemoteMode) return;
+    setLocalPosSec(Math.floor(getPositionSecRef.current()));
+    const timer = window.setInterval(() => {
+      setLocalPosSec(Math.floor(getPositionSecRef.current()));
+    }, 500);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [isRemoteMode]);
 
   // Active Jam studio form state
   const [inviteUsername, setInviteUsername] = useState('');
@@ -993,7 +1010,9 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
       );
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : 'Failed to create Jam session',
+        err instanceof Error
+          ? err.message
+          : 'Jam-Session konnte nicht erstellt werden',
         'danger',
       );
     } finally {
@@ -1004,7 +1023,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
   async function handleJoinByCode() {
     const code = joinCodeInput.trim().toUpperCase();
     if (!code) {
-      pushToast('Enter an invite code to join', 'danger');
+      pushToast('Bitte einen Einladungscode eingeben', 'danger');
       return;
     }
     setIsJoiningByCode(true);
@@ -1018,7 +1037,9 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
       pushToast(`Joined "${session.name}"`, 'success');
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : 'Invalid or expired invite code',
+        err instanceof Error
+          ? err.message
+          : 'Ungültiger oder abgelaufener Einladungscode',
         'danger',
       );
     } finally {
@@ -1056,7 +1077,9 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
       pushToast('Left Jam session', 'info');
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : 'Failed to leave Jam session',
+        err instanceof Error
+          ? err.message
+          : 'Session konnte nicht verlassen werden',
         'danger',
       );
     }
@@ -1069,7 +1092,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
       setActiveSessionId(null);
       setLiveSession(null);
       await queryClient.invalidateQueries({ queryKey: ['jams'] });
-      pushToast('Closed Jam session for all participants', 'info');
+      pushToast('Session für alle Teilnehmer beendet', 'info');
     } catch (err) {
       pushToast(
         err instanceof Error ? err.message : 'Failed to close Jam session',
@@ -1288,7 +1311,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-full bg-[#fa243c]/20 border border-[#fa243c]/40 px-2.5 py-0.5 text-[11px] font-bold text-[#ff5e78]">
+                <span className="rounded-full bg-brand/20 border border-brand/40 px-2.5 py-0.5 text-[11px] font-bold text-brand-light">
                   {isRemoteMode
                     ? isHost
                       ? 'ADMIN REMOTE HOST'
@@ -1361,7 +1384,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                   {isRemoteMode ? 'Session-Code:' : 'Party-Code:'}
                 </span>
                 <code
-                  className="font-mono text-sm font-bold tracking-wider text-[#ff5e78]"
+                  className="font-mono text-sm font-bold tracking-wider text-brand-light"
                   data-testid="jam-invite-code"
                 >
                   {liveSession.inviteCode}
@@ -1377,7 +1400,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                     }
                   }}
                 >
-                  Copy
+                  Kopieren
                 </Button>
               </div>
 
@@ -1406,7 +1429,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                   void handleLeaveSession();
                 }}
               >
-                Leave Jam
+                Session verlassen
               </Button>
               {isHost ? (
                 <Button
@@ -1415,7 +1438,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                     void handleCloseSession();
                   }}
                 >
-                  End Jam
+                  Session beenden
                 </Button>
               ) : null}
             </div>
@@ -1442,7 +1465,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                   }}
                   className={`min-h-[44px] rounded-xl px-3 py-2 text-xs font-bold transition cursor-pointer flex items-center justify-center gap-2 ${
                     activeTab === 'remote'
-                      ? 'bg-[#fa243c] text-white shadow-md shadow-[#fa243c]/30'
+                      ? 'bg-brand text-white shadow-md shadow-brand/30'
                       : 'text-studio-muted hover:text-white hover:bg-white/[0.05]'
                   }`}
                 >
@@ -1457,7 +1480,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                   }}
                   className={`min-h-[44px] rounded-xl px-3 py-2 text-xs font-bold transition cursor-pointer flex items-center justify-center gap-2 ${
                     activeTab === 'queue'
-                      ? 'bg-[#fa243c] text-white shadow-md shadow-[#fa243c]/30'
+                      ? 'bg-brand text-white shadow-md shadow-brand/30'
                       : 'text-studio-muted hover:text-white hover:bg-white/[0.05]'
                   }`}
                 >
@@ -1477,7 +1500,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                   }}
                   className={`min-h-[44px] rounded-xl px-3 py-2 text-xs font-bold transition cursor-pointer flex items-center justify-center gap-2 ${
                     activeTab === 'qr_guests'
-                      ? 'bg-[#fa243c] text-white shadow-md shadow-[#fa243c]/30'
+                      ? 'bg-brand text-white shadow-md shadow-brand/30'
                       : 'text-studio-muted hover:text-white hover:bg-white/[0.05]'
                   }`}
                 >
@@ -1494,7 +1517,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                   }}
                   className={`min-h-[44px] rounded-xl px-3 py-2 text-xs font-bold transition cursor-pointer flex items-center justify-center gap-2 ${
                     activeTab === 'party_rules'
-                      ? 'bg-[#fa243c] text-white shadow-md shadow-[#fa243c]/30'
+                      ? 'bg-brand text-white shadow-md shadow-brand/30'
                       : 'text-studio-muted hover:text-white hover:bg-white/[0.05]'
                   }`}
                 >
@@ -1509,7 +1532,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                   }}
                   className={`min-h-[44px] rounded-xl px-3 py-2 text-xs font-bold transition cursor-pointer flex items-center justify-center gap-2 ${
                     activeTab === 'queue'
-                      ? 'bg-[#fa243c] text-white shadow-md shadow-[#fa243c]/30'
+                      ? 'bg-brand text-white shadow-md shadow-brand/30'
                       : 'text-studio-muted hover:text-white hover:bg-white/[0.05]'
                   }`}
                 >
@@ -1533,7 +1556,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
           <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-2xl flex items-center justify-center p-4">
             <div className="sn-apple-glass max-w-md w-full rounded-3xl border border-white/15 p-6 text-center space-y-5 shadow-2xl">
               <div className="space-y-1">
-                <span className="text-xs font-bold uppercase tracking-widest text-[#ff5e78]">
+                <span className="text-xs font-bold uppercase tracking-widest text-brand-light">
                   Mit iPhone Kamera scannen
                 </span>
                 <h3 className="text-2xl font-bold">{liveSession.name}</h3>
@@ -1548,7 +1571,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
               <div className="flex justify-center">
                 <QrCodeSvg value={partyJoinUrl} size={260} />
               </div>
-              <div className="rounded-2xl bg-white/[0.06] p-3 font-mono text-lg font-bold tracking-widest text-[#ff5e78]">
+              <div className="rounded-2xl bg-white/[0.06] p-3 font-mono text-lg font-bold tracking-widest text-brand-light">
                 Code: {liveSession.inviteCode}
               </div>
               <Button
@@ -1570,7 +1593,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
             <section className="sn-apple-glass rounded-3xl border border-white/10 p-5 sm:p-6 space-y-5 lg:col-span-6 shadow-2xl">
               <div className="flex items-center justify-between">
                 <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#ff5e78]">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-brand-light">
                     iPhone Admin Remote
                   </span>
                   <h3 className="text-lg font-bold">
@@ -1587,7 +1610,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                     );
                   }}
                 >
-                  Resync Audio
+                  Audio neu synchronisieren
                 </Button>
               </div>
 
@@ -1596,7 +1619,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                 <div className="flex flex-col sm:flex-row items-center gap-5 rounded-3xl border border-white/10 bg-black/30 p-4">
                   <Cover
                     title={liveSession.currentTrack.title}
-                    subtitle="Now Playing"
+                    subtitle="Läuft gerade"
                     src={
                       liveSession.currentTrack.coverArtPath
                         ? sonoraApi.getCoverUrl(
@@ -1608,9 +1631,9 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                     size="lg"
                   />
                   <div className="min-w-0 flex-1 text-center sm:text-left space-y-1.5">
-                    <span className="inline-block rounded-full bg-[#fa243c]/20 px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#ff5e78]">
-                      {liveSession.isPlaying ? 'PLAYING LIVE' : 'PAUSED'} · #
-                      {String(liveSession.currentIndex + 1)} of{' '}
+                    <span className="inline-block rounded-full bg-brand/20 px-2.5 py-0.5 font-mono text-[10px] font-bold text-brand-light">
+                      {liveSession.isPlaying ? 'LIVE ABSPIELEN' : 'PAUSIERT'} ·
+                      #{String(liveSession.currentIndex + 1)} of{' '}
                       {String(liveSession.queueTracks.length)}
                     </span>
                     <h4 className="text-xl font-bold truncate">
@@ -1665,7 +1688,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
               {/* Large iPhone Thumb-Friendly Transport Controls */}
               {isHost ? (
                 <div className="space-y-3">
-                  <div className="grid grid-cols-5 gap-2">
+                  <div className="grid grid-cols-4 gap-2 sm:grid-cols-5">
                     <button
                       type="button"
                       onClick={() => {
@@ -1698,9 +1721,11 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                           action: liveSession.isPlaying ? 'pause' : 'play',
                         });
                       }}
-                      className="min-h-[52px] rounded-2xl bg-gradient-to-r from-[#fa243c] to-[#ff4760] text-white text-xs font-extrabold shadow-lg shadow-[#fa243c]/30 active:scale-95 cursor-pointer transition"
+                      className="col-span-4 sm:col-span-1 order-first sm:order-none min-h-[52px] rounded-2xl bg-gradient-to-r from-brand to-brand-strong text-white text-xs font-extrabold shadow-lg shadow-brand/30 active:scale-95 cursor-pointer transition"
                     >
-                      {liveSession.isPlaying ? '⏸ Pause Jam' : '▶ Play Jam'}
+                      {liveSession.isPlaying
+                        ? '⏸ Jam pausieren'
+                        : '▶ Jam abspielen'}
                     </button>
                     <button
                       type="button"
@@ -1751,7 +1776,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                           player.toggleMute();
                         }}
                       >
-                        {player.isMuted ? 'Unmute' : 'Mute'}
+                        {player.isMuted ? 'Ton an' : 'Stumm'}
                       </Button>
                     </div>
 
@@ -1760,7 +1785,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                         <span className="font-semibold text-studio-muted">
                           Klang-Preset (DSP)
                         </span>
-                        <span className="font-mono text-[11px] text-[#ff5e78]">
+                        <span className="font-mono text-[11px] text-brand-light">
                           {player.activePreset.name}
                         </span>
                       </div>
@@ -1778,7 +1803,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                               }}
                               className={`rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition cursor-pointer ${
                                 isSelected
-                                  ? 'bg-[#fa243c] text-white'
+                                  ? 'bg-brand text-white'
                                   : 'bg-white/[0.06] text-studio-muted hover:text-white'
                               }`}
                             >
@@ -1809,7 +1834,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                   onClick={() => {
                     setActiveTab('queue');
                   }}
-                  className="text-xs font-semibold text-[#ff5e78] hover:underline cursor-pointer"
+                  className="text-xs font-semibold text-brand-light hover:underline cursor-pointer"
                 >
                   Warteschlange bearbeiten →
                 </button>
@@ -1847,7 +1872,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                                 );
                               }}
                             >
-                              Play Next
+                              Als Nächstes
                             </Button>
                             <Button
                               variant="ghost"
@@ -1885,7 +1910,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                         key={`${track.id}-${String(idx)}`}
                         className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs ${
                           isCurrent
-                            ? 'border border-[#fa243c]/50 bg-[#fa243c]/15'
+                            ? 'border border-brand/50 bg-brand/15'
                             : 'bg-white/[0.04]'
                         }`}
                       >
@@ -2028,7 +2053,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                         key={`${track.id}-${String(idx)}`}
                         className={`flex items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-xs ${
                           isCurrent
-                            ? 'border border-[#fa243c]/50 bg-[#fa243c]/15'
+                            ? 'border border-brand/50 bg-brand/15'
                             : 'border border-white/[0.05] bg-white/[0.04]'
                         }`}
                       >
@@ -2213,7 +2238,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                                 );
                               }}
                             >
-                              Play Next
+                              Als Nächstes
                             </Button>
                             <Button
                               variant="secondary"
@@ -2285,7 +2310,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#ff5e78]">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-brand-light">
                   Admin-Kontrolle für QR-Code Gäste
                 </span>
                 <h3 className="text-lg font-bold">
@@ -2334,7 +2359,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                     }}
                     className={`min-h-[46px] rounded-xl px-3 py-2 text-xs font-bold transition cursor-pointer ${
                       perms.queueMode === 'direct'
-                        ? 'bg-[#fa243c] text-white shadow-md shadow-[#fa243c]/25'
+                        ? 'bg-brand text-white shadow-md shadow-brand/25'
                         : 'bg-white/[0.06] text-studio-muted hover:text-white'
                     }`}
                   >
@@ -2350,7 +2375,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                     }}
                     className={`min-h-[46px] rounded-xl px-3 py-2 text-xs font-bold transition cursor-pointer ${
                       perms.queueMode === 'approval'
-                        ? 'bg-[#fa243c] text-white shadow-md shadow-[#fa243c]/25'
+                        ? 'bg-brand text-white shadow-md shadow-brand/25'
                         : 'bg-white/[0.06] text-studio-muted hover:text-white'
                     }`}
                   >
@@ -2370,7 +2395,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                       Wie viele Songs darf jeder QR-Gast insgesamt hinzufügen?
                     </p>
                   </div>
-                  <span className="rounded-xl bg-[#fa243c]/20 px-3 py-1 font-mono text-sm font-bold text-[#ff5e78]">
+                  <span className="rounded-xl bg-brand/20 px-3 py-1 font-mono text-sm font-bold text-brand-light">
                     {String(perms.maxTracksPerGuest)} Songs
                   </span>
                 </div>
@@ -2387,7 +2412,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                       }}
                       className={`min-h-[40px] min-w-[46px] rounded-xl px-3 text-xs font-bold transition cursor-pointer ${
                         perms.maxTracksPerGuest === limit
-                          ? 'bg-[#fa243c] text-white'
+                          ? 'bg-brand text-white'
                           : 'bg-white/[0.06] text-studio-muted hover:text-white'
                       }`}
                     >
@@ -2435,7 +2460,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                       }}
                       className={`min-h-[40px] rounded-xl px-3 text-xs font-bold transition cursor-pointer ${
                         perms.cooldownSeconds === item.sec
-                          ? 'bg-[#fa243c] text-white'
+                          ? 'bg-brand text-white'
                           : 'bg-white/[0.06] text-studio-muted hover:text-white'
                       }`}
                     >
@@ -2482,7 +2507,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                       }}
                       className={`min-h-[40px] rounded-xl px-3 text-xs font-bold transition cursor-pointer ${
                         perms.sessionTimeoutMinutes === item.min
-                          ? 'bg-[#fa243c] text-white'
+                          ? 'bg-brand text-white'
                           : 'bg-white/[0.06] text-studio-muted hover:text-white'
                       }`}
                     >
@@ -2568,7 +2593,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
           <div className="grid gap-6 lg:grid-cols-12">
             {/* QR Code Display Card (5 cols) */}
             <section className="sn-apple-glass rounded-3xl border border-white/10 p-6 space-y-4 lg:col-span-5 text-center">
-              <span className="inline-block rounded-full bg-[#fa243c]/20 px-3 py-1 text-[11px] font-bold text-[#ff5e78]">
+              <span className="inline-block rounded-full bg-brand/20 px-3 py-1 text-[11px] font-bold text-brand-light">
                 iPhone Kamera QR-Scanner
               </span>
               <h3 className="text-xl font-bold">Party QR-Code</h3>
@@ -2713,15 +2738,15 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
               {/* Server Users Roster & Invite */}
               <div className="space-y-3 border-t border-white/10 pt-4">
                 <h4 className="text-sm font-bold">
-                  Session Roster ({String(liveSession.participants.length)})
+                  Teilnehmer ({String(liveSession.participants.length)})
                 </h4>
 
                 {isHost ? (
                   <div className="flex flex-wrap items-end gap-2">
                     <div className="min-w-[200px] flex-1">
                       <Input
-                        label="Invite Server User by Username"
-                        placeholder="Enter username (e.g. listener2)"
+                        label="Server-Benutzer per Benutzername einladen"
+                        placeholder="Benutzername eingeben (z. B. listener2)"
                         value={inviteUsername}
                         onChange={(e) => {
                           setInviteUsername(e.target.value);
@@ -2735,7 +2760,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                         void handleInviteUser();
                       }}
                     >
-                      {isInviting ? 'Inviting...' : 'Send Invite'}
+                      {isInviting ? 'Lade ein…' : 'Einladung senden'}
                     </Button>
                   </div>
                 ) : null}
@@ -2766,7 +2791,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                               void handleTransferHost(p.userId);
                             }}
                           >
-                            Make Host
+                            Zum Host machen
                           </Button>
                         ) : null}
                       </div>
@@ -2792,7 +2817,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
           {/* Hero Card: Dedicated Admin Remote */}
           <section className="sn-apple-glass rounded-3xl border border-white/10 p-6 sm:p-8 shadow-2xl relative overflow-hidden">
             <div className="max-w-2xl space-y-3">
-              <span className="inline-block rounded-full bg-[#fa243c]/20 border border-[#fa243c]/40 px-3 py-1 text-xs font-bold text-[#ff5e78]">
+              <span className="inline-block rounded-full bg-brand/20 border border-brand/40 px-3 py-1 text-xs font-bold text-brand-light">
                 Studio-Fernbedienung · Anlage, Lautstärke &amp; DSP
               </span>
               <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
@@ -2810,7 +2835,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                   onClick={() => {
                     void handleCreateJam('remote');
                   }}
-                  className="min-h-[48px] px-5 rounded-2xl bg-gradient-to-r from-[#fa243c] to-[#ff4760] text-white font-bold text-sm shadow-lg shadow-[#fa243c]/30 active:scale-95 transition cursor-pointer"
+                  className="min-h-[48px] px-5 rounded-2xl bg-gradient-to-r from-brand to-brand-strong text-white font-bold text-sm shadow-lg shadow-brand/30 active:scale-95 transition cursor-pointer"
                 >
                   {isCreating
                     ? 'Starte Admin Remote…'
@@ -2825,7 +2850,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
             <section className="sn-apple-glass rounded-3xl border border-white/10 p-5 sm:p-6 space-y-5 lg:col-span-7 shadow-xl">
               <div className="flex items-center justify-between">
                 <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#ff5e78]">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-brand-light">
                     Direkt-Steuerung
                   </span>
                   <h3 className="text-lg font-bold">
@@ -2850,8 +2875,8 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                     size="md"
                   />
                   <div className="min-w-0 flex-1 space-y-1">
-                    <span className="inline-block rounded-full bg-[#fa243c]/20 px-2 py-0.5 font-mono text-[10px] font-bold text-[#ff5e78]">
-                      {player.isPlaying ? 'PLAYING' : 'PAUSED'}
+                    <span className="inline-block rounded-full bg-brand/20 px-2 py-0.5 font-mono text-[10px] font-bold text-brand-light">
+                      {player.isPlaying ? 'SPIELT' : 'PAUSIERT'}
                     </span>
                     <h4 className="font-bold text-base truncate">
                       {localCurrentTrack.title}
@@ -2874,7 +2899,32 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                 </div>
               )}
 
-              <div className="grid grid-cols-5 gap-2">
+              {localCurrentTrack ? (
+                <Slider
+                  label="Position"
+                  min={0}
+                  max={Math.max(
+                    1,
+                    Math.floor(localCurrentTrack.durationMs / 1000),
+                  )}
+                  value={Math.min(
+                    localPosSec,
+                    Math.max(
+                      1,
+                      Math.floor(localCurrentTrack.durationMs / 1000),
+                    ),
+                  )}
+                  valueLabel={`${formatDurationSeconds(localPosSec)} / ${formatDurationSeconds(
+                    Math.floor(localCurrentTrack.durationMs / 1000),
+                  )}`}
+                  onChange={(nextSec) => {
+                    setLocalPosSec(nextSec);
+                    player.seekToSeconds(nextSec);
+                  }}
+                />
+              ) : null}
+
+              <div className="grid grid-cols-4 gap-2 sm:grid-cols-5">
                 <button
                   type="button"
                   onClick={() => {
@@ -2900,7 +2950,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                   onClick={() => {
                     player.togglePlayPause();
                   }}
-                  className="min-h-[48px] rounded-2xl bg-gradient-to-r from-[#fa243c] to-[#ff4760] text-white text-xs font-extrabold shadow-lg shadow-[#fa243c]/30 active:scale-95 cursor-pointer transition"
+                  className="col-span-4 sm:col-span-1 order-first sm:order-none min-h-[48px] rounded-2xl bg-gradient-to-r from-brand to-brand-strong text-white text-xs font-extrabold shadow-lg shadow-brand/30 active:scale-95 cursor-pointer transition"
                 >
                   {player.isPlaying ? '⏸ Pause' : '▶ Play'}
                 </button>
@@ -2948,7 +2998,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                       player.toggleMute();
                     }}
                   >
-                    {player.isMuted ? 'Unmute' : 'Mute'}
+                    {player.isMuted ? 'Ton an' : 'Stumm'}
                   </Button>
                 </div>
 
@@ -2957,7 +3007,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                     <span className="font-semibold text-studio-muted">
                       Klang-Preset (DSP Schnellwahl)
                     </span>
-                    <span className="font-mono text-[11px] text-[#ff5e78]">
+                    <span className="font-mono text-[11px] text-brand-light">
                       {player.activePreset.name}
                     </span>
                   </div>
@@ -2975,7 +3025,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                           }}
                           className={`rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition cursor-pointer ${
                             isSelected
-                              ? 'bg-[#fa243c] text-white'
+                              ? 'bg-brand text-white'
                               : 'bg-white/[0.06] text-studio-muted hover:text-white'
                           }`}
                         >
@@ -2992,7 +3042,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
             <div className="space-y-6 lg:col-span-5">
               <section className="sn-card space-y-4 p-5">
                 <div>
-                  <h3 className="text-base font-bold">Start a Jam Session</h3>
+                  <h3 className="text-base font-bold">Jam-Session starten</h3>
                   <p className="sn-text-secondary text-xs">
                     Starte eine synchronisierte Remote-Session für mehrere
                     Geräte.
@@ -3000,7 +3050,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                 </div>
 
                 <Input
-                  label="Jam Room Name"
+                  label="Raumname"
                   placeholder="Studio Admin Remote"
                   value={newJamName}
                   onChange={(e) => {
@@ -3029,13 +3079,15 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                     void handleCreateJam('remote');
                   }}
                 >
-                  {isCreating ? 'Creating Jam...' : 'Create Jam Session'}
+                  {isCreating ? 'Erstelle Session…' : 'Session erstellen'}
                 </Button>
               </section>
 
               <section className="sn-card space-y-4 p-5">
                 <div>
-                  <h3 className="text-base font-bold">Join with Invite Code</h3>
+                  <h3 className="text-base font-bold">
+                    Mit Einladungscode beitreten
+                  </h3>
                   <p className="sn-text-secondary text-xs">
                     Verbinde dich über einen 8-stelligen Session-Code mit einer
                     laufenden Anlage.
@@ -3043,8 +3095,8 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                 </div>
 
                 <Input
-                  label="Invite Code"
-                  placeholder="Enter 8-character code"
+                  label="Einladungscode"
+                  placeholder="8-stelligen Code eingeben"
                   value={joinCodeInput}
                   onChange={(e) => {
                     setJoinCodeInput(e.target.value.toUpperCase());
@@ -3058,7 +3110,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                     void handleJoinByCode();
                   }}
                 >
-                  {isJoiningByCode ? 'Joining...' : 'Join with Invite Code'}
+                  {isJoiningByCode ? 'Trete bei…' : 'Mit Code beitreten'}
                 </Button>
               </section>
             </div>
@@ -3069,7 +3121,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
           {/* Hero Card: Dedicated Party-Modus (QR Guests & Rules) */}
           <section className="sn-apple-glass rounded-3xl border border-white/10 p-6 sm:p-8 shadow-2xl relative overflow-hidden">
             <div className="max-w-2xl space-y-3">
-              <span className="inline-block rounded-full bg-[#fa243c]/20 border border-[#fa243c]/40 px-3 py-1 text-xs font-bold text-[#ff5e78]">
+              <span className="inline-block rounded-full bg-brand/20 border border-brand/40 px-3 py-1 text-xs font-bold text-brand-light">
                 QR-Code Gästeliste · Song-Wünsche &amp; Limits
               </span>
               <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
@@ -3088,7 +3140,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                   onClick={() => {
                     void handleCreateJam('qr_guests');
                   }}
-                  className="min-h-[48px] px-5 rounded-2xl bg-gradient-to-r from-[#fa243c] to-[#ff4760] text-white font-bold text-sm shadow-lg shadow-[#fa243c]/30 active:scale-95 transition cursor-pointer"
+                  className="min-h-[48px] px-5 rounded-2xl bg-gradient-to-r from-brand to-brand-strong text-white font-bold text-sm shadow-lg shadow-brand/30 active:scale-95 transition cursor-pointer"
                 >
                   {isCreating
                     ? 'Starte Live-Party…'
@@ -3102,14 +3154,14 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
             {/* Create Party Room Card */}
             <section className="sn-card space-y-4 p-5">
               <div>
-                <h3 className="text-base font-bold">Start a Jam Session</h3>
+                <h3 className="text-base font-bold">Jam-Session starten</h3>
                 <p className="sn-text-secondary text-xs">
                   Eigener Raumname für deine QR-Party mit Gäste-Warteschlange.
                 </p>
               </div>
 
               <Input
-                label="Jam Room Name"
+                label="Raumname"
                 placeholder="Live QR-Party"
                 value={newJamName}
                 onChange={(e) => {
@@ -3137,14 +3189,16 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                   void handleCreateJam('qr_guests');
                 }}
               >
-                {isCreating ? 'Creating Jam...' : 'Create Jam Session'}
+                {isCreating ? 'Erstelle Session…' : 'Session erstellen'}
               </Button>
             </section>
 
             {/* Join by Invite Code Card */}
             <section className="sn-card space-y-4 p-5">
               <div>
-                <h3 className="text-base font-bold">Join with Invite Code</h3>
+                <h3 className="text-base font-bold">
+                  Mit Einladungscode beitreten
+                </h3>
                 <p className="sn-text-secondary text-xs">
                   Gib einen 8-stelligen Party-Code ein oder öffne direkt die
                   iPhone-Gastansicht.
@@ -3152,8 +3206,8 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
               </div>
 
               <Input
-                label="Invite Code"
-                placeholder="Enter 8-character code"
+                label="Einladungscode"
+                placeholder="8-stelligen Code eingeben"
                 value={joinCodeInput}
                 onChange={(e) => {
                   setJoinCodeInput(e.target.value.toUpperCase());
@@ -3168,7 +3222,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                     void handleJoinByCode();
                   }}
                 >
-                  {isJoiningByCode ? 'Joining...' : 'Join with Invite Code'}
+                  {isJoiningByCode ? 'Trete bei…' : 'Mit Code beitreten'}
                 </Button>
                 {joinCodeInput.trim().length >= 4 ? (
                   <Button
@@ -3193,7 +3247,8 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
         <div className="flex items-center justify-between">
           <div>
             <h3 className="text-base font-bold">
-              Your Active &amp; Invited Jam Sessions ({String(sessions.length)})
+              Deine aktiven &amp; eingeladenen Sessions (
+              {String(sessions.length)})
             </h3>
             <p className="sn-text-secondary text-xs">
               {isRemoteMode
@@ -3207,7 +3262,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
               void jamsQuery.refetch();
             }}
           >
-            Refresh
+            Aktualisieren
           </Button>
         </div>
 
@@ -3218,7 +3273,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
           </div>
         ) : sessions.length === 0 ? (
           <div className="rounded-xl border border-white/10 bg-black/20 p-6 text-center">
-            <p className="font-semibold">No active Jam sessions</p>
+            <p className="font-semibold">Keine aktiven Sessions</p>
             <p className="sn-text-secondary mt-1 text-xs">
               {isRemoteMode
                 ? 'Starte oben eine neue Remote-Session oder nutze die Direkt-Steuerung.'
@@ -3236,16 +3291,15 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                 >
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
-                      <span className="rounded bg-[#fa243c]/20 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-[#ff5e78]">
+                      <span className="rounded bg-brand/20 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-brand-light">
                         {item.myRole ?? (item.isInvited ? 'INVITED' : 'MEMBER')}
                       </span>
                     </div>
                     <h4 className="font-bold">{item.name}</h4>
                     <p className="sn-text-secondary text-xs">
                       Host: {item.hostUsername} ·{' '}
-                      {String(item.participantCount)} participant
-                      {item.participantCount === 1 ? '' : 's'} ·{' '}
-                      {item.isPlaying ? 'Playing' : 'Paused'}
+                      {String(item.participantCount)} Teilnehmer ·{' '}
+                      {item.isPlaying ? 'Spielt' : 'Pausiert'}
                     </p>
                   </div>
 
@@ -3260,7 +3314,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                         ? isRemoteMode
                           ? 'Admin Remote öffnen'
                           : 'Party-Raum öffnen'
-                        : 'Accept & Join'}
+                        : 'Annehmen & beitreten'}
                     </Button>
                   </div>
                 </div>

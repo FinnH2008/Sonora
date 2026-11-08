@@ -1673,7 +1673,7 @@ function StudioShellFrame({
             title={`Profil & Einstellungen (${user.username})`}
             className="flex items-center gap-2 pl-1 pr-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] active:scale-95 border border-white/[0.08] transition-all duration-200 cursor-pointer"
           >
-            <span className="w-6 h-6 rounded-full bg-gradient-to-tr from-[#fa243c] to-[#ff6b81] text-white font-semibold text-[11px] flex items-center justify-center shadow-sm">
+            <span className="w-6 h-6 rounded-full bg-gradient-to-tr from-brand to-[#ff6b81] text-white font-semibold text-[11px] flex items-center justify-center shadow-sm">
               {userInitials}
             </span>
             <span className="hidden sm:inline text-xs font-medium text-white/90">
