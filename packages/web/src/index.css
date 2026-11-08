@@ -999,6 +999,8 @@ body {
 }
 
 .sn-eq-node {
+  transform-box: fill-box;
+  transform-origin: center;
   transition: transform 120ms ease;
 }
 

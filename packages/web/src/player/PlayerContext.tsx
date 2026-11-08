@@ -332,6 +332,10 @@ export function PlayerProvider({
   );
   const [eqCategory, setEqCategory] = useState<EqPresetCategory>('all');
   const [isDraggingEqNode, setIsDraggingEqNode] = useState(false);
+  const [dragPointerNorm, setDragPointerNorm] = useState<{
+    normX: number;
+    normY: number;
+  } | null>(null);
   const [spectrumBars, setSpectrumBars] = useState<number[]>(() =>
     new Array<number>(32).fill(0),
   );
@@ -367,16 +371,21 @@ export function PlayerProvider({
       if (rect.width <= 0 || rect.height <= 0) return;
       const padX = 24;
       const padY = 18;
-      const usableW = Math.max(1, rect.width - padX * 2);
-      const usableH = Math.max(1, rect.height - padY * 2);
-      const normX = Math.max(
-        0,
-        Math.min(1, (clientX - rect.left - padX) / usableW),
-      );
-      const normY = Math.max(
-        0,
-        Math.min(1, (clientY - rect.top - padY) / usableH),
-      );
+      const plotW = 372;
+      const plotH = 120;
+
+      let svgX = ((clientX - rect.left) / rect.width) * 420;
+      let svgY = ((clientY - rect.top) / rect.height) * 156;
+      const ctm = svg.getScreenCTM?.();
+      if (ctm && ctm.a !== 0 && ctm.d !== 0) {
+        const inv = ctm.inverse();
+        svgX = clientX * inv.a + clientY * inv.c + inv.e;
+        svgY = clientX * inv.b + clientY * inv.d + inv.f;
+      }
+
+      const normX = Math.max(0, Math.min(1, (svgX - padX) / plotW));
+      const normY = Math.max(0, Math.min(1, (svgY - padY) / plotH));
+      setDragPointerNorm({ normX, normY });
       void effectsControllerRef.current?.resumeOnGesture();
       setActivePreset((prev) => {
         const baseDef =
@@ -2548,11 +2557,19 @@ export function PlayerProvider({
                               )
                               .join(' ');
                             const areaPath = `${linePath} L ${String(padX + plotW)} ${String(zeroY)} L ${String(padX)} ${String(zeroY)} Z`;
+                            const effectiveNormX =
+                              isDraggingEqNode && dragPointerNorm
+                                ? dragPointerNorm.normX
+                                : nodeInfo.normX;
+                            const effectiveNormY =
+                              isDraggingEqNode && dragPointerNorm
+                                ? dragPointerNorm.normY
+                                : nodeInfo.normY;
                             const nodeX = Number(
-                              (padX + nodeInfo.normX * plotW).toFixed(1),
+                              (padX + effectiveNormX * plotW).toFixed(1),
                             );
                             const nodeY = Number(
-                              (padY + nodeInfo.normY * plotH).toFixed(1),
+                              (padY + effectiveNormY * plotH).toFixed(1),
                             );
                             const visiblePresets =
                               BUILT_IN_AUDIO_PRESETS.filter(
@@ -2637,7 +2654,8 @@ export function PlayerProvider({
                                   <svg
                                     ref={eqStageRef}
                                     viewBox="0 0 420 156"
-                                    className="w-full h-36 select-none"
+                                    preserveAspectRatio="none"
+                                    className="w-full h-36 select-none cursor-crosshair"
                                     role="application"
                                     aria-label={`Interaktive EQ-Frequenzkurve (${nodeInfo.xLabel} / ${nodeInfo.yLabel})`}
                                     onPointerDown={(e) => {
@@ -2662,9 +2680,11 @@ export function PlayerProvider({
                                         );
                                       }
                                       setIsDraggingEqNode(false);
+                                      setDragPointerNorm(null);
                                     }}
                                     onPointerCancel={() => {
                                       setIsDraggingEqNode(false);
+                                      setDragPointerNorm(null);
                                     }}
                                   >
                                     <defs>

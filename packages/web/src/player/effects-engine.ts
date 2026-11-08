@@ -488,32 +488,53 @@ export interface InteractiveEqNodeInfo {
   hudText: string;
 }
 
+function valueToNorm(val: number, min: number, max: number): number {
+  if (max <= min) return 0.5;
+  return clampNumberToRange((val - min) / (max - min), 0, 1, 0.5);
+}
+
+function valueToNormY(val: number, min: number, max: number): number {
+  return 1 - valueToNorm(val, min, max);
+}
+
+function normToValue(
+  norm: number,
+  min: number,
+  max: number,
+  step: number,
+): number {
+  const clamped = clampNumberToRange(norm, 0, 1, 0.5);
+  const raw = min + (max - min) * clamped;
+  const stepped = Math.round(raw / step) * step;
+  return Number(clampNumberToRange(stepped, min, max, min).toFixed(4));
+}
+
+function normYToValue(
+  normY: number,
+  min: number,
+  max: number,
+  step: number,
+): number {
+  return normToValue(1 - clampNumberToRange(normY, 0, 1, 0.5), min, max, step);
+}
+
 /**
  * Resolves the draggable XY control point position (0..1) and live HUD tooltip for the active preset.
+ * Uses the exact inverse mapping of `mapInteractiveEqDragToParameters` so the node stays 1:1 with the cursor.
  */
 export function resolveInteractiveEqNode(
   def: AudioEffectPresetDefinition,
   spec: ResolvedAudioGraphSpec,
 ): InteractiveEqNodeInfo {
   const p = def.parameters;
-  const minLog = Math.log10(20);
-  const maxLog = Math.log10(20000);
-  const hzToNormX = (hz: number) =>
-    clampNumberToRange(
-      (Math.log10(Math.max(20, Math.min(20000, hz))) - minLog) /
-        (maxLog - minLog),
-      0.05,
-      0.95,
-      0.5,
-    );
 
   switch (def.presetId) {
     case 'bass-boost': {
       const hz = p['lowShelfHz'] ?? spec.lowShelfHz;
       const db = p['lowShelfGainDb'] ?? spec.lowShelfGainDb;
       return {
-        normX: hzToNormX(hz),
-        normY: clampNumberToRange(0.5 - (db / 12) * 0.4, 0.08, 0.5, 0.28),
+        normX: valueToNorm(hz, 40, 200),
+        normY: valueToNormY(db, 0, 12),
         xLabel: 'Sub-Frequenz',
         yLabel: 'Bass-Boost',
         hudText: `${String(Math.round(hz))} Hz · +${db.toFixed(1)} dB`,
@@ -523,8 +544,8 @@ export function resolveInteractiveEqNode(
       const lp = p['lowpassHz'] ?? spec.lowpassHz;
       const wet = p['wetMix'] ?? spec.reverbWetMix;
       return {
-        normX: hzToNormX(lp),
-        normY: clampNumberToRange(0.85 - wet * 0.75, 0.1, 0.85, 0.55),
+        normX: valueToNorm(lp, 1500, 12000),
+        normY: valueToNormY(wet, 0, 1),
         xLabel: 'High-Cut Filter',
         yLabel: 'Hall-Mix',
         hudText: `${(lp / 1000).toFixed(1)} kHz · ${String(Math.round(wet * 100))}% Hall`,
@@ -533,11 +554,9 @@ export function resolveInteractiveEqNode(
     case 'nightcore': {
       const rate = p['playbackRate'] ?? spec.playbackRate;
       const air = p['highShelfGainDb'] ?? spec.highShelfGainDb;
-      const normX = clampNumberToRange((rate - 1.1) / 0.25, 0.08, 0.92, 0.5);
-      const normY = clampNumberToRange(0.5 - (air / 6) * 0.38, 0.1, 0.75, 0.38);
       return {
-        normX,
-        normY,
+        normX: valueToNorm(rate, 1.1, 1.35),
+        normY: valueToNormY(air, -3, 6),
         xLabel: 'Tempo & Pitch',
         yLabel: 'Air-Glanz',
         hudText: `${rate.toFixed(2)}× · ${air >= 0 ? '+' : ''}${air.toFixed(1)} dB Air`,
@@ -547,8 +566,8 @@ export function resolveInteractiveEqNode(
       const lp = p['lowpassHz'] ?? spec.lowpassHz;
       const drive = p['drive'] ?? spec.saturationDrive;
       return {
-        normX: hzToNormX(lp),
-        normY: clampNumberToRange(0.85 - drive * 0.72, 0.12, 0.85, 0.6),
+        normX: valueToNorm(lp, 2200, 6000),
+        normY: valueToNormY(drive, 0, 1),
         xLabel: 'Band-Limit',
         yLabel: 'Tape-Wärme',
         hudText: `${(lp / 1000).toFixed(1)} kHz · ${String(Math.round(drive * 100))}% Drive`,
@@ -558,8 +577,8 @@ export function resolveInteractiveEqNode(
       const rot = p['rotationHz'] ?? spec.panRotationHz;
       const depth = p['panDepth'] ?? spec.panDepth;
       return {
-        normX: clampNumberToRange((rot - 0.03) / 0.47, 0.08, 0.92, 0.25),
-        normY: clampNumberToRange(0.85 - depth * 0.72, 0.12, 0.85, 0.22),
+        normX: valueToNorm(rot, 0.03, 0.5),
+        normY: valueToNormY(depth, 0, 1),
         xLabel: 'Orbit-Tempo',
         yLabel: '360° Tiefe',
         hudText: `${rot.toFixed(2)} Hz · ${String(Math.round(depth * 100))}% Orbit`,
@@ -569,8 +588,8 @@ export function resolveInteractiveEqNode(
       const damp = p['dampingHz'] ?? spec.reverbDampingHz;
       const wet = p['wetMix'] ?? spec.reverbWetMix;
       return {
-        normX: hzToNormX(damp),
-        normY: clampNumberToRange(0.85 - wet * 0.8, 0.12, 0.85, 0.5),
+        normX: valueToNorm(damp, 2000, 12000),
+        normY: valueToNormY(wet, 0, 0.85),
         xLabel: 'Raum-Glanz',
         yLabel: 'Kathedralen-Hall',
         hudText: `${(damp / 1000).toFixed(1)} kHz · ${String(Math.round(wet * 100))}% Hall`,
@@ -580,8 +599,8 @@ export function resolveInteractiveEqNode(
       const lp = p['lowpassHz'] ?? spec.lowpassHz;
       const mix = p['chorusMix'] ?? spec.modDelayMix;
       return {
-        normX: hzToNormX(lp),
-        normY: clampNumberToRange(0.85 - mix * 0.9, 0.12, 0.85, 0.5),
+        normX: valueToNorm(lp, 1800, 9000),
+        normY: valueToNormY(mix, 0, 0.7),
         xLabel: 'Warm Low-Pass',
         yLabel: 'Chorus-Tiefe',
         hudText: `${(lp / 1000).toFixed(1)} kHz · ${String(Math.round(mix * 100))}% Chorus`,
@@ -591,8 +610,8 @@ export function resolveInteractiveEqNode(
       const lp = p['lowpassHz'] ?? spec.lowpassHz;
       const wet = p['wetMix'] ?? spec.reverbWetMix;
       return {
-        normX: hzToNormX(lp),
-        normY: clampNumberToRange(0.85 - wet * 0.85, 0.12, 0.85, 0.55),
+        normX: valueToNorm(lp, 200, 1200),
+        normY: valueToNormY(wet, 0, 0.8),
         xLabel: 'Tauch-Filter',
         yLabel: 'Ozean-Hall',
         hudText: `${String(Math.round(lp))} Hz · ${String(Math.round(wet * 100))}% Tiefe`,
@@ -602,8 +621,8 @@ export function resolveInteractiveEqNode(
       const lp = p['lowpassHz'] ?? spec.lowpassHz;
       const drive = p['drive'] ?? spec.saturationDrive;
       return {
-        normX: hzToNormX(lp),
-        normY: clampNumberToRange(0.85 - drive * 0.72, 0.12, 0.85, 0.5),
+        normX: valueToNorm(lp, 2000, 4500),
+        normY: valueToNormY(drive, 0.1, 1.0),
         xLabel: 'Radio-Bandbreite',
         yLabel: 'Röhren-Drive',
         hudText: `${(lp / 1000).toFixed(1)} kHz · ${String(Math.round(drive * 100))}% Drive`,
@@ -613,8 +632,8 @@ export function resolveInteractiveEqNode(
       const anchor = p['bassAnchorHz'] ?? spec.bassAnchorHz;
       const cut = p['vocalReduction'] ?? spec.vocalReduction;
       return {
-        normX: hzToNormX(anchor),
-        normY: clampNumberToRange(0.85 - cut * 0.72, 0.12, 0.85, 0.3),
+        normX: valueToNorm(anchor, 80, 250),
+        normY: valueToNormY(cut, 0, 1),
         xLabel: 'Bass-Anker',
         yLabel: 'Vocal-Reduktion',
         hudText: `${String(Math.round(anchor))} Hz · ${String(Math.round(cut * 100))}% Vocal-Cut`,
@@ -624,8 +643,8 @@ export function resolveInteractiveEqNode(
       const rate = p['playbackRate'] ?? spec.playbackRate;
       const pitch = p['pitchSemitones'] ?? 0;
       return {
-        normX: clampNumberToRange((rate - 0.5) / 1.5, 0.08, 0.92, 0.33),
-        normY: clampNumberToRange(0.5 - (pitch / 12) * 0.38, 0.1, 0.9, 0.5),
+        normX: valueToNorm(rate, 0.5, 2.0),
+        normY: valueToNormY(pitch, -12, 12),
         xLabel: 'Geschwindigkeit',
         yLabel: 'Tonhöhe',
         hudText: `${rate.toFixed(2)}× · ${pitch >= 0 ? '+' : ''}${String(pitch)} Halbtöne`,
@@ -634,11 +653,11 @@ export function resolveInteractiveEqNode(
     case 'off':
     default:
       return {
-        normX: hzToNormX(85),
+        normX: valueToNorm(85, 40, 200),
         normY: 0.5,
         xLabel: 'Frequenz',
         yLabel: 'Verstärkung',
-        hudText: 'Studio Original · Knoten ziehen für Live-Bass-Boost',
+        hudText: 'Studio Original · Punkt ziehen für Live-EQ',
       };
   }
 }
@@ -660,98 +679,85 @@ export function mapInteractiveEqDragToParameters(
   const effectiveId: BuiltInAudioPresetId =
     presetId === 'off' ? 'bass-boost' : presetId;
 
-  const lerpStep = (min: number, max: number, step: number, t: number) => {
-    const raw = min + (max - min) * clampNumberToRange(t, 0, 1, 0.5);
-    const stepped = Math.round(raw / step) * step;
-    return Number(clampNumberToRange(stepped, min, max, min).toFixed(3));
-  };
-
-  const strengthFromY = clampNumberToRange((0.85 - cy) / 0.75, 0, 1, 0.5);
-
   switch (effectiveId) {
     case 'bass-boost':
       return {
         targetPresetId: 'bass-boost',
         updates: {
-          lowShelfHz: lerpStep(40, 200, 5, cx),
-          lowShelfGainDb: lerpStep(
-            0,
-            12,
-            0.5,
-            clampNumberToRange((0.55 - cy) / 0.45, 0, 1, 0.5),
-          ),
+          lowShelfHz: normToValue(cx, 40, 200, 1),
+          lowShelfGainDb: normYToValue(cy, 0, 12, 0.1),
         },
       };
     case 'slowed-reverb':
       return {
         targetPresetId: 'slowed-reverb',
         updates: {
-          lowpassHz: lerpStep(1500, 12000, 100, cx),
-          wetMix: lerpStep(0, 1, 0.02, strengthFromY),
+          lowpassHz: normToValue(cx, 1500, 12000, 50),
+          wetMix: normYToValue(cy, 0, 1, 0.01),
         },
       };
     case 'nightcore':
       return {
         targetPresetId: 'nightcore',
         updates: {
-          playbackRate: lerpStep(1.1, 1.35, 0.01, cx),
-          highShelfGainDb: lerpStep(-3, 6, 0.5, 1 - cy),
+          playbackRate: normToValue(cx, 1.1, 1.35, 0.01),
+          highShelfGainDb: normYToValue(cy, -3, 6, 0.1),
         },
       };
     case 'lofi':
       return {
         targetPresetId: 'lofi',
         updates: {
-          lowpassHz: lerpStep(2200, 6000, 100, cx),
-          drive: lerpStep(0, 1, 0.05, strengthFromY),
+          lowpassHz: normToValue(cx, 2200, 6000, 25),
+          drive: normYToValue(cy, 0, 1, 0.01),
         },
       };
     case '8d-audio':
       return {
         targetPresetId: '8d-audio',
         updates: {
-          rotationHz: lerpStep(0.03, 0.5, 0.01, cx),
-          panDepth: lerpStep(0, 1, 0.05, strengthFromY),
+          rotationHz: normToValue(cx, 0.03, 0.5, 0.01),
+          panDepth: normYToValue(cy, 0, 1, 0.01),
         },
       };
     case 'concert-hall':
       return {
         targetPresetId: 'concert-hall',
         updates: {
-          dampingHz: lerpStep(2000, 12000, 250, cx),
-          wetMix: lerpStep(0, 0.85, 0.02, strengthFromY),
+          dampingHz: normToValue(cx, 2000, 12000, 50),
+          wetMix: normYToValue(cy, 0, 0.85, 0.01),
         },
       };
     case 'vaporwave':
       return {
         targetPresetId: 'vaporwave',
         updates: {
-          lowpassHz: lerpStep(1800, 9000, 100, cx),
-          chorusMix: lerpStep(0, 0.7, 0.05, strengthFromY),
+          lowpassHz: normToValue(cx, 1800, 9000, 50),
+          chorusMix: normYToValue(cy, 0, 0.7, 0.01),
         },
       };
     case 'underwater':
       return {
         targetPresetId: 'underwater',
         updates: {
-          lowpassHz: lerpStep(200, 1200, 20, cx),
-          wetMix: lerpStep(0, 0.8, 0.05, strengthFromY),
+          lowpassHz: normToValue(cx, 200, 1200, 10),
+          wetMix: normYToValue(cy, 0, 0.8, 0.01),
         },
       };
     case 'telephone-radio':
       return {
         targetPresetId: 'telephone-radio',
         updates: {
-          lowpassHz: lerpStep(2000, 4500, 100, cx),
-          drive: lerpStep(0.1, 1.0, 0.05, strengthFromY),
+          lowpassHz: normToValue(cx, 2000, 4500, 25),
+          drive: normYToValue(cy, 0.1, 1.0, 0.01),
         },
       };
     case 'mono-karaoke':
       return {
         targetPresetId: 'mono-karaoke',
         updates: {
-          bassAnchorHz: lerpStep(80, 250, 5, cx),
-          vocalReduction: lerpStep(0, 1, 0.05, strengthFromY),
+          bassAnchorHz: normToValue(cx, 80, 250, 1),
+          vocalReduction: normYToValue(cy, 0, 1, 0.01),
         },
       };
     case 'manual-speed-pitch':
@@ -759,8 +765,8 @@ export function mapInteractiveEqDragToParameters(
       return {
         targetPresetId: 'manual-speed-pitch',
         updates: {
-          playbackRate: lerpStep(0.5, 2.0, 0.05, cx),
-          pitchSemitones: lerpStep(-12, 12, 1, 1 - cy),
+          playbackRate: normToValue(cx, 0.5, 2.0, 0.01),
+          pitchSemitones: normYToValue(cy, -12, 12, 0.25),
         },
       };
   }

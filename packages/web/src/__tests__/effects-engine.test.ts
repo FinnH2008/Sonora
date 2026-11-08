@@ -394,5 +394,32 @@ describe('Web Audio Effect Presets & OfflineAudioContext DSP Engine', () => {
     expect(mappedSlowed.targetPresetId).toBe('slowed-reverb');
     expect(mappedSlowed.updates['lowpassHz']).toBeGreaterThanOrEqual(1500);
     expect(mappedSlowed.updates['wetMix']).toBeGreaterThan(0.3);
+
+    // Verify 1:1 cursor-to-node round-trip across all presets (no mouse offset)
+    for (const entry of BUILT_IN_AUDIO_PRESETS) {
+      if (entry.presetId === 'off') continue;
+      for (const [dragX, dragY] of [
+        [0.25, 0.25],
+        [0.65, 0.7],
+      ] as const) {
+        const mapped = mapInteractiveEqDragToParameters(
+          entry.presetId,
+          dragX,
+          dragY,
+        );
+        const updatedDef = normalizeAudioPresetDefinition({
+          ...entry.defaultDefinition,
+          presetId: mapped.targetPresetId,
+          parameters: {
+            ...entry.defaultDefinition.parameters,
+            ...mapped.updates,
+          },
+        });
+        const updatedSpec = resolveEffectiveGraphSpec(updatedDef);
+        const resolvedNode = resolveInteractiveEqNode(updatedDef, updatedSpec);
+        expect(resolvedNode.normX).toBeCloseTo(dragX, 1);
+        expect(resolvedNode.normY).toBeCloseTo(dragY, 1);
+      }
+    }
   });
 });
