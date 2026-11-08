@@ -1204,3 +1204,230 @@ input[type='checkbox']:focus-visible,
 [data-theme='light'] .sn-slider::-moz-range-track {
   background-color: rgba(0, 0, 0, 0.15);
 }
+
+/* ==========================================================================
+   Design Tokens v2 — Apple-Music-inspired type scale, elevation & primitives
+   ========================================================================== */
+:root {
+  --sn-radius-2xl: 1.75rem; /* 28px */
+  --sn-space-10: 2.5rem;
+  --sn-space-12: 3rem;
+
+  --sn-elevation-1: 0 1px 2px rgba(0, 0, 0, 0.18), 0 2px 8px rgba(0, 0, 0, 0.16);
+  --sn-elevation-2: 0 4px 16px rgba(0, 0, 0, 0.28), 0 12px 40px rgba(0, 0, 0, 0.24);
+  --sn-elevation-3: 0 12px 32px rgba(0, 0, 0, 0.36), 0 32px 80px rgba(0, 0, 0, 0.32);
+}
+
+[data-theme='light'] {
+  --sn-elevation-1: 0 1px 2px rgba(0, 0, 0, 0.06), 0 2px 8px rgba(0, 0, 0, 0.05);
+  --sn-elevation-2: 0 4px 16px rgba(0, 0, 0, 0.08), 0 12px 40px rgba(0, 0, 0, 0.08);
+  --sn-elevation-3: 0 12px 32px rgba(0, 0, 0, 0.12), 0 32px 80px rgba(0, 0, 0, 0.12);
+}
+
+/* Type scale: Large Title 34 · Title 22 · Headline 17 · Body 15 · Caption 12 */
+.sn-title-lg {
+  font-size: 2.125rem;
+  line-height: 1.12;
+  font-weight: 700;
+  letter-spacing: -0.022em;
+  color: var(--sn-text-primary);
+}
+
+.sn-title {
+  font-size: 1.375rem;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.016em;
+  color: var(--sn-text-primary);
+}
+
+.sn-headline {
+  font-size: 1.0625rem;
+  line-height: 1.3;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--sn-text-primary);
+}
+
+.sn-body {
+  font-size: 0.9375rem;
+  line-height: 1.45;
+  color: var(--sn-text-secondary);
+}
+
+.sn-caption {
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--sn-text-muted);
+}
+
+.sn-eyebrow {
+  font-size: 0.6875rem;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--sn-accent);
+}
+
+@media (max-width: 640px) {
+  .sn-title-lg {
+    font-size: 1.75rem;
+  }
+}
+
+/* Vertical rhythm between page sections */
+.sn-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sn-space-4);
+  margin-block-end: var(--sn-space-8);
+}
+
+.sn-section-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sn-space-3);
+}
+
+.sn-section-link {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--sn-accent);
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+
+.sn-section-link:hover {
+  text-decoration: underline;
+}
+
+/* Hero card: large rounded stage with artwork-tinted gradient */
+.sn-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--sn-radius-2xl);
+  border: 1px solid var(--sn-border-subtle);
+  background-image: linear-gradient(
+    135deg,
+    var(--sn-art-tint) 0%,
+    transparent 70%
+  );
+  background-color: var(--sn-bg-surface);
+  box-shadow: var(--sn-elevation-2);
+}
+
+/* Cover card: artwork-first tile used in grids and carousels */
+.sn-cover-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sn-space-2);
+  min-width: 0;
+  cursor: pointer;
+  text-align: left;
+}
+
+.sn-cover-card .sn-cover-frame {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  border-radius: var(--sn-radius-md);
+  box-shadow: var(--sn-elevation-1);
+  transition:
+    transform var(--sn-duration-fast, 160ms) ease-out,
+    box-shadow var(--sn-duration-fast, 160ms) ease-out;
+}
+
+.sn-cover-card:hover .sn-cover-frame {
+  transform: translateY(-2px);
+  box-shadow: var(--sn-elevation-2);
+}
+
+.sn-cover-card--round .sn-cover-frame {
+  border-radius: 9999px;
+}
+
+/* Horizontal snap carousel */
+.sn-carousel {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(9.5rem, 11rem);
+  gap: var(--sn-space-4);
+  overflow-x: auto;
+  padding-block-end: var(--sn-space-2);
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+}
+
+.sn-carousel::-webkit-scrollbar {
+  display: none;
+}
+
+.sn-carousel > * {
+  scroll-snap-align: start;
+}
+
+/* Small quality chip (Hi-Res / Lossless / DSP) */
+.sn-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.125rem 0.5rem;
+  border-radius: 9999px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--sn-text-secondary);
+  background-color: rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--sn-border-subtle);
+}
+
+[data-theme='light'] .sn-chip {
+  background-color: rgba(0, 0, 0, 0.05);
+}
+
+.sn-chip--accent {
+  color: var(--sn-accent);
+  background-color: var(--sn-accent-soft);
+  border-color: transparent;
+}
+
+/* Mobile bottom tab bar — sits directly above the 5rem mini player */
+.sn-bottom-tabs {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 5rem;
+  z-index: 49;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  padding: 0.25rem 0.5rem;
+  background-color: var(--sn-bg-glass);
+  backdrop-filter: blur(30px) saturate(180%);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  border-top: 1px solid var(--sn-border-subtle);
+}
+
+.sn-bottom-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.125rem;
+  min-height: 2.75rem;
+  border-radius: var(--sn-radius-md);
+  font-size: 0.625rem;
+  font-weight: 600;
+  color: var(--sn-text-muted);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  transition: color 160ms ease-out;
+}
+
+.sn-bottom-tab-active {
+  color: var(--sn-accent);
+}

@@ -918,6 +918,26 @@ function StudioShellFrame({
     studioLiveNavItems[1],
   ].filter((item): item is NavDescriptor => item !== undefined);
 
+  const libraryNavIds = new Set<StudioNavSection>(
+    libraryNavItems.map((item) => item.id),
+  );
+  const isLibraryNavActive = libraryNavIds.has(activeNav);
+  const bottomTabs: {
+    id: StudioNavSection;
+    label: string;
+    match: StudioNavSection[];
+  }[] = [
+    { id: 'overview', label: 'Start', match: ['overview'] },
+    { id: 'search', label: 'Suche', match: ['search'] },
+    {
+      id: 'albums',
+      label: 'Mediathek',
+      match: [...libraryNavIds],
+    },
+    { id: 'jam', label: 'Party', match: ['jam'] },
+    { id: 'remote', label: 'Remote', match: ['remote'] },
+  ];
+
   const selectedAlbumObj = selectedAlbumId
     ? albumById.get(selectedAlbumId)
     : undefined;
@@ -1809,24 +1829,26 @@ function StudioShellFrame({
         <main
           className={`${
             isSidebarCollapsed ? 'lg:ml-20' : 'lg:ml-[264px]'
-          } flex-1 px-5 sm:px-10 py-6 pb-28 max-w-[1600px] w-full transition-[margin-left] duration-300 ease-out`}
+          } flex-1 px-5 sm:px-10 py-6 pb-44 lg:pb-28 max-w-[1600px] w-full transition-[margin-left] duration-300 ease-out`}
         >
-          {/* Compact / Mobile Luxury Navigation Strip */}
-          <div className="mb-6 overflow-x-auto pb-1 lg:hidden">
-            <Tabs
-              ariaLabel="Sonora primary navigation"
-              activeId={activeNav}
-              onChange={(id) => {
-                navigateTo(id as StudioNavSection);
-              }}
-              items={allMobileNavItems.map((item) => ({
-                id: item.id,
-                label: item.label,
-                badge: item.badge,
-                icon: item.icon(activeNav === item.id),
-              }))}
-            />
-          </div>
+          {/* Mobile library sub-navigation (only inside Mediathek sections) */}
+          {isLibraryNavActive ? (
+            <div className="mb-6 overflow-x-auto pb-1 lg:hidden">
+              <Tabs
+                ariaLabel="Mediathek Bereiche"
+                activeId={activeNav}
+                onChange={(id) => {
+                  navigateTo(id as StudioNavSection);
+                }}
+                items={libraryNavItems.map((item) => ({
+                  id: item.id,
+                  label: item.label,
+                  badge: item.badge,
+                  icon: item.icon(activeNav === item.id),
+                }))}
+              />
+            </div>
+          ) : null}
 
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
@@ -1910,6 +1932,30 @@ function StudioShellFrame({
           </AnimatePresence>
         </main>
       </div>
+
+      {/* Mobile bottom tab bar (above the mini player) */}
+      <nav aria-label="Hauptnavigation" className="sn-bottom-tabs lg:hidden">
+        {bottomTabs.map((tab) => {
+          const descriptor = allMobileNavItems.find(
+            (item) => item.id === tab.id,
+          );
+          const isActive = tab.match.includes(activeNav);
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              aria-current={isActive ? 'page' : undefined}
+              onClick={() => {
+                navigateTo(tab.id);
+              }}
+              className={`sn-bottom-tab ${isActive ? 'sn-bottom-tab-active' : ''}`}
+            >
+              {descriptor ? descriptor.icon(isActive) : null}
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </nav>
     </div>
   );
 }

@@ -1174,3 +1174,39 @@ export function ErrorState({
     </div>
   );
 }
+
+/* ==========================================================================
+   12. SectionHeader (Apple-Music-style title with optional "Alle anzeigen")
+   ========================================================================== */
+export interface SectionHeaderProps {
+  title: string;
+  eyebrow?: string | undefined;
+  actionLabel?: string | undefined;
+  onAction?: (() => void) | undefined;
+  level?: 'title' | 'headline' | undefined;
+}
+
+export function SectionHeader({
+  title,
+  eyebrow,
+  actionLabel = 'Alle anzeigen',
+  onAction,
+  level = 'title',
+}: SectionHeaderProps) {
+  const Heading = level === 'title' ? 'h2' : 'h3';
+  return (
+    <div className="sn-section-header">
+      <div className="min-w-0 space-y-1">
+        {eyebrow ? <p className="sn-eyebrow">{eyebrow}</p> : null}
+        <Heading className={level === 'title' ? 'sn-title' : 'sn-headline'}>
+          {title}
+        </Heading>
+      </div>
+      {onAction ? (
+        <button type="button" className="sn-section-link" onClick={onAction}>
+          {actionLabel}
+        </button>
+      ) : null}
+    </div>
+  );
+}
