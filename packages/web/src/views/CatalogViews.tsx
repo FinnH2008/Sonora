@@ -6,8 +6,11 @@ import {
   Button,
   Cover,
   EmptyState,
+  formatTrackHiResBadge,
   Input,
+  isTrackHiRes,
   List,
+  SectionHeader,
   Sheet,
   Skeleton,
   TrackRow,
@@ -189,14 +192,17 @@ export function HomeCatalogView(props: CatalogSharedProps) {
     resume,
   ]);
   const displayedHistoryTracks = showAllTracks ? tracks : tracks.slice(0, 8);
+  const heroTrack = player.currentItem?.track ?? tracks[0] ?? null;
+  const heroMeta = heroTrack ? metaByTrackId[heroTrack.id] : undefined;
+  const heroTint = resolveArtworkTintFromString(
+    heroMeta?.albumTitle ?? heroTrack?.title ?? 'Sonora',
+  );
 
   return (
     <div className="space-y-10">
       {/* Apple Music Page Header */}
       <div className="border-b border-white/[0.07] pb-3.5 flex items-end justify-between gap-4">
-        <h1 className="text-3xl sm:text-[34px] font-bold tracking-tight text-white">
-          Start
-        </h1>
+        <h1 className="sn-title-lg">Start</h1>
         {tracks.length > 0 ? (
           <button
             type="button"
@@ -216,6 +222,70 @@ export function HomeCatalogView(props: CatalogSharedProps) {
           </button>
         ) : null}
       </div>
+
+      {/* Apple Music "Heute für dich" Spotlight Hero Card */}
+      {heroTrack ? (
+        <section
+          className="sn-hero p-5 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-6"
+          data-art-tint={heroTint}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center gap-5 min-w-0 flex-1">
+            <Cover
+              title={heroMeta?.albumTitle ?? heroTrack.title}
+              subtitle={heroMeta?.artistCredit ?? 'Sonora Studio'}
+              src={
+                heroTrack.coverArtPath
+                  ? sonoraApi.getCoverUrl(heroTrack.id, '512')
+                  : null
+              }
+              tint={heroTint}
+              size="lg"
+              className="w-28 h-28 sm:w-36 sm:h-36 rounded-2xl shadow-2xl shrink-0"
+            />
+            <div className="space-y-2 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="sn-eyebrow">Heute für dich</span>
+                <span
+                  className={`sn-chip ${
+                    isTrackHiRes(heroTrack) ? 'sn-chip--accent' : ''
+                  }`}
+                >
+                  {formatTrackHiResBadge(heroTrack)}
+                </span>
+                <span className="sn-chip">DSP: {player.activePreset.name}</span>
+              </div>
+              <h2 className="sn-title truncate">{heroTrack.title}</h2>
+              <p className="sn-body truncate">
+                {heroMeta?.artistCredit ?? 'Sonora Studio'} ·{' '}
+                {heroMeta?.albumTitle ?? 'Studio Master'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <Button
+              variant="primary"
+              onClick={() => {
+                player.playTrack(heroTrack, heroMeta);
+              }}
+            >
+              ▶ Sofort abspielen
+            </Button>
+            {heroTrack.albumId ? (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  if (heroTrack.albumId) {
+                    props.onSelectAlbum(heroTrack.albumId);
+                  }
+                }}
+              >
+                Album öffnen
+              </Button>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
 
       {/* Empty Library Onboarding Callout when 0 tracks */}
       {!isLoading && tracks.length === 0 ? (
@@ -261,13 +331,10 @@ export function HomeCatalogView(props: CatalogSharedProps) {
 
       {/* SECTION 1: WEITERSPIELEN (Borderless Apple Music Artwork Cards) */}
       {resumeCards.length > 0 ? (
-        <section>
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-xl font-bold text-white tracking-tight flex items-center gap-1.5">
-              <span>{resume.fromHistory ? 'Weiterspielen' : 'Entdecken'}</span>
-              <span className="text-studio-muted font-normal text-lg">›</span>
-            </h2>
-          </div>
+        <section className="space-y-4">
+          <SectionHeader
+            title={resume.fromHistory ? 'Weiterspielen' : 'Entdecken'}
+          />
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-6">
             {resumeCards.map((card, cardIdx) => (
@@ -384,13 +451,8 @@ export function HomeCatalogView(props: CatalogSharedProps) {
 
       {/* SECTION 2: ZULETZT HINZUGEFÜGT (Borderless Apple Music Album Grid) */}
       {albums.length > 0 ? (
-        <section>
-          <div className="flex items-center justify-between gap-3 mb-4">
-            <h2 className="text-xl font-bold text-white tracking-tight flex items-center gap-1.5">
-              <span>Zuletzt hinzugefügt</span>
-              <span className="text-studio-muted font-normal text-lg">›</span>
-            </h2>
-          </div>
+        <section className="space-y-4">
+          <SectionHeader title="Zuletzt hinzugefügt" />
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-6">
             {albums.map((album, albumIdx) => {
@@ -463,26 +525,22 @@ export function HomeCatalogView(props: CatalogSharedProps) {
 
       {/* SECTION 3: TOP-TITEL (Clean Apple Music Song List) */}
       {tracks.length > 0 ? (
-        <section>
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-xl font-bold text-white tracking-tight flex items-center gap-1.5">
-              <span>Titel</span>
-              <span className="text-studio-muted font-normal text-lg">›</span>
-            </h2>
-            {tracks.length > 8 ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setShowAllTracks((prev) => !prev);
-                }}
-                className="text-xs text-brand hover:underline font-medium cursor-pointer"
-              >
-                {showAllTracks
-                  ? 'Weniger anzeigen'
-                  : `Alle anzeigen (${String(tracks.length)})`}
-              </button>
-            ) : null}
-          </div>
+        <section className="space-y-3">
+          <SectionHeader
+            title="Titel"
+            actionLabel={
+              showAllTracks
+                ? 'Weniger anzeigen'
+                : `Alle anzeigen (${String(tracks.length)})`
+            }
+            onAction={
+              tracks.length > 8
+                ? () => {
+                    setShowAllTracks((prev) => !prev);
+                  }
+                : undefined
+            }
+          />
 
           <div className="space-y-0.5">
             {displayedHistoryTracks.map((track, idx) => {
@@ -748,6 +806,13 @@ export function ArtistsView(
                 title={track.title}
                 artist={artist.name}
                 album={metaByTrackId[track.id]?.albumTitle}
+                coverSrc={
+                  track.coverArtPath
+                    ? sonoraApi.getCoverUrl(track.id, '128')
+                    : null
+                }
+                codecBadge={track.codec.toUpperCase()}
+                sampleRateHz={track.sampleRateHz}
                 durationSeconds={Math.max(
                   1,
                   Math.round(track.durationMs / 1000),
@@ -780,11 +845,10 @@ export function ArtistsView(
       </div>
 
       {artists.length === 0 ? (
-        <div className="sn-surface p-8 text-center">
-          <p className="sn-text-secondary text-sm">
-            Noch keine Künstler in der Mediathek.
-          </p>
-        </div>
+        <EmptyState
+          title="Noch keine Künstler in der Mediathek"
+          description="Scanne deine Mediathek oder lade die Demo-Mediathek auf der Startseite."
+        />
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-7">
           {artists.map((artist, idx) => {
@@ -996,7 +1060,13 @@ export function AlbumsView(
                         1,
                         Math.round(track.durationMs / 1000),
                       )}
+                      coverSrc={
+                        track.coverArtPath
+                          ? sonoraApi.getCoverUrl(track.id, '128')
+                          : null
+                      }
                       codecBadge={track.codec.toUpperCase()}
+                      sampleRateHz={track.sampleRateHz}
                       isPlaying={player.currentItem?.track.id === track.id}
                       isFavorite={props.favoriteTrackIds.has(track.id)}
                       onPlay={() => {
@@ -1212,13 +1282,10 @@ export function SearchCatalogView(
       </div>
 
       {trimmed.length === 0 ? (
-        <div className="sn-surface p-6 text-center">
-          <p className="sn-text-secondary text-sm">
-            Type a search query above (e.g. &ldquo;Kiasmos&rdquo;,
-            &ldquo;Nils&rdquo;, &ldquo;Horizon&rdquo;, or &ldquo;Spring&rdquo;)
-            to search the catalog.
-          </p>
-        </div>
+        <EmptyState
+          title="Katalog durchsuchen"
+          description="Gib oben einen Suchbegriff ein (z. B. Künstler, Album oder Titel), um die Mediathek in Echtzeit zu durchsuchen."
+        />
       ) : searchQuery.isLoading ? (
         <div className="space-y-2">
           <Skeleton className="h-12 w-full" />
@@ -1228,7 +1295,7 @@ export function SearchCatalogView(
         <div className="space-y-6">
           <section className="space-y-3">
             <h3 className="text-base font-semibold">
-              Matching Tracks ({String(results.tracks.length)})
+              Gefundene Titel ({String(results.tracks.length)})
             </h3>
             {results.tracks.length === 0 ? (
               <p className="sn-text-muted text-xs">Keine passenden Titel.</p>
@@ -1243,11 +1310,17 @@ export function SearchCatalogView(
                       metaByTrackId[track.id]?.artistCredit ?? 'Sonora Studio'
                     }
                     album={metaByTrackId[track.id]?.albumTitle}
+                    coverSrc={
+                      track.coverArtPath
+                        ? sonoraApi.getCoverUrl(track.id, '128')
+                        : null
+                    }
                     durationSeconds={Math.max(
                       1,
                       Math.round(track.durationMs / 1000),
                     )}
                     codecBadge={track.codec.toUpperCase()}
+                    sampleRateHz={track.sampleRateHz}
                     isPlaying={player.currentItem?.track.id === track.id}
                     isFavorite={props.favoriteTrackIds.has(track.id)}
                     onPlay={() => {
@@ -1264,7 +1337,7 @@ export function SearchCatalogView(
 
           <section className="space-y-3">
             <h3 className="text-base font-semibold">
-              Matching Albums ({String(results.albums.length)})
+              Gefundene Alben ({String(results.albums.length)})
             </h3>
             {results.albums.length === 0 ? (
               <p className="sn-text-muted text-xs">Keine passenden Alben.</p>
@@ -1284,7 +1357,7 @@ export function SearchCatalogView(
                         props.onSelectAlbum(al.id);
                       }}
                     >
-                      Open Album
+                      Album öffnen
                     </Button>
                   </div>
                 ))}
@@ -1294,7 +1367,7 @@ export function SearchCatalogView(
 
           <section className="space-y-3">
             <h3 className="text-base font-semibold">
-              Matching Artists ({String(results.artists.length)})
+              Gefundene Künstler ({String(results.artists.length)})
             </h3>
             {results.artists.length === 0 ? (
               <p className="sn-text-muted text-xs">Keine passenden Künstler.</p>
@@ -1314,7 +1387,7 @@ export function SearchCatalogView(
                         props.onSelectArtist(ar.id);
                       }}
                     >
-                      View Artist
+                      Künstler öffnen
                     </Button>
                   </div>
                 ))}

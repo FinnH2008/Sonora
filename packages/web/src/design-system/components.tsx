@@ -673,6 +673,7 @@ export interface TrackRowProps {
   title: string;
   artist: string;
   album?: string | undefined;
+  coverSrc?: string | null | undefined;
   codec?: string | undefined;
   codecBadge?: string | undefined;
   isHiRes?: boolean | undefined;
@@ -698,6 +699,7 @@ export function TrackRow({
   title,
   artist,
   album = 'Studio Master',
+  coverSrc,
   codec,
   codecBadge,
   isHiRes,
@@ -718,6 +720,11 @@ export function TrackRow({
 }: TrackRowProps) {
   const resolvedNum = trackNumber ?? index ?? 1;
   const resolvedCodec = codec ?? codecBadge;
+  const resolvedQualityChip = resolvedCodec
+    ? sampleRateHz && sampleRateHz > 0
+      ? `${resolvedCodec.toUpperCase()} · ${String(Math.round(sampleRateHz / 1000))} kHz`
+      : resolvedCodec.toUpperCase()
+    : null;
   const resolvedHiRes =
     isHiRes ??
     isTrackHiRes({
@@ -768,7 +775,13 @@ export function TrackRow({
           aria-label={isPlaying ? `Pause ${title}` : `Play ${title}`}
           className="sn-row-btn flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg py-0.5 text-left"
         >
-          <Cover title={album} subtitle={artist} tint={tint} size="sm" />
+          <Cover
+            title={album}
+            subtitle={artist}
+            src={coverSrc ?? null}
+            tint={tint}
+            size="sm"
+          />
           <div className="min-w-0 flex-1 grid grid-cols-1 sm:grid-cols-[1.5fr_1fr_1fr] items-center gap-2">
             <div className="min-w-0 flex items-center gap-2">
               <p
@@ -799,15 +812,13 @@ export function TrackRow({
       </div>
 
       <div className="flex shrink-0 items-center gap-2">
-        {resolvedCodec ? (
+        {resolvedQualityChip ? (
           <span
-            className={`hidden rounded px-1.5 py-0.5 text-[10px] font-medium tracking-wide sm:inline-block ${
-              resolvedHiRes
-                ? 'bg-amber-400/10 text-amber-300 border border-amber-400/25'
-                : 'text-studio-muted bg-white/[0.05]'
+            className={`sn-chip hidden sm:inline-flex ${
+              resolvedHiRes ? 'sn-chip--accent' : ''
             }`}
           >
-            {resolvedCodec}
+            {resolvedQualityChip}
           </span>
         ) : null}
 

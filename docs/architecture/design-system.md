@@ -2,25 +2,26 @@
 
 ## 1. Visual Philosophy & Anti-Slop Principles
 
-Sonora's web interface is engineered as a **calm, content-first hi-fi audio workbench**:
+Sonora's web interface is engineered as an **Apple-Music-inspired hi-fi audio workbench with pro studio features**:
 
 - **60–30–10 Surface Hierarchy**:
-  - **60% Canvas (`--sn-bg-canvas`)**: Warm obsidian (`#0c0d10`) in Dark Mode and archival paper (`#f7f6f2`) in Light Mode.
-  - **30% Structural Surfaces (`--sn-bg-elevated` / `--sn-bg-interactive`)**: Hairline-bordered containers (`1px solid var(--sn-border-subtle)`) and interactive controls.
-  - **10% Studio Accent (`--sn-accent`) & Album-Art Ambient Tint (`--sn-art-tint`)**: Warm studio amber (`#e07a3c` dark / `#b85318` light) paired with a low-chroma tint pulled from the active album sleeve.
-- **Zero External Font Requests**: Uses native system font stacks (`--sn-font-sans`, `--sn-font-display`, `--sn-font-mono`) with `font-variant-numeric: tabular-nums` enforced on all track numbers, durations, bitrates, and scrubbers.
-- **Unboxed Metadata**: Track subtitles (`Artist · Album · Codec`) use clean typographic middle-dots (`·`) rather than pill badges.
+  - **60% Canvas (`--sn-bg-canvas`)**: Deep obsidian (`#09090b`) in Dark Mode and alabaster (`#f5f5f7`) in Light Mode.
+  - **30% Structural & Liquid Glass Surfaces (`--sn-bg-surface`, `--sn-bg-elevated`, `--sn-bg-glass`)**: Hairline-bordered containers (`1px solid var(--sn-border-subtle)`), frosted glass bars (`sn-apple-glass`), and interactive controls.
+  - **10% Studio Crimson Accent (`--sn-accent`) & Album-Art Ambient Tint (`--sn-art-tint`)**: Apple Music crimson (`#fa243c` dark / `#d70015` light) paired with a low-chroma tint pulled from the active album sleeve.
+- **Zero External Font Requests**: Uses native system font stacks (`--font-sans`, `--font-mono`) with `font-variant-numeric: tabular-nums` enforced on all track numbers, durations, bitrates, and scrubbers.
+- **Typography Scale (`v2`)**: `.sn-title-lg` (34px/700), `.sn-title` (22px/700), `.sn-headline` (17px/600), `.sn-body` (15px), `.sn-caption` (12px), and `.sn-eyebrow` (11px uppercase crimson).
+- **Surface & Quality Primitives**: `.sn-hero` (spotlight stage with artwork tint), `.sn-cover-card` (hover-elevated artwork tile), `.sn-carousel` (horizontal snap row), and `.sn-chip` / `.sn-chip--accent` (compact quality & DSP pills such as `FLAC · 96 kHz`).
 
 ---
 
 ## 2. WCAG 2.1 AA Contrast Matrix
 
-| Token                 | Role                                   | Dark Value (`#0c0d10`) | Dark Contrast    | Light Value (`#f7f6f2`) | Light Contrast   |
+| Token                 | Role                                   | Dark Value (`#09090b`) | Dark Contrast    | Light Value (`#f5f5f7`) | Light Contrast   |
 | --------------------- | -------------------------------------- | ---------------------- | ---------------- | ----------------------- | ---------------- |
-| `--sn-text-primary`   | Track titles, headings, active labels  | `#f4f3ef`              | **16.8:1** (AAA) | `#141518`               | **16.4:1** (AAA) |
-| `--sn-text-secondary` | Artist & album names, tabs             | `#a6aab4`              | **7.9:1** (AAA)  | `#4e525c`               | **7.4:1** (AAA)  |
-| `--sn-text-muted`     | Durations, codecs, secondary hints     | `#7b808c`              | **4.7:1** (AA)   | `#666b76`               | **4.8:1** (AA)   |
-| `--sn-accent`         | Play CTA, scrubber thumb, active track | `#e07a3c`              | **6.8:1** (AA)   | `#b85318`               | **5.1:1** (AA)   |
+| `--sn-text-primary`   | Track titles, headings, active labels  | `#f5f5f7`              | **17.4:1** (AAA) | `#1d1d1f`               | **16.8:1** (AAA) |
+| `--sn-text-secondary` | Artist & album names, tabs             | `#a1a1aa`              | **7.6:1** (AAA)  | `#515154`               | **7.5:1** (AAA)  |
+| `--sn-text-muted`     | Durations, codecs, secondary hints     | `#7e7e87`              | **4.8:1** (AA)   | `#6e6e73`               | **4.8:1** (AA)   |
+| `--sn-accent`         | Play CTA, scrubber thumb, active track | `#fa243c`              | **5.4:1** (AA)   | `#d70015`               | **5.3:1** (AA)   |
 
 ---
 

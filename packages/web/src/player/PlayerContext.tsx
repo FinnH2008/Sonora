@@ -1643,6 +1643,57 @@ export function PlayerProvider({
                   </span>
                 </button>
 
+                <div className="hidden xl:inline-flex items-center gap-1 rounded-full bg-white/[0.05] border border-white/[0.08] p-0.5">
+                  <button
+                    type="button"
+                    aria-label="Lyrics im Vollbild öffnen"
+                    title="Lyrics anzeigen"
+                    onClick={() => {
+                      setSheetTab('lyrics');
+                      setPlayerSheetOpen(true);
+                    }}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
+                      isPlayerSheetOpen && sheetTab === 'lyrics'
+                        ? 'bg-brand text-white'
+                        : 'text-studio-muted hover:text-white'
+                    }`}
+                  >
+                    Lyrics
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Warteschlange im Vollbild öffnen"
+                    title="Warteschlange anzeigen"
+                    onClick={() => {
+                      setSheetTab('queue');
+                      setPlayerSheetOpen(true);
+                    }}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
+                      isPlayerSheetOpen && sheetTab === 'queue'
+                        ? 'bg-brand text-white'
+                        : 'text-studio-muted hover:text-white'
+                    }`}
+                  >
+                    Liste ({String(queue.items.length)})
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Klang & EQ im Vollbild öffnen"
+                    title="Klang & EQ öffnen"
+                    onClick={() => {
+                      setSheetTab('effects');
+                      setPlayerSheetOpen(true);
+                    }}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
+                      isPlayerSheetOpen && sheetTab === 'effects'
+                        ? 'bg-brand text-white'
+                        : 'text-studio-muted hover:text-white'
+                    }`}
+                  >
+                    EQ
+                  </button>
+                </div>
+
                 <div className="hidden lg:flex items-center gap-2">
                   <button
                     type="button"
