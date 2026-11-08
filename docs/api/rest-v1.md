@@ -116,7 +116,8 @@ Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/
 
 ### Admin Control (`requireAdmin`)
 
-- `GET /api/v1/admin/libraries` & `POST /api/v1/admin/libraries`: List and register library root directories.
+- `GET /api/v1/admin/fs/browse?path=<subpath>`: Browses directories inside `MEDIA_ROOT` with `fs.realpathSync` containment checks and recursive audio file counts (`countAudioFilesRecursive`).
+- `GET /api/v1/admin/libraries`, `POST /api/v1/admin/libraries`, `PATCH /api/v1/admin/libraries/:id`, & `DELETE /api/v1/admin/libraries/:id`: List, idempotently register, enable/disable, and delete library root directories (cleaning up associated tracks, `tracks_fts` entries, and orphaned albums/artists/genres).
 - `POST /api/v1/admin/libraries/:id/scan`: Triggers an incremental library scan via `BackgroundScanManager` and logs `admin.scan_triggered` to `audit_log`.
 - `GET /api/v1/admin/scans` & `GET /api/v1/admin/scans/:id`: Inspect scan run history, active scan progress, and per-file scan errors.
 - `GET /api/v1/admin/analysis/status`, `POST /api/v1/admin/analysis/start`, & `POST /api/v1/admin/analysis/pause`: Inspect, trigger/resume, and pause background audio feature & embedding analysis.

@@ -20,8 +20,8 @@
 
 1. Clone the repository and place your audio files into `./music` (or set `MUSIC_HOST_PATH=/path/to/your/music` in `.env`):
    ```bash
-   git clone https://github.com/sonora-org/sonora.git
-   cd sonora
+   git clone https://github.com/FinnH2008/Sonora---Audio.git
+   cd Sonora---Audio
    mkdir -p music data
    ```
 2. Launch the server:

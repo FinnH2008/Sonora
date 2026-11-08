@@ -48,4 +48,4 @@ graph TD
 
 ### 6. `@sonora/web`
 
-- **Responsibility**: Mobile-first React 19 + TanStack Query PWA with CSS variable design tokens (light/dark themes persisted in `localStorage`), decoupled playback clock (`PlayerTimeContext`), code-split secondary views, component gallery, gapless/preload playback engine with Media Session API, first-run onboarding wizard, library browser (`TitlesView`, `CatalogViews`), and admin console.
+- **Responsibility**: Mobile-first React 19 + TanStack Query PWA with CSS variable design tokens v2 (`docs/architecture/design-system.md`), decoupled playback clock (`PlayerTimeContext`), Web Audio DSP & 10-band parametric EQ engine, separated Party Mode (`party`) and Admin Remote (`remote`) views (`views/jam/{JamLobby,PartyGuestMobileView}.tsx`), mobile bottom tab bar, gapless/preload playback engine with Media Session API, first-run onboarding wizard, library browser (`TitlesView`, `CatalogViews`), and admin console.
