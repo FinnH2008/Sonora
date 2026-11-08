@@ -394,6 +394,378 @@ export function resolveEffectiveGraphSpec(
   };
 }
 
+export interface EqCurvePoint {
+  freqHz: number;
+  gainDb: number;
+  /** Normalized 0..1 logarithmic horizontal position (20 Hz -> 0, 20 kHz -> 1). */
+  normX: number;
+  /** Normalized 0..1 vertical position (+12 dB -> 0.08, 0 dB -> 0.5, -18 dB -> 0.94). */
+  normY: number;
+}
+
+/**
+ * Computes a logarithmic 20 Hz – 20 kHz frequency response curve in dB for the resolved DSP graph.
+ */
+export function computeEqFrequencyResponseCurve(
+  spec: ResolvedAudioGraphSpec,
+  pointCount = 48,
+): ReadonlyArray<EqCurvePoint> {
+  const safeCount = Math.max(8, Math.min(128, Math.floor(pointCount)));
+  const minLog = Math.log10(20);
+  const maxLog = Math.log10(20000);
+  const points: EqCurvePoint[] = [];
+
+  for (let i = 0; i < safeCount; i += 1) {
+    const normX = i / (safeCount - 1);
+    const freqHz = 10 ** (minLog + normX * (maxLog - minLog));
+
+    let gainDb = 0;
+    if (!spec.bypassed) {
+      // 1. High-pass 2nd-order roll-off (12 dB/oct below highpassHz)
+      if (spec.highpassHz > 22) {
+        const ratio = spec.highpassHz / Math.max(10, freqHz);
+        gainDb -= 10 * Math.log10(1 + ratio ** 4);
+      }
+
+      // 2. Low-shelf transition around lowShelfHz
+      if (Math.abs(spec.lowShelfGainDb) > 0.05) {
+        const shelfShape =
+          1 / (1 + (freqHz / Math.max(20, spec.lowShelfHz)) ** 2.2);
+        gainDb += spec.lowShelfGainDb * shelfShape;
+      }
+
+      // 3. Low-pass 2nd-order roll-off (12 dB/oct above lowpassHz)
+      if (spec.lowpassHz < 19500) {
+        const ratio = freqHz / Math.max(80, spec.lowpassHz);
+        gainDb -= 10 * Math.log10(1 + ratio ** 4);
+      }
+
+      // 4. High-shelf air presence around highShelfHz
+      if (Math.abs(spec.highShelfGainDb) > 0.05) {
+        const airShape =
+          1 / (1 + (Math.max(500, spec.highShelfHz) / freqHz) ** 2.2);
+        gainDb += spec.highShelfGainDb * airShape;
+      }
+
+      // 5. Subtle mid-presence warmth when tape/tube saturation is active
+      if (spec.saturationDrive > 0.02) {
+        const midBell = Math.exp(-0.5 * (Math.log10(freqHz / 850) / 0.45) ** 2);
+        gainDb += spec.saturationDrive * 3.2 * midBell;
+      }
+
+      // 6. Subtle spatial/reverb shimmer indicator in upper-mid contour
+      if (spec.reverbWetMix > 0.02) {
+        const hallBell = Math.exp(
+          -0.5 * (Math.log10(freqHz / 2400) / 0.55) ** 2,
+        );
+        gainDb += spec.reverbWetMix * 2.4 * hallBell;
+      }
+    }
+
+    const clampedDb = clampNumberToRange(gainDb, -18, 12, 0);
+    // Map +12 dB -> 0.10, 0 dB -> 0.50, -18 dB -> 0.92
+    const normY =
+      clampedDb >= 0
+        ? 0.5 - (clampedDb / 12) * 0.4
+        : 0.5 + (Math.abs(clampedDb) / 18) * 0.42;
+
+    points.push({
+      freqHz,
+      gainDb: clampedDb,
+      normX,
+      normY: clampNumberToRange(normY, 0.06, 0.94, 0.5),
+    });
+  }
+
+  return points;
+}
+
+export interface InteractiveEqNodeInfo {
+  normX: number;
+  normY: number;
+  xLabel: string;
+  yLabel: string;
+  hudText: string;
+}
+
+/**
+ * Resolves the draggable XY control point position (0..1) and live HUD tooltip for the active preset.
+ */
+export function resolveInteractiveEqNode(
+  def: AudioEffectPresetDefinition,
+  spec: ResolvedAudioGraphSpec,
+): InteractiveEqNodeInfo {
+  const p = def.parameters;
+  const minLog = Math.log10(20);
+  const maxLog = Math.log10(20000);
+  const hzToNormX = (hz: number) =>
+    clampNumberToRange(
+      (Math.log10(Math.max(20, Math.min(20000, hz))) - minLog) /
+        (maxLog - minLog),
+      0.05,
+      0.95,
+      0.5,
+    );
+
+  switch (def.presetId) {
+    case 'bass-boost': {
+      const hz = p['lowShelfHz'] ?? spec.lowShelfHz;
+      const db = p['lowShelfGainDb'] ?? spec.lowShelfGainDb;
+      return {
+        normX: hzToNormX(hz),
+        normY: clampNumberToRange(0.5 - (db / 12) * 0.4, 0.08, 0.5, 0.28),
+        xLabel: 'Sub-Frequenz',
+        yLabel: 'Bass-Boost',
+        hudText: `${String(Math.round(hz))} Hz · +${db.toFixed(1)} dB`,
+      };
+    }
+    case 'slowed-reverb': {
+      const lp = p['lowpassHz'] ?? spec.lowpassHz;
+      const wet = p['wetMix'] ?? spec.reverbWetMix;
+      return {
+        normX: hzToNormX(lp),
+        normY: clampNumberToRange(0.85 - wet * 0.75, 0.1, 0.85, 0.55),
+        xLabel: 'High-Cut Filter',
+        yLabel: 'Hall-Mix',
+        hudText: `${(lp / 1000).toFixed(1)} kHz · ${String(Math.round(wet * 100))}% Hall`,
+      };
+    }
+    case 'nightcore': {
+      const rate = p['playbackRate'] ?? spec.playbackRate;
+      const air = p['highShelfGainDb'] ?? spec.highShelfGainDb;
+      const normX = clampNumberToRange((rate - 1.1) / 0.25, 0.08, 0.92, 0.5);
+      const normY = clampNumberToRange(0.5 - (air / 6) * 0.38, 0.1, 0.75, 0.38);
+      return {
+        normX,
+        normY,
+        xLabel: 'Tempo & Pitch',
+        yLabel: 'Air-Glanz',
+        hudText: `${rate.toFixed(2)}× · ${air >= 0 ? '+' : ''}${air.toFixed(1)} dB Air`,
+      };
+    }
+    case 'lofi': {
+      const lp = p['lowpassHz'] ?? spec.lowpassHz;
+      const drive = p['drive'] ?? spec.saturationDrive;
+      return {
+        normX: hzToNormX(lp),
+        normY: clampNumberToRange(0.85 - drive * 0.72, 0.12, 0.85, 0.6),
+        xLabel: 'Band-Limit',
+        yLabel: 'Tape-Wärme',
+        hudText: `${(lp / 1000).toFixed(1)} kHz · ${String(Math.round(drive * 100))}% Drive`,
+      };
+    }
+    case '8d-audio': {
+      const rot = p['rotationHz'] ?? spec.panRotationHz;
+      const depth = p['panDepth'] ?? spec.panDepth;
+      return {
+        normX: clampNumberToRange((rot - 0.03) / 0.47, 0.08, 0.92, 0.25),
+        normY: clampNumberToRange(0.85 - depth * 0.72, 0.12, 0.85, 0.22),
+        xLabel: 'Orbit-Tempo',
+        yLabel: '360° Tiefe',
+        hudText: `${rot.toFixed(2)} Hz · ${String(Math.round(depth * 100))}% Orbit`,
+      };
+    }
+    case 'concert-hall': {
+      const damp = p['dampingHz'] ?? spec.reverbDampingHz;
+      const wet = p['wetMix'] ?? spec.reverbWetMix;
+      return {
+        normX: hzToNormX(damp),
+        normY: clampNumberToRange(0.85 - wet * 0.8, 0.12, 0.85, 0.5),
+        xLabel: 'Raum-Glanz',
+        yLabel: 'Kathedralen-Hall',
+        hudText: `${(damp / 1000).toFixed(1)} kHz · ${String(Math.round(wet * 100))}% Hall`,
+      };
+    }
+    case 'vaporwave': {
+      const lp = p['lowpassHz'] ?? spec.lowpassHz;
+      const mix = p['chorusMix'] ?? spec.modDelayMix;
+      return {
+        normX: hzToNormX(lp),
+        normY: clampNumberToRange(0.85 - mix * 0.9, 0.12, 0.85, 0.5),
+        xLabel: 'Warm Low-Pass',
+        yLabel: 'Chorus-Tiefe',
+        hudText: `${(lp / 1000).toFixed(1)} kHz · ${String(Math.round(mix * 100))}% Chorus`,
+      };
+    }
+    case 'underwater': {
+      const lp = p['lowpassHz'] ?? spec.lowpassHz;
+      const wet = p['wetMix'] ?? spec.reverbWetMix;
+      return {
+        normX: hzToNormX(lp),
+        normY: clampNumberToRange(0.85 - wet * 0.85, 0.12, 0.85, 0.55),
+        xLabel: 'Tauch-Filter',
+        yLabel: 'Ozean-Hall',
+        hudText: `${String(Math.round(lp))} Hz · ${String(Math.round(wet * 100))}% Tiefe`,
+      };
+    }
+    case 'telephone-radio': {
+      const lp = p['lowpassHz'] ?? spec.lowpassHz;
+      const drive = p['drive'] ?? spec.saturationDrive;
+      return {
+        normX: hzToNormX(lp),
+        normY: clampNumberToRange(0.85 - drive * 0.72, 0.12, 0.85, 0.5),
+        xLabel: 'Radio-Bandbreite',
+        yLabel: 'Röhren-Drive',
+        hudText: `${(lp / 1000).toFixed(1)} kHz · ${String(Math.round(drive * 100))}% Drive`,
+      };
+    }
+    case 'mono-karaoke': {
+      const anchor = p['bassAnchorHz'] ?? spec.bassAnchorHz;
+      const cut = p['vocalReduction'] ?? spec.vocalReduction;
+      return {
+        normX: hzToNormX(anchor),
+        normY: clampNumberToRange(0.85 - cut * 0.72, 0.12, 0.85, 0.3),
+        xLabel: 'Bass-Anker',
+        yLabel: 'Vocal-Reduktion',
+        hudText: `${String(Math.round(anchor))} Hz · ${String(Math.round(cut * 100))}% Vocal-Cut`,
+      };
+    }
+    case 'manual-speed-pitch': {
+      const rate = p['playbackRate'] ?? spec.playbackRate;
+      const pitch = p['pitchSemitones'] ?? 0;
+      return {
+        normX: clampNumberToRange((rate - 0.5) / 1.5, 0.08, 0.92, 0.33),
+        normY: clampNumberToRange(0.5 - (pitch / 12) * 0.38, 0.1, 0.9, 0.5),
+        xLabel: 'Geschwindigkeit',
+        yLabel: 'Tonhöhe',
+        hudText: `${rate.toFixed(2)}× · ${pitch >= 0 ? '+' : ''}${String(pitch)} Halbtöne`,
+      };
+    }
+    case 'off':
+    default:
+      return {
+        normX: hzToNormX(85),
+        normY: 0.5,
+        xLabel: 'Frequenz',
+        yLabel: 'Verstärkung',
+        hudText: 'Studio Original · Knoten ziehen für Live-Bass-Boost',
+      };
+  }
+}
+
+/**
+ * Maps a normalized pointer drag (normX: 0..1, normY: 0..1) inside the EQ visualizer
+ * to concrete parameter updates on the active preset (or switches 'off' -> 'bass-boost').
+ */
+export function mapInteractiveEqDragToParameters(
+  presetId: BuiltInAudioPresetId,
+  normX: number,
+  normY: number,
+): {
+  targetPresetId: BuiltInAudioPresetId;
+  updates: Record<string, number>;
+} {
+  const cx = clampNumberToRange(normX, 0, 1, 0.5);
+  const cy = clampNumberToRange(normY, 0, 1, 0.5);
+  const effectiveId: BuiltInAudioPresetId =
+    presetId === 'off' ? 'bass-boost' : presetId;
+
+  const lerpStep = (min: number, max: number, step: number, t: number) => {
+    const raw = min + (max - min) * clampNumberToRange(t, 0, 1, 0.5);
+    const stepped = Math.round(raw / step) * step;
+    return Number(clampNumberToRange(stepped, min, max, min).toFixed(3));
+  };
+
+  const strengthFromY = clampNumberToRange((0.85 - cy) / 0.75, 0, 1, 0.5);
+
+  switch (effectiveId) {
+    case 'bass-boost':
+      return {
+        targetPresetId: 'bass-boost',
+        updates: {
+          lowShelfHz: lerpStep(40, 200, 5, cx),
+          lowShelfGainDb: lerpStep(
+            0,
+            12,
+            0.5,
+            clampNumberToRange((0.55 - cy) / 0.45, 0, 1, 0.5),
+          ),
+        },
+      };
+    case 'slowed-reverb':
+      return {
+        targetPresetId: 'slowed-reverb',
+        updates: {
+          lowpassHz: lerpStep(1500, 12000, 100, cx),
+          wetMix: lerpStep(0, 1, 0.02, strengthFromY),
+        },
+      };
+    case 'nightcore':
+      return {
+        targetPresetId: 'nightcore',
+        updates: {
+          playbackRate: lerpStep(1.1, 1.35, 0.01, cx),
+          highShelfGainDb: lerpStep(-3, 6, 0.5, 1 - cy),
+        },
+      };
+    case 'lofi':
+      return {
+        targetPresetId: 'lofi',
+        updates: {
+          lowpassHz: lerpStep(2200, 6000, 100, cx),
+          drive: lerpStep(0, 1, 0.05, strengthFromY),
+        },
+      };
+    case '8d-audio':
+      return {
+        targetPresetId: '8d-audio',
+        updates: {
+          rotationHz: lerpStep(0.03, 0.5, 0.01, cx),
+          panDepth: lerpStep(0, 1, 0.05, strengthFromY),
+        },
+      };
+    case 'concert-hall':
+      return {
+        targetPresetId: 'concert-hall',
+        updates: {
+          dampingHz: lerpStep(2000, 12000, 250, cx),
+          wetMix: lerpStep(0, 0.85, 0.02, strengthFromY),
+        },
+      };
+    case 'vaporwave':
+      return {
+        targetPresetId: 'vaporwave',
+        updates: {
+          lowpassHz: lerpStep(1800, 9000, 100, cx),
+          chorusMix: lerpStep(0, 0.7, 0.05, strengthFromY),
+        },
+      };
+    case 'underwater':
+      return {
+        targetPresetId: 'underwater',
+        updates: {
+          lowpassHz: lerpStep(200, 1200, 20, cx),
+          wetMix: lerpStep(0, 0.8, 0.05, strengthFromY),
+        },
+      };
+    case 'telephone-radio':
+      return {
+        targetPresetId: 'telephone-radio',
+        updates: {
+          lowpassHz: lerpStep(2000, 4500, 100, cx),
+          drive: lerpStep(0.1, 1.0, 0.05, strengthFromY),
+        },
+      };
+    case 'mono-karaoke':
+      return {
+        targetPresetId: 'mono-karaoke',
+        updates: {
+          bassAnchorHz: lerpStep(80, 250, 5, cx),
+          vocalReduction: lerpStep(0, 1, 0.05, strengthFromY),
+        },
+      };
+    case 'manual-speed-pitch':
+    default:
+      return {
+        targetPresetId: 'manual-speed-pitch',
+        updates: {
+          playbackRate: lerpStep(0.5, 2.0, 0.05, cx),
+          pitchSemitones: lerpStep(-12, 12, 1, 1 - cy),
+        },
+      };
+  }
+}
+
 /**
  * Generates a deterministic stereo impulse response (no third-party impulse files).
  * Combines discrete early reflections with exponentially decaying damped noise.
@@ -903,6 +1275,8 @@ export class WebAudioEffectsController {
   private bitcrusherWorklet: AudioWorkletNode | null = null;
   private masterGainNode: GainNode | null = null;
   private limiterNode: DynamicsCompressorNode | null = null;
+  private analyserNode: AnalyserNode | null = null;
+  private analyserBins: Uint8Array<ArrayBuffer> | null = null;
 
   private lastIrSignature = '';
   private workletLoaded = false;
@@ -915,6 +1289,35 @@ export class WebAudioEffectsController {
 
   public getAudioContextState(): AudioContextState | 'uninitialized' {
     return this.ctx ? this.ctx.state : 'uninitialized';
+  }
+
+  /**
+   * Samples real-time normalized FFT spectrum bars (0..1) from the post-limiter AnalyserNode.
+   */
+  public sampleSpectrumBars(barCount = 32): Float32Array {
+    const safeCount = Math.max(4, Math.min(64, Math.floor(barCount)));
+    const out = new Float32Array(safeCount);
+    if (
+      !this.analyserNode ||
+      !this.analyserBins ||
+      !this.ctx ||
+      this.ctx.state !== 'running'
+    ) {
+      return out;
+    }
+    this.analyserNode.getByteFrequencyData(this.analyserBins);
+    const binLen = this.analyserBins.length;
+    for (let i = 0; i < safeCount; i += 1) {
+      // Logarithmic bin mapping so bass and mids have rich visual resolution
+      const norm = i / (safeCount - 1);
+      const binIdx = Math.min(
+        binLen - 1,
+        Math.floor(norm ** 1.65 * (binLen - 1)),
+      );
+      const raw = this.analyserBins[binIdx] ?? 0;
+      out[i] = clampNumberToRange(raw / 255, 0, 1, 0);
+    }
+    return out;
   }
 
   private ensureGraph(): AudioContext | null {
@@ -1079,9 +1482,21 @@ export class WebAudioEffectsController {
     compressorNode.connect(wetEffectGain);
     wetEffectGain.connect(masterGainNode);
 
-    // Master -> Brickwall Limiter -> Destination
+    // Master -> Brickwall Limiter -> Analyser -> Destination
     masterGainNode.connect(limiterNode);
-    limiterNode.connect(ctx.destination);
+    if (typeof ctx.createAnalyser === 'function') {
+      const analyserNode = ctx.createAnalyser();
+      analyserNode.fftSize = 128;
+      analyserNode.smoothingTimeConstant = 0.82;
+      limiterNode.connect(analyserNode);
+      analyserNode.connect(ctx.destination);
+      this.analyserNode = analyserNode;
+      this.analyserBins = new Uint8Array(
+        new ArrayBuffer(analyserNode.frequencyBinCount),
+      );
+    } else {
+      limiterNode.connect(ctx.destination);
+    }
 
     this.inputBus = inputBus;
     this.dryBypassGain = dryBypassGain;

@@ -41,8 +41,11 @@ import {
   resolveArtworkTintFromString,
 } from '../design-system/theme.js';
 import {
+  computeEqFrequencyResponseCurve,
   detectAudioPlatformCapabilities,
+  mapInteractiveEqDragToParameters,
   type ResolvedAudioGraphSpec,
+  resolveInteractiveEqNode,
   WebAudioEffectsController,
 } from './effects-engine.js';
 import {
@@ -169,6 +172,78 @@ export function resolveFullscreenStageLayout(tab: FullscreenStageTab): {
   return { hasSidePanel: true, activePanel: tab };
 }
 
+export type EqPresetCategory = 'all' | 'atmosphere' | 'energy' | 'vintage';
+
+const PRESET_STUDIO_META: Record<
+  BuiltInAudioPresetId,
+  {
+    category: Exclude<EqPresetCategory, 'all'> | 'neutral';
+    subtitleDe: string;
+    badge: string;
+  }
+> = {
+  off: {
+    category: 'neutral',
+    subtitleDe: 'Unverfälschter Referenzklang',
+    badge: 'Flat 0 dB',
+  },
+  'bass-boost': {
+    category: 'energy',
+    subtitleDe: 'Tiefbass-Punch & Sub-Kompression',
+    badge: '+Bass dB',
+  },
+  'slowed-reverb': {
+    category: 'atmosphere',
+    subtitleDe: 'Verlangsamt + weiter Konzerthall',
+    badge: 'Slow + Hall',
+  },
+  nightcore: {
+    category: 'energy',
+    subtitleDe: 'Schnelleres Tempo & brillante Höhen',
+    badge: 'Hi-Speed',
+  },
+  '8d-audio': {
+    category: 'atmosphere',
+    subtitleDe: '360° Stereo-Orbit (Kopfhörer)',
+    badge: '3D Orbit',
+  },
+  'concert-hall': {
+    category: 'atmosphere',
+    subtitleDe: 'Akustischer Raum & Studio-Ambience',
+    badge: 'Raumhall',
+  },
+  lofi: {
+    category: 'vintage',
+    subtitleDe: 'Warmer Bandfilter & Vinyl-Charakter',
+    badge: 'Warm Tape',
+  },
+  vaporwave: {
+    category: 'vintage',
+    subtitleDe: '80s Chorus-Detune & tiefer Pitch',
+    badge: '80s Lush',
+  },
+  underwater: {
+    category: 'atmosphere',
+    subtitleDe: 'Tiefpass-Filter & sanfte Resonanz',
+    badge: 'Deep LPF',
+  },
+  'telephone-radio': {
+    category: 'vintage',
+    subtitleDe: 'Mitten-Bandpass & Röhren-Sättigung',
+    badge: 'Radio Mid',
+  },
+  'mono-karaoke': {
+    category: 'vintage',
+    subtitleDe: 'Mitten-Absenkung für Karaoke-Mix',
+    badge: 'Instrumental',
+  },
+  'manual-speed-pitch': {
+    category: 'energy',
+    subtitleDe: 'Freie Geschwindigkeit & Tonhöhe',
+    badge: 'Custom Speed',
+  },
+};
+
 export interface PlayerProviderProps {
   children: ReactNode;
   favoriteTrackIds: Set<string>;
@@ -252,6 +327,81 @@ export function PlayerProvider({
   const [isSavingCustomPreset, setIsSavingCustomPreset] = useState(false);
   const [foregroundOnlyFallback] = useState(true);
   const [isBackgrounded, setIsBackgrounded] = useState(false);
+  const [eqSubTab, setEqSubTab] = useState<'sound' | 'faders' | 'export'>(
+    'sound',
+  );
+  const [eqCategory, setEqCategory] = useState<EqPresetCategory>('all');
+  const [isDraggingEqNode, setIsDraggingEqNode] = useState(false);
+  const [spectrumBars, setSpectrumBars] = useState<number[]>(() =>
+    new Array<number>(32).fill(0),
+  );
+  const eqStageRef = useRef<SVGSVGElement | null>(null);
+
+  useEffect(() => {
+    if (!isPlayerSheetOpen || sheetTab !== 'effects' || !isPlaying) {
+      return;
+    }
+    let rafId = 0;
+    let lastTick = 0;
+    const tick = (now: number) => {
+      if (now - lastTick >= 45) {
+        lastTick = now;
+        const controller = effectsControllerRef.current;
+        if (controller) {
+          setSpectrumBars(Array.from(controller.sampleSpectrumBars(32)));
+        }
+      }
+      rafId = window.requestAnimationFrame(tick);
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [isPlayerSheetOpen, sheetTab, isPlaying]);
+
+  const applyEqStagePointer = useCallback(
+    (clientX: number, clientY: number) => {
+      const svg = eqStageRef.current;
+      if (!svg) return;
+      const rect = svg.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const padX = 24;
+      const padY = 18;
+      const usableW = Math.max(1, rect.width - padX * 2);
+      const usableH = Math.max(1, rect.height - padY * 2);
+      const normX = Math.max(
+        0,
+        Math.min(1, (clientX - rect.left - padX) / usableW),
+      );
+      const normY = Math.max(
+        0,
+        Math.min(1, (clientY - rect.top - padY) / usableH),
+      );
+      void effectsControllerRef.current?.resumeOnGesture();
+      setActivePreset((prev) => {
+        const baseDef =
+          prev.presetId === 'off'
+            ? getBuiltInAudioPresetEntry('bass-boost').defaultDefinition
+            : prev;
+        const mapped = mapInteractiveEqDragToParameters(
+          baseDef.presetId,
+          normX,
+          normY,
+        );
+        return normalizeAudioPresetDefinition({
+          ...baseDef,
+          presetId: mapped.targetPresetId,
+          parameters: {
+            ...baseDef.parameters,
+            ...mapped.updates,
+          },
+        });
+      });
+      setActiveCustomPresetId(null);
+      setIsEffectBypassed(false);
+    },
+    [],
+  );
 
   const platformCaps = useMemo(() => detectAudioPlatformCapabilities(), []);
 
@@ -2331,388 +2481,906 @@ export function PlayerProvider({
                           </div>
                         ) : (
                           /* ============================================================
-                             PANEL 3: FLACHES APPLE-STYLE "KLANG & STUDIO-EQ" (3 GRUPPEN)
+                             PANEL 3: INTERAKTIVES APPLE-STYLE "KLANG & STUDIO-EQ"
                              ============================================================ */
-                          <div className="space-y-6">
-                            {/* Header */}
-                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-3.5">
-                              <div>
-                                <h3 className="text-base font-bold text-white">
-                                  Klang &amp; Studio-EQ
-                                </h3>
-                                <p className="text-xs text-studio-muted">
-                                  Aktiv:{' '}
-                                  <strong className="text-white">
-                                    {activePreset.name}
-                                  </strong>
-                                  {isEffectBypassed ? ' (Bypass aktiv)' : ''}
-                                </p>
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <Button
-                                  variant={
-                                    isEffectBypassed ? 'primary' : 'secondary'
-                                  }
-                                  onClick={toggleEffectBypass}
-                                >
-                                  {isEffectBypassed
-                                    ? 'Bypass: Ein'
-                                    : 'A/B Vergleich'}
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  disabled={activePreset.presetId === 'off'}
-                                  onClick={resetPresetParameters}
-                                >
-                                  Zurücksetzen
-                                </Button>
-                              </div>
-                            </div>
+                          (() => {
+                            const eqPoints = computeEqFrequencyResponseCurve(
+                              resolvedEffectSpec,
+                              48,
+                            );
+                            const nodeInfo = resolveInteractiveEqNode(
+                              activePreset,
+                              resolvedEffectSpec,
+                            );
+                            const padX = 24;
+                            const padY = 18;
+                            const plotW = 372;
+                            const plotH = 120;
+                            const zeroY = padY + plotH / 2;
+                            const curveCoords = eqPoints.map((pt) => ({
+                              x: Number((padX + pt.normX * plotW).toFixed(1)),
+                              y: Number((padY + pt.normY * plotH).toFixed(1)),
+                            }));
+                            const linePath = curveCoords
+                              .map(
+                                (c, idx) =>
+                                  `${idx === 0 ? 'M' : 'L'} ${String(c.x)} ${String(c.y)}`,
+                              )
+                              .join(' ');
+                            const areaPath = `${linePath} L ${String(padX + plotW)} ${String(zeroY)} L ${String(padX)} ${String(zeroY)} Z`;
+                            const nodeX = Number(
+                              (padX + nodeInfo.normX * plotW).toFixed(1),
+                            );
+                            const nodeY = Number(
+                              (padY + nodeInfo.normY * plotH).toFixed(1),
+                            );
+                            const visiblePresets =
+                              BUILT_IN_AUDIO_PRESETS.filter(
+                                (entry) =>
+                                  eqCategory === 'all' ||
+                                  entry.presetId === 'off' ||
+                                  PRESET_STUDIO_META[entry.presetId]
+                                    .category === eqCategory,
+                              );
+                            const activeSpecs = getBuiltInAudioPresetEntry(
+                              activePreset.presetId,
+                            ).parameterSpecs;
 
-                            {/* 1. Streaming-Qualität */}
-                            <div className="space-y-2.5">
-                              <div className="flex items-center justify-between">
-                                <span className="text-xs font-semibold uppercase tracking-wider text-studio-muted">
-                                  Streaming-Qualität
-                                </span>
-                                <span className="text-xs font-semibold text-brand sn-tabular">
-                                  {streamFormat === 'raw'
-                                    ? 'Lossless Direct (bis 9.216 kbps)'
-                                    : streamFormat === 'opus'
-                                      ? '512 kbps Studio Opus'
-                                      : '320 kbps'}
-                                </span>
-                              </div>
-                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                                {(
-                                  [
-                                    {
-                                      id: 'raw',
-                                      title: 'Lossless',
-                                      sub: 'Original · 24-Bit',
-                                    },
-                                    {
-                                      id: 'opus',
-                                      title: 'Studio Opus',
-                                      sub: '512 kbps',
-                                    },
-                                    {
-                                      id: 'aac',
-                                      title: 'Apple AAC',
-                                      sub: '320 kbps',
-                                    },
-                                    {
-                                      id: 'mp3',
-                                      title: 'MP3 320',
-                                      sub: 'Universal',
-                                    },
-                                  ] as const
-                                ).map((tier) => {
-                                  const active = streamFormat === tier.id;
-                                  return (
-                                    <button
-                                      key={tier.id}
-                                      type="button"
-                                      onClick={() => {
-                                        setStreamFormat(tier.id);
-                                      }}
-                                      className={`rounded-xl border px-3 py-2.5 text-left transition cursor-pointer ${
-                                        active
-                                          ? 'border-brand bg-brand/15 text-white'
-                                          : 'border-[var(--sn-border-subtle)] bg-white/[0.03] text-studio-light hover:text-white'
-                                      }`}
+                            return (
+                              <div className="space-y-4">
+                                {/* Header */}
+                                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-3">
+                                  <div>
+                                    <div className="flex items-center gap-2">
+                                      <h3 className="text-base font-bold text-white">
+                                        Klang &amp; Studio-EQ
+                                      </h3>
+                                      <span className="rounded-full bg-brand/15 px-2.5 py-0.5 text-[11px] font-bold text-brand">
+                                        {activePreset.name}
+                                      </span>
+                                    </div>
+                                    <p className="text-xs text-studio-muted mt-0.5">
+                                      {
+                                        PRESET_STUDIO_META[
+                                          activePreset.presetId
+                                        ].subtitleDe
+                                      }
+                                      {isEffectBypassed
+                                        ? ' · Bypass aktiv'
+                                        : ''}
+                                    </p>
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    <Button
+                                      variant={
+                                        isEffectBypassed
+                                          ? 'primary'
+                                          : 'secondary'
+                                      }
+                                      onClick={toggleEffectBypass}
                                     >
-                                      <p className="text-xs font-bold">
-                                        {tier.title}
-                                      </p>
-                                      <p className="text-[11px] text-studio-muted sn-tabular">
-                                        {tier.sub}
-                                      </p>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </div>
-
-                            {/* 2. Klangprofile & Übergänge */}
-                            <div className="space-y-3">
-                              <span className="text-xs font-semibold uppercase tracking-wider text-studio-muted">
-                                Klangprofile
-                              </span>
-                              <div
-                                className="grid grid-cols-2 sm:grid-cols-3 gap-2"
-                                role="group"
-                                aria-label="Klangprofile"
-                              >
-                                {BUILT_IN_AUDIO_PRESETS.map((entry) => {
-                                  const isSelected =
-                                    activePreset.presetId === entry.presetId &&
-                                    activeCustomPresetId === null;
-                                  return (
-                                    <button
-                                      key={entry.presetId}
-                                      type="button"
-                                      onClick={() => {
-                                        selectBuiltInPreset(entry.presetId);
-                                      }}
-                                      className={`rounded-xl border px-3 py-2.5 text-left transition cursor-pointer ${
-                                        isSelected
-                                          ? 'border-brand bg-brand/15 text-white'
-                                          : 'border-[var(--sn-border-subtle)] bg-white/[0.03] text-studio-light hover:text-white'
-                                      }`}
+                                      {isEffectBypassed
+                                        ? 'Bypass: Ein'
+                                        : 'A/B Vergleich'}
+                                    </Button>
+                                    <Button
+                                      variant="ghost"
+                                      disabled={activePreset.presetId === 'off'}
+                                      onClick={resetPresetParameters}
                                     >
-                                      <p className="text-xs font-semibold truncate">
-                                        {entry.name}
-                                      </p>
-                                      <p className="text-[11px] text-studio-muted truncate mt-0.5">
-                                        {entry.shortLabel}
-                                      </p>
-                                    </button>
-                                  );
-                                })}
-                              </div>
+                                      Zurücksetzen
+                                    </Button>
+                                  </div>
+                                </div>
 
-                              <div className="grid gap-4 pt-2 sm:grid-cols-2">
-                                <Slider
-                                  label="Effekt-Stärke"
-                                  value={effectIntensityPercent}
-                                  min={0}
-                                  max={100}
-                                  step={1}
-                                  valueLabel={`${String(effectIntensityPercent)}%`}
-                                  ariaValueText={`${String(effectIntensityPercent)} Prozent`}
-                                  onChange={setEffectIntensityPercent}
-                                />
-                                <Slider
-                                  label="Crossfade-Übergang"
-                                  value={crossfadeSeconds}
-                                  min={0}
-                                  max={8}
-                                  step={1}
-                                  valueLabel={
-                                    crossfadeSeconds === 0
-                                      ? 'Aus (Gapless)'
-                                      : `${String(crossfadeSeconds)} s`
-                                  }
-                                  ariaValueText={
-                                    crossfadeSeconds === 0
-                                      ? 'Gapless'
-                                      : `${String(crossfadeSeconds)} Sekunden`
-                                  }
-                                  onChange={(val) => {
-                                    setCrossfadeSeconds(
-                                      clampSliderValue(val, 0, 8),
-                                    );
-                                  }}
-                                />
-                              </div>
-                            </div>
-
-                            {/* 3. Feinabstimmung, Eigene Profile & Export */}
-                            {getBuiltInAudioPresetEntry(activePreset.presetId)
-                              .parameterSpecs.length > 0 ? (
-                              <div className="space-y-3 border-t border-white/[0.06] pt-4">
-                                <span className="text-xs font-semibold uppercase tracking-wider text-studio-muted">
-                                  Feinabstimmung ({activePreset.name})
-                                </span>
-                                <div className="grid gap-3.5 sm:grid-cols-2">
-                                  {getBuiltInAudioPresetEntry(
-                                    activePreset.presetId,
-                                  ).parameterSpecs.map((spec) => {
-                                    const rawVal =
-                                      activePreset.parameters[spec.key] ??
-                                      spec.defaultValue;
-                                    const formattedVal =
-                                      spec.unit === '%'
-                                        ? `${String(Math.round(rawVal * 100))}%`
-                                        : spec.unit
-                                          ? `${String(Number(rawVal.toFixed(2)))} ${spec.unit}`
-                                          : String(Number(rawVal.toFixed(2)));
-                                    return (
-                                      <Slider
-                                        key={`${activePreset.presetId}-${spec.key}`}
-                                        label={spec.label}
-                                        value={rawVal}
-                                        min={spec.min}
-                                        max={spec.max}
-                                        step={spec.step}
-                                        valueLabel={formattedVal}
-                                        ariaValueText={`${spec.label}: ${formattedVal}`}
-                                        onChange={(val) => {
-                                          updatePresetParameter(spec.key, val);
-                                        }}
+                                {/* INTERACTIVE FREQUENCY CURVE & LIVE SPECTRUM STAGE */}
+                                <div className="sn-eq-stage p-3">
+                                  <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-2">
+                                    <div className="flex items-center gap-2">
+                                      <span
+                                        className={`h-2 w-2 rounded-full ${
+                                          !isEffectBypassed &&
+                                          activePreset.presetId !== 'off'
+                                            ? 'bg-brand shadow-[0_0_8px_rgba(250,45,72,0.8)]'
+                                            : 'bg-white/30'
+                                        }`}
                                       />
-                                    );
-                                  })}
-                                </div>
-                              </div>
-                            ) : null}
+                                      <span className="text-[11px] font-semibold uppercase tracking-wider text-studio-muted">
+                                        Interaktive Frequenzkurve
+                                      </span>
+                                    </div>
+                                    <span className="rounded-full bg-white/[0.06] px-2.5 py-0.5 text-[11px] font-semibold text-white sn-tabular">
+                                      {nodeInfo.hudText}
+                                    </span>
+                                  </div>
 
-                            {/* Eigene Profile speichern & Track mit Effekt herunterladen */}
-                            <div className="space-y-3 border-t border-white/[0.06] pt-4">
-                              <div className="flex flex-wrap items-end gap-2">
-                                <div className="min-w-[180px] flex-1">
-                                  <Input
-                                    label="Eigenes Klangprofil speichern"
-                                    placeholder={`z. B. Mein ${activePreset.name}`}
-                                    value={customPresetNameInput}
-                                    onChange={(e) => {
-                                      setCustomPresetNameInput(e.target.value);
+                                  <svg
+                                    ref={eqStageRef}
+                                    viewBox="0 0 420 156"
+                                    className="w-full h-36 select-none"
+                                    role="application"
+                                    aria-label={`Interaktive EQ-Frequenzkurve (${nodeInfo.xLabel} / ${nodeInfo.yLabel})`}
+                                    onPointerDown={(e) => {
+                                      e.currentTarget.setPointerCapture(
+                                        e.pointerId,
+                                      );
+                                      setIsDraggingEqNode(true);
+                                      applyEqStagePointer(e.clientX, e.clientY);
                                     }}
-                                  />
-                                </div>
-                                <Button
-                                  variant="secondary"
-                                  disabled={isSavingCustomPreset}
-                                  onClick={handleSaveCustomPreset}
-                                >
-                                  {isSavingCustomPreset
-                                    ? 'Speichere…'
-                                    : 'Profil sichern'}
-                                </Button>
-                              </div>
-
-                              {customPresets.length > 0 ? (
-                                <div className="flex flex-wrap gap-1.5 pt-1">
-                                  {customPresets.map((item) => {
-                                    const isSelected =
-                                      activeCustomPresetId === item.id;
-                                    const isEditing =
-                                      editingCustomPresetId === item.id;
-                                    return isEditing ? (
-                                      <div
-                                        key={item.id}
-                                        className="flex w-full items-center gap-2 pt-1"
+                                    onPointerMove={(e) => {
+                                      if (!isDraggingEqNode) return;
+                                      applyEqStagePointer(e.clientX, e.clientY);
+                                    }}
+                                    onPointerUp={(e) => {
+                                      if (
+                                        e.currentTarget.hasPointerCapture(
+                                          e.pointerId,
+                                        )
+                                      ) {
+                                        e.currentTarget.releasePointerCapture(
+                                          e.pointerId,
+                                        );
+                                      }
+                                      setIsDraggingEqNode(false);
+                                    }}
+                                    onPointerCancel={() => {
+                                      setIsDraggingEqNode(false);
+                                    }}
+                                  >
+                                    <defs>
+                                      <linearGradient
+                                        id="snEqFillGrad"
+                                        x1="0"
+                                        y1="0"
+                                        x2="0"
+                                        y2="1"
                                       >
-                                        <Input
-                                          label="Profil umbenennen"
-                                          value={editingCustomPresetName}
-                                          onChange={(e) => {
-                                            setEditingCustomPresetName(
-                                              e.target.value,
-                                            );
-                                          }}
+                                        <stop
+                                          offset="0%"
+                                          stopColor="rgb(250, 45, 72)"
+                                          stopOpacity="0.38"
                                         />
-                                        <Button
-                                          variant="primary"
-                                          onClick={() => {
-                                            handleUpdateCustomPreset(
-                                              item.id,
-                                              editingCustomPresetName,
-                                            );
-                                          }}
-                                        >
-                                          OK
-                                        </Button>
-                                        <Button
-                                          variant="ghost"
-                                          onClick={() => {
-                                            setEditingCustomPresetId(null);
-                                          }}
-                                        >
-                                          Abbrechen
-                                        </Button>
-                                      </div>
-                                    ) : (
-                                      <div
-                                        key={item.id}
-                                        className="inline-flex items-center gap-1 rounded-full border border-[var(--sn-border-subtle)] bg-white/[0.04] pl-3 pr-1.5 py-1 text-xs"
-                                      >
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            selectCustomPreset(item);
-                                          }}
-                                          className={`font-semibold cursor-pointer ${
-                                            isSelected
-                                              ? 'text-brand'
-                                              : 'text-white'
-                                          }`}
-                                        >
-                                          {item.name}
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setEditingCustomPresetId(item.id);
-                                            setEditingCustomPresetName(
-                                              item.name,
-                                            );
-                                          }}
-                                          className="px-1.5 text-[11px] text-studio-muted hover:text-white cursor-pointer"
-                                          title="Umbenennen"
-                                        >
-                                          ✎
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            handleDeleteCustomPreset(item);
-                                          }}
-                                          className="px-1.5 text-[11px] text-studio-muted hover:text-rose-400 cursor-pointer"
-                                          title="Löschen"
-                                        >
-                                          ✕
-                                        </button>
-                                      </div>
-                                    );
-                                  })}
-                                </div>
-                              ) : null}
+                                        <stop
+                                          offset="50%"
+                                          stopColor="rgb(250, 45, 72)"
+                                          stopOpacity="0.08"
+                                        />
+                                        <stop
+                                          offset="100%"
+                                          stopColor="rgb(56, 189, 248)"
+                                          stopOpacity="0.22"
+                                        />
+                                      </linearGradient>
+                                    </defs>
 
-                              <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-                                <div className="flex items-center gap-1">
+                                    {/* Horizontal dB reference lines (+12dB, 0dB, -12dB) */}
+                                    <line
+                                      x1={padX}
+                                      y1={padY}
+                                      x2={padX + plotW}
+                                      y2={padY}
+                                      stroke="rgba(255,255,255,0.06)"
+                                      strokeDasharray="3 3"
+                                    />
+                                    <line
+                                      x1={padX}
+                                      y1={zeroY}
+                                      x2={padX + plotW}
+                                      y2={zeroY}
+                                      stroke="rgba(255,255,255,0.14)"
+                                    />
+                                    <line
+                                      x1={padX}
+                                      y1={padY + plotH}
+                                      x2={padX + plotW}
+                                      y2={padY + plotH}
+                                      stroke="rgba(255,255,255,0.06)"
+                                      strokeDasharray="3 3"
+                                    />
+
+                                    {/* Vertical logarithmic frequency grid lines */}
+                                    {[0, 0.233, 0.566, 0.9, 1].map((nx) => {
+                                      const gx = Number(
+                                        (padX + nx * plotW).toFixed(1),
+                                      );
+                                      return (
+                                        <line
+                                          key={nx}
+                                          x1={gx}
+                                          y1={padY}
+                                          x2={gx}
+                                          y2={padY + plotH}
+                                          stroke="rgba(255,255,255,0.05)"
+                                        />
+                                      );
+                                    })}
+
+                                    {/* Live FFT Spectrum Bars behind the curve */}
+                                    {spectrumBars.map((level, idx) => {
+                                      const barW = plotW / spectrumBars.length;
+                                      const bx = padX + idx * barW + 1.5;
+                                      const barH = Math.max(
+                                        2,
+                                        Math.round(level * (plotH - 8)),
+                                      );
+                                      const by = padY + plotH - barH;
+                                      return (
+                                        <rect
+                                          key={idx}
+                                          x={bx}
+                                          y={by}
+                                          width={Math.max(2, barW - 3)}
+                                          height={barH}
+                                          rx={2}
+                                          fill="rgba(250, 45, 72, 0.18)"
+                                        />
+                                      );
+                                    })}
+
+                                    {/* Filled EQ curve area & stroke */}
+                                    <path
+                                      d={areaPath}
+                                      fill="url(#snEqFillGrad)"
+                                    />
+                                    <path
+                                      d={linePath}
+                                      fill="none"
+                                      stroke="rgb(250, 45, 72)"
+                                      strokeWidth="2.6"
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                    />
+
+                                    {/* Interactive Control Node Crosshair + Glowing Handle */}
+                                    <line
+                                      x1={nodeX}
+                                      y1={padY}
+                                      x2={nodeX}
+                                      y2={padY + plotH}
+                                      stroke="rgba(250, 45, 72, 0.28)"
+                                      strokeDasharray="2 2"
+                                    />
+                                    <g className="sn-eq-node">
+                                      <circle
+                                        cx={nodeX}
+                                        cy={nodeY}
+                                        r={isDraggingEqNode ? 13 : 10}
+                                        fill="rgba(250, 45, 72, 0.25)"
+                                      />
+                                      <circle
+                                        cx={nodeX}
+                                        cy={nodeY}
+                                        r={6}
+                                        fill="rgb(250, 45, 72)"
+                                        stroke="#ffffff"
+                                        strokeWidth="2"
+                                      />
+                                    </g>
+
+                                    {/* Frequency Axis Labels */}
+                                    <text
+                                      x={padX}
+                                      y={151}
+                                      fill="rgba(255,255,255,0.42)"
+                                      fontSize="9"
+                                    >
+                                      20 Hz
+                                    </text>
+                                    <text
+                                      x={padX + plotW * 0.233 - 12}
+                                      y={151}
+                                      fill="rgba(255,255,255,0.42)"
+                                      fontSize="9"
+                                    >
+                                      100 Hz
+                                    </text>
+                                    <text
+                                      x={padX + plotW * 0.566 - 10}
+                                      y={151}
+                                      fill="rgba(255,255,255,0.42)"
+                                      fontSize="9"
+                                    >
+                                      1 kHz
+                                    </text>
+                                    <text
+                                      x={padX + plotW * 0.9 - 14}
+                                      y={151}
+                                      fill="rgba(255,255,255,0.42)"
+                                      fontSize="9"
+                                    >
+                                      10 kHz
+                                    </text>
+                                    <text
+                                      x={padX + plotW - 24}
+                                      y={151}
+                                      fill="rgba(255,255,255,0.42)"
+                                      fontSize="9"
+                                    >
+                                      20 kHz
+                                    </text>
+                                  </svg>
+
+                                  {/* Live Signal Telemetry Strip + Interactive Axis Hint */}
+                                  <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-1.5 border-t border-white/[0.06] pt-2.5">
+                                    <div className="rounded-lg bg-white/[0.03] px-2.5 py-1.5">
+                                      <p className="text-[10px] uppercase tracking-wider text-studio-muted">
+                                        Tempo / Pitch
+                                      </p>
+                                      <p className="text-xs font-bold text-white sn-tabular">
+                                        {String(
+                                          Number(
+                                            resolvedEffectSpec.playbackRate.toFixed(
+                                              2,
+                                            ),
+                                          ),
+                                        )}
+                                        ×{' '}
+                                        {resolvedEffectSpec.preservesPitch
+                                          ? 'Pitch Fix'
+                                          : 'Tape'}
+                                      </p>
+                                    </div>
+                                    <div className="rounded-lg bg-white/[0.03] px-2.5 py-1.5">
+                                      <p className="text-[10px] uppercase tracking-wider text-studio-muted">
+                                        Bass / Tiefpass
+                                      </p>
+                                      <p className="text-xs font-bold text-white sn-tabular">
+                                        {resolvedEffectSpec.lowShelfGainDb >= 0
+                                          ? `+${String(Number(resolvedEffectSpec.lowShelfGainDb.toFixed(1)))}`
+                                          : String(
+                                              Number(
+                                                resolvedEffectSpec.lowShelfGainDb.toFixed(
+                                                  1,
+                                                ),
+                                              ),
+                                            )}{' '}
+                                        dB ·{' '}
+                                        {resolvedEffectSpec.lowpassHz >= 1000
+                                          ? `${String(Number((resolvedEffectSpec.lowpassHz / 1000).toFixed(1)))} kHz`
+                                          : `${String(Math.round(resolvedEffectSpec.lowpassHz))} Hz`}
+                                      </p>
+                                    </div>
+                                    <div className="rounded-lg bg-white/[0.03] px-2.5 py-1.5">
+                                      <p className="text-[10px] uppercase tracking-wider text-studio-muted">
+                                        Raumhall
+                                      </p>
+                                      <p className="text-xs font-bold text-white sn-tabular">
+                                        {String(
+                                          Math.round(
+                                            resolvedEffectSpec.reverbWetMix *
+                                              100,
+                                          ),
+                                        )}
+                                        % Mix ·{' '}
+                                        {String(
+                                          Number(
+                                            resolvedEffectSpec.reverbDecaySec.toFixed(
+                                              1,
+                                            ),
+                                          ),
+                                        )}
+                                        s
+                                      </p>
+                                    </div>
+                                    <div className="rounded-lg bg-white/[0.03] px-2.5 py-1.5">
+                                      <p className="text-[10px] uppercase tracking-wider text-studio-muted">
+                                        Stereo / Orbit
+                                      </p>
+                                      <p className="text-xs font-bold text-white sn-tabular">
+                                        {resolvedEffectSpec.panDepth > 0
+                                          ? `${String(Math.round(resolvedEffectSpec.panDepth * 100))}% 8D`
+                                          : `${String(Math.round(resolvedEffectSpec.stereoWidth * 100))}% Weite`}
+                                      </p>
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {/* 3-MODE SUB-NAVIGATION (KLANGBILD | FEINREGLER | QUALITÄT & EXPORT) */}
+                                <div
+                                  className="sn-fs-dock grid grid-cols-3 p-1"
+                                  role="tablist"
+                                  aria-label="EQ Studio Bereich"
+                                >
                                   {(
                                     [
-                                      'mp3',
-                                      'flac',
-                                      'wav',
-                                      'opus',
-                                      'aac',
+                                      { id: 'sound', label: 'Klangbild' },
+                                      {
+                                        id: 'faders',
+                                        label: `Feinregler${activeSpecs.length > 0 ? ` (${String(activeSpecs.length)})` : ''}`,
+                                      },
+                                      {
+                                        id: 'export',
+                                        label: 'Qualität & Export',
+                                      },
                                     ] as const
-                                  ).map((fmt) => (
-                                    <button
-                                      key={fmt}
-                                      type="button"
-                                      onClick={() => {
-                                        setRenderOutputFormat(fmt);
-                                      }}
-                                      className={`rounded-lg px-2 py-1 text-[11px] font-semibold uppercase transition cursor-pointer ${
-                                        renderOutputFormat === fmt
-                                          ? 'bg-brand text-white'
-                                          : 'sn-topbar-dock text-studio-muted hover:text-white'
-                                      }`}
-                                    >
-                                      {fmt}
-                                    </button>
-                                  ))}
+                                  ).map((tab) => {
+                                    const active = eqSubTab === tab.id;
+                                    return (
+                                      <button
+                                        key={tab.id}
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={active}
+                                        onClick={() => {
+                                          setEqSubTab(tab.id);
+                                        }}
+                                        className={`sn-fs-dock-btn text-center ${
+                                          active ? 'sn-fs-dock-btn-active' : ''
+                                        }`}
+                                      >
+                                        {tab.label}
+                                      </button>
+                                    );
+                                  })}
                                 </div>
 
-                                <a
-                                  href={sonoraApi.getTrackRenderUrl(
-                                    currentItem.track.id,
-                                    {
-                                      preset: activeCustomPresetId
-                                        ? `custom:${activeCustomPresetId}`
-                                        : activePreset.presetId,
-                                      format: renderOutputFormat,
-                                      intensity: Number(
-                                        (effectIntensityPercent / 100).toFixed(
-                                          2,
-                                        ),
-                                      ),
-                                      download: true,
-                                    },
-                                  )}
-                                  download
-                                  className="sn-btn sn-btn-primary text-xs"
-                                >
-                                  Mit Effekt herunterladen (
-                                  {renderOutputFormat.toUpperCase()})
-                                </a>
+                                {/* SUB-TAB 1: KLANGBILD (KATEGORIEN, PRESET-KARTEN & HAUPTREGLER) */}
+                                {eqSubTab === 'sound' ? (
+                                  <div className="space-y-4">
+                                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                      <span className="text-xs font-semibold uppercase tracking-wider text-studio-muted">
+                                        Klangcharakter wählen
+                                      </span>
+                                      <div className="flex flex-wrap items-center gap-1">
+                                        {(
+                                          [
+                                            { id: 'all', label: 'Alle' },
+                                            {
+                                              id: 'atmosphere',
+                                              label: 'Atmosphäre',
+                                            },
+                                            { id: 'energy', label: 'Energie' },
+                                            { id: 'vintage', label: 'Vintage' },
+                                          ] as const
+                                        ).map((cat) => (
+                                          <button
+                                            key={cat.id}
+                                            type="button"
+                                            onClick={() => {
+                                              setEqCategory(cat.id);
+                                            }}
+                                            className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                                              eqCategory === cat.id
+                                                ? 'bg-brand text-white'
+                                                : 'bg-white/[0.04] text-studio-muted hover:text-white'
+                                            }`}
+                                          >
+                                            {cat.label}
+                                          </button>
+                                        ))}
+                                      </div>
+                                    </div>
+
+                                    <div
+                                      className="grid grid-cols-2 sm:grid-cols-3 gap-2"
+                                      role="group"
+                                      aria-label="Klangprofile"
+                                    >
+                                      {visiblePresets.map((entry) => {
+                                        const isSelected =
+                                          activePreset.presetId ===
+                                            entry.presetId &&
+                                          activeCustomPresetId === null;
+                                        const meta =
+                                          PRESET_STUDIO_META[entry.presetId];
+                                        return (
+                                          <button
+                                            key={entry.presetId}
+                                            type="button"
+                                            onClick={() => {
+                                              selectBuiltInPreset(
+                                                entry.presetId,
+                                              );
+                                            }}
+                                            className={`rounded-xl border px-3 py-2.5 text-left transition cursor-pointer ${
+                                              isSelected
+                                                ? 'border-brand bg-brand/15 text-white shadow-[0_0_20px_rgba(250,45,72,0.16)]'
+                                                : 'border-[var(--sn-border-subtle)] bg-white/[0.03] text-studio-light hover:text-white'
+                                            }`}
+                                          >
+                                            <div className="flex items-center justify-between gap-1">
+                                              <p className="text-xs font-bold truncate">
+                                                {entry.name}
+                                              </p>
+                                              <span
+                                                className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${
+                                                  isSelected
+                                                    ? 'bg-brand text-white'
+                                                    : 'bg-white/[0.06] text-studio-muted'
+                                                }`}
+                                              >
+                                                {meta.badge}
+                                              </span>
+                                            </div>
+                                            <p className="text-[11px] text-studio-muted truncate mt-1">
+                                              {meta.subtitleDe}
+                                            </p>
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+
+                                    <div className="grid gap-4 pt-1 sm:grid-cols-2">
+                                      <Slider
+                                        label="Effekt-Stärke (Dry / Wet)"
+                                        value={effectIntensityPercent}
+                                        min={0}
+                                        max={100}
+                                        step={1}
+                                        valueLabel={`${String(effectIntensityPercent)}%`}
+                                        ariaValueText={`${String(effectIntensityPercent)} Prozent`}
+                                        onChange={setEffectIntensityPercent}
+                                      />
+                                      <Slider
+                                        label="Crossfade-Übergang"
+                                        value={crossfadeSeconds}
+                                        min={0}
+                                        max={8}
+                                        step={1}
+                                        valueLabel={
+                                          crossfadeSeconds === 0
+                                            ? 'Aus (Gapless)'
+                                            : `${String(crossfadeSeconds)} s`
+                                        }
+                                        ariaValueText={
+                                          crossfadeSeconds === 0
+                                            ? 'Gapless'
+                                            : `${String(crossfadeSeconds)} Sekunden`
+                                        }
+                                        onChange={(val) => {
+                                          setCrossfadeSeconds(
+                                            clampSliderValue(val, 0, 8),
+                                          );
+                                        }}
+                                      />
+                                    </div>
+                                  </div>
+                                ) : eqSubTab === 'faders' ? (
+                                  /* SUB-TAB 2: FEINREGLER (PARAMETER-FADER & REPLAYGAIN) */
+                                  <div className="space-y-4">
+                                    {activeSpecs.length > 0 ? (
+                                      <div className="space-y-3">
+                                        <div className="flex items-center justify-between">
+                                          <span className="text-xs font-semibold uppercase tracking-wider text-studio-muted">
+                                            Parameter für {activePreset.name}
+                                          </span>
+                                          <span className="text-[11px] text-studio-muted">
+                                            Tipp: Punkt im Graphen oben direkt
+                                            ziehen
+                                          </span>
+                                        </div>
+                                        <div className="grid gap-3.5 sm:grid-cols-2">
+                                          {activeSpecs.map((spec) => {
+                                            const rawVal =
+                                              activePreset.parameters[
+                                                spec.key
+                                              ] ?? spec.defaultValue;
+                                            const formattedVal =
+                                              spec.unit === '%'
+                                                ? `${String(Math.round(rawVal * 100))}%`
+                                                : spec.unit
+                                                  ? `${String(Number(rawVal.toFixed(2)))} ${spec.unit}`
+                                                  : String(
+                                                      Number(rawVal.toFixed(2)),
+                                                    );
+                                            return (
+                                              <Slider
+                                                key={`${activePreset.presetId}-${spec.key}`}
+                                                label={spec.label}
+                                                value={rawVal}
+                                                min={spec.min}
+                                                max={spec.max}
+                                                step={spec.step}
+                                                valueLabel={formattedVal}
+                                                ariaValueText={`${spec.label}: ${formattedVal}`}
+                                                onChange={(val) => {
+                                                  updatePresetParameter(
+                                                    spec.key,
+                                                    val,
+                                                  );
+                                                }}
+                                              />
+                                            );
+                                          })}
+                                        </div>
+                                      </div>
+                                    ) : (
+                                      <div className="rounded-xl border border-[var(--sn-border-subtle)] bg-white/[0.03] p-4 text-center space-y-2">
+                                        <p className="text-sm font-semibold text-white">
+                                          Neutraler Studio-Modus aktiv
+                                        </p>
+                                        <p className="text-xs text-studio-muted">
+                                          Ziehe den leuchtenden Punkt in der
+                                          Frequenzkurve oben oder wähle ein
+                                          Klangprofil, um präzise Studio-Regler
+                                          freizuschalten.
+                                        </p>
+                                        <div className="pt-1">
+                                          <Button
+                                            variant="secondary"
+                                            onClick={() => {
+                                              selectBuiltInPreset('bass-boost');
+                                            }}
+                                          >
+                                            Bass Boost aktivieren
+                                          </Button>
+                                        </div>
+                                      </div>
+                                    )}
+
+                                    <div className="flex items-center justify-between rounded-xl border border-[var(--sn-border-subtle)] bg-white/[0.03] px-3.5 py-2.5">
+                                      <div>
+                                        <p className="text-xs font-bold text-white">
+                                          ReplayGain Lautstärke-Ausgleich
+                                        </p>
+                                        <p className="text-[11px] text-studio-muted">
+                                          Gleicht Lautstärkesprünge zwischen
+                                          verschiedenen Alben automatisch aus
+                                        </p>
+                                      </div>
+                                      <Button
+                                        variant={
+                                          replayGainEnabled
+                                            ? 'primary'
+                                            : 'secondary'
+                                        }
+                                        onClick={() => {
+                                          setReplayGainEnabled((prev) => !prev);
+                                        }}
+                                      >
+                                        {replayGainEnabled ? 'Aktiv' : 'Aus'}
+                                      </Button>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  /* SUB-TAB 3: QUALITÄT, EIGENE PROFILE & TRACK-EXPORT */
+                                  <div className="space-y-4">
+                                    {/* Streaming-Qualität */}
+                                    <div className="space-y-2">
+                                      <div className="flex items-center justify-between">
+                                        <span className="text-xs font-semibold uppercase tracking-wider text-studio-muted">
+                                          Streaming-Qualität
+                                        </span>
+                                        <span className="text-xs font-semibold text-brand sn-tabular">
+                                          {streamFormat === 'raw'
+                                            ? 'Lossless Direct (bis 9.216 kbps)'
+                                            : streamFormat === 'opus'
+                                              ? '512 kbps Studio Opus'
+                                              : '320 kbps'}
+                                        </span>
+                                      </div>
+                                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                        {(
+                                          [
+                                            {
+                                              id: 'raw',
+                                              title: 'Lossless',
+                                              sub: 'Original · 24-Bit',
+                                            },
+                                            {
+                                              id: 'opus',
+                                              title: 'Studio Opus',
+                                              sub: '512 kbps',
+                                            },
+                                            {
+                                              id: 'aac',
+                                              title: 'Apple AAC',
+                                              sub: '320 kbps',
+                                            },
+                                            {
+                                              id: 'mp3',
+                                              title: 'MP3 320',
+                                              sub: 'Universal',
+                                            },
+                                          ] as const
+                                        ).map((tier) => {
+                                          const active =
+                                            streamFormat === tier.id;
+                                          return (
+                                            <button
+                                              key={tier.id}
+                                              type="button"
+                                              onClick={() => {
+                                                setStreamFormat(tier.id);
+                                              }}
+                                              className={`rounded-xl border px-3 py-2.5 text-left transition cursor-pointer ${
+                                                active
+                                                  ? 'border-brand bg-brand/15 text-white'
+                                                  : 'border-[var(--sn-border-subtle)] bg-white/[0.03] text-studio-light hover:text-white'
+                                              }`}
+                                            >
+                                              <p className="text-xs font-bold">
+                                                {tier.title}
+                                              </p>
+                                              <p className="text-[11px] text-studio-muted sn-tabular">
+                                                {tier.sub}
+                                              </p>
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
+
+                                    {/* Eigene Profile speichern & verwalten */}
+                                    <div className="space-y-3 border-t border-white/[0.06] pt-3.5">
+                                      <div className="flex flex-wrap items-end gap-2">
+                                        <div className="min-w-[180px] flex-1">
+                                          <Input
+                                            label="Eigenes Klangprofil speichern"
+                                            placeholder={`z. B. Mein ${activePreset.name}`}
+                                            value={customPresetNameInput}
+                                            onChange={(e) => {
+                                              setCustomPresetNameInput(
+                                                e.target.value,
+                                              );
+                                            }}
+                                          />
+                                        </div>
+                                        <Button
+                                          variant="secondary"
+                                          disabled={isSavingCustomPreset}
+                                          onClick={handleSaveCustomPreset}
+                                        >
+                                          {isSavingCustomPreset
+                                            ? 'Speichere…'
+                                            : 'Profil sichern'}
+                                        </Button>
+                                      </div>
+
+                                      {customPresets.length > 0 ? (
+                                        <div className="flex flex-wrap gap-1.5 pt-1">
+                                          {customPresets.map((item) => {
+                                            const isSelected =
+                                              activeCustomPresetId === item.id;
+                                            const isEditing =
+                                              editingCustomPresetId === item.id;
+                                            return isEditing ? (
+                                              <div
+                                                key={item.id}
+                                                className="flex w-full items-center gap-2 pt-1"
+                                              >
+                                                <Input
+                                                  label="Profil umbenennen"
+                                                  value={
+                                                    editingCustomPresetName
+                                                  }
+                                                  onChange={(e) => {
+                                                    setEditingCustomPresetName(
+                                                      e.target.value,
+                                                    );
+                                                  }}
+                                                />
+                                                <Button
+                                                  variant="primary"
+                                                  onClick={() => {
+                                                    handleUpdateCustomPreset(
+                                                      item.id,
+                                                      editingCustomPresetName,
+                                                    );
+                                                  }}
+                                                >
+                                                  OK
+                                                </Button>
+                                                <Button
+                                                  variant="ghost"
+                                                  onClick={() => {
+                                                    setEditingCustomPresetId(
+                                                      null,
+                                                    );
+                                                  }}
+                                                >
+                                                  Abbrechen
+                                                </Button>
+                                              </div>
+                                            ) : (
+                                              <div
+                                                key={item.id}
+                                                className="inline-flex items-center gap-1 rounded-full border border-[var(--sn-border-subtle)] bg-white/[0.04] pl-3 pr-1.5 py-1 text-xs"
+                                              >
+                                                <button
+                                                  type="button"
+                                                  onClick={() => {
+                                                    selectCustomPreset(item);
+                                                  }}
+                                                  className={`font-semibold cursor-pointer ${
+                                                    isSelected
+                                                      ? 'text-brand'
+                                                      : 'text-white'
+                                                  }`}
+                                                >
+                                                  {item.name}
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => {
+                                                    setEditingCustomPresetId(
+                                                      item.id,
+                                                    );
+                                                    setEditingCustomPresetName(
+                                                      item.name,
+                                                    );
+                                                  }}
+                                                  className="px-1.5 text-[11px] text-studio-muted hover:text-white cursor-pointer"
+                                                  title="Umbenennen"
+                                                >
+                                                  ✎
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => {
+                                                    handleDeleteCustomPreset(
+                                                      item,
+                                                    );
+                                                  }}
+                                                  className="px-1.5 text-[11px] text-studio-muted hover:text-rose-400 cursor-pointer"
+                                                  title="Löschen"
+                                                >
+                                                  ✕
+                                                </button>
+                                              </div>
+                                            );
+                                          })}
+                                        </div>
+                                      ) : null}
+
+                                      {/* Audio-Render Download */}
+                                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-3">
+                                        <div className="flex items-center gap-1">
+                                          {(
+                                            [
+                                              'mp3',
+                                              'flac',
+                                              'wav',
+                                              'opus',
+                                              'aac',
+                                            ] as const
+                                          ).map((fmt) => (
+                                            <button
+                                              key={fmt}
+                                              type="button"
+                                              onClick={() => {
+                                                setRenderOutputFormat(fmt);
+                                              }}
+                                              className={`rounded-lg px-2 py-1 text-[11px] font-semibold uppercase transition cursor-pointer ${
+                                                renderOutputFormat === fmt
+                                                  ? 'bg-brand text-white'
+                                                  : 'sn-topbar-dock text-studio-muted hover:text-white'
+                                              }`}
+                                            >
+                                              {fmt}
+                                            </button>
+                                          ))}
+                                        </div>
+
+                                        <a
+                                          href={sonoraApi.getTrackRenderUrl(
+                                            currentItem.track.id,
+                                            {
+                                              preset: activeCustomPresetId
+                                                ? `custom:${activeCustomPresetId}`
+                                                : activePreset.presetId,
+                                              format: renderOutputFormat,
+                                              intensity: Number(
+                                                (
+                                                  effectIntensityPercent / 100
+                                                ).toFixed(2),
+                                              ),
+                                              download: true,
+                                            },
+                                          )}
+                                          download
+                                          className="sn-btn sn-btn-primary text-xs"
+                                        >
+                                          Mit Effekt herunterladen (
+                                          {renderOutputFormat.toUpperCase()})
+                                        </a>
+                                      </div>
+                                    </div>
+                                  </div>
+                                )}
                               </div>
-                            </div>
-                          </div>
+                            );
+                          })()
                         )}
                       </div>
                     ) : null}

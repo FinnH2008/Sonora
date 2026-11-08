@@ -9,13 +9,16 @@ import {
 import { describe, expect, it } from 'vitest';
 import {
   applyMediaElementSpeedAndPitch,
+  computeEqFrequencyResponseCurve,
   computeReplayGainLinear,
   detectAudioPlatformCapabilities,
   generateImpulseResponseSamples,
   generateSaturationCurve,
   generateVinylCrackleSamples,
+  mapInteractiveEqDragToParameters,
   renderPresetOffline,
   resolveEffectiveGraphSpec,
+  resolveInteractiveEqNode,
 } from '../player/effects-engine.js';
 
 function createSineWave(params: {
@@ -350,5 +353,46 @@ describe('Web Audio Effect Presets & OfflineAudioContext DSP Engine', () => {
     expect(mockMediaEl.preservesPitch).toBe(false);
     expect(mockMediaEl.webkitPreservesPitch).toBe(false);
     expect(mockMediaEl.mozPreservesPitch).toBe(false);
+  });
+
+  it('computes logarithmic EQ frequency response curves and interactive drag parameter mappings', () => {
+    const offDef = getBuiltInAudioPresetEntry('off').defaultDefinition;
+    const offSpec = resolveEffectiveGraphSpec(offDef);
+    const flatCurve = computeEqFrequencyResponseCurve(offSpec, 32);
+    expect(flatCurve).toHaveLength(32);
+    expect(flatCurve[0]?.freqHz).toBeCloseTo(20, 1);
+    expect(flatCurve[31]?.freqHz).toBeCloseTo(20000, 0);
+    for (const pt of flatCurve) {
+      expect(pt.gainDb).toBe(0);
+      expect(pt.normY).toBeCloseTo(0.5, 3);
+    }
+
+    const bassDef = getBuiltInAudioPresetEntry('bass-boost').defaultDefinition;
+    const bassSpec = resolveEffectiveGraphSpec(bassDef);
+    const bassCurve = computeEqFrequencyResponseCurve(bassSpec, 32);
+    // Low frequencies (20 Hz) should have positive dB gain, high frequencies (~20 kHz) near 0 dB
+    expect(bassCurve[0]?.gainDb).toBeGreaterThan(4);
+    expect(bassCurve[31]?.gainDb).toBeLessThan(0.5);
+
+    const node = resolveInteractiveEqNode(bassDef, bassSpec);
+    expect(node.normX).toBeGreaterThan(0.05);
+    expect(node.normX).toBeLessThan(0.95);
+    expect(node.hudText).toContain('Hz');
+
+    // Dragging on 'off' switches to 'bass-boost' and maps X/Y to lowShelfHz & lowShelfGainDb
+    const mappedFromOff = mapInteractiveEqDragToParameters('off', 0.5, 0.2);
+    expect(mappedFromOff.targetPresetId).toBe('bass-boost');
+    expect(mappedFromOff.updates['lowShelfHz']).toBeGreaterThanOrEqual(40);
+    expect(mappedFromOff.updates['lowShelfGainDb']).toBeGreaterThan(4);
+
+    // Dragging on 'slowed-reverb' updates lowpassHz and wetMix
+    const mappedSlowed = mapInteractiveEqDragToParameters(
+      'slowed-reverb',
+      0.4,
+      0.3,
+    );
+    expect(mappedSlowed.targetPresetId).toBe('slowed-reverb');
+    expect(mappedSlowed.updates['lowpassHz']).toBeGreaterThanOrEqual(1500);
+    expect(mappedSlowed.updates['wetMix']).toBeGreaterThan(0.3);
   });
 });
