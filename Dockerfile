@@ -51,6 +51,11 @@ ENV NODE_ENV=production \
 VOLUME ["/data", "/music"]
 
 COPY --chown=node:node --from=deps /app/node_modules ./node_modules
+COPY --chown=node:node --from=deps /app/packages/core/node_modules ./packages/core/node_modules
+COPY --chown=node:node --from=deps /app/packages/db/node_modules ./packages/db/node_modules
+COPY --chown=node:node --from=deps /app/packages/scanner/node_modules ./packages/scanner/node_modules
+COPY --chown=node:node --from=deps /app/packages/subsonic/node_modules ./packages/subsonic/node_modules
+COPY --chown=node:node --from=deps /app/packages/server/node_modules ./packages/server/node_modules
 COPY --chown=node:node --from=deps /app/package.json ./package.json
 COPY --chown=node:node --from=build-server /app/packages/core/package.json ./packages/core/package.json
 COPY --chown=node:node --from=build-server /app/packages/core/dist ./packages/core/dist
