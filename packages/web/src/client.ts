@@ -1079,11 +1079,13 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       );
     },
 
-    adminSeedDemoLibrary(): Promise<{ library: Library; scanRun: ScanRun }> {
-      return requestJson<{ library: Library; scanRun: ScanRun }>(
-        '/api/v1/admin/libraries/demo',
+    adminDeleteLibrary(
+      libraryId: string,
+    ): Promise<{ deleted: boolean; library: Library }> {
+      return requestJson<{ deleted: boolean; library: Library }>(
+        `/api/v1/admin/libraries/${encodeURIComponent(libraryId)}`,
         {
-          method: 'POST',
+          method: 'DELETE',
         },
       );
     },

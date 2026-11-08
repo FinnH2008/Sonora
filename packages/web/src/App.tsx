@@ -634,26 +634,41 @@ function StudioShellFrame({
   async function handleQuickSync() {
     setIsSyncingLibrary(true);
     try {
-      if (isAdmin && tracks.length === 0) {
-        await sonoraApi.adminSeedDemoLibrary();
-        pushToast('Studio Reference Library generated & scanned!', 'success');
-      } else if (isAdmin) {
+      if (isAdmin) {
         const libs = await sonoraApi.adminListLibraries();
-        if (libs.libraries.length > 0) {
-          for (const lib of libs.libraries) {
-            await sonoraApi.adminTriggerScan(lib.id, true);
-          }
-          pushToast('Library scan completed', 'success');
-        } else {
-          await sonoraApi.adminSeedDemoLibrary();
-          pushToast('Studio Reference Library synced!', 'success');
+        const targetLibraries =
+          libs.libraries.length > 0
+            ? libs.libraries.filter((l) => l.isEnabled)
+            : [
+                (
+                  await sonoraApi.adminCreateLibrary({
+                    name: 'Hauptmediathek',
+                    rootPath: '.',
+                    isEnabled: true,
+                  })
+                ).library,
+              ];
+        let totalAdded = 0;
+        let totalScanned = 0;
+        for (const lib of targetLibraries) {
+          const res = await sonoraApi.adminTriggerScan(lib.id, true);
+          totalAdded += res.scanRun?.tracksAdded ?? 0;
+          totalScanned += res.scanRun?.filesScanned ?? 0;
         }
+        pushToast(
+          totalScanned > 0
+            ? `Mediathek synchronisiert (${totalScanned} Dateien geprüft, +${totalAdded} neu)`
+            : 'Mediathek geprüft – lege deine Lieder in den /music-Ordner',
+          'success',
+        );
       }
       await queryClient.invalidateQueries({ queryKey: ['catalog'] });
       onRefetchHealth();
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : 'Failed to sync library',
+        err instanceof Error
+          ? err.message
+          : 'Synchronisierung der Mediathek fehlgeschlagen',
         'danger',
       );
     } finally {

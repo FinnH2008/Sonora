@@ -225,7 +225,6 @@ export function AuthSetupView({
   const [setupToken, setSetupToken] = useState('');
   const [invitationToken, setInvitationToken] = useState('');
   const [partyQuickCode, setPartyQuickCode] = useState('');
-  const [seedDemoLibrary, setSeedDemoLibrary] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -385,7 +384,7 @@ export function AuthSetupView({
         goToStep(3);
         await loadFolderBrowser('');
       } else {
-        onAuthenticated(createdAdmin, seedDemoLibrary);
+        onAuthenticated(createdAdmin, false);
       }
       return;
     }
@@ -409,34 +408,16 @@ export function AuthSetupView({
       });
 
       setCreatedAdmin(res.user);
-
-      if (seedDemoLibrary) {
-        try {
-          const demoRes = await sonoraApi.adminSeedDemoLibrary();
-          setLibraries([demoRes.library]);
-          setScanRuns([demoRes.scanRun]);
-          pushToast(
-            'Administrator-Konto & Referenz-Mediathek eingerichtet',
-            'success',
-          );
-        } catch {
-          pushToast(
-            'Administrator-Konto erstellt. Verbinde als Nächstes deine Musikordner.',
-            'info',
-          );
-        }
-      } else {
-        pushToast(
-          `Administrator-Konto „${res.user.username}“ erstellt`,
-          'success',
-        );
-      }
+      pushToast(
+        `Administrator-Konto „${res.user.username}“ erstellt`,
+        'success',
+      );
 
       if (continueInWizard) {
         goToStep(3);
         await loadFolderBrowser('');
       } else {
-        onAuthenticated(res.user, seedDemoLibrary);
+        onAuthenticated(res.user, false);
       }
     } catch (err) {
       const msg =
@@ -479,25 +460,28 @@ export function AuthSetupView({
     }
   }
 
-  async function handleSeedDemoInStep3() {
+  async function handleConnectRootLibraryInStep3() {
     setStep3Error(null);
     setIsBrowsing(true);
     try {
       await ensureWizardAdminSession();
-      const res = await sonoraApi.adminSeedDemoLibrary();
+      const res = await sonoraApi.adminCreateLibrary({
+        name: 'Hauptmediathek',
+        rootPath: '.',
+        isEnabled: true,
+      });
       const libsRes = await sonoraApi.adminListLibraries();
       setLibraries(libsRes.libraries);
-      setScanRuns((prev) => [res.scanRun, ...prev]);
       await loadFolderBrowser('');
       pushToast(
-        `Referenz-Mediathek „${res.library.name}“ (${String(res.scanRun.tracksAdded + res.scanRun.tracksUpdated)} Titel) bereit`,
+        `Hauptordner „${res.library.name}“ (${res.library.rootPath}) verbunden`,
         'success',
       );
     } catch (err) {
       setStep3Error(
         err instanceof Error
           ? err.message
-          : 'Demo-Mediathek konnte nicht erzeugt werden',
+          : 'Hauptordner konnte nicht verbunden werden',
       );
     } finally {
       setIsBrowsing(false);
@@ -976,37 +960,6 @@ export function AuthSetupView({
                         />
                       ) : null}
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSeedDemoLibrary((prev) => !prev);
-                        }}
-                        className={`w-full text-left rounded-2xl p-3.5 border transition cursor-pointer flex items-start gap-3 ${
-                          seedDemoLibrary
-                            ? 'bg-brand/10 border-brand/40 text-white'
-                            : 'bg-white/[0.03] border-white/10 text-studio-light hover:bg-white/[0.06]'
-                        }`}
-                      >
-                        <span
-                          className={`mt-0.5 w-4 h-4 rounded flex items-center justify-center text-[11px] font-bold shrink-0 ${
-                            seedDemoLibrary
-                              ? 'bg-brand text-white'
-                              : 'border border-white/25 text-transparent'
-                          }`}
-                        >
-                          ✓
-                        </span>
-                        <div className="space-y-0.5">
-                          <p className="text-xs font-semibold text-white">
-                            Studio-Referenzmediathek (CC0) automatisch anlegen
-                          </p>
-                          <p className="text-[11px] text-studio-muted leading-relaxed">
-                            Erstellt 5 Lossless-Tracks mit Cover-Art zum
-                            sofortigen Ausprobieren.
-                          </p>
-                        </div>
-                      </button>
-
                       {formError ? (
                         <p
                           role="alert"
@@ -1042,16 +995,16 @@ export function AuthSetupView({
                         <p className="text-xs text-studio-muted">
                           Server-Verzeichnis:{' '}
                           <span className="text-white font-medium">
-                            {browseData?.mediaRoot ?? './music'}
+                            {browseData?.mediaRoot ?? '/music'}
                           </span>
                         </p>
                         <Button
                           variant="secondary"
                           onClick={() => {
-                            void handleSeedDemoInStep3();
+                            void handleConnectRootLibraryInStep3();
                           }}
                         >
-                          + Referenz-Archiv erzeugen
+                          + Hauptordner (/music) direkt verbinden
                         </Button>
                       </div>
 

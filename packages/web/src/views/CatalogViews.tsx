@@ -128,23 +128,49 @@ export function HomeCatalogView(props: CatalogSharedProps) {
     metaByTrackId,
     ratingByTrackId,
   } = useCatalogLookup();
-  const [isSeedingDemo, setIsSeedingDemo] = useState(false);
+  const [isScanningMountedMusic, setIsScanningMountedMusic] = useState(false);
   const [showAllTracks, setShowAllTracks] = useState(false);
 
-  async function handleSeedDemo() {
-    setIsSeedingDemo(true);
+  async function handleScanMountedMusic() {
+    setIsScanningMountedMusic(true);
     try {
-      await sonoraApi.adminSeedDemoLibrary();
+      const libs = await sonoraApi.adminListLibraries();
+      const targetLibraries =
+        libs.libraries.length > 0
+          ? libs.libraries.filter((l) => l.isEnabled)
+          : [
+              (
+                await sonoraApi.adminCreateLibrary({
+                  name: 'Hauptmediathek',
+                  rootPath: '.',
+                  isEnabled: true,
+                })
+              ).library,
+            ];
+      let totalScanned = 0;
+      let totalAdded = 0;
+      for (const lib of targetLibraries) {
+        const res = await sonoraApi.adminTriggerScan(lib.id, true);
+        totalScanned += res.scanRun?.filesScanned ?? 0;
+        totalAdded += res.scanRun?.tracksAdded ?? 0;
+      }
       await queryClient.invalidateQueries({ queryKey: ['catalog'] });
       await queryClient.invalidateQueries({ queryKey: ['admin'] });
-      pushToast('Studio Reference Library generated & scanned!', 'success');
+      pushToast(
+        totalScanned > 0
+          ? `Musikordner gescannt (${totalScanned} Dateien geprüft, +${totalAdded} Titel importiert)`
+          : 'Ordner /music ist noch leer – lege deine Audiodateien in ./music ab',
+        totalScanned > 0 ? 'success' : 'info',
+      );
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : 'Failed to seed demo library',
+        err instanceof Error
+          ? err.message
+          : 'Musikordner konnte nicht gescannt werden',
         'danger',
       );
     } finally {
-      setIsSeedingDemo(false);
+      setIsScanningMountedMusic(false);
     }
   }
 
@@ -292,28 +318,31 @@ export function HomeCatalogView(props: CatalogSharedProps) {
         <section className="rounded-3xl border border-white/10 bg-white/[0.04] p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
           <div className="space-y-1.5">
             <p className="text-xs font-semibold uppercase tracking-wider text-brand">
-              Mediathek bereit
+              Mediathek einbinden
             </p>
             <h2 className="text-xl font-bold text-white tracking-tight">
               Deine Musikmediathek ist noch leer
             </h2>
             <p className="text-sm text-studio-muted max-w-2xl">
-              Verbinde einen Musikordner in den Einstellungen oder lade mit
-              einem Klick die integrierte Demo-Mediathek zum sofortigen Anhören.
+              Lege deine eigenen Lieder (FLAC, MP3, WAV, M4A, Opus) in den
+              Ordner <code className="text-white font-mono">./music</code> (oder
+              mounte deinen Musikordner in Docker nach{' '}
+              <code className="text-white font-mono">/music</code>) und starte
+              den Scan.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             {props.isAdmin ? (
               <Button
                 variant="primary"
-                disabled={isSeedingDemo}
+                disabled={isScanningMountedMusic}
                 onClick={() => {
-                  void handleSeedDemo();
+                  void handleScanMountedMusic();
                 }}
               >
-                {isSeedingDemo
-                  ? 'Mediathek wird geladen…'
-                  : 'Demo-Mediathek laden'}
+                {isScanningMountedMusic
+                  ? 'Musikordner wird gescannt…'
+                  : 'Musikordner (/music) jetzt scannen'}
               </Button>
             ) : null}
           </div>

@@ -411,6 +411,31 @@ export function createAuthAndAdminRepositories(db: SqliteDatabase) {
       ).run(isEnabled ? 1 : 0, now, libraryId);
       return this.getLibraryById(libraryId);
     },
+
+    deleteLibrary(libraryId: string): Library {
+      const existing = this.getLibraryById(libraryId);
+      const runDelete = db.transaction((id: string) => {
+        db.prepare(
+          'DELETE FROM tracks_fts WHERE track_id IN (SELECT id FROM tracks WHERE library_id = ?)',
+        ).run(id);
+        db.prepare('DELETE FROM libraries WHERE id = ?').run(id);
+        db.prepare(
+          'DELETE FROM albums WHERE id NOT IN (SELECT DISTINCT album_id FROM tracks WHERE album_id IS NOT NULL)',
+        ).run();
+        db.prepare(
+          `DELETE FROM artists
+           WHERE id NOT IN (SELECT DISTINCT primary_artist_id FROM tracks WHERE primary_artist_id IS NOT NULL)
+             AND id NOT IN (SELECT DISTINCT album_artist_id FROM albums WHERE album_artist_id IS NOT NULL)
+             AND id NOT IN (SELECT DISTINCT artist_id FROM track_artists)
+             AND id NOT IN (SELECT DISTINCT artist_id FROM album_artists)`,
+        ).run();
+        db.prepare(
+          'DELETE FROM genres WHERE id NOT IN (SELECT DISTINCT genre_id FROM track_genres)',
+        ).run();
+      });
+      runDelete(libraryId);
+      return existing;
+    },
   };
 
   const scanRuns = {

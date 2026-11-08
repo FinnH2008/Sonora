@@ -338,23 +338,50 @@ export function AdminConsoleView() {
     [newPassword],
   );
 
-  async function handleSeedDemo() {
+  async function handleConnectAndScanRoot() {
     setIsSeedingDemo(true);
     try {
-      const res = await sonoraApi.adminSeedDemoLibrary();
+      const libRes = await sonoraApi.adminCreateLibrary({
+        name: 'Hauptmediathek',
+        rootPath: '.',
+        isEnabled: true,
+      });
+      const scanRes = await sonoraApi.adminTriggerScan(libRes.library.id, true);
       await queryClient.invalidateQueries({ queryKey: ['admin'] });
       await queryClient.invalidateQueries({ queryKey: ['catalog'] });
+      const added = scanRes.scanRun?.tracksAdded ?? 0;
+      const scanned = scanRes.scanRun?.filesScanned ?? 0;
       pushToast(
-        `Scanned "${res.library.name}" (${String(res.scanRun.tracksAdded + res.scanRun.tracksUpdated)} tracks ready)`,
+        scanned > 0
+          ? `„${libRes.library.name}“ gescannt (${scanned} Dateien geprüft, +${added} neu)`
+          : `„${libRes.library.name}“ verbunden – lege Audiodateien in ${libRes.library.rootPath} ab`,
         'success',
       );
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : 'Failed to seed demo library',
+        err instanceof Error
+          ? err.message
+          : 'Musikordner konnte nicht verbunden werden',
         'danger',
       );
     } finally {
       setIsSeedingDemo(false);
+    }
+  }
+
+  async function handleDeleteLibrary(libraryId: string, libraryName: string) {
+    try {
+      await sonoraApi.adminDeleteLibrary(libraryId);
+      await queryClient.invalidateQueries({ queryKey: ['admin'] });
+      await queryClient.invalidateQueries({ queryKey: ['catalog'] });
+      pushToast(`Mediathek „${libraryName}“ entfernt`, 'info');
+    } catch (err) {
+      pushToast(
+        err instanceof Error
+          ? err.message
+          : 'Mediathek konnte nicht entfernt werden',
+        'danger',
+      );
     }
   }
 
@@ -716,26 +743,34 @@ export function AdminConsoleView() {
       {adminTab === 'libraries' ? (
         <div className="space-y-6">
           <section className="sn-surface-tinted flex flex-wrap items-center justify-between gap-4 p-5">
-            <div>
+            <div className="space-y-1">
               <h3 className="text-base font-bold">
-                Built-in CC0 Studio Reference Library
+                Docker & Musikordner Schnellstart (
+                {browseData?.mediaRoot ?? '/music'})
               </h3>
-              <p className="sn-text-secondary text-xs">
-                Synthesizes 5 multi-artist, multi-disc PCM WAV tracks with
-                embedded cover art and ReplayGain tags inside your data
-                directory and scans them immediately.
+              <p className="sn-text-secondary text-xs max-w-2xl">
+                Mounte deinen lokalen Musikordner per Docker nach{' '}
+                <code className="font-mono text-white">/music</code> (über{' '}
+                <code className="font-mono text-white">MUSIC_HOST_PATH</code> in{' '}
+                <code className="font-mono text-white">.env</code> oder{' '}
+                <code className="font-mono text-white">./music</code>). Aktuell
+                erkannte Audiodateien im Hauptordner:{' '}
+                <strong className="text-white sn-tabular">
+                  {String(browseData?.audioFileCount ?? 0)}
+                </strong>
+                .
               </p>
             </div>
             <Button
               variant="primary"
               disabled={isSeedingDemo}
               onClick={() => {
-                void handleSeedDemo();
+                void handleConnectAndScanRoot();
               }}
             >
               {isSeedingDemo
-                ? 'Generating & Scanning…'
-                : 'Seed & Scan Studio Reference Library'}
+                ? 'Scanne Musikordner…'
+                : 'Hauptordner (/music) verbinden & scannen'}
             </Button>
           </section>
 
@@ -912,7 +947,7 @@ export function AdminConsoleView() {
                               {lib.rootPath}
                             </p>
                           </div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <Button
                               variant="ghost"
                               onClick={() => {
@@ -922,7 +957,15 @@ export function AdminConsoleView() {
                                 );
                               }}
                             >
-                              {lib.isEnabled ? 'Disable' : 'Enable'}
+                              {lib.isEnabled ? 'Deaktivieren' : 'Aktivieren'}
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              onClick={() => {
+                                void handleDeleteLibrary(lib.id, lib.name);
+                              }}
+                            >
+                              Entfernen
                             </Button>
                             <Button
                               variant="primary"
@@ -931,7 +974,7 @@ export function AdminConsoleView() {
                                 void handleTriggerScan(lib.id);
                               }}
                             >
-                              Rescan Now
+                              Jetzt scannen
                             </Button>
                           </div>
                         </div>

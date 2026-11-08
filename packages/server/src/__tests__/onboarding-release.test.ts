@@ -150,12 +150,19 @@ describe('Phase 10 & 11: First-Run Onboarding E2E, Admin Area, Security Hardenin
     expect(browseRoot.statusCode).toBe(200);
     const rootBrowseBody = browseRoot.json() as {
       relativePath: string;
-      directories: Array<{ name: string; relativePath: string }>;
+      audioFileCount: number;
+      directories: Array<{
+        name: string;
+        relativePath: string;
+        audioFileCount: number;
+      }>;
     };
     expect(rootBrowseBody.relativePath).toBe('');
+    expect(rootBrowseBody.audioFileCount).toBe(2);
     expect(rootBrowseBody.directories.map((d) => d.name)).toContain(
       'VinylRips',
     );
+    expect(rootBrowseBody.directories[0]?.audioFileCount).toBe(2);
 
     const browseSub = await app.inject({
       method: 'GET',
@@ -257,6 +264,35 @@ describe('Phase 10 & 11: First-Run Onboarding E2E, Admin Area, Security Hardenin
     });
     expect(streamRes.statusCode).toBe(206);
     expect(streamRes.rawPayload.length).toBe(128);
+
+    // Step 7: Idempotent library registration & library deletion cleanup
+    const duplicateLibRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/libraries',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+      payload: {
+        name: 'Vinyl Rips 2026',
+        rootPath: 'VinylRips/2026',
+      },
+    });
+    expect(duplicateLibRes.statusCode).toBe(201);
+    expect(
+      (duplicateLibRes.json() as { library: { id: string } }).library.id,
+    ).toBe(libraryId);
+
+    const deleteLibRes = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/admin/libraries/${libraryId}`,
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+    });
+    expect(deleteLibRes.statusCode).toBe(200);
+
+    const tracksAfterDelete = await app.inject({
+      method: 'GET',
+      url: '/api/v1/tracks',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+    });
+    expect(tracksAfterDelete.json().items.length).toBe(0);
 
     await app.close();
   });

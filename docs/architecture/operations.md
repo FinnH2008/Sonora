@@ -13,7 +13,8 @@ In a standard Docker Compose deployment, Sonora stores all persistent state in a
 | `/data/sonora.db` (+ `-wal`, `-shm`) | `DATABASE_PATH`       | SQLite database (users, sessions, API keys, playlists, favorites, play history, catalog, settings, audit log) | **Critical**                              |
 | `/data/covers/`                      | `COVER_CACHE_DIR`     | Extracted album/track cover art and `256px`/`512px` JPEG thumbnails                                           | **Recommended** (regenerated on rescan)   |
 | `/data/transcode-cache/`             | `TRANSCODE_CACHE_DIR` | LRU cache of transcoded `.opus`/`.mp3`/`.m4a` streams                                                         | **Ephemeral** (safe to omit from backups) |
-| `/music/`                            | `MEDIA_ROOT`          | Master audio files (mounted `:ro`)                                                                            | **Critical** (managed on host NAS/disk)   |
+| `/data/render-cache/`                | `RENDER_CACHE_DIR`    | LRU cache of server-side DSP effect preset renders                                                            | **Ephemeral** (safe to omit from backups) |
+| `/music/`                            | `MEDIA_ROOT`          | Master audio files (mounted `:ro` via `MUSIC_HOST_PATH`, default `./music`)                                   | **Critical** (managed on host NAS/disk)   |
 
 ---
 

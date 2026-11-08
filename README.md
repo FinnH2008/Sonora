@@ -18,7 +18,7 @@
 
 ### Option A: Docker Compose (Recommended for Self-Hosting)
 
-1. Clone the repository and create your music and data directories:
+1. Clone the repository and place your audio files into `./music` (or set `MUSIC_HOST_PATH=/path/to/your/music` in `.env`):
    ```bash
    git clone https://github.com/sonora-org/sonora.git
    cd sonora
@@ -29,7 +29,7 @@
    docker compose up -d --build
    ```
 3. Open **`http://localhost:3000`** in your browser:
-   - Complete the **First-Run Onboarding Wizard** (create your administrator account, pick a folder from `/music` or check **"Seed & Scan Studio Reference Library (CC0)"**, and click **Play**).
+   - Complete the **First-Run Onboarding Wizard** (create your administrator account, connect your `/music` folder, and start the scan).
    - Once the administrator account is created, `/api/setup` is permanently locked (`404 Not Found`).
 
 ### Option B: Local Node.js 22 Development

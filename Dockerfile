@@ -35,7 +35,7 @@ WORKDIR /app
 RUN apt-get update && \
     apt-get install -y --no-install-recommends ffmpeg ca-certificates && \
     rm -rf /var/lib/apt/lists/* && \
-    mkdir -p /data /music && \
+    mkdir -p /data /data/transcode-cache /data/covers /data/render-cache /music && \
     chown -R node:node /app /data /music
 
 ENV NODE_ENV=production \
@@ -43,7 +43,12 @@ ENV NODE_ENV=production \
     PORT=3000 \
     DATABASE_PATH=/data/sonora.db \
     MEDIA_ROOT=/music \
+    TRANSCODE_CACHE_DIR=/data/transcode-cache \
+    COVER_CACHE_DIR=/data/covers \
+    RENDER_CACHE_DIR=/data/render-cache \
     LOG_LEVEL=info
+
+VOLUME ["/data", "/music"]
 
 COPY --chown=node:node --from=deps /app/node_modules ./node_modules
 COPY --chown=node:node --from=deps /app/package.json ./package.json

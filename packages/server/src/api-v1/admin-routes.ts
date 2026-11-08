@@ -41,22 +41,40 @@ const FORBIDDEN_SYSTEM_PREFIXES = [
   '/system32',
 ];
 
-function countAudioFilesOneLevel(dirPath: string): number {
-  try {
-    const entries = fs.readdirSync(dirPath, { withFileTypes: true });
-    let count = 0;
-    for (const entry of entries) {
-      if (entry.isFile()) {
-        const ext = path.extname(entry.name).toLowerCase();
-        if (AUDIO_EXTENSIONS.has(ext)) {
-          count += 1;
+export function countAudioFilesRecursive(
+  dirPath: string,
+  maxDepth = 5,
+  maxCount = 10000,
+): number {
+  let count = 0;
+  function walk(currentDir: string, depth: number): void {
+    if (depth > maxDepth || count >= maxCount) {
+      return;
+    }
+    try {
+      const entries = fs.readdirSync(currentDir, { withFileTypes: true });
+      for (const entry of entries) {
+        if (count >= maxCount) {
+          return;
+        }
+        if (entry.name.startsWith('.')) {
+          continue;
+        }
+        if (entry.isFile()) {
+          const ext = path.extname(entry.name).toLowerCase();
+          if (AUDIO_EXTENSIONS.has(ext)) {
+            count += 1;
+          }
+        } else if (entry.isDirectory() && depth < maxDepth) {
+          walk(path.join(currentDir, entry.name), depth + 1);
         }
       }
+    } catch {
+      // Ignore unreadable directories
     }
-    return count;
-  } catch {
-    return 0;
   }
+  walk(dirPath, 0);
+  return count;
 }
 
 function resolveInsideMediaRoot(
@@ -200,7 +218,7 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
             name: entry.name,
             fullPath: childReal,
             relativePath: normalizedChildRel,
-            audioFileCount: countAudioFilesOneLevel(childReal),
+            audioFileCount: countAudioFilesRecursive(childReal),
           });
         } catch {
           // Skip unreadable or broken symlink entries
@@ -214,7 +232,7 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
         currentPath: realTarget,
         relativePath,
         parentRelativePath,
-        audioFileCount: countAudioFilesOneLevel(realTarget),
+        audioFileCount: countAudioFilesRecursive(realTarget),
         directories,
       });
     },
@@ -277,6 +295,9 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
         }
       }
 
+      const absMediaRoot = path.resolve(config.MEDIA_ROOT);
+      fs.mkdirSync(absMediaRoot, { recursive: true });
+
       let resolvedRoot = candidateRoot;
       if (fs.existsSync(candidateRoot)) {
         const stat = fs.statSync(candidateRoot);
@@ -286,8 +307,29 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
         resolvedRoot = fs.realpathSync(candidateRoot);
       }
 
+      const existingLibraries = repos.libraries.listLibraries();
+      const existingByPath = existingLibraries.find(
+        (lib) => lib.rootPath === resolvedRoot,
+      );
+      if (existingByPath) {
+        const library =
+          parsed.data.isEnabled !== undefined &&
+          existingByPath.isEnabled !== parsed.data.isEnabled
+            ? repos.libraries.setEnabled(
+                existingByPath.id,
+                parsed.data.isEnabled,
+              )
+            : existingByPath;
+        return reply.status(201).send({ library });
+      }
+
+      let uniqueName = parsed.data.name.trim();
+      if (existingLibraries.some((lib) => lib.name === uniqueName)) {
+        uniqueName = `${uniqueName} (${path.basename(resolvedRoot) || 'Root'})`;
+      }
+
       const library = repos.libraries.createLibrary({
-        name: parsed.data.name,
+        name: uniqueName,
         rootPath: resolvedRoot,
         isEnabled: parsed.data.isEnabled,
       });
@@ -334,6 +376,26 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
       });
 
       return reply.status(200).send({ library: updated });
+    },
+  );
+
+  app.delete<{ Params: { id: string } }>(
+    '/api/v1/admin/libraries/:id',
+    { preHandler: requireAdmin },
+    async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const removed = repos.libraries.deleteLibrary(request.params.id);
+
+      repos.auditLog.append({
+        actorUserId: authCtx.user.id,
+        action: 'admin.library_deleted',
+        targetType: 'library',
+        targetId: removed.id,
+        ipAddress: request.ip,
+        metadata: { name: removed.name, rootPath: removed.rootPath },
+      });
+
+      return reply.status(200).send({ deleted: true, library: removed });
     },
   );
 

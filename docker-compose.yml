@@ -6,18 +6,22 @@ services:
     container_name: sonora
     restart: unless-stopped
     ports:
-      - '3000:3000'
+      - '${PORT:-3000}:3000'
     environment:
       APP_NAME: ${APP_NAME:-Sonora}
       NODE_ENV: production
       HOST: 0.0.0.0
       PORT: 3000
-      DATABASE_PATH: ./data/sonora.db
-      MEDIA_ROOT: ./music
+      DATABASE_PATH: /data/sonora.db
+      MEDIA_ROOT: /music
+      TRANSCODE_CACHE_DIR: /data/transcode-cache
+      COVER_CACHE_DIR: /data/covers
+      RENDER_CACHE_DIR: /data/render-cache
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
     volumes:
-      - ./music:/app/music:ro
-      - sonora_data:/app/data
+      - ${MUSIC_HOST_PATH:-./music}:/music:ro
+      - sonora_data:/data
     healthcheck:
       test:
         [
