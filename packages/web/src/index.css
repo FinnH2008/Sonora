@@ -125,7 +125,8 @@
     .sn-btn-primary,
     .sn-btn-danger,
     .sn-sidebar-active-pill,
-    .sn-topbar-active-pill
+    .sn-topbar-active-pill,
+    .sn-fs-dock-btn-active
   ) {
   --color-white: #ffffff;
 }
@@ -884,10 +885,95 @@ body {
   box-shadow: 0 12px 36px rgba(0, 0, 0, 0.06);
 }
 
-.sn-lyric-line {
+.sn-fs-dock {
+  background-color: var(--sn-bg-canvas);
+  border: 1px solid var(--sn-border-strong);
+  border-radius: 9999px;
+  padding: 0.25rem;
+  gap: 0.375rem;
+}
+
+.sn-fs-dock-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-height: 2.125rem;
+  padding: 0.4rem 0.9rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--sn-text-secondary);
+  background-color: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  cursor: pointer;
   transition:
-    opacity 240ms var(--sn-ease-out),
-    transform 240ms var(--sn-ease-out),
+    background-color 180ms var(--sn-ease-out),
+    border-color 180ms var(--sn-ease-out),
+    color 180ms var(--sn-ease-out),
+    transform 150ms var(--sn-ease-out),
+    box-shadow 180ms var(--sn-ease-out);
+}
+
+[data-theme='light'] .sn-fs-dock-btn {
+  background-color: rgba(0, 0, 0, 0.04);
+  border-color: rgba(0, 0, 0, 0.06);
+}
+
+.sn-fs-dock-btn:hover {
+  color: var(--sn-text-primary);
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+[data-theme='light'] .sn-fs-dock-btn:hover {
+  background-color: rgba(0, 0, 0, 0.08);
+}
+
+.sn-fs-dock-btn-active {
+  background: linear-gradient(
+    135deg,
+    rgba(250, 36, 60, 0.95) 0%,
+    rgba(218, 20, 44, 0.9) 100%
+  );
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 4px 14px rgba(250, 36, 60, 0.36);
+}
+
+.sn-fs-dock-btn-active:hover {
+  color: #ffffff;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 52, 74, 0.98) 0%,
+    rgba(228, 24, 48, 0.94) 100%
+  );
+}
+
+.sn-lyrics-viewport {
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 9%,
+    #000 91%,
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 9%,
+    #000 91%,
+    transparent 100%
+  );
+}
+
+.sn-lyric-line {
+  transform-origin: left center;
+  transition:
+    opacity 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 320ms cubic-bezier(0.22, 1, 0.36, 1),
     color 240ms var(--sn-ease-out);
 }
 

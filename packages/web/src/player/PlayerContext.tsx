@@ -2235,28 +2235,29 @@ export function PlayerProvider({
                     {stage.hasSidePanel ? (
                       <div
                         key={stage.activePanel}
-                        className="sn-page-enter lg:col-span-7 sn-fullscreen-panel p-5 sm:p-7 max-h-[calc(100dvh-7.5rem)] overflow-y-auto"
+                        className={`sn-page-enter lg:col-span-7 ${
+                          stage.activePanel === 'lyrics'
+                            ? 'relative flex flex-col max-h-[calc(100dvh-7.5rem)]'
+                            : 'sn-fullscreen-panel p-5 sm:p-7 max-h-[calc(100dvh-7.5rem)] overflow-y-auto'
+                        }`}
                       >
                         {stage.activePanel === 'lyrics' ? (
                           /* ============================================================
                              PANEL 1: APPLE MUSIC LIVE LYRICS STAGE
                              ============================================================ */
-                          <div className="space-y-5">
-                            <div className="flex items-center justify-between gap-3 border-b border-white/[0.06] pb-3.5">
-                              <div>
-                                <h3 className="text-base font-bold text-white">
-                                  Songtext
-                                </h3>
-                                <p className="text-xs text-studio-muted">
-                                  {trackLyrics?.isSynced
-                                    ? 'Live synchronisiert · Zeile antippen zum Springen'
-                                    : trackLyrics?.rawLyrics
-                                      ? 'Songtext-Ansicht'
-                                      : 'Automatische Suche in Tags, .lrc & LRCLIB'}
-                                </p>
-                              </div>
-                              <Button
-                                variant="secondary"
+                          <div className="relative flex flex-col h-full max-h-[calc(100dvh-7.5rem)]">
+                            {/* Subtle Floating Apple Music Top-Right Refresh Pill */}
+                            <div className="flex items-center justify-end gap-2 pb-1">
+                              {trackLyrics?.source &&
+                              trackLyrics.source !== 'none' ? (
+                                <span className="rounded-full bg-white/[0.06] px-2.5 py-1 text-[11px] font-semibold text-studio-muted">
+                                  {trackLyrics.isSynced
+                                    ? 'Live-Sync'
+                                    : 'Songtext'}
+                                </span>
+                              ) : null}
+                              <button
+                                type="button"
                                 disabled={isLoadingLyrics}
                                 onClick={() => {
                                   loadCurrentTrackLyrics(
@@ -2264,74 +2265,113 @@ export function PlayerProvider({
                                     true,
                                   );
                                 }}
+                                className="sn-topbar-dock rounded-full px-3 py-1 text-xs font-semibold text-studio-light hover:text-white transition cursor-pointer disabled:opacity-40"
                               >
-                                {isLoadingLyrics ? 'Suche…' : 'Neu laden'}
-                              </Button>
+                                {isLoadingLyrics ? 'Suche…' : '↻ Aktualisieren'}
+                              </button>
                             </div>
 
-                            {isLoadingLyrics ? (
-                              <div className="py-16 text-center">
-                                <p className="text-sm text-studio-muted">
-                                  Songtext wird geladen…
-                                </p>
-                              </div>
-                            ) : trackLyrics &&
-                              trackLyrics.isSynced &&
-                              trackLyrics.lines.length > 0 ? (
-                              <div
-                                className="space-y-3 py-4"
-                                role="region"
-                                aria-label="Synchronisierte Songtexte"
-                              >
-                                {trackLyrics.lines.map((line, idx) => {
-                                  const isActive = idx === activeLyricIndex;
-                                  const lineSec = Math.floor(
-                                    line.timeMs / 1000,
-                                  );
-                                  return (
-                                    <button
-                                      key={`${String(line.timeMs)}-${String(idx)}`}
-                                      ref={isActive ? activeLyricLineRef : null}
-                                      type="button"
-                                      onClick={() => {
-                                        seekToSeconds(lineSec);
-                                      }}
-                                      className={`sn-lyric-line sn-row-btn flex w-full items-baseline justify-between gap-4 rounded-2xl px-4 py-3 text-left cursor-pointer ${
-                                        isActive
-                                          ? 'bg-white/[0.08] text-white scale-[1.01] opacity-100 shadow-sm'
-                                          : 'text-white opacity-35 hover:opacity-80 hover:bg-white/[0.04]'
-                                      }`}
+                            <div
+                              className="sn-lyrics-viewport flex-1 overflow-y-auto px-2 sm:px-6 py-10 sm:py-14"
+                              role="region"
+                              aria-label="Synchronisierte Songtexte"
+                            >
+                              {isLoadingLyrics ? (
+                                <div className="py-24 text-center">
+                                  <p className="text-lg font-bold text-studio-muted animate-pulse">
+                                    • • •
+                                  </p>
+                                </div>
+                              ) : trackLyrics &&
+                                trackLyrics.isSynced &&
+                                trackLyrics.lines.length > 0 ? (
+                                <div className="space-y-6 sm:space-y-7 pb-24">
+                                  {/* Apple Music Instrumental / Intro Dots before first sung line */}
+                                  {activeLyricIndex < 0 ? (
+                                    <div
+                                      aria-hidden="true"
+                                      className="flex items-center gap-2.5 py-2 text-2xl font-black text-white animate-pulse"
                                     >
-                                      <span className="text-lg sm:text-2xl font-bold leading-snug tracking-tight">
-                                        {line.text || '♪'}
-                                      </span>
-                                      <span className="sn-tabular text-[11px] font-medium text-studio-muted shrink-0">
-                                        {formatDurationSeconds(lineSec)}
-                                      </span>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            ) : trackLyrics?.rawLyrics ? (
-                              <div
-                                className="whitespace-pre-wrap py-3 text-base sm:text-lg font-medium leading-relaxed text-studio-light"
-                                role="region"
-                                aria-label="Songtext"
-                              >
-                                {trackLyrics.rawLyrics}
-                              </div>
-                            ) : (
-                              <div className="py-16 text-center space-y-2">
-                                <p className="text-base font-semibold text-white">
-                                  Kein Songtext verfügbar
-                                </p>
-                                <p className="text-xs text-studio-muted max-w-sm mx-auto">
-                                  Für „{currentItem.track.title}“ wurden weder
-                                  eingebettete Lyrics noch eine .lrc-Datei oder
-                                  ein LRCLIB-Eintrag gefunden.
-                                </p>
-                              </div>
-                            )}
+                                      <span className="h-3 w-3 rounded-full bg-white" />
+                                      <span className="h-3 w-3 rounded-full bg-white/75" />
+                                      <span className="h-3 w-3 rounded-full bg-white/50" />
+                                    </div>
+                                  ) : null}
+
+                                  {trackLyrics.lines.map((line, idx) => {
+                                    const isActive = idx === activeLyricIndex;
+                                    const distance =
+                                      activeLyricIndex < 0
+                                        ? idx + 1
+                                        : Math.abs(idx - activeLyricIndex);
+                                    const lineSec = Math.floor(
+                                      line.timeMs / 1000,
+                                    );
+                                    const depthClass = isActive
+                                      ? 'text-white opacity-100 scale-[1.03] blur-0 drop-shadow-[0_4px_24px_rgba(255,255,255,0.22)]'
+                                      : distance === 1
+                                        ? 'text-white opacity-45 blur-[0.4px] hover:opacity-95 hover:blur-0 hover:scale-[1.01]'
+                                        : distance === 2
+                                          ? 'text-white opacity-30 blur-[0.9px] hover:opacity-95 hover:blur-0 hover:scale-[1.01]'
+                                          : 'text-white opacity-20 blur-[1.4px] hover:opacity-95 hover:blur-0 hover:scale-[1.01]';
+
+                                    return (
+                                      <button
+                                        key={`${String(line.timeMs)}-${String(idx)}`}
+                                        ref={
+                                          isActive ? activeLyricLineRef : null
+                                        }
+                                        type="button"
+                                        onClick={() => {
+                                          seekToSeconds(lineSec);
+                                        }}
+                                        className={`sn-lyric-line block w-full py-1 text-left cursor-pointer focus-visible:outline-none ${depthClass}`}
+                                      >
+                                        <span className="block text-2xl sm:text-3xl lg:text-[34px] font-extrabold leading-[1.18] tracking-tight">
+                                          {line.text || '• • •'}
+                                        </span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              ) : trackLyrics?.rawLyrics ? (
+                                <div className="space-y-4 pb-20">
+                                  {trackLyrics.rawLyrics
+                                    .split(/\r?\n/)
+                                    .map((rawLine, idx) => {
+                                      const trimmed = rawLine.trim();
+                                      if (!trimmed) {
+                                        return (
+                                          <div
+                                            key={`gap-${String(idx)}`}
+                                            className="h-5"
+                                            aria-hidden="true"
+                                          />
+                                        );
+                                      }
+                                      return (
+                                        <p
+                                          key={`line-${String(idx)}`}
+                                          className="text-xl sm:text-2xl lg:text-[28px] font-extrabold leading-[1.24] tracking-tight text-white/90 hover:text-white transition-opacity"
+                                        >
+                                          {trimmed}
+                                        </p>
+                                      );
+                                    })}
+                                </div>
+                              ) : (
+                                <div className="py-24 text-center space-y-2">
+                                  <p className="text-xl font-bold text-white">
+                                    Kein Songtext verfügbar
+                                  </p>
+                                  <p className="text-sm text-studio-muted max-w-sm mx-auto">
+                                    Für „{currentItem.track.title}“ wurden weder
+                                    eingebettete Lyrics noch eine .lrc-Datei
+                                    oder ein LRCLIB-Eintrag gefunden.
+                                  </p>
+                                </div>
+                              )}
+                            </div>
                           </div>
                         ) : stage.activePanel === 'queue' ? (
                           /* ============================================================
