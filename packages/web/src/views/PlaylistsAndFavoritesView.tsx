@@ -2151,7 +2151,9 @@ export function FavoritesView({
           Starred Albums ({String(albums.length)})
         </h3>
         {albums.length === 0 ? (
-          <p className="sn-text-secondary text-sm">No albums starred yet.</p>
+          <p className="sn-text-secondary text-sm">
+            Noch keine Alben favorisiert.
+          </p>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {albums.map((al) => (
@@ -2202,7 +2204,9 @@ export function FavoritesView({
           Starred Artists ({String(artists.length)})
         </h3>
         {artists.length === 0 ? (
-          <p className="sn-text-secondary text-sm">No artists starred yet.</p>
+          <p className="sn-text-secondary text-sm">
+            Noch keine Künstler favorisiert.
+          </p>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {artists.map((ar) => (

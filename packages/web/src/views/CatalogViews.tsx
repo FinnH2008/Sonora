@@ -5,6 +5,7 @@ import { sonoraApi } from '../client.js';
 import {
   Button,
   Cover,
+  EmptyState,
   Input,
   List,
   Sheet,
@@ -1099,9 +1100,10 @@ export function AlbumsView(
       </div>
 
       {displayedAlbums.length === 0 ? (
-        <div className="sn-surface p-8 text-center">
-          <p className="sn-text-secondary text-sm">Keine Alben gefunden.</p>
-        </div>
+        <EmptyState
+          title="Keine Alben gefunden"
+          description="Passe die Filter an oder scanne deine Mediathek neu."
+        />
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-6">
           {displayedAlbums.map((album, idx) => {
@@ -1229,7 +1231,7 @@ export function SearchCatalogView(
               Matching Tracks ({String(results.tracks.length)})
             </h3>
             {results.tracks.length === 0 ? (
-              <p className="sn-text-muted text-xs">No matching tracks.</p>
+              <p className="sn-text-muted text-xs">Keine passenden Titel.</p>
             ) : (
               <List ariaLabel="Search result tracks">
                 {results.tracks.map((track, idx) => (
@@ -1265,7 +1267,7 @@ export function SearchCatalogView(
               Matching Albums ({String(results.albums.length)})
             </h3>
             {results.albums.length === 0 ? (
-              <p className="sn-text-muted text-xs">No matching albums.</p>
+              <p className="sn-text-muted text-xs">Keine passenden Alben.</p>
             ) : (
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {results.albums.map((al) => (
@@ -1295,7 +1297,7 @@ export function SearchCatalogView(
               Matching Artists ({String(results.artists.length)})
             </h3>
             {results.artists.length === 0 ? (
-              <p className="sn-text-muted text-xs">No matching artists.</p>
+              <p className="sn-text-muted text-xs">Keine passenden Künstler.</p>
             ) : (
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {results.artists.map((ar) => (

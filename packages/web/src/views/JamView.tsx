@@ -15,6 +15,8 @@ import { type PublicUserDto, sonoraApi } from '../client.js';
 import {
   Button,
   Cover,
+  EmptyState,
+  ErrorState,
   Input,
   Skeleton,
   Slider,
@@ -3266,20 +3268,31 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
           </Button>
         </div>
 
-        {jamsQuery.isLoading ? (
+        {jamsQuery.isError ? (
+          <ErrorState
+            message={
+              jamsQuery.error instanceof Error
+                ? jamsQuery.error.message
+                : undefined
+            }
+            onRetry={() => {
+              void jamsQuery.refetch();
+            }}
+          />
+        ) : jamsQuery.isLoading ? (
           <div className="space-y-2">
             <Skeleton className="h-16 w-full" />
             <Skeleton className="h-16 w-full" />
           </div>
         ) : sessions.length === 0 ? (
-          <div className="rounded-xl border border-white/10 bg-black/20 p-6 text-center">
-            <p className="font-semibold">Keine aktiven Sessions</p>
-            <p className="sn-text-secondary mt-1 text-xs">
-              {isRemoteMode
+          <EmptyState
+            title="Keine aktiven Sessions"
+            description={
+              isRemoteMode
                 ? 'Starte oben eine neue Remote-Session oder nutze die Direkt-Steuerung.'
-                : 'Starte oben eine Live-Party mit QR-Code oder gib einen Party-Code ein.'}
-            </p>
-          </div>
+                : 'Starte oben eine Live-Party mit QR-Code oder gib einen Party-Code ein.'
+            }
+          />
         ) : (
           <div className="grid gap-3 sm:grid-cols-2">
             {sessions.map((item) => {

@@ -36,3 +36,24 @@ Sonora's web interface is engineered as a **calm, content-first hi-fi audio work
 8. **`Sheet`**: Bottom modal dialog (`role="dialog"`, `aria-modal="true"`) with Escape key dismissal, backdrop click, safe-area bottom inset, and ambient album-art gradient.
 9. **`ToastProvider` & `useToast`**: Non-intrusive `aria-live="polite"` notifications with explicit dismiss button.
 10. **`Skeleton`**: Calm luminance shimmer placeholders (`row`, `cover`, `title`, `line`) that respect `prefers-reduced-motion: reduce`.
+
+## 4. Brand Tokens
+
+The brand colour lives only in `packages/web/src/index.css` (`@theme`): `brand`, `brand-hover`, `brand-light`, `brand-strong`, `brand-soft`, `brand-border`. Components use Tailwind utilities such as `bg-brand/20`, `text-brand-light` or `from-brand to-brand-strong`; hard-coded hex values for the brand colour are not allowed in views. The only exception is the artwork tint palette in `Cover`, which is derived from album metadata.
+
+## 5. State Components
+
+| Component    | Purpose                                           | ARIA          |
+| ------------ | ------------------------------------------------- | ------------- |
+| `Skeleton`   | Calm loading placeholder (German labels)          | `aria-busy`   |
+| `EmptyState` | Zero-data panel with optional action              | `role=status` |
+| `ErrorState` | Failure panel with message and "Erneut versuchen" | `role=alert`  |
+
+Views should use these instead of ad-hoc `<p>` blocks so that loading, empty and error states look and sound the same everywhere.
+
+## 6. Accessibility Baseline
+
+- A global `:focus-visible` outline covers every `button`, `a`, `select`, `summary`, checkbox, `role="tab"` and `role="button"`.
+- On coarse pointers (phones, tablets) buttons, tabs and selects have a minimum height of 40 px.
+- All animations respect `prefers-reduced-motion: reduce`.
+- UI copy is German throughout; `data-testid` attributes stay stable.

@@ -1032,7 +1032,7 @@ export function Skeleton({
     return (
       <div
         aria-busy="true"
-        aria-label="Loading content"
+        aria-label="Inhalt wird geladen"
         className={`sn-skeleton ${className}`}
       />
     );
@@ -1044,7 +1044,7 @@ export function Skeleton({
     return (
       <div
         aria-busy="true"
-        aria-label="Loading album cover"
+        aria-label="Cover wird geladen"
         className="sn-skeleton h-36 w-36 rounded-xl"
       />
     );
@@ -1054,7 +1054,7 @@ export function Skeleton({
     return (
       <div
         aria-busy="true"
-        aria-label="Loading heading"
+        aria-label="Überschrift wird geladen"
         className="sn-skeleton h-7 w-48"
       />
     );
@@ -1062,7 +1062,11 @@ export function Skeleton({
 
   if (variant === 'line') {
     return (
-      <div aria-busy="true" aria-label="Loading text" className="space-y-2">
+      <div
+        aria-busy="true"
+        aria-label="Text wird geladen"
+        className="space-y-2"
+      >
         {items.map((idx) => (
           <div key={idx} className="sn-skeleton h-4 w-full" />
         ))}
@@ -1073,7 +1077,7 @@ export function Skeleton({
   return (
     <div
       aria-busy="true"
-      aria-label="Loading track list"
+      aria-label="Titelliste wird geladen"
       className="space-y-2.5"
     >
       {items.map((idx) => (
@@ -1089,6 +1093,84 @@ export function Skeleton({
           <div className="sn-skeleton h-3.5 w-10" />
         </div>
       ))}
+    </div>
+  );
+}
+
+/* ==========================================================================
+   11. EmptyState & ErrorState (Consistent Zero-Data and Failure Panels)
+   ========================================================================== */
+export interface StateAction {
+  label: string;
+  onClick: () => void;
+}
+
+export interface EmptyStateProps {
+  title: string;
+  description?: string | undefined;
+  action?: StateAction | undefined;
+  className?: string | undefined;
+}
+
+export function EmptyState({
+  title,
+  description,
+  action,
+  className,
+}: EmptyStateProps) {
+  return (
+    <div
+      role="status"
+      className={`sn-surface flex flex-col items-center gap-2 p-8 text-center ${className ?? ''}`}
+    >
+      <p className="text-sm font-semibold">{title}</p>
+      {description ? (
+        <p className="sn-text-secondary max-w-md text-xs leading-relaxed">
+          {description}
+        </p>
+      ) : null}
+      {action ? (
+        <div className="pt-2">
+          <Button variant="secondary" onClick={action.onClick}>
+            {action.label}
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export interface ErrorStateProps {
+  title?: string | undefined;
+  message?: string | undefined;
+  onRetry?: (() => void) | undefined;
+  className?: string | undefined;
+}
+
+export function ErrorState({
+  title = 'Etwas ist schiefgelaufen',
+  message,
+  onRetry,
+  className,
+}: ErrorStateProps) {
+  return (
+    <div
+      role="alert"
+      className={`flex flex-col items-center gap-2 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-8 text-center ${className ?? ''}`}
+    >
+      <p className="text-sm font-semibold text-rose-300">{title}</p>
+      {message ? (
+        <p className="sn-text-secondary max-w-md text-xs leading-relaxed">
+          {message}
+        </p>
+      ) : null}
+      {onRetry ? (
+        <div className="pt-2">
+          <Button variant="secondary" onClick={onRetry}>
+            Erneut versuchen
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }
