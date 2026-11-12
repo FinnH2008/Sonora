@@ -13,6 +13,7 @@ import {
 import {
   BackgroundScanManager,
   createSyntheticPngBuffer,
+  resolveRealMediaPath,
   resolveSafeMediaPath,
   scanLibrary,
   writeSyntheticAudioFile,
@@ -300,5 +301,70 @@ describe('@sonora/scanner', () => {
     const latestProgress = manager.getProgress(library.id);
     expect(latestProgress?.status).toBe('completed');
     expect(latestProgress?.tracksAdded).toBe(1);
+  });
+
+  it('rejects symlink escapes out of mediaRoot and invalidates lyrics cache on track edits', async () => {
+    const library = repos.libraries.createLibrary({
+      name: 'Containment & Lyrics Library',
+      rootPath: mediaRoot,
+    });
+
+    const outsideDir = path.join(tempRoot, 'outside-secret');
+    fs.mkdirSync(outsideDir, { recursive: true });
+    const outsideAudio = path.join(outsideDir, 'secret.wav');
+    writeSyntheticAudioFile(outsideAudio, {
+      title: 'Secret Outside',
+      artists: ['Hidden'],
+      album: 'Hidden',
+    });
+
+    const escapeLink = path.join(mediaRoot, 'escape-link');
+    fs.symlinkSync(
+      outsideDir,
+      escapeLink,
+      process.platform === 'win32' ? 'junction' : 'dir',
+    );
+    expect(() =>
+      resolveRealMediaPath(library.rootPath, 'escape-link/secret.wav'),
+    ).toThrow(ValidationError);
+
+    const trackFile = path.join(mediaRoot, 'artist', 'song.wav');
+    writeSyntheticAudioFile(trackFile, {
+      title: 'Lyric Track',
+      artists: ['Lyricist'],
+      album: 'Lyric Album',
+      trackNumber: 1,
+    });
+    const scan1 = await scanLibrary(repos, library.id, { coverCacheDir });
+    expect(scan1.tracksAdded).toBe(1);
+    const scannedTrack = repos.catalog.listActiveTracks()[0];
+    expect(scannedTrack).toBeDefined();
+    if (!scannedTrack) return;
+
+    repos.lyrics.upsertCache({
+      trackId: scannedTrack.id,
+      source: 'embedded',
+      isSynced: false,
+      rawLyrics: 'Old lyrics',
+      lines: [],
+    });
+    expect(repos.lyrics.getCached(scannedTrack.id)?.rawLyrics).toBe(
+      'Old lyrics',
+    );
+
+    // Edit audio content -> hash changes -> lyrics cache entry is invalidated
+    writeSyntheticAudioFile(trackFile, {
+      title: 'Lyric Track v2',
+      artists: ['Lyricist'],
+      album: 'Lyric Album',
+      trackNumber: 1,
+      frequencyHz: 660,
+    });
+    const futureDate = new Date(Date.now() + 10_000);
+    fs.utimesSync(trackFile, futureDate, futureDate);
+
+    const scan2 = await scanLibrary(repos, library.id, { coverCacheDir });
+    expect(scan2.tracksUpdated).toBe(1);
+    expect(repos.lyrics.getCached(scannedTrack.id)).toBeNull();
   });
 });

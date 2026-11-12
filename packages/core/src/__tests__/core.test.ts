@@ -6,6 +6,7 @@ import {
   HealthResponseSchema,
   NotFoundError,
   parseEnvConfig,
+  validateExternalServiceUrl,
   ValidationError,
 } from '../index.js';
 
@@ -55,5 +56,46 @@ describe('@sonora/core', () => {
     expect(notFoundErr.code).toBe('NOT_FOUND');
     expect(dbErr.statusCode).toBe(500);
     expect(dbErr.code).toBe('DATABASE_ERROR');
+  });
+
+  it('validates external service URLs against SSRF vectors while allowing trusted origins', () => {
+    expect(validateExternalServiceUrl('https://api.listenbrainz.org/')).toBe(
+      'https://api.listenbrainz.org',
+    );
+    expect(() =>
+      validateExternalServiceUrl('http://api.listenbrainz.org'),
+    ).toThrow(ValidationError);
+    expect(() =>
+      validateExternalServiceUrl('https://user:pass@api.listenbrainz.org'),
+    ).toThrow(ValidationError);
+    expect(() =>
+      validateExternalServiceUrl('http://169.254.169.254/latest/meta-data', {
+        allowHttp: true,
+        allowPrivateNetwork: true,
+      }),
+    ).toThrow(ValidationError);
+    expect(() =>
+      validateExternalServiceUrl(
+        'https://metadata.google.internal/computeMetadata/v1/',
+        {
+          allowPrivateNetwork: true,
+        },
+      ),
+    ).toThrow(ValidationError);
+    expect(() =>
+      validateExternalServiceUrl('https://192.168.1.10/api'),
+    ).toThrow(ValidationError);
+    expect(() =>
+      validateExternalServiceUrl('https://localhost:8080/api'),
+    ).toThrow(ValidationError);
+    expect(() => validateExternalServiceUrl('file:///etc/passwd')).toThrow(
+      ValidationError,
+    );
+
+    expect(
+      validateExternalServiceUrl('http://127.0.0.1:4100/relay/', {
+        trustedOrigins: ['http://127.0.0.1:4100'],
+      }),
+    ).toBe('http://127.0.0.1:4100/relay');
   });
 });

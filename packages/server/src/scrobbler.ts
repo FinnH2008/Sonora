@@ -5,6 +5,7 @@ import {
 } from '@sonora/core';
 import type { SonoraRepositories } from '@sonora/db';
 import { buildPoliteUserAgent } from './lyrics.js';
+import { validateAndResolveExternalUrl } from './url-guard.js';
 
 export interface ListenBrainzTrackMetadata {
   artist_name: string;
@@ -90,15 +91,26 @@ export async function submitListenBrainzPlayingNow(options: {
   }
 
   const trackMetadata = buildListenBrainzTrackMetadata(trackId, config, repos);
-  const baseUrl = settings.listenbrainzBaseUrl.replace(/\/+$/, '');
-  const endpoint = `${baseUrl}/1/submit-listens`;
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
 
   try {
+    const safeBaseUrl = await validateAndResolveExternalUrl(
+      settings.listenbrainzBaseUrl,
+      {
+        allowHttp: config.NODE_ENV === 'test',
+        allowPrivateNetwork: config.NODE_ENV === 'test',
+        trustedOrigins: [config.LISTENBRAINZ_BASE_URL],
+        skipDnsLookup: config.NODE_ENV === 'test',
+        label: 'ListenBrainz base URL',
+      },
+    );
+    const endpoint = `${safeBaseUrl}/1/submit-listens`;
+
     const response = await fetch(endpoint, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Token ${rawToken}`,
@@ -217,15 +229,25 @@ export async function flushScrobbleQueue(options: {
       continue;
     }
 
-    const baseUrl = settings.listenbrainzBaseUrl.replace(/\/+$/, '');
-    const endpoint = `${baseUrl}/1/submit-listens`;
-
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
 
     try {
+      const safeBaseUrl = await validateAndResolveExternalUrl(
+        settings.listenbrainzBaseUrl,
+        {
+          allowHttp: config.NODE_ENV === 'test',
+          allowPrivateNetwork: config.NODE_ENV === 'test',
+          trustedOrigins: [config.LISTENBRAINZ_BASE_URL],
+          skipDnsLookup: config.NODE_ENV === 'test',
+          label: 'ListenBrainz base URL',
+        },
+      );
+      const endpoint = `${safeBaseUrl}/1/submit-listens`;
+
       const response = await fetch(endpoint, {
         method: 'POST',
+        redirect: 'error',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Token ${rawToken}`,

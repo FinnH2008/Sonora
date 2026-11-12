@@ -6,6 +6,7 @@ import {
   ValidationError,
 } from '@sonora/core';
 import type { SonoraRepositories } from '@sonora/db';
+import { validateAndResolveExternalUrl } from './url-guard.js';
 
 export interface ResolvedAiLlmConfig {
   enabled: boolean;
@@ -184,15 +185,13 @@ export async function translatePromptWithLocalLlm(options: {
     );
   }
 
-  let parsedUrl: URL;
-  try {
-    parsedUrl = new URL(`${llmConfig.baseUrl}/chat/completions`);
-  } catch {
-    throw new ValidationError('Configured AI base URL is invalid');
-  }
-  if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
-    throw new ValidationError('Configured AI base URL must use http or https');
-  }
+  const safeBaseUrl = await validateAndResolveExternalUrl(llmConfig.baseUrl, {
+    allowHttp: true,
+    allowPrivateNetwork: true,
+    skipDnsLookup: options.config.NODE_ENV === 'test',
+    label: 'Configured AI base URL',
+  });
+  const endpointUrl = `${safeBaseUrl}/chat/completions`;
 
   const sanitizedPrompt = sanitizeUserPrompt(options.prompt);
   if (sanitizedPrompt.text.length < 2) {
@@ -277,8 +276,9 @@ export async function translatePromptWithLocalLlm(options: {
 
   let response: Response;
   try {
-    response = await fetch(parsedUrl.toString(), {
+    response = await fetch(endpointUrl, {
       method: 'POST',
+      redirect: 'error',
       headers,
       body: JSON.stringify({
         model: llmConfig.model,

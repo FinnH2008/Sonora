@@ -68,7 +68,12 @@ export function resolveCoverVariantPath(
   originalFilename: string,
   size: '128' | '256' | '512' | 'original',
 ): { filePath: string; contentType: string } {
-  const realCacheRoot = fs.realpathSync(coverCacheDir);
+  let realCacheRoot: string;
+  try {
+    realCacheRoot = fs.realpathSync(coverCacheDir);
+  } catch {
+    throw new NotFoundError('Cover art cache directory does not exist');
+  }
   const match = /^([0-9a-f]{64})-orig(\.[a-z0-9]+)$/i.exec(originalFilename);
 
   let targetFilename = originalFilename;
@@ -126,5 +131,5 @@ export interface ApiV1RouteContext {
   scanManager: BackgroundScanManager;
   analysisManager: BackgroundAnalysisManager;
   jamManager: JamSessionManager;
-  ensureCatalogAnalyzedIfIdle: () => Promise<void>;
+  ensureCatalogAnalyzedIfIdle: () => void;
 }

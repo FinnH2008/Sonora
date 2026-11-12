@@ -19,6 +19,8 @@ services:
       RENDER_CACHE_DIR: /data/render-cache
       LOG_LEVEL: ${LOG_LEVEL:-info}
       TRUST_PROXY: ${TRUST_PROXY:-false}
+      # Set ALLOW_INSECURE_LAN_COOKIES=true only when accessing via plain HTTP in a private LAN (e.g. CasaOS/Portainer without HTTPS reverse proxy)
+      ALLOW_INSECURE_LAN_COOKIES: ${ALLOW_INSECURE_LAN_COOKIES:-false}
     volumes:
       - ${MUSIC_HOST_PATH:-./music}:/music:ro
       - sonora_data:/data

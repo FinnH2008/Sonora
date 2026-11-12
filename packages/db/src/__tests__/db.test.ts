@@ -144,6 +144,19 @@ describe('@sonora/db migrations', () => {
     db.close();
   });
 
+  it('configures SQLite WAL mode, busy_timeout, and foreign_keys', () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sonora-pragma-'));
+    try {
+      const db = createDatabase(path.join(tempDir, 'test.db'));
+      expect(db.pragma('journal_mode', { simple: true })).toBe('wal');
+      expect(db.pragma('busy_timeout', { simple: true })).toBe(5000);
+      expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
+      db.close();
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
   it('rejects database paths with path traversal segments or null bytes', () => {
     expect(() => validateDatabasePath('../outside.db')).toThrow(
       ValidationError,

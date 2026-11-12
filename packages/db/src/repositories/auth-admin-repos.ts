@@ -533,6 +533,58 @@ export function createAuthAndAdminRepositories(db: SqliteDatabase) {
         .all(limit);
       return rows.map(mapScanRunRow);
     },
+
+    markRunningAsAborted(
+      reason = 'Interrupted by previous server shutdown',
+    ): number {
+      const finishedAt = nowIso();
+      const tx = db.transaction(() => {
+        const runningRows = db
+          .prepare<[], { id: string; errors_json: string }>(
+            "SELECT id, errors_json FROM scan_runs WHERE status = 'running'",
+          )
+          .all();
+
+        const updateStmt = db.prepare<[number, string, string, string]>(
+          `UPDATE scan_runs
+           SET status = 'failed',
+               error_count = ?,
+               errors_json = ?,
+               finished_at = ?
+           WHERE id = ? AND status = 'running'`,
+        );
+
+        let updated = 0;
+        for (const row of runningRows) {
+          let errors: Array<{ filePath: string; error: string }> = [];
+          try {
+            const parsed: unknown = JSON.parse(row.errors_json);
+            if (Array.isArray(parsed)) {
+              errors = parsed.filter(
+                (entry): entry is { filePath: string; error: string } =>
+                  typeof entry === 'object' &&
+                  entry !== null &&
+                  typeof (entry as { filePath?: unknown }).filePath ===
+                    'string' &&
+                  typeof (entry as { error?: unknown }).error === 'string',
+              );
+            }
+          } catch {
+            errors = [];
+          }
+          errors.push({ filePath: '.', error: reason });
+          const res = updateStmt.run(
+            errors.length,
+            JSON.stringify(errors),
+            finishedAt,
+            row.id,
+          );
+          updated += res.changes;
+        }
+        return updated;
+      });
+      return tx();
+    },
   };
 
   const settings = {

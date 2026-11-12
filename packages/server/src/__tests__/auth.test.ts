@@ -688,4 +688,92 @@ describe('@sonora/server auth, user management & first-run onboarding', () => {
 
     await app.close();
   });
+
+  it('enforces Secure cookies, HSTS, and worker-src CSP in production by default, and allows plain HTTP cookies only with ALLOW_INSECURE_LAN_COOKIES=true', async () => {
+    const strictConfig = parseEnvConfig({
+      NODE_ENV: 'production',
+      LOG_LEVEL: 'silent',
+      DATABASE_PATH: ':memory:',
+    });
+    activeDb = createDatabase(':memory:');
+    runMigrations(activeDb);
+
+    const strictApp = await buildServer({
+      config: strictConfig,
+      db: activeDb,
+      staticDir: '/non-existent-static-dir',
+      argon2Params: TEST_ARGON2ID_PARAMS,
+    });
+
+    const strictSetupRes = await strictApp.inject({
+      method: 'POST',
+      url: '/api/setup',
+      payload: {
+        username: 'prodadmin',
+        password: 'StrongProdPassword123!',
+      },
+    });
+    expect(strictSetupRes.statusCode).toBe(201);
+    const strictCookieHeader = String(
+      strictSetupRes.headers['set-cookie'] ?? '',
+    );
+    expect(strictCookieHeader.toLowerCase()).toContain('secure');
+    expect(strictCookieHeader.toLowerCase()).toContain('httponly');
+    expect(strictSetupRes.headers['strict-transport-security']).toContain(
+      'max-age=63072000',
+    );
+    const cspHeader = String(
+      strictSetupRes.headers['content-security-policy'] ?? '',
+    );
+    expect(cspHeader).toContain("worker-src 'self' blob:");
+    expect(cspHeader).not.toContain('fonts.googleapis.com');
+    expect(cspHeader).not.toContain('fonts.gstatic.com');
+    await strictApp.close();
+    activeDb.close();
+
+    const lanConfig = parseEnvConfig({
+      NODE_ENV: 'production',
+      ALLOW_INSECURE_LAN_COOKIES: 'true',
+      LOG_LEVEL: 'silent',
+      DATABASE_PATH: ':memory:',
+    });
+    activeDb = createDatabase(':memory:');
+    runMigrations(activeDb);
+
+    const lanApp = await buildServer({
+      config: lanConfig,
+      db: activeDb,
+      staticDir: '/non-existent-static-dir',
+      argon2Params: TEST_ARGON2ID_PARAMS,
+    });
+
+    const lanSetupRes = await lanApp.inject({
+      method: 'POST',
+      url: '/api/setup',
+      payload: {
+        username: 'lanadmin',
+        password: 'StrongLanPassword123!',
+      },
+    });
+    expect(lanSetupRes.statusCode).toBe(201);
+    const lanCookieHeader = String(lanSetupRes.headers['set-cookie'] ?? '');
+    expect(lanCookieHeader.toLowerCase()).not.toContain('secure');
+    expect(lanCookieHeader.toLowerCase()).toContain('samesite=lax');
+    expect(lanSetupRes.headers['strict-transport-security']).toBeUndefined();
+
+    const lanSession = extractCookieValue(
+      lanSetupRes.headers['set-cookie'],
+      SESSION_COOKIE_NAME,
+    );
+    expect(lanSession).toBeTruthy();
+    const meRes = await lanApp.inject({
+      method: 'GET',
+      url: '/api/auth/me',
+      cookies: { [SESSION_COOKIE_NAME]: lanSession ?? '' },
+    });
+    expect(meRes.statusCode).toBe(200);
+    expect(meRes.json().user.username).toBe('lanadmin');
+
+    await lanApp.close();
+  });
 });

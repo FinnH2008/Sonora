@@ -2,8 +2,8 @@ import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { IPicture } from 'music-metadata';
-import { resolveSafeMediaPath } from './scanner.js';
+import { type IPicture } from 'music-metadata';
+import { resolveRealMediaPath } from './scanner.js';
 
 const FALLBACK_COVER_FILENAMES = [
   'cover.jpg',
@@ -78,18 +78,18 @@ export async function extractAndCacheCoverArt(options: {
         trackRelativeDir === '' || trackRelativeDir === '.'
           ? candidateName
           : path.join(trackRelativeDir, candidateName);
-      const safeFull = resolveSafeMediaPath(mediaRoot, candidateRel);
-      if (fs.existsSync(safeFull)) {
-        try {
+      try {
+        const safeFull = resolveRealMediaPath(mediaRoot, candidateRel);
+        if (fs.existsSync(safeFull)) {
           const stat = await fs.promises.stat(safeFull);
           if (stat.isFile() && stat.size > 0 && stat.size <= 25 * 1024 * 1024) {
             imageBytes = await fs.promises.readFile(safeFull);
             ext = path.extname(candidateName).toLowerCase() || '.jpg';
             break;
           }
-        } catch {
-          // Ignore unreadable fallback cover candidate
         }
+      } catch {
+        // Ignore escaping symlink or unreadable fallback cover candidate
       }
     }
   }
@@ -112,14 +112,14 @@ export async function extractAndCacheCoverArt(options: {
 
   if (!fs.existsSync(thumb256Path)) {
     const ok256 = await resizeCoverWithFfmpeg(originalPath, thumb256Path, 256);
-    if (!ok256) {
+    if (!ok256 && imageBytes.byteLength <= 1024 * 1024) {
       await fs.promises.copyFile(originalPath, thumb256Path);
     }
   }
 
   if (!fs.existsSync(thumb512Path)) {
     const ok512 = await resizeCoverWithFfmpeg(originalPath, thumb512Path, 512);
-    if (!ok512) {
+    if (!ok512 && imageBytes.byteLength <= 1024 * 1024) {
       await fs.promises.copyFile(originalPath, thumb512Path);
     }
   }

@@ -405,6 +405,21 @@ describe('Prompt 15: Synchronized Lyrics (LRC), ListenBrainz Scrobbling & Listen
       expect(scrobbleInit.settings.listenbrainzEnabled).toBe(true);
       expect(scrobbleInit.settings.hasToken).toBe(true);
 
+      // SSRF vectors on user-configured ListenBrainz base URL are rejected before saving
+      for (const badUrl of [
+        'http://169.254.169.254/latest/meta-data',
+        'https://user:secret@api.listenbrainz.org',
+        'file:///etc/passwd',
+      ]) {
+        const ssrfRes = await app.inject({
+          method: 'PUT',
+          url: '/api/v1/scrobbling/settings',
+          headers: { cookie: cookieHeader },
+          payload: { listenbrainzBaseUrl: badUrl },
+        });
+        expect(ssrfRes.statusCode).toBe(400);
+      }
+
       // Record a completed play while ListenBrainz returns 503 -> should stay pending in scrobble_queue
       const hist1Res = await app.inject({
         method: 'POST',

@@ -17,7 +17,10 @@ import {
   createRepositories,
   type SqliteDatabase,
 } from '@sonora/db';
-import type { BackgroundScanManager } from '@sonora/scanner';
+import type {
+  BackgroundAnalysisManager,
+  BackgroundScanManager,
+} from '@sonora/scanner';
 import { registerApiV1Routes } from './api-v1.js';
 import { registerAuthAndSetupRoutes } from './auth.js';
 import { type Argon2idParams, generateSetupToken } from './crypto.js';
@@ -43,6 +46,7 @@ export interface BuildServerOptions {
   effectRenderManager?: EffectRenderManager;
   ffmpegBinary?: string;
   scanManager?: BackgroundScanManager;
+  analysisManager?: BackgroundAnalysisManager;
 }
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
@@ -123,10 +127,13 @@ export async function buildServer(
       const frameAncestors = config.NODE_ENV === 'production' ? "'self'" : '*';
       reply.header(
         'Content-Security-Policy',
-        `default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; media-src 'self' blob: data:; connect-src 'self'; font-src 'self' data: https://fonts.gstatic.com; frame-ancestors ${frameAncestors}; base-uri 'self'; form-action 'self'`,
+        `default-src 'self'; script-src 'self' 'unsafe-inline'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: data:; connect-src 'self'; font-src 'self' data:; frame-ancestors ${frameAncestors}; base-uri 'self'; form-action 'self'`,
       );
     }
-    if (config.NODE_ENV === 'production') {
+    if (
+      config.NODE_ENV === 'production' &&
+      !config.ALLOW_INSECURE_LAN_COOKIES
+    ) {
       reply.header(
         'Strict-Transport-Security',
         'max-age=63072000; includeSubDomains',
@@ -193,8 +200,14 @@ export async function buildServer(
   if (options.argon2Params !== undefined) {
     authOptions.argon2Params = options.argon2Params;
   }
-  const { authenticateRequest, requireAuth, requireAdmin } =
-    registerAuthAndSetupRoutes(app, authOptions);
+  const {
+    authenticateRequest,
+    requireAuth,
+    requireAdmin,
+    assertAuthRateLimitAllowed,
+    recordAuthRateLimitFailure,
+    verifyPasswordWithLockout,
+  } = registerAuthAndSetupRoutes(app, authOptions);
 
   const streamOptions: Parameters<typeof registerStreamRoutes>[1] = {
     config,
@@ -233,12 +246,18 @@ export async function buildServer(
   if (options.scanManager !== undefined) {
     apiV1Options.scanManager = options.scanManager;
   }
+  if (options.analysisManager !== undefined) {
+    apiV1Options.analysisManager = options.analysisManager;
+  }
   registerApiV1Routes(app, apiV1Options);
 
   const subsonicOptions: Parameters<typeof registerSubsonicRoutes>[1] = {
     config,
     repos,
     authenticateRequest,
+    assertAuthRateLimitAllowed,
+    recordAuthRateLimitFailure,
+    verifyPasswordWithLockout,
     transcodeCache,
     transcodeSemaphore,
     effectRenderManager,

@@ -356,4 +356,78 @@ describe('@sonora/db typed repositories', () => {
     expect(repos.playHistory.listForUser(userA.id)).toHaveLength(0);
     expect(repos.favorites.listForUser(userB.id)).toHaveLength(1);
   });
+
+  it('aborts stale running scan_runs and avoids infinite retries on failed track analysis', () => {
+    const lib = repos.libraries.createLibrary({
+      name: 'Recovery Library',
+      rootPath: './music',
+    });
+    const stuckRun = repos.scanRuns.startScanRun({ libraryId: lib.id });
+    const doneRun = repos.scanRuns.finishScanRun(
+      repos.scanRuns.startScanRun({ libraryId: lib.id }).id,
+      'completed',
+      {
+        filesScanned: 1,
+        tracksAdded: 1,
+        tracksUpdated: 0,
+        tracksMoved: 0,
+        tracksSoftDeleted: 0,
+        errors: [],
+      },
+    );
+
+    const abortedCount = repos.scanRuns.markRunningAsAborted(
+      'Server shutdown before completion',
+    );
+    expect(abortedCount).toBe(1);
+    const updatedStuck = repos.scanRuns.getById(stuckRun.id);
+    expect(updatedStuck.status).toBe('failed');
+    expect(updatedStuck.finishedAt).not.toBeNull();
+    expect(updatedStuck.errors.some((e) => e.error.includes('shutdown'))).toBe(
+      true,
+    );
+    expect(repos.scanRuns.getById(doneRun.id).status).toBe('completed');
+
+    const track = repos.catalog.upsertTrack({
+      libraryId: lib.id,
+      title: 'Corrupt Track',
+      durationMs: 1000,
+      filePath: 'corrupt.flac',
+      fileSizeBytes: 128,
+      fileMtimeMs: 1,
+      fileHashSha256: 'hash_v1',
+      codec: 'flac',
+      container: 'FLAC',
+    });
+
+    expect(
+      repos.audioFeatures.listTracksNeedingAnalysis().map((t) => t.id),
+    ).toContain(track.id);
+
+    repos.audioFeatures.markFailed(track.id, 'hash_v1', 'ffmpeg failed');
+    // Same hash -> must NOT be re-queued endlessly
+    expect(
+      repos.audioFeatures.listTracksNeedingAnalysis().map((t) => t.id),
+    ).not.toContain(track.id);
+    const countsAfterFail = repos.audioFeatures.getCounts();
+    expect(countsAfterFail.failedTracks).toBe(1);
+    expect(countsAfterFail.pendingTracks).toBe(0);
+
+    // Updating the file hash re-enables analysis
+    repos.catalog.upsertTrack({
+      libraryId: lib.id,
+      title: 'Corrupt Track',
+      durationMs: 1000,
+      filePath: 'corrupt.flac',
+      fileSizeBytes: 256,
+      fileMtimeMs: 2,
+      fileHashSha256: 'hash_v2',
+      codec: 'flac',
+      container: 'FLAC',
+    });
+    expect(
+      repos.audioFeatures.listTracksNeedingAnalysis().map((t) => t.id),
+    ).toContain(track.id);
+    expect(repos.audioFeatures.getCounts().pendingTracks).toBe(1);
+  });
 });

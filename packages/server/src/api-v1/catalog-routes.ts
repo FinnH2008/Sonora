@@ -268,7 +268,7 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
         );
       }
 
-      await ensureCatalogAnalyzedIfIdle();
+      ensureCatalogAnalyzedIfIdle();
 
       const similarResult = repos.audioFeatures.findSimilarTracks(
         track.id,

@@ -4,13 +4,16 @@ import querystring from 'node:querystring';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   type Album,
+  AuthError,
   type EnvConfig,
   ForbiddenError,
   NotFoundError,
   RangeNotSatisfiableError,
+  RateLimitError,
   SonoraError,
   type Track,
   type User,
+  ValidationError,
 } from '@sonora/core';
 import type { SonoraRepositories } from '@sonora/db';
 import {
@@ -43,12 +46,13 @@ import {
 } from './scrobbler.js';
 import {
   applyReplayGainHeaders,
-  parseHttpByteRange,
   resolveAudioContentType,
+  serveSeekableAudioFile,
   verifySafeLibraryFilePath,
 } from './stream.js';
 import {
   type AsyncSemaphore,
+  type LiveTranscodeHandle,
   normalizeTranscodeBitrate,
   startLiveTranscode,
   TRANSCODE_PROFILES,
@@ -161,6 +165,14 @@ export interface RegisterSubsonicRoutesOptions {
   config: EnvConfig;
   repos: SonoraRepositories;
   authenticateRequest: (request: FastifyRequest) => AuthContext;
+  checkAuthRateLimit?: (ip: string) => void;
+  assertAuthRateLimitAllowed?: (ip: string) => void;
+  recordAuthRateLimitFailure?: (ip: string) => void;
+  verifyPasswordWithLockout?: (
+    user: User,
+    candidatePassword: string,
+    ipAddress: string,
+  ) => User;
   transcodeCache: TranscodeCache;
   transcodeSemaphore: AsyncSemaphore;
   effectRenderManager?: EffectRenderManager;
@@ -175,6 +187,10 @@ export function registerSubsonicRoutes(
     config,
     repos,
     authenticateRequest,
+    checkAuthRateLimit,
+    assertAuthRateLimitAllowed,
+    recordAuthRateLimitFailure,
+    verifyPasswordWithLockout,
     transcodeCache,
     transcodeSemaphore,
     effectRenderManager,
@@ -192,7 +208,11 @@ export function registerSubsonicRoutes(
           );
           done(null, parsed);
         } catch (err) {
-          done(err instanceof Error ? err : new Error('Invalid form body'));
+          done(
+            err instanceof Error
+              ? err
+              : new ValidationError('Invalid form body'),
+          );
         }
       },
     );
@@ -232,11 +252,44 @@ export function registerSubsonicRoutes(
     const username = getParamString(params, 'u')?.trim();
     const rawPassword = getParamString(params, 'p');
     if (username && rawPassword !== undefined) {
+      try {
+        if (assertAuthRateLimitAllowed) {
+          assertAuthRateLimitAllowed(request.ip);
+        } else if (checkAuthRateLimit) {
+          checkAuthRateLimit(request.ip);
+        }
+      } catch (err) {
+        if (err instanceof RateLimitError) {
+          throw new SubsonicProtocolError(50, err.message);
+        }
+        throw err;
+      }
+
       const decodedPassword = decodeSubsonicPassword(rawPassword);
       const user = repos.users.findUserByUsername(username);
       if (!user || !user.isActive) {
+        recordAuthRateLimitFailure?.(request.ip);
         throw new SubsonicProtocolError(40, 'Wrong username or password');
       }
+
+      if (verifyPasswordWithLockout) {
+        try {
+          return verifyPasswordWithLockout(user, decodedPassword, request.ip);
+        } catch (err) {
+          if (err instanceof RateLimitError) {
+            throw new SubsonicProtocolError(
+              50,
+              'Account is temporarily locked due to failed login attempts',
+            );
+          }
+          if (err instanceof AuthError) {
+            recordAuthRateLimitFailure?.(request.ip);
+            throw new SubsonicProtocolError(40, 'Wrong username or password');
+          }
+          throw err;
+        }
+      }
+
       if (
         user.lockedUntil !== null &&
         new Date(user.lockedUntil).getTime() > Date.now()
@@ -248,6 +301,7 @@ export function registerSubsonicRoutes(
       }
       const valid = verifyPasswordArgon2id(decodedPassword, user.passwordHash);
       if (!valid) {
+        recordAuthRateLimitFailure?.(request.ip);
         throw new SubsonicProtocolError(40, 'Wrong username or password');
       }
       return user;
@@ -415,41 +469,17 @@ export function registerSubsonicRoutes(
     etagValue: string,
     mtimeMs: number,
   ): FastifyReply {
-    let stat: fs.Stats;
-    try {
-      stat = fs.statSync(filePath);
-    } catch {
-      throw new SubsonicProtocolError(70, 'Audio file is missing on disk');
-    }
-
-    const totalSize = stat.size;
-    const lastModifiedHttp = new Date(Math.floor(mtimeMs)).toUTCString();
-
-    reply.header('Accept-Ranges', 'bytes');
-    reply.header('ETag', etagValue);
-    reply.header('Last-Modified', lastModifiedHttp);
-    reply.header('Cache-Control', 'private, max-age=0, must-revalidate');
-
-    const rangeHeader = request.headers.range;
-    if (!rangeHeader) {
-      reply.header('Content-Type', contentType);
-      reply.header('Content-Length', String(totalSize));
-      const stream = fs.createReadStream(filePath);
-      return reply.status(200).send(stream);
-    }
-
-    const { start, end } = parseHttpByteRange(rangeHeader, totalSize);
-    const chunkLength = end - start + 1;
-
-    reply.header('Content-Type', contentType);
-    reply.header(
-      'Content-Range',
-      `bytes ${String(start)}-${String(end)}/${String(totalSize)}`,
+    return serveSeekableAudioFile(
+      request,
+      reply,
+      filePath,
+      contentType,
+      etagValue,
+      mtimeMs,
+      () => {
+        throw new SubsonicProtocolError(70, 'Audio file is missing on disk');
+      },
     );
-    reply.header('Content-Length', String(chunkLength));
-
-    const sliceStream = fs.createReadStream(filePath, { start, end });
-    return reply.status(206).send(sliceStream);
   }
 
   async function handleSubsonicEndpoint(
@@ -1387,23 +1417,39 @@ export function registerSubsonicRoutes(
           reply.header('Content-Type', profile.contentType);
           reply.header('Cache-Control', 'no-store');
 
-          const liveHandle = await startLiveTranscode({
-            inputPath: safeFilePath,
-            fileSha256: track.fileHashSha256,
-            format: transcodeFormat,
-            bitrateKbps,
-            semaphore: transcodeSemaphore,
-            cache: transcodeCache,
-            ffmpegBinary,
-          });
+          if (request.method === 'HEAD') {
+            return reply.status(200).send();
+          }
 
+          const abortController = new AbortController();
           const onDisconnect = (): void => {
-            if (liveHandle.childProcess.exitCode === null) {
-              liveHandle.abort();
-            }
+            abortController.abort();
           };
           request.raw.once('aborted', onDisconnect);
           reply.raw.once('close', onDisconnect);
+
+          let liveHandle: LiveTranscodeHandle;
+          try {
+            liveHandle = await startLiveTranscode({
+              inputPath: safeFilePath,
+              fileSha256: track.fileHashSha256,
+              format: transcodeFormat,
+              bitrateKbps,
+              semaphore: transcodeSemaphore,
+              cache: transcodeCache,
+              ffmpegBinary,
+              signal: abortController.signal,
+            });
+          } catch (err) {
+            request.raw.removeListener('aborted', onDisconnect);
+            reply.raw.removeListener('close', onDisconnect);
+            throw err;
+          }
+
+          liveHandle.stream.once('close', () => {
+            request.raw.removeListener('aborted', onDisconnect);
+            reply.raw.removeListener('close', onDisconnect);
+          });
 
           return reply.status(200).send(liveHandle.stream);
         }
@@ -1534,10 +1580,19 @@ export function registerSubsonicRoutes(
             coverArtFilename,
             sizeBucket,
           );
-          const stat = fs.statSync(filePath);
+          let stat: fs.Stats;
+          try {
+            stat = fs.statSync(filePath);
+          } catch {
+            throw new SubsonicProtocolError(70, 'Cover art not found');
+          }
           reply.header('Content-Type', contentType);
           reply.header('Content-Length', String(stat.size));
           reply.header('Cache-Control', 'private, max-age=86400');
+
+          if (request.method === 'HEAD') {
+            return reply.status(200).send();
+          }
 
           return reply.status(200).send(fs.createReadStream(filePath));
         }

@@ -25,6 +25,7 @@ import {
   TEST_ARGON2ID_PARAMS,
   verifyPasswordArgon2id,
 } from './crypto.js';
+import { SlidingWindowRateLimiter } from './rate-limit.js';
 
 export const SESSION_COOKIE_NAME = 'sonora_session' as const;
 
@@ -132,6 +133,14 @@ export function registerAuthAndSetupRoutes(
   authenticateRequest: (request: FastifyRequest) => AuthContext;
   requireAuth: (request: FastifyRequest) => Promise<void>;
   requireAdmin: (request: FastifyRequest) => Promise<void>;
+  checkAuthRateLimit: (ip: string) => void;
+  assertAuthRateLimitAllowed: (ip: string) => void;
+  recordAuthRateLimitFailure: (ip: string) => void;
+  verifyPasswordWithLockout: (
+    user: User,
+    candidatePassword: string,
+    ipAddress: string,
+  ) => User;
 } {
   const { config, db, repos, setupToken = null } = options;
   const argon2Params =
@@ -140,38 +149,77 @@ export function registerAuthAndSetupRoutes(
       ? TEST_ARGON2ID_PARAMS
       : PRODUCTION_ARGON2ID_PARAMS);
 
-  // Per-IP sliding window login rate limiter (max 15 login attempts per 60 seconds per IP)
-  const ipLoginAttempts = new Map<string, number[]>();
-  const MAX_IP_ATTEMPTS_PER_MINUTE = 15;
-  const MAX_TRACKED_RATE_LIMIT_IPS = 1024;
   const LOCKOUT_THRESHOLD = 5;
-
-  function pruneExpiredIpAttempts(windowStart: number): void {
-    for (const [trackedIp, timestamps] of ipLoginAttempts.entries()) {
-      const active = timestamps.filter((t) => t > windowStart);
-      if (active.length === 0) {
-        ipLoginAttempts.delete(trackedIp);
-      } else {
-        ipLoginAttempts.set(trackedIp, active);
-      }
-    }
-  }
+  const loginIpLimiter = new SlidingWindowRateLimiter(
+    15,
+    60_000,
+    'Too many login attempts from this IP address',
+  );
+  const setupIpLimiter = new SlidingWindowRateLimiter(
+    10,
+    60_000,
+    'Too many setup attempts from this IP address',
+  );
 
   function checkIpRateLimit(ip: string): void {
+    loginIpLimiter.check(ip);
+  }
+
+  function assertAuthRateLimitAllowed(ip: string): void {
+    loginIpLimiter.assertAllowed(ip);
+  }
+
+  function recordAuthRateLimitFailure(ip: string): void {
+    loginIpLimiter.record(ip);
+  }
+
+  function verifyPasswordWithLockout(
+    user: User,
+    candidatePassword: string,
+    ipAddress: string,
+  ): User {
     const nowMs = Date.now();
-    const windowStart = nowMs - 60_000;
-    if (ipLoginAttempts.size >= MAX_TRACKED_RATE_LIMIT_IPS) {
-      pruneExpiredIpAttempts(windowStart);
+    if (user.lockedUntil && Date.parse(user.lockedUntil) > nowMs) {
+      throw new RateLimitError(
+        `Account is temporarily locked until ${user.lockedUntil}`,
+      );
     }
-    const recent = (ipLoginAttempts.get(ip) ?? []).filter(
-      (t) => t > windowStart,
+
+    const validPassword = verifyPasswordArgon2id(
+      candidatePassword,
+      user.passwordHash,
     );
-    if (recent.length >= MAX_IP_ATTEMPTS_PER_MINUTE) {
-      ipLoginAttempts.set(ip, recent);
-      throw new RateLimitError('Too many login attempts from this IP address');
+
+    if (!validPassword) {
+      const nextCount = user.failedLoginCount + 1;
+      let nextLockedUntil: string | null = null;
+      if (nextCount >= LOCKOUT_THRESHOLD) {
+        const backoffSeconds = Math.min(
+          3600,
+          30 * 2 ** (nextCount - LOCKOUT_THRESHOLD),
+        );
+        nextLockedUntil = new Date(nowMs + backoffSeconds * 1000).toISOString();
+      }
+      repos.users.recordFailedLogin(user.id, nextLockedUntil);
+
+      if (nextLockedUntil) {
+        repos.auditLog.append({
+          actorUserId: user.id,
+          action: 'auth.account_locked',
+          targetType: 'user',
+          targetId: user.id,
+          ipAddress,
+          metadata: {
+            failedLoginCount: nextCount,
+            lockedUntil: nextLockedUntil,
+          },
+        });
+      }
+
+      throw new AuthError('Invalid username or password');
     }
-    recent.push(nowMs);
-    ipLoginAttempts.set(ip, recent);
+
+    return repos.users.resetFailedLogins(user.id);
   }
 
   function isSetupPermanentlyLocked(): boolean {
@@ -203,12 +251,17 @@ export function registerAuthAndSetupRoutes(
   ): void {
     const maxAgeSeconds = config.SESSION_TTL_HOURS * 3600;
     const useCrossSiteCookie =
-      config.NODE_ENV !== 'production' && isTrustedForwardedHttps(request);
+      config.NODE_ENV !== 'production' &&
+      !config.ALLOW_INSECURE_LAN_COOKIES &&
+      isTrustedForwardedHttps(request);
+    const secureCookie =
+      (config.NODE_ENV === 'production' || useCrossSiteCookie) &&
+      !config.ALLOW_INSECURE_LAN_COOKIES;
     reply.setCookie(SESSION_COOKIE_NAME, rawToken, {
       path: '/',
       httpOnly: true,
       sameSite: useCrossSiteCookie ? 'none' : 'lax',
-      secure: config.NODE_ENV === 'production' || useCrossSiteCookie,
+      secure: secureCookie,
       maxAge: maxAgeSeconds,
     });
     reply.header('X-Sonora-Session', rawToken);
@@ -219,12 +272,17 @@ export function registerAuthAndSetupRoutes(
     request?: FastifyRequest,
   ): void {
     const useCrossSiteCookie =
-      config.NODE_ENV !== 'production' && isTrustedForwardedHttps(request);
+      config.NODE_ENV !== 'production' &&
+      !config.ALLOW_INSECURE_LAN_COOKIES &&
+      isTrustedForwardedHttps(request);
+    const secureCookie =
+      (config.NODE_ENV === 'production' || useCrossSiteCookie) &&
+      !config.ALLOW_INSECURE_LAN_COOKIES;
     reply.clearCookie(SESSION_COOKIE_NAME, {
       path: '/',
       httpOnly: true,
       sameSite: useCrossSiteCookie ? 'none' : 'lax',
-      secure: config.NODE_ENV === 'production' || useCrossSiteCookie,
+      secure: secureCookie,
     });
   }
 
@@ -352,6 +410,7 @@ export function registerAuthAndSetupRoutes(
   });
 
   app.post('/api/setup', async (request, reply) => {
+    setupIpLimiter.check(request.ip);
     if (isSetupPermanentlyLocked()) {
       throw new NotFoundError('First-run setup is permanently locked');
     }
@@ -439,48 +498,12 @@ export function registerAuthAndSetupRoutes(
       throw new AuthError('Invalid username or password');
     }
 
-    const nowMs = Date.now();
-    if (user.lockedUntil && Date.parse(user.lockedUntil) > nowMs) {
-      throw new RateLimitError(
-        `Account is temporarily locked until ${user.lockedUntil}`,
-      );
-    }
-
-    const validPassword = verifyPasswordArgon2id(
+    const unlockedUser = verifyPasswordWithLockout(
+      user,
       parsed.data.password,
-      user.passwordHash,
+      request.ip,
     );
-
-    if (!validPassword) {
-      const nextCount = user.failedLoginCount + 1;
-      let nextLockedUntil: string | null = null;
-      if (nextCount >= LOCKOUT_THRESHOLD) {
-        const backoffSeconds = Math.min(
-          3600,
-          30 * 2 ** (nextCount - LOCKOUT_THRESHOLD),
-        );
-        nextLockedUntil = new Date(nowMs + backoffSeconds * 1000).toISOString();
-      }
-      repos.users.recordFailedLogin(user.id, nextLockedUntil);
-
-      if (nextLockedUntil) {
-        repos.auditLog.append({
-          actorUserId: user.id,
-          action: 'auth.account_locked',
-          targetType: 'user',
-          targetId: user.id,
-          ipAddress: request.ip,
-          metadata: {
-            failedLoginCount: nextCount,
-            lockedUntil: nextLockedUntil,
-          },
-        });
-      }
-
-      throw new AuthError('Invalid username or password');
-    }
-
-    const unlockedUser = repos.users.resetFailedLogins(user.id);
+    const nowMs = Date.now();
     const { rawToken, tokenHash } = generateSessionToken();
     const expiresAt = new Date(
       nowMs + config.SESSION_TTL_HOURS * 3600 * 1000,
@@ -555,6 +578,7 @@ export function registerAuthAndSetupRoutes(
 
   // Single-use invitation redemption
   app.post('/api/auth/invite/redeem', async (request, reply) => {
+    checkIpRateLimit(request.ip);
     const parsed = RedeemInvitationBodySchema.safeParse(request.body);
     if (!parsed.success) {
       throw new ValidationError(
@@ -946,5 +970,9 @@ export function registerAuthAndSetupRoutes(
     authenticateRequest,
     requireAuth,
     requireAdmin,
+    checkAuthRateLimit: checkIpRateLimit,
+    assertAuthRateLimitAllowed,
+    recordAuthRateLimitFailure,
+    verifyPasswordWithLockout,
   };
 }

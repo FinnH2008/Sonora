@@ -14,10 +14,26 @@ import {
   UpdatePartyPermissionsRequestSchema,
   ValidationError,
 } from '@sonora/core';
+import { SlidingWindowRateLimiter } from '../rate-limit.js';
 import type { ApiV1RouteContext } from './shared.js';
 
 export function registerJamAndPartyRoutes(ctx: ApiV1RouteContext): void {
   const { app, repos, authenticateRequest, requireAuth, jamManager } = ctx;
+  const partyJoinLimiter = new SlidingWindowRateLimiter(
+    20,
+    60_000,
+    'Too many Party join attempts from this IP address',
+  );
+  const partyActionLimiter = new SlidingWindowRateLimiter(
+    90,
+    60_000,
+    'Too many Party guest actions from this IP address',
+  );
+  const partyStateLimiter = new SlidingWindowRateLimiter(
+    180,
+    60_000,
+    'Too many Party state requests from this IP address',
+  );
 
   // Shared Listening Sessions (Jam)
   app.get(
@@ -341,6 +357,7 @@ export function registerJamAndPartyRoutes(ctx: ApiV1RouteContext): void {
   app.post<{ Params: { inviteCode: string } }>(
     '/api/v1/party/:inviteCode/join',
     async (request, reply) => {
+      partyJoinLimiter.check(request.ip);
       const parsed = JoinPartyGuestRequestSchema.safeParse(request.body ?? {});
       if (!parsed.success) {
         throw new ValidationError(
@@ -362,6 +379,7 @@ export function registerJamAndPartyRoutes(ctx: ApiV1RouteContext): void {
     Params: { inviteCode: string };
     Querystring: { guestId?: string; q?: string };
   }>('/api/v1/party/:inviteCode/state', async (request, reply) => {
+    partyStateLimiter.check(request.ip);
     const result = jamManager.getPartyGuestState({
       inviteCode: request.params.inviteCode,
       guestId: request.query.guestId,
@@ -373,6 +391,7 @@ export function registerJamAndPartyRoutes(ctx: ApiV1RouteContext): void {
   app.post<{ Params: { inviteCode: string } }>(
     '/api/v1/party/:inviteCode/action',
     async (request, reply) => {
+      partyActionLimiter.check(request.ip);
       const parsed = PartyGuestActionRequestSchema.safeParse(
         request.body ?? {},
       );

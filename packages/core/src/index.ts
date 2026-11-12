@@ -328,3 +328,9 @@ export {
   NodeEnvSchema,
   parseEnvConfig,
 } from './schemas.js';
+export {
+  isCloudMetadataHost,
+  isPrivateOrReservedIpAddress,
+  type ValidateExternalUrlOptions,
+  validateExternalServiceUrl,
+} from './url-security.js';

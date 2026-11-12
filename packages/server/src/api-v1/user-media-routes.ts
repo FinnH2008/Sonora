@@ -15,6 +15,7 @@ import {
   type Track,
   UpdateCustomAudioPresetRequestSchema,
   UpdateUserScrobbleSettingsRequestSchema,
+  validateExternalServiceUrl,
   ValidationError,
 } from '@sonora/core';
 import {
@@ -274,6 +275,16 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
         );
       }
 
+      const validatedBaseUrl =
+        parsed.data.listenbrainzBaseUrl !== undefined
+          ? validateExternalServiceUrl(parsed.data.listenbrainzBaseUrl, {
+              allowHttp: config.NODE_ENV === 'test',
+              allowPrivateNetwork: config.NODE_ENV === 'test',
+              trustedOrigins: [config.LISTENBRAINZ_BASE_URL],
+              label: 'ListenBrainz base URL',
+            })
+          : undefined;
+
       repos.scrobbling.upsertSettings(
         authCtx.user.id,
         {
@@ -283,8 +294,8 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
           ...(parsed.data.listenbrainzToken !== undefined
             ? { listenbrainzToken: parsed.data.listenbrainzToken }
             : {}),
-          ...(parsed.data.listenbrainzBaseUrl !== undefined
-            ? { listenbrainzBaseUrl: parsed.data.listenbrainzBaseUrl }
+          ...(validatedBaseUrl !== undefined
+            ? { listenbrainzBaseUrl: validatedBaseUrl }
             : {}),
         },
         config.LISTENBRAINZ_BASE_URL,

@@ -468,6 +468,70 @@ describe('OpenSubsonic API adapter (/rest/*)', () => {
     expect(coverRes.headers['content-type']).toContain('image/');
     expect(coverRes.rawPayload.length).toBeGreaterThan(32);
 
+    // 13. HEAD /rest/stream and conditional 304 behavior
+    const headRawRes = await app.inject({
+      method: 'HEAD',
+      url: `/rest/stream?apiKey=${encodeURIComponent(rawKey)}&id=${String(comeTogetherId)}`,
+    });
+    expect(headRawRes.statusCode).toBe(200);
+    expect(headRawRes.rawPayload.length).toBe(0);
+    const streamEtag = String(headRawRes.headers.etag ?? '');
+    expect(streamEtag).toBeTruthy();
+
+    const notModifiedRes = await app.inject({
+      method: 'GET',
+      url: `/rest/stream?apiKey=${encodeURIComponent(rawKey)}&id=${String(comeTogetherId)}`,
+      headers: {
+        'if-none-match': streamEtag,
+      },
+    });
+    expect(notModifiedRes.statusCode).toBe(304);
+    expect(notModifiedRes.rawPayload.length).toBe(0);
+
+    const headTranscodeRes = await app.inject({
+      method: 'HEAD',
+      url: `/rest/stream?apiKey=${encodeURIComponent(rawKey)}&id=${String(comeTogetherId)}&format=opus&maxBitRate=96`,
+    });
+    expect(headTranscodeRes.statusCode).toBe(200);
+    expect(headTranscodeRes.rawPayload.length).toBe(0);
+
+    // 14. Brute-force account lockout & IP rate limit on OpenSubsonic u+p
+    for (let i = 0; i < 5; i++) {
+      const badLogin = await app.inject({
+        method: 'GET',
+        url: '/rest/ping?u=listener&p=wrong-password&f=json',
+      });
+      const body = badLogin.json<SubsonicJsonEnvelope>()['subsonic-response'];
+      expect(body.status).toBe('failed');
+      expect(body.error?.code).toBe(40);
+    }
+
+    // 6th attempt hits account lockout -> Subsonic error code 50
+    const lockedSubsonicRes = await app.inject({
+      method: 'GET',
+      url: `/rest/ping?u=listener&p=enc:${hexPass}&f=json`,
+    });
+    const lockedBody =
+      lockedSubsonicRes.json<SubsonicJsonEnvelope>()['subsonic-response'];
+    expect(lockedBody.status).toBe('failed');
+    expect(lockedBody.error?.code).toBe(50);
+
+    // Continue failed invalid attempts from same IP until 15-failure window triggers IP rate limit (code 50)
+    for (let i = 0; i < 10; i++) {
+      await app.inject({
+        method: 'GET',
+        url: '/rest/ping?u=nonexistent-user&p=wrong&f=json',
+      });
+    }
+    const rateLimitedRes = await app.inject({
+      method: 'GET',
+      url: '/rest/ping?u=nonexistent-user&p=wrong&f=json',
+    });
+    const rateLimitedBody =
+      rateLimitedRes.json<SubsonicJsonEnvelope>()['subsonic-response'];
+    expect(rateLimitedBody.status).toBe('failed');
+    expect(rateLimitedBody.error?.code).toBe(50);
+
     await app.close();
   });
 });

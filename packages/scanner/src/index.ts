@@ -16,6 +16,7 @@ export {
 export {
   BackgroundScanManager,
   type DiscoveredAudioFile,
+  resolveRealMediaPath,
   resolveSafeMediaPath,
   scanLibrary,
   type ScanLibraryOptions,

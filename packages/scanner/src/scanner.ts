@@ -8,7 +8,7 @@ import {
   type ScanRun,
   ValidationError,
 } from '@sonora/core';
-import type { SonoraRepositories, TrackArtistCreditInput } from '@sonora/db';
+import type { SonoraRepositories } from '@sonora/db';
 import { extractAndCacheCoverArt } from './cover.js';
 
 export const SUPPORTED_AUDIO_EXTENSIONS = new Set([
@@ -16,9 +16,12 @@ export const SUPPORTED_AUDIO_EXTENSIONS = new Set([
   '.mp3',
   '.m4a',
   '.aac',
+  '.alac',
   '.ogg',
   '.opus',
   '.wav',
+  '.aiff',
+  '.wv',
 ]);
 
 /**
@@ -46,6 +49,39 @@ export function resolveSafeMediaPath(
   }
 
   return resolvedTarget;
+}
+
+/**
+ * Resolves a relative media path and verifies its canonical target (or parent
+ * directory when missing) stays inside the canonical media root.
+ */
+export function resolveRealMediaPath(
+  mediaRoot: string,
+  relativePath: string,
+): string {
+  const safeTarget = resolveSafeMediaPath(mediaRoot, relativePath);
+  const resolvedRoot = path.resolve(mediaRoot);
+  if (!fs.existsSync(resolvedRoot)) {
+    return safeTarget;
+  }
+
+  const canonicalRoot = fs.realpathSync(resolvedRoot);
+  const candidate = fs.existsSync(safeTarget)
+    ? safeTarget
+    : path.dirname(safeTarget);
+  if (!fs.existsSync(candidate)) {
+    return safeTarget;
+  }
+
+  const canonicalCandidate = fs.realpathSync(candidate);
+  const rel = path.relative(canonicalRoot, canonicalCandidate);
+  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+    throw new ValidationError(
+      'Symlink target points outside library media root',
+    );
+  }
+
+  return candidate === safeTarget ? canonicalCandidate : safeTarget;
 }
 
 function yieldEventLoop(): Promise<void> {
@@ -93,14 +129,22 @@ function classifyCodec(
   if (lowerCodec.includes('vorbis') || lowerExt === '.ogg') {
     return { codec: 'vorbis', container: 'Ogg' };
   }
+  if (lowerCodec.includes('alac') || lowerExt === '.alac') {
+    return { codec: 'aac', container: 'ALAC' };
+  }
   if (
     lowerCodec.includes('aac') ||
     lowerCodec.includes('mp4') ||
-    lowerCodec.includes('alac') ||
     lowerExt === '.m4a' ||
     lowerExt === '.aac'
   ) {
     return { codec: 'aac', container: 'M4A/AAC' };
+  }
+  if (lowerCodec.includes('aiff') || lowerExt === '.aiff') {
+    return { codec: 'wav', container: 'AIFF' };
+  }
+  if (lowerCodec.includes('wavpack') || lowerExt === '.wv') {
+    return { codec: 'wav', container: 'WavPack' };
   }
   return { codec: 'wav', container: 'WAV' };
 }
@@ -144,9 +188,10 @@ export interface DiscoveredAudioFile {
  */
 export async function walkLibraryAudioFiles(
   mediaRoot: string,
+  options: { signal?: AbortSignal } = {},
 ): Promise<{ files: DiscoveredAudioFile[]; errors: ScanFileError[] }> {
   const resolvedRoot = path.resolve(mediaRoot);
-  if (!fs.existsSync(resolvedRoot)) {
+  if (!fs.existsSync(resolvedRoot) || options.signal?.aborted) {
     return { files: [], errors: [] };
   }
 
@@ -156,6 +201,9 @@ export async function walkLibraryAudioFiles(
   const errors: ScanFileError[] = [];
 
   async function walkDir(currentRelDir: string): Promise<void> {
+    if (options.signal?.aborted) {
+      return;
+    }
     const fullDir =
       currentRelDir === ''
         ? resolvedRoot
@@ -205,6 +253,9 @@ export async function walkLibraryAudioFiles(
     entries.sort((a, b) => a.name.localeCompare(b.name));
 
     for (const entry of entries) {
+      if (options.signal?.aborted) {
+        return;
+      }
       const entryRelPath =
         currentRelDir === ''
           ? entry.name
@@ -274,6 +325,7 @@ export interface ScanProgressSnapshot {
 export interface ScanLibraryOptions {
   triggeredByUserId?: string | null;
   coverCacheDir?: string;
+  signal?: AbortSignal;
   onProgress?: (progress: ScanProgressSnapshot) => void;
 }
 
@@ -301,8 +353,19 @@ export async function scanLibrary(
 
   try {
     const { files: discoveredFiles, errors: walkErrors } =
-      await walkLibraryAudioFiles(library.rootPath);
+      await walkLibraryAudioFiles(
+        library.rootPath,
+        options.signal ? { signal: options.signal } : {},
+      );
     stats.errors.push(...walkErrors);
+
+    if (options.signal?.aborted) {
+      stats.errors.push({
+        filePath: '.',
+        error: 'Scan aborted due to server shutdown',
+      });
+      return repos.scanRuns.finishScanRun(scanRun.id, 'failed', stats);
+    }
 
     const existingTracks = repos.catalog.listTracksForLibrary(libraryId, true);
     const existingByPath = new Map(
@@ -312,11 +375,19 @@ export async function scanLibrary(
       discoveredFiles.map((f) => f.relativePath),
     );
 
-    // Tracks that are currently missing from their recorded path on disk
-    // (candidates for move detection if their hash+size appears at a new path)
-    const missingCandidateTracks = existingTracks.filter(
-      (track) => !discoveredPathsSet.has(track.filePath),
-    );
+    // Tracks that are currently missing from their recorded path on disk, indexed by size:sha256 for O(1) move detection
+    const missingBySizeHash = new Map<string, typeof existingTracks>();
+    for (const track of existingTracks) {
+      if (!discoveredPathsSet.has(track.filePath)) {
+        const key = `${track.fileSizeBytes}:${track.fileHashSha256}`;
+        const bucket = missingBySizeHash.get(key);
+        if (bucket) {
+          bucket.push(track);
+        } else {
+          missingBySizeHash.set(key, [track]);
+        }
+      }
+    }
     const claimedMoveTrackIds = new Set<string>();
     const activeSeenTrackIds = new Set<string>();
 
@@ -340,6 +411,14 @@ export async function scanLibrary(
     emitProgress();
 
     for (const file of discoveredFiles) {
+      if (options.signal?.aborted) {
+        stats.errors.push({
+          filePath: '.',
+          error: 'Scan aborted due to server shutdown',
+        });
+        return repos.scanRuns.finishScanRun(scanRun.id, 'failed', stats);
+      }
+
       stats.filesScanned += 1;
 
       try {
@@ -366,11 +445,10 @@ export async function scanLibrary(
 
         // Check if this is a moved file (new path on disk matching a missing track's size + sha256)
         if (!existingAtPath) {
-          const movedCandidate = missingCandidateTracks.find(
-            (candidate) =>
-              !claimedMoveTrackIds.has(candidate.id) &&
-              candidate.fileSizeBytes === file.sizeBytes &&
-              candidate.fileHashSha256 === fileHashSha256,
+          const moveCandidates =
+            missingBySizeHash.get(`${file.sizeBytes}:${fileHashSha256}`) ?? [];
+          const movedCandidate = moveCandidates.find(
+            (candidate) => !claimedMoveTrackIds.has(candidate.id),
           );
 
           if (movedCandidate) {
@@ -415,22 +493,15 @@ export async function scanLibrary(
             ? 'Various Artists'
             : (parsedArtistNames[0] ?? 'Unknown Artist'));
 
-        // Upsert artists
-        const mainArtists = parsedArtistNames.map((name, idx) =>
-          repos.catalog.upsertArtist({
-            name,
-            mbid: idx === 0 ? (common.musicbrainz_artistid?.[0] ?? null) : null,
-          }),
-        );
+        const mainArtistsInput = parsedArtistNames.map((name, idx) => ({
+          name,
+          mbid: idx === 0 ? (common.musicbrainz_artistid?.[0] ?? null) : null,
+        }));
 
-        const primaryArtist = mainArtists[0];
-        const albumArtist =
-          albumArtistName === primaryArtist?.name
-            ? primaryArtist
-            : repos.catalog.upsertArtist({
-                name: albumArtistName,
-                mbid: common.musicbrainz_albumartistid?.[0] ?? null,
-              });
+        const albumArtistInput = {
+          name: albumArtistName,
+          mbid: common.musicbrainz_albumartistid?.[0] ?? null,
+        };
 
         // Extract and cache cover art (embedded or folder.jpg/cover.jpg)
         const trackRelDir = path.posix.dirname(file.relativePath);
@@ -442,24 +513,6 @@ export async function scanLibrary(
         });
 
         const albumTitle = common.album?.trim() || 'Unknown Album';
-        const album = repos.catalog.upsertAlbum({
-          title: albumTitle,
-          albumArtistId: albumArtist?.id ?? null,
-          releaseYear: common.year ?? null,
-          isCompilation,
-          mbid: common.musicbrainz_albumid ?? null,
-          mbReleaseGroupId: common.musicbrainz_releasegroupid ?? null,
-          coverArtPath: cachedCoverPath,
-          replaygainAlbumGain: common.replaygain_album_gain?.dB ?? null,
-          replaygainAlbumPeak: common.replaygain_album_peak?.ratio ?? null,
-        });
-
-        if (albumArtist) {
-          repos.catalog.setAlbumArtists(album.id, [
-            { artistId: albumArtist.id, position: 0 },
-          ]);
-        }
-
         const fallbackTitle = path.basename(
           file.relativePath,
           path.extname(file.relativePath),
@@ -512,75 +565,68 @@ export async function scanLibrary(
           }
         }
 
-        const upsertedTrack = repos.catalog.upsertTrack({
-          libraryId,
-          albumId: album.id,
-          primaryArtistId: primaryArtist?.id ?? null,
-          title: trackTitle,
-          trackNumber: common.track.no ?? null,
-          discNumber:
-            common.disk.no && common.disk.no >= 1 ? common.disk.no : 1,
-          durationMs,
-          filePath: file.relativePath,
-          fileSizeBytes: file.sizeBytes,
-          fileMtimeMs: file.mtimeMs,
-          fileHashSha256,
-          codec,
-          container,
-          bitrateKbps: metadata.format.bitrate
-            ? Math.round(metadata.format.bitrate / 1000)
-            : null,
-          sampleRateHz: metadata.format.sampleRate ?? null,
-          channels: metadata.format.numberOfChannels ?? null,
-          bitsPerSample: metadata.format.bitsPerSample ?? null,
-          mbid: common.musicbrainz_recordingid ?? null,
-          mbReleaseTrackId: common.musicbrainz_trackid ?? null,
-          replaygainTrackGain: common.replaygain_track_gain?.dB ?? null,
-          replaygainTrackPeak: common.replaygain_track_peak?.ratio ?? null,
-          replaygainAlbumGain: common.replaygain_album_gain?.dB ?? null,
-          replaygainAlbumPeak: common.replaygain_album_peak?.ratio ?? null,
-          rawTags: {
-            comment: common.comment,
-            composer: common.composer,
-            isrc: common.isrc,
-            ...(embeddedLyrics ? { lyrics: embeddedLyrics } : {}),
+        const composerInputs = (common.composer ?? [])
+          .map((compName) => compName.trim())
+          .filter(Boolean)
+          .map((name) => ({ name }));
+
+        const splitGenres =
+          common.genre && common.genre.length > 0
+            ? common.genre
+                .flatMap((g) => g.split(/[;/]/))
+                .map((g) => g.trim())
+                .filter(Boolean)
+            : [];
+
+        const upsertedTrack = repos.catalog.ingestScannedTrack({
+          mainArtists: mainArtistsInput,
+          albumArtist: albumArtistInput,
+          album: {
+            title: albumTitle,
+            releaseYear: common.year ?? null,
+            isCompilation,
+            mbid: common.musicbrainz_albumid ?? null,
+            mbReleaseGroupId: common.musicbrainz_releasegroupid ?? null,
+            coverArtPath: cachedCoverPath,
+            replaygainAlbumGain: common.replaygain_album_gain?.dB ?? null,
+            replaygainAlbumPeak: common.replaygain_album_peak?.ratio ?? null,
           },
-          coverArtPath: cachedCoverPath,
+          track: {
+            libraryId,
+            title: trackTitle,
+            trackNumber: common.track.no ?? null,
+            discNumber:
+              common.disk.no && common.disk.no >= 1 ? common.disk.no : 1,
+            durationMs,
+            filePath: file.relativePath,
+            fileSizeBytes: file.sizeBytes,
+            fileMtimeMs: file.mtimeMs,
+            fileHashSha256,
+            codec,
+            container,
+            bitrateKbps: metadata.format.bitrate
+              ? Math.round(metadata.format.bitrate / 1000)
+              : null,
+            sampleRateHz: metadata.format.sampleRate ?? null,
+            channels: metadata.format.numberOfChannels ?? null,
+            bitsPerSample: metadata.format.bitsPerSample ?? null,
+            mbid: common.musicbrainz_recordingid ?? null,
+            mbReleaseTrackId: common.musicbrainz_trackid ?? null,
+            replaygainTrackGain: common.replaygain_track_gain?.dB ?? null,
+            replaygainTrackPeak: common.replaygain_track_peak?.ratio ?? null,
+            replaygainAlbumGain: common.replaygain_album_gain?.dB ?? null,
+            replaygainAlbumPeak: common.replaygain_album_peak?.ratio ?? null,
+            rawTags: {
+              comment: common.comment,
+              composer: common.composer,
+              isrc: common.isrc,
+              ...(embeddedLyrics ? { lyrics: embeddedLyrics } : {}),
+            },
+            coverArtPath: cachedCoverPath,
+          },
+          composers: composerInputs,
+          genres: splitGenres,
         });
-
-        const credits: TrackArtistCreditInput[] = mainArtists.map(
-          (artist, index) => ({
-            artistId: artist.id,
-            role: index === 0 ? 'main' : 'featured',
-            position: index,
-          }),
-        );
-
-        if (common.composer && common.composer.length > 0) {
-          for (const compName of common.composer) {
-            const trimmedComp = compName.trim();
-            if (trimmedComp) {
-              const compArtist = repos.catalog.upsertArtist({
-                name: trimmedComp,
-              });
-              credits.push({
-                artistId: compArtist.id,
-                role: 'composer',
-                position: credits.length,
-              });
-            }
-          }
-        }
-
-        repos.catalog.setTrackArtists(upsertedTrack.id, credits);
-
-        if (common.genre && common.genre.length > 0) {
-          const splitGenres = common.genre
-            .flatMap((g) => g.split(/[;/]/))
-            .map((g) => g.trim())
-            .filter(Boolean);
-          repos.catalog.setTrackGenres(upsertedTrack.id, splitGenres);
-        }
 
         activeSeenTrackIds.add(upsertedTrack.id);
         if (existingAtPath && existingAtPath.deletedAt === null) {
@@ -595,7 +641,9 @@ export async function scanLibrary(
         });
       }
 
-      repos.scanRuns.updateProgress(scanRun.id, stats);
+      if (stats.filesScanned % 25 === 0) {
+        repos.scanRuns.updateProgress(scanRun.id, stats);
+      }
       emitProgress();
       await yieldEventLoop();
     }
@@ -646,6 +694,7 @@ export async function scanLibrary(
 
 export class BackgroundScanManager {
   private readonly activeScans = new Map<string, Promise<ScanRun>>();
+  private readonly abortControllers = new Map<string, AbortController>();
   private readonly latestProgress = new Map<string, ScanProgressSnapshot>();
 
   constructor(
@@ -661,6 +710,26 @@ export class BackgroundScanManager {
     return this.latestProgress.get(libraryId) ?? null;
   }
 
+  public stopAll(): void {
+    for (const controller of this.abortControllers.values()) {
+      controller.abort();
+    }
+  }
+
+  public async shutdown(timeoutMs = 5000): Promise<void> {
+    this.stopAll();
+    if (this.activeScans.size === 0) {
+      return;
+    }
+    await Promise.race([
+      Promise.allSettled(Array.from(this.activeScans.values())),
+      new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, timeoutMs);
+        timer.unref();
+      }),
+    ]);
+  }
+
   public triggerScan(
     libraryId: string,
     triggeredByUserId?: string | null,
@@ -670,8 +739,12 @@ export class BackgroundScanManager {
       return existing;
     }
 
+    const controller = new AbortController();
+    this.abortControllers.set(libraryId, controller);
+
     const scanOptions: ScanLibraryOptions = {
       triggeredByUserId: triggeredByUserId ?? null,
+      signal: controller.signal,
       onProgress: (snapshot) => {
         this.latestProgress.set(libraryId, snapshot);
       },
@@ -682,6 +755,7 @@ export class BackgroundScanManager {
 
     const promise = scanLibrary(this.repos, libraryId, scanOptions).finally(
       () => {
+        this.abortControllers.delete(libraryId);
         this.activeScans.delete(libraryId);
       },
     );

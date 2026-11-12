@@ -5,26 +5,15 @@ import {
   CreateLibraryRequestSchema,
   ForbiddenError,
   NotFoundError,
+  type Setting,
   ValidationError,
 } from '@sonora/core';
 import {
   type ScanProgressSnapshot,
+  SUPPORTED_AUDIO_EXTENSIONS,
   writeSyntheticAudioFile,
 } from '@sonora/scanner';
 import type { ApiV1RouteContext } from './shared.js';
-
-const AUDIO_EXTENSIONS = new Set([
-  '.flac',
-  '.wav',
-  '.mp3',
-  '.ogg',
-  '.opus',
-  '.m4a',
-  '.aac',
-  '.alac',
-  '.aiff',
-  '.wv',
-]);
 
 const FORBIDDEN_SYSTEM_PREFIXES = [
   '/etc',
@@ -62,7 +51,7 @@ export function countAudioFilesRecursive(
         }
         if (entry.isFile()) {
           const ext = path.extname(entry.name).toLowerCase();
-          if (AUDIO_EXTENSIONS.has(ext)) {
+          if (SUPPORTED_AUDIO_EXTENSIONS.has(ext)) {
             count += 1;
           }
         } else if (entry.isDirectory() && depth < maxDepth) {
@@ -90,7 +79,13 @@ function resolveInsideMediaRoot(
   }
 
   const absMediaRoot = path.resolve(mediaRootConfig);
-  fs.mkdirSync(absMediaRoot, { recursive: true });
+  if (!fs.existsSync(absMediaRoot)) {
+    try {
+      fs.mkdirSync(absMediaRoot, { recursive: true });
+    } catch {
+      throw new NotFoundError('Configured MEDIA_ROOT does not exist on disk');
+    }
+  }
   const realMediaRoot = fs.realpathSync(absMediaRoot);
 
   const trimmed = rawSubpath.trim();
@@ -271,41 +266,61 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
         ? path.resolve(rawRoot)
         : path.resolve(config.MEDIA_ROOT, rawRoot);
 
-      const normalizedRawPosix = rawRoot
-        .replace(/\\/g, '/')
-        .replace(/\/+$/, '')
-        .toLowerCase();
-      const normalizedCandidatePosix = candidateRoot
-        .replace(/\\/g, '/')
-        .replace(/^[a-zA-Z]:/, '')
-        .replace(/\/+$/, '')
-        .toLowerCase();
+      const canonicalizeTarget = (targetPath: string): string => {
+        if (fs.existsSync(targetPath)) {
+          return fs.realpathSync(targetPath);
+        }
+        let cursor = path.dirname(targetPath);
+        const remainder: string[] = [path.basename(targetPath)];
+        while (!fs.existsSync(cursor)) {
+          const parent = path.dirname(cursor);
+          if (parent === cursor) {
+            return targetPath;
+          }
+          remainder.unshift(path.basename(cursor));
+          cursor = parent;
+        }
+        return path.join(fs.realpathSync(cursor), ...remainder);
+      };
 
-      for (const prefix of FORBIDDEN_SYSTEM_PREFIXES) {
-        const lowerPrefix = prefix.toLowerCase();
-        if (
-          normalizedRawPosix === lowerPrefix ||
-          normalizedRawPosix.startsWith(`${lowerPrefix}/`) ||
-          normalizedCandidatePosix === lowerPrefix ||
-          normalizedCandidatePosix.startsWith(`${lowerPrefix}/`)
-        ) {
-          throw new ForbiddenError(
-            `Library rootPath '${candidateRoot}' is a restricted system directory`,
-          );
+      const absMediaRoot = path.resolve(config.MEDIA_ROOT);
+      if (!fs.existsSync(absMediaRoot)) {
+        try {
+          fs.mkdirSync(absMediaRoot, { recursive: true });
+        } catch {
+          // Ignore mkdir failure when MEDIA_ROOT parent is read-only
         }
       }
 
-      const absMediaRoot = path.resolve(config.MEDIA_ROOT);
-      fs.mkdirSync(absMediaRoot, { recursive: true });
-
-      let resolvedRoot = candidateRoot;
       if (fs.existsSync(candidateRoot)) {
         const stat = fs.statSync(candidateRoot);
         if (!stat.isDirectory()) {
           throw new ValidationError('Library rootPath must be a directory');
         }
-        resolvedRoot = fs.realpathSync(candidateRoot);
       }
+
+      const resolvedRoot = canonicalizeTarget(candidateRoot);
+      const assertAllowedPath = (targetPath: string): void => {
+        const normalizedPosix = targetPath
+          .replace(/\\/g, '/')
+          .replace(/^[a-zA-Z]:/, '')
+          .replace(/\/+$/, '')
+          .toLowerCase();
+        for (const prefix of FORBIDDEN_SYSTEM_PREFIXES) {
+          const lowerPrefix = prefix.toLowerCase();
+          if (
+            normalizedPosix === lowerPrefix ||
+            normalizedPosix.startsWith(`${lowerPrefix}/`)
+          ) {
+            throw new ForbiddenError(
+              `Library rootPath '${targetPath}' is a restricted system directory`,
+            );
+          }
+        }
+      };
+
+      assertAllowedPath(rawRoot.replace(/\/+$/, ''));
+      assertAllowedPath(resolvedRoot);
 
       const existingLibraries = repos.libraries.listLibraries();
       const existingByPath = existingLibraries.find(
@@ -641,12 +656,29 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
     },
   );
 
+  const isSecretSettingKey = (key: string): boolean =>
+    key === 'ai.api_key' ||
+    key.endsWith('.api_key') ||
+    key.endsWith('.token') ||
+    key.endsWith('.secret');
+
+  const redactSetting = (setting: Setting): Setting => {
+    if (
+      isSecretSettingKey(setting.key) &&
+      typeof setting.value === 'string' &&
+      setting.value.trim().length > 0
+    ) {
+      return { ...setting, value: '[REDACTED]' };
+    }
+    return setting;
+  };
+
   // Admin: Settings
   app.get(
     '/api/v1/admin/settings',
     { preHandler: requireAdmin },
     async (_request, reply) => {
-      const settings = repos.settings.listSettings();
+      const settings = repos.settings.listSettings().map(redactSetting);
       return reply.status(200).send({ settings });
     },
   );
@@ -670,9 +702,25 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
         throw new ValidationError('Setting value is required');
       }
 
+      if (isSecretSettingKey(key) && parsed.data.value === '[REDACTED]') {
+        try {
+          const existingSetting = repos.settings.getSetting(key);
+          return reply
+            .status(200)
+            .send({ setting: redactSetting(existingSetting) });
+        } catch {
+          // If setting doesn't exist yet, store empty string rather than placeholder
+        }
+      }
+
+      const nextValue =
+        isSecretSettingKey(key) && parsed.data.value === '[REDACTED]'
+          ? ''
+          : parsed.data.value;
+
       const setting = repos.settings.setSetting(
         key,
-        parsed.data.value,
+        nextValue,
         authCtx.user.id,
       );
 
@@ -684,7 +732,7 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
         ipAddress: request.ip,
       });
 
-      return reply.status(200).send({ setting });
+      return reply.status(200).send({ setting: redactSetting(setting) });
     },
   );
 

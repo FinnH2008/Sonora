@@ -51,7 +51,7 @@ export function registerPlaylistsAndDiscoveryRoutes(
         throw new NotFoundError(`Track ${request.params.id} not found`);
       }
 
-      await ensureCatalogAnalyzedIfIdle();
+      ensureCatalogAnalyzedIfIdle();
 
       const radioQueue = repos.radio.buildTrackRadio(
         track.id,
@@ -72,7 +72,7 @@ export function registerPlaylistsAndDiscoveryRoutes(
         );
       }
 
-      await ensureCatalogAnalyzedIfIdle();
+      ensureCatalogAnalyzedIfIdle();
 
       const radioQueue = repos.radio.buildAlbumRadio(
         request.params.id,
@@ -93,7 +93,7 @@ export function registerPlaylistsAndDiscoveryRoutes(
         );
       }
 
-      await ensureCatalogAnalyzedIfIdle();
+      ensureCatalogAnalyzedIfIdle();
 
       const mixResult = repos.radio.buildMix(parsed.data);
       return reply.status(200).send(mixResult);
@@ -127,7 +127,7 @@ export function registerPlaylistsAndDiscoveryRoutes(
         );
       }
 
-      await ensureCatalogAnalyzedIfIdle();
+      ensureCatalogAnalyzedIfIdle();
 
       const tracks = repos.smartPlaylists.evaluateRules(
         authCtx.user.id,
@@ -151,7 +151,7 @@ export function registerPlaylistsAndDiscoveryRoutes(
         );
       }
 
-      await ensureCatalogAnalyzedIfIdle();
+      ensureCatalogAnalyzedIfIdle();
 
       const smartPlaylist = repos.smartPlaylists.createSmartPlaylist({
         ownerUserId: authCtx.user.id,
@@ -188,7 +188,7 @@ export function registerPlaylistsAndDiscoveryRoutes(
         throw new ForbiddenError('This smart playlist is private');
       }
 
-      await ensureCatalogAnalyzedIfIdle();
+      ensureCatalogAnalyzedIfIdle();
 
       const tracks = repos.smartPlaylists.evaluateRules(
         authCtx.user.id,
@@ -279,7 +279,7 @@ export function registerPlaylistsAndDiscoveryRoutes(
         );
       }
 
-      await ensureCatalogAnalyzedIfIdle();
+      ensureCatalogAnalyzedIfIdle();
 
       const { translation, promptInjectionFiltered } =
         await translatePromptWithLocalLlm({
