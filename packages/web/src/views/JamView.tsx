@@ -21,6 +21,8 @@ import {
 import { QrCodeSvg } from '../design-system/qrcode.js';
 import { formatDurationSeconds } from '../design-system/theme.js';
 import { usePlayer } from '../player/PlayerContext.js';
+import { copyTextToClipboard } from '../utils/clipboard.js';
+import { fetchAllPaginated } from '../utils/pagination.js';
 import { JamLobby } from './jam/JamLobby.js';
 
 export interface JamViewProps {
@@ -100,7 +102,10 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
 
   const tracksQuery = useQuery({
     queryKey: ['catalog', 'tracks', 'jam-picker'],
-    queryFn: () => sonoraApi.listTracks({ limit: 100 }),
+    queryFn: () =>
+      fetchAllPaginated((cursor) =>
+        sonoraApi.listTracks({ limit: 100, cursor }),
+      ),
   });
 
   const catalogTracks: Track[] = tracksQuery.data?.items ?? [];
@@ -697,12 +702,16 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                 <Button
                   variant="ghost"
                   onClick={() => {
-                    if (navigator.clipboard) {
-                      void navigator.clipboard.writeText(
-                        liveSession.inviteCode,
-                      );
-                      pushToast('Code kopiert', 'info');
-                    }
+                    void copyTextToClipboard(liveSession.inviteCode).then(
+                      (ok) => {
+                        pushToast(
+                          ok
+                            ? 'Code kopiert'
+                            : 'Kopieren fehlgeschlagen – Code bitte manuell markieren',
+                          ok ? 'info' : 'danger',
+                        );
+                      },
+                    );
                   }}
                 >
                   Kopieren
@@ -1930,10 +1939,14 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
                 <Button
                   variant="secondary"
                   onClick={() => {
-                    if (navigator.clipboard) {
-                      void navigator.clipboard.writeText(partyJoinUrl);
-                      pushToast('Party-Link in Zwischenablage kopiert', 'info');
-                    }
+                    void copyTextToClipboard(partyJoinUrl).then((ok) => {
+                      pushToast(
+                        ok
+                          ? 'Party-Link in Zwischenablage kopiert'
+                          : 'Kopieren fehlgeschlagen – Link bitte manuell kopieren',
+                        ok ? 'info' : 'danger',
+                      );
+                    });
                   }}
                 >
                   Link kopieren

@@ -22,6 +22,7 @@ import {
 } from '../design-system/theme.js';
 import { usePlayer, usePlayerTime } from '../player/PlayerContext.js';
 import { buildResumeEntries } from '../resume.js';
+import { fetchAllPaginated } from '../utils/pagination.js';
 
 export interface CatalogSharedProps {
   isAdmin: boolean;
@@ -41,15 +42,24 @@ export interface CatalogSharedProps {
 export function useCatalogLookup() {
   const artistsQuery = useQuery({
     queryKey: ['catalog', 'artists'],
-    queryFn: () => sonoraApi.listArtists({ limit: 100 }),
+    queryFn: () =>
+      fetchAllPaginated((cursor) =>
+        sonoraApi.listArtists({ limit: 100, cursor }),
+      ),
   });
   const albumsQuery = useQuery({
     queryKey: ['catalog', 'albums'],
-    queryFn: () => sonoraApi.listAlbums({ limit: 100 }),
+    queryFn: () =>
+      fetchAllPaginated((cursor) =>
+        sonoraApi.listAlbums({ limit: 100, cursor }),
+      ),
   });
   const tracksQuery = useQuery({
     queryKey: ['catalog', 'tracks'],
-    queryFn: () => sonoraApi.listTracks({ limit: 100 }),
+    queryFn: () =>
+      fetchAllPaginated((cursor) =>
+        sonoraApi.listTracks({ limit: 100, cursor }),
+      ),
   });
   const genresQuery = useQuery({
     queryKey: ['catalog', 'genres'],
@@ -959,10 +969,13 @@ export function AlbumsView(
   const filteredAlbumsQuery = useQuery({
     queryKey: ['catalog', 'albums', { genreId: selectedGenre }],
     queryFn: () =>
-      sonoraApi.listAlbums({
-        limit: 100,
-        genreId: selectedGenre || undefined,
-      }),
+      fetchAllPaginated((cursor) =>
+        sonoraApi.listAlbums({
+          limit: 100,
+          cursor,
+          genreId: selectedGenre || undefined,
+        }),
+      ),
   });
 
   const albumDetailQuery = useQuery({

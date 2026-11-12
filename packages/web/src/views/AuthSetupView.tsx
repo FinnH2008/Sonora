@@ -23,7 +23,7 @@ export interface AuthSetupViewProps {
   setupTokenRequired: boolean;
   theme: ThemeMode;
   onToggleTheme: () => void;
-  onAuthenticated: (user: PublicUserDto, seedDemoOnFinish?: boolean) => void;
+  onAuthenticated: (user: PublicUserDto) => void;
   onJoinPartyCode?: (inviteCode: string) => void;
   initialWizardOpen?: boolean;
 }
@@ -384,7 +384,7 @@ export function AuthSetupView({
         goToStep(3);
         await loadFolderBrowser('');
       } else {
-        onAuthenticated(createdAdmin, false);
+        onAuthenticated(createdAdmin);
       }
       return;
     }
@@ -417,7 +417,7 @@ export function AuthSetupView({
         goToStep(3);
         await loadFolderBrowser('');
       } else {
-        onAuthenticated(res.user, false);
+        onAuthenticated(res.user);
       }
     } catch (err) {
       const msg =
@@ -449,7 +449,10 @@ export function AuthSetupView({
         rootPath: newLibPath.trim(),
         isEnabled: true,
       });
-      setLibraries((prev) => [...prev, res.library]);
+      const libsRes = await sonoraApi.adminListLibraries();
+      setLibraries(libsRes.libraries);
+      setNewLibName('');
+      setNewLibPath('');
       pushToast(`Ordner „${res.library.name}“ verbunden`, 'success');
     } catch (err) {
       setStep3Error(
@@ -1116,7 +1119,7 @@ export function AuthSetupView({
                         <div className="sm:col-span-5">
                           <Input
                             label="Ordnerpfad"
-                            placeholder={browseData?.mediaRoot ?? '/data/music'}
+                            placeholder={browseData?.mediaRoot ?? '/music'}
                             value={newLibPath}
                             onChange={(e) => {
                               setNewLibPath(e.target.value);
@@ -1492,7 +1495,7 @@ export function AuthSetupView({
                           variant="primary"
                           onClick={() => {
                             if (createdAdmin) {
-                              onAuthenticated(createdAdmin, true);
+                              onAuthenticated(createdAdmin);
                             }
                           }}
                           disabled={!createdAdmin}

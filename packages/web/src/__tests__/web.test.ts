@@ -307,4 +307,190 @@ describe('@sonora/web api client, design system & playback engine', () => {
       activePanel: 'effects',
     });
   });
+
+  it('copies text using navigator.clipboard and falls back to execCommand on plain HTTP LANs', async () => {
+    const { copyTextToClipboard } = await import('../utils/clipboard.js');
+
+    let copiedViaModern = '';
+    const modernOk = await copyTextToClipboard('snr_key_modern', {
+      navigator: {
+        clipboard: {
+          writeText: async (text) => {
+            copiedViaModern = text;
+          },
+        },
+      },
+    });
+    expect(modernOk).toBe(true);
+    expect(copiedViaModern).toBe('snr_key_modern');
+
+    // Plain HTTP LAN context: navigator.clipboard missing -> textarea + execCommand('copy') fallback
+    const appended: unknown[] = [];
+    const removed: unknown[] = [];
+    let selectedValue = '';
+    const fakeField = {
+      value: '',
+      readOnly: false,
+      style: { position: '', top: '', left: '', opacity: '' },
+      select: () => {
+        selectedValue = fakeField.value;
+      },
+    };
+    const fallbackOk = await copyTextToClipboard('http://192.168.1.10:3000', {
+      document: {
+        body: {
+          appendChild: (node) => {
+            appended.push(node);
+            return node;
+          },
+          removeChild: (node) => {
+            removed.push(node);
+            return node;
+          },
+        },
+        createElement: () => fakeField,
+        execCommand: (cmd) =>
+          cmd === 'copy' && selectedValue === 'http://192.168.1.10:3000',
+      },
+    });
+    expect(fallbackOk).toBe(true);
+    expect(appended).toHaveLength(1);
+    expect(removed).toHaveLength(1);
+
+    // Rejected navigator.clipboard also triggers fallback, and empty string returns false
+    expect(await copyTextToClipboard('')).toBe(false);
+    const denyFallbackOk = await copyTextToClipboard('fallback-after-reject', {
+      navigator: {
+        clipboard: {
+          writeText: async () => {
+            throw new Error('Insecure context');
+          },
+        },
+      },
+      document: {
+        body: {
+          appendChild: (n) => n,
+          removeChild: (n) => n,
+        },
+        createElement: () => fakeField,
+        execCommand: () => true,
+      },
+    });
+    expect(denyFallbackOk).toBe(true);
+  });
+
+  it('fetches all cursor-paginated pages and guards against duplicate cursors or maxPages runaway', async () => {
+    const { fetchAllPaginated } = await import('../utils/pagination.js');
+
+    const pages: Record<
+      string,
+      { items: string[]; nextCursor: string | null }
+    > = {
+      __first__: { items: ['a', 'b'], nextCursor: 'c2' },
+      c2: { items: ['c', 'd'], nextCursor: 'c3' },
+      c3: { items: ['e'], nextCursor: null },
+    };
+
+    const full = await fetchAllPaginated(async (cursor) => {
+      return pages[cursor ?? '__first__'] ?? { items: [], nextCursor: null };
+    });
+    expect(full).toEqual({
+      items: ['a', 'b', 'c', 'd', 'e'],
+      nextCursor: null,
+    });
+
+    // Duplicate cursor terminates cleanly without infinite loop
+    const loopGuard = await fetchAllPaginated(async (cursor) => ({
+      items: [cursor ?? 'first'],
+      nextCursor: 'same-cursor',
+    }));
+    expect(loopGuard).toEqual({
+      items: ['first', 'same-cursor'],
+      nextCursor: null,
+    });
+
+    // maxPages cap stops cleanly and returns remaining nextCursor
+    const capped = await fetchAllPaginated(
+      async (cursor) => ({
+        items: [cursor ?? 'p1'],
+        nextCursor: cursor ? `${cursor}-next` : 'p2',
+      }),
+      { maxPages: 2 },
+    );
+    expect(capped).toEqual({
+      items: ['p1', 'p2'],
+      nextCursor: 'p2-next',
+    });
+  });
+
+  it('hydrates persisted SQLite admin settings into typed form defaults', async () => {
+    const { extractAdminSettingsDefaults, DEFAULT_ADMIN_SETTINGS_FORM } =
+      await import('../utils/adminSettings.js');
+
+    expect(extractAdminSettingsDefaults([])).toEqual(
+      DEFAULT_ADMIN_SETTINGS_FORM,
+    );
+
+    const hydrated = extractAdminSettingsDefaults([
+      {
+        key: 'transcode.default_format',
+        value: 'opus',
+        updatedByUserId: 'u1',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        key: 'transcode.default_bitrate_kbps',
+        value: 512,
+        updatedByUserId: 'u1',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        key: 'metadata.lookup_enabled',
+        value: true,
+        updatedByUserId: 'u1',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        key: 'metadata.prefer_embedded_art',
+        value: false,
+        updatedByUserId: 'u1',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        key: 'ai.enabled',
+        value: true,
+        updatedByUserId: 'u1',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        key: 'ai.base_url',
+        value: 'http://192.168.1.50:11434/v1',
+        updatedByUserId: 'u1',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        key: 'ai.model',
+        value: 'qwen2.5:7b',
+        updatedByUserId: 'u1',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        key: 'ai.timeout_ms',
+        value: 200_000,
+        updatedByUserId: 'u1',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+    ]);
+
+    expect(hydrated).toEqual({
+      transcodeFormat: 'opus',
+      transcodeBitrate: 512,
+      metadataLookup: true,
+      preferEmbeddedArt: false,
+      aiEnabled: true,
+      aiBaseUrl: 'http://192.168.1.50:11434/v1',
+      aiModel: 'qwen2.5:7b',
+      aiTimeoutMs: 120_000,
+    });
+  });
 });

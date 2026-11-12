@@ -1,8 +1,15 @@
 import type { RoleName } from '@sonora/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, useMemo, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { type PublicUserDto, sonoraApi } from '../client.js';
 import { Button, Input, Tabs, useToast } from '../design-system/components.js';
+import {
+  type AdminTranscodeBitrate,
+  type AdminTranscodeFormat,
+  DEFAULT_ADMIN_SETTINGS_FORM,
+  extractAdminSettingsDefaults,
+} from '../utils/adminSettings.js';
+import { copyTextToClipboard } from '../utils/clipboard.js';
 import { evaluatePasswordStrength } from './AuthSetupView.js';
 
 export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
@@ -26,8 +33,13 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
     setFormError(null);
     const trimmed = label.trim();
     if (!trimmed) {
-      setFormError('Provide a descriptive device label for the API key.');
-      pushToast('Provide a label for the API key', 'danger');
+      setFormError(
+        'Bitte gib einen aussagekräftigen Gerätenamen für den API-Schlüssel an.',
+      );
+      pushToast(
+        'Bitte einen Gerätenamen für den API-Schlüssel angeben',
+        'danger',
+      );
       return;
     }
     setIsCreating(true);
@@ -44,10 +56,15 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
       await queryClient.invalidateQueries({
         queryKey: ['admin', 'api-keys'],
       });
-      pushToast('API key generated (copy it now — shown once)', 'success');
+      pushToast(
+        'API-Schlüssel erstellt (jetzt kopieren – wird nur einmal angezeigt)',
+        'success',
+      );
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : 'Failed to create API key';
+        err instanceof Error
+          ? err.message
+          : 'API-Schlüssel konnte nicht erstellt werden';
       setFormError(message);
       pushToast(message, 'danger');
     } finally {
@@ -64,10 +81,12 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
       await queryClient.invalidateQueries({
         queryKey: ['admin', 'api-keys'],
       });
-      pushToast(`Revoked API key "${keyLabel}"`, 'info');
+      pushToast(`API-Schlüssel „${keyLabel}“ widerrufen`, 'info');
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : 'Failed to revoke API key',
+        err instanceof Error
+          ? err.message
+          : 'API-Schlüssel konnte nicht widerrufen werden',
         'danger',
       );
     }
@@ -80,13 +99,16 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
       <section className="sn-surface flex flex-wrap items-center justify-between gap-4 p-6">
         <div>
           <p className="sn-text-accent text-xs font-semibold uppercase tracking-widest">
-            Authenticated Studio Profile
+            Angemeldetes Studio-Profil
           </p>
           <h2 className="mt-1 text-2xl font-bold">{user.username}</h2>
           <p className="sn-text-secondary text-xs">
-            Role:{' '}
-            <span className="font-semibold uppercase">{user.roleName}</span> ·
-            Member since {new Date(user.createdAt).toLocaleDateString()}
+            Rolle:{' '}
+            <span className="font-semibold uppercase">
+              {user.roleName === 'admin' ? 'Administrator' : 'Mitglied'}
+            </span>{' '}
+            · Mitglied seit{' '}
+            {new Date(user.createdAt).toLocaleDateString('de-DE')}
           </p>
         </div>
       </section>
@@ -99,12 +121,12 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
         >
           <div>
             <h3 className="text-lg font-bold">
-              Generate OpenSubsonic / REST API Key
+              OpenSubsonic / REST API-Schlüssel erstellen
             </h3>
             <p className="sn-text-secondary mt-1 text-xs">
-              Keys are hashed with SHA-256 in SQLite (ADR 0003). Use with
-              Amperfy, Symfonium, Feishin, or curl via{' '}
-              <code className="sn-tabular">?apiKey=snr_key_...</code> or{' '}
+              Schlüssel werden per SHA-256 gehasht in SQLite gespeichert (ADR
+              0003). Nutzbar in Amperfy, Symfonium, Feishin oder curl via{' '}
+              <code className="sn-tabular">?apiKey=snr_key_...</code> oder{' '}
               <code className="sn-tabular">
                 Authorization: Bearer snr_key_...
               </code>
@@ -113,7 +135,7 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
           </div>
 
           <Input
-            label="Client Device Label"
+            label="Geräte- oder Client-Bezeichnung"
             placeholder="Amperfy iOS / Symfonium Android"
             value={label}
             onChange={(e) => {
@@ -131,18 +153,18 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
           ) : null}
 
           <Button type="submit" variant="primary" disabled={isCreating}>
-            {isCreating ? 'Generating…' : 'Create API Key'}
+            {isCreating ? 'Wird erstellt…' : 'API-Schlüssel erstellen'}
           </Button>
 
           {newlyCreatedKey ? (
             <div
               role="region"
-              aria-label="Newly created API key secret"
+              aria-label="Neu erstellter API-Schlüssel"
               className="sn-surface-tinted space-y-2 p-4"
             >
               <p className="text-xs font-semibold">
-                Save your key for &ldquo;{newlyCreatedKey.label}&rdquo; — it
-                will never be shown again:
+                Schlüssel für „{newlyCreatedKey.label}“ jetzt sichern – er wird
+                nicht erneut angezeigt:
               </p>
               <code className="sn-tabular block break-all rounded bg-[var(--sn-bg-canvas)] p-2.5 text-xs font-semibold">
                 {newlyCreatedKey.rawKey}
@@ -151,15 +173,19 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
                 <Button
                   variant="secondary"
                   onClick={() => {
-                    if (navigator.clipboard) {
-                      void navigator.clipboard.writeText(
-                        newlyCreatedKey.rawKey,
-                      );
-                      pushToast('Copied API key to clipboard', 'success');
-                    }
+                    void copyTextToClipboard(newlyCreatedKey.rawKey).then(
+                      (ok) => {
+                        pushToast(
+                          ok
+                            ? 'API-Schlüssel in die Zwischenablage kopiert'
+                            : 'Kopieren fehlgeschlagen – bitte Schlüssel manuell kopieren',
+                          ok ? 'success' : 'danger',
+                        );
+                      },
+                    );
                   }}
                 >
-                  Copy Key
+                  Schlüssel kopieren
                 </Button>
                 <Button
                   variant="ghost"
@@ -167,7 +193,7 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
                     setNewlyCreatedKey(null);
                   }}
                 >
-                  Dismiss
+                  Schließen
                 </Button>
               </div>
             </div>
@@ -176,11 +202,11 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
 
         <section className="sn-surface space-y-4 p-6">
           <h3 className="text-lg font-bold">
-            Your API Keys ({String(keys.length)})
+            Deine API-Schlüssel ({String(keys.length)})
           </h3>
           {keys.length === 0 ? (
             <p className="sn-text-secondary text-sm">
-              No API keys created yet.
+              Noch keine API-Schlüssel erstellt.
             </p>
           ) : (
             <ul className="divide-y divide-[var(--sn-border-subtle)] rounded-xl border border-[var(--sn-border-subtle)]">
@@ -200,15 +226,15 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
                       </p>
                       <p className="sn-text-secondary text-xs">
                         {isRevoked
-                          ? `Revoked on ${new Date(k.revokedAt ?? '').toLocaleDateString()}`
+                          ? `Widerrufen am ${new Date(k.revokedAt ?? '').toLocaleDateString('de-DE')}`
                           : k.lastUsedAt
-                            ? `Last used ${new Date(k.lastUsedAt).toLocaleTimeString()}`
-                            : 'Never used yet'}
+                            ? `Zuletzt genutzt: ${new Date(k.lastUsedAt).toLocaleString('de-DE')}`
+                            : 'Noch nie genutzt'}
                       </p>
                     </div>
                     {isRevoked ? (
                       <span className="sn-text-danger text-xs font-semibold uppercase">
-                        Revoked
+                        Widerrufen
                       </span>
                     ) : (
                       <Button
@@ -217,7 +243,7 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
                           void handleRevokeKey(k.id, k.label);
                         }}
                       >
-                        Revoke
+                        Widerrufen
                       </Button>
                     )}
                   </li>
@@ -243,7 +269,7 @@ export function AdminConsoleView() {
   const [libName, setLibName] = useState('');
   const [libPath, setLibPath] = useState('');
   const [libFormError, setLibFormError] = useState<string | null>(null);
-  const [isSeedingDemo, setIsSeedingDemo] = useState(false);
+  const [isConnectingRootLibrary, setIsConnectingRootLibrary] = useState(false);
   const [showFolderBrowser, setShowFolderBrowser] = useState(false);
   const [browseSubpath, setBrowseSubpath] = useState('');
   const [expandedScanRunId, setExpandedScanRunId] = useState<string | null>(
@@ -265,19 +291,30 @@ export function AdminConsoleView() {
   // API keys per user filter
   const [apiKeyUserFilter, setApiKeyUserFilter] = useState<string>('all');
 
-  // Server settings form state
-  const [transcodeFormat, setTranscodeFormat] = useState<
-    'opus' | 'mp3' | 'raw'
-  >('raw');
-  const [transcodeBitrate, setTranscodeBitrate] = useState<
-    256 | 320 | 512 | 1411 | 4608 | 9216
-  >(9216);
-  const [metadataLookup, setMetadataLookup] = useState(false);
-  const [preferEmbeddedArt, setPreferEmbeddedArt] = useState(true);
-  const [aiEnabled, setAiEnabled] = useState(false);
-  const [aiBaseUrl, setAiBaseUrl] = useState('http://127.0.0.1:11434/v1');
-  const [aiModel, setAiModel] = useState('llama3.2');
-  const [aiTimeoutMs, setAiTimeoutMs] = useState(15000);
+  // Server settings form state (hydrated from SQLite via settingsQuery)
+  const [transcodeFormat, setTranscodeFormat] = useState<AdminTranscodeFormat>(
+    DEFAULT_ADMIN_SETTINGS_FORM.transcodeFormat,
+  );
+  const [transcodeBitrate, setTranscodeBitrate] =
+    useState<AdminTranscodeBitrate>(
+      DEFAULT_ADMIN_SETTINGS_FORM.transcodeBitrate,
+    );
+  const [metadataLookup, setMetadataLookup] = useState(
+    DEFAULT_ADMIN_SETTINGS_FORM.metadataLookup,
+  );
+  const [preferEmbeddedArt, setPreferEmbeddedArt] = useState(
+    DEFAULT_ADMIN_SETTINGS_FORM.preferEmbeddedArt,
+  );
+  const [aiEnabled, setAiEnabled] = useState(
+    DEFAULT_ADMIN_SETTINGS_FORM.aiEnabled,
+  );
+  const [aiBaseUrl, setAiBaseUrl] = useState(
+    DEFAULT_ADMIN_SETTINGS_FORM.aiBaseUrl,
+  );
+  const [aiModel, setAiModel] = useState(DEFAULT_ADMIN_SETTINGS_FORM.aiModel);
+  const [aiTimeoutMs, setAiTimeoutMs] = useState(
+    DEFAULT_ADMIN_SETTINGS_FORM.aiTimeoutMs,
+  );
   const [customSettingKey, setCustomSettingKey] = useState('');
   const [customSettingValue, setCustomSettingValue] = useState('');
   const [settingFormError, setSettingFormError] = useState<string | null>(null);
@@ -328,6 +365,20 @@ export function AdminConsoleView() {
     queryFn: () => sonoraApi.adminListSettings(),
   });
 
+  useEffect(() => {
+    const persisted = settingsQuery.data?.settings;
+    if (!persisted) return;
+    const hydrated = extractAdminSettingsDefaults(persisted);
+    setTranscodeFormat(hydrated.transcodeFormat);
+    setTranscodeBitrate(hydrated.transcodeBitrate);
+    setMetadataLookup(hydrated.metadataLookup);
+    setPreferEmbeddedArt(hydrated.preferEmbeddedArt);
+    setAiEnabled(hydrated.aiEnabled);
+    setAiBaseUrl(hydrated.aiBaseUrl);
+    setAiModel(hydrated.aiModel);
+    setAiTimeoutMs(hydrated.aiTimeoutMs);
+  }, [settingsQuery.data?.settings]);
+
   const auditQuery = useQuery({
     queryKey: ['admin', 'audit'],
     queryFn: () => sonoraApi.adminListAuditLog(),
@@ -339,7 +390,7 @@ export function AdminConsoleView() {
   );
 
   async function handleConnectAndScanRoot() {
-    setIsSeedingDemo(true);
+    setIsConnectingRootLibrary(true);
     try {
       const libRes = await sonoraApi.adminCreateLibrary({
         name: 'Hauptmediathek',
@@ -365,7 +416,7 @@ export function AdminConsoleView() {
         'danger',
       );
     } finally {
-      setIsSeedingDemo(false);
+      setIsConnectingRootLibrary(false);
     }
   }
 
@@ -389,8 +440,10 @@ export function AdminConsoleView() {
     e.preventDefault();
     setLibFormError(null);
     if (!libName.trim() || !libPath.trim()) {
-      setLibFormError('Both library display name and root path are required.');
-      pushToast('Both library name and root path are required', 'danger');
+      setLibFormError(
+        'Sowohl Anzeigename als auch Ordnerpfad sind erforderlich.',
+      );
+      pushToast('Name und Ordnerpfad sind erforderlich', 'danger');
       return;
     }
     try {
@@ -403,10 +456,12 @@ export function AdminConsoleView() {
       setLibPath('');
       await queryClient.invalidateQueries({ queryKey: ['admin', 'libraries'] });
       await queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] });
-      pushToast('Library added', 'success');
+      pushToast('Mediathek hinzugefügt', 'success');
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : 'Failed to create library';
+        err instanceof Error
+          ? err.message
+          : 'Mediathek konnte nicht erstellt werden';
       setLibFormError(message);
       pushToast(message, 'danger');
     }
@@ -420,10 +475,15 @@ export function AdminConsoleView() {
       await sonoraApi.adminUpdateLibrary(libraryId, nextEnabled);
       await queryClient.invalidateQueries({ queryKey: ['admin', 'libraries'] });
       await queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] });
-      pushToast(nextEnabled ? 'Library enabled' : 'Library disabled', 'info');
+      pushToast(
+        nextEnabled ? 'Mediathek aktiviert' : 'Mediathek deaktiviert',
+        'info',
+      );
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : 'Failed to update library',
+        err instanceof Error
+          ? err.message
+          : 'Mediathek konnte nicht aktualisiert werden',
         'danger',
       );
     }
@@ -435,10 +495,10 @@ export function AdminConsoleView() {
       await queryClient.invalidateQueries({ queryKey: ['admin', 'scans'] });
       await queryClient.invalidateQueries({ queryKey: ['admin', 'analysis'] });
       await queryClient.invalidateQueries({ queryKey: ['catalog'] });
-      pushToast('Incremental library scan completed', 'success');
+      pushToast('Inkrementeller Mediathek-Scan abgeschlossen', 'success');
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : 'Failed to scan library',
+        err instanceof Error ? err.message : 'Mediathek-Scan fehlgeschlagen',
         'danger',
       );
     }
@@ -452,12 +512,14 @@ export function AdminConsoleView() {
       await queryClient.invalidateQueries({ queryKey: ['admin', 'analysis'] });
       await queryClient.invalidateQueries({ queryKey: ['catalog'] });
       pushToast(
-        `Audio analysis ready (${String(res.status.analyzedTracks)} / ${String(res.status.totalTracks)} tracks analyzed)`,
+        `Audioanalyse bereit (${String(res.status.analyzedTracks)} / ${String(res.status.totalTracks)} Titel analysiert)`,
         'success',
       );
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : 'Failed to start audio analysis',
+        err instanceof Error
+          ? err.message
+          : 'Audioanalyse konnte nicht gestartet werden',
         'danger',
       );
     }
@@ -467,10 +529,12 @@ export function AdminConsoleView() {
     try {
       await sonoraApi.adminPauseAnalysis();
       await queryClient.invalidateQueries({ queryKey: ['admin', 'analysis'] });
-      pushToast('Paused background audio analysis', 'info');
+      pushToast('Hintergrund-Audioanalyse pausiert', 'info');
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : 'Failed to pause audio analysis',
+        err instanceof Error
+          ? err.message
+          : 'Audioanalyse konnte nicht pausiert werden',
         'danger',
       );
     }
@@ -481,7 +545,7 @@ export function AdminConsoleView() {
     setUserFormError(null);
     if (newUsername.trim().length < 3 || newPassword.length < 8) {
       const msg =
-        'Username (minimum 3 characters) and password (minimum 8 characters) are required.';
+        'Benutzername (mindestens 3 Zeichen) und Passwort (mindestens 8 Zeichen) sind erforderlich.';
       setUserFormError(msg);
       pushToast(msg, 'danger');
       return;
@@ -495,10 +559,12 @@ export function AdminConsoleView() {
       setNewUsername('');
       setNewPassword('');
       await queryClient.invalidateQueries({ queryKey: ['admin'] });
-      pushToast(`Created user "${created.user.username}"`, 'success');
+      pushToast(`Benutzer „${created.user.username}“ erstellt`, 'success');
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : 'Failed to create user';
+        err instanceof Error
+          ? err.message
+          : 'Benutzer konnte nicht erstellt werden';
       setUserFormError(message);
       pushToast(message, 'danger');
     }
@@ -513,12 +579,16 @@ export function AdminConsoleView() {
       await sonoraApi.adminUpdateUser(userId, { isActive: nextActive });
       await queryClient.invalidateQueries({ queryKey: ['admin'] });
       pushToast(
-        `${nextActive ? 'Activated' : 'Suspended'} user "${username}"`,
+        nextActive
+          ? `Benutzer „${username}“ aktiviert`
+          : `Benutzer „${username}“ gesperrt`,
         'info',
       );
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : 'Failed to update user status',
+        err instanceof Error
+          ? err.message
+          : 'Benutzerstatus konnte nicht aktualisiert werden',
         'danger',
       );
     }
@@ -539,10 +609,12 @@ export function AdminConsoleView() {
         queryKey: ['admin', 'invitations'],
       });
       await queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] });
-      pushToast('Generated single-use invitation token', 'success');
+      pushToast('Einmal-Einladungscode erstellt', 'success');
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : 'Failed to create invitation',
+        err instanceof Error
+          ? err.message
+          : 'Einladung konnte nicht erstellt werden',
         'danger',
       );
     }
@@ -556,10 +628,12 @@ export function AdminConsoleView() {
         queryKey: ['account', 'api-keys'],
       });
       await queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] });
-      pushToast(`Revoked API key "${keyLabel}"`, 'info');
+      pushToast(`API-Schlüssel „${keyLabel}“ widerrufen`, 'info');
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : 'Failed to revoke API key',
+        err instanceof Error
+          ? err.message
+          : 'API-Schlüssel konnte nicht widerrufen werden',
         'danger',
       );
     }
@@ -583,10 +657,12 @@ export function AdminConsoleView() {
       ]);
       await queryClient.invalidateQueries({ queryKey: ['admin', 'settings'] });
       await queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] });
-      pushToast('Server settings saved', 'success');
+      pushToast('Servereinstellungen gespeichert', 'success');
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : 'Failed to save server settings';
+        err instanceof Error
+          ? err.message
+          : 'Servereinstellungen konnten nicht gespeichert werden';
       setSettingFormError(message);
       pushToast(message, 'danger');
     }
@@ -596,7 +672,7 @@ export function AdminConsoleView() {
     e.preventDefault();
     setSettingFormError(null);
     if (!aiBaseUrl.trim() || !aiModel.trim()) {
-      const msg = 'Local LLM Base URL and Model Name are required.';
+      const msg = 'Lokale LLM-Endpunkt-URL und Modellname sind erforderlich.';
       setSettingFormError(msg);
       pushToast(msg, 'danger');
       return;
@@ -617,12 +693,14 @@ export function AdminConsoleView() {
         queryKey: ['ai-playlists', 'status'],
       });
       pushToast(
-        `Saved Local LLM settings (${aiEnabled ? 'Enabled' : 'Disabled'})`,
+        `Lokale LLM-Einstellungen gespeichert (${aiEnabled ? 'Aktiviert' : 'Deaktiviert'})`,
         'success',
       );
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : 'Failed to save AI settings';
+        err instanceof Error
+          ? err.message
+          : 'KI-Einstellungen konnten nicht gespeichert werden';
       setSettingFormError(message);
       pushToast(message, 'danger');
     }
@@ -633,11 +711,13 @@ export function AdminConsoleView() {
     setSettingFormError(null);
     const key = customSettingKey.trim();
     if (!key) {
-      setSettingFormError('Setting key is required.');
+      setSettingFormError('Ein Einstellungs-Schlüssel ist erforderlich.');
       return;
     }
     if (key === 'setup.locked') {
-      setSettingFormError("Setting 'setup.locked' is permanently protected.");
+      setSettingFormError(
+        'Der Schlüssel „setup.locked“ ist dauerhaft geschützt.',
+      );
       return;
     }
     let parsedValue: unknown = customSettingValue.trim();
@@ -657,10 +737,12 @@ export function AdminConsoleView() {
       setCustomSettingValue('');
       await queryClient.invalidateQueries({ queryKey: ['admin', 'settings'] });
       await queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] });
-      pushToast(`Updated setting "${key}"`, 'success');
+      pushToast(`Einstellung „${key}“ aktualisiert`, 'success');
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : 'Failed to update setting';
+        err instanceof Error
+          ? err.message
+          : 'Einstellung konnte nicht aktualisiert werden';
       setSettingFormError(message);
       pushToast(message, 'danger');
     }
@@ -697,15 +779,16 @@ export function AdminConsoleView() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold">Server Administration</h2>
+          <h2 className="text-xl font-bold">Serververwaltung</h2>
           <p className="sn-text-secondary text-xs">
-            Manage audio library roots, incremental scanner runs, users,
-            invitations, API keys, server settings, and security audit logs
+            Verwalte Musikordner, inkrementelle Scanner-Läufe, Benutzer,
+            Einladungen, API-Schlüssel, Servereinstellungen und
+            Sicherheits-Audit-Logs
           </p>
         </div>
 
         <Tabs
-          ariaLabel="Admin console sections"
+          ariaLabel="Bereiche der Serververwaltung"
           activeId={adminTab}
           onChange={(id) => {
             setAdminTab(id as AdminSectionTab);
@@ -713,27 +796,27 @@ export function AdminConsoleView() {
           items={[
             {
               id: 'libraries',
-              label: 'Libraries & Scanner',
+              label: 'Mediatheken & Scanner',
               badge: String(libraries.length),
             },
             {
               id: 'users',
-              label: 'Users & Invitations',
+              label: 'Benutzer & Einladungen',
               badge: String(users.length),
             },
             {
               id: 'apikeys',
-              label: 'API Keys per User',
+              label: 'API-Schlüssel',
               badge: String(allApiKeys.length),
             },
             {
               id: 'settings',
-              label: 'Server Settings',
+              label: 'Servereinstellungen',
               badge: String(settings.length),
             },
             {
               id: 'audit',
-              label: 'Security Audit Log',
+              label: 'Sicherheits-Audit-Log',
               badge: String(auditLog.length),
             },
           ]}
@@ -763,12 +846,12 @@ export function AdminConsoleView() {
             </div>
             <Button
               variant="primary"
-              disabled={isSeedingDemo}
+              disabled={isConnectingRootLibrary}
               onClick={() => {
                 void handleConnectAndScanRoot();
               }}
             >
-              {isSeedingDemo
+              {isConnectingRootLibrary
                 ? 'Scanne Musikordner…'
                 : 'Hauptordner (/music) verbinden & scannen'}
             </Button>
@@ -782,7 +865,9 @@ export function AdminConsoleView() {
                 noValidate
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-base font-bold">Register Library Root</h3>
+                  <h3 className="text-base font-bold">
+                    Mediathek-Ordner registrieren
+                  </h3>
                   <Button
                     variant="ghost"
                     onClick={() => {
@@ -790,8 +875,8 @@ export function AdminConsoleView() {
                     }}
                   >
                     {showFolderBrowser
-                      ? 'Hide Mounted Volume Browser'
-                      : 'Browse Mounted Volume'}
+                      ? 'Ordnerbrowser ausblenden'
+                      : 'Server-Ordner durchsuchen'}
                   </Button>
                 </div>
 
@@ -803,7 +888,7 @@ export function AdminConsoleView() {
                           MEDIA_ROOT Browser
                         </p>
                         <p className="sn-tabular truncate font-semibold">
-                          {browseData?.currentPath ?? 'Loading…'}
+                          {browseData?.currentPath ?? 'Wird geladen…'}
                         </p>
                       </div>
                       <div className="flex items-center gap-1.5">
@@ -817,7 +902,7 @@ export function AdminConsoleView() {
                               );
                             }}
                           >
-                            Up
+                            Nach oben
                           </Button>
                         ) : null}
                         <Button
@@ -830,14 +915,14 @@ export function AdminConsoleView() {
                                   browseData.relativePath
                                     ? (browseData.relativePath
                                         .split('/')
-                                        .pop() ?? 'Library')
-                                    : 'Main Audio Library',
+                                        .pop() ?? 'Mediathek')
+                                    : 'Hauptmediathek',
                                 );
                               }
                             }
                           }}
                         >
-                          Use Current
+                          Aktuellen übernehmen
                         </Button>
                       </div>
                     </div>
@@ -852,7 +937,7 @@ export function AdminConsoleView() {
                             <div className="min-w-0">
                               <span className="font-semibold">{dir.name}</span>
                               <span className="sn-text-muted sn-tabular ml-2 text-[11px]">
-                                ({String(dir.audioFileCount)} audio files)
+                                ({String(dir.audioFileCount)} Audiodateien)
                               </span>
                             </div>
                             <div className="flex items-center gap-1">
@@ -862,7 +947,7 @@ export function AdminConsoleView() {
                                   setBrowseSubpath(dir.relativePath);
                                 }}
                               >
-                                Open
+                                Öffnen
                               </Button>
                               <Button
                                 variant="secondary"
@@ -871,7 +956,7 @@ export function AdminConsoleView() {
                                   setLibName(dir.name);
                                 }}
                               >
-                                Select
+                                Auswählen
                               </Button>
                             </div>
                           </li>
@@ -879,25 +964,25 @@ export function AdminConsoleView() {
                       </ul>
                     ) : (
                       <p className="sn-text-secondary border-t border-[var(--sn-border-subtle)] pt-2">
-                        No subdirectories in this folder (
-                        {String(browseData?.audioFileCount ?? 0)} direct audio
-                        files).
+                        Keine Unterordner in diesem Verzeichnis (
+                        {String(browseData?.audioFileCount ?? 0)} direkte
+                        Audiodateien).
                       </p>
                     )}
                   </div>
                 ) : null}
 
                 <Input
-                  label="Library Display Name"
-                  placeholder="Lossless FLAC Archive"
+                  label="Anzeigename der Mediathek"
+                  placeholder="Lossless FLAC Archiv"
                   value={libName}
                   onChange={(e) => {
                     setLibName(e.target.value);
                   }}
                 />
                 <Input
-                  label="Server Filesystem Path"
-                  placeholder="/data/music"
+                  label="Ordnerpfad auf dem Server"
+                  placeholder={browseData?.mediaRoot ?? '/music'}
                   value={libPath}
                   onChange={(e) => {
                     setLibPath(e.target.value);
@@ -914,18 +999,18 @@ export function AdminConsoleView() {
                 ) : null}
 
                 <Button type="submit" variant="secondary">
-                  Register Library Folder
+                  Mediathek-Ordner registrieren
                 </Button>
               </form>
             </div>
 
             <section className="sn-surface space-y-4 p-5">
               <h3 className="text-base font-bold">
-                Configured Libraries ({String(libraries.length)})
+                Konfigurierte Mediatheken ({String(libraries.length)})
               </h3>
               {libraries.length === 0 ? (
                 <p className="sn-text-secondary text-sm">
-                  No libraries registered yet.
+                  Noch keine Mediatheken registriert.
                 </p>
               ) : (
                 <ul className="divide-y divide-[var(--sn-border-subtle)] rounded-xl border border-[var(--sn-border-subtle)]">
@@ -939,7 +1024,7 @@ export function AdminConsoleView() {
                               {lib.name}{' '}
                               {!lib.isEnabled ? (
                                 <span className="sn-text-muted text-xs uppercase">
-                                  (Disabled)
+                                  (Deaktiviert)
                                 </span>
                               ) : null}
                             </p>
@@ -981,11 +1066,11 @@ export function AdminConsoleView() {
                         {liveSnap ? (
                           <p className="sn-text-accent sn-tabular text-xs font-medium">
                             {liveSnap.status === 'running'
-                              ? 'Active Scan'
-                              : 'Latest Scan'}
+                              ? 'Aktiver Scan'
+                              : 'Letzter Scan'}
                             : {String(liveSnap.filesScanned)} /{' '}
-                            {String(liveSnap.totalFilesDiscovered)} files
-                            examined ({liveSnap.status})
+                            {String(liveSnap.totalFilesDiscovered)} Dateien
+                            geprüft ({liveSnap.status})
                           </p>
                         ) : null}
                       </li>
@@ -998,12 +1083,12 @@ export function AdminConsoleView() {
 
           <section className="sn-surface space-y-3 p-5">
             <h3 className="text-base font-bold">
-              Recent Scanner Runs & Per-File Error Inspector (
+              Letzte Scanner-Läufe & Dateifehler-Inspektor (
               {String(scanRuns.length)})
             </h3>
             {scanRuns.length === 0 ? (
               <p className="sn-text-secondary text-sm">
-                No scanner runs recorded yet.
+                Noch keine Scanner-Läufe protokolliert.
               </p>
             ) : (
               <div className="space-y-3">
@@ -1012,13 +1097,13 @@ export function AdminConsoleView() {
                     <thead>
                       <tr className="sn-hairline-b sn-text-muted uppercase">
                         <th className="py-2 pr-3">Status</th>
-                        <th className="py-2 pr-3">Examined</th>
-                        <th className="py-2 pr-3">Added</th>
-                        <th className="py-2 pr-3">Updated</th>
-                        <th className="py-2 pr-3">Soft-Deleted</th>
-                        <th className="py-2 pr-3">Errors</th>
-                        <th className="py-2 pr-3">Started</th>
-                        <th className="py-2">Diagnostics</th>
+                        <th className="py-2 pr-3">Geprüft</th>
+                        <th className="py-2 pr-3">Neu</th>
+                        <th className="py-2 pr-3">Aktualisiert</th>
+                        <th className="py-2 pr-3">Entfernt</th>
+                        <th className="py-2 pr-3">Fehler</th>
+                        <th className="py-2 pr-3">Gestartet</th>
+                        <th className="py-2">Diagnose</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--sn-border-subtle)]">
@@ -1045,7 +1130,9 @@ export function AdminConsoleView() {
                               {String(run.errorCount)}
                             </td>
                             <td className="py-2.5 pr-3">
-                              {new Date(run.startedAt).toLocaleTimeString()}
+                              {new Date(run.startedAt).toLocaleTimeString(
+                                'de-DE',
+                              )}
                             </td>
                             <td className="py-2.5">
                               <Button
@@ -1057,8 +1144,8 @@ export function AdminConsoleView() {
                                 }}
                               >
                                 {isExpanded
-                                  ? 'Hide Errors'
-                                  : `Error List (${String(run.errors.length)})`}
+                                  ? 'Fehler ausblenden'
+                                  : `Fehlerliste (${String(run.errors.length)})`}
                               </Button>
                             </td>
                           </tr>
@@ -1071,7 +1158,7 @@ export function AdminConsoleView() {
                 {expandedScanRunId ? (
                   <div
                     role="region"
-                    aria-label="Scan run error diagnostics"
+                    aria-label="Fehlerdiagnose des Scan-Laufs"
                     className="rounded-xl border border-[var(--sn-border-subtle)] p-4 text-xs"
                   >
                     {(() => {
@@ -1082,18 +1169,18 @@ export function AdminConsoleView() {
                       if (targetRun.errors.length === 0) {
                         return (
                           <p className="sn-text-secondary">
-                            0 file errors recorded for scan run{' '}
+                            0 Dateifehler für Scan-Lauf{' '}
                             <code className="sn-tabular">
                               {targetRun.id.slice(0, 8)}
                             </code>
-                            . All audio files parsed cleanly.
+                            . Alle Audiodateien wurden sauber eingelesen.
                           </p>
                         );
                       }
                       return (
                         <div className="space-y-2">
                           <p className="font-semibold">
-                            File Errors ({String(targetRun.errors.length)})
+                            Dateifehler ({String(targetRun.errors.length)})
                           </p>
                           <ul className="divide-y divide-[var(--sn-border-subtle)]">
                             {targetRun.errors.map((errItem, idx) => (
@@ -1120,12 +1207,12 @@ export function AdminConsoleView() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h3 className="text-base font-bold">
-                  Background Audio Feature & Embedding Analysis
+                  Hintergrund-Audioanalyse & Ähnlichkeits-Vektoren
                 </h3>
                 <p className="sn-text-secondary text-xs">
-                  Extracts BPM, musical key & scale, loudness (LUFS),
-                  danceability/mood descriptors, and 24-dimensional unit L2
-                  similarity embeddings in an isolated worker process.
+                  Extrahiert BPM, Tonart & Skala, Lautheit (LUFS),
+                  Stimmungsdeskriptoren und 24-dimensionale L2-Embeddings in
+                  einem isolierten Worker-Prozess.
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -1135,7 +1222,7 @@ export function AdminConsoleView() {
                     void handleStartAnalysis();
                   }}
                 >
-                  Analyze / Resume Now
+                  Jetzt analysieren / fortsetzen
                 </Button>
                 <Button
                   variant="secondary"
@@ -1144,7 +1231,7 @@ export function AdminConsoleView() {
                     void handlePauseAnalysis();
                   }}
                 >
-                  Pause
+                  Pausieren
                 </Button>
               </div>
             </div>
@@ -1155,17 +1242,17 @@ export function AdminConsoleView() {
                   <p className="sn-text-muted text-[11px] uppercase">Status</p>
                   <p className="sn-tabular text-sm font-bold uppercase">
                     {analysisQuery.data.status.running
-                      ? 'Running'
+                      ? 'Läuft'
                       : analysisQuery.data.status.paused
-                        ? 'Paused'
+                        ? 'Pausiert'
                         : analysisQuery.data.status.enabled
-                          ? 'Idle / Ready'
-                          : 'Disabled'}
+                          ? 'Bereit'
+                          : 'Deaktiviert'}
                   </p>
                 </div>
                 <div className="rounded-xl border border-[var(--sn-border-subtle)] p-3">
                   <p className="sn-text-muted text-[11px] uppercase">
-                    Analyzed Tracks
+                    Analysierte Titel
                   </p>
                   <p className="sn-tabular text-sm font-bold">
                     {String(analysisQuery.data.status.analyzedTracks)} /{' '}
@@ -1173,21 +1260,23 @@ export function AdminConsoleView() {
                   </p>
                 </div>
                 <div className="rounded-xl border border-[var(--sn-border-subtle)] p-3">
-                  <p className="sn-text-muted text-[11px] uppercase">Pending</p>
+                  <p className="sn-text-muted text-[11px] uppercase">
+                    Ausstehend
+                  </p>
                   <p className="sn-tabular text-sm font-bold">
                     {String(analysisQuery.data.status.pendingTracks)}
                   </p>
                 </div>
                 <div className="rounded-xl border border-[var(--sn-border-subtle)] p-3">
-                  <p className="sn-text-muted text-[11px] uppercase">Failed</p>
+                  <p className="sn-text-muted text-[11px] uppercase">
+                    Fehlgeschlagen
+                  </p>
                   <p className="sn-tabular text-sm font-bold">
                     {String(analysisQuery.data.status.failedTracks)}
                   </p>
                 </div>
                 <div className="rounded-xl border border-[var(--sn-border-subtle)] p-3">
-                  <p className="sn-text-muted text-[11px] uppercase">
-                    Throttle
-                  </p>
+                  <p className="sn-text-muted text-[11px] uppercase">Pause</p>
                   <p className="sn-tabular text-sm font-bold">
                     {String(analysisQuery.data.status.throttleMs)} ms
                   </p>
@@ -1204,9 +1293,9 @@ export function AdminConsoleView() {
               className="sn-surface space-y-4 p-5"
               noValidate
             >
-              <h3 className="text-base font-bold">Create User Account</h3>
+              <h3 className="text-base font-bold">Benutzerkonto erstellen</h3>
               <Input
-                label="Username"
+                label="Benutzername"
                 placeholder="listener"
                 value={newUsername}
                 onChange={(e) => {
@@ -1215,9 +1304,9 @@ export function AdminConsoleView() {
               />
               <div className="space-y-1">
                 <Input
-                  label="Initial Password"
+                  label="Initial-Passwort"
                   type="password"
-                  placeholder="Minimum 8 characters"
+                  placeholder="Mindestens 8 Zeichen"
                   value={newPassword}
                   onChange={(e) => {
                     setNewPassword(e.target.value);
@@ -1225,7 +1314,7 @@ export function AdminConsoleView() {
                 />
                 {newPassword.length > 0 ? (
                   <p className="sn-text-secondary text-xs">
-                    Strength:{' '}
+                    Passwortstärke:{' '}
                     <span className="font-semibold">
                       {newUserPasswordStrength.label}
                     </span>
@@ -1240,7 +1329,7 @@ export function AdminConsoleView() {
                     setNewRole('user');
                   }}
                 >
-                  Role: User
+                  Rolle: Mitglied
                 </Button>
                 <Button
                   variant={newRole === 'admin' ? 'primary' : 'secondary'}
@@ -1248,7 +1337,7 @@ export function AdminConsoleView() {
                     setNewRole('admin');
                   }}
                 >
-                  Role: Admin
+                  Rolle: Admin
                 </Button>
               </div>
 
@@ -1262,17 +1351,17 @@ export function AdminConsoleView() {
               ) : null}
 
               <Button type="submit" variant="primary">
-                Create User
+                Benutzer anlegen
               </Button>
             </form>
 
             <section className="sn-surface space-y-4 p-5">
               <h3 className="text-base font-bold">
-                Single-Use Invitation Tokens ({String(invitations.length)})
+                Einmal-Einladungscodes ({String(invitations.length)})
               </h3>
               <p className="sn-text-secondary text-xs">
-                Generate a single-use token valid for 72 hours that a friend or
-                bandmate can redeem on the Sign-In screen.
+                Erstelle einen 72 Stunden gültigen Einmal-Code, den Freunde oder
+                Mitglieder auf dem Anmeldebildschirm einlösen können.
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 <Button
@@ -1281,7 +1370,7 @@ export function AdminConsoleView() {
                     setInviteRole('user');
                   }}
                 >
-                  Invite as User
+                  Als Mitglied einladen
                 </Button>
                 <Button
                   variant={inviteRole === 'admin' ? 'primary' : 'secondary'}
@@ -1289,7 +1378,7 @@ export function AdminConsoleView() {
                     setInviteRole('admin');
                   }}
                 >
-                  Invite as Admin
+                  Als Admin einladen
                 </Button>
                 <Button
                   variant="primary"
@@ -1297,14 +1386,14 @@ export function AdminConsoleView() {
                     void handleCreateInvite();
                   }}
                 >
-                  Generate Invite Token
+                  Einladungscode erzeugen
                 </Button>
               </div>
 
               {generatedInvite ? (
                 <div className="sn-surface-tinted space-y-2 p-4">
                   <p className="text-xs font-semibold">
-                    Single-Use Invitation Token ({generatedInvite.roleName}):
+                    Einmal-Einladungscode ({generatedInvite.roleName}):
                   </p>
                   <code className="sn-tabular block break-all rounded bg-[var(--sn-bg-canvas)] p-2 text-xs font-semibold">
                     {generatedInvite.token}
@@ -1324,7 +1413,8 @@ export function AdminConsoleView() {
                           {inv.roleName}
                         </span>
                         <span className="sn-text-secondary ml-2">
-                          Expires {new Date(inv.expiresAt).toLocaleDateString()}
+                          Läuft ab:{' '}
+                          {new Date(inv.expiresAt).toLocaleDateString('de-DE')}
                         </span>
                       </div>
                       <span className="sn-tabular font-semibold uppercase">
@@ -1339,7 +1429,7 @@ export function AdminConsoleView() {
 
           <section className="sn-surface space-y-4 p-5">
             <h3 className="text-base font-bold">
-              Registered Users ({String(users.length)})
+              Registrierte Benutzer ({String(users.length)})
             </h3>
             <ul className="divide-y divide-[var(--sn-border-subtle)] rounded-xl border border-[var(--sn-border-subtle)]">
               {users.map((u) => (
@@ -1352,12 +1442,13 @@ export function AdminConsoleView() {
                       {u.username}{' '}
                       {!u.isActive ? (
                         <span className="sn-text-danger text-xs uppercase">
-                          (Suspended)
+                          (Gesperrt)
                         </span>
                       ) : null}
                     </p>
                     <p className="sn-text-secondary text-xs">
-                      Created {new Date(u.createdAt).toLocaleDateString()}
+                      Erstellt am{' '}
+                      {new Date(u.createdAt).toLocaleDateString('de-DE')}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -1374,7 +1465,7 @@ export function AdminConsoleView() {
                         );
                       }}
                     >
-                      {u.isActive ? 'Suspend' : 'Activate'}
+                      {u.isActive ? 'Sperren' : 'Aktivieren'}
                     </Button>
                   </div>
                 </li>
@@ -1387,11 +1478,11 @@ export function AdminConsoleView() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-base font-bold">
-                API Keys Across Users ({String(filteredApiKeys.length)})
+                API-Schlüssel aller Benutzer ({String(filteredApiKeys.length)})
               </h3>
               <p className="sn-text-secondary text-xs">
-                Inspect and revoke OpenSubsonic / REST API keys issued by any
-                user on the server.
+                Prüfe und widerrufe OpenSubsonic- und REST-API-Schlüssel aller
+                Konten auf diesem Server.
               </p>
             </div>
 
@@ -1402,7 +1493,7 @@ export function AdminConsoleView() {
                   setApiKeyUserFilter('all');
                 }}
               >
-                All Users
+                Alle Benutzer
               </Button>
               {users.map((u) => (
                 <Button
@@ -1422,19 +1513,19 @@ export function AdminConsoleView() {
 
           {filteredApiKeys.length === 0 ? (
             <p className="sn-text-secondary text-sm">
-              No API keys found for the selected user filter.
+              Keine API-Schlüssel für den ausgewählten Benutzerfilter gefunden.
             </p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="sn-hairline-b sn-text-muted uppercase">
-                    <th className="py-2 pr-3">User</th>
-                    <th className="py-2 pr-3">Device Label</th>
-                    <th className="py-2 pr-3">Key Prefix</th>
-                    <th className="py-2 pr-3">Last Used</th>
+                    <th className="py-2 pr-3">Benutzer</th>
+                    <th className="py-2 pr-3">Gerät / Label</th>
+                    <th className="py-2 pr-3">Präfix</th>
+                    <th className="py-2 pr-3">Zuletzt genutzt</th>
                     <th className="py-2 pr-3">Status</th>
-                    <th className="py-2">Action</th>
+                    <th className="py-2">Aktion</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--sn-border-subtle)]">
@@ -1452,11 +1543,11 @@ export function AdminConsoleView() {
                         <td className="py-2.5 pr-3">{k.keyPrefix}…</td>
                         <td className="py-2.5 pr-3">
                           {k.lastUsedAt
-                            ? new Date(k.lastUsedAt).toLocaleString()
-                            : 'Never'}
+                            ? new Date(k.lastUsedAt).toLocaleString('de-DE')
+                            : 'Nie'}
                         </td>
                         <td className="py-2.5 pr-3 font-semibold uppercase">
-                          {isRevoked ? 'Revoked' : 'Active'}
+                          {isRevoked ? 'Widerrufen' : 'Aktiv'}
                         </td>
                         <td className="py-2.5">
                           {isRevoked ? (
@@ -1468,7 +1559,7 @@ export function AdminConsoleView() {
                                 void handleAdminRevokeApiKey(k.id, k.label);
                               }}
                             >
-                              Revoke
+                              Widerrufen
                             </Button>
                           )}
                         </td>
@@ -1490,17 +1581,17 @@ export function AdminConsoleView() {
             >
               <div>
                 <h3 className="text-base font-bold">
-                  Streaming & Metadata Server Defaults
+                  Streaming & Metadaten-Standardwerte
                 </h3>
                 <p className="sn-text-secondary text-xs">
-                  Configure default ffmpeg transcoding parameters and metadata
-                  enrichment flags stored in SQLite.
+                  Konfiguriere Standard-Transkodierung (ffmpeg) und
+                  Metadaten-Optionen, die in SQLite gespeichert werden.
                 </p>
               </div>
 
               <div className="space-y-2">
                 <p className="text-xs font-semibold">
-                  Default Transcode Format
+                  Standard-Transkodierungsformat
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {(['opus', 'mp3', 'raw'] as const).map((fmt) => (
@@ -1521,7 +1612,7 @@ export function AdminConsoleView() {
 
               <div className="space-y-2">
                 <p className="text-xs font-semibold">
-                  Audio Resolution &amp; Bitrate (kbps / Hi-Res)
+                  Audio-Auflösung &amp; Bitrate (kbps / Hi-Res)
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {(
@@ -1563,7 +1654,9 @@ export function AdminConsoleView() {
                   }}
                   className="h-4 w-4 accent-[var(--sn-accent)]"
                 />
-                <span>Prefer embedded track artwork over directory covers</span>
+                <span>
+                  Eingebettete Cover gegenüber Ordner-Covern bevorzugen
+                </span>
               </label>
 
               <label className="sn-surface-interactive flex cursor-pointer items-center gap-3 p-3 text-xs">
@@ -1575,11 +1668,11 @@ export function AdminConsoleView() {
                   }}
                   className="h-4 w-4 accent-[var(--sn-accent)]"
                 />
-                <span>Enable external MusicBrainz metadata lookup</span>
+                <span>Externe MusicBrainz-Metadatenabfrage aktivieren</span>
               </label>
 
               <Button type="submit" variant="primary">
-                Save Server Defaults
+                Server-Standardwerte speichern
               </Button>
             </form>
 
@@ -1590,13 +1683,13 @@ export function AdminConsoleView() {
             >
               <div>
                 <h3 className="text-base font-bold">
-                  Local LLM Playlists (Ollama / OpenAI-Compatible)
+                  Lokale KI-Playlists (Ollama / OpenAI-kompatibel)
                 </h3>
                 <p className="sn-text-secondary text-xs">
-                  Off by default. Connects to a local OpenAI-compatible endpoint
-                  to translate natural-language requests into validated Smart
-                  Playlist rules or ranked library queries (never raw file paths
-                  or SQL).
+                  Standardmäßig deaktiviert. Verbindet sich mit einem lokalen
+                  OpenAI-kompatiblen Endpunkt, um natürlichsprachliche Prompts
+                  in geprüfte Smart-Playlist-Regeln umzuwandeln (niemals rohe
+                  Dateipfade oder SQL).
                 </p>
               </div>
 
@@ -1610,12 +1703,13 @@ export function AdminConsoleView() {
                   className="h-4 w-4 accent-[var(--sn-accent)]"
                 />
                 <span>
-                  Enable Natural-Language AI Playlists (<code>ai.enabled</code>)
+                  Natürlichsprachliche KI-Playlists aktivieren (
+                  <code>ai.enabled</code>)
                 </span>
               </label>
 
               <Input
-                label="OpenAI-Compatible Endpoint URL (ai.base_url)"
+                label="OpenAI-kompatible Endpunkt-URL (ai.base_url)"
                 placeholder="http://127.0.0.1:11434/v1"
                 value={aiBaseUrl}
                 onChange={(e) => {
@@ -1625,7 +1719,7 @@ export function AdminConsoleView() {
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <Input
-                  label="Model Name (ai.model)"
+                  label="Modellname (ai.model)"
                   placeholder="llama3.2"
                   value={aiModel}
                   onChange={(e) => {
@@ -1633,7 +1727,7 @@ export function AdminConsoleView() {
                   }}
                 />
                 <Input
-                  label="Request Timeout (ms)"
+                  label="Anfrage-Timeout (ms)"
                   type="number"
                   value={String(aiTimeoutMs)}
                   onChange={(e) => {
@@ -1643,7 +1737,7 @@ export function AdminConsoleView() {
               </div>
 
               <Button type="submit" variant="primary">
-                Save Local LLM Settings
+                Lokale LLM-Einstellungen speichern
               </Button>
             </form>
 
@@ -1653,10 +1747,10 @@ export function AdminConsoleView() {
               noValidate
             >
               <h3 className="text-base font-bold">
-                Update Advanced Setting Key
+                Erweiterten Einstellungsschlüssel setzen
               </h3>
               <Input
-                label="Setting Key"
+                label="Schlüssel"
                 placeholder="scan.schedule_interval_minutes"
                 value={customSettingKey}
                 onChange={(e) => {
@@ -1664,7 +1758,7 @@ export function AdminConsoleView() {
                 }}
               />
               <Input
-                label="Setting Value"
+                label="Wert"
                 placeholder="60"
                 value={customSettingValue}
                 onChange={(e) => {
@@ -1680,14 +1774,14 @@ export function AdminConsoleView() {
                 </p>
               ) : null}
               <Button type="submit" variant="secondary">
-                Save Setting Key
+                Schlüssel speichern
               </Button>
             </form>
           </div>
 
           <section className="sn-surface space-y-4 p-5">
             <h3 className="text-base font-bold">
-              Active SQLite Settings ({String(settings.length)})
+              Aktive SQLite-Einstellungen ({String(settings.length)})
             </h3>
             <ul className="divide-y divide-[var(--sn-border-subtle)] rounded-xl border border-[var(--sn-border-subtle)] text-xs">
               {settings.map((s) => (
@@ -1698,7 +1792,8 @@ export function AdminConsoleView() {
                   <div>
                     <p className="sn-tabular font-semibold">{s.key}</p>
                     <p className="sn-text-secondary">
-                      Updated {new Date(s.updatedAt).toLocaleString()}
+                      Aktualisiert am{' '}
+                      {new Date(s.updatedAt).toLocaleString('de-DE')}
                     </p>
                   </div>
                   <code className="sn-tabular rounded bg-[var(--sn-bg-elevated)] px-2.5 py-1 font-semibold">
@@ -1713,11 +1808,11 @@ export function AdminConsoleView() {
         <section className="sn-surface space-y-4 p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="text-base font-bold">
-              Security Audit Log ({String(filteredAuditLog.length)})
+              Sicherheits-Audit-Log ({String(filteredAuditLog.length)})
             </h3>
             <div className="w-full sm:w-64">
               <Input
-                label="Filter Audit Events"
+                label="Audit-Ereignisse filtern"
                 placeholder="setup, apikey, admin..."
                 value={auditSearch}
                 onChange={(e) => {
@@ -1730,11 +1825,11 @@ export function AdminConsoleView() {
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="sn-hairline-b sn-text-muted uppercase">
-                  <th className="py-2 pr-3">Action</th>
-                  <th className="py-2 pr-3">Target</th>
-                  <th className="py-2 pr-3">IP Address</th>
-                  <th className="py-2 pr-3">Metadata</th>
-                  <th className="py-2">Timestamp</th>
+                  <th className="py-2 pr-3">Aktion</th>
+                  <th className="py-2 pr-3">Ziel</th>
+                  <th className="py-2 pr-3">IP-Adresse</th>
+                  <th className="py-2 pr-3">Metadaten</th>
+                  <th className="py-2">Zeitstempel</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--sn-border-subtle)]">
@@ -1754,7 +1849,7 @@ export function AdminConsoleView() {
                       {JSON.stringify(entry.metadata)}
                     </td>
                     <td className="py-2.5">
-                      {new Date(entry.createdAt).toLocaleString()}
+                      {new Date(entry.createdAt).toLocaleString('de-DE')}
                     </td>
                   </tr>
                 ))}

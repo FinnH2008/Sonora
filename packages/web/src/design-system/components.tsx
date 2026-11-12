@@ -948,19 +948,26 @@ export function Sheet({
 /* ==========================================================================
    9. Toast (Accessible Polite Live Region Notifications)
    ========================================================================== */
+export type ToastTone = 'info' | 'success' | 'danger';
+
 export interface ToastMessage {
   id: string;
   title: string;
   detail?: string | undefined;
+  tone: ToastTone;
 }
 
 interface ToastContextValue {
-  pushToast: (title: string, detail?: string) => void;
+  pushToast: (title: string, detailOrTone?: string) => void;
   dismissToast: (id: string) => void;
   toasts: readonly ToastMessage[];
 }
 
 const ToastContext = createContext<ToastContextValue | null>(null);
+
+function isToastTone(value: string | undefined): value is ToastTone {
+  return value === 'info' || value === 'success' || value === 'danger';
+}
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -969,39 +976,61 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setToasts((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
-  const pushToast = useCallback((title: string, detail?: string) => {
+  const pushToast = useCallback((title: string, detailOrTone?: string) => {
     const id = `${String(Date.now())}-${String(Math.random()).slice(2, 7)}`;
+    const tone: ToastTone = isToastTone(detailOrTone) ? detailOrTone : 'info';
+    const detail = isToastTone(detailOrTone) ? undefined : detailOrTone;
+
     setToasts((prev) => {
-      const next: ToastMessage = detail ? { id, title, detail } : { id, title };
+      const next: ToastMessage = detail
+        ? { id, title, detail, tone }
+        : { id, title, tone };
       return [...prev.slice(-2), next];
     });
-    window.setTimeout(() => {
-      setToasts((prev) => prev.filter((item) => item.id !== id));
-    }, 4500);
+
+    if (tone !== 'danger') {
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((item) => item.id !== id));
+      }, 4500);
+    }
   }, []);
 
   return (
     <ToastContext.Provider value={{ pushToast, dismissToast, toasts }}>
       {children}
       <div
+        role="region"
         aria-live="polite"
-        aria-label="Notifications"
-        className="pointer-events-none fixed top-4 right-4 z-50 flex w-full max-w-sm flex-col gap-2 px-4 sm:px-0"
+        aria-label="Benachrichtigungen"
+        className="pointer-events-none fixed right-4 z-[90] flex w-full max-w-sm flex-col gap-2 px-4 sm:px-0"
+        style={{ top: 'calc(1rem + var(--sn-safe-top))' }}
       >
         {toasts.map((t) => (
           <div
             key={t.id}
-            role="status"
-            className="sn-surface pointer-events-auto flex items-start justify-between gap-3 p-3.5 shadow-lg"
+            role={t.tone === 'danger' ? 'alert' : 'status'}
+            className={`sn-surface pointer-events-auto flex items-start justify-between gap-3 p-3.5 shadow-lg ${
+              t.tone === 'danger'
+                ? 'border-[var(--sn-danger)]'
+                : t.tone === 'success'
+                  ? 'border-emerald-500/40'
+                  : ''
+            }`}
           >
             <div className="min-w-0">
-              <p className="sn-text-primary text-sm font-semibold">{t.title}</p>
+              <p
+                className={`text-sm font-semibold ${
+                  t.tone === 'danger' ? 'sn-text-danger' : 'sn-text-primary'
+                }`}
+              >
+                {t.title}
+              </p>
               {t.detail && (
                 <p className="sn-text-secondary mt-0.5 text-xs">{t.detail}</p>
               )}
             </div>
             <IconButton
-              label={`Dismiss notification ${t.title}`}
+              label={`Benachrichtigung ${t.title} schließen`}
               onClick={() => {
                 dismissToast(t.id);
               }}

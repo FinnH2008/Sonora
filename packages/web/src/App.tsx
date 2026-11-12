@@ -19,6 +19,7 @@ import {
 } from 'react';
 import { fetchHealth } from './api.js';
 import { type PublicUserDto, sonoraApi } from './client.js';
+import { ErrorBoundary } from './components/ErrorBoundary.js';
 import {
   formatTrackHiResBadge,
   HiResBadge,
@@ -211,7 +212,9 @@ export function resolveProfileMenuItems(
 export default function App() {
   return (
     <ToastProvider>
-      <SonoraStudioRoot />
+      <ErrorBoundary fallbackTitle="Sonora Studio konnte nicht gestartet werden">
+        <SonoraStudioRoot />
+      </ErrorBoundary>
     </ToastProvider>
   );
 }
@@ -258,17 +261,22 @@ function SonoraStudioRoot() {
 
   if (partyInviteCode) {
     return (
-      <Suspense fallback={<ViewFallback />}>
-        <PartyGuestMobileView
-          inviteCode={partyInviteCode}
-          onExitGuestMode={() => {
-            const url = new URL(window.location.href);
-            url.searchParams.delete('party');
-            window.history.replaceState({}, '', url.toString());
-            setPartyInviteCode(null);
-          }}
-        />
-      </Suspense>
+      <ErrorBoundary
+        fallbackTitle="Party-Gastmodus konnte nicht geladen werden"
+        resetKey={partyInviteCode}
+      >
+        <Suspense fallback={<ViewFallback />}>
+          <PartyGuestMobileView
+            inviteCode={partyInviteCode}
+            onExitGuestMode={() => {
+              const url = new URL(window.location.href);
+              url.searchParams.delete('party');
+              window.history.replaceState({}, '', url.toString());
+              setPartyInviteCode(null);
+            }}
+          />
+        </Suspense>
+      </ErrorBoundary>
     );
   }
 
@@ -291,27 +299,29 @@ function SonoraStudioRoot() {
 
   if (!bootstrap.user) {
     return (
-      <Suspense fallback={<ViewFallback />}>
-        <AuthSetupView
-          brandName={brandName}
-          setupRequired={bootstrap.setupRequired}
-          setupTokenRequired={bootstrap.setupTokenRequired}
-          theme={theme}
-          onToggleTheme={() => {
-            setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
-          }}
-          onJoinPartyCode={(code) => {
-            const url = new URL(window.location.href);
-            url.searchParams.set('party', code);
-            window.history.replaceState({}, '', url.toString());
-            setPartyInviteCode(code);
-          }}
-          onAuthenticated={() => {
-            void queryClient.invalidateQueries({ queryKey: ['auth'] });
-            void queryClient.invalidateQueries({ queryKey: ['catalog'] });
-          }}
-        />
-      </Suspense>
+      <ErrorBoundary fallbackTitle="Anmeldung konnte nicht geladen werden">
+        <Suspense fallback={<ViewFallback />}>
+          <AuthSetupView
+            brandName={brandName}
+            setupRequired={bootstrap.setupRequired}
+            setupTokenRequired={bootstrap.setupTokenRequired}
+            theme={theme}
+            onToggleTheme={() => {
+              setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+            }}
+            onJoinPartyCode={(code) => {
+              const url = new URL(window.location.href);
+              url.searchParams.set('party', code);
+              window.history.replaceState({}, '', url.toString());
+              setPartyInviteCode(code);
+            }}
+            onAuthenticated={() => {
+              void queryClient.invalidateQueries({ queryKey: ['auth'] });
+              void queryClient.invalidateQueries({ queryKey: ['catalog'] });
+            }}
+          />
+        </Suspense>
+      </ErrorBoundary>
     );
   }
 
@@ -327,7 +337,7 @@ function SonoraStudioRoot() {
         setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
       }}
       onSignedOut={() => {
-        pushToast('Signed out of session', 'info');
+        pushToast('Von der Sitzung abgemeldet', 'info');
         void queryClient.invalidateQueries({ queryKey: ['auth'] });
       }}
     />
@@ -396,15 +406,17 @@ function AuthenticatedStudioApp({
     try {
       if (isStarred) {
         await sonoraApi.unstarEntity(entityType, entityId);
-        pushToast(`Removed ${entityType} from favorites`, 'info');
+        pushToast('Aus den Favoriten entfernt', 'info');
       } else {
         await sonoraApi.starEntity(entityType, entityId);
-        pushToast(`Saved ${entityType} to favorites`, 'success');
+        pushToast('Zu Favoriten hinzugefügt', 'success');
       }
       await queryClient.invalidateQueries({ queryKey: ['favorites'] });
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : 'Failed to update favorites',
+        err instanceof Error
+          ? err.message
+          : 'Favoriten konnten nicht aktualisiert werden',
         'danger',
       );
     }
@@ -414,10 +426,12 @@ function AuthenticatedStudioApp({
     try {
       await sonoraApi.addPlaylistTrack(playlistId, trackId);
       await queryClient.invalidateQueries({ queryKey: ['playlists'] });
-      pushToast('Added track to playlist', 'success');
+      pushToast('Titel zur Playlist hinzugefügt', 'success');
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : 'Failed to add track to playlist',
+        err instanceof Error
+          ? err.message
+          : 'Titel konnte nicht zur Playlist hinzugefügt werden',
         'danger',
       );
     }
@@ -1876,73 +1890,78 @@ function StudioShellFrame({
                 ease: [0.22, 1, 0.36, 1],
               }}
             >
-              <Suspense fallback={<ViewFallback />}>
-                {activeNav === 'overview' ? (
-                  <HomeCatalogView {...sharedCatalogProps} />
-                ) : activeNav === 'artists' ? (
-                  <ArtistsView
-                    {...sharedCatalogProps}
-                    selectedArtistId={selectedArtistId}
-                    onClearSelectedArtist={() => {
-                      setSelectedArtistId(null);
-                    }}
-                  />
-                ) : activeNav === 'albums' ? (
-                  <AlbumsView
-                    {...sharedCatalogProps}
-                    selectedAlbumId={selectedAlbumId}
-                    onClearSelectedAlbum={() => {
-                      setSelectedAlbumId(null);
-                    }}
-                  />
-                ) : activeNav === 'search' ? (
-                  <SearchCatalogView
-                    {...sharedCatalogProps}
-                    externalQuery={globalSearchQuery}
-                    onExternalQueryChange={setGlobalSearchQuery}
-                  />
-                ) : activeNav === 'playlists' ? (
-                  <PlaylistsView
-                    currentUserId={user.id}
-                    playlists={playlists}
-                    favoriteTrackIds={favoriteTrackIds}
-                    onToggleFavoriteTrack={(trackId) => {
-                      onToggleFavorite('track', trackId);
-                    }}
-                  />
-                ) : activeNav === 'jam' ? (
-                  <JamView currentUser={user} mode="party" />
-                ) : activeNav === 'remote' ? (
-                  <JamView currentUser={user} mode="remote" />
-                ) : activeNav === 'favorites' ? (
-                  <TitlesView
-                    favoriteTracks={favoritesData?.tracks ?? []}
-                    favoriteAlbums={favoritesData?.albums ?? []}
-                    favoriteArtists={favoritesData?.artists ?? []}
-                    favoriteTrackIds={favoriteTrackIds}
-                    onToggleFavorite={onToggleFavorite}
-                    onSelectAlbum={(albumId) => {
-                      setSelectedAlbumId(albumId);
-                      navigateTo('albums');
-                    }}
-                    onSelectArtist={(artistId) => {
-                      setSelectedArtistId(artistId);
-                      navigateTo('artists');
-                    }}
-                  />
-                ) : activeNav === 'history' ? (
-                  <PlayHistoryView
-                    favoriteTrackIds={favoriteTrackIds}
-                    onToggleFavoriteTrack={(trackId) => {
-                      onToggleFavorite('track', trackId);
-                    }}
-                  />
-                ) : activeNav === 'account' ? (
-                  <ApiKeysAccountView user={user} />
-                ) : activeNav === 'admin' && isAdmin ? (
-                  <AdminConsoleView />
-                ) : null}
-              </Suspense>
+              <ErrorBoundary
+                fallbackTitle="Bereich konnte nicht geladen werden"
+                resetKey={`${activeNav}-${selectedAlbumId ?? ''}-${selectedArtistId ?? ''}`}
+              >
+                <Suspense fallback={<ViewFallback />}>
+                  {activeNav === 'overview' ? (
+                    <HomeCatalogView {...sharedCatalogProps} />
+                  ) : activeNav === 'artists' ? (
+                    <ArtistsView
+                      {...sharedCatalogProps}
+                      selectedArtistId={selectedArtistId}
+                      onClearSelectedArtist={() => {
+                        setSelectedArtistId(null);
+                      }}
+                    />
+                  ) : activeNav === 'albums' ? (
+                    <AlbumsView
+                      {...sharedCatalogProps}
+                      selectedAlbumId={selectedAlbumId}
+                      onClearSelectedAlbum={() => {
+                        setSelectedAlbumId(null);
+                      }}
+                    />
+                  ) : activeNav === 'search' ? (
+                    <SearchCatalogView
+                      {...sharedCatalogProps}
+                      externalQuery={globalSearchQuery}
+                      onExternalQueryChange={setGlobalSearchQuery}
+                    />
+                  ) : activeNav === 'playlists' ? (
+                    <PlaylistsView
+                      currentUserId={user.id}
+                      playlists={playlists}
+                      favoriteTrackIds={favoriteTrackIds}
+                      onToggleFavoriteTrack={(trackId) => {
+                        onToggleFavorite('track', trackId);
+                      }}
+                    />
+                  ) : activeNav === 'jam' ? (
+                    <JamView currentUser={user} mode="party" />
+                  ) : activeNav === 'remote' ? (
+                    <JamView currentUser={user} mode="remote" />
+                  ) : activeNav === 'favorites' ? (
+                    <TitlesView
+                      favoriteTracks={favoritesData?.tracks ?? []}
+                      favoriteAlbums={favoritesData?.albums ?? []}
+                      favoriteArtists={favoritesData?.artists ?? []}
+                      favoriteTrackIds={favoriteTrackIds}
+                      onToggleFavorite={onToggleFavorite}
+                      onSelectAlbum={(albumId) => {
+                        setSelectedAlbumId(albumId);
+                        navigateTo('albums');
+                      }}
+                      onSelectArtist={(artistId) => {
+                        setSelectedArtistId(artistId);
+                        navigateTo('artists');
+                      }}
+                    />
+                  ) : activeNav === 'history' ? (
+                    <PlayHistoryView
+                      favoriteTrackIds={favoriteTrackIds}
+                      onToggleFavoriteTrack={(trackId) => {
+                        onToggleFavorite('track', trackId);
+                      }}
+                    />
+                  ) : activeNav === 'account' ? (
+                    <ApiKeysAccountView user={user} />
+                  ) : activeNav === 'admin' && isAdmin ? (
+                    <AdminConsoleView />
+                  ) : null}
+                </Suspense>
+              </ErrorBoundary>
             </motion.div>
           </AnimatePresence>
         </main>

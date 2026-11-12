@@ -613,12 +613,15 @@ export function PlayerProvider({
     [],
   );
 
-  // Sync primary audio source when currentItem or streamFormat changes
+  const lastLoadedTrackKeyRef = useRef<string | null>(null);
+
+  // Sync primary audio source ONLY when currentItem or streamFormat changes
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
 
     if (!currentItem) {
+      lastLoadedTrackKeyRef.current = null;
       audio.pause();
       audio.removeAttribute('src');
       setPositionSec(0);
@@ -632,20 +635,34 @@ export function PlayerProvider({
       Math.round(currentItem.track.durationMs / 1000),
     );
     setDurationSec(fallbackDuration);
-    setPositionSec(0);
 
     const streamUrl = buildTrackStreamUrl(currentItem.track.id, streamFormat);
-    if (audio.src !== new URL(streamUrl, window.location.origin).href) {
+    const loadKey = `${currentItem.queueItemId}:${streamUrl}`;
+    const targetHref = new URL(streamUrl, window.location.origin).href;
+
+    if (lastLoadedTrackKeyRef.current !== loadKey || audio.src !== targetHref) {
+      lastLoadedTrackKeyRef.current = loadKey;
+      setPositionSec(0);
       audio.src = streamUrl;
       audio.load();
     }
+  }, [buildTrackStreamUrl, currentItem, setPositionSec, streamFormat]);
+
+  // Sync play/pause element state separately so pausing/resuming never resets position
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio || !currentItem) return;
 
     if (isPlaying) {
-      void audio.play().catch(() => {
-        setIsPlaying(false);
-      });
+      if (audio.paused) {
+        void audio.play().catch(() => {
+          setIsPlaying(false);
+        });
+      }
+    } else if (!audio.paused) {
+      audio.pause();
     }
-  }, [buildTrackStreamUrl, currentItem, isPlaying, streamFormat]);
+  }, [currentItem, isPlaying, streamFormat]);
 
   // Gapless preloading of the next track in queue
   useEffect(() => {
@@ -810,7 +827,7 @@ export function PlayerProvider({
         }
         return next;
       });
-      pushToast(`Queued "${track.title}"`, 'info');
+      pushToast(`„${track.title}“ zur Warteschlange hinzugefügt`, 'info');
     },
     [pushToast],
   );
@@ -824,7 +841,7 @@ export function PlayerProvider({
         }
         return next;
       });
-      pushToast(`Playing "${track.title}" next`, 'info');
+      pushToast(`„${track.title}“ läuft als Nächstes`, 'info');
     },
     [pushToast],
   );
@@ -1366,8 +1383,8 @@ export function PlayerProvider({
 
         {/* Persistent Fixed Bottom Apple Music Liquid Glass Player Bar */}
         <footer
-          aria-label="Docked mini audio player"
-          className="sn-mini-player fixed bottom-0 left-0 right-0 h-20 z-50 px-4 sm:px-8 flex items-center justify-between gap-4"
+          aria-label="Kompakt-Audioplayer"
+          className="sn-mini-player fixed bottom-0 left-0 right-0 min-h-20 z-50 px-4 sm:px-8 flex items-center justify-between gap-4"
           data-art-tint={artworkTint}
         >
           {currentItem ? (
@@ -1380,7 +1397,7 @@ export function PlayerProvider({
                     setPlayerSheetOpen(true);
                   }}
                   className="sn-row-btn flex min-w-0 flex-1 items-center gap-3.5 rounded-xl text-left cursor-pointer group"
-                  aria-label={`Open full player for ${currentItem.track.title}`}
+                  aria-label={`Vollbildplayer öffnen für ${currentItem.track.title}`}
                 >
                   <Cover
                     title={currentItem.track.title}
