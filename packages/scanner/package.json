@@ -21,6 +21,6 @@
   "dependencies": {
     "@sonora/core": "workspace:*",
     "@sonora/db": "workspace:*",
-    "music-metadata": "^11.12.1"
+    "music-metadata": "^12.3.3"
   }
 }

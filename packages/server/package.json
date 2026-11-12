@@ -21,13 +21,14 @@
     "test": "vitest run src"
   },
   "dependencies": {
-    "@fastify/cookie": "^11.0.2",
+    "@fastify/cookie": "^11.1.5",
     "@fastify/static": "^10.1.8",
     "@noble/hashes": "^2.4.0",
     "@sonora/core": "workspace:*",
     "@sonora/db": "workspace:*",
     "@sonora/scanner": "workspace:*",
     "@sonora/subsonic": "workspace:*",
-    "fastify": "^5.12.7"
+    "fastify": "^5.12.7",
+    "zod": "^4.6.7"
   }
 }

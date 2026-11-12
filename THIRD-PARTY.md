@@ -18,7 +18,6 @@ Every direct runtime and development dependency in the monorepo has been audited
 | `@vitejs/plugin-react`  | `^6.1.1`    | `MIT`        | Yes                 | React 19 Vite compiler plugin (`@sonora/web`)                      |
 | `better-sqlite3`        | `^13.0.3`   | `MIT`        | Yes                 | Synchronous SQLite driver with WAL & FTS5 (`@sonora/db`)           |
 | `fastify`               | `^5.12.7`   | `MIT`        | Yes                 | HTTP server and structured Pino logging (`@sonora/server`)         |
-| `lucide-react`          | `^0.546.0`  | `ISC`        | Yes                 | Icon primitives (`@sonora/web`)                                    |
 | `motion`                | `^12.23.24` | `MIT`        | Yes                 | UI animation utilities (`@sonora/web`)                             |
 | `music-metadata`        | `^12.3.3`   | `MIT`        | Yes                 | Pure-JavaScript audio tag & cover art parser (`@sonora/scanner`)   |
 | `react`                 | `^19.0.1`   | `MIT`        | Yes                 | UI component library (`@sonora/web`)                               |
