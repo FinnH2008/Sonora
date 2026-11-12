@@ -104,6 +104,189 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
     );
   }
 
+  function upsertTrackInternal(
+    input: UpsertTrackInput,
+    shouldSyncFts: boolean,
+  ): Track {
+    const existing = db
+      .prepare<[string, string], TrackRow>(
+        'SELECT * FROM tracks WHERE library_id = ? AND file_path = ?',
+      )
+      .get(input.libraryId, input.filePath);
+
+    const now = nowIso();
+    const rawTagsJson = JSON.stringify(input.rawTags ?? {});
+
+    if (existing) {
+      db.prepare(
+        `UPDATE tracks
+         SET album_id = ?,
+             primary_artist_id = ?,
+             title = ?,
+             track_number = ?,
+             disc_number = ?,
+             duration_ms = ?,
+             file_size_bytes = ?,
+             file_mtime_ms = ?,
+             file_hash_sha256 = ?,
+             codec = ?,
+             container = ?,
+             bitrate_kbps = ?,
+             sample_rate_hz = ?,
+             channels = ?,
+             bits_per_sample = ?,
+             mbid = ?,
+             mb_release_track_id = ?,
+             replaygain_track_gain = ?,
+             replaygain_track_peak = ?,
+             replaygain_album_gain = ?,
+             replaygain_album_peak = ?,
+             raw_tags_json = ?,
+             cover_art_path = ?,
+             deleted_at = NULL,
+             updated_at = ?
+         WHERE id = ?`,
+      ).run(
+        input.albumId ?? null,
+        input.primaryArtistId ?? null,
+        input.title.trim(),
+        input.trackNumber ?? null,
+        input.discNumber ?? 1,
+        input.durationMs,
+        input.fileSizeBytes,
+        input.fileMtimeMs,
+        input.fileHashSha256,
+        input.codec,
+        input.container,
+        input.bitrateKbps ?? null,
+        input.sampleRateHz ?? null,
+        input.channels ?? null,
+        input.bitsPerSample ?? null,
+        input.mbid ?? null,
+        input.mbReleaseTrackId ?? null,
+        input.replaygainTrackGain ?? null,
+        input.replaygainTrackPeak ?? null,
+        input.replaygainAlbumGain ?? null,
+        input.replaygainAlbumPeak ?? null,
+        rawTagsJson,
+        input.coverArtPath ?? null,
+        now,
+        existing.id,
+      );
+      if (existing.file_hash_sha256 !== input.fileHashSha256) {
+        db.prepare('DELETE FROM track_lyrics_cache WHERE track_id = ?').run(
+          existing.id,
+        );
+      }
+      if (shouldSyncFts) {
+        syncTrackFts(existing.id);
+      }
+      return catalog.getTrackById(existing.id);
+    }
+
+    const id = input.id ?? generateId();
+    db.prepare(
+      `INSERT INTO tracks (
+         id, library_id, album_id, primary_artist_id, title, track_number, disc_number,
+         duration_ms, file_path, file_size_bytes, file_mtime_ms, file_hash_sha256,
+         codec, container, bitrate_kbps, sample_rate_hz, channels, bits_per_sample,
+         mbid, mb_release_track_id, replaygain_track_gain, replaygain_track_peak,
+         replaygain_album_gain, replaygain_album_peak, raw_tags_json, cover_art_path,
+         deleted_at, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+    ).run(
+      id,
+      input.libraryId,
+      input.albumId ?? null,
+      input.primaryArtistId ?? null,
+      input.title.trim(),
+      input.trackNumber ?? null,
+      input.discNumber ?? 1,
+      input.durationMs,
+      input.filePath,
+      input.fileSizeBytes,
+      input.fileMtimeMs,
+      input.fileHashSha256,
+      input.codec,
+      input.container,
+      input.bitrateKbps ?? null,
+      input.sampleRateHz ?? null,
+      input.channels ?? null,
+      input.bitsPerSample ?? null,
+      input.mbid ?? null,
+      input.mbReleaseTrackId ?? null,
+      input.replaygainTrackGain ?? null,
+      input.replaygainTrackPeak ?? null,
+      input.replaygainAlbumGain ?? null,
+      input.replaygainAlbumPeak ?? null,
+      rawTagsJson,
+      input.coverArtPath ?? null,
+      now,
+      now,
+    );
+    if (shouldSyncFts) {
+      syncTrackFts(id);
+    }
+    return catalog.getTrackById(id);
+  }
+
+  function setTrackArtistsInternal(
+    trackId: string,
+    credits: TrackArtistCreditInput[],
+    shouldSyncFts: boolean,
+  ): void {
+    db.prepare('DELETE FROM track_artists WHERE track_id = ?').run(trackId);
+    const insertStmt = db.prepare(
+      'INSERT INTO track_artists (track_id, artist_id, role, position) VALUES (?, ?, ?, ?)',
+    );
+    for (const credit of credits) {
+      insertStmt.run(
+        trackId,
+        credit.artistId,
+        credit.role ?? 'main',
+        credit.position,
+      );
+    }
+    if (shouldSyncFts) {
+      syncTrackFts(trackId);
+    }
+  }
+
+  function setTrackGenresInternal(
+    trackId: string,
+    genreNames: string[],
+    shouldSyncFts: boolean,
+  ): Genre[] {
+    db.prepare('DELETE FROM track_genres WHERE track_id = ?').run(trackId);
+    const selectGenreStmt = db.prepare<[string], { id: string; name: string }>(
+      'SELECT id, name FROM genres WHERE name = ?',
+    );
+    const insertGenreStmt = db.prepare(
+      'INSERT INTO genres (id, name) VALUES (?, ?)',
+    );
+    const linkStmt = db.prepare(
+      'INSERT OR IGNORE INTO track_genres (track_id, genre_id) VALUES (?, ?)',
+    );
+
+    const assigned: Genre[] = [];
+    for (const rawName of genreNames) {
+      const cleanName = rawName.trim();
+      if (!cleanName) continue;
+      let genre = selectGenreStmt.get(cleanName);
+      if (!genre) {
+        const newId = generateId();
+        insertGenreStmt.run(newId, cleanName);
+        genre = { id: newId, name: cleanName };
+      }
+      linkStmt.run(trackId, genre.id);
+      assigned.push(genre);
+    }
+    if (shouldSyncFts) {
+      syncTrackFts(trackId);
+    }
+    return assigned;
+  }
+
   const catalog = {
     upsertArtist(input: UpsertArtistInput): Artist {
       const normalized = normalizeCatalogKey(input.name);
@@ -283,134 +466,12 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
     },
 
     upsertTrack(input: UpsertTrackInput): Track {
-      const existing = db
-        .prepare<[string, string], TrackRow>(
-          'SELECT * FROM tracks WHERE library_id = ? AND file_path = ?',
-        )
-        .get(input.libraryId, input.filePath);
-
-      const now = nowIso();
-      const rawTagsJson = JSON.stringify(input.rawTags ?? {});
-
-      if (existing) {
-        db.prepare(
-          `UPDATE tracks
-           SET album_id = ?,
-               primary_artist_id = ?,
-               title = ?,
-               track_number = ?,
-               disc_number = ?,
-               duration_ms = ?,
-               file_size_bytes = ?,
-               file_mtime_ms = ?,
-               file_hash_sha256 = ?,
-               codec = ?,
-               container = ?,
-               bitrate_kbps = ?,
-               sample_rate_hz = ?,
-               channels = ?,
-               bits_per_sample = ?,
-               mbid = ?,
-               mb_release_track_id = ?,
-               replaygain_track_gain = ?,
-               replaygain_track_peak = ?,
-               replaygain_album_gain = ?,
-               replaygain_album_peak = ?,
-               raw_tags_json = ?,
-               cover_art_path = ?,
-               deleted_at = NULL,
-               updated_at = ?
-           WHERE id = ?`,
-        ).run(
-          input.albumId ?? null,
-          input.primaryArtistId ?? null,
-          input.title.trim(),
-          input.trackNumber ?? null,
-          input.discNumber ?? 1,
-          input.durationMs,
-          input.fileSizeBytes,
-          input.fileMtimeMs,
-          input.fileHashSha256,
-          input.codec,
-          input.container,
-          input.bitrateKbps ?? null,
-          input.sampleRateHz ?? null,
-          input.channels ?? null,
-          input.bitsPerSample ?? null,
-          input.mbid ?? null,
-          input.mbReleaseTrackId ?? null,
-          input.replaygainTrackGain ?? null,
-          input.replaygainTrackPeak ?? null,
-          input.replaygainAlbumGain ?? null,
-          input.replaygainAlbumPeak ?? null,
-          rawTagsJson,
-          input.coverArtPath ?? null,
-          now,
-          existing.id,
-        );
-        syncTrackFts(existing.id);
-        return this.getTrackById(existing.id);
-      }
-
-      const id = input.id ?? generateId();
-      db.prepare(
-        `INSERT INTO tracks (
-           id, library_id, album_id, primary_artist_id, title, track_number, disc_number,
-           duration_ms, file_path, file_size_bytes, file_mtime_ms, file_hash_sha256,
-           codec, container, bitrate_kbps, sample_rate_hz, channels, bits_per_sample,
-           mbid, mb_release_track_id, replaygain_track_gain, replaygain_track_peak,
-           replaygain_album_gain, replaygain_album_peak, raw_tags_json, cover_art_path,
-           deleted_at, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
-      ).run(
-        id,
-        input.libraryId,
-        input.albumId ?? null,
-        input.primaryArtistId ?? null,
-        input.title.trim(),
-        input.trackNumber ?? null,
-        input.discNumber ?? 1,
-        input.durationMs,
-        input.filePath,
-        input.fileSizeBytes,
-        input.fileMtimeMs,
-        input.fileHashSha256,
-        input.codec,
-        input.container,
-        input.bitrateKbps ?? null,
-        input.sampleRateHz ?? null,
-        input.channels ?? null,
-        input.bitsPerSample ?? null,
-        input.mbid ?? null,
-        input.mbReleaseTrackId ?? null,
-        input.replaygainTrackGain ?? null,
-        input.replaygainTrackPeak ?? null,
-        input.replaygainAlbumGain ?? null,
-        input.replaygainAlbumPeak ?? null,
-        rawTagsJson,
-        input.coverArtPath ?? null,
-        now,
-        now,
-      );
-      syncTrackFts(id);
-      return this.getTrackById(id);
+      return upsertTrackInternal(input, true);
     },
 
     setTrackArtists(trackId: string, credits: TrackArtistCreditInput[]): void {
       const tx = db.transaction(() => {
-        db.prepare('DELETE FROM track_artists WHERE track_id = ?').run(trackId);
-        const insertStmt = db.prepare(
-          'INSERT INTO track_artists (track_id, artist_id, role, position) VALUES (?, ?, ?, ?)',
-        );
-        for (const credit of credits) {
-          insertStmt.run(
-            trackId,
-            credit.artistId,
-            credit.role ?? 'main',
-            credit.position,
-          );
-        }
-        syncTrackFts(trackId);
+        setTrackArtistsInternal(trackId, credits, true);
       });
       tx();
     },
@@ -442,34 +503,78 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
     },
 
     setTrackGenres(trackId: string, genreNames: string[]): Genre[] {
+      const tx = db.transaction(() =>
+        setTrackGenresInternal(trackId, genreNames, true),
+      );
+      return tx();
+    },
+
+    ingestScannedTrack(input: {
+      mainArtists: UpsertArtistInput[];
+      albumArtist: UpsertArtistInput | null;
+      album: Omit<UpsertAlbumInput, 'albumArtistId'>;
+      track: Omit<UpsertTrackInput, 'albumId' | 'primaryArtistId'>;
+      composers?: UpsertArtistInput[];
+      genres?: string[];
+    }): Track {
       const tx = db.transaction(() => {
-        db.prepare('DELETE FROM track_genres WHERE track_id = ?').run(trackId);
-        const selectGenreStmt = db.prepare<
-          [string],
-          { id: string; name: string }
-        >('SELECT id, name FROM genres WHERE name = ?');
-        const insertGenreStmt = db.prepare(
-          'INSERT INTO genres (id, name) VALUES (?, ?)',
+        const upsertedMainArtists = input.mainArtists.map((a) =>
+          this.upsertArtist(a),
         );
-        const linkStmt = db.prepare(
-          'INSERT OR IGNORE INTO track_genres (track_id, genre_id) VALUES (?, ?)',
+        const primaryArtist = upsertedMainArtists[0];
+        let albumArtistRecord: Artist | null = null;
+        if (input.albumArtist) {
+          albumArtistRecord =
+            primaryArtist && input.albumArtist.name === primaryArtist.name
+              ? primaryArtist
+              : this.upsertArtist(input.albumArtist);
+        }
+
+        const album = this.upsertAlbum({
+          ...input.album,
+          albumArtistId: albumArtistRecord?.id ?? null,
+        });
+        if (albumArtistRecord) {
+          this.setAlbumArtists(album.id, [
+            { artistId: albumArtistRecord.id, position: 0 },
+          ]);
+        }
+
+        const upsertedTrack = upsertTrackInternal(
+          {
+            ...input.track,
+            albumId: album.id,
+            primaryArtistId: primaryArtist?.id ?? null,
+          },
+          false,
         );
 
-        const assigned: Genre[] = [];
-        for (const rawName of genreNames) {
-          const cleanName = rawName.trim();
-          if (!cleanName) continue;
-          let genre = selectGenreStmt.get(cleanName);
-          if (!genre) {
-            const newId = generateId();
-            insertGenreStmt.run(newId, cleanName);
-            genre = { id: newId, name: cleanName };
-          }
-          linkStmt.run(trackId, genre.id);
-          assigned.push(genre);
+        const credits: TrackArtistCreditInput[] = upsertedMainArtists.map(
+          (artist, index) => ({
+            artistId: artist.id,
+            role: index === 0 ? 'main' : 'featured',
+            position: index,
+          }),
+        );
+
+        for (const composerInput of input.composers ?? []) {
+          const compArtist = this.upsertArtist(composerInput);
+          credits.push({
+            artistId: compArtist.id,
+            role: 'composer',
+            position: credits.length,
+          });
         }
-        syncTrackFts(trackId);
-        return assigned;
+
+        setTrackArtistsInternal(upsertedTrack.id, credits, false);
+        if (input.genres && input.genres.length > 0) {
+          setTrackGenresInternal(upsertedTrack.id, input.genres, false);
+        } else {
+          setTrackGenresInternal(upsertedTrack.id, [], false);
+        }
+
+        syncTrackFts(upsertedTrack.id);
+        return this.getTrackById(upsertedTrack.id);
       });
       return tx();
     },
@@ -540,6 +645,9 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
              updated_at = ?
          WHERE id = ?`,
       ).run(newFilePath, newMtimeMs, now, trackId);
+      db.prepare('DELETE FROM track_lyrics_cache WHERE track_id = ?').run(
+        trackId,
+      );
       syncTrackFts(trackId);
       return this.getTrackById(trackId);
     },

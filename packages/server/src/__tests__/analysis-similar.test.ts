@@ -315,6 +315,39 @@ describe('Background Audio Analysis & Track Similarity API (Prompt 12)', () => {
       (pauseRes.json() as { status: { paused: boolean } }).status.paused,
     ).toBe(true);
 
+    // Track radio must trigger analysis in the background without blocking HTTP response
+    if (seedTrack) {
+      const testRepos = createRepositories(activeDb);
+      const fullSeedTrack = testRepos.catalog.getTrackById(seedTrack.id);
+      testRepos.audioFeatures.upsertFeatures({
+        trackId: fullSeedTrack.id,
+        fileHashSha256: fullSeedTrack.fileHashSha256,
+        status: 'pending',
+        analyzerBackend: 'sonora-dsp-v1',
+        bpm: null,
+        musicalKey: null,
+        musicalScale: null,
+        keyStrength: null,
+        loudnessLufs: null,
+        dynamicRangeDb: null,
+        danceability: null,
+        energy: null,
+        valence: null,
+        acousticness: null,
+        spectralCentroidHz: null,
+        embedding: [],
+        errorMessage: null,
+      });
+      const startedAt = Date.now();
+      const radioRes = await server.inject({
+        method: 'GET',
+        url: `/api/v1/tracks/${fullSeedTrack.id}/radio?limit=3`,
+        cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+      });
+      expect(radioRes.statusCode).toBe(200);
+      expect(Date.now() - startedAt).toBeLessThan(1000);
+    }
+
     await server.close();
   });
 });

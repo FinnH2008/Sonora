@@ -3,7 +3,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { parseEnvConfig, RangeNotSatisfiableError } from '@sonora/core';
+import {
+  parseEnvConfig,
+  RangeNotSatisfiableError,
+  ValidationError,
+} from '@sonora/core';
 import {
   createDatabase,
   createRepositories,
@@ -488,6 +492,29 @@ describe('@sonora/server audio streaming & transcoding', () => {
     });
     liveHandle.abort();
     expect(transcodeSemaphore.activeCount()).toBe(0);
+
+    // 5. Verify ?maxBitrate=192 with default format=raw triggers lossy transcoding instead of raw bypass
+    const cappedRes = await app.inject({
+      method: 'GET',
+      url: `/api/stream/${track.id}?maxBitrate=192`,
+      cookies: { [SESSION_COOKIE_NAME]: sessionCookie },
+    });
+    expect(cappedRes.statusCode).toBe(200);
+    expect(cappedRes.headers['x-sonora-stream-quality']).toBeUndefined();
+    expect(cappedRes.headers['x-sonora-transcode-bitrate']).toBe('192');
+    expect(cappedRes.headers['content-type']).toBe('audio/mpeg');
+    expect(cappedRes.rawPayload.length).toBeGreaterThan(200);
+
+    // 6. Verify AsyncSemaphore removes aborted queued waiters cleanly
+    const singleSlot = new AsyncSemaphore(1);
+    const releaseFirst = await singleSlot.acquire();
+    const waitAbort = new AbortController();
+    const queuedPromise = singleSlot.acquire(waitAbort.signal);
+    expect(singleSlot.waitingCount()).toBe(1);
+    waitAbort.abort();
+    await expect(queuedPromise).rejects.toBeInstanceOf(ValidationError);
+    expect(singleSlot.waitingCount()).toBe(0);
+    releaseFirst();
 
     await app.close();
   });

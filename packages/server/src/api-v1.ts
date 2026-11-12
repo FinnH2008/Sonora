@@ -50,16 +50,22 @@ export function registerApiV1Routes(
 
   app.addHook('onClose', async () => {
     jamManager.shutdown();
+    await Promise.allSettled([
+      analysisManager.shutdown(),
+      scanManager.shutdown(),
+    ]);
   });
 
-  async function ensureCatalogAnalyzedIfIdle(): Promise<void> {
+  function ensureCatalogAnalyzedIfIdle(): void {
     const counts = repos.audioFeatures.getCounts();
     if (
       counts.analyzedTracks <= 1 &&
       counts.pendingTracks > 0 &&
       analysisManager.isEnabled()
     ) {
-      await analysisManager.start();
+      void analysisManager.start().catch((err: unknown) => {
+        app.log.warn({ err }, 'Background audio analysis failed');
+      });
     }
   }
 

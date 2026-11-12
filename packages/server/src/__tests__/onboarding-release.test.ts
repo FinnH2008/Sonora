@@ -3,9 +3,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { parseEnvConfig } from '@sonora/core';
-import { createDatabase, runMigrations, type SqliteDatabase } from '@sonora/db';
+import { NotFoundError, parseEnvConfig } from '@sonora/core';
+import {
+  createDatabase,
+  createRepositories,
+  runMigrations,
+  type SqliteDatabase,
+} from '@sonora/db';
 import { writeSyntheticAudioFile } from '@sonora/scanner';
+import { resolveCoverVariantPath } from '../api-v1.js';
 import { buildServer } from '../app.js';
 import { SESSION_COOKIE_NAME } from '../auth.js';
 import { TEST_ARGON2ID_PARAMS } from '../crypto.js';
@@ -458,23 +464,47 @@ describe('Phase 10 & 11: First-Run Onboarding E2E, Admin Area, Security Hardenin
     ) as {
       version: string;
       license: string;
-      dependencies: Record<string, string>;
-      devDependencies: Record<string, string>;
+      private?: boolean;
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
     };
 
     expect(pkgJson.license).toBe('AGPL-3.0-only');
     expect(pkgJson.version).toBe('1.0.0');
+    expect(pkgJson.private).toBe(true);
+
+    const depSet = new Set<string>([
+      ...Object.keys(pkgJson.dependencies ?? {}),
+      ...Object.keys(pkgJson.devDependencies ?? {}),
+    ]);
+    for (const pkgName of fs.readdirSync(path.join(repoRoot, 'packages'))) {
+      const workspacePkgPath = path.join(
+        repoRoot,
+        'packages',
+        pkgName,
+        'package.json',
+      );
+      if (fs.existsSync(workspacePkgPath)) {
+        const wsPkg = JSON.parse(fs.readFileSync(workspacePkgPath, 'utf8')) as {
+          dependencies?: Record<string, string>;
+          devDependencies?: Record<string, string>;
+        };
+        for (const dep of [
+          ...Object.keys(wsPkg.dependencies ?? {}),
+          ...Object.keys(wsPkg.devDependencies ?? {}),
+        ]) {
+          if (!dep.startsWith('@sonora/')) {
+            depSet.add(dep);
+          }
+        }
+      }
+    }
 
     const thirdPartyMd = fs.readFileSync(
       path.join(repoRoot, 'THIRD-PARTY.md'),
       'utf8',
     );
-    const allDeps = [
-      ...Object.keys(pkgJson.dependencies),
-      ...Object.keys(pkgJson.devDependencies),
-    ];
-
-    for (const depName of allDeps) {
+    for (const depName of depSet) {
       expect(thirdPartyMd).toContain(`\`${depName}\``);
     }
 
@@ -508,5 +538,120 @@ describe('Phase 10 & 11: First-Run Onboarding E2E, Admin Area, Security Hardenin
       expect(fs.existsSync(absScreenshot)).toBe(true);
       expect(fs.statSync(absScreenshot).size).toBeGreaterThan(1000);
     }
+  });
+
+  it('redacts ai.api_key in admin settings, rejects missing cover cache dir with 404, and rate-limits setup/invite/party endpoints', async () => {
+    const tmpRoot = makeTempDir('sonora-step2-sec-');
+    const missingCoversDir = path.join(tmpRoot, 'nonexistent-covers');
+    const config = parseEnvConfig({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_PATH: ':memory:',
+      MEDIA_ROOT: path.join(tmpRoot, 'music'),
+      COVER_CACHE_DIR: missingCoversDir,
+    });
+
+    activeDb = createDatabase(':memory:');
+    runMigrations(activeDb);
+
+    const app = await buildServer({
+      config,
+      db: activeDb,
+      staticDir: '/non-existent-static-dir',
+      argon2Params: TEST_ARGON2ID_PARAMS,
+    });
+
+    const setupRes = await app.inject({
+      method: 'POST',
+      url: '/api/setup',
+      payload: { username: 'secadmin', password: 'StrongPassword123!' },
+    });
+    expect(setupRes.statusCode).toBe(201);
+    const adminCookie =
+      extractCookieValue(setupRes.headers['set-cookie'], SESSION_COOKIE_NAME) ??
+      '';
+
+    // 1. Save ai.api_key, ensure GET returns [REDACTED], and PUT with [REDACTED] preserves stored key
+    const putAiRes = await app.inject({
+      method: 'PUT',
+      url: '/api/v1/admin/settings/ai.api_key',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+      payload: {
+        value: 'sk-super-secret-token-value',
+      },
+    });
+    expect(putAiRes.statusCode).toBe(200);
+    expect(putAiRes.json().setting.value).toBe('[REDACTED]');
+
+    const getSettingsRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/admin/settings',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+    });
+    expect(getSettingsRes.statusCode).toBe(200);
+    const settingsList = getSettingsRes.json().settings as Array<{
+      key: string;
+      value: unknown;
+    }>;
+    expect(settingsList.find((s) => s.key === 'ai.api_key')?.value).toBe(
+      '[REDACTED]',
+    );
+
+    const putRedactedBack = await app.inject({
+      method: 'PUT',
+      url: '/api/v1/admin/settings/ai.api_key',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+      payload: {
+        value: '[REDACTED]',
+      },
+    });
+    const repos = createRepositories(activeDb);
+    expect(putRedactedBack.statusCode).toBe(200);
+    expect(putRedactedBack.json().setting.value).toBe('[REDACTED]');
+    expect(repos.settings.getSetting('ai.api_key').value).toBe(
+      'sk-super-secret-token-value',
+    );
+
+    // 2. Missing cover cache dir returns NotFoundError / HTTP 404 instead of 500
+    expect(() =>
+      resolveCoverVariantPath(missingCoversDir, 'abc.jpg', '256'),
+    ).toThrow(NotFoundError);
+
+    const testAlbum = repos.catalog.upsertAlbum({
+      title: 'Missing Cover Album',
+      releaseYear: 2025,
+      coverArtPath: 'missing-hash.jpg',
+    });
+    const missingCoverRes = await app.inject({
+      method: 'GET',
+      url: `/api/v1/cover/${testAlbum.id}?size=256`,
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+    });
+    expect(missingCoverRes.statusCode).toBe(404);
+
+    // 3. Rate limit on /api/auth/invite/redeem (IP limit 15/min)
+    for (let i = 0; i < 15; i++) {
+      await app.inject({
+        method: 'POST',
+        url: '/api/auth/invite/redeem',
+        payload: {
+          invitationToken: 'invalid-token',
+          username: `user${String(i)}`,
+          password: 'Password123!',
+        },
+      });
+    }
+    const rateLimitedInvite = await app.inject({
+      method: 'POST',
+      url: '/api/auth/invite/redeem',
+      payload: {
+        invitationToken: 'invalid-token',
+        username: 'user16',
+        password: 'Password123!',
+      },
+    });
+    expect(rateLimitedInvite.statusCode).toBe(429);
+
+    await app.close();
   });
 });

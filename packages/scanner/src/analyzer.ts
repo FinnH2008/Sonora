@@ -1,4 +1,5 @@
-import { spawn } from 'node:child_process';
+import { type ChildProcess, spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,7 +13,7 @@ import {
   ValidationError,
 } from '@sonora/core';
 import type { SonoraRepositories } from '@sonora/db';
-import { resolveSafeMediaPath } from './scanner.js';
+import { resolveRealMediaPath } from './scanner.js';
 
 export interface ExtractedAudioFeatures {
   analyzerBackend: 'sonora-dsp-v1' | 'essentia-cli';
@@ -361,13 +362,161 @@ export function extractAudioFeaturesFromPcm(
   };
 }
 
+const ANALYSIS_SUBPROCESS_TIMEOUT_MS = 45_000;
+const MAX_ANALYSIS_TEXT_BYTES = 2 * 1024 * 1024;
+const MAX_ANALYSIS_STDERR_BYTES = 64 * 1024;
+
+function killChildWithEscalation(child: ChildProcess): void {
+  if (!child.killed) {
+    child.kill('SIGTERM');
+    const forceTimer = setTimeout(() => {
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill('SIGKILL');
+      }
+    }, 1000);
+    forceTimer.unref();
+  }
+}
+
+interface BoundedSubprocessOptions {
+  command: string;
+  args: string[];
+  label: string;
+  stdinPayload?: string;
+  maxStdoutBytes: number;
+  maxStderrBytes?: number;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
+function runBoundedSubprocess(
+  options: BoundedSubprocessOptions,
+): Promise<Buffer> {
+  const maxStderrBytes = options.maxStderrBytes ?? MAX_ANALYSIS_STDERR_BYTES;
+  const timeoutMs = options.timeoutMs ?? ANALYSIS_SUBPROCESS_TIMEOUT_MS;
+
+  if (options.signal?.aborted) {
+    return Promise.reject(
+      new ValidationError(`${options.label} aborted before start`),
+    );
+  }
+
+  return new Promise<Buffer>((resolve, reject) => {
+    const hasStdin = options.stdinPayload !== undefined;
+    const child = spawn(options.command, options.args, {
+      shell: false,
+      stdio: [hasStdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+    });
+
+    const stdoutChunks: Buffer[] = [];
+    let stdoutBytes = 0;
+    const stderrChunks: Buffer[] = [];
+    let stderrBytes = 0;
+    let settled = false;
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      if (options.signal) {
+        options.signal.removeEventListener('abort', onAbort);
+      }
+    };
+
+    const fail = (err: Error) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      killChildWithEscalation(child);
+      reject(err);
+    };
+
+    const onAbort = () => {
+      fail(new ValidationError(`${options.label} aborted`));
+    };
+
+    if (options.signal) {
+      options.signal.addEventListener('abort', onAbort, { once: true });
+    }
+
+    const timer = setTimeout(() => {
+      fail(
+        new ValidationError(`${options.label} timed out after ${timeoutMs}ms`),
+      );
+    }, timeoutMs);
+    timer.unref();
+
+    child.stdout?.on('data', (chunk: Buffer) => {
+      if (settled) {
+        return;
+      }
+      stdoutBytes += chunk.byteLength;
+      if (stdoutBytes > options.maxStdoutBytes) {
+        fail(
+          new ValidationError(
+            `${options.label} exceeded maximum stdout size (${options.maxStdoutBytes} bytes)`,
+          ),
+        );
+        return;
+      }
+      stdoutChunks.push(chunk);
+    });
+
+    child.stderr?.on('data', (chunk: Buffer) => {
+      if (settled || stderrBytes >= maxStderrBytes) {
+        return;
+      }
+      const remaining = maxStderrBytes - stderrBytes;
+      const sliced =
+        chunk.byteLength > remaining ? chunk.subarray(0, remaining) : chunk;
+      stderrChunks.push(sliced);
+      stderrBytes += sliced.byteLength;
+    });
+
+    child.on('error', (err) => {
+      fail(
+        new ValidationError(`Failed to spawn ${options.label}: ${err.message}`),
+      );
+    });
+
+    child.on('close', (code) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      if (code !== 0) {
+        const stderrText = Buffer.concat(stderrChunks).toString('utf8').trim();
+        reject(
+          new ValidationError(
+            `${options.label} exited with code ${String(code)}: ${stderrText}`,
+          ),
+        );
+        return;
+      }
+      resolve(Buffer.concat(stdoutChunks));
+    });
+
+    if (hasStdin && child.stdin) {
+      child.stdin.on('error', () => {
+        // Ignore EPIPE when child terminates before consuming stdin
+      });
+      child.stdin.end(options.stdinPayload);
+    }
+  });
+}
+
 /**
  * Decodes an audio file on disk to 16 kHz mono 16-bit PCM using ffmpeg (shell: false)
  * and extracts audio features.
  */
 export async function decodeAndExtractAudioFeatures(
   filePath: string,
-  options: { essentiaBinaryPath?: string; maxDurationSeconds?: number } = {},
+  options: {
+    essentiaBinaryPath?: string;
+    maxDurationSeconds?: number;
+    signal?: AbortSignal;
+  } = {},
 ): Promise<ExtractedAudioFeatures> {
   if (filePath.includes('\0')) {
     throw new ValidationError('Audio file path must not contain null bytes');
@@ -382,31 +531,21 @@ export async function decodeAndExtractAudioFeatures(
     if (fs.existsSync(binPath)) {
       const tmpJsonPath = path.join(
         os.tmpdir(),
-        `sonora-essentia-${String(process.pid)}-${String(Date.now())}.json`,
+        `sonora-essentia-${String(process.pid)}-${crypto.randomUUID()}.json`,
       );
       try {
-        await new Promise<void>((resolve, reject) => {
-          const child = spawn(binPath, [filePath, tmpJsonPath], {
-            shell: false,
-            stdio: ['ignore', 'ignore', 'pipe'],
-          });
-          let stderr = '';
-          child.stderr.on('data', (chunk: Buffer) => {
-            stderr += chunk.toString('utf8');
-          });
-          child.on('error', reject);
-          child.on('close', (code) => {
-            if (code === 0 && fs.existsSync(tmpJsonPath)) {
-              resolve();
-            } else {
-              reject(
-                new ValidationError(
-                  `Essentia extractor exited with code ${String(code)}: ${stderr}`,
-                ),
-              );
-            }
-          });
+        await runBoundedSubprocess({
+          command: binPath,
+          args: [filePath, tmpJsonPath],
+          label: 'Essentia extractor',
+          maxStdoutBytes: MAX_ANALYSIS_TEXT_BYTES,
+          ...(options.signal ? { signal: options.signal } : {}),
         });
+        if (!fs.existsSync(tmpJsonPath)) {
+          throw new ValidationError(
+            'Essentia extractor completed without writing output JSON',
+          );
+        }
 
         const rawJson = JSON.parse(fs.readFileSync(tmpJsonPath, 'utf8')) as {
           rhythm?: { bpm?: number; danceability?: number };
@@ -485,9 +624,14 @@ export async function decodeAndExtractAudioFeatures(
 
   const targetSampleRate = 16000;
   const maxDurationSec = options.maxDurationSeconds ?? 45;
+  const maxPcmBytes = Math.max(
+    4 * 1024 * 1024,
+    maxDurationSec * targetSampleRate * 2 + 65536,
+  );
 
-  const pcmBuffer = await new Promise<Buffer>((resolve, reject) => {
-    const args = [
+  const pcmBuffer = await runBoundedSubprocess({
+    command: 'ffmpeg',
+    args: [
       '-v',
       'error',
       '-t',
@@ -502,40 +646,10 @@ export async function decodeAndExtractAudioFeatures(
       '-f',
       's16le',
       'pipe:1',
-    ];
-
-    const child = spawn('ffmpeg', args, {
-      shell: false,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-
-    const chunks: Buffer[] = [];
-    let stderr = '';
-
-    child.stdout.on('data', (chunk: Buffer) => {
-      chunks.push(chunk);
-    });
-    child.stderr.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString('utf8');
-    });
-    child.on('error', (err) => {
-      reject(
-        new ValidationError(
-          `Failed to spawn ffmpeg for analysis: ${err.message}`,
-        ),
-      );
-    });
-    child.on('close', (code) => {
-      if (code !== 0) {
-        reject(
-          new ValidationError(
-            `ffmpeg audio decode exited with code ${String(code)}: ${stderr.trim()}`,
-          ),
-        );
-        return;
-      }
-      resolve(Buffer.concat(chunks));
-    });
+    ],
+    label: 'ffmpeg audio decode',
+    maxStdoutBytes: maxPcmBytes,
+    ...(options.signal ? { signal: options.signal } : {}),
   });
 
   const sampleCount = Math.floor(pcmBuffer.length / 2);
@@ -561,72 +675,50 @@ export async function analyzeAudioFileInWorkerProcess(
   options: {
     essentiaBinaryPath?: string;
     useSubprocess?: boolean;
+    signal?: AbortSignal;
   } = {},
 ): Promise<ExtractedAudioFeatures> {
   const currentDir = path.dirname(fileURLToPath(import.meta.url));
   const jsWorkerPath = path.join(currentDir, 'analyzer-worker.js');
 
   if (options.useSubprocess !== false && fs.existsSync(jsWorkerPath)) {
-    return new Promise<ExtractedAudioFeatures>((resolve, reject) => {
-      const child = spawn(process.execPath, [jsWorkerPath], {
-        shell: false,
-        stdio: ['pipe', 'pipe', 'pipe'],
-      });
-
-      let stdout = '';
-      let stderr = '';
-
-      child.stdout.on('data', (chunk: Buffer) => {
-        stdout += chunk.toString('utf8');
-      });
-      child.stderr.on('data', (chunk: Buffer) => {
-        stderr += chunk.toString('utf8');
-      });
-      child.on('error', reject);
-      child.on('close', (code) => {
-        if (code !== 0) {
-          reject(
-            new ValidationError(
-              `Analyzer worker process exited with code ${String(code)}: ${stderr.trim()}`,
-            ),
-          );
-          return;
-        }
-        try {
-          const parsed = JSON.parse(stdout) as
-            | { ok: true; features: ExtractedAudioFeatures }
-            | { ok: false; error: string };
-          if (!parsed.ok) {
-            reject(new ValidationError(parsed.error));
-            return;
-          }
-          resolve(parsed.features);
-        } catch (err) {
-          reject(
-            new ValidationError(
-              `Invalid JSON from analyzer worker: ${err instanceof Error ? err.message : String(err)}`,
-            ),
-          );
-        }
-      });
-
-      child.stdin.write(
-        JSON.stringify({
-          filePath,
-          essentiaBinaryPath: options.essentiaBinaryPath ?? '',
-        }),
-      );
-      child.stdin.end();
+    const stdoutBuf = await runBoundedSubprocess({
+      command: process.execPath,
+      args: [jsWorkerPath],
+      label: 'Analyzer worker process',
+      stdinPayload: JSON.stringify({
+        filePath,
+        essentiaBinaryPath: options.essentiaBinaryPath ?? '',
+      }),
+      maxStdoutBytes: MAX_ANALYSIS_TEXT_BYTES,
+      ...(options.signal ? { signal: options.signal } : {}),
     });
+
+    try {
+      const parsed = JSON.parse(stdoutBuf.toString('utf8')) as
+        | { ok: true; features: ExtractedAudioFeatures }
+        | { ok: false; error: string };
+      if (!parsed.ok) {
+        throw new ValidationError(parsed.error);
+      }
+      return parsed.features;
+    } catch (err) {
+      if (err instanceof ValidationError) {
+        throw err;
+      }
+      throw new ValidationError(
+        `Invalid JSON from analyzer worker: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   }
 
   // Fallback when running unbuilt TypeScript directly under Vitest where ffmpeg is already an external process
-  return decodeAndExtractAudioFeatures(
-    filePath,
-    options.essentiaBinaryPath !== undefined
+  return decodeAndExtractAudioFeatures(filePath, {
+    ...(options.essentiaBinaryPath !== undefined
       ? { essentiaBinaryPath: options.essentiaBinaryPath }
-      : {},
-  );
+      : {}),
+    ...(options.signal ? { signal: options.signal } : {}),
+  });
 }
 
 function sleepMs(ms: number): Promise<void> {
@@ -646,6 +738,7 @@ export class BackgroundAnalysisManager {
   private enabled: boolean;
   private paused = false;
   private runningPromise: Promise<number> | null = null;
+  private abortController: AbortController | null = null;
   private throttleMs: number;
   private readonly essentiaBinaryPath: string;
 
@@ -673,7 +766,7 @@ export class BackgroundAnalysisManager {
   public setEnabled(enabled: boolean): void {
     this.enabled = enabled;
     if (!enabled) {
-      this.paused = true;
+      this.pause();
     }
   }
 
@@ -683,6 +776,21 @@ export class BackgroundAnalysisManager {
 
   public pause(): void {
     this.paused = true;
+    this.abortController?.abort();
+  }
+
+  public async shutdown(timeoutMs = 5000): Promise<void> {
+    this.pause();
+    if (!this.runningPromise) {
+      return;
+    }
+    await Promise.race([
+      this.runningPromise.then(
+        () => undefined,
+        () => undefined,
+      ),
+      sleepMs(timeoutMs),
+    ]);
   }
 
   public getStatus(): AdminAnalysisStatus {
@@ -703,14 +811,18 @@ export class BackgroundAnalysisManager {
   /**
    * Analyzes a single track immediately and persists its features & 24-D embedding.
    */
-  public async analyzeTrackById(trackId: string): Promise<TrackAudioFeatures> {
+  public async analyzeTrackById(
+    trackId: string,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<TrackAudioFeatures> {
     const track = this.repos.catalog.getTrackById(trackId);
     const library = this.repos.libraries.getLibraryById(track.libraryId);
-    const fullFilePath = resolveSafeMediaPath(library.rootPath, track.filePath);
+    const fullFilePath = resolveRealMediaPath(library.rootPath, track.filePath);
 
     try {
       const extracted = await analyzeAudioFileInWorkerProcess(fullFilePath, {
         essentiaBinaryPath: this.essentiaBinaryPath,
+        ...(options.signal ? { signal: options.signal } : {}),
       });
 
       return this.repos.audioFeatures.upsertFeatures({
@@ -733,6 +845,9 @@ export class BackgroundAnalysisManager {
         errorMessage: null,
       });
     } catch (err) {
+      if (options.signal?.aborted) {
+        throw err;
+      }
       const msg = err instanceof Error ? err.message : String(err);
       return this.repos.audioFeatures.markFailed(
         track.id,
@@ -755,17 +870,23 @@ export class BackgroundAnalysisManager {
       return this.runningPromise;
     }
 
-    this.runningPromise = this.runLoop().finally(() => {
+    const controller = new AbortController();
+    this.abortController = controller;
+
+    this.runningPromise = this.runLoop(controller.signal).finally(() => {
+      if (this.abortController === controller) {
+        this.abortController = null;
+      }
       this.runningPromise = null;
     });
 
     return this.runningPromise;
   }
 
-  private async runLoop(): Promise<number> {
+  private async runLoop(signal: AbortSignal): Promise<number> {
     let processedCount = 0;
 
-    while (!this.paused) {
+    while (!this.paused && !signal.aborted) {
       const pendingBatch =
         this.repos.audioFeatures.listTracksNeedingAnalysis(25);
       if (pendingBatch.length === 0) {
@@ -773,12 +894,18 @@ export class BackgroundAnalysisManager {
       }
 
       for (const track of pendingBatch) {
-        if (this.paused) {
+        if (this.paused || signal.aborted) {
           break;
         }
-        await this.analyzeTrackById(track.id);
-        processedCount += 1;
-        if (!this.paused && this.throttleMs > 0) {
+        try {
+          await this.analyzeTrackById(track.id, { signal });
+          processedCount += 1;
+        } catch {
+          if (this.paused || signal.aborted) {
+            break;
+          }
+        }
+        if (!this.paused && !signal.aborted && this.throttleMs > 0) {
           await sleepMs(this.throttleMs);
         }
       }

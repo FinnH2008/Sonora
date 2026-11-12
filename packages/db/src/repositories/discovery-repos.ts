@@ -224,7 +224,7 @@ export function createDiscoveryRepositories(
            WHERE t.deleted_at IS NULL
              AND (
                taf.track_id IS NULL
-               OR taf.status != 'completed'
+               OR taf.status IN ('pending', 'processing')
                OR taf.file_hash_sha256 != t.file_hash_sha256
              )
            ORDER BY t.created_at ASC
@@ -261,7 +261,8 @@ export function createDiscoveryRepositories(
            FROM tracks t
            JOIN track_audio_features taf ON taf.track_id = t.id
            WHERE t.deleted_at IS NULL
-             AND taf.status = 'failed'`,
+             AND taf.status = 'failed'
+             AND taf.file_hash_sha256 = t.file_hash_sha256`,
         )
         .get();
 

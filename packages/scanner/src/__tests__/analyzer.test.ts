@@ -2,8 +2,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { decodeAndExtractAudioFeatures } from '../analyzer.js';
+import { createDatabase, createRepositories, runMigrations } from '@sonora/db';
+import {
+  BackgroundAnalysisManager,
+  decodeAndExtractAudioFeatures,
+} from '../analyzer.js';
 import { writeSyntheticAudioFile } from '../fixtures.js';
+import { resolveRealMediaPath } from '../scanner.js';
 
 function cosineSim(a: number[], b: number[]): number {
   let dot = 0;
@@ -100,5 +105,48 @@ describe('Audio Feature & Embedding Extractor (Prompt 12)', () => {
     );
     expect(simTwin).toBeGreaterThan(0.95);
     expect(simTwin).toBeGreaterThan(simContrast);
+  });
+
+  it('skips previously failed unchanged files on subsequent start() calls and shuts down cleanly', async () => {
+    const db = createDatabase(':memory:');
+    runMigrations(db);
+    const repos = createRepositories(db);
+    const mediaRoot = path.join(tempDir, 'media');
+    fs.mkdirSync(mediaRoot, { recursive: true });
+
+    const lib = repos.libraries.createLibrary({
+      name: 'Analyzer Fault Tolerance',
+      rootPath: mediaRoot,
+    });
+    const invalidPath = path.join(mediaRoot, 'not-real-audio.wav');
+    fs.writeFileSync(invalidPath, 'corrupt-bytes');
+
+    repos.catalog.upsertTrack({
+      libraryId: lib.id,
+      title: 'Corrupt File',
+      durationMs: 1000,
+      filePath: 'not-real-audio.wav',
+      fileSizeBytes: 13,
+      fileMtimeMs: 1,
+      fileHashSha256: 'bad_hash',
+      codec: 'wav',
+      container: 'WAV',
+    });
+
+    const manager = new BackgroundAnalysisManager(repos, { throttleMs: 0 });
+    const firstProcessed = await manager.start();
+    expect(firstProcessed).toBe(1);
+    expect(manager.getStatus().failedTracks).toBe(1);
+    expect(manager.getStatus().pendingTracks).toBe(0);
+
+    // Second run must NOT retry unchanged failed tracks infinitely
+    const secondProcessed = await manager.start();
+    expect(secondProcessed).toBe(0);
+
+    // Path traversal escapes are blocked before spawning decoder
+    expect(() => resolveRealMediaPath(mediaRoot, '../outside.wav')).toThrow();
+
+    await manager.shutdown();
+    db.close();
   });
 });

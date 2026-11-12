@@ -21,6 +21,7 @@ import {
 } from './effect-render.js';
 import {
   AsyncSemaphore,
+  type LiveTranscodeHandle,
   normalizeTranscodeBitrate,
   startLiveTranscode,
   TRANSCODE_PROFILES,
@@ -108,6 +109,11 @@ export function resolveAudioContentType(
   codec: AudioCodec,
   filePath: string,
 ): string {
+  const ext = path.extname(filePath).toLowerCase();
+  if (ext === '.aiff' || ext === '.aif') return 'audio/aiff';
+  if (ext === '.wv') return 'audio/wavpack';
+  if (ext === '.alac') return 'audio/mp4';
+
   switch (codec) {
     case 'flac':
       return 'audio/flac';
@@ -122,7 +128,6 @@ export function resolveAudioContentType(
     case 'wav':
       return 'audio/wav';
     default: {
-      const ext = path.extname(filePath).toLowerCase();
       if (ext === '.flac') return 'audio/flac';
       if (ext === '.mp3') return 'audio/mpeg';
       if (ext === '.m4a' || ext === '.aac') return 'audio/mp4';
@@ -131,6 +136,91 @@ export function resolveAudioContentType(
       return 'audio/wav';
     }
   }
+}
+
+/**
+ * Serves an audio file with HTTP Range (206), conditional caching (304),
+ * and HEAD support.
+ */
+export function serveSeekableAudioFile(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  filePath: string,
+  contentType: string,
+  etagValue: string,
+  mtimeMs: number,
+  onMissing?: () => never,
+): FastifyReply {
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(filePath);
+  } catch {
+    if (onMissing) {
+      onMissing();
+    }
+    throw new NotFoundError('Audio file is missing on disk');
+  }
+
+  const totalSize = stat.size;
+  const lastModifiedDate = new Date(Math.floor(mtimeMs));
+  const lastModifiedHttp = lastModifiedDate.toUTCString();
+
+  reply.header('Accept-Ranges', 'bytes');
+  reply.header('ETag', etagValue);
+  reply.header('Last-Modified', lastModifiedHttp);
+  reply.header('Cache-Control', 'private, max-age=0, must-revalidate');
+
+  const rangeHeader = request.headers.range;
+
+  // Handle conditional requests when no Range header is sent
+  if (!rangeHeader) {
+    const ifNoneMatch = request.headers['if-none-match'];
+    if (typeof ifNoneMatch === 'string') {
+      const candidates = ifNoneMatch.split(',').map((s) => s.trim());
+      if (candidates.includes(etagValue) || candidates.includes('*')) {
+        return reply.status(304).send();
+      }
+    } else {
+      const ifModifiedSince = request.headers['if-modified-since'];
+      if (typeof ifModifiedSince === 'string') {
+        const sinceMs = Date.parse(ifModifiedSince);
+        if (
+          Number.isFinite(sinceMs) &&
+          Math.floor(mtimeMs / 1000) * 1000 <= sinceMs
+        ) {
+          return reply.status(304).send();
+        }
+      }
+    }
+
+    reply.header('Content-Type', contentType);
+    reply.header('Content-Length', String(totalSize));
+
+    if (request.method === 'HEAD') {
+      return reply.status(200).send();
+    }
+
+    const fileStream = fs.createReadStream(filePath);
+    return reply.status(200).send(fileStream);
+  }
+
+  // Parse single-part HTTP Range header
+  const { start, end } = parseHttpByteRange(rangeHeader, totalSize);
+  const chunkLength = end - start + 1;
+
+  reply.header('Content-Type', contentType);
+  reply.header(
+    'Content-Range',
+    `bytes ${String(start)}-${String(end)}/${String(totalSize)}`,
+  );
+  reply.header('Content-Length', String(chunkLength));
+
+  if (request.method === 'HEAD') {
+    return reply.status(206).send();
+  }
+
+  const sliceStream = fs.createReadStream(filePath, { start, end });
+  return reply.status(206).send(sliceStream);
 }
 
 export function verifySafeLibraryFilePath(
@@ -268,83 +358,6 @@ export function registerStreamRoutes(
       ffmpegBinary,
     });
 
-  function serveSeekableFile(
-    request: FastifyRequest,
-    reply: FastifyReply,
-    filePath: string,
-    contentType: string,
-    etagValue: string,
-    mtimeMs: number,
-  ): FastifyReply {
-    let stat: fs.Stats;
-    try {
-      stat = fs.statSync(filePath);
-    } catch {
-      throw new NotFoundError('Audio file is missing on disk');
-    }
-
-    const totalSize = stat.size;
-    const lastModifiedDate = new Date(Math.floor(mtimeMs));
-    const lastModifiedHttp = lastModifiedDate.toUTCString();
-
-    reply.header('Accept-Ranges', 'bytes');
-    reply.header('ETag', etagValue);
-    reply.header('Last-Modified', lastModifiedHttp);
-    reply.header('Cache-Control', 'private, max-age=0, must-revalidate');
-
-    const rangeHeader = request.headers.range;
-
-    // Handle conditional requests when no Range header is sent
-    if (!rangeHeader) {
-      const ifNoneMatch = request.headers['if-none-match'];
-      if (typeof ifNoneMatch === 'string') {
-        const candidates = ifNoneMatch.split(',').map((s) => s.trim());
-        if (candidates.includes(etagValue) || candidates.includes('*')) {
-          return reply.status(304).send();
-        }
-      } else {
-        const ifModifiedSince = request.headers['if-modified-since'];
-        if (typeof ifModifiedSince === 'string') {
-          const sinceMs = Date.parse(ifModifiedSince);
-          if (
-            Number.isFinite(sinceMs) &&
-            Math.floor(mtimeMs / 1000) * 1000 <= sinceMs
-          ) {
-            return reply.status(304).send();
-          }
-        }
-      }
-
-      reply.header('Content-Type', contentType);
-      reply.header('Content-Length', String(totalSize));
-
-      if (request.method === 'HEAD') {
-        return reply.status(200).send();
-      }
-
-      const fileStream = fs.createReadStream(filePath);
-      return reply.status(200).send(fileStream);
-    }
-
-    // Parse single-part HTTP Range header
-    const { start, end } = parseHttpByteRange(rangeHeader, totalSize);
-    const chunkLength = end - start + 1;
-
-    reply.header('Content-Type', contentType);
-    reply.header(
-      'Content-Range',
-      `bytes ${String(start)}-${String(end)}/${String(totalSize)}`,
-    );
-    reply.header('Content-Length', String(chunkLength));
-
-    if (request.method === 'HEAD') {
-      return reply.status(206).send();
-    }
-
-    const sliceStream = fs.createReadStream(filePath, { start, end });
-    return reply.status(206).send(sliceStream);
-  }
-
   async function handleStreamRequest(
     request: FastifyRequest<{ Params: { trackId: string } }>,
     reply: FastifyReply,
@@ -370,17 +383,19 @@ export function registerStreamRoutes(
     applyReplayGainHeaders(reply, track);
 
     const requestedFormat = parsedQuery.data.format;
+    const requestedBitrate = parsedQuery.data.maxBitrate;
+    const hasLossyBitrateCap =
+      requestedBitrate !== undefined && requestedBitrate < 1411;
     const isHiResOrLossless =
-      requestedFormat === 'raw' ||
       requestedFormat === 'flac' ||
       requestedFormat === 'hires' ||
-      (parsedQuery.data.maxBitrate !== undefined &&
-        parsedQuery.data.maxBitrate >= 1411);
+      (requestedFormat === 'raw' && !hasLossyBitrateCap) ||
+      (requestedBitrate !== undefined && requestedBitrate >= 1411);
     if (isHiResOrLossless) {
       const contentType = resolveAudioContentType(track.codec, safeFilePath);
       const etag = `"${track.fileHashSha256}-${String(track.fileSizeBytes)}"`;
       reply.header('X-Sonora-Stream-Quality', 'Hi-Res-Lossless');
-      return serveSeekableFile(
+      return serveSeekableAudioFile(
         request,
         reply,
         safeFilePath,
@@ -390,7 +405,12 @@ export function registerStreamRoutes(
       );
     }
 
-    const transcodeFormat: TranscodeFormat = requestedFormat;
+    const transcodeFormat: TranscodeFormat =
+      requestedFormat === 'opus' ||
+      requestedFormat === 'aac' ||
+      requestedFormat === 'mp3'
+        ? requestedFormat
+        : 'mp3';
     const bitrateKbps = normalizeTranscodeBitrate(
       transcodeFormat,
       parsedQuery.data.maxBitrate,
@@ -408,7 +428,7 @@ export function registerStreamRoutes(
       reply.header('X-Sonora-Transcode-Cache', 'HIT');
       reply.header('X-Sonora-Transcode-Bitrate', String(bitrateKbps));
       const etag = `"tc-${cacheKey}-${String(cachedHit.sizeBytes)}"`;
-      return serveSeekableFile(
+      return serveSeekableAudioFile(
         request,
         reply,
         cachedHit.filePath,
@@ -427,23 +447,35 @@ export function registerStreamRoutes(
       return reply.status(200).send();
     }
 
-    const liveHandle = await startLiveTranscode({
-      inputPath: safeFilePath,
-      fileSha256: track.fileHashSha256,
-      format: transcodeFormat,
-      bitrateKbps,
-      semaphore: transcodeSemaphore,
-      cache: transcodeCache,
-      ffmpegBinary,
-    });
-
+    const abortController = new AbortController();
     const onDisconnect = (): void => {
-      if (liveHandle.childProcess.exitCode === null) {
-        liveHandle.abort();
-      }
+      abortController.abort();
     };
     request.raw.once('aborted', onDisconnect);
     reply.raw.once('close', onDisconnect);
+
+    let liveHandle: LiveTranscodeHandle;
+    try {
+      liveHandle = await startLiveTranscode({
+        inputPath: safeFilePath,
+        fileSha256: track.fileHashSha256,
+        format: transcodeFormat,
+        bitrateKbps,
+        semaphore: transcodeSemaphore,
+        cache: transcodeCache,
+        ffmpegBinary,
+        signal: abortController.signal,
+      });
+    } catch (err) {
+      request.raw.removeListener('aborted', onDisconnect);
+      reply.raw.removeListener('close', onDisconnect);
+      throw err;
+    }
+
+    liveHandle.stream.once('close', () => {
+      request.raw.removeListener('aborted', onDisconnect);
+      reply.raw.removeListener('close', onDisconnect);
+    });
 
     return reply.status(200).send(liveHandle.stream);
   }
@@ -508,7 +540,7 @@ export function registerStreamRoutes(
     }
 
     const etag = `"fx-${rendered.cacheKey}-${String(rendered.sizeBytes)}"`;
-    return serveSeekableFile(
+    return serveSeekableAudioFile(
       request,
       reply,
       rendered.filePath,

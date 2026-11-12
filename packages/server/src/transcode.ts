@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PassThrough, type Readable } from 'node:stream';
 import { z } from 'zod';
+import { SonoraError, ValidationError } from '@sonora/core';
 import { sha256Hex } from './crypto.js';
 
 export const TranscodeFormatSchema = z.enum(['opus', 'mp3', 'aac']);
@@ -150,7 +151,10 @@ export function buildFfmpegArgs(
 export class AsyncSemaphore {
   private readonly maxConcurrency: number;
   private active = 0;
-  private readonly queue: Array<() => void> = [];
+  private readonly queue: Array<{
+    grant: () => void;
+    cancel: () => void;
+  }> = [];
 
   constructor(maxConcurrency: number) {
     this.maxConcurrency = Math.max(1, maxConcurrency);
@@ -164,28 +168,54 @@ export class AsyncSemaphore {
     return this.queue.length;
   }
 
-  public acquire(): Promise<() => void> {
-    return new Promise<() => void>((resolve) => {
-      const grant = (): void => {
+  public acquire(signal?: AbortSignal): Promise<() => void> {
+    if (signal?.aborted) {
+      return Promise.reject(
+        new ValidationError('Transcode request aborted while queued'),
+      );
+    }
+
+    return new Promise<() => void>((resolve, reject) => {
+      const createRelease = (): (() => void) => {
         let released = false;
-        resolve(() => {
+        return () => {
           if (released) return;
           released = true;
           this.active--;
           const next = this.queue.shift();
           if (next) {
             this.active++;
-            next();
+            next.grant();
           }
-        });
+        };
       };
 
       if (this.active < this.maxConcurrency) {
         this.active++;
-        grant();
-      } else {
-        this.queue.push(grant);
+        resolve(createRelease());
+        return;
       }
+
+      const waiter: { grant: () => void; cancel: () => void } = {
+        grant: () => {
+          signal?.removeEventListener('abort', onAbort);
+          resolve(createRelease());
+        },
+        cancel: () => {
+          const idx = this.queue.indexOf(waiter);
+          if (idx !== -1) {
+            this.queue.splice(idx, 1);
+          }
+          reject(new ValidationError('Transcode request aborted while queued'));
+        },
+      };
+
+      const onAbort = (): void => {
+        waiter.cancel();
+      };
+
+      signal?.addEventListener('abort', onAbort, { once: true });
+      this.queue.push(waiter);
     });
   }
 }
@@ -436,7 +466,11 @@ export interface StartLiveTranscodeOptions {
   semaphore: AsyncSemaphore;
   cache: TranscodeCache;
   ffmpegBinary?: string;
+  signal?: AbortSignal;
+  timeoutMs?: number;
 }
+
+const DEFAULT_LIVE_TRANSCODE_TIMEOUT_MS = 300_000;
 
 export async function startLiveTranscode(
   options: StartLiveTranscodeOptions,
@@ -449,9 +483,16 @@ export async function startLiveTranscode(
     semaphore,
     cache,
     ffmpegBinary = 'ffmpeg',
+    signal,
+    timeoutMs = DEFAULT_LIVE_TRANSCODE_TIMEOUT_MS,
   } = options;
 
-  const releaseSlot = await semaphore.acquire();
+  const releaseSlot = await semaphore.acquire(signal);
+  if (signal?.aborted) {
+    releaseSlot();
+    throw new ValidationError('Transcode request aborted before start');
+  }
+
   const cacheKey = cache.computeKey(fileSha256, format, bitrateKbps);
   const canCache = cache.getStats().maxBytes > 0;
   const tempFilePath = canCache
@@ -469,11 +510,13 @@ export async function startLiveTranscode(
   const args = buildFfmpegArgs(inputPath, format, bitrateKbps);
   const child = spawn(ffmpegBinary, args, {
     stdio: ['ignore', 'pipe', 'pipe'],
+    shell: false,
   });
 
   const outputStream = new PassThrough();
   let aborted = false;
   let cleanedUp = false;
+  let pausedForDrain = false;
 
   const cleanupTempFile = (): void => {
     if (tempWriteStream) {
@@ -490,9 +533,23 @@ export async function startLiveTranscode(
     }
   };
 
+  let timeoutTimer: NodeJS.Timeout | null = null;
+  const onDrain = (): void => {
+    pausedForDrain = false;
+    if (!aborted && !child.stdout.destroyed) {
+      child.stdout.resume();
+    }
+  };
+
   const finalizeOnce = (): void => {
     if (cleanedUp) return;
     cleanedUp = true;
+    if (timeoutTimer) {
+      clearTimeout(timeoutTimer);
+      timeoutTimer = null;
+    }
+    signal?.removeEventListener('abort', abort);
+    outputStream.removeListener('drain', onDrain);
     releaseSlot();
   };
 
@@ -513,12 +570,25 @@ export async function startLiveTranscode(
     finalizeOnce();
   };
 
+  if (timeoutMs > 0) {
+    timeoutTimer = setTimeout(() => {
+      abort();
+    }, timeoutMs);
+    timeoutTimer.unref();
+  }
+  signal?.addEventListener('abort', abort, { once: true });
+
   child.stdout.on('data', (chunk: Buffer) => {
     if (aborted) return;
     if (tempWriteStream && !tempWriteStream.destroyed) {
       tempWriteStream.write(chunk);
     }
-    outputStream.write(chunk);
+    const ok = outputStream.write(chunk);
+    if (!ok && !pausedForDrain) {
+      pausedForDrain = true;
+      child.stdout.pause();
+      outputStream.once('drain', onDrain);
+    }
   });
 
   let stderrBuf = '';
@@ -555,8 +625,10 @@ export async function startLiveTranscode(
     } else {
       cleanupTempFile();
       outputStream.destroy(
-        new Error(
+        new SonoraError(
           `ffmpeg transcode exited with code ${String(code)}: ${stderrBuf.trim()}`,
+          'INTERNAL_ERROR',
+          500,
         ),
       );
       finalizeOnce();
