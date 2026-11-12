@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.1.1] - 2026-11-12
+
+### Fixed & Hardened
+
+- **Packaging, SQLite Lifecycle & Graceful Shutdown (`package.json`, `@sonora/{db,scanner,server}`, `THIRD-PARTY.md`)**:
+  - Declared explicit runtime dependencies per workspace package (`zod`, `@fastify/cookie`, `music-metadata`), added root `"private": true`, and removed misleading `@types/*` runtime dependencies.
+  - Enabled SQLite `PRAGMA busy_timeout = 5000`, aborted orphaned `running` scan runs cleanly on restart, kept background track analysis non-blocking, bounded `ffprobe`/`ffmpeg` subprocesses with `45 s` / `300 s` timeouts and `AbortSignal` queue eviction, guarded `:ro` `MEDIA_ROOT` against unintended writes, and wired idempotent `SIGINT`/`SIGTERM` shutdown.
+- **Security, Rate Limiting & SSRF Protection (`@sonora/{core,server}`)**:
+  - Added sliding-window IP rate limiting across `/api/setup`, `/api/auth/invite/redeem`, and OpenSubsonic `/rest/*` (`u` + `p` auth) alongside exponential account lockouts.
+  - Added external service URL & DNS SSRF validation (`validateExternalServiceUrl` / `redirect: 'error'`) for ListenBrainz and Ollama/AI endpoints, redacted sensitive settings (`ai.api_key`, tokens/secrets) on `GET /api/v1/admin/settings`, enforced `fs.realpathSync` containment before blacklist checks on library registration, and closed the `maxBitrate < 1411` transcode bypass when `format=raw` is omitted.
+- **Portainer / LAN-HTTP Support (`@sonora/core`, `@sonora/server`, `@sonora/web`, `docker-compose.yml`)**:
+  - Added opt-in `ALLOW_INSECURE_LAN_COOKIES` (`false` by default) to allow session cookies over plain HTTP LAN deployments while keeping strict `Secure` + HSTS defaults under HTTPS.
+  - Updated CSP to allow `worker-src 'self' blob:` without external font CDNs and added synchronous `document.execCommand('copy')` fallbacks for non-HTTPS LAN origins.
+- **PWA & Frontend Stability (`@sonora/web`)**:
+  - Added `fetchAllPaginated` cursor pagination in catalog lookup, album filtering, and Jam picker views (removing the 100-item cutoff).
+  - Decoupled `<audio>` source loading from `isPlaying` in `PlayerContext` so pause/resume preserves playback position.
+  - Added React `ErrorBoundary` wrappers around root and lazy views, hydrated SQLite admin settings cleanly on mount, deduplicated onboarding library additions, supplied missing `packages/web/public/icon-512.png`, raised Toast stacking above the fullscreen player (`z-[90]`), set `<html lang="de">` with `viewport-fit=cover` safe-area insets, and unified Admin/Toast UI copy in German.
+
+---
+
 ## [1.1.0] - 2026-11-08
 
 ### Added

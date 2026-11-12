@@ -24,17 +24,18 @@ In a standard Docker Compose deployment, Sonora stores all persistent state in a
 
 Because Sonora configures SQLite in `WAL` (Write-Ahead Logging) mode (`PRAGMA journal_mode = WAL`), **never copy `sonora.db` alone with `cp` while the server is writing** without checkpointing or using SQLite's online backup API.
 
-#### Option A: Using `sqlite3 .backup` (Recommended Online Backup)
+#### Option A: Using SQLite Online Backup API (Recommended Online Backup)
 
 ```bash
 mkdir -p backups
-docker compose exec -T sonora node -e '
+docker compose exec -T sonora node --input-type=module -e '
+  import { createRequire } from "node:module";
+  const require = createRequire("/app/packages/db/package.json");
   const Database = require("better-sqlite3");
   const db = new Database(process.env.DATABASE_PATH || "/data/sonora.db", { readonly: true });
-  db.backup("/data/sonora-backup.db").then(() => {
-    db.close();
-    console.log("Backup complete");
-  });
+  await db.backup("/data/sonora-backup.db");
+  db.close();
+  console.log("Backup complete");
 '
 docker compose cp sonora:/data/sonora-backup.db "./backups/sonora-$(date +%Y%m%d-%H%M%S).db"
 ```
@@ -43,9 +44,12 @@ docker compose cp sonora:/data/sonora-backup.db "./backups/sonora-$(date +%Y%m%d
 
 ```bash
 docker compose stop sonora
-tar -czf "sonora-data-$(date +%Y%m%d).tar.gz" ./data/sonora.db ./data/covers
+docker compose run --rm --no-deps -v "$(pwd)/backups:/backups" --entrypoint sh sonora -c \
+  'tar -czf "/backups/sonora-data-$(date +%Y%m%d-%H%M%S).tar.gz" -C /data sonora.db covers'
 docker compose start sonora
 ```
+
+_(When binding `./data:/data` directly instead of the default named `sonora_data` volume, you can also archive `./data/sonora.db` and `./data/covers` directly on the host while the container is stopped.)_
 
 ### 2.2 Restore Procedure
 
@@ -53,7 +57,7 @@ docker compose start sonora
    ```bash
    docker compose down
    ```
-2. Remove any stale `-wal` and `-shm` files before replacing `sonora.db`:
+2. Remove any stale `-wal` and `-shm` files before replacing `/data/sonora.db` in the persistent `/data` volume (adjust `./data` if using a bind mount, or restore into the named `sonora_data` volume):
    ```bash
    rm -f ./data/sonora.db-wal ./data/sonora.db-shm
    cp ./backups/sonora-YYYYMMDD-HHMMSS.db ./data/sonora.db
@@ -70,9 +74,10 @@ docker compose start sonora
 
 ### 3.1 Forward-Only SQL Migrations (`@sonora/db`)
 
-- Migrations live in `packages/db/src/index.ts` and are tracked in the `_migrations` table (`id`, `name`, `applied_at`).
+- Migrations live as forward-only SQL files in `packages/db/migrations/*.sql` (loaded and executed by `packages/db/src/index.ts`) and are tracked in the `_migrations` table (`id`, `name`, `applied_at`).
 - On startup, Sonora wraps each unapplied migration in an atomic SQLite transaction (`BEGIN IMMEDIATE ... COMMIT`).
 - If any migration fails, the transaction rolls back cleanly and the server exits before accepting HTTP traffic.
+- Note for read-only media mounts (`/music:ro`): all database files and caches must remain writable under `/data`; Sonora never writes into `/music`. For plain-HTTP LAN deployments (e.g. Portainer without HTTPS), configure `ALLOW_INSECURE_LAN_COOKIES=true` (keep `false` behind an HTTPS reverse proxy with `TRUST_PROXY=true`).
 
 ### 3.2 Upgrading Sonora to a New Release
 

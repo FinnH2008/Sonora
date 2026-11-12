@@ -29,11 +29,15 @@ mkdir -p music data
 
 **Zwei Wege, um deine Lieder einzubinden:**
 
-1. **Direkt im Projektordner**: Kopiere deine Audiodateien (`FLAC`, `MP3`, `WAV`, `M4A`, `AAC`, `Opus`, `OGG`, `AIFF`, `WV`) einfach in den Ordner `./music` (auch verschachtelte Ordner wie `Künstler/Album/01 - Song.flac` werden rekursiv erkannt).
+1. **Direkt im Projektordner**: Kopiere deine Audiodateien (`FLAC`, `MP3`, `WAV`, `M4A`, `ALAC`, `Opus`, `OGG`, `AIFF`, `WV`) einfach in den Ordner `./music` (auch verschachtelte Ordner wie `Künstler/Album/01 - Song.flac` werden rekursiv erkannt).
 2. **Beliebigen Host-/NAS-Ordner mounten**: Erstelle eine `.env`-Datei (oder kopiere `.env.example`) und setze `MUSIC_HOST_PATH` auf deinen bestehenden Musikordner:
    ```env
    MUSIC_HOST_PATH="/pfad/zu/deiner/musik"
    ```
+
+> [!IMPORTANT]
+> **Betrieb im Heimnetz (Portainer / CasaOS per HTTP) vs. HTTPS Reverse-Proxy:**
+> Im Standard-Produktionsbetrieb setzt Sonora das `Secure`-Cookie-Attribut sowie `Strict-Transport-Security` (nur HTTPS). Wenn du Sonora direkt im lokalen Heimnetz per **HTTP** (`http://<DEINE-LAN-IP>:3000`, z. B. über Portainer Stack) ohne TLS-Reverse-Proxy aufrufst, setze `ALLOW_INSECURE_LAN_COOKIES="true"`. Hinter einem HTTPS-Reverse-Proxy belasse `ALLOW_INSECURE_LAN_COOKIES="false"` und setze `TRUST_PROXY="true"`.
 
 ### Schritt 2: Container starten
 
@@ -114,27 +118,28 @@ pnpm dev
 
 Alle Umgebungsvariablen werden beim Start durch `EnvConfigSchema` in `@sonora/core` validiert. Siehe [`.env.example`](./.env.example).
 
-| Variable                    | Standardwert               | Beschreibung                                                                                         |
-| :-------------------------- | :------------------------- | :--------------------------------------------------------------------------------------------------- |
-| `APP_NAME`                  | `"Sonora"`                 | Zentraler Anwendungsname für UI, OpenAPI und `/healthz`.                                             |
-| `NODE_ENV`                  | `"development"`            | `development`, `production` oder `test` (`production` aktiviert `Secure`-Cookies & `HSTS`).          |
-| `HOST`                      | `"0.0.0.0"`                | HTTP-Bind-Adresse.                                                                                   |
-| `PORT`                      | `3000`                     | HTTP-Port.                                                                                           |
-| `TRUST_PROXY`               | `"false"`                  | Auf `"true"` setzen, wenn Sonora hinter einem Reverse-Proxy (Caddy, Nginx, Traefik) läuft.           |
-| `DATABASE_PATH`             | `"./data/sonora.db"`       | Pfad zur SQLite-Datenbankdatei (in Docker: `/data/sonora.db`).                                       |
-| `MEDIA_ROOT`                | `"./music"`                | Wurzelverzeichnis für Musikdateien (in Docker: `/music`).                                            |
-| `MUSIC_HOST_PATH`           | `"./music"`                | Host-Pfad für `docker-compose.yml`, der nach `/music:ro` gemountet wird.                             |
-| `SETUP_TOKEN_REQUIRED`      | `"false"`                  | Wenn `"true"`, wird beim allerersten Start ein Einmal-Setup-Token im Server-Log ausgegeben.          |
-| `SESSION_TTL_HOURS`         | `168`                      | Gültigkeitsdauer von Browser-Sessions in Stunden (`168` = 7 Tage).                                   |
-| `MAX_CONCURRENT_TRANSCODES` | `2`                        | Maximale Anzahl gleichzeitiger `ffmpeg`-Transkodierungsprozesse (`1–32`).                            |
-| `TRANSCODE_CACHE_DIR`       | `"./data/transcode-cache"` | Verzeichnis für den Transcode-LRU-Cache (in Docker: `/data/transcode-cache`).                        |
-| `TRANSCODE_CACHE_MAX_BYTES` | `536870912`                | Maximale Größe des Transcode-Caches in Bytes (`512 MiB`).                                            |
-| `COVER_CACHE_DIR`           | `"./data/covers"`          | Verzeichnis für extrahierte Cover-Thumbnails (in Docker: `/data/covers`).                            |
-| `RENDER_CACHE_DIR`          | `"./data/render-cache"`    | Verzeichnis für gerenderte DSP-Preset-Audiodateien (in Docker: `/data/render-cache`).                |
-| `AUDIO_ANALYSIS_ENABLED`    | `"true"`                   | Aktiviert die Hintergrund-Audioanalyse (BPM, Tonart, LUFS, 24-D-Embeddings).                         |
-| `LRCLIB_ENABLED`            | `"true"`                   | Aktiviert den optionalen Abruf synchronisierter Liedtexte über LRCLIB (mit SQLite-Cache).            |
-| `AI_PLAYLISTS_ENABLED`      | `"false"`                  | Aktiviert natürliche Sprach-Playlists über einen lokalen OpenAI-kompatiblen Endpunkt (z. B. Ollama). |
-| `METRICS_ENABLED`           | `"false"`                  | Stellt bei `"true"` Prometheus-Metriken unter `GET /metrics` bereit.                                 |
+| Variable                     | Standardwert               | Beschreibung                                                                                         |
+| :--------------------------- | :------------------------- | :--------------------------------------------------------------------------------------------------- |
+| `APP_NAME`                   | `"Sonora"`                 | Zentraler Anwendungsname für UI, OpenAPI und `/healthz`.                                             |
+| `NODE_ENV`                   | `"development"`            | `development`, `production` oder `test` (`production` aktiviert `Secure`-Cookies & `HSTS`).          |
+| `HOST`                       | `"0.0.0.0"`                | HTTP-Bind-Adresse.                                                                                   |
+| `PORT`                       | `3000`                     | HTTP-Port.                                                                                           |
+| `TRUST_PROXY`                | `"false"`                  | Auf `"true"` setzen, wenn Sonora hinter einem Reverse-Proxy (Caddy, Nginx, Traefik) läuft.           |
+| `ALLOW_INSECURE_LAN_COOKIES` | `"false"`                  | Opt-in für HTTP-LAN-Betrieb (z. B. Portainer `http://<LAN-IP>:3000`); deaktiviert `Secure` & `HSTS`. |
+| `DATABASE_PATH`              | `"./data/sonora.db"`       | Pfad zur SQLite-Datenbankdatei (in Docker: `/data/sonora.db`).                                       |
+| `MEDIA_ROOT`                 | `"./music"`                | Wurzelverzeichnis für Musikdateien (in Docker: `/music`).                                            |
+| `MUSIC_HOST_PATH`            | `"./music"`                | Host-Pfad für `docker-compose.yml`, der nach `/music:ro` gemountet wird.                             |
+| `SETUP_TOKEN_REQUIRED`       | `"false"`                  | Wenn `"true"`, wird beim allerersten Start ein Einmal-Setup-Token im Server-Log ausgegeben.          |
+| `SESSION_TTL_HOURS`          | `168`                      | Gültigkeitsdauer von Browser-Sessions in Stunden (`168` = 7 Tage).                                   |
+| `MAX_CONCURRENT_TRANSCODES`  | `2`                        | Maximale Anzahl gleichzeitiger `ffmpeg`-Transkodierungsprozesse (`1–32`).                            |
+| `TRANSCODE_CACHE_DIR`        | `"./data/transcode-cache"` | Verzeichnis für den Transcode-LRU-Cache (in Docker: `/data/transcode-cache`).                        |
+| `TRANSCODE_CACHE_MAX_BYTES`  | `536870912`                | Maximale Größe des Transcode-Caches in Bytes (`512 MiB`).                                            |
+| `COVER_CACHE_DIR`            | `"./data/covers"`          | Verzeichnis für extrahierte Cover-Thumbnails (in Docker: `/data/covers`).                            |
+| `RENDER_CACHE_DIR`           | `"./data/render-cache"`    | Verzeichnis für gerenderte DSP-Preset-Audiodateien (in Docker: `/data/render-cache`).                |
+| `AUDIO_ANALYSIS_ENABLED`     | `"true"`                   | Aktiviert die Hintergrund-Audioanalyse (BPM, Tonart, LUFS, 24-D-Embeddings).                         |
+| `LRCLIB_ENABLED`             | `"true"`                   | Aktiviert den optionalen Abruf synchronisierter Liedtexte über LRCLIB (mit SQLite-Cache).            |
+| `AI_PLAYLISTS_ENABLED`       | `"false"`                  | Aktiviert natürliche Sprach-Playlists über einen lokalen OpenAI-kompatiblen Endpunkt (z. B. Ollama). |
+| `METRICS_ENABLED`            | `"false"`                  | Stellt bei `"true"` Prometheus-Metriken unter `GET /metrics` bereit.                                 |
 
 ---
 
