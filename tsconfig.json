@@ -16,8 +16,7 @@
   "include": [
     "packages/*/src/**/*.ts",
     "packages/*/src/**/*.tsx",
-    "vitest.config.ts",
-    "vite.config.ts"
+    "vitest.config.ts"
   ],
   "references": [
     { "path": "./packages/core" },

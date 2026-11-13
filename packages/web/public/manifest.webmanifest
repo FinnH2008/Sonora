@@ -2,12 +2,13 @@
   "id": "/",
   "name": "Sonora",
   "short_name": "Sonora",
-  "description": "Self-hosted, multi-user audio streaming server with OpenSubsonic compatibility.",
+  "lang": "de",
+  "description": "Selbstgehosteter Hi-Res Audio-Streaming-Server mit Web Audio DSP, Party-Modus und OpenSubsonic-API.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#090a0f",
-  "theme_color": "#090a0f",
+  "background_color": "#09090b",
+  "theme_color": "#09090b",
   "icons": [
     {
       "src": "/icon-192.png",

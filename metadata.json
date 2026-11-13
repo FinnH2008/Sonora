@@ -1,6 +1,0 @@
-{
-  "name": "Sonora",
-  "description": "Open-source (AGPL-3.0), self-hosted, multi-user audio streaming server with a mobile-first PWA and OpenSubsonic API compatibility.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
