@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { type ChildProcess, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,6 +12,7 @@ import {
   normalizeAudioPresetDefinition,
   RateLimitError,
   type RenderTrackFormat,
+  SonoraError,
   type Track,
   ValidationError,
 } from '@sonora/core';
@@ -1295,12 +1296,20 @@ export class EffectRenderCache {
     try {
       stat = fs.statSync(tempFilePath);
     } catch {
-      throw new Error('Rendered temporary file is missing after ffmpeg exit');
+      throw new SonoraError(
+        'Rendered temporary file is missing after ffmpeg exit',
+        'INTERNAL_ERROR',
+        500,
+      );
     }
 
     if (stat.size <= 0) {
       this.safeUnlink(tempFilePath);
-      throw new Error('Rendered audio file is empty');
+      throw new SonoraError(
+        'Rendered audio file is empty',
+        'INTERNAL_ERROR',
+        500,
+      );
     }
 
     const ext = RENDER_FORMAT_PROFILES[format].extension;
@@ -1446,12 +1455,15 @@ export interface EffectRenderManagerOptions {
   renderTimeoutMs?: number | undefined;
 }
 
+const MAX_CACHED_IMPULSE_FILES = 64;
+
 export class EffectRenderManager {
   private readonly cache: EffectRenderCache;
   private readonly queue: BoundedRenderQueue;
   private readonly repos: SonoraRepositories;
   private readonly ffmpegBinary: string;
   private readonly renderTimeoutMs: number;
+  private readonly activeChildren = new Set<ChildProcess>();
 
   constructor(options: EffectRenderManagerOptions) {
     this.cache = options.cache;
@@ -1467,6 +1479,49 @@ export class EffectRenderManager {
 
   public getQueue(): BoundedRenderQueue {
     return this.queue;
+  }
+
+  public shutdown(): void {
+    for (const child of this.activeChildren) {
+      if (child.exitCode === null && !child.killed) {
+        child.kill('SIGTERM');
+        const forceTimer = setTimeout(() => {
+          if (child.exitCode === null && child.signalCode === null) {
+            child.kill('SIGKILL');
+          }
+        }, 500);
+        forceTimer.unref();
+      }
+    }
+    this.activeChildren.clear();
+  }
+
+  private pruneOldImpulseFiles(keepPath: string): void {
+    try {
+      const cacheDir = this.cache.getCacheDir();
+      const entries = fs
+        .readdirSync(cacheDir, { withFileTypes: true })
+        .filter((d) => d.isFile() && /^ir-[0-9a-f]+\.wav$/i.test(d.name))
+        .map((d) => {
+          const full = path.join(cacheDir, d.name);
+          try {
+            return { full, mtimeMs: fs.statSync(full).mtimeMs };
+          } catch {
+            return null;
+          }
+        })
+        .filter((x): x is { full: string; mtimeMs: number } => x !== null)
+        .sort((a, b) => a.mtimeMs - b.mtimeMs);
+
+      while (entries.length > MAX_CACHED_IMPULSE_FILES) {
+        const oldest = entries.shift();
+        if (oldest && oldest.full !== keepPath) {
+          this.cache.safeUnlink(oldest.full);
+        }
+      }
+    } catch {
+      // Ignore impulse pruning errors
+    }
   }
 
   private ensureImpulseFile(definition: AudioEffectPresetDefinition): string {
@@ -1500,6 +1555,7 @@ export class EffectRenderManager {
       const tmpIr = `${irPath}.${crypto.randomBytes(4).toString('hex')}.tmp`;
       fs.writeFileSync(tmpIr, wavBuf);
       fs.renameSync(tmpIr, irPath);
+      this.pruneOldImpulseFiles(irPath);
     }
 
     return irPath;
@@ -1628,15 +1684,27 @@ export class EffectRenderManager {
         shell: false,
         stdio: ['ignore', 'ignore', 'pipe'],
       });
+      this.activeChildren.add(child);
 
       let stderrBuf = '';
       let settled = false;
 
+      const cleanupChild = (): void => {
+        this.activeChildren.delete(child);
+      };
+
       const timeoutTimer = setTimeout(() => {
         if (!settled) {
           settled = true;
+          cleanupChild();
           child.kill('SIGKILL');
-          reject(new Error('ffmpeg effect render timed out'));
+          reject(
+            new SonoraError(
+              'ffmpeg effect render timed out',
+              'INTERNAL_ERROR',
+              504,
+            ),
+          );
         }
       }, this.renderTimeoutMs);
       timeoutTimer.unref();
@@ -1649,21 +1717,31 @@ export class EffectRenderManager {
 
       child.on('error', (err) => {
         clearTimeout(timeoutTimer);
+        cleanupChild();
         if (settled) return;
         settled = true;
-        reject(err);
+        reject(
+          new SonoraError(
+            `Failed to execute ffmpeg effect render: ${err.message}`,
+            'INTERNAL_ERROR',
+            500,
+          ),
+        );
       });
 
       child.on('close', (code) => {
         clearTimeout(timeoutTimer);
+        cleanupChild();
         if (settled) return;
         settled = true;
         if (code === 0) {
           resolve();
         } else {
           reject(
-            new Error(
+            new SonoraError(
               `ffmpeg effect render exited with code ${String(code)}: ${stderrBuf.trim()}`,
+              'INTERNAL_ERROR',
+              500,
             ),
           );
         }

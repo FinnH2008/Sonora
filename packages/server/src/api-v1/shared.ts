@@ -16,6 +16,7 @@ import type {
 } from '@sonora/scanner';
 import type { AuthContext } from '../auth.js';
 import type { JamSessionManager } from '../jam.js';
+import type { LibrarySyncService } from '../library-sync.js';
 
 export function paginateSortedItems<T>(
   items: T[],
@@ -119,6 +120,7 @@ export interface RegisterApiV1RoutesOptions {
   scanManager?: BackgroundScanManager;
   analysisManager?: BackgroundAnalysisManager;
   jamManager?: JamSessionManager;
+  librarySync?: LibrarySyncService;
 }
 
 export interface ApiV1RouteContext {
@@ -131,5 +133,6 @@ export interface ApiV1RouteContext {
   scanManager: BackgroundScanManager;
   analysisManager: BackgroundAnalysisManager;
   jamManager: JamSessionManager;
+  librarySync?: LibrarySyncService | undefined;
   ensureCatalogAnalyzedIfIdle: () => void;
 }

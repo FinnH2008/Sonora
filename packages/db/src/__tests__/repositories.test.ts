@@ -612,5 +612,34 @@ describe('@sonora/db typed repositories', () => {
     db.prepare('DELETE FROM tracks WHERE id = ?').run(t3.id);
     const pruned = repos.catalog.pruneOrphanedEntities();
     expect(pruned.deletedGenres).toBeGreaterThanOrEqual(1);
+
+    // Partial MBID deduplication: missing MBID merges with existing artist/album instead of duplicating
+    const artistWithMbid = repos.catalog.upsertArtist({
+      name: 'Partial MBID Band',
+      mbid: 'mb-band-1',
+    });
+    const artistNoMbid = repos.catalog.upsertArtist({
+      name: 'Partial MBID Band',
+    });
+    expect(artistNoMbid.id).toBe(artistWithMbid.id);
+    expect(artistNoMbid.mbid).toBe('mb-band-1');
+
+    const artistDistinctMbid = repos.catalog.upsertArtist({
+      name: 'Partial MBID Band',
+      mbid: 'mb-band-2',
+    });
+    expect(artistDistinctMbid.id).not.toBe(artistWithMbid.id);
+
+    const albumInitial = repos.catalog.upsertAlbum({
+      title: 'Split Tag Album',
+      albumArtistId: artistWithMbid.id,
+    });
+    const albumUpgraded = repos.catalog.upsertAlbum({
+      title: 'Split Tag Album',
+      albumArtistId: artistWithMbid.id,
+      mbid: 'mb-album-1',
+    });
+    expect(albumUpgraded.id).toBe(albumInitial.id);
+    expect(albumUpgraded.mbid).toBe('mb-album-1');
   });
 });

@@ -45,6 +45,19 @@ export {
   type JamSessionManagerOptions,
 } from './jam.js';
 export {
+  assertAllowedMediaDirectoryPath,
+  checkDirectoryAccess,
+  countAudioFilesDetails,
+  countAudioFilesRecursive,
+  type DirectoryAccessStatus,
+  discoverAudioMountCandidates,
+  FORBIDDEN_SYSTEM_PREFIXES,
+  isForbiddenSystemPath,
+  LibrarySyncService,
+  type LibrarySyncServiceOptions,
+  resolveBrowseRootPath,
+} from './library-sync.js';
+export {
   buildPoliteUserAgent,
   parseLrcContent,
   type ResolveTrackLyricsOptions,

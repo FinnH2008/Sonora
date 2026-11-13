@@ -7,8 +7,9 @@ import {
   type TrackLyrics,
 } from '@sonora/core';
 import type { SonoraRepositories } from '@sonora/db';
-import { resolveSafeMediaPath } from '@sonora/scanner';
+import { resolveRealMediaPath } from '@sonora/scanner';
 import { z } from 'zod';
+import { validateAndResolveExternalUrl } from './url-guard.js';
 
 const LRC_TIMESTAMP_REGEX = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
 const LRC_OFFSET_REGEX = /^\s*\[offset:\s*([+-]?\d+)\s*\]\s*$/i;
@@ -178,7 +179,7 @@ function readSidecarLyricsFile(
   for (const ext of ['.lrc', '.LRC', '.txt', '.TXT']) {
     try {
       const candidateRel = `${baseRel}${ext}`;
-      const fullPath = resolveSafeMediaPath(mediaRoot, candidateRel);
+      const fullPath = resolveRealMediaPath(mediaRoot, candidateRel);
       if (fs.existsSync(fullPath)) {
         const stat = fs.statSync(fullPath);
         if (stat.isFile() && stat.size > 0 && stat.size <= 262_144) {
@@ -271,72 +272,88 @@ export async function resolveTrackLyrics(
   ).replace(/\/+$/, '');
 
   if (lrclibEnabled) {
-    const minIntervalMs = config.NODE_ENV === 'test' ? 20 : 1000;
-    await waitForLrclibRateLimit(minIntervalMs);
-
-    const artistName = track.primaryArtistId
-      ? repos.catalog.getArtistById(track.primaryArtistId).name
-      : 'Unknown Artist';
-    const albumTitle = track.albumId
-      ? repos.catalog.getAlbumById(track.albumId).title
-      : '';
-    const durationSec = Math.max(1, Math.round(track.durationMs / 1000));
-
-    const url = new URL(`${lrclibBaseUrl}/api/get`);
-    url.searchParams.set('track_name', track.title);
-    url.searchParams.set('artist_name', artistName);
-    if (albumTitle) {
-      url.searchParams.set('album_name', albumTitle);
-    }
-    url.searchParams.set('duration', String(durationSec));
-
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
-
+    let safeBaseUrl: string;
     try {
-      const response = await fetch(url.toString(), {
-        method: 'GET',
-        headers: {
-          Accept: 'application/json',
-          'User-Agent': buildPoliteUserAgent(config.APP_NAME),
-        },
-        signal: controller.signal,
+      safeBaseUrl = await validateAndResolveExternalUrl(lrclibBaseUrl, {
+        allowHttp: config.NODE_ENV === 'test',
+        allowPrivateNetwork: config.NODE_ENV === 'test',
+        trustedOrigins: [config.LRCLIB_BASE_URL],
+        skipDnsLookup: config.NODE_ENV === 'test',
+        label: 'LRCLIB base URL',
       });
+    } catch {
+      safeBaseUrl = '';
+    }
 
-      if (response.ok) {
-        const json = (await response.json()) as unknown;
-        const parsedRes = LrclibResponseSchema.safeParse(json);
-        if (parsedRes.success) {
-          const data = parsedRes.data;
-          if (data.instrumental) {
-            return repos.lyrics.upsertCache({
-              trackId,
-              source: 'lrclib',
-              isSynced: false,
-              instrumental: true,
-              rawLyrics: '[Instrumental]',
-              lines: [{ timeMs: 0, text: '♪ Instrumental ♪' }],
-            });
-          }
-          const bestLyrics =
-            data.syncedLyrics?.trim() || data.plainLyrics?.trim() || null;
-          if (bestLyrics) {
-            const parsedLrc = parseLrcContent(bestLyrics);
-            return repos.lyrics.upsertCache({
-              trackId,
-              source: 'lrclib',
-              isSynced: parsedLrc.isSynced,
-              instrumental: false,
-              rawLyrics: bestLyrics,
-              lines: parsedLrc.lines,
-            });
+    if (safeBaseUrl) {
+      const minIntervalMs = config.NODE_ENV === 'test' ? 20 : 1000;
+      await waitForLrclibRateLimit(minIntervalMs);
+
+      const artistName = track.primaryArtistId
+        ? repos.catalog.getArtistById(track.primaryArtistId).name
+        : 'Unknown Artist';
+      const albumTitle = track.albumId
+        ? repos.catalog.getAlbumById(track.albumId).title
+        : '';
+      const durationSec = Math.max(1, Math.round(track.durationMs / 1000));
+
+      const url = new URL(`${safeBaseUrl.replace(/\/+$/, '')}/api/get`);
+      url.searchParams.set('track_name', track.title);
+      url.searchParams.set('artist_name', artistName);
+      if (albumTitle) {
+        url.searchParams.set('album_name', albumTitle);
+      }
+      url.searchParams.set('duration', String(durationSec));
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+
+      try {
+        const response = await fetch(url.toString(), {
+          method: 'GET',
+          redirect: 'error',
+          headers: {
+            Accept: 'application/json',
+            'User-Agent': buildPoliteUserAgent(config.APP_NAME),
+          },
+          signal: controller.signal,
+        });
+
+        if (response.ok) {
+          const json = (await response.json()) as unknown;
+          const parsedRes = LrclibResponseSchema.safeParse(json);
+          if (parsedRes.success) {
+            const data = parsedRes.data;
+            if (data.instrumental) {
+              return repos.lyrics.upsertCache({
+                trackId,
+                source: 'lrclib',
+                isSynced: false,
+                instrumental: true,
+                rawLyrics: '[Instrumental]',
+                lines: [{ timeMs: 0, text: '♪ Instrumental ♪' }],
+              });
+            }
+            const bestLyrics =
+              data.syncedLyrics?.trim() || data.plainLyrics?.trim() || null;
+            if (bestLyrics) {
+              const parsedLrc = parseLrcContent(bestLyrics);
+              return repos.lyrics.upsertCache({
+                trackId,
+                source: 'lrclib',
+                isSynced: parsedLrc.isSynced,
+                instrumental: false,
+                rawLyrics: bestLyrics,
+                lines: parsedLrc.lines,
+              });
+            }
           }
         }
+      } catch {
+        // Network timeout or offline: fall through to negative cache
+      } finally {
+        clearTimeout(timer);
       }
-    } catch {
-      // Network timeout or offline: fall through to negative cache
-    } finally {
-      clearTimeout(timer);
     }
   }
 

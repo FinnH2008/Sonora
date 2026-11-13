@@ -358,6 +358,16 @@ export function registerStreamRoutes(
       ffmpegBinary,
     });
 
+  const activeLiveTranscodes = new Set<LiveTranscodeHandle>();
+
+  app.addHook('onClose', async () => {
+    for (const handle of activeLiveTranscodes) {
+      handle.abort();
+    }
+    activeLiveTranscodes.clear();
+    effectRenderManager.shutdown();
+  });
+
   async function handleStreamRequest(
     request: FastifyRequest<{ Params: { trackId: string } }>,
     reply: FastifyReply,
@@ -369,10 +379,9 @@ export function registerStreamRoutes(
       );
     }
 
-    const track = repos.catalog.getTrackById(request.params.trackId);
-    if (track.deletedAt !== null) {
-      throw new NotFoundError(`Track ${track.id} has been removed`);
-    }
+    const track = repos.catalog.getActiveEnabledTrackById(
+      request.params.trackId,
+    );
 
     const library = repos.libraries.getLibraryById(track.libraryId);
     const safeFilePath = verifySafeLibraryFilePath(
@@ -386,15 +395,20 @@ export function registerStreamRoutes(
     const requestedBitrate = parsedQuery.data.maxBitrate;
     const hasLossyBitrateCap =
       requestedBitrate !== undefined && requestedBitrate < 1411;
-    const isHiResOrLossless =
+    const isSourceLossless = track.codec === 'flac' || track.codec === 'wav';
+    const isDirectPassThrough =
       requestedFormat === 'flac' ||
       requestedFormat === 'hires' ||
       (requestedFormat === 'raw' && !hasLossyBitrateCap) ||
       (requestedBitrate !== undefined && requestedBitrate >= 1411);
-    if (isHiResOrLossless) {
+
+    if (isDirectPassThrough) {
       const contentType = resolveAudioContentType(track.codec, safeFilePath);
       const etag = `"${track.fileHashSha256}-${String(track.fileSizeBytes)}"`;
-      reply.header('X-Sonora-Stream-Quality', 'Hi-Res-Lossless');
+      reply.header(
+        'X-Sonora-Stream-Quality',
+        isSourceLossless ? 'Hi-Res-Lossless' : 'Direct-Play',
+      );
       return serveSeekableAudioFile(
         request,
         reply,
@@ -472,7 +486,9 @@ export function registerStreamRoutes(
       throw err;
     }
 
+    activeLiveTranscodes.add(liveHandle);
     liveHandle.stream.once('close', () => {
+      activeLiveTranscodes.delete(liveHandle);
       request.raw.removeListener('aborted', onDisconnect);
       reply.raw.removeListener('close', onDisconnect);
     });
@@ -496,10 +512,7 @@ export function registerStreamRoutes(
       : null;
     const userId = authUser?.id ?? 'anonymous';
 
-    const track = repos.catalog.getTrackById(request.params.id);
-    if (track.deletedAt !== null) {
-      throw new NotFoundError(`Track ${track.id} has been removed`);
-    }
+    const track = repos.catalog.getActiveEnabledTrackById(request.params.id);
 
     const library = repos.libraries.getLibraryById(track.libraryId);
     const safeFilePath = verifySafeLibraryFilePath(

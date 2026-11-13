@@ -6,71 +6,26 @@ import {
   ForbiddenError,
   NotFoundError,
   type Setting,
+  UpdateLibraryRequestSchema,
   ValidationError,
 } from '@sonora/core';
+import { type ScanProgressSnapshot } from '@sonora/scanner';
 import {
-  type ScanProgressSnapshot,
-  SUPPORTED_AUDIO_EXTENSIONS,
-  writeSyntheticAudioFile,
-} from '@sonora/scanner';
+  assertAllowedMediaDirectoryPath,
+  checkDirectoryAccess,
+  countAudioFilesRecursive,
+  discoverAudioMountCandidates,
+  resolveBrowseRootPath,
+  validatePositiveIntSetting,
+} from '../library-sync.js';
 import type { ApiV1RouteContext } from './shared.js';
 
-const FORBIDDEN_SYSTEM_PREFIXES = [
-  '/etc',
-  '/proc',
-  '/sys',
-  '/dev',
-  '/root',
-  '/bin',
-  '/sbin',
-  '/usr',
-  '/boot',
-  '/var/log',
-  '/windows',
-  '/system32',
-];
-
-export function countAudioFilesRecursive(
-  dirPath: string,
-  maxDepth = 5,
-  maxCount = 10000,
-): number {
-  let count = 0;
-  function walk(currentDir: string, depth: number): void {
-    if (depth > maxDepth || count >= maxCount) {
-      return;
-    }
-    try {
-      const entries = fs.readdirSync(currentDir, { withFileTypes: true });
-      for (const entry of entries) {
-        if (count >= maxCount) {
-          return;
-        }
-        if (entry.name.startsWith('.')) {
-          continue;
-        }
-        if (entry.isFile()) {
-          const ext = path.extname(entry.name).toLowerCase();
-          if (SUPPORTED_AUDIO_EXTENSIONS.has(ext)) {
-            count += 1;
-          }
-        } else if (entry.isDirectory() && depth < maxDepth) {
-          walk(path.join(currentDir, entry.name), depth + 1);
-        }
-      }
-    } catch {
-      // Ignore unreadable directories
-    }
-  }
-  walk(dirPath, 0);
-  return count;
-}
-
-function resolveInsideMediaRoot(
-  mediaRootConfig: string,
+function resolveInsideBrowseRoot(
+  browseRootConfig: string,
   rawSubpath: string,
+  allowCreateRoot: boolean,
 ): {
-  realMediaRoot: string;
+  realBrowseRoot: string;
   realTarget: string;
   relativePath: string;
 } {
@@ -78,70 +33,119 @@ function resolveInsideMediaRoot(
     throw new ForbiddenError('Path contains forbidden null byte');
   }
 
-  const absMediaRoot = path.resolve(mediaRootConfig);
-  if (!fs.existsSync(absMediaRoot)) {
+  const absRoot = path.resolve(browseRootConfig);
+  if (!fs.existsSync(absRoot) && allowCreateRoot) {
     try {
-      fs.mkdirSync(absMediaRoot, { recursive: true });
+      fs.mkdirSync(absRoot, { recursive: true });
     } catch {
-      throw new NotFoundError('Configured MEDIA_ROOT does not exist on disk');
+      // Root parent may be read-only (:ro mount or system dir); access check handles below
     }
   }
-  const realMediaRoot = fs.realpathSync(absMediaRoot);
+
+  const rootAccess = checkDirectoryAccess(absRoot);
+  if (!rootAccess.exists) {
+    throw new NotFoundError('Configured media root does not exist on disk');
+  }
+  if (!rootAccess.readable) {
+    throw new ForbiddenError(
+      `Permission denied accessing directory '${absRoot}' (${rootAccess.errorCode ?? 'EACCES'})`,
+    );
+  }
+
+  const realBrowseRoot = fs.realpathSync(absRoot);
+  assertAllowedMediaDirectoryPath(realBrowseRoot);
 
   const trimmed = rawSubpath.trim();
   const rawSegments = trimmed.split(/[\\/]+/);
   if (rawSegments.includes('..')) {
-    throw new ForbiddenError('Path traversal outside MEDIA_ROOT is forbidden');
+    throw new ForbiddenError('Path traversal outside media root is forbidden');
   }
 
   const candidate =
     trimmed === '' || trimmed === '.' || trimmed === '/'
-      ? realMediaRoot
+      ? realBrowseRoot
       : path.isAbsolute(trimmed)
         ? path.resolve(trimmed)
-        : path.resolve(realMediaRoot, trimmed);
+        : path.resolve(realBrowseRoot, trimmed);
 
-  const relCandidate = path.relative(realMediaRoot, candidate);
+  const relCandidate = path.relative(realBrowseRoot, candidate);
   if (
     relCandidate === '..' ||
     relCandidate.startsWith(`..${path.sep}`) ||
     path.isAbsolute(relCandidate)
   ) {
     throw new ForbiddenError(
-      'Requested directory escapes configured MEDIA_ROOT',
+      'Requested directory escapes configured media root',
     );
   }
 
   let stat: fs.Stats;
   try {
     stat = fs.statSync(candidate);
-  } catch {
-    throw new NotFoundError('Requested directory does not exist in MEDIA_ROOT');
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | undefined)?.code;
+    if (code === 'EACCES' || code === 'EPERM') {
+      throw new ForbiddenError(
+        `Permission denied accessing directory '${candidate}'`,
+      );
+    }
+    throw new NotFoundError('Requested directory does not exist in media root');
   }
 
   if (!stat.isDirectory()) {
     throw new ValidationError('Requested path is not a directory');
   }
 
-  const realTarget = fs.realpathSync(candidate);
-  const relReal = path.relative(realMediaRoot, realTarget);
+  let realTarget: string;
+  try {
+    realTarget = fs.realpathSync(candidate);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | undefined)?.code;
+    if (code === 'EACCES' || code === 'EPERM') {
+      throw new ForbiddenError(
+        `Permission denied resolving directory '${candidate}'`,
+      );
+    }
+    throw new NotFoundError('Requested directory does not exist in media root');
+  }
+
+  const relReal = path.relative(realBrowseRoot, realTarget);
   if (
     relReal === '..' ||
     relReal.startsWith(`..${path.sep}`) ||
     path.isAbsolute(relReal)
   ) {
     throw new ForbiddenError(
-      'Symbolic link target escapes configured MEDIA_ROOT',
+      'Symbolic link target escapes configured media root',
     );
   }
+
+  assertAllowedMediaDirectoryPath(realTarget);
 
   const normalizedRel = relReal === '' ? '' : relReal.split(path.sep).join('/');
 
   return {
-    realMediaRoot,
+    realBrowseRoot,
     realTarget,
     relativePath: normalizedRel,
   };
+}
+
+function canonicalizeLibraryTarget(targetPath: string): string {
+  if (fs.existsSync(targetPath)) {
+    return fs.realpathSync(targetPath);
+  }
+  let cursor = path.dirname(targetPath);
+  const remainder: string[] = [path.basename(targetPath)];
+  while (!fs.existsSync(cursor)) {
+    const parent = path.dirname(cursor);
+    if (parent === cursor) {
+      return targetPath;
+    }
+    remainder.unshift(path.basename(cursor));
+    cursor = parent;
+  }
+  return path.join(fs.realpathSync(cursor), ...remainder);
 }
 
 export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
@@ -153,10 +157,23 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
     requireAdmin,
     scanManager,
     analysisManager,
+    librarySync,
   } = ctx;
+
+  // Admin: Mounted Volume Discovery & Safe Folder Browser
+  app.get(
+    '/api/v1/admin/fs/roots',
+    { preHandler: requireAdmin },
+    async (_request, reply) => {
+      const existingLibraries = repos.libraries.listLibraries();
+      const roots = discoverAudioMountCandidates(config, existingLibraries);
+      return reply.status(200).send({ roots });
+    },
+  );
 
   const BrowseFsQuerySchema = z.object({
     path: z.string().optional().default(''),
+    root: z.string().trim().min(1).optional(),
   });
 
   app.get(
@@ -168,8 +185,19 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
         throw new ValidationError('Invalid browse path query');
       }
 
-      const { realMediaRoot, realTarget, relativePath } =
-        resolveInsideMediaRoot(config.MEDIA_ROOT, parsed.data.path);
+      const existingLibraries = repos.libraries.listLibraries();
+      const { rootId, rootPath } = resolveBrowseRootPath({
+        config,
+        existingLibraries,
+        rootIdOrPath: parsed.data.root,
+      });
+
+      const { realBrowseRoot, realTarget, relativePath } =
+        resolveInsideBrowseRoot(
+          rootPath,
+          parsed.data.path,
+          rootId === 'media_root',
+        );
 
       const parentRelativePath =
         relativePath === ''
@@ -178,7 +206,19 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
             ? ''
             : path.posix.dirname(relativePath);
 
-      const entries = fs.readdirSync(realTarget, { withFileTypes: true });
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(realTarget, { withFileTypes: true });
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException | undefined)?.code;
+        if (code === 'EACCES' || code === 'EPERM') {
+          throw new ForbiddenError(
+            `Permission denied reading directory '${realTarget}' (${code})`,
+          );
+        }
+        throw new NotFoundError('Requested directory could not be read');
+      }
+
       const directories: Array<{
         name: string;
         fullPath: string;
@@ -200,7 +240,7 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
             continue;
           }
           const childReal = fs.realpathSync(childCandidate);
-          const childRel = path.relative(realMediaRoot, childReal);
+          const childRel = path.relative(realBrowseRoot, childReal);
           if (
             childRel === '..' ||
             childRel.startsWith(`..${path.sep}`) ||
@@ -208,6 +248,7 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
           ) {
             continue;
           }
+          assertAllowedMediaDirectoryPath(childReal);
           const normalizedChildRel = childRel.split(path.sep).join('/');
           directories.push({
             name: entry.name,
@@ -223,7 +264,8 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
       directories.sort((a, b) => a.name.localeCompare(b.name));
 
       return reply.status(200).send({
-        mediaRoot: realMediaRoot,
+        rootId,
+        mediaRoot: realBrowseRoot,
         currentPath: realTarget,
         relativePath,
         parentRelativePath,
@@ -266,23 +308,6 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
         ? path.resolve(rawRoot)
         : path.resolve(config.MEDIA_ROOT, rawRoot);
 
-      const canonicalizeTarget = (targetPath: string): string => {
-        if (fs.existsSync(targetPath)) {
-          return fs.realpathSync(targetPath);
-        }
-        let cursor = path.dirname(targetPath);
-        const remainder: string[] = [path.basename(targetPath)];
-        while (!fs.existsSync(cursor)) {
-          const parent = path.dirname(cursor);
-          if (parent === cursor) {
-            return targetPath;
-          }
-          remainder.unshift(path.basename(cursor));
-          cursor = parent;
-        }
-        return path.join(fs.realpathSync(cursor), ...remainder);
-      };
-
       const absMediaRoot = path.resolve(config.MEDIA_ROOT);
       if (!fs.existsSync(absMediaRoot)) {
         try {
@@ -299,28 +324,18 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
         }
       }
 
-      const resolvedRoot = canonicalizeTarget(candidateRoot);
-      const assertAllowedPath = (targetPath: string): void => {
-        const normalizedPosix = targetPath
-          .replace(/\\/g, '/')
-          .replace(/^[a-zA-Z]:/, '')
-          .replace(/\/+$/, '')
-          .toLowerCase();
-        for (const prefix of FORBIDDEN_SYSTEM_PREFIXES) {
-          const lowerPrefix = prefix.toLowerCase();
-          if (
-            normalizedPosix === lowerPrefix ||
-            normalizedPosix.startsWith(`${lowerPrefix}/`)
-          ) {
-            throw new ForbiddenError(
-              `Library rootPath '${targetPath}' is a restricted system directory`,
-            );
-          }
-        }
-      };
+      const resolvedRoot = canonicalizeLibraryTarget(candidateRoot);
+      assertAllowedMediaDirectoryPath(rawRoot.replace(/\/+$/, ''));
+      assertAllowedMediaDirectoryPath(resolvedRoot);
 
-      assertAllowedPath(rawRoot.replace(/\/+$/, ''));
-      assertAllowedPath(resolvedRoot);
+      if (fs.existsSync(resolvedRoot)) {
+        const access = checkDirectoryAccess(resolvedRoot);
+        if (!access.readable) {
+          throw new ForbiddenError(
+            `Permission denied reading directory '${resolvedRoot}' (${access.errorCode ?? 'EACCES'})`,
+          );
+        }
+      }
 
       const existingLibraries = repos.libraries.listLibraries();
       const existingByPath = existingLibraries.find(
@@ -330,11 +345,21 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
         const library =
           parsed.data.isEnabled !== undefined &&
           existingByPath.isEnabled !== parsed.data.isEnabled
-            ? repos.libraries.setEnabled(
-                existingByPath.id,
-                parsed.data.isEnabled,
-              )
+            ? repos.libraries.updateLibrary(existingByPath.id, {
+                isEnabled: parsed.data.isEnabled,
+              })
             : existingByPath;
+        librarySync?.refresh();
+        if (parsed.data.autoScan === true && library.isEnabled) {
+          void scanManager
+            .triggerScan(library.id, authCtx.user.id)
+            .catch((err: unknown) => {
+              request.log.warn(
+                { err, libraryId: library.id },
+                'Auto-scan after library registration failed',
+              );
+            });
+        }
         return reply.status(201).send({ library });
       }
 
@@ -358,28 +383,43 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
         metadata: { name: library.name, rootPath: library.rootPath },
       });
 
+      librarySync?.refresh();
+
+      if (parsed.data.autoScan === true && library.isEnabled) {
+        void scanManager
+          .triggerScan(library.id, authCtx.user.id)
+          .catch((err: unknown) => {
+            request.log.warn(
+              { err, libraryId: library.id },
+              'Auto-scan after library creation failed',
+            );
+          });
+      }
+
       return reply.status(201).send({ library });
     },
   );
-
-  const UpdateLibraryBodySchema = z.object({
-    isEnabled: z.boolean(),
-  });
 
   app.patch<{ Params: { id: string } }>(
     '/api/v1/admin/libraries/:id',
     { preHandler: requireAdmin },
     async (request, reply) => {
       const authCtx = authenticateRequest(request);
-      const parsed = UpdateLibraryBodySchema.safeParse(request.body ?? {});
+      const parsed = UpdateLibraryRequestSchema.safeParse(request.body ?? {});
       if (!parsed.success) {
-        throw new ValidationError('Boolean isEnabled field is required');
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
       }
 
-      const updated = repos.libraries.setEnabled(
-        request.params.id,
-        parsed.data.isEnabled,
-      );
+      const updated = repos.libraries.updateLibrary(request.params.id, {
+        ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
+        ...(parsed.data.isEnabled !== undefined
+          ? { isEnabled: parsed.data.isEnabled }
+          : {}),
+      });
+
+      librarySync?.refresh();
 
       repos.auditLog.append({
         actorUserId: authCtx.user.id,
@@ -401,6 +441,8 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
       const authCtx = authenticateRequest(request);
       const removed = repos.libraries.deleteLibrary(request.params.id);
 
+      librarySync?.refresh();
+
       repos.auditLog.append({
         actorUserId: authCtx.user.id,
         action: 'admin.library_deleted',
@@ -411,180 +453,6 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
       });
 
       return reply.status(200).send({ deleted: true, library: removed });
-    },
-  );
-
-  app.post(
-    '/api/v1/admin/libraries/demo',
-    { preHandler: requireAdmin },
-    async (request, reply) => {
-      const authCtx = authenticateRequest(request);
-      const demoRoot = path.resolve(config.MEDIA_ROOT, 'demo-studio-library');
-      fs.mkdirSync(demoRoot, { recursive: true });
-
-      const demoFixtures = [
-        {
-          relPath: 'Kiasmos/Blurred Studio Sessions/01 - Looped Horizon.wav',
-          title: 'Looped Horizon',
-          artists: ['Kiasmos', 'Ólafur Arnalds'],
-          albumArtist: 'Kiasmos',
-          album: 'Blurred Studio Sessions',
-          trackNumber: 1,
-          discNumber: 1,
-          year: 2024,
-          genres: ['Electronic', 'Ambient'],
-          durationMs: 4200,
-          frequencyHz: 440,
-          chordFrequenciesHz: [220, 261.63, 329.63], // A minor
-          pulseBpm: 122,
-          amplitudeScale: 0.45,
-          replaygainTrackGainDb: -4.2,
-          replaygainTrackPeak: 0.912,
-          lyrics:
-            '[ar:Kiasmos]\n[ti:Looped Horizon]\n[00:00.00]Warm analog pulse across the northern bay\n[00:01.40]Drifting sub-bass under glacial skies\n[00:02.80]Echoes folding into midnight tape',
-          sidecarLrc: null,
-        },
-        {
-          relPath: 'Kiasmos/Blurred Studio Sessions/02 - Burnt Tape Dub.wav',
-          title: 'Burnt Tape Dub',
-          artists: ['Kiasmos'],
-          albumArtist: 'Kiasmos',
-          album: 'Blurred Studio Sessions',
-          trackNumber: 2,
-          discNumber: 1,
-          year: 2024,
-          genres: ['Electronic', 'Minimal'],
-          durationMs: 3800,
-          frequencyHz: 523.25,
-          chordFrequenciesHz: [220, 261.63, 329.63, 440], // A minor
-          pulseBpm: 124,
-          amplitudeScale: 0.5,
-          replaygainTrackGainDb: -3.8,
-          replaygainTrackPeak: 0.945,
-          lyrics: undefined,
-          sidecarLrc:
-            '[ar:Kiasmos]\n[ti:Burnt Tape Dub]\n[00:00.00]Saturated reel-to-reel dub delay\n[00:01.30]Filtered transients in the control room\n[00:02.50]Fading out into warm hiss',
-        },
-        {
-          relPath: 'Nils Frahm/Tripping With Nils/01 - Enters.wav',
-          title: 'Enters',
-          artists: ['Nils Frahm'],
-          albumArtist: 'Nils Frahm',
-          album: 'Tripping With Nils',
-          trackNumber: 1,
-          discNumber: 1,
-          year: 2021,
-          genres: ['Modern Classical', 'Ambient'],
-          durationMs: 4500,
-          frequencyHz: 329.63,
-          chordFrequenciesHz: [261.63, 329.63, 392.0], // C major
-          pulseBpm: 96,
-          amplitudeScale: 0.3,
-          replaygainTrackGainDb: -5.1,
-          replaygainTrackPeak: 0.884,
-          lyrics:
-            '[ar:Nils Frahm]\n[ti:Enters]\n[00:00.00]Felt hammers softly strike the upright strings\n[00:01.50]Resonance blooming through the wooden hall\n[00:03.00]Stillness between every arpeggio',
-          sidecarLrc: null,
-        },
-        {
-          relPath: 'Nils Frahm/Tripping With Nils/02 - Sunson (Live Cut).wav',
-          title: 'Sunson (Live Cut)',
-          artists: ['Nils Frahm'],
-          albumArtist: 'Nils Frahm',
-          album: 'Tripping With Nils',
-          trackNumber: 2,
-          discNumber: 2,
-          year: 2021,
-          genres: ['Modern Classical', 'Electronic'],
-          durationMs: 4000,
-          frequencyHz: 392.0,
-          chordFrequenciesHz: [196.0, 246.94, 293.66], // G major
-          pulseBpm: 128,
-          amplitudeScale: 0.48,
-          replaygainTrackGainDb: -4.6,
-          replaygainTrackPeak: 0.901,
-          lyrics: undefined,
-          sidecarLrc: null,
-        },
-        {
-          relPath: 'Hania Rani/On Giacometti/01 - Spring.wav',
-          title: 'Spring',
-          artists: ['Hania Rani'],
-          albumArtist: 'Hania Rani',
-          album: 'On Giacometti',
-          trackNumber: 1,
-          discNumber: 1,
-          year: 2023,
-          genres: ['Modern Classical', 'Piano'],
-          durationMs: 4600,
-          frequencyHz: 293.66,
-          chordFrequenciesHz: [261.63, 329.63, 392.0], // C major
-          pulseBpm: 92,
-          amplitudeScale: 0.26,
-          replaygainTrackGainDb: -6.0,
-          replaygainTrackPeak: 0.85,
-          lyrics:
-            '[ar:Hania Rani]\n[ti:Spring]\n[00:00.00]Morning light across the alpine studio\n[00:01.60]Delicate piano harmonics in C major\n[00:03.10]Melting snow and quiet breath',
-          sidecarLrc: null,
-        },
-      ];
-
-      for (const item of demoFixtures) {
-        const fullAudioPath = path.join(demoRoot, item.relPath);
-        writeSyntheticAudioFile(fullAudioPath, {
-          title: item.title,
-          artists: item.artists,
-          albumArtist: item.albumArtist,
-          album: item.album,
-          trackNumber: item.trackNumber,
-          discNumber: item.discNumber,
-          year: item.year,
-          genres: item.genres,
-          durationMs: item.durationMs,
-          sampleRateHz: 48000,
-          channels: 1,
-          frequencyHz: item.frequencyHz,
-          chordFrequenciesHz: item.chordFrequenciesHz,
-          pulseBpm: item.pulseBpm,
-          amplitudeScale: item.amplitudeScale,
-          replaygainTrackGainDb: item.replaygainTrackGainDb,
-          replaygainTrackPeak: item.replaygainTrackPeak,
-          lyrics: item.lyrics,
-        });
-        if (item.sidecarLrc) {
-          const lrcPath = fullAudioPath.replace(/\.wav$/i, '.lrc');
-          fs.writeFileSync(lrcPath, item.sidecarLrc, 'utf8');
-        }
-      }
-
-      const existing = repos.libraries
-        .listLibraries()
-        .find((lib) => lib.rootPath === demoRoot);
-      const library =
-        existing ??
-        repos.libraries.createLibrary({
-          name: 'Studio Reference Library (CC0)',
-          rootPath: demoRoot,
-          isEnabled: true,
-        });
-
-      repos.auditLog.append({
-        actorUserId: authCtx.user.id,
-        action: 'admin.demo_library_seeded',
-        targetType: 'library',
-        targetId: library.id,
-        ipAddress: request.ip,
-        metadata: { rootPath: demoRoot, trackCount: demoFixtures.length },
-      });
-
-      const scanRun = await scanManager.triggerScan(
-        library.id,
-        authCtx.user.id,
-      );
-      if (analysisManager.isEnabled()) {
-        void analysisManager.start();
-      }
-      return reply.status(201).send({ library, scanRun });
     },
   );
 
@@ -643,6 +511,7 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
       return reply.status(200).send({
         scanRuns,
         activeProgress,
+        syncStatus: librarySync?.getStatus() ?? null,
       });
     },
   );
@@ -713,16 +582,44 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
         }
       }
 
-      const nextValue =
+      let nextValue: unknown =
         isSecretSettingKey(key) && parsed.data.value === '[REDACTED]'
           ? ''
           : parsed.data.value;
+
+      if (key === 'scan.schedule_interval_minutes') {
+        nextValue = validatePositiveIntSetting(
+          nextValue,
+          0,
+          10_080,
+          'scan.schedule_interval_minutes',
+        );
+      } else if (key === 'scan.watcher_enabled' || key === 'analysis.enabled') {
+        if (typeof nextValue === 'boolean') {
+          // keep boolean
+        } else if (nextValue === 'true' || nextValue === 'false') {
+          nextValue = nextValue === 'true';
+        } else {
+          throw new ValidationError(
+            `Setting '${key}' requires a boolean value`,
+          );
+        }
+      }
 
       const setting = repos.settings.setSetting(
         key,
         nextValue,
         authCtx.user.id,
       );
+
+      if (key === 'analysis.enabled') {
+        analysisManager.setEnabled(Boolean(nextValue));
+      } else if (
+        key === 'scan.watcher_enabled' ||
+        key === 'scan.schedule_interval_minutes'
+      ) {
+        librarySync?.refresh();
+      }
 
       repos.auditLog.append({
         actorUserId: authCtx.user.id,

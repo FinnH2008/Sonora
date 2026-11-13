@@ -55,6 +55,8 @@ export {
   GenerateAiPlaylistRequestSchema,
   type GenerateAiPlaylistResponse,
   GenerateAiPlaylistResponseSchema,
+  type GenresListQuery,
+  GenresListQuerySchema,
   type GenreSummary,
   GenreSummarySchema,
   type HourlyListenStat,

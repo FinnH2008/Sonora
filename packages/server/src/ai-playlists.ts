@@ -161,7 +161,7 @@ function extractJsonObject(rawContent: string): unknown {
       const candidate = strippedFence.slice(firstBrace, lastBrace + 1);
       return JSON.parse(candidate);
     }
-    throw new Error('Response is not valid JSON');
+    throw new ValidationError('Response is not valid JSON');
   }
 }
 

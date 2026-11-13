@@ -3,22 +3,56 @@ import path from 'node:path';
 import { z } from 'zod';
 import {
   AlbumsListQuerySchema,
+  ArtistsListQuerySchema,
   buildOpenApiV1Spec,
-  CursorPaginationQuerySchema,
+  decodePaginationCursor,
+  encodePaginationCursor,
+  FolderBrowseQuerySchema,
+  GenresListQuerySchema,
   NotFoundError,
+  type PaginatedResponse,
   SearchQuerySchema,
   SimilarTracksQuerySchema,
-  type Track,
   TrackLyricsQuerySchema,
   TracksListQuerySchema,
   ValidationError,
 } from '@sonora/core';
 import { resolveTrackLyrics } from '../lyrics.js';
-import {
-  type ApiV1RouteContext,
-  paginateSortedItems,
-  resolveCoverVariantPath,
-} from './shared.js';
+import { type ApiV1RouteContext, resolveCoverVariantPath } from './shared.js';
+
+function parseSqlOffsetCursor(cursor: string | undefined): number {
+  if (!cursor) {
+    return 0;
+  }
+  const decoded = decodePaginationCursor(cursor);
+  if (decoded.sortKey !== 'offset') {
+    throw new ValidationError('Invalid pagination cursor');
+  }
+  const offset = Number(decoded.id);
+  if (!Number.isInteger(offset) || offset < 0) {
+    throw new ValidationError('Invalid pagination cursor');
+  }
+  return offset;
+}
+
+function buildOffsetPaginatedResult<T>(
+  rowsWithLookahead: T[],
+  offset: number,
+  limit: number,
+): PaginatedResponse<T> {
+  const hasMore = rowsWithLookahead.length > limit;
+  const items = hasMore ? rowsWithLookahead.slice(0, limit) : rowsWithLookahead;
+  const nextCursor = hasMore
+    ? encodePaginationCursor({
+        sortKey: 'offset',
+        id: String(offset + limit),
+      })
+    : null;
+  return {
+    items,
+    nextCursor,
+  };
+}
 
 export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
   const {
@@ -36,28 +70,60 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
     return reply.status(200).send(spec);
   });
 
-  // Catalog: Artists
+  // Enabled Libraries & Relative Folder Browsing (Plex-parity multi-library view)
   app.get(
-    '/api/v1/artists',
+    '/api/v1/libraries',
+    { preHandler: requireAuth },
+    async (_request, reply) => {
+      const libraries = repos.libraries.listPublicLibrarySummaries();
+      return reply.status(200).send({ libraries });
+    },
+  );
+
+  app.get(
+    '/api/v1/folders',
     { preHandler: requireAuth },
     async (request, reply) => {
-      const parsed = CursorPaginationQuerySchema.safeParse(request.query ?? {});
+      const parsed = FolderBrowseQuerySchema.safeParse(request.query ?? {});
       if (!parsed.success) {
         throw new ValidationError(
           parsed.error.issues.map((i) => i.message).join('; '),
         );
       }
 
-      const allArtists = repos.catalog.listArtists();
-      const page = paginateSortedItems(
-        allArtists,
-        (a) => a.sortName ?? a.normalizedName,
-        (a) => a.id,
-        parsed.data.cursor,
-        parsed.data.limit,
-      );
+      const result = repos.catalog.browseFolder({
+        libraryId: parsed.data.libraryId,
+        path: parsed.data.path,
+      });
+      return reply.status(200).send(result);
+    },
+  );
 
-      return reply.status(200).send(page);
+  // Catalog: Artists (SQL-filtered & sorted with SQL offset cursor pagination)
+  app.get(
+    '/api/v1/artists',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const parsed = ArtistsListQuerySchema.safeParse(request.query ?? {});
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      const offset = parseSqlOffsetCursor(parsed.data.cursor);
+      const limit = parsed.data.limit;
+      const rows = repos.catalog.listArtists({
+        libraryId: parsed.data.libraryId,
+        q: parsed.data.q,
+        sortBy: parsed.data.sortBy,
+        limit: limit + 1,
+        offset,
+      });
+
+      return reply
+        .status(200)
+        .send(buildOffsetPaginatedResult(rows, offset, limit));
     },
   );
 
@@ -66,6 +132,9 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
     { preHandler: requireAuth },
     async (request, reply) => {
       const artist = repos.catalog.getArtistById(request.params.id);
+      if (!repos.catalog.hasActiveEnabledTracksForArtist(artist.id)) {
+        throw new NotFoundError(`Artist ${artist.id} not found`);
+      }
       const albums = repos.catalog.listAlbumsForArtist(artist.id);
       const tracks = repos.catalog.listTracksForArtist(artist.id);
 
@@ -77,7 +146,7 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
     },
   );
 
-  // Catalog: Albums
+  // Catalog: Albums (SQL-filtered & sorted)
   app.get(
     '/api/v1/albums',
     { preHandler: requireAuth },
@@ -89,37 +158,23 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
         );
       }
 
-      let albums = parsed.data.artistId
-        ? repos.catalog.listAlbumsForArtist(parsed.data.artistId)
-        : repos.catalog.listAlbums();
+      const offset = parseSqlOffsetCursor(parsed.data.cursor);
+      const limit = parsed.data.limit;
+      const rows = repos.catalog.listAlbums({
+        artistId: parsed.data.artistId,
+        genreId: parsed.data.genreId,
+        libraryId: parsed.data.libraryId,
+        q: parsed.data.q,
+        year: parsed.data.year,
+        isCompilation: parsed.data.isCompilation,
+        sortBy: parsed.data.sortBy,
+        limit: limit + 1,
+        offset,
+      });
 
-      if (parsed.data.genreId) {
-        const targetGenreId = parsed.data.genreId;
-        const activeTracks = repos.catalog.listActiveTracks();
-        const matchingAlbumIds = new Set<string>();
-        for (const t of activeTracks) {
-          if (!t.albumId) continue;
-          const genres = repos.catalog.getTrackGenres(t.id);
-          if (
-            genres.some(
-              (g) => g.id === targetGenreId || g.name === targetGenreId,
-            )
-          ) {
-            matchingAlbumIds.add(t.albumId);
-          }
-        }
-        albums = albums.filter((al) => matchingAlbumIds.has(al.id));
-      }
-
-      const page = paginateSortedItems(
-        albums,
-        (al) => al.sortTitle ?? al.normalizedTitle,
-        (al) => al.id,
-        parsed.data.cursor,
-        parsed.data.limit,
-      );
-
-      return reply.status(200).send(page);
+      return reply
+        .status(200)
+        .send(buildOffsetPaginatedResult(rows, offset, limit));
     },
   );
 
@@ -128,6 +183,12 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
     { preHandler: requireAuth },
     async (request, reply) => {
       const album = repos.catalog.getAlbumById(request.params.id);
+      if (
+        repos.catalog.hasAnyTracksForAlbum(album.id) &&
+        !repos.catalog.hasActiveEnabledTracksForAlbum(album.id)
+      ) {
+        throw new NotFoundError(`Album ${album.id} not found`);
+      }
       const artists = repos.catalog.getAlbumArtists(album.id);
       const tracks = repos.catalog.listTracksForAlbum(album.id);
 
@@ -139,7 +200,7 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
     },
   );
 
-  // Catalog: Tracks
+  // Catalog: Tracks (SQL-filtered & sorted)
   app.get(
     '/api/v1/tracks',
     { preHandler: requireAuth },
@@ -151,34 +212,22 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
         );
       }
 
-      let tracks: Track[];
-      if (parsed.data.albumId) {
-        tracks = repos.catalog.listTracksForAlbum(parsed.data.albumId);
-      } else if (parsed.data.artistId) {
-        tracks = repos.catalog.listTracksForArtist(parsed.data.artistId);
-      } else {
-        tracks = repos.catalog.listActiveTracks();
-      }
+      const offset = parseSqlOffsetCursor(parsed.data.cursor);
+      const limit = parsed.data.limit;
+      const rows = repos.catalog.listActiveTracks({
+        albumId: parsed.data.albumId,
+        artistId: parsed.data.artistId,
+        genreId: parsed.data.genreId,
+        libraryId: parsed.data.libraryId,
+        q: parsed.data.q,
+        sortBy: parsed.data.sortBy,
+        limit: limit + 1,
+        offset,
+      });
 
-      if (parsed.data.genreId) {
-        const targetGenre = parsed.data.genreId;
-        tracks = tracks.filter((t) =>
-          repos.catalog
-            .getTrackGenres(t.id)
-            .some((g) => g.id === targetGenre || g.name === targetGenre),
-        );
-      }
-
-      const page = paginateSortedItems(
-        tracks,
-        (t) =>
-          `${t.albumId ?? ''}:${String(t.discNumber).padStart(4, '0')}:${String(t.trackNumber ?? 9999).padStart(4, '0')}:${t.title.toLowerCase()}`,
-        (t) => t.id,
-        parsed.data.cursor,
-        parsed.data.limit,
-      );
-
-      return reply.status(200).send(page);
+      return reply
+        .status(200)
+        .send(buildOffsetPaginatedResult(rows, offset, limit));
     },
   );
 
@@ -186,10 +235,7 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
     '/api/v1/tracks/:id',
     { preHandler: requireAuth },
     async (request, reply) => {
-      const track = repos.catalog.getTrackById(request.params.id);
-      if (track.deletedAt !== null) {
-        throw new NotFoundError(`Track ${track.id} not found`);
-      }
+      const track = repos.catalog.getActiveEnabledTrackById(request.params.id);
       const artists = repos.catalog.getTrackArtists(track.id);
       const genres = repos.catalog.getTrackGenres(track.id);
 
@@ -206,10 +252,7 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
     '/api/v1/tracks/:id/features',
     { preHandler: requireAuth },
     async (request, reply) => {
-      const track = repos.catalog.getTrackById(request.params.id);
-      if (track.deletedAt !== null) {
-        throw new NotFoundError(`Track ${request.params.id} not found`);
-      }
+      const track = repos.catalog.getActiveEnabledTrackById(request.params.id);
 
       let features = repos.audioFeatures.getByTrackId(track.id);
       if (
@@ -247,10 +290,7 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
         );
       }
 
-      const track = repos.catalog.getTrackById(request.params.id);
-      if (track.deletedAt !== null) {
-        throw new NotFoundError(`Track ${request.params.id} not found`);
-      }
+      const track = repos.catalog.getActiveEnabledTrackById(request.params.id);
 
       let seedFeatures = repos.audioFeatures.getByTrackId(track.id);
       if (
@@ -289,8 +329,9 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
         throw new ValidationError('Invalid lyrics query parameters');
       }
 
+      const track = repos.catalog.getActiveEnabledTrackById(request.params.id);
       const lyrics = await resolveTrackLyrics({
-        trackId: request.params.id,
+        trackId: track.id,
         refresh: Boolean(parsedQuery.data.refresh),
         config,
         repos,
@@ -304,8 +345,15 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
   app.get(
     '/api/v1/genres',
     { preHandler: requireAuth },
-    async (_request, reply) => {
-      const genres = repos.catalog.listGenresWithCounts();
+    async (request, reply) => {
+      const parsed = GenresListQuerySchema.safeParse(request.query ?? {});
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      const genres = repos.catalog.listGenresWithCounts(parsed.data.libraryId);
       return reply.status(200).send({ genres });
     },
   );
@@ -322,10 +370,10 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
         );
       }
 
-      const { q, limit } = parsed.data;
-      const tracks = repos.catalog.searchTracks(q, limit);
-      const albums = repos.catalog.searchAlbums(q, limit);
-      const artists = repos.catalog.searchArtists(q, limit);
+      const { q, limit, libraryId } = parsed.data;
+      const tracks = repos.catalog.searchTracks(q, limit, libraryId);
+      const albums = repos.catalog.searchAlbums(q, limit, libraryId);
+      const artists = repos.catalog.searchArtists(q, limit, libraryId);
 
       return reply.status(200).send({
         query: q,
@@ -356,10 +404,16 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
 
       try {
         const album = repos.catalog.getAlbumById(entityId);
+        if (
+          repos.catalog.hasAnyTracksForAlbum(album.id) &&
+          !repos.catalog.hasActiveEnabledTracksForAlbum(album.id)
+        ) {
+          throw new NotFoundError(`Album ${album.id} not found`);
+        }
         coverArtFilename = album.coverArtPath;
       } catch {
         try {
-          const track = repos.catalog.getTrackById(entityId);
+          const track = repos.catalog.getActiveEnabledTrackById(entityId);
           coverArtFilename = track.coverArtPath;
           if (!coverArtFilename && track.albumId) {
             const album = repos.catalog.getAlbumById(track.albumId);

@@ -19,6 +19,11 @@ export interface OpenApiSpec {
   paths: Record<string, unknown>;
 }
 
+const SORT_BY_SCHEMA = {
+  type: 'string',
+  enum: ['default', 'alphabetical', 'recent', 'year', 'most_played', 'quality'],
+} as const;
+
 export function buildOpenApiV1Spec(
   appName: string = DEFAULT_APP_NAME,
 ): OpenApiSpec {
@@ -69,6 +74,62 @@ export function buildOpenApiV1Spec(
                 message: { type: 'string' },
               },
             },
+          },
+        },
+        LibraryPublicSummary: {
+          type: 'object',
+          required: [
+            'id',
+            'name',
+            'isEnabled',
+            'trackCount',
+            'albumCount',
+            'createdAt',
+            'updatedAt',
+          ],
+          properties: {
+            id: { type: 'string' },
+            name: { type: 'string' },
+            isEnabled: { type: 'boolean' },
+            lastScannedAt: { type: ['string', 'null'], format: 'date-time' },
+            trackCount: { type: 'integer' },
+            albumCount: { type: 'integer' },
+            createdAt: { type: 'string', format: 'date-time' },
+            updatedAt: { type: 'string', format: 'date-time' },
+          },
+        },
+        FsMountRoot: {
+          type: 'object',
+          required: [
+            'id',
+            'label',
+            'path',
+            'source',
+            'exists',
+            'readable',
+            'directAudioFileCount',
+            'audioFileCount',
+          ],
+          properties: {
+            id: { type: 'string' },
+            label: { type: 'string' },
+            path: { type: 'string' },
+            source: {
+              type: 'string',
+              enum: [
+                'media_root',
+                'extra_root',
+                'system_mount',
+                'mounted_subdir',
+                'library',
+              ],
+            },
+            exists: { type: 'boolean' },
+            readable: { type: 'boolean' },
+            errorCode: { type: ['string', 'null'] },
+            directAudioFileCount: { type: 'integer' },
+            audioFileCount: { type: 'integer' },
+            alreadyRegisteredLibraryId: { type: ['string', 'null'] },
           },
         },
         Artist: {
@@ -184,11 +245,12 @@ export function buildOpenApiV1Spec(
         },
         GenreSummary: {
           type: 'object',
-          required: ['id', 'name', 'trackCount'],
+          required: ['id', 'name', 'trackCount', 'albumCount'],
           properties: {
             id: { type: 'string' },
             name: { type: 'string' },
             trackCount: { type: 'integer' },
+            albumCount: { type: 'integer' },
           },
         },
       },
@@ -205,10 +267,39 @@ export function buildOpenApiV1Spec(
           },
         },
       },
+      '/api/v1/libraries': {
+        get: {
+          operationId: 'listPublicLibraries',
+          summary:
+            'List enabled music libraries with active album and track counts (without exposing host paths)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          responses: {
+            '200': { description: 'Enabled music libraries summary list' },
+          },
+        },
+      },
+      '/api/v1/folders': {
+        get: {
+          operationId: 'browseFolders',
+          summary:
+            'Browse indexed folders and tracks cleanly inside an enabled music library',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            { name: 'libraryId', in: 'query', schema: { type: 'string' } },
+            { name: 'path', in: 'query', schema: { type: 'string' } },
+          ],
+          responses: {
+            '200': { description: 'Folder subdirectories and tracks' },
+            '400': { description: 'Invalid folder path traversal' },
+            '404': { description: 'Library not found' },
+          },
+        },
+      },
       '/api/v1/artists': {
         get: {
           operationId: 'listArtists',
-          summary: 'List artists with cursor pagination',
+          summary:
+            'List artists with SQL filtering, sorting, and cursor pagination',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
           parameters: [
             { name: 'cursor', in: 'query', schema: { type: 'string' } },
@@ -221,6 +312,13 @@ export function buildOpenApiV1Spec(
                 maximum: 200,
                 default: 50,
               },
+            },
+            { name: 'libraryId', in: 'query', schema: { type: 'string' } },
+            { name: 'q', in: 'query', schema: { type: 'string' } },
+            {
+              name: 'sortBy',
+              in: 'query',
+              schema: { ...SORT_BY_SCHEMA, default: 'alphabetical' },
             },
           ],
           responses: {
@@ -250,7 +348,8 @@ export function buildOpenApiV1Spec(
       '/api/v1/albums': {
         get: {
           operationId: 'listAlbums',
-          summary: 'List albums with cursor pagination and optional filters',
+          summary:
+            'List albums with SQL filtering, sorting, and cursor pagination',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
           parameters: [
             { name: 'cursor', in: 'query', schema: { type: 'string' } },
@@ -264,8 +363,21 @@ export function buildOpenApiV1Spec(
                 default: 50,
               },
             },
+            { name: 'libraryId', in: 'query', schema: { type: 'string' } },
             { name: 'artistId', in: 'query', schema: { type: 'string' } },
             { name: 'genreId', in: 'query', schema: { type: 'string' } },
+            { name: 'q', in: 'query', schema: { type: 'string' } },
+            {
+              name: 'year',
+              in: 'query',
+              schema: { type: 'integer', minimum: 1800, maximum: 2100 },
+            },
+            { name: 'isCompilation', in: 'query', schema: { type: 'boolean' } },
+            {
+              name: 'sortBy',
+              in: 'query',
+              schema: { ...SORT_BY_SCHEMA, default: 'alphabetical' },
+            },
           ],
           responses: {
             '200': { description: 'Paginated album list' },
@@ -324,7 +436,8 @@ export function buildOpenApiV1Spec(
       '/api/v1/tracks': {
         get: {
           operationId: 'listTracks',
-          summary: 'List tracks with cursor pagination and optional filters',
+          summary:
+            'List tracks with SQL filtering, sorting, and cursor pagination',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
           parameters: [
             { name: 'cursor', in: 'query', schema: { type: 'string' } },
@@ -338,9 +451,16 @@ export function buildOpenApiV1Spec(
                 default: 50,
               },
             },
+            { name: 'libraryId', in: 'query', schema: { type: 'string' } },
             { name: 'albumId', in: 'query', schema: { type: 'string' } },
             { name: 'artistId', in: 'query', schema: { type: 'string' } },
             { name: 'genreId', in: 'query', schema: { type: 'string' } },
+            { name: 'q', in: 'query', schema: { type: 'string' } },
+            {
+              name: 'sortBy',
+              in: 'query',
+              schema: { ...SORT_BY_SCHEMA, default: 'default' },
+            },
           ],
           responses: {
             '200': { description: 'Paginated track list' },
@@ -577,8 +697,11 @@ export function buildOpenApiV1Spec(
       '/api/v1/genres': {
         get: {
           operationId: 'listGenres',
-          summary: 'List genres with active track counts',
+          summary: 'List genres with active track and album counts',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            { name: 'libraryId', in: 'query', schema: { type: 'string' } },
+          ],
           responses: {
             '200': { description: 'Genre list' },
           },
@@ -606,6 +729,7 @@ export function buildOpenApiV1Spec(
                 default: 25,
               },
             },
+            { name: 'libraryId', in: 'query', schema: { type: 'string' } },
           ],
           responses: {
             '200': { description: 'Search results' },
@@ -824,6 +948,60 @@ export function buildOpenApiV1Spec(
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
           responses: {
             '201': { description: 'Recorded play history entry' },
+          },
+        },
+      },
+      '/api/v1/history/continue': {
+        get: {
+          operationId: 'listContinueListening',
+          summary:
+            'List in-progress tracks to resume playback for the authenticated user',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'limit',
+              in: 'query',
+              schema: {
+                type: 'integer',
+                minimum: 1,
+                maximum: 50,
+                default: 20,
+              },
+            },
+          ],
+          responses: {
+            '200': { description: 'In-progress resume list' },
+          },
+        },
+      },
+      '/api/v1/history/progress': {
+        post: {
+          operationId: 'savePlaybackProgress',
+          summary:
+            'Persist per-track playback position (ms) for cross-session resume',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          responses: {
+            '200': { description: 'Saved track playback progress' },
+          },
+        },
+      },
+      '/api/v1/player/state': {
+        get: {
+          operationId: 'getUserPlayQueue',
+          summary:
+            'Retrieve saved cross-device playback queue and position for the authenticated user',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          responses: {
+            '200': { description: 'Saved user play queue state' },
+          },
+        },
+        put: {
+          operationId: 'saveUserPlayQueue',
+          summary:
+            'Save cross-device playback queue and position for the authenticated user',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          responses: {
+            '200': { description: 'Updated user play queue state' },
           },
         },
       },
@@ -1051,6 +1229,42 @@ export function buildOpenApiV1Spec(
           },
         },
       },
+      '/api/v1/party/{inviteCode}/cover/{id}': {
+        get: {
+          operationId: 'getPartyGuestCoverArt',
+          summary:
+            'Serve cached cover art for an album or track to a valid Party guest session',
+          parameters: [
+            {
+              name: 'inviteCode',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+            {
+              name: 'size',
+              in: 'query',
+              schema: {
+                type: 'string',
+                enum: ['128', '256', '512', 'original'],
+                default: '512',
+              },
+            },
+          ],
+          responses: {
+            '200': { description: 'Cover image bytes' },
+            '304': { description: 'Not Modified' },
+            '403': { description: 'Party guest access disabled' },
+            '404': { description: 'Party session or cover art not found' },
+          },
+        },
+      },
       '/api/v1/audio-presets': {
         get: {
           operationId: 'listAudioPresets',
@@ -1141,6 +1355,40 @@ export function buildOpenApiV1Spec(
           },
         },
       },
+      '/api/v1/admin/fs/roots': {
+        get: {
+          operationId: 'adminDiscoverMountRoots',
+          summary:
+            'Discover configured media roots, mounted volumes (/music, /media, /mnt, EXTRA_MEDIA_ROOTS), and readable audio directories (admin only)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          responses: {
+            '200': {
+              description: 'Discovered mount root candidates and audio counts',
+            },
+          },
+        },
+      },
+      '/api/v1/admin/fs/browse': {
+        get: {
+          operationId: 'adminBrowseFilesystem',
+          summary:
+            'Safely browse subdirectories inside an allowed mounted media root (admin only)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            { name: 'root', in: 'query', schema: { type: 'string' } },
+            { name: 'path', in: 'query', schema: { type: 'string' } },
+          ],
+          responses: {
+            '200': {
+              description: 'Subdirectories and audio counts inside target path',
+            },
+            '403': {
+              description:
+                'Restricted system directory, traversal, or permission denied (EACCES)',
+            },
+          },
+        },
+      },
       '/api/v1/admin/libraries': {
         get: {
           operationId: 'adminListLibraries',
@@ -1156,6 +1404,43 @@ export function buildOpenApiV1Spec(
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
           responses: {
             '201': { description: 'Created library' },
+          },
+        },
+      },
+      '/api/v1/admin/libraries/{id}': {
+        patch: {
+          operationId: 'adminUpdateLibrary',
+          summary: 'Rename or enable/disable an audio library (admin only)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'Updated library' },
+            '404': { description: 'Library not found' },
+          },
+        },
+        delete: {
+          operationId: 'adminDeleteLibrary',
+          summary:
+            'Delete an audio library and its indexed tracks (admin only)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'Deleted library' },
+            '404': { description: 'Library not found' },
           },
         },
       },
@@ -1175,7 +1460,10 @@ export function buildOpenApiV1Spec(
           summary: 'List scan runs across libraries (admin only)',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
           responses: {
-            '200': { description: 'Scan runs and active progress' },
+            '200': {
+              description:
+                'Scan runs, active progress, and library sync status',
+            },
           },
         },
       },

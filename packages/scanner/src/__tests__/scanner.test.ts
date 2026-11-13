@@ -367,4 +367,57 @@ describe('@sonora/scanner', () => {
     expect(scan2.tracksUpdated).toBe(1);
     expect(repos.lyrics.getCached(scannedTrack.id)).toBeNull();
   });
+
+  it('preserves AC/DC artist names, discovers case-insensitive parent folder covers, and prunes orphaned entities after deletions', async () => {
+    const library = repos.libraries.createLibrary({
+      name: 'Plex Parity Library',
+      rootPath: mediaRoot,
+    });
+
+    const pngBytes = createSyntheticPngBuffer();
+    const albumDir = path.join(mediaRoot, 'AC-DC', 'Back In Black');
+    const disc1Dir = path.join(albumDir, 'CD1');
+    fs.mkdirSync(disc1Dir, { recursive: true });
+    fs.writeFileSync(path.join(albumDir, 'Cover.PNG'), pngBytes);
+
+    const track1Path = path.join(disc1Dir, '01 - Hells Bells.wav');
+    writeSyntheticAudioFile(track1Path, {
+      title: 'Hells Bells',
+      artists: ['AC/DC feat. Brian Johnson'],
+      albumArtist: 'AC/DC',
+      album: 'Back In Black',
+      trackNumber: 1,
+      discNumber: 1,
+      year: 1980,
+      genres: ['Hard Rock'],
+    });
+
+    const firstScan = await scanLibrary(repos, library.id, { coverCacheDir });
+    expect(firstScan.tracksAdded).toBe(1);
+
+    const activeTracks = repos.catalog.listActiveTracks();
+    expect(activeTracks).toHaveLength(1);
+    const track = activeTracks[0];
+    expect(track).toBeDefined();
+    if (!track) return;
+
+    // Cover.PNG in parent album directory should be attached automatically
+    expect(track.coverArtPath).not.toBeNull();
+
+    const credits = repos.catalog.getTrackArtists(track.id);
+    expect(credits.map((c) => c.artistName)).toEqual([
+      'AC/DC',
+      'Brian Johnson',
+    ]);
+    expect(repos.catalog.listGenresWithCounts()).toHaveLength(1);
+
+    // Delete audio file and rescan -> orphaned album, artists, and genre should be pruned
+    fs.unlinkSync(track1Path);
+    const secondScan = await scanLibrary(repos, library.id, { coverCacheDir });
+    expect(secondScan.tracksSoftDeleted).toBe(1);
+    expect(repos.catalog.listAlbums()).toHaveLength(0);
+    expect(repos.catalog.listArtists()).toHaveLength(0);
+    expect(repos.catalog.listGenresWithCounts()).toHaveLength(0);
+    expect(repos.catalog.searchTracks('Hells')).toHaveLength(0);
+  });
 });

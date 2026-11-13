@@ -1,9 +1,11 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import querystring from 'node:querystring';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   type Album,
+  type Artist,
   AuthError,
   type EnvConfig,
   ForbiddenError,
@@ -16,6 +18,7 @@ import {
   ValidationError,
 } from '@sonora/core';
 import type { SonoraRepositories } from '@sonora/db';
+import type { BackgroundScanManager } from '@sonora/scanner';
 import {
   decodeSubsonicPassword,
   groupArtistsByIndex,
@@ -31,6 +34,8 @@ import {
   type SubsonicAlbumID3,
   type SubsonicArtistID3,
   type SubsonicChild,
+  type SubsonicDirectoryEntry,
+  type SubsonicDirectoryFolder,
   type SubsonicEnvelopeOptions,
   type SubsonicErrorCode,
   SubsonicProtocolError,
@@ -65,6 +70,8 @@ import {
 } from './effect-render.js';
 
 type SubsonicParamsDict = Record<string, unknown>;
+
+const SUBSONIC_DIR_PREFIX = 'dir:';
 
 function mergeSubsonicParams(request: FastifyRequest): SubsonicParamsDict {
   const merged: SubsonicParamsDict = {};
@@ -138,6 +145,29 @@ function getParamInt(
   return parsed;
 }
 
+function getOptionalIntInRange(
+  params: SubsonicParamsDict,
+  keys: readonly string[],
+  min: number,
+  max: number,
+): number | undefined {
+  for (const key of keys) {
+    const raw = getParamString(params, key);
+    if (raw === undefined || raw.trim() === '') {
+      continue;
+    }
+    const parsed = Number(raw);
+    if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
+      throw new SubsonicProtocolError(
+        10,
+        `Invalid parameter '${key}': expected integer between ${String(min)} and ${String(max)}`,
+      );
+    }
+    return parsed;
+  }
+  return undefined;
+}
+
 function getParamBool(
   params: SubsonicParamsDict,
   key: string,
@@ -161,6 +191,46 @@ function stripEntityPrefix(rawId: string): string {
   return rawId;
 }
 
+function encodeSubsonicDirId(libraryId: string, relativePath: string): string {
+  const encodedPath = Buffer.from(relativePath, 'utf8').toString('base64url');
+  return `${SUBSONIC_DIR_PREFIX}${libraryId}:${encodedPath}`;
+}
+
+function decodeSubsonicDirId(
+  rawId: string,
+): { libraryId: string; relativePath: string } | null {
+  if (!rawId.startsWith(SUBSONIC_DIR_PREFIX)) {
+    return null;
+  }
+  const rest = rawId.slice(SUBSONIC_DIR_PREFIX.length);
+  const sepIdx = rest.indexOf(':');
+  if (sepIdx <= 0) {
+    return null;
+  }
+  const libraryId = rest.slice(0, sepIdx);
+  const encodedPath = rest.slice(sepIdx + 1);
+  try {
+    const relativePath = Buffer.from(encodedPath, 'base64url').toString('utf8');
+    return { libraryId, relativePath };
+  } catch {
+    return null;
+  }
+}
+
+function shuffleFisherYates<T>(items: readonly T[]): T[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = crypto.randomInt(i + 1);
+    const left = copy[i];
+    const right = copy[j];
+    if (left !== undefined && right !== undefined) {
+      copy[i] = right;
+      copy[j] = left;
+    }
+  }
+  return copy;
+}
+
 export interface RegisterSubsonicRoutesOptions {
   config: EnvConfig;
   repos: SonoraRepositories;
@@ -176,6 +246,7 @@ export interface RegisterSubsonicRoutesOptions {
   transcodeCache: TranscodeCache;
   transcodeSemaphore: AsyncSemaphore;
   effectRenderManager?: EffectRenderManager;
+  scanManager?: BackgroundScanManager;
   ffmpegBinary?: string;
 }
 
@@ -194,8 +265,18 @@ export function registerSubsonicRoutes(
     transcodeCache,
     transcodeSemaphore,
     effectRenderManager,
+    scanManager,
     ffmpegBinary = 'ffmpeg',
   } = options;
+
+  const activeLiveTranscodes = new Set<LiveTranscodeHandle>();
+
+  app.addHook('onClose', async () => {
+    for (const handle of activeLiveTranscodes) {
+      handle.abort();
+    }
+    activeLiveTranscodes.clear();
+  });
 
   if (!app.hasContentTypeParser('application/x-www-form-urlencoded')) {
     app.addContentTypeParser(
@@ -218,6 +299,21 @@ export function registerSubsonicRoutes(
     );
   }
 
+  function assertSubsonicRateLimit(ipAddress: string): void {
+    try {
+      if (assertAuthRateLimitAllowed) {
+        assertAuthRateLimitAllowed(ipAddress);
+      } else if (checkAuthRateLimit) {
+        checkAuthRateLimit(ipAddress);
+      }
+    } catch (err) {
+      if (err instanceof RateLimitError) {
+        throw new SubsonicProtocolError(50, err.message);
+      }
+      throw err;
+    }
+  }
+
   function authenticateSubsonic(
     request: FastifyRequest,
     params: SubsonicParamsDict,
@@ -232,12 +328,14 @@ export function registerSubsonicRoutes(
       );
     }
 
-    // 2. Check OpenSubsonic `apiKey` parameter (or header / session cookie)
+    // 2. Check OpenSubsonic `apiKey` parameter (rate-limited against brute-force guessing)
     const apiKeyParam = getParamString(params, 'apiKey')?.trim();
     if (apiKeyParam) {
+      assertSubsonicRateLimit(request.ip);
       const keyHash = sha256Hex(apiKeyParam);
       const apiKeyRecord = repos.apiKeys.findActiveByKeyHash(keyHash);
       if (!apiKeyRecord) {
+        recordAuthRateLimitFailure?.(request.ip);
         throw new SubsonicProtocolError(40, 'Invalid or revoked API key');
       }
       const user = repos.users.getUserById(apiKeyRecord.userId);
@@ -252,18 +350,7 @@ export function registerSubsonicRoutes(
     const username = getParamString(params, 'u')?.trim();
     const rawPassword = getParamString(params, 'p');
     if (username && rawPassword !== undefined) {
-      try {
-        if (assertAuthRateLimitAllowed) {
-          assertAuthRateLimitAllowed(request.ip);
-        } else if (checkAuthRateLimit) {
-          checkAuthRateLimit(request.ip);
-        }
-      } catch (err) {
-        if (err instanceof RateLimitError) {
-          throw new SubsonicProtocolError(50, err.message);
-        }
-        throw err;
-      }
+      assertSubsonicRateLimit(request.ip);
 
       const decodedPassword = decodeSubsonicPassword(rawPassword);
       const user = repos.users.findUserByUsername(username);
@@ -319,6 +406,42 @@ export function registerSubsonicRoutes(
     }
   }
 
+  function resolveOptionalMusicFolderId(
+    params: SubsonicParamsDict,
+  ): string | undefined {
+    const raw = getParamString(params, 'musicFolderId')?.trim();
+    if (!raw) {
+      return undefined;
+    }
+    try {
+      const lib = repos.libraries.getLibraryById(raw);
+      if (!lib.isEnabled) {
+        throw new SubsonicProtocolError(70, 'Music folder not found');
+      }
+      return lib.id;
+    } catch (err) {
+      if (err instanceof SubsonicProtocolError) {
+        throw err;
+      }
+      throw new SubsonicProtocolError(70, 'Music folder not found');
+    }
+  }
+
+  function assertAlbumVisible(album: Album): void {
+    if (
+      repos.catalog.hasAnyTracksForAlbum(album.id) &&
+      !repos.catalog.hasActiveEnabledTracksForAlbum(album.id)
+    ) {
+      throw new SubsonicProtocolError(70, 'Album not found');
+    }
+  }
+
+  function assertArtistVisible(artistId: string): void {
+    if (!repos.catalog.hasActiveEnabledTracksForArtist(artistId)) {
+      throw new SubsonicProtocolError(70, 'Artist not found');
+    }
+  }
+
   function buildFavoriteMaps(userId: string): {
     trackStars: Map<string, string>;
     albumStars: Map<string, string>;
@@ -342,102 +465,282 @@ export function registerSubsonicRoutes(
     return { trackStars, albumStars, artistStars };
   }
 
-  function enrichTrackToChild(
-    track: Track,
+  function enrichTracksBatch(
+    tracks: readonly Track[],
     trackStars: Map<string, string>,
-  ): SubsonicChild {
-    let album: Album | null = null;
-    if (track.albumId) {
-      try {
-        album = repos.catalog.getAlbumById(track.albumId);
-      } catch {
-        album = null;
-      }
+  ): SubsonicChild[] {
+    if (tracks.length === 0) {
+      return [];
     }
 
-    const credits = repos.catalog.getTrackArtists(track.id);
-    let artistName =
-      credits.length > 0
-        ? credits.map((c) => c.artistName).join(', ')
-        : undefined;
-    if (!artistName && track.primaryArtistId) {
-      try {
-        artistName = repos.catalog.getArtistById(track.primaryArtistId).name;
-      } catch {
-        artistName = undefined;
+    const trackIds = tracks.map((t) => t.id);
+    const albumIds = tracks
+      .map((t) => t.albumId)
+      .filter((id): id is string => id !== null);
+
+    const albumsById = repos.catalog.getAlbumsByIds(albumIds);
+    const creditsByTrackId = repos.catalog.getTrackArtistsBatch(trackIds);
+    const genresByTrackId = repos.catalog.getTrackGenresBatch(trackIds);
+
+    const fallbackArtistIds: string[] = [];
+    for (const t of tracks) {
+      const credits = creditsByTrackId.get(t.id);
+      if ((!credits || credits.length === 0) && t.primaryArtistId) {
+        fallbackArtistIds.push(t.primaryArtistId);
       }
     }
+    const fallbackArtistsById =
+      repos.catalog.getArtistsByIds(fallbackArtistIds);
 
-    const genres = repos.catalog.getTrackGenres(track.id);
-    const genreName = genres[0]?.name;
+    return tracks.map((track) => {
+      const album = track.albumId
+        ? (albumsById.get(track.albumId) ?? null)
+        : null;
+      const credits = creditsByTrackId.get(track.id) ?? [];
+      let artistName =
+        credits.length > 0
+          ? credits.map((c) => c.artistName).join(', ')
+          : undefined;
+      if (!artistName && track.primaryArtistId) {
+        artistName = fallbackArtistsById.get(track.primaryArtistId)?.name;
+      }
+      const genres = genresByTrackId.get(track.id) ?? [];
+      const genreName = genres[0]?.name;
 
-    return mapTrackToSubsonicChild(track, {
-      album,
-      artistName,
-      genreName,
-      starredAt: trackStars.get(track.id),
+      return mapTrackToSubsonicChild(track, {
+        album,
+        artistName,
+        genreName,
+        starredAt: trackStars.get(track.id),
+      });
     });
   }
 
-  function enrichAlbumToId3(
-    album: Album,
+  function enrichAlbumsBatch(
+    albums: readonly Album[],
     albumStars: Map<string, string>,
     trackStars?: Map<string, string>,
     includeSongs = false,
-  ): SubsonicAlbumID3 {
-    const tracks = repos.catalog.listTracksForAlbum(album.id);
-    const durationSeconds = Math.round(
-      tracks.reduce((sum, t) => sum + t.durationMs, 0) / 1000,
-    );
+    libraryId?: string,
+  ): SubsonicAlbumID3[] {
+    if (albums.length === 0) {
+      return [];
+    }
 
-    const albumCredits = repos.catalog.getAlbumArtists(album.id);
-    let artistName =
-      albumCredits.length > 0
-        ? albumCredits.map((c) => c.artistName).join(', ')
-        : undefined;
-    if (!artistName && album.albumArtistId) {
-      try {
-        artistName = repos.catalog.getArtistById(album.albumArtistId).name;
-      } catch {
-        artistName = undefined;
+    const albumIds = albums.map((a) => a.id);
+    const tracksByAlbum = repos.catalog.listActiveTracksForAlbumsBatch(
+      albumIds,
+      libraryId,
+    );
+    const albumCreditsByAlbum = repos.catalog.getAlbumArtistsBatch(albumIds);
+
+    const fallbackArtistIds: string[] = [];
+    const firstTrackIds: string[] = [];
+    const allAlbumTracks: Track[] = [];
+
+    for (const album of albums) {
+      const credits = albumCreditsByAlbum.get(album.id);
+      if ((!credits || credits.length === 0) && album.albumArtistId) {
+        fallbackArtistIds.push(album.albumArtistId);
+      }
+      const albumTracks = tracksByAlbum.get(album.id) ?? [];
+      const firstTrack = albumTracks[0];
+      if (firstTrack) {
+        firstTrackIds.push(firstTrack.id);
+      }
+      if (includeSongs) {
+        allAlbumTracks.push(...albumTracks);
       }
     }
 
-    let genreName: string | undefined;
-    const firstTrack = tracks[0];
-    if (firstTrack) {
-      const genres = repos.catalog.getTrackGenres(firstTrack.id);
-      genreName = genres[0]?.name;
+    const fallbackArtistsById =
+      repos.catalog.getArtistsByIds(fallbackArtistIds);
+    const firstTrackGenresById =
+      repos.catalog.getTrackGenresBatch(firstTrackIds);
+
+    let enrichedSongsByTrackId: Map<string, SubsonicChild> | undefined;
+    if (includeSongs && trackStars && allAlbumTracks.length > 0) {
+      const enrichedChildren = enrichTracksBatch(allAlbumTracks, trackStars);
+      enrichedSongsByTrackId = new Map<string, SubsonicChild>();
+      for (const child of enrichedChildren) {
+        enrichedSongsByTrackId.set(child.id, child);
+      }
     }
 
-    const songs =
-      includeSongs && trackStars
-        ? tracks.map((t) => enrichTrackToChild(t, trackStars))
+    return albums.map((album) => {
+      const albumTracks = tracksByAlbum.get(album.id) ?? [];
+      const durationSeconds = Math.round(
+        albumTracks.reduce((sum, t) => sum + t.durationMs, 0) / 1000,
+      );
+
+      const albumCredits = albumCreditsByAlbum.get(album.id) ?? [];
+      let artistName =
+        albumCredits.length > 0
+          ? albumCredits.map((c) => c.artistName).join(', ')
+          : undefined;
+      if (!artistName && album.albumArtistId) {
+        artistName = fallbackArtistsById.get(album.albumArtistId)?.name;
+      }
+
+      const firstTrack = albumTracks[0];
+      const genreName = firstTrack
+        ? firstTrackGenresById.get(firstTrack.id)?.[0]?.name
         : undefined;
 
-    return mapAlbumToSubsonic(album, {
-      artistName,
-      songCount: tracks.length,
-      durationSeconds,
-      genreName,
-      starredAt: albumStars.get(album.id),
-      songs,
+      const songs =
+        includeSongs && enrichedSongsByTrackId
+          ? albumTracks
+              .map((t) => enrichedSongsByTrackId.get(t.id))
+              .filter((c): c is SubsonicChild => c !== undefined)
+          : undefined;
+
+      return mapAlbumToSubsonic(album, {
+        artistName,
+        songCount: albumTracks.length,
+        durationSeconds,
+        genreName,
+        starredAt: albumStars.get(album.id),
+        songs,
+      });
     });
   }
 
-  function enrichArtistToId3(
-    artistId: string,
+  function enrichArtistsBatch(
+    artists: readonly Artist[],
     artistStars: Map<string, string>,
-  ): SubsonicArtistID3 {
-    const artist = repos.catalog.getArtistById(artistId);
-    const albums = repos.catalog.listAlbumsForArtist(artist.id);
-    const albumWithCover = albums.find((a) => a.coverArtPath !== null);
+    libraryId?: string,
+  ): SubsonicArtistID3[] {
+    if (artists.length === 0) {
+      return [];
+    }
+    const summaries = repos.catalog.getArtistAlbumSummaryBatch(
+      artists.map((a) => a.id),
+      libraryId,
+    );
 
-    return mapArtistToSubsonic(artist, {
-      albumCount: albums.length,
-      starredAt: artistStars.get(artist.id),
-      coverArtId: albumWithCover?.id,
+    return artists.map((artist) => {
+      const summary = summaries.get(artist.id);
+      return mapArtistToSubsonic(artist, {
+        albumCount: summary?.albumCount ?? 0,
+        starredAt: artistStars.get(artist.id),
+        coverArtId: summary?.coverArtId,
+      });
     });
+  }
+
+  function buildAlbumListSorted(
+    listType: string,
+    params: SubsonicParamsDict,
+    userId: string,
+    albumStars: Map<string, string>,
+    musicFolderId: string | undefined,
+  ): Album[] {
+    let albums = repos.catalog.listAlbums(
+      musicFolderId ? { libraryId: musicFolderId } : undefined,
+    );
+
+    if (listType === 'alphabeticalByName') {
+      return [...albums].sort((a, b) =>
+        (a.sortTitle ?? a.normalizedTitle).localeCompare(
+          b.sortTitle ?? b.normalizedTitle,
+        ),
+      );
+    }
+
+    if (listType === 'alphabeticalByArtist') {
+      const artistIds = albums
+        .map((a) => a.albumArtistId)
+        .filter((id): id is string => id !== null);
+      const artistsById = repos.catalog.getArtistsByIds(artistIds);
+      return [...albums].sort((a, b) => {
+        const artistA = a.albumArtistId
+          ? (artistsById.get(a.albumArtistId)?.name ?? '')
+          : '';
+        const artistB = b.albumArtistId
+          ? (artistsById.get(b.albumArtistId)?.name ?? '')
+          : '';
+        const cmp = artistA.localeCompare(artistB);
+        return cmp !== 0
+          ? cmp
+          : a.normalizedTitle.localeCompare(b.normalizedTitle);
+      });
+    }
+
+    if (listType === 'newest') {
+      return [...albums].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    }
+
+    if (listType === 'starred') {
+      return albums.filter((a) => albumStars.has(a.id));
+    }
+
+    if (listType === 'byYear') {
+      const fromYear = getParamInt(params, 'fromYear', 0);
+      const toYear = getParamInt(params, 'toYear', 9999);
+      const minYear = Math.min(fromYear, toYear);
+      const maxYear = Math.max(fromYear, toYear);
+      return albums
+        .filter(
+          (a) =>
+            a.releaseYear !== null &&
+            a.releaseYear >= minYear &&
+            a.releaseYear <= maxYear,
+        )
+        .sort((a, b) =>
+          fromYear <= toYear
+            ? (a.releaseYear ?? 0) - (b.releaseYear ?? 0)
+            : (b.releaseYear ?? 0) - (a.releaseYear ?? 0),
+        );
+    }
+
+    if (listType === 'byGenre') {
+      const targetGenre = getRequiredParamString(params, 'genre').trim();
+      return repos.catalog.listAlbums({
+        genreId: targetGenre,
+        libraryId: musicFolderId,
+      });
+    }
+
+    if (listType === 'recent' || listType === 'frequent') {
+      const history = repos.playHistory.listForUser(userId, 500);
+      const tracksById = repos.catalog.getActiveEnabledTracksByIds(
+        history.map((h) => h.trackId),
+      );
+      const albumScores = new Map<string, number>();
+      for (const entry of history) {
+        const track = tracksById.get(entry.trackId);
+        if (!track || !track.albumId) {
+          continue;
+        }
+        if (listType === 'recent') {
+          const ts = new Date(entry.playedAt).getTime();
+          const prev = albumScores.get(track.albumId) ?? 0;
+          if (ts > prev) {
+            albumScores.set(track.albumId, ts);
+          }
+        } else {
+          albumScores.set(
+            track.albumId,
+            (albumScores.get(track.albumId) ?? 0) + 1,
+          );
+        }
+      }
+      albums = albums
+        .filter((a) => albumScores.has(a.id))
+        .sort(
+          (a, b) => (albumScores.get(b.id) ?? 0) - (albumScores.get(a.id) ?? 0),
+        );
+      return albums;
+    }
+
+    if (listType === 'random') {
+      return shuffleFisherYates(albums);
+    }
+
+    throw new SubsonicProtocolError(
+      10,
+      `Unsupported album list type '${listType}'`,
+    );
   }
 
   function sendSubsonicSuccess(
@@ -538,9 +841,7 @@ export function registerSubsonicRoutes(
         }
 
         case 'getMusicFolders': {
-          const libraries = repos.libraries
-            .listLibraries()
-            .filter((lib) => lib.isEnabled);
+          const libraries = repos.libraries.listEnabledLibraries();
           return sendSubsonicSuccess(
             reply,
             {
@@ -555,11 +856,187 @@ export function registerSubsonicRoutes(
           );
         }
 
-        case 'getArtists': {
+        case 'getIndexes': {
+          const musicFolderId = resolveOptionalMusicFolderId(params);
           const { artistStars } = buildFavoriteMaps(user.id);
-          const allArtists = repos.catalog.listArtists();
-          const mapped = allArtists.map((artist) =>
-            enrichArtistToId3(artist.id, artistStars),
+          const artists = repos.catalog.listArtists(
+            musicFolderId ? { libraryId: musicFolderId } : undefined,
+          );
+          const mapped = enrichArtistsBatch(
+            artists,
+            artistStars,
+            musicFolderId,
+          );
+          const indexGroups = groupArtistsByIndex(mapped);
+
+          return sendSubsonicSuccess(
+            reply,
+            {
+              indexes: {
+                ignoredArticles: IGNORED_ARTICLES,
+                lastModified: Date.now(),
+                index: indexGroups,
+              },
+            },
+            envelopeOptions,
+          );
+        }
+
+        case 'getMusicDirectory': {
+          const rawDirId = getRequiredParamString(params, 'id');
+          const { trackStars, albumStars } = buildFavoriteMaps(user.id);
+
+          // 1. Subfolder cursor (`dir:<libraryId>:<base64url>`)
+          const decodedSubdir = decodeSubsonicDirId(rawDirId);
+          if (decodedSubdir) {
+            const browse = repos.catalog.browseFolder({
+              libraryId: decodedSubdir.libraryId,
+              path: decodedSubdir.relativePath,
+            });
+            const parentId =
+              browse.parentPath === null
+                ? decodedSubdir.libraryId
+                : browse.parentPath === ''
+                  ? decodedSubdir.libraryId
+                  : encodeSubsonicDirId(
+                      decodedSubdir.libraryId,
+                      browse.parentPath,
+                    );
+            const currentName = browse.currentPath
+              ? path.posix.basename(browse.currentPath)
+              : (browse.selectedLibrary?.name ?? decodedSubdir.libraryId);
+            const dirEntries: SubsonicDirectoryFolder[] =
+              browse.directories.map((dir) => ({
+                id: encodeSubsonicDirId(
+                  decodedSubdir.libraryId,
+                  dir.relativePath,
+                ),
+                parent: rawDirId,
+                title: dir.name,
+                isDir: true,
+              }));
+            const trackEntries = enrichTracksBatch(browse.tracks, trackStars);
+            const children: SubsonicDirectoryEntry[] = [
+              ...dirEntries,
+              ...trackEntries,
+            ];
+            return sendSubsonicSuccess(
+              reply,
+              {
+                directory: {
+                  id: rawDirId,
+                  parent: parentId,
+                  name: currentName,
+                  child: children,
+                },
+              },
+              envelopeOptions,
+            );
+          }
+
+          // 2. Enabled Library root (`musicFolder.id`)
+          const enabledLibs = repos.libraries.listEnabledLibraries();
+          const matchingLib = enabledLibs.find((lib) => lib.id === rawDirId);
+          if (matchingLib) {
+            const browse = repos.catalog.browseFolder({
+              libraryId: matchingLib.id,
+              path: '',
+            });
+            const dirEntries: SubsonicDirectoryFolder[] =
+              browse.directories.map((dir) => ({
+                id: encodeSubsonicDirId(matchingLib.id, dir.relativePath),
+                parent: matchingLib.id,
+                title: dir.name,
+                isDir: true,
+              }));
+            const trackEntries = enrichTracksBatch(browse.tracks, trackStars);
+            return sendSubsonicSuccess(
+              reply,
+              {
+                directory: {
+                  id: matchingLib.id,
+                  name: matchingLib.name,
+                  child: [...dirEntries, ...trackEntries],
+                },
+              },
+              envelopeOptions,
+            );
+          }
+
+          const entityId = stripEntityPrefix(rawDirId);
+
+          // 3. Artist directory -> album folders
+          try {
+            const artist = repos.catalog.getArtistById(entityId);
+            assertArtistVisible(artist.id);
+            const artistAlbums = repos.catalog.listAlbumsForArtist(artist.id);
+            const mappedAlbums = enrichAlbumsBatch(artistAlbums, albumStars);
+            const childDirs: SubsonicDirectoryFolder[] = mappedAlbums.map(
+              (al) => ({
+                id: al.id,
+                parent: artist.id,
+                title: al.name,
+                isDir: true,
+                ...(al.artist ? { artist: al.artist } : {}),
+                ...(al.coverArt ? { coverArt: al.coverArt } : {}),
+                created: al.created,
+              }),
+            );
+            return sendSubsonicSuccess(
+              reply,
+              {
+                directory: {
+                  id: artist.id,
+                  name: artist.name,
+                  child: childDirs,
+                },
+              },
+              envelopeOptions,
+            );
+          } catch (err) {
+            if (
+              err instanceof SubsonicProtocolError &&
+              err.subsonicCode !== 70
+            ) {
+              throw err;
+            }
+          }
+
+          // 4. Album directory -> tracks
+          try {
+            const album = repos.catalog.getAlbumById(entityId);
+            assertAlbumVisible(album);
+            const tracks = repos.catalog.listTracksForAlbum(album.id);
+            const childTracks = enrichTracksBatch(tracks, trackStars);
+            return sendSubsonicSuccess(
+              reply,
+              {
+                directory: {
+                  id: album.id,
+                  ...(album.albumArtistId
+                    ? { parent: album.albumArtistId }
+                    : {}),
+                  name: album.title,
+                  child: childTracks,
+                },
+              },
+              envelopeOptions,
+            );
+          } catch {
+            throw new SubsonicProtocolError(70, 'Directory not found');
+          }
+        }
+
+        case 'getArtists': {
+          const musicFolderId = resolveOptionalMusicFolderId(params);
+          const { artistStars } = buildFavoriteMaps(user.id);
+          const allArtists = repos.catalog.listArtists(
+            musicFolderId ? { libraryId: musicFolderId } : undefined,
+          );
+          const mapped = enrichArtistsBatch(
+            allArtists,
+            artistStars,
+            musicFolderId,
           );
           const indexGroups = groupArtistsByIndex(mapped);
 
@@ -579,11 +1056,15 @@ export function registerSubsonicRoutes(
           const artistId = stripEntityPrefix(
             getRequiredParamString(params, 'id'),
           );
+          const artist = repos.catalog.getArtistById(artistId);
+          assertArtistVisible(artist.id);
+
           const { artistStars, albumStars } = buildFavoriteMaps(user.id);
-          const artistDto = enrichArtistToId3(artistId, artistStars);
-          const albums = repos.catalog
-            .listAlbumsForArtist(artistId)
-            .map((album) => enrichAlbumToId3(album, albumStars, undefined));
+          const artistDto = enrichArtistsBatch([artist], artistStars)[0];
+          const albums = enrichAlbumsBatch(
+            repos.catalog.listAlbumsForArtist(artist.id),
+            albumStars,
+          );
 
           return sendSubsonicSuccess(
             reply,
@@ -602,13 +1083,15 @@ export function registerSubsonicRoutes(
             getRequiredParamString(params, 'id'),
           );
           const album = repos.catalog.getAlbumById(albumId);
+          assertAlbumVisible(album);
+
           const { albumStars, trackStars } = buildFavoriteMaps(user.id);
-          const albumDto = enrichAlbumToId3(
-            album,
+          const albumDto = enrichAlbumsBatch(
+            [album],
             albumStars,
             trackStars,
             true,
-          );
+          )[0];
 
           return sendSubsonicSuccess(
             reply,
@@ -623,12 +1106,9 @@ export function registerSubsonicRoutes(
           const trackId = stripEntityPrefix(
             getRequiredParamString(params, 'id'),
           );
-          const track = repos.catalog.getTrackById(trackId);
-          if (track.deletedAt !== null) {
-            throw new SubsonicProtocolError(70, 'Song not found');
-          }
+          const track = repos.catalog.getActiveEnabledTrackById(trackId);
           const { trackStars } = buildFavoriteMaps(user.id);
-          const songDto = enrichTrackToChild(track, trackStars);
+          const songDto = enrichTracksBatch([track], trackStars)[0];
 
           return sendSubsonicSuccess(
             reply,
@@ -639,6 +1119,90 @@ export function registerSubsonicRoutes(
           );
         }
 
+        case 'getGenres': {
+          const genres = repos.catalog.listGenresWithCounts();
+          const mappedGenres = genres.map((g) => ({
+            ...(format === 'xml' ? { _value: g.name } : { value: g.name }),
+            songCount: g.trackCount,
+            albumCount: g.albumCount,
+          }));
+
+          return sendSubsonicSuccess(
+            reply,
+            {
+              genres: {
+                genre: mappedGenres,
+              },
+            },
+            envelopeOptions,
+          );
+        }
+
+        case 'getRandomSongs': {
+          const size = Math.min(
+            Math.max(getParamInt(params, 'size', 10), 1),
+            500,
+          );
+          const genre = getParamString(params, 'genre')?.trim() || undefined;
+          const fromYearRaw = getParamString(params, 'fromYear');
+          const toYearRaw = getParamString(params, 'toYear');
+          const fromYear =
+            fromYearRaw !== undefined && fromYearRaw.trim() !== ''
+              ? getParamInt(params, 'fromYear', 0)
+              : undefined;
+          const toYear =
+            toYearRaw !== undefined && toYearRaw.trim() !== ''
+              ? getParamInt(params, 'toYear', 9999)
+              : undefined;
+          const musicFolderId = resolveOptionalMusicFolderId(params);
+
+          const tracks = repos.catalog.listRandomTracks({
+            libraryId: musicFolderId,
+            genre,
+            fromYear,
+            toYear,
+            limit: size,
+          });
+          const { trackStars } = buildFavoriteMaps(user.id);
+          return sendSubsonicSuccess(
+            reply,
+            {
+              randomSongs: {
+                song: enrichTracksBatch(tracks, trackStars),
+              },
+            },
+            envelopeOptions,
+          );
+        }
+
+        case 'getSongsByGenre': {
+          const genre = getRequiredParamString(params, 'genre');
+          const count = Math.min(
+            Math.max(getParamInt(params, 'count', 10), 1),
+            500,
+          );
+          const offset = Math.max(getParamInt(params, 'offset', 0), 0);
+          const musicFolderId = resolveOptionalMusicFolderId(params);
+
+          const tracks = repos.catalog.listActiveTracks({
+            genreId: genre,
+            libraryId: musicFolderId,
+            limit: count,
+            offset,
+          });
+          const { trackStars } = buildFavoriteMaps(user.id);
+          return sendSubsonicSuccess(
+            reply,
+            {
+              songsByGenre: {
+                song: enrichTracksBatch(tracks, trackStars),
+              },
+            },
+            envelopeOptions,
+          );
+        }
+
+        case 'getAlbumList':
         case 'getAlbumList2': {
           const listType = getRequiredParamString(params, 'type');
           const size = Math.min(
@@ -646,104 +1210,40 @@ export function registerSubsonicRoutes(
             500,
           );
           const offset = Math.max(getParamInt(params, 'offset', 0), 0);
+          const musicFolderId = resolveOptionalMusicFolderId(params);
 
           const { albumStars } = buildFavoriteMaps(user.id);
-          let albums = repos.catalog.listAlbums();
+          const sortedAlbums = buildAlbumListSorted(
+            listType,
+            params,
+            user.id,
+            albumStars,
+            musicFolderId,
+          );
 
-          if (listType === 'alphabeticalByName') {
-            albums = [...albums].sort((a, b) =>
-              (a.sortTitle ?? a.normalizedTitle).localeCompare(
-                b.sortTitle ?? b.normalizedTitle,
-              ),
-            );
-          } else if (listType === 'alphabeticalByArtist') {
-            albums = [...albums].sort((a, b) => {
-              const artistA = a.albumArtistId
-                ? repos.catalog.getArtistById(a.albumArtistId).name
-                : '';
-              const artistB = b.albumArtistId
-                ? repos.catalog.getArtistById(b.albumArtistId).name
-                : '';
-              const cmp = artistA.localeCompare(artistB);
-              return cmp !== 0
-                ? cmp
-                : a.normalizedTitle.localeCompare(b.normalizedTitle);
-            });
-          } else if (listType === 'newest') {
-            albums = [...albums].sort((a, b) =>
-              b.createdAt.localeCompare(a.createdAt),
-            );
-          } else if (listType === 'starred') {
-            albums = albums.filter((a) => albumStars.has(a.id));
-          } else if (listType === 'byYear') {
-            const fromYear = getParamInt(params, 'fromYear', 0);
-            const toYear = getParamInt(params, 'toYear', 9999);
-            const minYear = Math.min(fromYear, toYear);
-            const maxYear = Math.max(fromYear, toYear);
-            albums = albums
-              .filter(
-                (a) =>
-                  a.releaseYear !== null &&
-                  a.releaseYear >= minYear &&
-                  a.releaseYear <= maxYear,
-              )
-              .sort((a, b) =>
-                fromYear <= toYear
-                  ? (a.releaseYear ?? 0) - (b.releaseYear ?? 0)
-                  : (b.releaseYear ?? 0) - (a.releaseYear ?? 0),
-              );
-          } else if (listType === 'byGenre') {
-            const targetGenre = getRequiredParamString(params, 'genre')
-              .trim()
-              .toLowerCase();
-            albums = albums.filter((album) => {
-              const tracks = repos.catalog.listTracksForAlbum(album.id);
-              return tracks.some((t) =>
-                repos.catalog
-                  .getTrackGenres(t.id)
-                  .some((g) => g.name.toLowerCase() === targetGenre),
-              );
-            });
-          } else if (listType === 'recent' || listType === 'frequent') {
-            const history = repos.playHistory.listForUser(user.id, 500);
-            const albumScores = new Map<string, number>();
-            for (const entry of history) {
-              try {
-                const track = repos.catalog.getTrackById(entry.trackId);
-                if (track.albumId) {
-                  if (listType === 'recent') {
-                    const ts = new Date(entry.playedAt).getTime();
-                    const prev = albumScores.get(track.albumId) ?? 0;
-                    if (ts > prev) albumScores.set(track.albumId, ts);
-                  } else {
-                    albumScores.set(
-                      track.albumId,
-                      (albumScores.get(track.albumId) ?? 0) + 1,
-                    );
-                  }
-                }
-              } catch {
-                // Skip removed tracks
-              }
-            }
-            albums = albums
-              .filter((a) => albumScores.has(a.id))
-              .sort(
-                (a, b) =>
-                  (albumScores.get(b.id) ?? 0) - (albumScores.get(a.id) ?? 0),
-              );
-          } else if (listType === 'random') {
-            albums = [...albums];
-          } else {
-            throw new SubsonicProtocolError(
-              10,
-              `Unsupported album list type '${listType}'`,
+          const sliced = enrichAlbumsBatch(
+            sortedAlbums.slice(offset, offset + size),
+            albumStars,
+            undefined,
+            false,
+            musicFolderId,
+          );
+
+          if (method === 'getAlbumList') {
+            return sendSubsonicSuccess(
+              reply,
+              {
+                albumList: {
+                  album: sliced.map((a) => ({
+                    ...a,
+                    title: a.name,
+                    isDir: true,
+                  })),
+                },
+              },
+              envelopeOptions,
             );
           }
-
-          const sliced = albums
-            .slice(offset, offset + size)
-            .map((a) => enrichAlbumToId3(a, albumStars));
 
           return sendSubsonicSuccess(
             reply,
@@ -756,6 +1256,7 @@ export function registerSubsonicRoutes(
           );
         }
 
+        case 'search2':
         case 'search3': {
           const rawQuery = (getParamString(params, 'query') ?? '')
             .replace(/^"+|"+$/g, '')
@@ -781,63 +1282,129 @@ export function registerSubsonicRoutes(
             500,
           );
           const songOffset = Math.max(getParamInt(params, 'songOffset', 0), 0);
+          const musicFolderId = resolveOptionalMusicFolderId(params);
 
           const { artistStars, albumStars, trackStars } = buildFavoriteMaps(
             user.id,
           );
 
           const matchedArtists =
-            rawQuery === ''
-              ? repos.catalog.listArtists()
-              : repos.catalog.searchArtists(
-                  rawQuery,
-                  artistOffset + artistCount,
-                );
+            artistCount === 0
+              ? []
+              : rawQuery === ''
+                ? repos.catalog.listArtists({
+                    libraryId: musicFolderId,
+                    limit: artistCount,
+                    offset: artistOffset,
+                  })
+                : repos.catalog
+                    .searchArtists(
+                      rawQuery,
+                      artistOffset + artistCount,
+                      musicFolderId,
+                    )
+                    .slice(artistOffset, artistOffset + artistCount);
+
           const matchedAlbums =
-            rawQuery === ''
-              ? repos.catalog.listAlbums()
-              : repos.catalog.searchAlbums(rawQuery, albumOffset + albumCount);
+            albumCount === 0
+              ? []
+              : rawQuery === ''
+                ? repos.catalog.listAlbums({
+                    libraryId: musicFolderId,
+                    limit: albumCount,
+                    offset: albumOffset,
+                  })
+                : repos.catalog
+                    .searchAlbums(
+                      rawQuery,
+                      albumOffset + albumCount,
+                      musicFolderId,
+                    )
+                    .slice(albumOffset, albumOffset + albumCount);
+
           const matchedSongs =
-            rawQuery === ''
-              ? repos.catalog.listActiveTracks()
-              : repos.catalog.searchTracks(rawQuery, songOffset + songCount);
+            songCount === 0
+              ? []
+              : rawQuery === ''
+                ? repos.catalog.listActiveTracks({
+                    libraryId: musicFolderId,
+                    limit: songCount,
+                    offset: songOffset,
+                  })
+                : repos.catalog
+                    .searchTracks(
+                      rawQuery,
+                      songOffset + songCount,
+                      musicFolderId,
+                    )
+                    .slice(songOffset, songOffset + songCount);
+
+          const resultPayload = {
+            artist: enrichArtistsBatch(
+              matchedArtists,
+              artistStars,
+              musicFolderId,
+            ),
+            album: enrichAlbumsBatch(
+              matchedAlbums,
+              albumStars,
+              undefined,
+              false,
+              musicFolderId,
+            ),
+            song: enrichTracksBatch(matchedSongs, trackStars),
+          };
 
           return sendSubsonicSuccess(
             reply,
-            {
-              searchResult3: {
-                artist: matchedArtists
-                  .slice(artistOffset, artistOffset + artistCount)
-                  .map((a) => enrichArtistToId3(a.id, artistStars)),
-                album: matchedAlbums
-                  .slice(albumOffset, albumOffset + albumCount)
-                  .map((al) => enrichAlbumToId3(al, albumStars)),
-                song: matchedSongs
-                  .slice(songOffset, songOffset + songCount)
-                  .map((t) => enrichTrackToChild(t, trackStars)),
-              },
-            },
+            method === 'search2'
+              ? { searchResult2: resultPayload }
+              : { searchResult3: resultPayload },
             envelopeOptions,
           );
         }
 
         case 'getPlaylists': {
           const accessible = repos.playlists.listAccessibleForUser(user.id);
-          const mapped = accessible.map((pl) => {
-            const owner = repos.users.getUserById(pl.ownerUserId);
-            const entries = repos.playlists.listEntries(pl.id);
-            let durationSeconds = 0;
-            for (const entry of entries) {
+          const allTrackIds: string[] = [];
+          const entriesByPlaylistId = new Map<string, string[]>();
+          const ownerUsernameCache = new Map<string, string>();
+
+          for (const pl of accessible) {
+            if (!ownerUsernameCache.has(pl.ownerUserId)) {
               try {
-                const track = repos.catalog.getTrackById(entry.trackId);
-                durationSeconds += Math.round(track.durationMs / 1000);
+                ownerUsernameCache.set(
+                  pl.ownerUserId,
+                  repos.users.getUserById(pl.ownerUserId).username,
+                );
               } catch {
-                // ignore missing track
+                ownerUsernameCache.set(pl.ownerUserId, 'unknown');
+              }
+            }
+            const entries = repos.playlists.listEntries(pl.id);
+            const tids = entries.map((e) => e.trackId);
+            entriesByPlaylistId.set(pl.id, tids);
+            allTrackIds.push(...tids);
+          }
+
+          const tracksById =
+            repos.catalog.getActiveEnabledTracksByIds(allTrackIds);
+
+          const mapped = accessible.map((pl) => {
+            const tids = entriesByPlaylistId.get(pl.id) ?? [];
+            let durationSeconds = 0;
+            let visibleSongCount = 0;
+            for (const tid of tids) {
+              const track = tracksById.get(tid);
+              if (track) {
+                visibleSongCount += 1;
+                durationSeconds += Math.round(track.durationMs / 1000);
               }
             }
             return mapPlaylistToSubsonic(pl, {
-              ownerUsername: owner.username,
-              songCount: entries.length,
+              ownerUsername:
+                ownerUsernameCache.get(pl.ownerUserId) ?? 'unknown',
+              songCount: visibleSongCount,
               durationSeconds,
             });
           });
@@ -866,21 +1433,21 @@ export function registerSubsonicRoutes(
           const { trackStars } = buildFavoriteMaps(user.id);
           const owner = repos.users.getUserById(playlist.ownerUserId);
           const rawEntries = repos.playlists.listEntries(playlist.id);
-          const childEntries: SubsonicChild[] = [];
-          let totalDurationSeconds = 0;
-
+          const tracksById = repos.catalog.getActiveEnabledTracksByIds(
+            rawEntries.map((e) => e.trackId),
+          );
+          const orderedTracks: Track[] = [];
           for (const entry of rawEntries) {
-            try {
-              const track = repos.catalog.getTrackById(entry.trackId);
-              if (track.deletedAt === null) {
-                const child = enrichTrackToChild(track, trackStars);
-                childEntries.push(child);
-                totalDurationSeconds += child.duration;
-              }
-            } catch {
-              // skip missing
+            const track = tracksById.get(entry.trackId);
+            if (track) {
+              orderedTracks.push(track);
             }
           }
+          const childEntries = enrichTracksBatch(orderedTracks, trackStars);
+          const totalDurationSeconds = childEntries.reduce(
+            (sum, c) => sum + c.duration,
+            0,
+          );
 
           return sendSubsonicSuccess(
             reply,
@@ -940,20 +1507,20 @@ export function registerSubsonicRoutes(
           }
 
           for (const trackId of songIds) {
-            const track = repos.catalog.getTrackById(trackId);
+            const track = repos.catalog.getActiveEnabledTrackById(trackId);
             repos.playlists.addTrack(playlistId, track.id);
           }
 
           const updatedPlaylist = repos.playlists.getPlaylistById(playlistId);
           const { trackStars } = buildFavoriteMaps(user.id);
-          const entries = repos.playlists
-            .listEntries(playlistId)
-            .map((e) =>
-              enrichTrackToChild(
-                repos.catalog.getTrackById(e.trackId),
-                trackStars,
-              ),
-            );
+          const rawEntries = repos.playlists.listEntries(playlistId);
+          const tracksById = repos.catalog.getActiveEnabledTracksByIds(
+            rawEntries.map((e) => e.trackId),
+          );
+          const orderedTracks = rawEntries
+            .map((e) => tracksById.get(e.trackId))
+            .filter((t): t is Track => t !== undefined);
+          const entries = enrichTracksBatch(orderedTracks, trackStars);
 
           return sendSubsonicSuccess(
             reply,
@@ -1018,7 +1585,7 @@ export function registerSubsonicRoutes(
             stripEntityPrefix,
           );
           for (const trackId of songsToAdd) {
-            const track = repos.catalog.getTrackById(trackId);
+            const track = repos.catalog.getActiveEnabledTrackById(trackId);
             repos.playlists.addTrack(playlist.id, track.id);
           }
 
@@ -1061,17 +1628,26 @@ export function registerSubsonicRoutes(
           }
 
           for (const rawId of ids) {
-            // Try track first, then album, then artist
             let resolvedType: 'track' | 'album' | 'artist' = 'track';
             try {
-              repos.catalog.getTrackById(rawId);
+              if (isStar) {
+                repos.catalog.getActiveEnabledTrackById(rawId);
+              } else {
+                repos.catalog.getTrackById(rawId);
+              }
               resolvedType = 'track';
             } catch {
               try {
-                repos.catalog.getAlbumById(rawId);
+                const album = repos.catalog.getAlbumById(rawId);
+                if (isStar) {
+                  assertAlbumVisible(album);
+                }
                 resolvedType = 'album';
               } catch {
-                repos.catalog.getArtistById(rawId);
+                const artist = repos.catalog.getArtistById(rawId);
+                if (isStar) {
+                  assertArtistVisible(artist.id);
+                }
                 resolvedType = 'artist';
               }
             }
@@ -1088,8 +1664,9 @@ export function registerSubsonicRoutes(
           }
 
           for (const albumId of albumIds) {
-            repos.catalog.getAlbumById(albumId);
+            const album = repos.catalog.getAlbumById(albumId);
             if (isStar) {
+              assertAlbumVisible(album);
               repos.favorites.star({
                 userId: user.id,
                 entityType: 'album',
@@ -1101,8 +1678,9 @@ export function registerSubsonicRoutes(
           }
 
           for (const artistId of artistIds) {
-            repos.catalog.getArtistById(artistId);
+            const artist = repos.catalog.getArtistById(artistId);
             if (isStar) {
+              assertArtistVisible(artist.id);
               repos.favorites.star({
                 userId: user.id,
                 entityType: 'artist',
@@ -1116,53 +1694,74 @@ export function registerSubsonicRoutes(
           return sendSubsonicSuccess(reply, {}, envelopeOptions);
         }
 
+        case 'getStarred':
         case 'getStarred2': {
           const { artistStars, albumStars, trackStars } = buildFavoriteMaps(
             user.id,
           );
-          const starredArtists: SubsonicArtistID3[] = [];
-          const starredAlbums: SubsonicAlbumID3[] = [];
-          const starredSongs: SubsonicChild[] = [];
 
-          for (const [artistId] of artistStars) {
-            try {
-              starredArtists.push(enrichArtistToId3(artistId, artistStars));
-            } catch {
-              // ignore missing
-            }
-          }
+          const artistsMap = repos.catalog.getArtistsByIds(
+            Array.from(artistStars.keys()),
+          );
+          const visibleArtists = Array.from(artistStars.keys())
+            .map((id) => artistsMap.get(id))
+            .filter(
+              (a): a is Artist =>
+                a !== undefined &&
+                repos.catalog.hasActiveEnabledTracksForArtist(a.id),
+            );
 
-          for (const [albumId] of albumStars) {
-            try {
-              const album = repos.catalog.getAlbumById(albumId);
-              starredAlbums.push(enrichAlbumToId3(album, albumStars));
-            } catch {
-              // ignore missing
-            }
-          }
+          const albumsMap = repos.catalog.getAlbumsByIds(
+            Array.from(albumStars.keys()),
+          );
+          const visibleAlbums = Array.from(albumStars.keys())
+            .map((id) => albumsMap.get(id))
+            .filter(
+              (al): al is Album =>
+                al !== undefined &&
+                (!repos.catalog.hasAnyTracksForAlbum(al.id) ||
+                  repos.catalog.hasActiveEnabledTracksForAlbum(al.id)),
+            );
 
-          for (const [trackId] of trackStars) {
-            try {
-              const track = repos.catalog.getTrackById(trackId);
-              if (track.deletedAt === null) {
-                starredSongs.push(enrichTrackToChild(track, trackStars));
-              }
-            } catch {
-              // ignore missing
-            }
-          }
+          const tracksMap = repos.catalog.getActiveEnabledTracksByIds(
+            Array.from(trackStars.keys()),
+          );
+          const visibleTracks = Array.from(trackStars.keys())
+            .map((id) => tracksMap.get(id))
+            .filter((t): t is Track => t !== undefined);
+
+          const starredPayload = {
+            artist: enrichArtistsBatch(visibleArtists, artistStars),
+            album: enrichAlbumsBatch(visibleAlbums, albumStars),
+            song: enrichTracksBatch(visibleTracks, trackStars),
+          };
 
           return sendSubsonicSuccess(
             reply,
-            {
-              starred2: {
-                artist: starredArtists,
-                album: starredAlbums,
-                song: starredSongs,
-              },
-            },
+            method === 'getStarred'
+              ? { starred: starredPayload }
+              : { starred2: starredPayload },
             envelopeOptions,
           );
+        }
+
+        case 'setRating': {
+          const trackId = stripEntityPrefix(
+            getRequiredParamString(params, 'id'),
+          );
+          const rating = getParamInt(params, 'rating', -1);
+          if (rating < 0 || rating > 5) {
+            throw new SubsonicProtocolError(
+              10,
+              'Parameter rating must be an integer between 0 and 5',
+            );
+          }
+          repos.ratings.setTrackRating(
+            user.id,
+            trackId,
+            rating === 0 ? null : rating,
+          );
+          return sendSubsonicSuccess(reply, {}, envelopeOptions);
         }
 
         case 'scrobble': {
@@ -1178,7 +1777,7 @@ export function registerSubsonicRoutes(
 
           let anyEnqueued = false;
           for (const trackId of ids) {
-            const track = repos.catalog.getTrackById(trackId);
+            const track = repos.catalog.getActiveEnabledTrackById(trackId);
             const entry = repos.playHistory.recordPlay({
               userId: user.id,
               trackId: track.id,
@@ -1219,11 +1818,89 @@ export function registerSubsonicRoutes(
           return sendSubsonicSuccess(reply, {}, envelopeOptions);
         }
 
+        case 'getLyrics': {
+          const artistQuery = getParamString(params, 'artist')?.trim();
+          const titleQuery = getParamString(params, 'title')?.trim();
+          const searchTerm = [titleQuery, artistQuery]
+            .filter((part): part is string => Boolean(part))
+            .join(' ');
+          if (!searchTerm) {
+            return sendSubsonicSuccess(reply, { lyrics: {} }, envelopeOptions);
+          }
+
+          const ftsCandidates = repos.catalog.searchTracks(searchTerm, 10);
+          const candidates =
+            ftsCandidates.length > 0
+              ? ftsCandidates
+              : repos.catalog.listActiveTracks({
+                  q: titleQuery || artistQuery,
+                  limit: 10,
+                });
+
+          const artistsById = repos.catalog.getArtistsByIds(
+            candidates
+              .map((t) => t.primaryArtistId)
+              .filter((id): id is string => id !== null),
+          );
+
+          let matchedTrack: Track | undefined = candidates[0];
+          if (artistQuery && titleQuery) {
+            const normArtist = artistQuery.toLowerCase();
+            const normTitle = titleQuery.toLowerCase();
+            const exact = candidates.find((t) => {
+              const aName = t.primaryArtistId
+                ? (artistsById.get(t.primaryArtistId)?.name.toLowerCase() ?? '')
+                : '';
+              return (
+                t.title.toLowerCase().includes(normTitle) &&
+                aName.includes(normArtist)
+              );
+            });
+            if (exact) {
+              matchedTrack = exact;
+            }
+          }
+
+          if (!matchedTrack) {
+            return sendSubsonicSuccess(reply, { lyrics: {} }, envelopeOptions);
+          }
+
+          const resolved = await resolveTrackLyrics({
+            trackId: matchedTrack.id,
+            config,
+            repos,
+          });
+          if (resolved.lines.length === 0) {
+            return sendSubsonicSuccess(reply, { lyrics: {} }, envelopeOptions);
+          }
+
+          const artistName = matchedTrack.primaryArtistId
+            ? (artistsById.get(matchedTrack.primaryArtistId)?.name ??
+              artistQuery ??
+              'Unknown Artist')
+            : (artistQuery ?? 'Unknown Artist');
+          const lyricsText = resolved.lines.map((l) => l.text).join('\n');
+
+          return sendSubsonicSuccess(
+            reply,
+            {
+              lyrics: {
+                artist: artistName,
+                title: matchedTrack.title,
+                ...(format === 'xml'
+                  ? { _value: lyricsText }
+                  : { value: lyricsText }),
+              },
+            },
+            envelopeOptions,
+          );
+        }
+
         case 'getLyricsBySongId': {
           const trackId = stripEntityPrefix(
             getRequiredParamString(params, 'id'),
           );
-          const track = repos.catalog.getTrackById(trackId);
+          const track = repos.catalog.getActiveEnabledTrackById(trackId);
           const artistName = track.primaryArtistId
             ? repos.catalog.getArtistById(track.primaryArtistId).name
             : 'Unknown Artist';
@@ -1257,6 +1934,270 @@ export function registerSubsonicRoutes(
           );
         }
 
+        case 'getArtistInfo2': {
+          const artistId = stripEntityPrefix(
+            getRequiredParamString(params, 'id'),
+          );
+          const count = Math.min(
+            Math.max(getParamInt(params, 'count', 20), 1),
+            50,
+          );
+          const artist = repos.catalog.getArtistById(artistId);
+          assertArtistVisible(artist.id);
+
+          const { artistStars } = buildFavoriteMaps(user.id);
+          const relatedArtists = repos.catalog.listRelatedArtistsByGenre(
+            artist.id,
+            count,
+          );
+          const similarDtos = enrichArtistsBatch(relatedArtists, artistStars);
+
+          return sendSubsonicSuccess(
+            reply,
+            {
+              artistInfo2: {
+                ...(artist.mbid ? { musicBrainzId: artist.mbid } : {}),
+                similarArtist: similarDtos,
+              },
+            },
+            envelopeOptions,
+          );
+        }
+
+        case 'getAlbumInfo':
+        case 'getAlbumInfo2': {
+          const albumId = stripEntityPrefix(
+            getRequiredParamString(params, 'id'),
+          );
+          const album = repos.catalog.getAlbumById(albumId);
+          assertAlbumVisible(album);
+
+          return sendSubsonicSuccess(
+            reply,
+            {
+              albumInfo: {
+                ...(album.mbid ? { musicBrainzId: album.mbid } : {}),
+                notes: album.releaseYear
+                  ? `${album.title} (${String(album.releaseYear)})`
+                  : album.title,
+              },
+            },
+            envelopeOptions,
+          );
+        }
+
+        case 'getSimilarSongs':
+        case 'getSimilarSongs2': {
+          const entityId = stripEntityPrefix(
+            getRequiredParamString(params, 'id'),
+          );
+          const count = Math.min(
+            Math.max(getParamInt(params, 'count', 50), 1),
+            100,
+          );
+          const { trackStars } = buildFavoriteMaps(user.id);
+
+          let seedTrack: Track | null = null;
+          let fallbackArtistId: string | null = null;
+          try {
+            seedTrack = repos.catalog.getActiveEnabledTrackById(entityId);
+            fallbackArtistId = seedTrack.primaryArtistId;
+          } catch {
+            const artist = repos.catalog.getArtistById(entityId);
+            assertArtistVisible(artist.id);
+            fallbackArtistId = artist.id;
+            const artistTracks = repos.catalog.listTracksForArtist(artist.id);
+            seedTrack = artistTracks[0] ?? null;
+          }
+
+          let similarTracks: Track[] = [];
+          if (seedTrack) {
+            try {
+              const res = repos.audioFeatures.findSimilarTracks(
+                seedTrack.id,
+                count,
+              );
+              similarTracks = res.items.map((item) => item.track);
+            } catch {
+              similarTracks = [];
+            }
+
+            if (similarTracks.length < count) {
+              const existingIds = new Set<string>([
+                seedTrack.id,
+                ...similarTracks.map((t) => t.id),
+              ]);
+              const trackGenres = repos.catalog.getTrackGenres(seedTrack.id);
+              const firstGenre = trackGenres[0]?.name;
+              const fallbackTracks = firstGenre
+                ? repos.catalog.listActiveTracks({
+                    genreId: firstGenre,
+                    limit: count,
+                  })
+                : fallbackArtistId
+                  ? repos.catalog.listTopTracksForArtist(
+                      fallbackArtistId,
+                      count,
+                    )
+                  : repos.catalog.listRandomTracks({ limit: count });
+
+              for (const cand of fallbackTracks) {
+                if (!existingIds.has(cand.id)) {
+                  existingIds.add(cand.id);
+                  similarTracks.push(cand);
+                  if (similarTracks.length >= count) {
+                    break;
+                  }
+                }
+              }
+            }
+          }
+
+          const mapped = enrichTracksBatch(
+            similarTracks.slice(0, count),
+            trackStars,
+          );
+          return sendSubsonicSuccess(
+            reply,
+            method === 'getSimilarSongs'
+              ? { similarSongs: { song: mapped } }
+              : { similarSongs2: { song: mapped } },
+            envelopeOptions,
+          );
+        }
+
+        case 'getTopSongs': {
+          const artistName = getRequiredParamString(params, 'artist');
+          const count = Math.min(
+            Math.max(getParamInt(params, 'count', 50), 1),
+            100,
+          );
+          const matches = repos.catalog.searchArtists(artistName, 10);
+          const lower = artistName.trim().toLowerCase();
+          const matchedArtist =
+            matches.find((a) => a.name.toLowerCase() === lower) ?? matches[0];
+          if (!matchedArtist) {
+            return sendSubsonicSuccess(
+              reply,
+              { topSongs: { song: [] } },
+              envelopeOptions,
+            );
+          }
+
+          const tracks = repos.catalog.listTopTracksForArtist(
+            matchedArtist.id,
+            count,
+          );
+          const { trackStars } = buildFavoriteMaps(user.id);
+          return sendSubsonicSuccess(
+            reply,
+            {
+              topSongs: {
+                song: enrichTracksBatch(tracks, trackStars),
+              },
+            },
+            envelopeOptions,
+          );
+        }
+
+        case 'getPlayQueue': {
+          const state = repos.playbackState.getUserPlayQueue(user.id);
+          if (state.queueTracks.length === 0 && !state.currentTrack) {
+            return sendSubsonicSuccess(reply, {}, envelopeOptions);
+          }
+          const { trackStars } = buildFavoriteMaps(user.id);
+          return sendSubsonicSuccess(
+            reply,
+            {
+              playQueue: {
+                ...(state.currentTrackId
+                  ? { current: state.currentTrackId }
+                  : {}),
+                position: state.positionMs,
+                username: user.username,
+                changed: state.updatedAt,
+                changedBy: state.updatedByClient ?? 'Sonora',
+                entry: enrichTracksBatch(state.queueTracks, trackStars),
+              },
+            },
+            envelopeOptions,
+          );
+        }
+
+        case 'savePlayQueue': {
+          const songIds = getParamStringArray(params, 'id').map(
+            stripEntityPrefix,
+          );
+          const currentRaw = getParamString(params, 'current')?.trim();
+          const currentTrackId = currentRaw
+            ? stripEntityPrefix(currentRaw)
+            : (songIds[0] ?? null);
+          const position = Math.max(0, getParamInt(params, 'position', 0));
+          const clientName = getParamString(params, 'c') ?? 'OpenSubsonic';
+
+          repos.playbackState.saveUserPlayQueue({
+            userId: user.id,
+            currentTrackId,
+            positionMs: position,
+            queueTrackIds: songIds,
+            clientName,
+          });
+          return sendSubsonicSuccess(reply, {}, envelopeOptions);
+        }
+
+        case 'startScan': {
+          if (user.roleName !== 'admin') {
+            throw new SubsonicProtocolError(
+              50,
+              'Only administrators can start a media library scan',
+            );
+          }
+          if (!scanManager) {
+            throw new SubsonicProtocolError(0, 'Scanner service unavailable');
+          }
+          const enabledLibs = repos.libraries.listEnabledLibraries();
+          for (const lib of enabledLibs) {
+            void scanManager.triggerScan(lib.id, user.id).catch((err) => {
+              request.log.warn(
+                { err, libraryId: lib.id },
+                'OpenSubsonic startScan background scan failed',
+              );
+            });
+          }
+          const scanning = enabledLibs.some((lib) =>
+            scanManager.isScanning(lib.id),
+          );
+          const count = repos.stats.getServerMetricsSummary().activeTracksCount;
+          return sendSubsonicSuccess(
+            reply,
+            { scanStatus: { scanning, count } },
+            envelopeOptions,
+          );
+        }
+
+        case 'getScanStatus': {
+          const enabledLibs = repos.libraries.listEnabledLibraries();
+          const scanning = scanManager
+            ? enabledLibs.some((lib) => scanManager.isScanning(lib.id))
+            : false;
+          let count = repos.stats.getServerMetricsSummary().activeTracksCount;
+          if (scanning && scanManager) {
+            let activeScanned = 0;
+            for (const lib of enabledLibs) {
+              const snap = scanManager.getProgress(lib.id);
+              if (snap && snap.status === 'running') {
+                activeScanned += snap.filesScanned;
+              }
+            }
+            count = Math.max(count, activeScanned);
+          }
+          return sendSubsonicSuccess(
+            reply,
+            { scanStatus: { scanning, count } },
+            envelopeOptions,
+          );
+        }
+
         case 'getUser': {
           const targetUsername =
             getParamString(params, 'username')?.trim() ?? user.username;
@@ -1284,12 +2225,11 @@ export function registerSubsonicRoutes(
           const trackId = stripEntityPrefix(
             getRequiredParamString(params, 'id'),
           );
-          const track = repos.catalog.getTrackById(trackId);
-          if (track.deletedAt !== null) {
+          const track = repos.catalog.getActiveEnabledTrackById(trackId);
+          const library = repos.libraries.getLibraryById(track.libraryId);
+          if (!library.isEnabled) {
             throw new SubsonicProtocolError(70, 'Track not found');
           }
-
-          const library = repos.libraries.getLibraryById(track.libraryId);
           const safeFilePath = verifySafeLibraryFilePath(
             track.filePath,
             library.rootPath,
@@ -1301,10 +2241,12 @@ export function registerSubsonicRoutes(
             getParamString(params, 'format') ?? 'raw'
           ).trim();
           const rawFormat = rawFormatParam.toLowerCase();
-          const maxBitRateRaw =
-            getParamString(params, 'maxBitRate') ??
-            getParamString(params, 'maxBitrate');
-          const maxBitRate = maxBitRateRaw ? Number(maxBitRateRaw) : 0;
+          const maxBitRate = getOptionalIntInRange(
+            params,
+            ['maxBitRate', 'maxBitrate'],
+            0,
+            9216,
+          );
 
           const explicitPreset = getParamString(params, 'preset')?.trim();
           const formatPresetMatch = /^preset[_:]([a-zA-Z0-9_:-]+)$/i.exec(
@@ -1340,7 +2282,10 @@ export function registerSubsonicRoutes(
               userId: user.id,
               presetParam: requestedPreset,
               format: renderFormat,
-              requestedBitrateKbps: maxBitRate > 0 ? maxBitRate : undefined,
+              requestedBitrateKbps:
+                maxBitRate !== undefined && maxBitRate > 0
+                  ? maxBitRate
+                  : undefined,
               intensity,
             });
 
@@ -1361,17 +2306,26 @@ export function registerSubsonicRoutes(
             );
           }
 
-          if (
-            (rawFormat === 'raw' && (!maxBitRate || maxBitRate <= 0)) ||
+          const hasLossyBitrateCap =
+            maxBitRate !== undefined && maxBitRate > 0 && maxBitRate < 1411;
+          const isSourceLossless =
+            track.codec === 'flac' || track.codec === 'wav';
+          const isDirectPassThrough =
             rawFormat === 'flac' ||
             rawFormat === 'hires' ||
-            maxBitRate >= 1411
-          ) {
+            (rawFormat === 'raw' && !hasLossyBitrateCap) ||
+            (maxBitRate !== undefined && maxBitRate >= 1411);
+
+          if (isDirectPassThrough) {
             const contentType = resolveAudioContentType(
               track.codec,
               safeFilePath,
             );
             const etag = `"${track.fileHashSha256}-${String(track.fileSizeBytes)}"`;
+            reply.header(
+              'X-Sonora-Stream-Quality',
+              isSourceLossless ? 'Hi-Res-Lossless' : 'Direct-Play',
+            );
             return serveSubsonicSeekableFile(
               request,
               reply,
@@ -1388,7 +2342,7 @@ export function registerSubsonicRoutes(
               : 'mp3';
           const bitrateKbps = normalizeTranscodeBitrate(
             transcodeFormat,
-            maxBitRate > 0 ? maxBitRate : undefined,
+            maxBitRate !== undefined && maxBitRate > 0 ? maxBitRate : undefined,
           );
           const profile = TRANSCODE_PROFILES[transcodeFormat];
           const cacheKey = transcodeCache.computeKey(
@@ -1446,7 +2400,9 @@ export function registerSubsonicRoutes(
             throw err;
           }
 
+          activeLiveTranscodes.add(liveHandle);
           liveHandle.stream.once('close', () => {
+            activeLiveTranscodes.delete(liveHandle);
             request.raw.removeListener('aborted', onDisconnect);
             reply.raw.removeListener('close', onDisconnect);
           });
@@ -1458,12 +2414,11 @@ export function registerSubsonicRoutes(
           const trackId = stripEntityPrefix(
             getRequiredParamString(params, 'id'),
           );
-          const track = repos.catalog.getTrackById(trackId);
-          if (track.deletedAt !== null) {
+          const track = repos.catalog.getActiveEnabledTrackById(trackId);
+          const library = repos.libraries.getLibraryById(track.libraryId);
+          if (!library.isEnabled) {
             throw new SubsonicProtocolError(70, 'Track not found');
           }
-
-          const library = repos.libraries.getLibraryById(track.libraryId);
           const safeFilePath = verifySafeLibraryFilePath(
             track.filePath,
             library.rootPath,
@@ -1482,8 +2437,12 @@ export function registerSubsonicRoutes(
               rawFormat === 'wav'
                 ? rawFormat
                 : 'mp3';
-            const bitrateRaw = getParamString(params, 'bitrate');
-            const bitrate = bitrateRaw ? Number(bitrateRaw) : undefined;
+            const bitrate = getOptionalIntInRange(
+              params,
+              ['bitrate'],
+              32,
+              9216,
+            );
             const rendered = await effectRenderManager.renderTrack({
               track,
               safeInputPath: safeFilePath,
@@ -1550,10 +2509,11 @@ export function registerSubsonicRoutes(
           let coverArtFilename: string | null = null;
           try {
             const album = repos.catalog.getAlbumById(rawId);
+            assertAlbumVisible(album);
             coverArtFilename = album.coverArtPath;
           } catch {
             try {
-              const track = repos.catalog.getTrackById(rawId);
+              const track = repos.catalog.getActiveEnabledTrackById(rawId);
               coverArtFilename = track.coverArtPath;
               if (!coverArtFilename && track.albumId) {
                 const album = repos.catalog.getAlbumById(track.albumId);

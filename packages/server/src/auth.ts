@@ -150,7 +150,12 @@ export function registerAuthAndSetupRoutes(
       : PRODUCTION_ARGON2ID_PARAMS);
 
   const LOCKOUT_THRESHOLD = 5;
-  const loginIpLimiter = new SlidingWindowRateLimiter(
+  const loginEndpointIpLimiter = new SlidingWindowRateLimiter(
+    15,
+    60_000,
+    'Too many login attempts from this IP address',
+  );
+  const authFailureIpLimiter = new SlidingWindowRateLimiter(
     15,
     60_000,
     'Too many login attempts from this IP address',
@@ -162,15 +167,15 @@ export function registerAuthAndSetupRoutes(
   );
 
   function checkIpRateLimit(ip: string): void {
-    loginIpLimiter.check(ip);
+    loginEndpointIpLimiter.check(ip);
   }
 
   function assertAuthRateLimitAllowed(ip: string): void {
-    loginIpLimiter.assertAllowed(ip);
+    authFailureIpLimiter.assertAllowed(ip);
   }
 
   function recordAuthRateLimitFailure(ip: string): void {
-    loginIpLimiter.record(ip);
+    authFailureIpLimiter.record(ip);
   }
 
   function verifyPasswordWithLockout(
@@ -364,6 +369,7 @@ export function registerAuthAndSetupRoutes(
     // 2. Check API key (Bearer or X-API-Key)
     const rawApiKey = extractBearerOrHeaderApiKey(request);
     if (rawApiKey) {
+      assertAuthRateLimitAllowed(request.ip);
       const keyHash = sha256Hex(rawApiKey);
       const apiKey = repos.apiKeys.findActiveByKeyHash(keyHash);
       if (apiKey) {
@@ -381,6 +387,8 @@ export function registerAuthAndSetupRoutes(
           return ctx;
         }
       }
+      recordAuthRateLimitFailure(request.ip);
+      throw new AuthError('Invalid or revoked API key');
     }
 
     throw new AuthError('Valid session cookie or API key required');
@@ -487,22 +495,33 @@ export function registerAuthAndSetupRoutes(
   // Authentication Routes
   app.post('/api/auth/login', async (request, reply) => {
     checkIpRateLimit(request.ip);
+    assertAuthRateLimitAllowed(request.ip);
 
     const parsed = LoginPostBodySchema.safeParse(request.body);
     if (!parsed.success) {
+      recordAuthRateLimitFailure(request.ip);
       throw new ValidationError('Username and password are required');
     }
 
     const user = repos.users.findUserByUsername(parsed.data.username);
     if (!user || !user.isActive) {
+      recordAuthRateLimitFailure(request.ip);
       throw new AuthError('Invalid username or password');
     }
 
-    const unlockedUser = verifyPasswordWithLockout(
-      user,
-      parsed.data.password,
-      request.ip,
-    );
+    let unlockedUser: User;
+    try {
+      unlockedUser = verifyPasswordWithLockout(
+        user,
+        parsed.data.password,
+        request.ip,
+      );
+    } catch (err) {
+      if (err instanceof AuthError) {
+        recordAuthRateLimitFailure(request.ip);
+      }
+      throw err;
+    }
     const nowMs = Date.now();
     const { rawToken, tokenHash } = generateSessionToken();
     const expiresAt = new Date(
@@ -586,11 +605,19 @@ export function registerAuthAndSetupRoutes(
       );
     }
 
+    const inviteTokenHash = sha256Hex(parsed.data.invitationToken);
+    const activeInvite =
+      repos.invitations.findActiveByTokenHash(inviteTokenHash);
+    if (!activeInvite) {
+      throw new ValidationError(
+        'Invitation is invalid, expired, or already used',
+      );
+    }
+
     if (repos.users.findUserByUsername(parsed.data.username)) {
       throw new ValidationError('Username is already taken');
     }
 
-    const inviteTokenHash = sha256Hex(parsed.data.invitationToken);
     const passwordHash = hashPasswordArgon2id(
       parsed.data.password,
       argon2Params,

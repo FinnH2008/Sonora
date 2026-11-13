@@ -121,6 +121,7 @@ export interface PaginatedResponse<T> {
 
 export const GenreSummarySchema = GenreSchema.extend({
   trackCount: z.number().int().nonnegative(),
+  albumCount: z.number().int().nonnegative(),
 });
 export type GenreSummary = z.infer<typeof GenreSummarySchema>;
 
@@ -148,8 +149,14 @@ export type TrackDetailResponse = z.infer<typeof TrackDetailResponseSchema>;
 export const SearchQuerySchema = z.object({
   q: z.string().trim().min(1, 'Search query q is required').max(200),
   limit: z.coerce.number().int().min(1).max(100).optional().default(25),
+  libraryId: z.string().trim().min(1).optional(),
 });
 export type SearchQuery = z.infer<typeof SearchQuerySchema>;
+
+export const GenresListQuerySchema = z.object({
+  libraryId: z.string().trim().min(1).optional(),
+});
+export type GenresListQuery = z.infer<typeof GenresListQuerySchema>;
 
 export const SearchResponseSchema = z.object({
   query: z.string(),

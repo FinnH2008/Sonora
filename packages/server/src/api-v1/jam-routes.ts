@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { z } from 'zod';
 import {
   CreateJamSessionRequestSchema,
   InviteJamUserRequestSchema,
@@ -15,10 +18,11 @@ import {
   ValidationError,
 } from '@sonora/core';
 import { SlidingWindowRateLimiter } from '../rate-limit.js';
-import type { ApiV1RouteContext } from './shared.js';
+import { type ApiV1RouteContext, resolveCoverVariantPath } from './shared.js';
 
 export function registerJamAndPartyRoutes(ctx: ApiV1RouteContext): void {
-  const { app, repos, authenticateRequest, requireAuth, jamManager } = ctx;
+  const { app, config, repos, authenticateRequest, requireAuth, jamManager } =
+    ctx;
   const partyJoinLimiter = new SlidingWindowRateLimiter(
     20,
     60_000,
@@ -407,6 +411,75 @@ export function registerJamAndPartyRoutes(ctx: ApiV1RouteContext): void {
       });
 
       return reply.status(200).send(result);
+    },
+  );
+
+  const PartyCoverQuerySchema = z.object({
+    size: z.enum(['128', '256', '512', 'original']).optional().default('512'),
+  });
+
+  app.get<{ Params: { inviteCode: string; id: string } }>(
+    '/api/v1/party/:inviteCode/cover/:id',
+    async (request, reply) => {
+      partyStateLimiter.check(request.ip);
+      const parsedQuery = PartyCoverQuerySchema.safeParse(request.query ?? {});
+      if (!parsedQuery.success) {
+        throw new ValidationError('Invalid cover art size parameter');
+      }
+
+      // Verifies invite code refers to an active party session with guest access enabled
+      jamManager.getPartyGuestState({
+        inviteCode: request.params.inviteCode,
+      });
+
+      const entityId = request.params.id;
+      let coverArtFilename: string | null;
+
+      try {
+        const album = repos.catalog.getAlbumById(entityId);
+        if (
+          repos.catalog.hasAnyTracksForAlbum(album.id) &&
+          !repos.catalog.hasActiveEnabledTracksForAlbum(album.id)
+        ) {
+          throw new NotFoundError(`Album ${album.id} not found`);
+        }
+        coverArtFilename = album.coverArtPath;
+      } catch {
+        try {
+          const track = repos.catalog.getActiveEnabledTrackById(entityId);
+          coverArtFilename = track.coverArtPath;
+          if (!coverArtFilename && track.albumId) {
+            const album = repos.catalog.getAlbumById(track.albumId);
+            coverArtFilename = album.coverArtPath;
+          }
+        } catch {
+          throw new NotFoundError(`Cover art for ${entityId} not found`);
+        }
+      }
+
+      if (!coverArtFilename) {
+        throw new NotFoundError(`No cover art available for ${entityId}`);
+      }
+
+      const { filePath, contentType } = resolveCoverVariantPath(
+        config.COVER_CACHE_DIR,
+        coverArtFilename,
+        parsedQuery.data.size,
+      );
+
+      const stat = fs.statSync(filePath);
+      const etag = `"cov-${path.basename(filePath)}-${String(stat.size)}"`;
+
+      if (request.headers['if-none-match'] === etag) {
+        return reply.status(304).send();
+      }
+
+      reply.header('Content-Type', contentType);
+      reply.header('Content-Length', String(stat.size));
+      reply.header('ETag', etag);
+      reply.header('Cache-Control', 'private, max-age=3600');
+
+      return reply.status(200).send(fs.createReadStream(filePath));
     },
   );
 }

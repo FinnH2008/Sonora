@@ -387,6 +387,7 @@ interface BoundedSubprocessOptions {
   maxStderrBytes?: number;
   timeoutMs?: number;
   signal?: AbortSignal;
+  onChildSpawn?: (child: ChildProcess) => void;
 }
 
 function runBoundedSubprocess(
@@ -407,6 +408,7 @@ function runBoundedSubprocess(
       shell: false,
       stdio: [hasStdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
     });
+    options.onChildSpawn?.(child);
 
     const stdoutChunks: Buffer[] = [];
     let stdoutBytes = 0;
@@ -516,6 +518,7 @@ export async function decodeAndExtractAudioFeatures(
     essentiaBinaryPath?: string;
     maxDurationSeconds?: number;
     signal?: AbortSignal;
+    onChildSpawn?: (child: ChildProcess) => void;
   } = {},
 ): Promise<ExtractedAudioFeatures> {
   if (filePath.includes('\0')) {
@@ -540,6 +543,9 @@ export async function decodeAndExtractAudioFeatures(
           label: 'Essentia extractor',
           maxStdoutBytes: MAX_ANALYSIS_TEXT_BYTES,
           ...(options.signal ? { signal: options.signal } : {}),
+          ...(options.onChildSpawn
+            ? { onChildSpawn: options.onChildSpawn }
+            : {}),
         });
         if (!fs.existsSync(tmpJsonPath)) {
           throw new ValidationError(
@@ -650,6 +656,7 @@ export async function decodeAndExtractAudioFeatures(
     label: 'ffmpeg audio decode',
     maxStdoutBytes: maxPcmBytes,
     ...(options.signal ? { signal: options.signal } : {}),
+    ...(options.onChildSpawn ? { onChildSpawn: options.onChildSpawn } : {}),
   });
 
   const sampleCount = Math.floor(pcmBuffer.length / 2);
@@ -676,6 +683,7 @@ export async function analyzeAudioFileInWorkerProcess(
     essentiaBinaryPath?: string;
     useSubprocess?: boolean;
     signal?: AbortSignal;
+    onChildSpawn?: (child: ChildProcess) => void;
   } = {},
 ): Promise<ExtractedAudioFeatures> {
   const currentDir = path.dirname(fileURLToPath(import.meta.url));
@@ -692,6 +700,7 @@ export async function analyzeAudioFileInWorkerProcess(
       }),
       maxStdoutBytes: MAX_ANALYSIS_TEXT_BYTES,
       ...(options.signal ? { signal: options.signal } : {}),
+      ...(options.onChildSpawn ? { onChildSpawn: options.onChildSpawn } : {}),
     });
 
     try {
@@ -718,6 +727,7 @@ export async function analyzeAudioFileInWorkerProcess(
       ? { essentiaBinaryPath: options.essentiaBinaryPath }
       : {}),
     ...(options.signal ? { signal: options.signal } : {}),
+    ...(options.onChildSpawn ? { onChildSpawn: options.onChildSpawn } : {}),
   });
 }
 
@@ -741,6 +751,7 @@ export class BackgroundAnalysisManager {
   private abortController: AbortController | null = null;
   private throttleMs: number;
   private readonly essentiaBinaryPath: string;
+  private readonly activeChildren = new Set<ChildProcess>();
 
   constructor(
     private readonly repos: SonoraRepositories,
@@ -777,6 +788,9 @@ export class BackgroundAnalysisManager {
   public pause(): void {
     this.paused = true;
     this.abortController?.abort();
+    for (const child of this.activeChildren) {
+      killChildWithEscalation(child);
+    }
   }
 
   public async shutdown(timeoutMs = 5000): Promise<void> {
@@ -823,6 +837,14 @@ export class BackgroundAnalysisManager {
       const extracted = await analyzeAudioFileInWorkerProcess(fullFilePath, {
         essentiaBinaryPath: this.essentiaBinaryPath,
         ...(options.signal ? { signal: options.signal } : {}),
+        onChildSpawn: (child) => {
+          this.activeChildren.add(child);
+          const cleanupChild = (): void => {
+            this.activeChildren.delete(child);
+          };
+          child.once('close', cleanupChild);
+          child.once('error', cleanupChild);
+        },
       });
 
       return this.repos.audioFeatures.upsertFeatures({

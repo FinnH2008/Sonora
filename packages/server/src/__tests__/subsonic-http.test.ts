@@ -534,4 +534,623 @@ describe('OpenSubsonic API adapter (/rest/*)', () => {
 
     await app.close();
   });
+
+  it('supports directory browse, genres, metadata/similar endpoints, lyrics, ratings, play queue, scan status, disabled-library filtering, and apiKey rate limiting', async () => {
+    const coverPng = createSyntheticPngBuffer();
+    const alphaTrackPath = path.join(
+      musicRoot,
+      'ArtistAlpha',
+      'AlbumOne',
+      '01 - Alpha Song.wav',
+    );
+    const alphaRemixPath = path.join(
+      musicRoot,
+      'ArtistAlpha',
+      'AlbumOne',
+      'Bonus',
+      '02 - Alpha Remix.wav',
+    );
+    const betaTrackPath = path.join(
+      musicRoot,
+      'ArtistBeta',
+      'AlbumTwo',
+      '01 - Beta Song.wav',
+    );
+
+    writeSyntheticAudioFile(alphaTrackPath, {
+      durationMs: 250,
+      frequencyHz: 440,
+      title: 'Alpha Song',
+      artists: ['ArtistAlpha'],
+      albumArtist: 'ArtistAlpha',
+      album: 'AlbumOne',
+      trackNumber: 1,
+      discNumber: 1,
+      year: 2020,
+      genres: ['Electronic'],
+      mbArtistId: '11111111-1111-4111-8111-111111111111',
+      mbAlbumId: '22222222-2222-4222-8222-222222222222',
+      lyrics: '[00:01.00] Alpha line one\n[00:02.50] Alpha chorus',
+      pictureBytes: coverPng,
+    });
+
+    writeSyntheticAudioFile(alphaRemixPath, {
+      durationMs: 240,
+      frequencyHz: 493.88,
+      title: 'Alpha Remix',
+      artists: ['ArtistAlpha'],
+      albumArtist: 'ArtistAlpha',
+      album: 'AlbumOne',
+      trackNumber: 2,
+      discNumber: 1,
+      year: 2020,
+      genres: ['Ambient'],
+      pictureBytes: coverPng,
+    });
+
+    writeSyntheticAudioFile(betaTrackPath, {
+      durationMs: 260,
+      frequencyHz: 523.25,
+      title: 'Beta Song',
+      artists: ['ArtistBeta'],
+      albumArtist: 'ArtistBeta',
+      album: 'AlbumTwo',
+      trackNumber: 1,
+      discNumber: 1,
+      year: 2022,
+      genres: ['Electronic'],
+      pictureBytes: coverPng,
+    });
+
+    const config = parseEnvConfig({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      MUSIC_DIR: musicRoot,
+      DATA_DIR: tmpDir,
+      COVER_CACHE_DIR: coverCacheDir,
+      TRANSCODE_CACHE_DIR: transcodeCacheDir,
+      SETUP_TOKEN_REQUIRED: 'false',
+      LRCLIB_ENABLED: 'false',
+    });
+
+    const repos = createRepositories(db);
+    const lib = repos.libraries.createLibrary({
+      name: 'Multi Folder Music',
+      rootPath: musicRoot,
+    });
+    await scanLibrary(repos, lib.id, { coverCacheDir });
+
+    const app = await buildServer({
+      config,
+      db,
+      argon2Params: TEST_ARGON2ID_PARAMS,
+    });
+
+    const setupRes = await app.inject({
+      method: 'POST',
+      url: '/api/setup',
+      payload: {
+        username: 'admin',
+        password: 'AdminPassword123!',
+      },
+    });
+    expect(setupRes.statusCode).toBe(201);
+    const adminSession = setupRes.cookies.find(
+      (c) => c.name === 'sonora_session',
+    );
+    const adminCsrf = setupRes.cookies.find((c) => c.name === 'sonora_csrf');
+    const adminCookieHeader = `sonora_session=${String(adminSession?.value)}; sonora_csrf=${String(adminCsrf?.value)}`;
+
+    const adminKeyRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/api-keys',
+      headers: {
+        cookie: adminCookieHeader,
+        'x-csrf-token': String(adminCsrf?.value),
+      },
+      payload: { label: 'Admin Subsonic' },
+    });
+    expect(adminKeyRes.statusCode).toBe(201);
+    const { apiKey: adminKey } = adminKeyRes.json<{ apiKey: string }>();
+
+    const createListenerRes = await app.inject({
+      method: 'POST',
+      url: '/api/admin/users',
+      headers: {
+        cookie: adminCookieHeader,
+        'x-csrf-token': String(adminCsrf?.value),
+      },
+      payload: {
+        username: 'listener',
+        password: 'ListenerPassword123!',
+        roleName: 'user',
+      },
+    });
+    expect(createListenerRes.statusCode).toBe(201);
+
+    const listenerLoginRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: {
+        username: 'listener',
+        password: 'ListenerPassword123!',
+      },
+    });
+    expect(listenerLoginRes.statusCode).toBe(200);
+    const listenerSession = listenerLoginRes.cookies.find(
+      (c) => c.name === 'sonora_session',
+    );
+    const listenerCsrf = listenerLoginRes.cookies.find(
+      (c) => c.name === 'sonora_csrf',
+    );
+    const listenerCookieHeader = `sonora_session=${String(listenerSession?.value)}; sonora_csrf=${String(listenerCsrf?.value)}`;
+
+    const listenerKeyRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/api-keys',
+      headers: {
+        cookie: listenerCookieHeader,
+        'x-csrf-token': String(listenerCsrf?.value),
+      },
+      payload: { label: 'Listener Subsonic' },
+    });
+    expect(listenerKeyRes.statusCode).toBe(201);
+    const { apiKey: listenerKey } = listenerKeyRes.json<{ apiKey: string }>();
+
+    // Resolve IDs via getArtists
+    const artistsRes = await app.inject({
+      method: 'GET',
+      url: `/rest/getArtists?apiKey=${encodeURIComponent(adminKey)}&f=json`,
+    });
+    const artistEntries = (
+      artistsRes.json<SubsonicJsonEnvelope>()['subsonic-response'].artists as {
+        index: Array<{
+          artist: Array<{ id: string; name: string }>;
+        }>;
+      }
+    ).index.flatMap((grp) => grp.artist);
+    const artistAlphaId = artistEntries.find(
+      (a) => a.name === 'ArtistAlpha',
+    )?.id;
+    const artistBetaId = artistEntries.find((a) => a.name === 'ArtistBeta')?.id;
+    expect(artistAlphaId).toBeDefined();
+    expect(artistBetaId).toBeDefined();
+
+    // getIndexes
+    const indexesRes = await app.inject({
+      method: 'GET',
+      url: `/rest/getIndexes?apiKey=${encodeURIComponent(adminKey)}&musicFolderId=${encodeURIComponent(lib.id)}&f=json`,
+    });
+    const indexesPayload = indexesRes.json<SubsonicJsonEnvelope>()[
+      'subsonic-response'
+    ].indexes as {
+      ignoredArticles: string;
+      index: Array<{ artist: Array<{ name: string }> }>;
+    };
+    expect(indexesPayload.ignoredArticles).toContain('The');
+    expect(
+      indexesPayload.index.flatMap((g) => g.artist.map((a) => a.name)),
+    ).toEqual(['ArtistAlpha', 'ArtistBeta']);
+
+    // getMusicDirectory (root folder -> ArtistAlpha -> AlbumOne -> Bonus subdir, plus artist/album IDs)
+    const rootDirRes = await app.inject({
+      method: 'GET',
+      url: `/rest/getMusicDirectory?apiKey=${encodeURIComponent(adminKey)}&id=${encodeURIComponent(lib.id)}&f=json`,
+    });
+    const rootDir = rootDirRes.json<SubsonicJsonEnvelope>()['subsonic-response']
+      .directory as {
+      id: string;
+      child: Array<{ id: string; title: string; isDir: boolean }>;
+    };
+    expect(rootDir.id).toBe(lib.id);
+    const alphaFolder = rootDir.child.find((c) => c.title === 'ArtistAlpha');
+    expect(alphaFolder?.isDir).toBe(true);
+    expect(alphaFolder?.id.startsWith(`dir:${lib.id}:`)).toBe(true);
+
+    const alphaFolderRes = await app.inject({
+      method: 'GET',
+      url: `/rest/getMusicDirectory?apiKey=${encodeURIComponent(adminKey)}&id=${encodeURIComponent(String(alphaFolder?.id))}&f=json`,
+    });
+    const alphaFolderDir = alphaFolderRes.json<SubsonicJsonEnvelope>()[
+      'subsonic-response'
+    ].directory as {
+      parent: string;
+      child: Array<{ id: string; title: string; isDir: boolean }>;
+    };
+    expect(alphaFolderDir.parent).toBe(lib.id);
+    const albumOneFolder = alphaFolderDir.child.find(
+      (c) => c.title === 'AlbumOne',
+    );
+    expect(albumOneFolder?.isDir).toBe(true);
+
+    const albumOneFolderRes = await app.inject({
+      method: 'GET',
+      url: `/rest/getMusicDirectory?apiKey=${encodeURIComponent(adminKey)}&id=${encodeURIComponent(String(albumOneFolder?.id))}&f=json`,
+    });
+    const albumOneFolderDir = albumOneFolderRes.json<SubsonicJsonEnvelope>()[
+      'subsonic-response'
+    ].directory as {
+      parent: string;
+      child: Array<{ id: string; title: string; isDir?: boolean }>;
+    };
+    expect(albumOneFolderDir.parent).toBe(alphaFolder?.id);
+    expect(
+      albumOneFolderDir.child.some(
+        (c) => c.title === 'Bonus' && c.isDir === true,
+      ),
+    ).toBe(true);
+    expect(albumOneFolderDir.child.some((c) => c.title === 'Alpha Song')).toBe(
+      true,
+    );
+
+    const artistDirRes = await app.inject({
+      method: 'GET',
+      url: `/rest/getMusicDirectory?apiKey=${encodeURIComponent(adminKey)}&id=${String(artistAlphaId)}&f=json`,
+    });
+    const artistDir = artistDirRes.json<SubsonicJsonEnvelope>()[
+      'subsonic-response'
+    ].directory as {
+      child: Array<{ id: string; title: string; isDir: boolean }>;
+    };
+    const albumOneId = artistDir.child.find((c) => c.title === 'AlbumOne')?.id;
+    expect(albumOneId).toBeDefined();
+
+    const albumDirRes = await app.inject({
+      method: 'GET',
+      url: `/rest/getMusicDirectory?apiKey=${encodeURIComponent(adminKey)}&id=${String(albumOneId)}&f=json`,
+    });
+    const albumDir = albumDirRes.json<SubsonicJsonEnvelope>()[
+      'subsonic-response'
+    ].directory as {
+      child: Array<{ id: string; title: string }>;
+    };
+    const alphaTrackId = albumDir.child.find(
+      (c) => c.title === 'Alpha Song',
+    )?.id;
+    expect(alphaTrackId).toBeDefined();
+
+    // Resolve Beta Song ID via search2
+    const search2Res = await app.inject({
+      method: 'GET',
+      url: `/rest/search2?apiKey=${encodeURIComponent(adminKey)}&query=Beta&f=json`,
+    });
+    const searchResult2 = search2Res.json<SubsonicJsonEnvelope>()[
+      'subsonic-response'
+    ].searchResult2 as {
+      artist: Array<{ id: string; name: string }>;
+      album: Array<{ id: string; name: string }>;
+      song: Array<{ id: string; title: string }>;
+    };
+    expect(searchResult2.artist.map((a) => a.name)).toEqual(['ArtistBeta']);
+    expect(searchResult2.album.map((a) => a.name)).toEqual(['AlbumTwo']);
+    const betaTrackId = searchResult2.song[0]?.id;
+    expect(betaTrackId).toBeDefined();
+
+    // getGenres (JSON + XML _value)
+    const genresJsonRes = await app.inject({
+      method: 'GET',
+      url: `/rest/getGenres?apiKey=${encodeURIComponent(adminKey)}&f=json`,
+    });
+    const genreList = (
+      genresJsonRes.json<SubsonicJsonEnvelope>()['subsonic-response']
+        .genres as {
+        genre: Array<{ value: string; songCount: number; albumCount: number }>;
+      }
+    ).genre;
+    expect(genreList).toEqual([
+      { value: 'Ambient', songCount: 1, albumCount: 1 },
+      { value: 'Electronic', songCount: 2, albumCount: 2 },
+    ]);
+
+    const genresXmlRes = await app.inject({
+      method: 'GET',
+      url: `/rest/getGenres?apiKey=${encodeURIComponent(adminKey)}&f=xml`,
+    });
+    expect(genresXmlRes.headers['content-type']).toContain('application/xml');
+    expect(genresXmlRes.body).toContain(
+      '<genre songCount="2" albumCount="2">Electronic</genre>',
+    );
+
+    // getRandomSongs & getSongsByGenre & getAlbumList (v1)
+    const randomRes = await app.inject({
+      method: 'GET',
+      url: `/rest/getRandomSongs?apiKey=${encodeURIComponent(adminKey)}&genre=Electronic&fromYear=2019&toYear=2021&size=5&f=json`,
+    });
+    const randomSongs = (
+      randomRes.json<SubsonicJsonEnvelope>()['subsonic-response']
+        .randomSongs as { song: Array<{ title: string }> }
+    ).song;
+    expect(randomSongs.map((s) => s.title)).toEqual(['Alpha Song']);
+
+    const byGenreSongsRes = await app.inject({
+      method: 'GET',
+      url: `/rest/getSongsByGenre?apiKey=${encodeURIComponent(adminKey)}&genre=Electronic&count=1&offset=1&f=json`,
+    });
+    const byGenreSongs = (
+      byGenreSongsRes.json<SubsonicJsonEnvelope>()['subsonic-response']
+        .songsByGenre as { song: Array<{ title: string }> }
+    ).song;
+    expect(byGenreSongs).toHaveLength(1);
+
+    const albumListV1Res = await app.inject({
+      method: 'GET',
+      url: `/rest/getAlbumList?apiKey=${encodeURIComponent(adminKey)}&type=alphabeticalByName&f=json`,
+    });
+    const albumListV1 = (
+      albumListV1Res.json<SubsonicJsonEnvelope>()['subsonic-response']
+        .albumList as {
+        album: Array<{ name: string; title: string; isDir: boolean }>;
+      }
+    ).album;
+    expect(albumListV1.map((a) => a.title)).toEqual(['AlbumOne', 'AlbumTwo']);
+    expect(albumListV1.every((a) => a.isDir)).toBe(true);
+
+    // star + legacy getStarred + unstar
+    await app.inject({
+      method: 'GET',
+      url: `/rest/star?apiKey=${encodeURIComponent(adminKey)}&id=${String(alphaTrackId)}&f=json`,
+    });
+    const starredV1Res = await app.inject({
+      method: 'GET',
+      url: `/rest/getStarred?apiKey=${encodeURIComponent(adminKey)}&f=json`,
+    });
+    const starredV1 = starredV1Res.json<SubsonicJsonEnvelope>()[
+      'subsonic-response'
+    ].starred as { song: Array<{ id: string }> };
+    expect(starredV1.song.map((s) => s.id)).toEqual([alphaTrackId]);
+
+    await app.inject({
+      method: 'GET',
+      url: `/rest/unstar?apiKey=${encodeURIComponent(adminKey)}&id=${String(alphaTrackId)}&f=json`,
+    });
+
+    // setRating (valid 5, reset 0, invalid 6 -> code 10)
+    const rateOk = await app.inject({
+      method: 'GET',
+      url: `/rest/setRating?apiKey=${encodeURIComponent(adminKey)}&id=${String(alphaTrackId)}&rating=5&f=json`,
+    });
+    expect(
+      rateOk.json<SubsonicJsonEnvelope>()['subsonic-response'].status,
+    ).toBe('ok');
+
+    const rateClear = await app.inject({
+      method: 'GET',
+      url: `/rest/setRating?apiKey=${encodeURIComponent(adminKey)}&id=${String(alphaTrackId)}&rating=0&f=json`,
+    });
+    expect(
+      rateClear.json<SubsonicJsonEnvelope>()['subsonic-response'].status,
+    ).toBe('ok');
+
+    const rateInvalid = await app.inject({
+      method: 'GET',
+      url: `/rest/setRating?apiKey=${encodeURIComponent(adminKey)}&id=${String(alphaTrackId)}&rating=6&f=json`,
+    });
+    expect(
+      rateInvalid.json<SubsonicJsonEnvelope>()['subsonic-response'].error?.code,
+    ).toBe(10);
+
+    // getLyrics (JSON & XML) + getLyricsBySongId
+    const lyricsJsonRes = await app.inject({
+      method: 'GET',
+      url: `/rest/getLyrics?apiKey=${encodeURIComponent(adminKey)}&artist=ArtistAlpha&title=Alpha+Song&f=json`,
+    });
+    const lyricsJson = lyricsJsonRes.json<SubsonicJsonEnvelope>()[
+      'subsonic-response'
+    ].lyrics as { artist: string; title: string; value: string };
+    expect(lyricsJson.artist).toBe('ArtistAlpha');
+    expect(lyricsJson.value).toContain('Alpha line one');
+
+    const lyricsXmlRes = await app.inject({
+      method: 'GET',
+      url: `/rest/getLyrics?apiKey=${encodeURIComponent(adminKey)}&artist=ArtistAlpha&title=Alpha+Song&f=xml`,
+    });
+    expect(lyricsXmlRes.body).toContain('Alpha chorus</lyrics>');
+
+    const lyricsByIdRes = await app.inject({
+      method: 'GET',
+      url: `/rest/getLyricsBySongId?apiKey=${encodeURIComponent(adminKey)}&id=${String(alphaTrackId)}&f=json`,
+    });
+    const structuredLyrics = (
+      lyricsByIdRes.json<SubsonicJsonEnvelope>()['subsonic-response']
+        .lyricsList as {
+        structuredLyrics: Array<{
+          synced: boolean;
+          line: Array<{ start: number; value: string }>;
+        }>;
+      }
+    ).structuredLyrics;
+    expect(structuredLyrics[0]?.synced).toBe(true);
+    expect(structuredLyrics[0]?.line).toEqual([
+      { start: 1000, value: 'Alpha line one' },
+      { start: 2500, value: 'Alpha chorus' },
+    ]);
+
+    // getArtistInfo2, getAlbumInfo/2, getSimilarSongs/2, getTopSongs
+    const artistInfo2Res = await app.inject({
+      method: 'GET',
+      url: `/rest/getArtistInfo2?apiKey=${encodeURIComponent(adminKey)}&id=${String(artistAlphaId)}&f=json`,
+    });
+    const artistInfo2 = artistInfo2Res.json<SubsonicJsonEnvelope>()[
+      'subsonic-response'
+    ].artistInfo2 as {
+      musicBrainzId?: string;
+      similarArtist: Array<{ name: string }>;
+    };
+    expect(artistInfo2.musicBrainzId).toBe(
+      '11111111-1111-4111-8111-111111111111',
+    );
+    expect(artistInfo2.similarArtist.map((a) => a.name)).toContain(
+      'ArtistBeta',
+    );
+
+    const albumInfo2Res = await app.inject({
+      method: 'GET',
+      url: `/rest/getAlbumInfo2?apiKey=${encodeURIComponent(adminKey)}&id=${String(albumOneId)}&f=json`,
+    });
+    const albumInfo = albumInfo2Res.json<SubsonicJsonEnvelope>()[
+      'subsonic-response'
+    ].albumInfo as { musicBrainzId?: string; notes: string };
+    expect(albumInfo.musicBrainzId).toBe(
+      '22222222-2222-4222-8222-222222222222',
+    );
+    expect(albumInfo.notes).toBe('AlbumOne (2020)');
+
+    const similar2Res = await app.inject({
+      method: 'GET',
+      url: `/rest/getSimilarSongs2?apiKey=${encodeURIComponent(adminKey)}&id=${String(alphaTrackId)}&count=5&f=json`,
+    });
+    const similarSongs2 = (
+      similar2Res.json<SubsonicJsonEnvelope>()['subsonic-response']
+        .similarSongs2 as { song: Array<{ title: string }> }
+    ).song;
+    expect(similarSongs2.map((s) => s.title)).toContain('Beta Song');
+
+    const topSongsRes = await app.inject({
+      method: 'GET',
+      url: `/rest/getTopSongs?apiKey=${encodeURIComponent(adminKey)}&artist=ArtistAlpha&count=5&f=json`,
+    });
+    const topSongs = (
+      topSongsRes.json<SubsonicJsonEnvelope>()['subsonic-response']
+        .topSongs as { song: Array<{ title: string }> }
+    ).song;
+    expect(topSongs.map((s) => s.title)).toEqual(['Alpha Song', 'Alpha Remix']);
+
+    // savePlayQueue & getPlayQueue
+    const saveQueueRes = await app.inject({
+      method: 'GET',
+      url: `/rest/savePlayQueue?apiKey=${encodeURIComponent(adminKey)}&id=${String(alphaTrackId)}&id=${String(betaTrackId)}&current=${String(betaTrackId)}&position=45000&c=Symfonium&f=json`,
+    });
+    expect(
+      saveQueueRes.json<SubsonicJsonEnvelope>()['subsonic-response'].status,
+    ).toBe('ok');
+
+    const getQueueRes = await app.inject({
+      method: 'GET',
+      url: `/rest/getPlayQueue?apiKey=${encodeURIComponent(adminKey)}&f=json`,
+    });
+    const playQueue = getQueueRes.json<SubsonicJsonEnvelope>()[
+      'subsonic-response'
+    ].playQueue as {
+      current: string;
+      position: number;
+      changedBy: string;
+      entry: Array<{ id: string }>;
+    };
+    expect(playQueue.current).toBe(betaTrackId);
+    expect(playQueue.position).toBe(45000);
+    expect(playQueue.changedBy).toBe('Symfonium');
+    expect(playQueue.entry.map((e) => e.id)).toEqual([
+      alphaTrackId,
+      betaTrackId,
+    ]);
+
+    // startScan permission check + admin trigger + getScanStatus
+    const listenerStartScan = await app.inject({
+      method: 'GET',
+      url: `/rest/startScan?apiKey=${encodeURIComponent(listenerKey)}&f=json`,
+    });
+    expect(
+      listenerStartScan.json<SubsonicJsonEnvelope>()['subsonic-response'].error
+        ?.code,
+    ).toBe(50);
+
+    const adminStartScan = await app.inject({
+      method: 'GET',
+      url: `/rest/startScan?apiKey=${encodeURIComponent(adminKey)}&f=json`,
+    });
+    const startScanEnvelope =
+      adminStartScan.json<SubsonicJsonEnvelope>()['subsonic-response'];
+    const startScanStatus = startScanEnvelope.scanStatus as {
+      scanning: boolean;
+      count: number;
+    };
+    expect(startScanEnvelope.status).toBe('ok');
+    expect(startScanStatus.count).toBeGreaterThanOrEqual(3);
+
+    for (let i = 0; i < 40; i += 1) {
+      const statusRes = await app.inject({
+        method: 'GET',
+        url: `/rest/getScanStatus?apiKey=${encodeURIComponent(adminKey)}&f=json`,
+      });
+      const scanStatus = statusRes.json<SubsonicJsonEnvelope>()[
+        'subsonic-response'
+      ].scanStatus as { scanning: boolean; count: number };
+      expect(scanStatus.count).toBeGreaterThanOrEqual(3);
+      if (!scanStatus.scanning) {
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+
+    // stream Direct-Play header & maxBitRate validation
+    const directStreamRes = await app.inject({
+      method: 'GET',
+      url: `/rest/stream?apiKey=${encodeURIComponent(adminKey)}&id=${String(alphaTrackId)}`,
+    });
+    expect(directStreamRes.statusCode).toBe(200);
+    expect(directStreamRes.headers['x-sonora-stream-quality']).toBe(
+      'Hi-Res-Lossless',
+    );
+
+    const badBitrateRes = await app.inject({
+      method: 'GET',
+      url: `/rest/stream?apiKey=${encodeURIComponent(adminKey)}&id=${String(alphaTrackId)}&maxBitRate=99999&f=json`,
+    });
+    expect(
+      badBitrateRes.json<SubsonicJsonEnvelope>()['subsonic-response'].error
+        ?.code,
+    ).toBe(10);
+
+    // Disabled library invisibility across OpenSubsonic
+    repos.libraries.updateLibrary(lib.id, { isEnabled: false });
+
+    const disabledFolders = await app.inject({
+      method: 'GET',
+      url: `/rest/getMusicFolders?apiKey=${encodeURIComponent(adminKey)}&f=json`,
+    });
+    expect(
+      (
+        disabledFolders.json<SubsonicJsonEnvelope>()['subsonic-response']
+          .musicFolders as { musicFolder: unknown[] }
+      ).musicFolder,
+    ).toHaveLength(0);
+
+    for (const hiddenUrl of [
+      `/rest/getSong?apiKey=${encodeURIComponent(adminKey)}&id=${String(alphaTrackId)}&f=json`,
+      `/rest/getAlbum?apiKey=${encodeURIComponent(adminKey)}&id=${String(albumOneId)}&f=json`,
+      `/rest/getArtist?apiKey=${encodeURIComponent(adminKey)}&id=${String(artistAlphaId)}&f=json`,
+      `/rest/stream?apiKey=${encodeURIComponent(adminKey)}&id=${String(alphaTrackId)}&f=json`,
+      `/rest/download?apiKey=${encodeURIComponent(adminKey)}&id=${String(alphaTrackId)}&f=json`,
+      `/rest/getCoverArt?apiKey=${encodeURIComponent(adminKey)}&id=${String(albumOneId)}&f=json`,
+    ]) {
+      const res = await app.inject({ method: 'GET', url: hiddenUrl });
+      const body = res.json<SubsonicJsonEnvelope>()['subsonic-response'];
+      expect(body.status).toBe('failed');
+      expect(body.error?.code).toBe(70);
+    }
+
+    repos.libraries.updateLibrary(lib.id, { isEnabled: true });
+
+    // Invalid apiKey brute-force IP rate limiting (15 bad keys -> code 40, 16th -> code 50)
+    for (let i = 0; i < 15; i += 1) {
+      const badKeyRes = await app.inject({
+        method: 'GET',
+        url: `/rest/ping?apiKey=invalid-api-key-${String(i)}&f=json`,
+      });
+      const body = badKeyRes.json<SubsonicJsonEnvelope>()['subsonic-response'];
+      expect(body.status).toBe('failed');
+      expect(body.error?.code).toBe(40);
+    }
+
+    const blockedKeyRes = await app.inject({
+      method: 'GET',
+      url: '/rest/ping?apiKey=invalid-api-key-15&f=json',
+    });
+    const blockedBody =
+      blockedKeyRes.json<SubsonicJsonEnvelope>()['subsonic-response'];
+    expect(blockedBody.status).toBe('failed');
+    expect(blockedBody.error?.code).toBe(50);
+
+    await app.close();
+  });
 });

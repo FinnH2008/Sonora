@@ -10,11 +10,15 @@ import {
   runMigrations,
   type SqliteDatabase,
 } from '@sonora/db';
-import { writeSyntheticAudioFile } from '@sonora/scanner';
+import {
+  BackgroundScanManager,
+  writeSyntheticAudioFile,
+} from '@sonora/scanner';
 import { resolveCoverVariantPath } from '../api-v1.js';
 import { buildServer } from '../app.js';
 import { SESSION_COOKIE_NAME } from '../auth.js';
 import { TEST_ARGON2ID_PARAMS } from '../crypto.js';
+import { LibrarySyncService } from '../library-sync.js';
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(currentDir, '../../../..');
@@ -651,6 +655,265 @@ describe('Phase 10 & 11: First-Run Onboarding E2E, Admin Area, Security Hardenin
       },
     });
     expect(rateLimitedInvite.statusCode).toBe(429);
+
+    await app.close();
+  });
+
+  it('discovers and browses EXTRA_MEDIA_ROOTS, handles EACCES and :ro parents safely, auto-scans via debounced file watcher, and validates invites before username checks', async () => {
+    const tmpRoot = makeTempDir('sonora-plex-sync-');
+    const primaryRoot = path.join(tmpRoot, 'primary-music');
+    const extraVolume = path.join(tmpRoot, 'nas-volume');
+    const lockedDir = path.join(primaryRoot, 'locked-folder');
+    const roParent = path.join(tmpRoot, 'ro-parent');
+    const roNestedRoot = path.join(roParent, 'nested-ro-music');
+    const coverCacheDir = path.join(tmpRoot, 'covers');
+    const transcodeCacheDir = path.join(tmpRoot, 'transcodes');
+
+    fs.mkdirSync(primaryRoot, { recursive: true });
+    fs.mkdirSync(lockedDir, { recursive: true });
+    fs.mkdirSync(path.join(extraVolume, 'Jazz'), { recursive: true });
+    fs.mkdirSync(roNestedRoot, { recursive: true });
+    fs.mkdirSync(coverCacheDir, { recursive: true });
+    fs.mkdirSync(transcodeCacheDir, { recursive: true });
+
+    writeSyntheticAudioFile(path.join(primaryRoot, 'Main/01 - Dawn.wav'), {
+      title: 'Dawn Opening',
+      artists: ['Main Ensemble'],
+      album: 'Primary Tape',
+      trackNumber: 1,
+      year: 2025,
+    });
+    writeSyntheticAudioFile(
+      path.join(extraVolume, 'Jazz/01 - Midnight Blue.wav'),
+      {
+        title: 'Midnight Blue',
+        artists: ['Quarter Trio'],
+        album: 'Midnight Sessions',
+        trackNumber: 1,
+        year: 2024,
+        genres: ['Jazz'],
+      },
+    );
+
+    const config = parseEnvConfig({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_PATH: ':memory:',
+      MEDIA_ROOT: primaryRoot,
+      EXTRA_MEDIA_ROOTS: extraVolume,
+      COVER_CACHE_DIR: coverCacheDir,
+      TRANSCODE_CACHE_DIR: transcodeCacheDir,
+      FS_WATCHER_ENABLED: 'true',
+      FS_WATCHER_DEBOUNCE_MS: '500',
+    });
+
+    activeDb = createDatabase(':memory:');
+    runMigrations(activeDb);
+    const repos = createRepositories(activeDb);
+    const scanManager = new BackgroundScanManager(repos, coverCacheDir);
+    const librarySync = new LibrarySyncService({
+      config,
+      repos,
+      scanManager,
+    });
+
+    const app = await buildServer({
+      config,
+      db: activeDb,
+      staticDir: '/non-existent-static-dir',
+      argon2Params: TEST_ARGON2ID_PARAMS,
+      scanManager,
+      librarySync,
+    });
+    librarySync.start();
+
+    const setupRes = await app.inject({
+      method: 'POST',
+      url: '/api/setup',
+      payload: { username: 'plexadmin', password: 'StrongPlexPassword!99' },
+    });
+    expect(setupRes.statusCode).toBe(201);
+    const adminCookie =
+      extractCookieValue(setupRes.headers['set-cookie'], SESSION_COOKIE_NAME) ??
+      '';
+
+    // 1. Invite redemption must reject invalid token BEFORE exposing username existence or hashing
+    const badInviteExistingUser = await app.inject({
+      method: 'POST',
+      url: '/api/auth/invite/redeem',
+      payload: {
+        invitationToken: 'invalid-invite-token-value',
+        username: 'plexadmin',
+        password: 'AnotherPassword123!',
+      },
+    });
+    expect(badInviteExistingUser.statusCode).toBe(400);
+    expect(
+      (badInviteExistingUser.json() as { error: { message: string } }).error
+        .message,
+    ).toContain('Invitation is invalid');
+
+    // 2. Discover mounted roots (MEDIA_ROOT + EXTRA_MEDIA_ROOTS)
+    const rootsRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/admin/fs/roots',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+    });
+    expect(rootsRes.statusCode).toBe(200);
+    const rootsBody = rootsRes.json() as {
+      roots: Array<{
+        id: string;
+        path: string;
+        source: string;
+        exists: boolean;
+        readable: boolean;
+        audioFileCount: number;
+      }>;
+    };
+    const primaryCandidate = rootsBody.roots.find((r) => r.id === 'media_root');
+    const extraCandidate = rootsBody.roots.find(
+      (r) => r.source === 'extra_media_root',
+    );
+    expect(primaryCandidate?.readable).toBe(true);
+    expect(primaryCandidate?.audioFileCount).toBe(1);
+    expect(extraCandidate).toBeDefined();
+    expect(extraCandidate?.audioFileCount).toBe(1);
+
+    // 3. Browse inside EXTRA_MEDIA_ROOTS by root ID and relative subpath
+    const browseExtraRes = await app.inject({
+      method: 'GET',
+      url: `/api/v1/admin/fs/browse?root=${encodeURIComponent(extraCandidate?.id ?? '')}&path=Jazz`,
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+    });
+    expect(browseExtraRes.statusCode).toBe(200);
+    expect(browseExtraRes.json().audioFileCount).toBe(1);
+    expect(browseExtraRes.json().relativePath).toBe('Jazz');
+
+    // 4. EACCES 403 handling on unreadable folder & :ro parent resilience
+    if (process.getuid?.() !== 0) {
+      fs.chmodSync(lockedDir, 0o000);
+      try {
+        const lockedBrowse = await app.inject({
+          method: 'GET',
+          url: '/api/v1/admin/fs/browse?path=locked-folder',
+          cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+        });
+        expect(lockedBrowse.statusCode).toBe(403);
+
+        const lockedCreate = await app.inject({
+          method: 'POST',
+          url: '/api/v1/admin/libraries',
+          cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+          payload: { name: 'Locked Folder', rootPath: lockedDir },
+        });
+        expect(lockedCreate.statusCode).toBe(403);
+      } finally {
+        fs.chmodSync(lockedDir, 0o755);
+      }
+
+      fs.chmodSync(roParent, 0o555);
+      try {
+        const roCreate = await app.inject({
+          method: 'POST',
+          url: '/api/v1/admin/libraries',
+          cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+          payload: { name: 'ReadOnly Mount', rootPath: roNestedRoot },
+        });
+        expect(roCreate.statusCode).toBe(201);
+        const roLibId = (roCreate.json() as { library: { id: string } }).library
+          .id;
+        await app.inject({
+          method: 'DELETE',
+          url: `/api/v1/admin/libraries/${roLibId}`,
+          cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+        });
+      } finally {
+        fs.chmodSync(roParent, 0o755);
+      }
+    }
+
+    // 5. Register extraVolume and verify debounced fs.watch auto-indexes newly added audio files
+    const createExtraLibRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/libraries',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+      payload: {
+        name: 'NAS Jazz Archive',
+        rootPath: extraVolume,
+        isEnabled: true,
+      },
+    });
+    expect(createExtraLibRes.statusCode).toBe(201);
+    const extraLibId = (createExtraLibRes.json() as { library: { id: string } })
+      .library.id;
+
+    const initialScanRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/libraries/${extraLibId}/scan`,
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+      payload: { waitForCompletion: true },
+    });
+    expect(initialScanRes.statusCode).toBe(200);
+    expect(initialScanRes.json().scanRun.tracksAdded).toBe(1);
+
+    // Drop a second audio track into watched directory and wait for debounced scan
+    writeSyntheticAudioFile(
+      path.join(extraVolume, 'Jazz/02 - Velvet Dawn.wav'),
+      {
+        title: 'Velvet Dawn',
+        artists: ['Quarter Trio'],
+        album: 'Midnight Sessions',
+        trackNumber: 2,
+        year: 2024,
+        genres: ['Jazz'],
+      },
+    );
+
+    let watchedTracksCount = 0;
+    const deadline = Date.now() + 4000;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      const listRes = await app.inject({
+        method: 'GET',
+        url: '/api/v1/tracks',
+        cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+      });
+      watchedTracksCount = (listRes.json() as { items: unknown[] }).items
+        .length;
+      if (watchedTracksCount >= 2) {
+        break;
+      }
+    }
+    expect(watchedTracksCount).toBe(2);
+
+    // 6. Toggle schedule & watcher settings live via Admin API
+    const putSchedRes = await app.inject({
+      method: 'PUT',
+      url: '/api/v1/admin/settings/scan.schedule_interval_minutes',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+      payload: { value: 15 },
+    });
+    expect(putSchedRes.statusCode).toBe(200);
+
+    const putWatcherRes = await app.inject({
+      method: 'PUT',
+      url: '/api/v1/admin/settings/scan.watcher_enabled',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+      payload: { value: false },
+    });
+    expect(putWatcherRes.statusCode).toBe(200);
+
+    const scansStatusRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/admin/scans',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+    });
+    expect(scansStatusRes.statusCode).toBe(200);
+    expect(scansStatusRes.json().syncStatus).toMatchObject({
+      watcherEnabled: false,
+      watchedLibrariesCount: 0,
+      scheduleIntervalMinutes: 15,
+    });
 
     await app.close();
   });

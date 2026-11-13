@@ -503,4 +503,308 @@ describe('@sonora/server REST API v1 & OpenAPI 3.1', () => {
 
     await app.close();
   });
+
+  it('supports PATCH libraries, disabled-library invisibility, folder browsing, SQL catalog filters/sorting, continue-listening progress, and player queue state', async () => {
+    const libDir1 = makeTempDir('sonora-plex-lib1-');
+    const libDir2 = makeTempDir('sonora-plex-lib2-');
+    const coverPng = createSyntheticPngBuffer();
+
+    writeSyntheticAudioFile(
+      path.join(libDir1, 'Rock/1980 - Classic/01 - Opening Riff.wav'),
+      {
+        title: 'Opening Riff',
+        artists: ['Electric Stones'],
+        albumArtist: 'Electric Stones',
+        album: 'Classic Cuts',
+        trackNumber: 1,
+        year: 1980,
+        genres: ['Rock'],
+        pictureBytes: coverPng,
+      },
+    );
+    writeSyntheticAudioFile(
+      path.join(libDir1, 'Compilations/01 - Various Hit.wav'),
+      {
+        title: 'Festival Anthem',
+        artists: ['Guest Star'],
+        albumArtist: 'Various Artists',
+        album: 'Summer Hits',
+        compilation: true,
+        trackNumber: 1,
+        year: 2024,
+        genres: ['Pop'],
+      },
+    );
+    writeSyntheticAudioFile(path.join(libDir2, 'Ambient/01 - Drift.wav'), {
+      title: 'Subzero Drift',
+      artists: ['Glacier Synth'],
+      albumArtist: 'Glacier Synth',
+      album: 'Arctic Field',
+      trackNumber: 1,
+      year: 2022,
+      genres: ['Ambient'],
+      durationMs: 120_000,
+    });
+
+    const config = parseEnvConfig({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_PATH: ':memory:',
+      COVER_CACHE_DIR: makeTempDir('sonora-plex-cov-'),
+      TRANSCODE_CACHE_DIR: makeTempDir('sonora-plex-tc-'),
+    });
+    activeDb = createDatabase(':memory:');
+    runMigrations(activeDb);
+
+    const app = await buildServer({
+      config,
+      db: activeDb,
+      staticDir: '/non-existent-static-dir',
+      argon2Params: TEST_ARGON2ID_PARAMS,
+    });
+
+    const setupRes = await app.inject({
+      method: 'POST',
+      url: '/api/setup',
+      payload: { username: 'admin', password: 'AdminPassword123!' },
+    });
+    const adminCookie =
+      extractCookieValue(setupRes.headers['set-cookie'], SESSION_COOKIE_NAME) ??
+      '';
+
+    // Create and scan two separate libraries
+    const lib1Res = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/libraries',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+      payload: { name: 'Rock & Pop Vault', rootPath: libDir1, isEnabled: true },
+    });
+    expect(lib1Res.statusCode).toBe(201);
+    const lib1Id = (lib1Res.json() as { library: { id: string } }).library.id;
+
+    const lib2Res = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/libraries',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+      payload: { name: 'Ambient Vault', rootPath: libDir2, isEnabled: true },
+    });
+    expect(lib2Res.statusCode).toBe(201);
+    const lib2Id = (lib2Res.json() as { library: { id: string } }).library.id;
+
+    await app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/libraries/${lib1Id}/scan`,
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+      payload: { waitForCompletion: true },
+    });
+    await app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/libraries/${lib2Id}/scan`,
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+      payload: { waitForCompletion: true },
+    });
+
+    // 1. Public library summaries
+    const publicLibsRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/libraries',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+    });
+    expect(publicLibsRes.statusCode).toBe(200);
+    const publicLibs = publicLibsRes.json().libraries as Array<{
+      id: string;
+      name: string;
+      trackCount: number;
+      albumCount: number;
+    }>;
+    expect(publicLibs).toHaveLength(2);
+    expect(publicLibs.find((l) => l.id === lib1Id)?.trackCount).toBe(2);
+    expect(publicLibs.find((l) => l.id === lib2Id)?.trackCount).toBe(1);
+
+    // 2. Folder browse & path traversal rejection
+    const foldersRootRes = await app.inject({
+      method: 'GET',
+      url: `/api/v1/folders?libraryId=${lib1Id}`,
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+    });
+    expect(foldersRootRes.statusCode).toBe(200);
+    const foldersRoot = foldersRootRes.json() as {
+      directories: Array<{ name: string; relativePath: string }>;
+    };
+    expect(foldersRoot.directories.map((d) => d.name).sort()).toEqual([
+      'Compilations',
+      'Rock',
+    ]);
+
+    const foldersSubRes = await app.inject({
+      method: 'GET',
+      url: `/api/v1/folders?libraryId=${lib1Id}&path=Rock/1980%20-%20Classic`,
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+    });
+    expect(foldersSubRes.statusCode).toBe(200);
+    expect(foldersSubRes.json().tracks).toHaveLength(1);
+    const rockTrack = foldersSubRes.json().tracks[0] as {
+      id: string;
+      albumId: string;
+    };
+
+    const traversalFolderRes = await app.inject({
+      method: 'GET',
+      url: `/api/v1/folders?libraryId=${lib1Id}&path=../etc`,
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+    });
+    expect([400, 403]).toContain(traversalFolderRes.statusCode);
+
+    // 3. SQL filters: year, isCompilation, libraryId, q, sortBy & offset pagination
+    const yearAlbumsRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/albums?year=1980',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+    });
+    expect(yearAlbumsRes.statusCode).toBe(200);
+    expect(
+      (yearAlbumsRes.json().items as Array<{ title: string }>).map(
+        (a) => a.title,
+      ),
+    ).toEqual(['Classic Cuts']);
+
+    const compAlbumsRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/albums?isCompilation=true',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+    });
+    expect(
+      (compAlbumsRes.json().items as Array<{ title: string }>).map(
+        (a) => a.title,
+      ),
+    ).toEqual(['Summer Hits']);
+
+    const sortedAlbumsRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/albums?sortBy=year',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+    });
+    expect(sortedAlbumsRes.statusCode).toBe(200);
+    expect(
+      (sortedAlbumsRes.json().items as Array<{ title: string }>).map(
+        (a) => a.title,
+      ),
+    ).toEqual(['Summer Hits', 'Arctic Field', 'Classic Cuts']);
+
+    const lib2TracksRes = await app.inject({
+      method: 'GET',
+      url: `/api/v1/tracks?libraryId=${lib2Id}&q=Subzero&sortBy=alphabetical`,
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+    });
+    expect(lib2TracksRes.statusCode).toBe(200);
+    expect(lib2TracksRes.json().items).toHaveLength(1);
+    const driftTrackId = (lib2TracksRes.json().items[0] as { id: string }).id;
+
+    // 4. PATCH library (rename + disable) -> verify total invisibility across REST catalog, cover & stream
+    const patchDisableRes = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/admin/libraries/${lib1Id}`,
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+      payload: { name: 'Rock & Pop Renamed', isEnabled: false },
+    });
+    expect(patchDisableRes.statusCode).toBe(200);
+    expect(patchDisableRes.json().library.name).toBe('Rock & Pop Renamed');
+    expect(patchDisableRes.json().library.isEnabled).toBe(false);
+
+    const visibleLibsAfterDisable = await app.inject({
+      method: 'GET',
+      url: '/api/v1/libraries',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+    });
+    expect(
+      (visibleLibsAfterDisable.json().libraries as Array<{ id: string }>).map(
+        (l) => l.id,
+      ),
+    ).toEqual([lib2Id]);
+
+    const tracksAfterDisable = await app.inject({
+      method: 'GET',
+      url: '/api/v1/tracks',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+    });
+    expect(
+      (tracksAfterDisable.json().items as Array<{ id: string }>).map(
+        (t) => t.id,
+      ),
+    ).toEqual([driftTrackId]);
+
+    const disabledCoverRes = await app.inject({
+      method: 'GET',
+      url: `/api/v1/cover/${rockTrack.albumId}?size=256`,
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+    });
+    expect(disabledCoverRes.statusCode).toBe(404);
+
+    const disabledStreamRes = await app.inject({
+      method: 'GET',
+      url: `/api/stream/${rockTrack.id}`,
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+    });
+    expect(disabledStreamRes.statusCode).toBe(404);
+
+    // Re-enable library -> visible again
+    const patchEnableRes = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/admin/libraries/${lib1Id}`,
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+      payload: { isEnabled: true },
+    });
+    expect(patchEnableRes.statusCode).toBe(200);
+
+    // 5. Playback progress / continue listening & cross-device queue state
+    const progressRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/history/progress',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+      payload: {
+        trackId: driftTrackId,
+        positionMs: 42_500,
+        durationMs: 120_000,
+      },
+    });
+    expect(progressRes.statusCode).toBe(200);
+    expect(progressRes.json().progress.trackId).toBe(driftTrackId);
+    expect(progressRes.json().progress.positionMs).toBe(42_500);
+    expect(progressRes.json().progress.durationMs).toBe(120_000);
+
+    const continueRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/history/continue?limit=10',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+    });
+    expect(continueRes.statusCode).toBe(200);
+    expect(continueRes.json().items).toHaveLength(1);
+    expect(continueRes.json().items[0].track.id).toBe(driftTrackId);
+
+    const saveQueueRes = await app.inject({
+      method: 'PUT',
+      url: '/api/v1/player/state',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+      payload: {
+        currentTrackId: rockTrack.id,
+        positionMs: 15_000,
+        queueTrackIds: [rockTrack.id, driftTrackId],
+        clientName: 'Sonora PWA Desktop',
+      },
+    });
+    expect(saveQueueRes.statusCode).toBe(200);
+    expect(saveQueueRes.json().queueTracks).toHaveLength(2);
+
+    const getQueueRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/player/state',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+    });
+    expect(getQueueRes.statusCode).toBe(200);
+    expect(getQueueRes.json().currentTrackId).toBe(rockTrack.id);
+    expect(getQueueRes.json().positionMs).toBe(15_000);
+    expect(getQueueRes.json().updatedByClient).toBe('Sonora PWA Desktop');
+
+    await app.close();
+  });
 });

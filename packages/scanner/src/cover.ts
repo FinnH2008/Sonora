@@ -5,14 +5,22 @@ import path from 'node:path';
 import { type IPicture } from 'music-metadata';
 import { resolveRealMediaPath } from './scanner.js';
 
-const FALLBACK_COVER_FILENAMES = [
-  'cover.jpg',
-  'folder.jpg',
-  'cover.jpeg',
-  'folder.jpeg',
-  'cover.png',
-  'folder.png',
-] as const;
+const COVER_FALLBACK_REGEX =
+  /^(cover|folder|front|album|artwork)\.(jpe?g|png|webp)$/i;
+const COVER_STEM_RANK: ReadonlyArray<string> = [
+  'cover',
+  'folder',
+  'front',
+  'album',
+  'artwork',
+];
+const COVER_EXT_RANK: Record<string, number> = {
+  '.jpg': 0,
+  '.jpeg': 1,
+  '.png': 2,
+  '.webp': 3,
+};
+const FFMPEG_RESIZE_TIMEOUT_MS = 45_000;
 
 function extensionForMime(mimeType: string): string {
   const lower = mimeType.toLowerCase();
@@ -47,13 +55,122 @@ function resizeCoverWithFfmpeg(
       },
     );
 
+    let settled = false;
+    const finish = (ok: boolean): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(ok);
+    };
+
+    const timer = setTimeout(() => {
+      if (!child.killed) {
+        child.kill('SIGTERM');
+        const forceTimer = setTimeout(() => {
+          if (child.exitCode === null && child.signalCode === null) {
+            child.kill('SIGKILL');
+          }
+        }, 1000);
+        forceTimer.unref();
+      }
+      finish(false);
+    }, FFMPEG_RESIZE_TIMEOUT_MS);
+    timer.unref();
+
     child.on('error', () => {
-      resolve(false);
+      finish(false);
     });
     child.on('close', (code) => {
-      resolve(code === 0 && fs.existsSync(targetPath));
+      finish(code === 0 && fs.existsSync(targetPath));
     });
   });
+}
+
+async function findFallbackCoverInDirs(
+  mediaRoot: string,
+  trackRelativeDir: string,
+): Promise<{ bytes: Uint8Array; ext: string } | null> {
+  const normalizedRel = trackRelativeDir
+    .replace(/\\/g, '/')
+    .replace(/\/+$/, '');
+  const cleanRel = normalizedRel === '.' ? '' : normalizedRel;
+  const candidateDirs: string[] = [cleanRel];
+  if (cleanRel !== '') {
+    const parent = path.posix.dirname(cleanRel);
+    candidateDirs.push(parent === '.' ? '' : parent);
+  }
+
+  for (const relDir of candidateDirs) {
+    let realDir: string;
+    try {
+      realDir = resolveRealMediaPath(mediaRoot, relDir === '' ? '.' : relDir);
+    } catch {
+      continue;
+    }
+
+    let entries: fs.Dirent[];
+    try {
+      entries = await fs.promises.readdir(realDir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+
+    const candidates: Array<{
+      name: string;
+      stemRank: number;
+      extRank: number;
+      ext: string;
+    }> = [];
+
+    for (const entry of entries) {
+      if (!entry.isFile() && !entry.isSymbolicLink()) {
+        continue;
+      }
+      const match = COVER_FALLBACK_REGEX.exec(entry.name);
+      if (!match) {
+        continue;
+      }
+      const stem = (match[1] ?? '').toLowerCase();
+      const rawExt = path.extname(entry.name).toLowerCase();
+      const stemRank = COVER_STEM_RANK.indexOf(stem);
+      if (stemRank === -1) {
+        continue;
+      }
+      candidates.push({
+        name: entry.name,
+        stemRank,
+        extRank: COVER_EXT_RANK[rawExt] ?? 99,
+        ext: rawExt === '.jpeg' ? '.jpg' : rawExt,
+      });
+    }
+
+    candidates.sort((a, b) => {
+      if (a.stemRank !== b.stemRank) return a.stemRank - b.stemRank;
+      if (a.extRank !== b.extRank) return a.extRank - b.extRank;
+      return a.name.localeCompare(b.name);
+    });
+
+    for (const candidate of candidates) {
+      const candidateRel =
+        relDir === ''
+          ? candidate.name
+          : path.posix.join(relDir, candidate.name);
+      try {
+        const safeFull = resolveRealMediaPath(mediaRoot, candidateRel);
+        const stat = await fs.promises.stat(safeFull);
+        if (stat.isFile() && stat.size > 0 && stat.size <= 25 * 1024 * 1024) {
+          const bytes = await fs.promises.readFile(safeFull);
+          if (bytes.byteLength > 0) {
+            return { bytes, ext: candidate.ext };
+          }
+        }
+      } catch {
+        // Ignore escaping symlink or unreadable fallback cover candidate
+      }
+    }
+  }
+
+  return null;
 }
 
 export async function extractAndCacheCoverArt(options: {
@@ -73,24 +190,10 @@ export async function extractAndCacheCoverArt(options: {
     imageBytes = firstEmbedded.data;
     ext = extensionForMime(firstEmbedded.format);
   } else {
-    for (const candidateName of FALLBACK_COVER_FILENAMES) {
-      const candidateRel =
-        trackRelativeDir === '' || trackRelativeDir === '.'
-          ? candidateName
-          : path.join(trackRelativeDir, candidateName);
-      try {
-        const safeFull = resolveRealMediaPath(mediaRoot, candidateRel);
-        if (fs.existsSync(safeFull)) {
-          const stat = await fs.promises.stat(safeFull);
-          if (stat.isFile() && stat.size > 0 && stat.size <= 25 * 1024 * 1024) {
-            imageBytes = await fs.promises.readFile(safeFull);
-            ext = path.extname(candidateName).toLowerCase() || '.jpg';
-            break;
-          }
-        }
-      } catch {
-        // Ignore escaping symlink or unreadable fallback cover candidate
-      }
+    const fallback = await findFallbackCoverInDirs(mediaRoot, trackRelativeDir);
+    if (fallback) {
+      imageBytes = fallback.bytes;
+      ext = fallback.ext;
     }
   }
 

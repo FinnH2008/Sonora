@@ -312,6 +312,21 @@ export function createAuthAndAdminRepositories(db: SqliteDatabase) {
       return mapInvitationRow(row);
     },
 
+    findActiveByTokenHash(
+      tokenHash: string,
+      now = nowIso(),
+    ): Invitation | null {
+      const row = db
+        .prepare<[string, string], InvitationRow>(
+          `SELECT * FROM invitations
+           WHERE token_hash = ?
+             AND used_at IS NULL
+             AND expires_at > ?`,
+        )
+        .get(tokenHash, now);
+      return row ? mapInvitationRow(row) : null;
+    },
+
     redeemInvitation(
       tokenHash: string,
       usedByUserId: string,

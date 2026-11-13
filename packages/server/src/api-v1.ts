@@ -49,6 +49,7 @@ export function registerApiV1Routes(
   jamManager.startHeartbeat();
 
   app.addHook('onClose', async () => {
+    options.librarySync?.close();
     jamManager.shutdown();
     await Promise.allSettled([
       analysisManager.shutdown(),
@@ -79,6 +80,9 @@ export function registerApiV1Routes(
     scanManager,
     analysisManager,
     jamManager,
+    ...(options.librarySync !== undefined
+      ? { librarySync: options.librarySync }
+      : {}),
     ensureCatalogAnalyzedIfIdle,
   };
 

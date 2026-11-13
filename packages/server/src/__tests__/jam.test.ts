@@ -11,7 +11,11 @@ import {
   parseEnvConfig,
 } from '@sonora/core';
 import { createDatabase, createRepositories, runMigrations } from '@sonora/db';
-import { scanLibrary, writeSyntheticAudioFile } from '@sonora/scanner';
+import {
+  createSyntheticPngBuffer,
+  scanLibrary,
+  writeSyntheticAudioFile,
+} from '@sonora/scanner';
 import { buildServer, TEST_ARGON2ID_PARAMS } from '../index.js';
 
 function collectSseEvents(
@@ -623,6 +627,7 @@ describe('Prompt 16: Shared Listening Sessions (Jam)', () => {
     const track2Path = path.join(mediaRoot, '02 - Club Groove.wav');
     const track3Path = path.join(mediaRoot, '03 - Late Night Drop.wav');
 
+    const coverPng = createSyntheticPngBuffer();
     writeSyntheticAudioFile(track1Path, {
       title: 'Party Opener',
       artists: ['DJ Sonora'],
@@ -634,6 +639,8 @@ describe('Prompt 16: Shared Listening Sessions (Jam)', () => {
       sampleRateHz: 8000,
       channels: 1,
       frequencyHz: 440,
+      pictureBytes: coverPng,
+      pictureMimeType: 'image/png',
     });
     writeSyntheticAudioFile(track2Path, {
       title: 'Club Groove',
@@ -874,6 +881,42 @@ describe('Prompt 16: Shared Listening Sessions (Jam)', () => {
         track3.id,
         track2.id,
       ]);
+
+      // 10. Unauthenticated guest cover art endpoint (200 + ETag + 304 + access guard)
+      const partyCoverRes = await app.inject({
+        method: 'GET',
+        url: `/api/v1/party/${jam.inviteCode}/cover/${track1.id}?size=256`,
+      });
+      expect(partyCoverRes.statusCode).toBe(200);
+      expect(partyCoverRes.headers['content-type']).toContain('image/');
+      const partyCoverEtag = String(partyCoverRes.headers.etag ?? '');
+      expect(partyCoverEtag).toBeTruthy();
+
+      const partyCover304 = await app.inject({
+        method: 'GET',
+        url: `/api/v1/party/${jam.inviteCode}/cover/${track1.id}?size=256`,
+        headers: { 'if-none-match': partyCoverEtag },
+      });
+      expect(partyCover304.statusCode).toBe(304);
+
+      const invalidCodeCover = await app.inject({
+        method: 'GET',
+        url: `/api/v1/party/INVALID9/cover/${track1.id}?size=256`,
+      });
+      expect(invalidCodeCover.statusCode).toBe(404);
+
+      // Disable guest access -> party cover endpoint rejects unauthenticated guest access
+      await app.inject({
+        method: 'PUT',
+        url: `/api/v1/jams/${jam.id}/party-permissions`,
+        headers: { cookie: adminCookieStr },
+        payload: { guestAccessEnabled: false },
+      });
+      const disabledGuestCover = await app.inject({
+        method: 'GET',
+        url: `/api/v1/party/${jam.inviteCode}/cover/${track1.id}?size=256`,
+      });
+      expect([403, 404]).toContain(disabledGuestCover.statusCode);
     } finally {
       await app.close();
       db.close();

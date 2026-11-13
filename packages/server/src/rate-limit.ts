@@ -24,14 +24,32 @@ export class SlidingWindowRateLimiter {
     }
   }
 
+  private evictOldestIfFull(ip: string, windowStart: number): void {
+    if (this.attempts.size < this.maxTrackedIps || this.attempts.has(ip)) {
+      return;
+    }
+    this.prune(windowStart);
+    while (this.attempts.size >= this.maxTrackedIps) {
+      const oldestKey = this.attempts.keys().next().value;
+      if (oldestKey === undefined) {
+        break;
+      }
+      this.attempts.delete(oldestKey);
+    }
+  }
+
   public assertAllowed(ip: string): void {
     const nowMs = Date.now();
     const windowStart = nowMs - this.windowMs;
-    if (this.attempts.size >= this.maxTrackedIps) {
-      this.prune(windowStart);
+    const existing = this.attempts.get(ip);
+    if (!existing) {
+      return;
     }
-
-    const recent = (this.attempts.get(ip) ?? []).filter((t) => t > windowStart);
+    const recent = existing.filter((t) => t > windowStart);
+    if (recent.length === 0) {
+      this.attempts.delete(ip);
+      return;
+    }
     if (recent.length >= this.maxAttempts) {
       this.attempts.set(ip, recent);
       throw new RateLimitError(this.errorMessage);
@@ -42,12 +60,11 @@ export class SlidingWindowRateLimiter {
   public record(ip: string): void {
     const nowMs = Date.now();
     const windowStart = nowMs - this.windowMs;
-    if (this.attempts.size >= this.maxTrackedIps) {
-      this.prune(windowStart);
-    }
+    this.evictOldestIfFull(ip, windowStart);
 
     const recent = (this.attempts.get(ip) ?? []).filter((t) => t > windowStart);
     recent.push(nowMs);
+    this.attempts.delete(ip);
     this.attempts.set(ip, recent);
   }
 

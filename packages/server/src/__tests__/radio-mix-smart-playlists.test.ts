@@ -12,6 +12,7 @@ import {
   type UserRatingsResponse,
 } from '@sonora/core';
 import { createDatabase, runMigrations, type SqliteDatabase } from '@sonora/db';
+import { writeSyntheticAudioFile } from '@sonora/scanner';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildServer } from '../app.js';
 import { SESSION_COOKIE_NAME } from '../auth.js';
@@ -101,13 +102,110 @@ describe('Prompt 13: Track/Album Radio, Mix Builder, Ratings, and Smart Playlist
     expect(sessionToken).toBeTruthy();
     const cookieHeader = `${SESSION_COOKIE_NAME}=${String(sessionToken)}`;
 
-    // 2. Seed the CC0 Demo Library (5 tracks across 3 albums & 4 artists)
-    const demoRes = await app.inject({
+    // 2. Write 5 synthetic WAV fixtures across 3 albums & 4 artists, then register and scan library
+    const fixtures = [
+      {
+        relPath: 'Solaris/A01 - Horizon.wav',
+        title: 'Horizon Pulse',
+        artists: ['Solaris'],
+        albumArtist: 'Solaris',
+        album: 'Northern Waves',
+        trackNumber: 1,
+        year: 2024,
+        genres: ['Electronic'],
+        pulseBpm: 120,
+        chordFrequenciesHz: [220, 277.18, 329.63],
+      },
+      {
+        relPath: 'Solaris/A02 - Solstice.wav',
+        title: 'Solstice Drift',
+        artists: ['Solaris'],
+        albumArtist: 'Solaris',
+        album: 'Northern Waves',
+        trackNumber: 2,
+        year: 2024,
+        genres: ['Electronic'],
+        pulseBpm: 124,
+        chordFrequenciesHz: [246.94, 293.66, 369.99],
+      },
+      {
+        relPath: 'Klangwerk/01 - Monochrome.wav',
+        title: 'Monochrome Echo',
+        artists: ['Klangwerk', 'Mina Pulse'],
+        albumArtist: 'Klangwerk',
+        album: 'Berlin Tape',
+        trackNumber: 1,
+        year: 2023,
+        genres: ['Electronic', 'Ambient'],
+        pulseBpm: 112,
+        chordFrequenciesHz: [261.63, 329.63, 392.0],
+      },
+      {
+        relPath: 'Klangwerk/02 - Velvet.wav',
+        title: 'Velvet Grid',
+        artists: ['Klangwerk'],
+        albumArtist: 'Klangwerk',
+        album: 'Berlin Tape',
+        trackNumber: 2,
+        year: 2023,
+        genres: ['Electronic'],
+        pulseBpm: 128,
+        chordFrequenciesHz: [293.66, 349.23, 440.0],
+      },
+      {
+        relPath: 'Nordlicht/01 -Fjord.wav',
+        title: 'Fjord Stillness',
+        artists: ['Nordlicht'],
+        albumArtist: 'Nordlicht',
+        album: 'Winter Analog',
+        trackNumber: 1,
+        year: 2021,
+        genres: ['Ambient'],
+        pulseBpm: 92,
+        chordFrequenciesHz: [196.0, 246.94, 293.66],
+      },
+    ];
+    for (const fixture of fixtures) {
+      writeSyntheticAudioFile(path.join(config.MEDIA_ROOT, fixture.relPath), {
+        durationMs: 3000,
+        title: fixture.title,
+        artists: fixture.artists,
+        albumArtist: fixture.albumArtist,
+        album: fixture.album,
+        trackNumber: fixture.trackNumber,
+        discNumber: 1,
+        year: fixture.year,
+        genres: fixture.genres,
+        pulseBpm: fixture.pulseBpm,
+        chordFrequenciesHz: fixture.chordFrequenciesHz,
+      });
+    }
+
+    const createLibRes = await app.inject({
       method: 'POST',
-      url: '/api/v1/admin/libraries/demo',
+      url: '/api/v1/admin/libraries',
       headers: { cookie: cookieHeader },
+      payload: {
+        name: 'Studio Test Library',
+        rootPath: '.',
+        isEnabled: true,
+      },
     });
-    expect(demoRes.statusCode).toBe(201);
+    expect(createLibRes.statusCode).toBe(201);
+    const createdLibId = (createLibRes.json() as { library: { id: string } })
+      .library.id;
+
+    const scanRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/libraries/${createdLibId}/scan`,
+      headers: { cookie: cookieHeader },
+      payload: { waitForCompletion: true },
+    });
+    expect(scanRes.statusCode).toBe(200);
+    expect(
+      (scanRes.json() as { scanRun: { tracksAdded: number } }).scanRun
+        .tracksAdded,
+    ).toBe(5);
 
     // 3. Run background audio analysis synchronously so all tracks have acoustic features & embeddings
     const analysisRes = await app.inject({

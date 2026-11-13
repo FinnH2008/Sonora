@@ -32,6 +32,7 @@ import type {
   EffectRenderManager,
 } from './effect-render.js';
 import type { AsyncSemaphore, TranscodeCache } from './transcode.js';
+import type { LibrarySyncService } from './library-sync.js';
 
 export interface BuildServerOptions {
   config: EnvConfig;
@@ -47,6 +48,7 @@ export interface BuildServerOptions {
   ffmpegBinary?: string;
   scanManager?: BackgroundScanManager;
   analysisManager?: BackgroundAnalysisManager;
+  librarySync?: LibrarySyncService;
 }
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
@@ -249,7 +251,14 @@ export async function buildServer(
   if (options.analysisManager !== undefined) {
     apiV1Options.analysisManager = options.analysisManager;
   }
-  registerApiV1Routes(app, apiV1Options);
+  if (options.librarySync !== undefined) {
+    apiV1Options.librarySync = options.librarySync;
+    const syncRef = options.librarySync;
+    app.addHook('onClose', async () => {
+      syncRef.close();
+    });
+  }
+  const { scanManager } = registerApiV1Routes(app, apiV1Options);
 
   const subsonicOptions: Parameters<typeof registerSubsonicRoutes>[1] = {
     config,
@@ -261,6 +270,7 @@ export async function buildServer(
     transcodeCache,
     transcodeSemaphore,
     effectRenderManager,
+    scanManager,
   };
   if (options.ffmpegBinary !== undefined) {
     subsonicOptions.ffmpegBinary = options.ffmpegBinary;
@@ -286,12 +296,7 @@ export async function buildServer(
       throw new NotFoundError('Metrics endpoint is disabled');
     }
 
-    const usersCount = repos.users.listUsers().length;
-    const librariesCount = repos.libraries.listLibraries().length;
-    const activeTracksCount = repos.catalog.listActiveTracks().length;
-    const albumsCount = repos.catalog.listAlbums().length;
-    const artistsCount = repos.catalog.listArtists().length;
-    const scanRunsCount = repos.scanRuns.listRecent(1000).length;
+    const summary = repos.stats.getServerMetricsSummary();
 
     const lines: string[] = [
       '# HELP sonora_info Sonora server metadata',
@@ -299,22 +304,22 @@ export async function buildServer(
       `sonora_info{app_name="${config.APP_NAME.replace(/"/g, '\\"')}"} 1`,
       '# HELP sonora_users_total Total registered users',
       '# TYPE sonora_users_total gauge',
-      `sonora_users_total ${String(usersCount)}`,
+      `sonora_users_total ${String(summary.usersCount)}`,
       '# HELP sonora_libraries_total Total configured media libraries',
       '# TYPE sonora_libraries_total gauge',
-      `sonora_libraries_total ${String(librariesCount)}`,
+      `sonora_libraries_total ${String(summary.librariesCount)}`,
       '# HELP sonora_tracks_active_total Total active indexed audio tracks',
       '# TYPE sonora_tracks_active_total gauge',
-      `sonora_tracks_active_total ${String(activeTracksCount)}`,
+      `sonora_tracks_active_total ${String(summary.activeTracksCount)}`,
       '# HELP sonora_albums_total Total indexed albums',
       '# TYPE sonora_albums_total gauge',
-      `sonora_albums_total ${String(albumsCount)}`,
+      `sonora_albums_total ${String(summary.albumsCount)}`,
       '# HELP sonora_artists_total Total indexed artists',
       '# TYPE sonora_artists_total gauge',
-      `sonora_artists_total ${String(artistsCount)}`,
+      `sonora_artists_total ${String(summary.artistsCount)}`,
       '# HELP sonora_scan_runs_total Total recorded scanner runs',
       '# TYPE sonora_scan_runs_total gauge',
-      `sonora_scan_runs_total ${String(scanRunsCount)}`,
+      `sonora_scan_runs_total ${String(summary.scanRunsCount)}`,
       '# HELP sonora_http_requests_total Total HTTP requests processed by method and status class',
       '# TYPE sonora_http_requests_total counter',
     ];

@@ -9,6 +9,8 @@ import {
   NotFoundError,
   type PlayHistoryItem,
   RecordPlayRequestSchema,
+  SavePlaybackProgressRequestSchema,
+  SaveUserPlayQueueRequestSchema,
   ScrobblePlayingNowRequestSchema,
   SetTrackRatingRequestSchema,
   StarEntityRequestSchema,
@@ -61,7 +63,7 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
     },
   );
 
-  // Favorites (per-user)
+  // Favorites (per-user, batched lookups with enabled-library visibility)
   app.get(
     '/api/v1/favorites',
     { preHandler: requireAuth },
@@ -69,24 +71,55 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
       const authCtx = authenticateRequest(request);
       const favorites = repos.favorites.listForUser(authCtx.user.id);
 
+      const trackIds: string[] = [];
+      const albumIds: string[] = [];
+      const artistIds: string[] = [];
+      for (const fav of favorites) {
+        if (fav.entityType === 'track' && fav.trackId) {
+          trackIds.push(fav.trackId);
+        } else if (fav.entityType === 'album' && fav.albumId) {
+          albumIds.push(fav.albumId);
+        } else if (fav.entityType === 'artist' && fav.artistId) {
+          artistIds.push(fav.artistId);
+        }
+      }
+
+      const tracksById = repos.catalog.getActiveEnabledTracksByIds(trackIds);
+      const albumsById = repos.catalog.getAlbumsByIds(albumIds);
+      const activeAlbumTracks =
+        repos.catalog.listActiveTracksForAlbumsBatch(albumIds);
+      const artistsById = repos.catalog.getArtistsByIds(artistIds);
+      const artistSummaryById =
+        repos.catalog.getArtistAlbumSummaryBatch(artistIds);
+
       const tracks: Track[] = [];
       const albums: Album[] = [];
       const artists: Artist[] = [];
 
       for (const fav of favorites) {
-        try {
-          if (fav.entityType === 'track' && fav.trackId) {
-            const track = repos.catalog.getTrackById(fav.trackId);
-            if (track.deletedAt === null) {
-              tracks.push(track);
-            }
-          } else if (fav.entityType === 'album' && fav.albumId) {
-            albums.push(repos.catalog.getAlbumById(fav.albumId));
-          } else if (fav.entityType === 'artist' && fav.artistId) {
-            artists.push(repos.catalog.getArtistById(fav.artistId));
+        if (fav.entityType === 'track' && fav.trackId) {
+          const track = tracksById.get(fav.trackId);
+          if (track) {
+            tracks.push(track);
           }
-        } catch {
-          // Ignore deleted/missing entity
+        } else if (fav.entityType === 'album' && fav.albumId) {
+          const album = albumsById.get(fav.albumId);
+          if (
+            album &&
+            (activeAlbumTracks.has(album.id) ||
+              !repos.catalog.hasAnyTracksForAlbum(album.id))
+          ) {
+            albums.push(album);
+          }
+        } else if (fav.entityType === 'artist' && fav.artistId) {
+          const artist = artistsById.get(fav.artistId);
+          if (
+            artist &&
+            (artistSummaryById.has(artist.id) ||
+              repos.catalog.hasActiveEnabledTracksForArtist(artist.id))
+          ) {
+            artists.push(artist);
+          }
         }
       }
 
@@ -113,14 +146,20 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
 
       const { entityType, entityId } = parsed.data;
       if (entityType === 'track') {
-        const track = repos.catalog.getTrackById(entityId);
-        if (track.deletedAt !== null) {
-          throw new NotFoundError(`Track ${entityId} not found`);
-        }
+        repos.catalog.getActiveEnabledTrackById(entityId);
       } else if (entityType === 'album') {
-        repos.catalog.getAlbumById(entityId);
+        const album = repos.catalog.getAlbumById(entityId);
+        if (
+          repos.catalog.hasAnyTracksForAlbum(album.id) &&
+          !repos.catalog.hasActiveEnabledTracksForAlbum(album.id)
+        ) {
+          throw new NotFoundError(`Album ${entityId} not found`);
+        }
       } else {
-        repos.catalog.getArtistById(entityId);
+        const artist = repos.catalog.getArtistById(entityId);
+        if (!repos.catalog.hasActiveEnabledTracksForArtist(artist.id)) {
+          throw new NotFoundError(`Artist ${entityId} not found`);
+        }
       }
 
       const favorite = repos.favorites.star({
@@ -154,7 +193,7 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
     },
   );
 
-  // Play History (per-user)
+  // Play History, Continue Listening & Cross-Device Queue State
   const HistoryListQuerySchema = z.object({
     limit: z.coerce.number().int().min(1).max(200).optional().default(50),
   });
@@ -173,13 +212,14 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
         authCtx.user.id,
         parsed.data.limit,
       );
+      const tracksById = repos.catalog.getActiveEnabledTracksByIds(
+        rawEntries.map((entry) => entry.trackId),
+      );
       const items: PlayHistoryItem[] = [];
       for (const entry of rawEntries) {
-        try {
-          const track = repos.catalog.getTrackById(entry.trackId);
+        const track = tracksById.get(entry.trackId);
+        if (track) {
           items.push({ entry, track });
-        } catch {
-          // Ignore missing track
         }
       }
 
@@ -199,7 +239,9 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
         );
       }
 
-      const track = repos.catalog.getTrackById(parsed.data.trackId);
+      const track = repos.catalog.getActiveEnabledTrackById(
+        parsed.data.trackId,
+      );
       const entry = repos.playHistory.recordPlay({
         userId: authCtx.user.id,
         trackId: track.id,
@@ -226,6 +268,89 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
       }
 
       return reply.status(201).send({ entry });
+    },
+  );
+
+  const ContinueListeningQuerySchema = z.object({
+    limit: z.coerce.number().int().min(1).max(100).optional().default(20),
+  });
+
+  app.get(
+    '/api/v1/history/continue',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const parsed = ContinueListeningQuerySchema.safeParse(
+        request.query ?? {},
+      );
+      if (!parsed.success) {
+        throw new ValidationError('Invalid continue-listening limit parameter');
+      }
+
+      const items = repos.playbackState.listContinueListening(
+        authCtx.user.id,
+        parsed.data.limit,
+      );
+      return reply.status(200).send({ items });
+    },
+  );
+
+  app.post(
+    '/api/v1/history/progress',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const parsed = SavePlaybackProgressRequestSchema.safeParse(
+        request.body ?? {},
+      );
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      const progress = repos.playbackState.saveTrackProgress({
+        userId: authCtx.user.id,
+        trackId: parsed.data.trackId,
+        positionMs: parsed.data.positionMs,
+        durationMs: parsed.data.durationMs,
+      });
+      return reply.status(200).send({ progress });
+    },
+  );
+
+  app.get(
+    '/api/v1/player/state',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const state = repos.playbackState.getUserPlayQueue(authCtx.user.id);
+      return reply.status(200).send(state);
+    },
+  );
+
+  app.put(
+    '/api/v1/player/state',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const parsed = SaveUserPlayQueueRequestSchema.safeParse(
+        request.body ?? {},
+      );
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      const state = repos.playbackState.saveUserPlayQueue({
+        userId: authCtx.user.id,
+        currentTrackId: parsed.data.currentTrackId,
+        positionMs: parsed.data.positionMs,
+        queueTrackIds: parsed.data.queueTrackIds,
+        clientName: parsed.data.clientName,
+      });
+      return reply.status(200).send(state);
     },
   );
 
@@ -320,9 +445,12 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
         );
       }
 
+      const track = repos.catalog.getActiveEnabledTrackById(
+        parsed.data.trackId,
+      );
       const result = await submitListenBrainzPlayingNow({
         userId: authCtx.user.id,
-        trackId: parsed.data.trackId,
+        trackId: track.id,
         config,
         repos,
       });

@@ -205,8 +205,11 @@ export async function flushScrobbleQueue(options: {
 }): Promise<ScrobbleFlushResponse> {
   const { userId, ignoreBackoffDelay = false, config, repos } = options;
 
-  // When an explicit manual flush is requested by the user, allow due check up to +24h so queued backoff items can be retried immediately
-  const dueJobs = repos.scrobbling.listDuePendingJobs(userId, 25);
+  const dueJobs = repos.scrobbling.listDuePendingJobs(
+    userId,
+    25,
+    ignoreBackoffDelay,
+  );
   let processed = 0;
   let sent = 0;
   let failed = 0;

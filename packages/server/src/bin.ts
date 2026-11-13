@@ -6,8 +6,11 @@ import {
   BackgroundAnalysisManager,
   BackgroundScanManager,
 } from '@sonora/scanner';
-import { countAudioFilesRecursive } from './api-v1/admin-routes.js';
 import { buildServer } from './app.js';
+import {
+  discoverAudioMountCandidates,
+  LibrarySyncService,
+} from './library-sync.js';
 
 async function main(): Promise<void> {
   const config = parseEnvConfig(process.env);
@@ -24,11 +27,19 @@ async function main(): Promise<void> {
     essentiaBinaryPath: config.ESSENTIA_BINARY_PATH,
   });
 
+  const librarySync = new LibrarySyncService({
+    config,
+    repos,
+    scanManager,
+    analysisManager,
+  });
+
   const app = await buildServer({
     config,
     db,
     scanManager,
     analysisManager,
+    librarySync,
   });
 
   if (appliedMigrations.length > 0) {
@@ -85,27 +96,43 @@ async function main(): Promise<void> {
   }
 
   let startedBackgroundScan = false;
-  // Auto-provision MEDIA_ROOT (/music) when setup is complete and audio files are present
+  // Auto-provision primary or mounted audio volume when setup is complete and libraries are still empty
   if (
+    config.AUTO_CREATE_DEFAULT_LIBRARY &&
     repos.users.countAdmins() > 0 &&
-    repos.libraries.listLibraries().length === 0 &&
-    fs.existsSync(absMediaRoot)
+    repos.libraries.listLibraries().length === 0
   ) {
-    const realMediaRoot = fs.realpathSync(absMediaRoot);
-    const detectedAudioCount = countAudioFilesRecursive(realMediaRoot);
-    if (detectedAudioCount > 0) {
+    const candidates = discoverAudioMountCandidates(config, []);
+    const unreadable = candidates.filter((c) => c.exists && !c.readable);
+    for (const bad of unreadable) {
+      app.log.warn(
+        { path: bad.path, errorCode: bad.errorCode },
+        'Detected mounted media volume that is not readable by the Sonora process user (check PUID/PGID or folder permissions)',
+      );
+    }
+
+    const bestCandidate =
+      candidates.find(
+        (c) => c.id === 'media_root' && c.readable && c.audioFileCount > 0,
+      ) ?? candidates.find((c) => c.readable && c.audioFileCount > 0);
+
+    if (bestCandidate) {
       const library = repos.libraries.createLibrary({
-        name: 'Hauptmediathek',
-        rootPath: realMediaRoot,
+        name:
+          bestCandidate.source === 'media_root'
+            ? 'Hauptmediathek'
+            : bestCandidate.label,
+        rootPath: bestCandidate.path,
         isEnabled: true,
       });
+      librarySync.refresh();
       app.log.info(
         {
           libraryId: library.id,
-          rootPath: realMediaRoot,
-          detectedAudioCount,
+          rootPath: bestCandidate.path,
+          detectedAudioCount: bestCandidate.audioFileCount,
         },
-        'Auto-registered MEDIA_ROOT library and starting initial background scan',
+        'Auto-registered mounted audio volume and starting initial background scan',
       );
       startedBackgroundScan = true;
       void scanManager.triggerScan(library.id).finally(() => {
@@ -136,6 +163,7 @@ async function main(): Promise<void> {
     forceTimer.unref();
 
     try {
+      librarySync.close();
       await app.close();
       db.close();
       clearTimeout(forceTimer);
@@ -158,6 +186,8 @@ async function main(): Promise<void> {
     host: config.HOST,
     port: config.PORT,
   });
+
+  librarySync.start();
 
   if (
     !startedBackgroundScan &&

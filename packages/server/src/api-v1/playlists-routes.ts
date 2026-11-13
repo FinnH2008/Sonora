@@ -46,10 +46,7 @@ export function registerPlaylistsAndDiscoveryRoutes(
         );
       }
 
-      const track = repos.catalog.getTrackById(request.params.id);
-      if (track.deletedAt !== null) {
-        throw new NotFoundError(`Track ${request.params.id} not found`);
-      }
+      const track = repos.catalog.getActiveEnabledTrackById(request.params.id);
 
       ensureCatalogAnalyzedIfIdle();
 
@@ -72,10 +69,18 @@ export function registerPlaylistsAndDiscoveryRoutes(
         );
       }
 
+      const album = repos.catalog.getAlbumById(request.params.id);
+      if (
+        repos.catalog.hasAnyTracksForAlbum(album.id) &&
+        !repos.catalog.hasActiveEnabledTracksForAlbum(album.id)
+      ) {
+        throw new NotFoundError(`Album ${album.id} not found`);
+      }
+
       ensureCatalogAnalyzedIfIdle();
 
       const radioQueue = repos.radio.buildAlbumRadio(
-        request.params.id,
+        album.id,
         parsedQuery.data.limit,
       );
       return reply.status(200).send(radioQueue);
@@ -352,15 +357,14 @@ export function registerPlaylistsAndDiscoveryRoutes(
     playlistId: string,
   ): PlaylistDetailEntry[] {
     const rawEntries = repos.playlists.listEntries(playlistId);
+    const tracksById = repos.catalog.getActiveEnabledTracksByIds(
+      rawEntries.map((entry) => entry.trackId),
+    );
     const detailed: PlaylistDetailEntry[] = [];
     for (const entry of rawEntries) {
-      try {
-        const track = repos.catalog.getTrackById(entry.trackId);
-        if (track.deletedAt === null) {
-          detailed.push({ entry, track });
-        }
-      } catch {
-        // Ignore missing track
+      const track = tracksById.get(entry.trackId);
+      if (track) {
+        detailed.push({ entry, track });
       }
     }
     return detailed;
@@ -473,10 +477,9 @@ export function registerPlaylistsAndDiscoveryRoutes(
         );
       }
 
-      const track = repos.catalog.getTrackById(parsed.data.trackId);
-      if (track.deletedAt !== null) {
-        throw new NotFoundError(`Track ${track.id} not found`);
-      }
+      const track = repos.catalog.getActiveEnabledTrackById(
+        parsed.data.trackId,
+      );
 
       const entry = repos.playlists.addTrack(playlist.id, track.id);
       return reply.status(201).send({ entry, track });

@@ -338,6 +338,56 @@ export function mapUserToSubsonic(user: User): SubsonicUser {
   };
 }
 
+export interface SubsonicDirectoryFolder {
+  id: string;
+  parent?: string;
+  title: string;
+  isDir: true;
+  artist?: string;
+  albumCount?: number;
+  coverArt?: string;
+  created?: string;
+}
+
+export type SubsonicDirectoryEntry = SubsonicChild | SubsonicDirectoryFolder;
+
+export interface SubsonicGenre {
+  value: string;
+  songCount: number;
+  albumCount: number;
+}
+
+export interface SubsonicArtistInfo2 {
+  biography?: string;
+  musicBrainzId?: string;
+  smallImageUrl?: string;
+  mediumImageUrl?: string;
+  largeImageUrl?: string;
+  similarArtist: SubsonicArtistID3[];
+}
+
+export interface SubsonicAlbumInfo {
+  notes?: string;
+  musicBrainzId?: string;
+  smallImageUrl?: string;
+  mediumImageUrl?: string;
+  largeImageUrl?: string;
+}
+
+export interface SubsonicPlayQueue {
+  current?: string;
+  position?: number;
+  username: string;
+  changed: string;
+  changedBy: string;
+  entry: SubsonicChild[];
+}
+
+export interface SubsonicScanStatus {
+  scanning: boolean;
+  count: number;
+}
+
 export const IGNORED_ARTICLES = 'The El La Los Las Le Les' as const;
 
 export function stripIgnoredLeadingArticle(name: string): string {
@@ -352,10 +402,10 @@ export function stripIgnoredLeadingArticle(name: string): string {
   return trimmed;
 }
 
-export function groupArtistsByIndex(
-  artists: SubsonicArtistID3[],
-): Array<{ name: string; artist: SubsonicArtistID3[] }> {
-  const groups = new Map<string, SubsonicArtistID3[]>();
+export function groupArtistsByIndex<T extends { name: string }>(
+  artists: T[],
+): Array<{ name: string; artist: T[] }> {
+  const groups = new Map<string, T[]>();
   for (const artist of artists) {
     const clean = stripIgnoredLeadingArticle(artist.name);
     const firstChar = clean.charAt(0).toUpperCase();

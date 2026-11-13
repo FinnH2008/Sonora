@@ -152,18 +152,44 @@ function classifyCodec(
 function splitArtistNames(
   artistsArray: string[] | undefined,
   artistSingle: string | undefined,
+  albumArtist?: string | undefined,
 ): string[] {
-  const source =
+  const rawSource =
     artistsArray && artistsArray.length > 0
       ? artistsArray
       : artistSingle
         ? [artistSingle]
         : [];
 
+  const normalizedAlbumArtist = albumArtist?.trim().toLowerCase() ?? '';
+  const mergedSource: string[] = [];
+  for (let i = 0; i < rawSource.length; i += 1) {
+    const curr = rawSource[i] ?? '';
+    const next = rawSource[i + 1];
+    if (next !== undefined) {
+      const joined = `${curr}/${next}`;
+      const isAcDcSplit =
+        curr.trim().toUpperCase() === 'AC' &&
+        /^DC(?:\b|\s|$)/i.test(next.trim());
+      const matchesAlbumArtistSlash =
+        normalizedAlbumArtist.includes('/') &&
+        joined.trim().toLowerCase().startsWith(normalizedAlbumArtist) &&
+        (joined.trim().length === normalizedAlbumArtist.length ||
+          /\s/.test(joined.trim().charAt(normalizedAlbumArtist.length)));
+
+      if (isAcDcSplit || matchesAlbumArtistSlash) {
+        mergedSource.push(joined);
+        i += 1;
+        continue;
+      }
+    }
+    mergedSource.push(curr);
+  }
+
   const result: string[] = [];
-  for (const item of source) {
+  for (const item of mergedSource) {
     const parts = item
-      .split(/\s*(?:\/|;|feat\.|ft\.)\s*/i)
+      .split(/\s*(?:;\s*|\s+\/\s+|\s+(?:feat\.|ft\.)\s+)\s*/i)
       .map((s) => s.trim())
       .filter(Boolean);
     for (const part of parts) {
@@ -423,7 +449,7 @@ export async function scanLibrary(
 
       try {
         if (file.sizeBytes === 0) {
-          throw new Error('Audio file is empty (0 bytes)');
+          throw new ValidationError('Audio file is empty (0 bytes)');
         }
 
         const existingAtPath = existingByPath.get(file.relativePath);
@@ -474,7 +500,7 @@ export async function scanLibrary(
 
         const durationSeconds = metadata.format.duration ?? 0;
         if (!metadata.format.codec && durationSeconds <= 0) {
-          throw new Error('Unrecognized or corrupt audio stream');
+          throw new ValidationError('Unrecognized or corrupt audio stream');
         }
 
         const ext = path.extname(file.relativePath);
@@ -485,6 +511,7 @@ export async function scanLibrary(
         const parsedArtistNames = splitArtistNames(
           common.artists,
           common.artist,
+          common.albumartist,
         );
         const isCompilation = Boolean(common.compilation);
         const albumArtistName =
@@ -658,6 +685,10 @@ export async function scanLibrary(
         repos.catalog.softDeleteTrack(track.id);
         stats.tracksSoftDeleted += 1;
       }
+    }
+
+    if (stats.tracksSoftDeleted > 0) {
+      repos.catalog.pruneOrphanedEntities();
     }
 
     repos.libraries.markScanned(libraryId);
