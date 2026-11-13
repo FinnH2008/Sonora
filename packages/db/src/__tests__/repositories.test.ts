@@ -430,4 +430,187 @@ describe('@sonora/db typed repositories', () => {
     ).toContain(track.id);
     expect(repos.audioFeatures.getCounts().pendingTracks).toBe(1);
   });
+
+  it('supports library updates, disabled-library isolation, folder browsing, orphan pruning, playback state, and immediate scrobble retries', () => {
+    const user = repos.users.createUser({
+      username: 'plex_tester',
+      passwordHash: 'hash_p',
+      roleName: 'user',
+    });
+
+    const libA = repos.libraries.createLibrary({
+      name: 'NAS Rock',
+      rootPath: '/mnt/rock',
+    });
+    const libB = repos.libraries.createLibrary({
+      name: 'Vinyl FLAC',
+      rootPath: '/mnt/vinyl',
+    });
+
+    // Rename & duplicate detection
+    const renamed = repos.libraries.updateLibrary(libA.id, {
+      name: 'Rock Archive',
+    });
+    expect(renamed.name).toBe('Rock Archive');
+    expect(() =>
+      repos.libraries.updateLibrary(libA.id, { name: 'Vinyl FLAC' }),
+    ).toThrow();
+
+    // Multi-artist album credits preserved by ingestScannedTrack
+    const t1 = repos.catalog.ingestScannedTrack({
+      mainArtists: [{ name: 'Artist Alpha' }],
+      albumArtist: { name: 'Collab One' },
+      album: { title: 'Split Record', releaseYear: 2024 },
+      track: {
+        libraryId: libA.id,
+        title: 'Side A Song',
+        trackNumber: 1,
+        discNumber: 1,
+        durationMs: 180_000,
+        filePath: 'Collab One/Split Record/01 - Side A.flac',
+        fileSizeBytes: 5_000_000,
+        fileMtimeMs: 1000,
+        fileHashSha256: 'hash_side_a',
+        codec: 'flac',
+        container: 'FLAC',
+      },
+      genres: ['Post-Rock'],
+    });
+    const t2 = repos.catalog.ingestScannedTrack({
+      mainArtists: [{ name: 'Artist Beta' }],
+      albumArtist: { name: 'Collab Two' },
+      album: { title: 'Split Record', releaseYear: 2024 },
+      track: {
+        libraryId: libA.id,
+        title: 'Side B Song',
+        trackNumber: 2,
+        discNumber: 1,
+        durationMs: 190_000,
+        filePath: 'Collab One/Split Record/02 - Side B.flac',
+        fileSizeBytes: 5_100_000,
+        fileMtimeMs: 1001,
+        fileHashSha256: 'hash_side_b',
+        codec: 'flac',
+        container: 'FLAC',
+      },
+      genres: ['Post-Rock', 'Ambient'],
+    });
+    expect(t2.albumId).not.toBeNull();
+    // Separate album titles / same title different albumArtist remain clean; now test same albumArtist appending:
+    const t3 = repos.catalog.ingestScannedTrack({
+      mainArtists: [{ name: 'Guest Vinyl' }],
+      albumArtist: null,
+      album: {
+        title: 'Shared Compilation',
+        isCompilation: true,
+        releaseYear: 2022,
+      },
+      track: {
+        libraryId: libB.id,
+        title: 'Vinyl Exclusive',
+        trackNumber: 1,
+        discNumber: 1,
+        durationMs: 240_000,
+        filePath: 'Compilations/01 - Exclusive.wav',
+        fileSizeBytes: 12_000_000,
+        fileMtimeMs: 2000,
+        fileHashSha256: 'hash_vinyl',
+        codec: 'wav',
+        container: 'WAV',
+      },
+      genres: ['Jazz'],
+    });
+
+    // Public summaries & genre counts
+    expect(repos.libraries.listPublicLibrarySummaries()).toHaveLength(2);
+    expect(repos.catalog.listGenresWithCounts().map((g) => g.name)).toEqual([
+      'Ambient',
+      'Jazz',
+      'Post-Rock',
+    ]);
+
+    // Folder browsing root + nested
+    const rootBrowse = repos.catalog.browseFolder({ libraryId: libA.id });
+    expect(rootBrowse.directories.map((d) => d.name)).toEqual(['Collab One']);
+    expect(rootBrowse.tracks).toHaveLength(0);
+
+    const subBrowse = repos.catalog.browseFolder({
+      libraryId: libA.id,
+      path: 'Collab One/Split Record',
+    });
+    expect(subBrowse.parentPath).toBe('Collab One');
+    expect(subBrowse.tracks.map((t) => t.id)).toEqual([t1.id, t2.id]);
+    expect(() =>
+      repos.catalog.browseFolder({ libraryId: libA.id, path: '../etc' }),
+    ).toThrow();
+
+    // Playback progress & resume + cross-device play queue
+    repos.playbackState.saveTrackProgress({
+      userId: user.id,
+      trackId: t1.id,
+      positionMs: 45_000,
+    });
+    repos.playbackState.saveTrackProgress({
+      userId: user.id,
+      trackId: t3.id,
+      positionMs: 239_000, // near end (>96%) -> excluded from continue listening
+    });
+    const cont = repos.playbackState.listContinueListening(user.id);
+    expect(cont.map((c) => c.track.id)).toEqual([t1.id]);
+
+    const savedQueue = repos.playbackState.saveUserPlayQueue({
+      userId: user.id,
+      currentTrackId: t3.id,
+      positionMs: 12_500,
+      queueTrackIds: [t1.id, t3.id],
+      clientName: 'Web PWA',
+    });
+    expect(savedQueue.queueTrackIds).toEqual([t1.id, t3.id]);
+    expect(savedQueue.currentTrack?.id).toBe(t3.id);
+
+    // Disable libB -> t3 disappears from catalog, search, genres, progress, queue, audio features, metrics
+    repos.libraries.updateLibrary(libB.id, { isEnabled: false });
+    expect(repos.catalog.listActiveTracks().some((t) => t.id === t3.id)).toBe(
+      false,
+    );
+    expect(repos.catalog.searchTracks('Vinyl')).toHaveLength(0);
+    expect(
+      repos.catalog.listGenresWithCounts().map((g) => g.name),
+    ).not.toContain('Jazz');
+    expect(() => repos.catalog.getActiveEnabledTrackById(t3.id)).toThrow();
+    expect(
+      t3.albumId
+        ? repos.catalog.hasActiveEnabledTracksForAlbum(t3.albumId)
+        : false,
+    ).toBe(false);
+    expect(repos.playbackState.getTrackProgress(user.id, t3.id)).toBeNull();
+    const filteredQueue = repos.playbackState.getUserPlayQueue(user.id);
+    expect(filteredQueue.currentTrackId).toBeNull();
+    expect(filteredQueue.queueTrackIds).toEqual([t1.id]);
+    expect(repos.stats.getServerMetricsSummary().activeTracksCount).toBe(2);
+
+    // Scrobble backoff bypass for manual flush
+    const queued = repos.scrobbling.enqueueScrobble({
+      userId: user.id,
+      trackId: t1.id,
+      listenedAtSec: 1700000000,
+      payload: { artist: 'Artist Alpha', track: 'Side A Song' },
+    });
+    repos.scrobbling.markJobRetryOrFailed(
+      queued.id,
+      'temporary timeout',
+      '2099-01-01T00:00:00.000Z',
+    );
+    expect(
+      repos.scrobbling.listDuePendingJobs(user.id, 10, false),
+    ).toHaveLength(0);
+    expect(repos.scrobbling.listDuePendingJobs(user.id, 10, true)).toHaveLength(
+      1,
+    );
+
+    // Hard-deleting a track row + calling pruneOrphanedEntities cleans orphaned genres
+    db.prepare('DELETE FROM tracks WHERE id = ?').run(t3.id);
+    const pruned = repos.catalog.pruneOrphanedEntities();
+    expect(pruned.deletedGenres).toBeGreaterThanOrEqual(1);
+  });
 });

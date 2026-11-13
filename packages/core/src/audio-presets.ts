@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ConfigError } from './errors.js';
 
 export const AUDIO_PRESET_SCHEMA_VERSION = 1 as const;
 
@@ -640,7 +641,7 @@ export function getBuiltInAudioPresetEntry(
   if (!found) {
     const fallback = CATALOG_BY_ID.get('off');
     if (!fallback) {
-      throw new Error('Built-in off preset is missing from catalog');
+      throw new ConfigError('Built-in off preset is missing from catalog');
     }
     return fallback;
   }

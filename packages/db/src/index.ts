@@ -142,7 +142,9 @@ export function checkDatabaseHealth(db: SqliteDatabase): boolean {
 
 export {
   type AlbumArtistCreditInput,
+  type AlbumListFilterOptions,
   type AppendAuditLogInput,
+  type ArtistListFilterOptions,
   type CreateApiKeyInput,
   type CreateInvitationInput,
   type CreateLibraryInput,
@@ -151,10 +153,12 @@ export {
   type CreateUserInput,
   createRepositories,
   type RecordPlayInput,
+  type ServerMetricsSummary,
   type SonoraRepositories,
   type StarEntityInput,
   type StartScanRunInput,
   type TrackArtistCreditInput,
+  type TrackListFilterOptions,
   type UpdateScanRunStatsInput,
   type UpsertAlbumInput,
   type UpsertArtistInput,

@@ -2,10 +2,15 @@ import {
   type Album,
   type AlbumArtistCredit,
   type Artist,
+  type CatalogSortBy,
+  type ContinueListeningItem,
   DatabaseError,
   type Favorite,
   type FavoriteEntityType,
+  type FolderBrowseResponse,
+  type FolderEntry,
   type Genre,
+  type LibraryPublicSummary,
   normalizeCatalogKey,
   NotFoundError,
   type PlayHistoryEntry,
@@ -14,12 +19,17 @@ import {
   type Track,
   type TrackArtistCredit,
   type TrackArtistRole,
+  type TrackPlaybackProgress,
+  type UserPlayQueueState,
   ValidationError,
 } from '@sonora/core';
+import { z } from 'zod';
 import type { SqliteDatabase } from '../index.js';
 import {
   nowIso,
   generateId,
+  escapeSqlLike,
+  type LibraryRow,
   type ArtistRow,
   type AlbumRow,
   type TrackRow,
@@ -27,6 +37,9 @@ import {
   type PlaylistTrackRow,
   type FavoriteRow,
   type PlayHistoryRow,
+  type UserTrackProgressRow,
+  type UserPlayQueueRow,
+  mapLibraryRow,
   mapArtistRow,
   mapAlbumRow,
   mapTrackRow,
@@ -34,6 +47,10 @@ import {
   mapPlaylistTrackRow,
   mapFavoriteRow,
   mapPlayHistoryRow,
+  mapUserTrackProgressRow,
+  type ArtistListFilterOptions,
+  type AlbumListFilterOptions,
+  type TrackListFilterOptions,
   type UpsertArtistInput,
   type UpsertAlbumInput,
   type UpsertTrackInput,
@@ -335,12 +352,110 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       return mapArtistRow(row);
     },
 
-    listArtists(): Artist[] {
+    listArtists(options?: ArtistListFilterOptions): Artist[] {
+      const params: Array<string | number> = [];
+      const libFilter = options?.libraryId ? ' AND t.library_id = ?' : '';
+      if (options?.libraryId) {
+        params.push(
+          options.libraryId,
+          options.libraryId,
+          options.libraryId,
+          options.libraryId,
+        );
+      }
+
+      const whereClauses: string[] = [
+        `(
+          EXISTS (
+            SELECT 1 FROM tracks t
+            JOIN libraries l ON l.id = t.library_id
+            WHERE t.primary_artist_id = a.id
+              AND t.deleted_at IS NULL
+              AND l.is_enabled = 1${libFilter}
+          )
+          OR EXISTS (
+            SELECT 1 FROM track_artists ta
+            JOIN tracks t ON t.id = ta.track_id
+            JOIN libraries l ON l.id = t.library_id
+            WHERE ta.artist_id = a.id
+              AND t.deleted_at IS NULL
+              AND l.is_enabled = 1${libFilter}
+          )
+          OR EXISTS (
+            SELECT 1 FROM albums al
+            JOIN tracks t ON t.album_id = al.id
+            JOIN libraries l ON l.id = t.library_id
+            WHERE al.album_artist_id = a.id
+              AND t.deleted_at IS NULL
+              AND l.is_enabled = 1${libFilter}
+          )
+          OR EXISTS (
+            SELECT 1 FROM album_artists aa
+            JOIN tracks t ON t.album_id = aa.album_id
+            JOIN libraries l ON l.id = t.library_id
+            WHERE aa.artist_id = a.id
+              AND t.deleted_at IS NULL
+              AND l.is_enabled = 1${libFilter}
+          )
+        )`,
+      ];
+
+      const rawQ = options?.q?.trim();
+      if (rawQ) {
+        const norm = normalizeCatalogKey(rawQ);
+        const normPat = `%${escapeSqlLike(norm || rawQ.toLowerCase())}%`;
+        const rawPat = `%${escapeSqlLike(rawQ)}%`;
+        whereClauses.push(
+          "(a.normalized_name LIKE ? ESCAPE '\\' OR LOWER(a.name) LIKE LOWER(?) ESCAPE '\\')",
+        );
+        params.push(normPat, rawPat);
+      }
+
+      let orderByClause =
+        'COALESCE(a.sort_name, a.normalized_name) ASC, a.id ASC';
+      if (options?.sortBy === 'recent') {
+        orderByClause = `COALESCE(
+          (
+            SELECT MAX(t.created_at)
+            FROM tracks t
+            JOIN libraries l ON l.id = t.library_id
+            LEFT JOIN track_artists ta ON ta.track_id = t.id
+            WHERE t.deleted_at IS NULL
+              AND l.is_enabled = 1
+              AND (t.primary_artist_id = a.id OR ta.artist_id = a.id)
+          ),
+          a.created_at
+        ) DESC, COALESCE(a.sort_name, a.normalized_name) ASC, a.id ASC`;
+      } else if (options?.sortBy === 'most_played') {
+        orderByClause = `(
+          SELECT COUNT(*)
+          FROM play_history ph
+          JOIN tracks t ON t.id = ph.track_id
+          JOIN libraries l ON l.id = t.library_id
+          LEFT JOIN track_artists ta ON ta.track_id = t.id
+          WHERE t.deleted_at IS NULL
+            AND l.is_enabled = 1
+            AND (t.primary_artist_id = a.id OR ta.artist_id = a.id)
+        ) DESC, COALESCE(a.sort_name, a.normalized_name) ASC, a.id ASC`;
+      }
+
+      let limitSql = '';
+      if (options?.limit !== undefined) {
+        limitSql = ' LIMIT ? OFFSET ?';
+        params.push(
+          Math.max(1, options.limit),
+          Math.max(0, options.offset ?? 0),
+        );
+      }
+
       const rows = db
-        .prepare<[], ArtistRow>(
-          'SELECT * FROM artists ORDER BY COALESCE(sort_name, normalized_name) ASC',
+        .prepare<Array<string | number>, ArtistRow>(
+          `SELECT a.*
+           FROM artists a
+           WHERE ${whereClauses.join(' AND ')}
+           ORDER BY ${orderByClause}${limitSql}`,
         )
-        .all();
+        .all(...params);
       return rows.map(mapArtistRow);
     },
 
@@ -456,12 +571,154 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       return mapAlbumRow(row);
     },
 
-    listAlbums(): Album[] {
+    listAlbums(options?: AlbumListFilterOptions): Album[] {
+      const params: Array<string | number> = [];
+      const libFilter = options?.libraryId ? ' AND t.library_id = ?' : '';
+      if (options?.libraryId) {
+        params.push(options.libraryId);
+      }
+
+      const whereClauses: string[] = [
+        `EXISTS (
+          SELECT 1 FROM tracks t
+          JOIN libraries l ON l.id = t.library_id
+          WHERE t.album_id = al.id
+            AND t.deleted_at IS NULL
+            AND l.is_enabled = 1${libFilter}
+        )`,
+      ];
+
+      if (options?.artistId) {
+        whereClauses.push(
+          `(
+            al.album_artist_id = ?
+            OR EXISTS (
+              SELECT 1 FROM album_artists aa
+              WHERE aa.album_id = al.id AND aa.artist_id = ?
+            )
+            OR EXISTS (
+              SELECT 1 FROM tracks te
+              JOIN libraries le ON le.id = te.library_id
+              LEFT JOIN track_artists tae ON tae.track_id = te.id
+              WHERE te.album_id = al.id
+                AND te.deleted_at IS NULL
+                AND le.is_enabled = 1
+                AND (te.primary_artist_id = ? OR tae.artist_id = ?)
+            )
+          )`,
+        );
+        params.push(
+          options.artistId,
+          options.artistId,
+          options.artistId,
+          options.artistId,
+        );
+      }
+
+      if (options?.genreId) {
+        whereClauses.push(
+          `EXISTS (
+            SELECT 1 FROM tracks tgt
+            JOIN libraries tgl ON tgl.id = tgt.library_id
+            JOIN track_genres tg ON tg.track_id = tgt.id
+            JOIN genres g ON g.id = tg.genre_id
+            WHERE tgt.album_id = al.id
+              AND tgt.deleted_at IS NULL
+              AND tgl.is_enabled = 1
+              AND (g.id = ? OR LOWER(g.name) = LOWER(?))
+          )`,
+        );
+        params.push(options.genreId, options.genreId);
+      }
+
+      if (options?.year !== undefined) {
+        whereClauses.push('al.release_year = ?');
+        params.push(options.year);
+      }
+
+      if (options?.isCompilation !== undefined) {
+        whereClauses.push('al.is_compilation = ?');
+        params.push(options.isCompilation ? 1 : 0);
+      }
+
+      const rawQ = options?.q?.trim();
+      if (rawQ) {
+        const norm = normalizeCatalogKey(rawQ);
+        const normPat = `%${escapeSqlLike(norm || rawQ.toLowerCase())}%`;
+        const rawPat = `%${escapeSqlLike(rawQ)}%`;
+        whereClauses.push(
+          `(
+            al.normalized_title LIKE ? ESCAPE '\\'
+            OR LOWER(al.title) LIKE LOWER(?) ESCAPE '\\'
+            OR EXISTS (
+              SELECT 1 FROM artists ar
+              WHERE ar.id = al.album_artist_id
+                AND LOWER(ar.name) LIKE LOWER(?) ESCAPE '\\'
+            )
+          )`,
+        );
+        params.push(normPat, rawPat, rawPat);
+      }
+
+      let orderByClause =
+        'COALESCE(al.sort_title, al.normalized_title) ASC, al.id ASC';
+      if (options?.sortBy === 'recent') {
+        orderByClause = `COALESCE(
+          (
+            SELECT MAX(t.created_at)
+            FROM tracks t
+            JOIN libraries l ON l.id = t.library_id
+            WHERE t.album_id = al.id
+              AND t.deleted_at IS NULL
+              AND l.is_enabled = 1
+          ),
+          al.created_at
+        ) DESC, COALESCE(al.sort_title, al.normalized_title) ASC, al.id ASC`;
+      } else if (options?.sortBy === 'year') {
+        orderByClause =
+          'COALESCE(al.release_year, 0) DESC, COALESCE(al.sort_title, al.normalized_title) ASC, al.id ASC';
+      } else if (options?.sortBy === 'most_played') {
+        orderByClause = `(
+          SELECT COUNT(*)
+          FROM play_history ph
+          JOIN tracks t ON t.id = ph.track_id
+          JOIN libraries l ON l.id = t.library_id
+          WHERE t.album_id = al.id
+            AND t.deleted_at IS NULL
+            AND l.is_enabled = 1
+        ) DESC, COALESCE(al.sort_title, al.normalized_title) ASC, al.id ASC`;
+      } else if (options?.sortBy === 'quality') {
+        orderByClause = `(
+          SELECT MAX(
+            CASE WHEN t.codec IN ('flac', 'wav') THEN 1000000 ELSE 0 END
+            + COALESCE(t.sample_rate_hz, 0)
+            + COALESCE(t.bits_per_sample, 0) * 1000
+          )
+          FROM tracks t
+          JOIN libraries l ON l.id = t.library_id
+          WHERE t.album_id = al.id
+            AND t.deleted_at IS NULL
+            AND l.is_enabled = 1
+        ) DESC, COALESCE(al.sort_title, al.normalized_title) ASC, al.id ASC`;
+      }
+
+      let limitSql = '';
+      if (options?.limit !== undefined) {
+        limitSql = ' LIMIT ? OFFSET ?';
+        params.push(
+          Math.max(1, options.limit),
+          Math.max(0, options.offset ?? 0),
+        );
+      }
+
       const rows = db
-        .prepare<[], AlbumRow>(
-          'SELECT * FROM albums ORDER BY COALESCE(sort_title, normalized_title) ASC',
+        .prepare<Array<string | number>, AlbumRow>(
+          `SELECT al.*
+           FROM albums al
+           WHERE ${whereClauses.join(' AND ')}
+           ORDER BY ${orderByClause}${limitSql}`,
         )
-        .all();
+        .all(...params);
       return rows.map(mapAlbumRow);
     },
 
@@ -502,6 +759,50 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       }));
     },
 
+    getTrackArtistsBatch(
+      trackIds: readonly string[],
+    ): Map<string, TrackArtistCredit[]> {
+      const result = new Map<string, TrackArtistCredit[]>();
+      if (trackIds.length === 0) {
+        return result;
+      }
+      const uniqueIds = Array.from(new Set(trackIds));
+      const chunkSize = 400;
+      for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+        const chunk = uniqueIds.slice(i, i + chunkSize);
+        const placeholders = chunk.map(() => '?').join(', ');
+        const rows = db
+          .prepare<
+            string[],
+            {
+              track_id: string;
+              artist_id: string;
+              name: string;
+              role: TrackArtistRole;
+              position: number;
+            }
+          >(
+            `SELECT ta.track_id, ta.artist_id, a.name, ta.role, ta.position
+             FROM track_artists ta
+             JOIN artists a ON a.id = ta.artist_id
+             WHERE ta.track_id IN (${placeholders})
+             ORDER BY ta.track_id ASC, ta.position ASC`,
+          )
+          .all(...chunk);
+        for (const row of rows) {
+          const list = result.get(row.track_id) ?? [];
+          list.push({
+            artistId: row.artist_id,
+            artistName: row.name,
+            role: row.role,
+            position: row.position,
+          });
+          result.set(row.track_id, list);
+        }
+      }
+      return result;
+    },
+
     setTrackGenres(trackId: string, genreNames: string[]): Genre[] {
       const tx = db.transaction(() =>
         setTrackGenresInternal(trackId, genreNames, true),
@@ -535,9 +836,22 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
           albumArtistId: albumArtistRecord?.id ?? null,
         });
         if (albumArtistRecord) {
-          this.setAlbumArtists(album.id, [
-            { artistId: albumArtistRecord.id, position: 0 },
-          ]);
+          const existingAlbumArtist = db
+            .prepare<[string, string], { artist_id: string }>(
+              'SELECT artist_id FROM album_artists WHERE album_id = ? AND artist_id = ?',
+            )
+            .get(album.id, albumArtistRecord.id);
+          if (!existingAlbumArtist) {
+            const maxPosRow = db
+              .prepare<[string], { maxPos: number | null }>(
+                'SELECT MAX(position) AS maxPos FROM album_artists WHERE album_id = ?',
+              )
+              .get(album.id);
+            const nextPos = (maxPosRow?.maxPos ?? -1) + 1;
+            db.prepare(
+              'INSERT INTO album_artists (album_id, artist_id, position) VALUES (?, ?, ?)',
+            ).run(album.id, albumArtistRecord.id, nextPos);
+          }
         }
 
         const upsertedTrack = upsertTrackInternal(
@@ -591,6 +905,34 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         .all(trackId);
     },
 
+    getTrackGenresBatch(trackIds: readonly string[]): Map<string, Genre[]> {
+      const result = new Map<string, Genre[]>();
+      if (trackIds.length === 0) {
+        return result;
+      }
+      const uniqueIds = Array.from(new Set(trackIds));
+      const chunkSize = 400;
+      for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+        const chunk = uniqueIds.slice(i, i + chunkSize);
+        const placeholders = chunk.map(() => '?').join(', ');
+        const rows = db
+          .prepare<string[], { track_id: string; id: string; name: string }>(
+            `SELECT tg.track_id, g.id, g.name
+             FROM track_genres tg
+             JOIN genres g ON g.id = tg.genre_id
+             WHERE tg.track_id IN (${placeholders})
+             ORDER BY g.name ASC`,
+          )
+          .all(...chunk);
+        for (const row of rows) {
+          const list = result.get(row.track_id) ?? [];
+          list.push({ id: row.id, name: row.name });
+          result.set(row.track_id, list);
+        }
+      }
+      return result;
+    },
+
     getTrackById(id: string): Track {
       const row = db
         .prepare<[string], TrackRow>('SELECT * FROM tracks WHERE id = ?')
@@ -599,6 +941,113 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         throw new NotFoundError(`Track ${id} not found`);
       }
       return mapTrackRow(row);
+    },
+
+    getActiveEnabledTrackById(id: string): Track {
+      const row = db
+        .prepare<[string], TrackRow>(
+          `SELECT t.*
+           FROM tracks t
+           JOIN libraries l ON l.id = t.library_id
+           WHERE t.id = ?
+             AND t.deleted_at IS NULL
+             AND l.is_enabled = 1`,
+        )
+        .get(id);
+      if (!row) {
+        throw new NotFoundError(`Track ${id} not found`);
+      }
+      return mapTrackRow(row);
+    },
+
+    getActiveEnabledTracksByIds(
+      trackIds: readonly string[],
+    ): Map<string, Track> {
+      const result = new Map<string, Track>();
+      if (trackIds.length === 0) {
+        return result;
+      }
+      const uniqueIds = Array.from(new Set(trackIds));
+      const chunkSize = 400;
+      for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+        const chunk = uniqueIds.slice(i, i + chunkSize);
+        const placeholders = chunk.map(() => '?').join(', ');
+        const rows = db
+          .prepare<string[], TrackRow>(
+            `SELECT t.*
+             FROM tracks t
+             JOIN libraries l ON l.id = t.library_id
+             WHERE t.id IN (${placeholders})
+               AND t.deleted_at IS NULL
+               AND l.is_enabled = 1`,
+          )
+          .all(...chunk);
+        for (const row of rows) {
+          result.set(row.id, mapTrackRow(row));
+        }
+      }
+      return result;
+    },
+
+    hasAnyTracksForAlbum(albumId: string): boolean {
+      const row = db
+        .prepare<[string], { ok: number }>(
+          'SELECT 1 AS ok FROM tracks WHERE album_id = ? LIMIT 1',
+        )
+        .get(albumId);
+      return Boolean(row);
+    },
+
+    hasActiveEnabledTracksForAlbum(albumId: string): boolean {
+      const row = db
+        .prepare<[string], { ok: number }>(
+          `SELECT 1 AS ok
+           FROM tracks t
+           JOIN libraries l ON l.id = t.library_id
+           WHERE t.album_id = ?
+             AND t.deleted_at IS NULL
+             AND l.is_enabled = 1
+           LIMIT 1`,
+        )
+        .get(albumId);
+      return Boolean(row);
+    },
+
+    hasActiveEnabledTracksForArtist(artistId: string): boolean {
+      const row = db
+        .prepare<[string, string, string, string], { ok: number }>(
+          `SELECT 1 AS ok
+           WHERE EXISTS (
+             SELECT 1 FROM tracks t
+             JOIN libraries l ON l.id = t.library_id
+             WHERE t.primary_artist_id = ?
+               AND t.deleted_at IS NULL
+               AND l.is_enabled = 1
+           ) OR EXISTS (
+             SELECT 1 FROM track_artists ta
+             JOIN tracks t ON t.id = ta.track_id
+             JOIN libraries l ON l.id = t.library_id
+             WHERE ta.artist_id = ?
+               AND t.deleted_at IS NULL
+               AND l.is_enabled = 1
+           ) OR EXISTS (
+             SELECT 1 FROM albums al
+             JOIN tracks t ON t.album_id = al.id
+             JOIN libraries l ON l.id = t.library_id
+             WHERE al.album_artist_id = ?
+               AND t.deleted_at IS NULL
+               AND l.is_enabled = 1
+           ) OR EXISTS (
+             SELECT 1 FROM album_artists aa
+             JOIN tracks t ON t.album_id = aa.album_id
+             JOIN libraries l ON l.id = t.library_id
+             WHERE aa.artist_id = ?
+               AND t.deleted_at IS NULL
+               AND l.is_enabled = 1
+           )`,
+        )
+        .get(artistId, artistId, artistId, artistId);
+      return Boolean(row);
     },
 
     findTrackByLibraryAndPath(
@@ -669,14 +1118,112 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       return this.getTrackById(trackId);
     },
 
-    listActiveTracks(): Track[] {
+    listActiveTracks(options?: TrackListFilterOptions): Track[] {
+      const params: Array<string | number> = [];
+      const whereClauses: string[] = [
+        't.deleted_at IS NULL',
+        'l.is_enabled = 1',
+      ];
+
+      if (options?.libraryId) {
+        whereClauses.push('t.library_id = ?');
+        params.push(options.libraryId);
+      }
+
+      if (options?.albumId) {
+        whereClauses.push('t.album_id = ?');
+        params.push(options.albumId);
+      }
+
+      if (options?.artistId) {
+        whereClauses.push(
+          `(
+            t.primary_artist_id = ?
+            OR EXISTS (
+              SELECT 1 FROM track_artists ta
+              WHERE ta.track_id = t.id AND ta.artist_id = ?
+            )
+          )`,
+        );
+        params.push(options.artistId, options.artistId);
+      }
+
+      if (options?.genreId) {
+        whereClauses.push(
+          `EXISTS (
+            SELECT 1 FROM track_genres tg
+            JOIN genres g ON g.id = tg.genre_id
+            WHERE tg.track_id = t.id
+              AND (g.id = ? OR LOWER(g.name) = LOWER(?))
+          )`,
+        );
+        params.push(options.genreId, options.genreId);
+      }
+
+      const rawQ = options?.q?.trim();
+      if (rawQ) {
+        const rawPat = `%${escapeSqlLike(rawQ)}%`;
+        whereClauses.push(
+          `(
+            LOWER(t.title) LIKE LOWER(?) ESCAPE '\\'
+            OR LOWER(COALESCE(al.title, '')) LIKE LOWER(?) ESCAPE '\\'
+            OR EXISTS (
+              SELECT 1 FROM artists ar
+              WHERE ar.id = t.primary_artist_id
+                AND LOWER(ar.name) LIKE LOWER(?) ESCAPE '\\'
+            )
+            OR EXISTS (
+              SELECT 1 FROM track_artists ta
+              JOIN artists ar ON ar.id = ta.artist_id
+              WHERE ta.track_id = t.id
+                AND LOWER(ar.name) LIKE LOWER(?) ESCAPE '\\'
+            )
+          )`,
+        );
+        params.push(rawPat, rawPat, rawPat, rawPat);
+      }
+
+      let orderByClause =
+        "COALESCE(t.album_id, '') ASC, t.disc_number ASC, COALESCE(t.track_number, 999999) ASC, LOWER(t.title) ASC, t.id ASC";
+      const sortBy: CatalogSortBy = options?.sortBy ?? 'default';
+      if (sortBy === 'alphabetical') {
+        orderByClause = 'LOWER(t.title) ASC, t.id ASC';
+      } else if (sortBy === 'recent') {
+        orderByClause = 't.created_at DESC, t.id ASC';
+      } else if (sortBy === 'year') {
+        orderByClause =
+          "COALESCE(al.release_year, 0) DESC, COALESCE(t.album_id, '') ASC, t.disc_number ASC, COALESCE(t.track_number, 999999) ASC, t.id ASC";
+      } else if (sortBy === 'most_played') {
+        orderByClause =
+          '(SELECT COUNT(*) FROM play_history ph WHERE ph.track_id = t.id) DESC, LOWER(t.title) ASC, t.id ASC';
+      } else if (sortBy === 'quality') {
+        orderByClause = `(
+          CASE WHEN t.codec IN ('flac', 'wav') THEN 1000000 ELSE 0 END
+          + COALESCE(t.sample_rate_hz, 0)
+          + COALESCE(t.bits_per_sample, 0) * 1000
+          + COALESCE(t.bitrate_kbps, 0)
+        ) DESC, LOWER(t.title) ASC, t.id ASC`;
+      }
+
+      let limitSql = '';
+      if (options?.limit !== undefined) {
+        limitSql = ' LIMIT ? OFFSET ?';
+        params.push(
+          Math.max(1, options.limit),
+          Math.max(0, options.offset ?? 0),
+        );
+      }
+
       const rows = db
-        .prepare<[], TrackRow>(
-          `SELECT * FROM tracks
-           WHERE deleted_at IS NULL
-           ORDER BY album_id ASC, disc_number ASC, track_number ASC, title ASC`,
+        .prepare<Array<string | number>, TrackRow>(
+          `SELECT t.*
+           FROM tracks t
+           JOIN libraries l ON l.id = t.library_id
+           LEFT JOIN albums al ON al.id = t.album_id
+           WHERE ${whereClauses.join(' AND ')}
+           ORDER BY ${orderByClause}${limitSql}`,
         )
-        .all();
+        .all(...params);
       return rows.map(mapTrackRow);
     },
 
@@ -688,7 +1235,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       return rows.map(mapTrackRow);
     },
 
-    searchTracks(query: string, limit = 50): Track[] {
+    searchTracks(query: string, limit = 50, libraryId?: string): Track[] {
       const sanitized = query.replace(/["'*]/g, ' ').trim();
       if (!sanitized) {
         return [];
@@ -698,104 +1245,412 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         .map((token) => `"${token}"*`)
         .join(' AND ');
 
+      const params: Array<string | number> = [ftsQuery];
+      let extraLib = '';
+      if (libraryId) {
+        extraLib = ' AND t.library_id = ?';
+        params.push(libraryId);
+      }
+      params.push(limit);
+
       const rows = db
-        .prepare<[string, number], TrackRow>(
+        .prepare<Array<string | number>, TrackRow>(
           `SELECT t.*
            FROM tracks_fts fts
            JOIN tracks t ON t.id = fts.track_id
+           JOIN libraries l ON l.id = t.library_id
            WHERE tracks_fts MATCH ?
              AND t.deleted_at IS NULL
+             AND l.is_enabled = 1${extraLib}
            ORDER BY rank
            LIMIT ?`,
         )
-        .all(ftsQuery, limit);
+        .all(...params);
       return rows.map(mapTrackRow);
     },
 
-    searchArtists(query: string, limit = 25): Artist[] {
+    searchArtists(query: string, limit = 25, libraryId?: string): Artist[] {
       const normalized = normalizeCatalogKey(query);
       if (!normalized) return [];
+      const libFilter = libraryId ? ' AND t.library_id = ?' : '';
+      const params: Array<string | number> = [`%${escapeSqlLike(normalized)}%`];
+      if (libraryId) {
+        params.push(libraryId, libraryId, libraryId, libraryId);
+      }
+      params.push(limit);
+
       const rows = db
-        .prepare<[string, number], ArtistRow>(
-          `SELECT * FROM artists
-           WHERE normalized_name LIKE ?
-           ORDER BY COALESCE(sort_name, normalized_name) ASC, id ASC
+        .prepare<Array<string | number>, ArtistRow>(
+          `SELECT a.*
+           FROM artists a
+           WHERE a.normalized_name LIKE ? ESCAPE '\\'
+             AND (
+               EXISTS (
+                 SELECT 1 FROM tracks t
+                 JOIN libraries l ON l.id = t.library_id
+                 WHERE t.primary_artist_id = a.id
+                   AND t.deleted_at IS NULL
+                   AND l.is_enabled = 1${libFilter}
+               )
+               OR EXISTS (
+                 SELECT 1 FROM track_artists ta
+                 JOIN tracks t ON t.id = ta.track_id
+                 JOIN libraries l ON l.id = t.library_id
+                 WHERE ta.artist_id = a.id
+                   AND t.deleted_at IS NULL
+                   AND l.is_enabled = 1${libFilter}
+               )
+               OR EXISTS (
+                 SELECT 1 FROM albums al
+                 JOIN tracks t ON t.album_id = al.id
+                 JOIN libraries l ON l.id = t.library_id
+                 WHERE al.album_artist_id = a.id
+                   AND t.deleted_at IS NULL
+                   AND l.is_enabled = 1${libFilter}
+               )
+               OR EXISTS (
+                 SELECT 1 FROM album_artists aa
+                 JOIN tracks t ON t.album_id = aa.album_id
+                 JOIN libraries l ON l.id = t.library_id
+                 WHERE aa.artist_id = a.id
+                   AND t.deleted_at IS NULL
+                   AND l.is_enabled = 1${libFilter}
+               )
+             )
+           ORDER BY COALESCE(a.sort_name, a.normalized_name) ASC, a.id ASC
            LIMIT ?`,
         )
-        .all(`%${normalized}%`, limit);
+        .all(...params);
       return rows.map(mapArtistRow);
     },
 
-    searchAlbums(query: string, limit = 25): Album[] {
+    searchAlbums(query: string, limit = 25, libraryId?: string): Album[] {
       const normalized = normalizeCatalogKey(query);
       if (!normalized) return [];
+      const libFilter = libraryId ? ' AND t.library_id = ?' : '';
+      const params: Array<string | number> = [`%${escapeSqlLike(normalized)}%`];
+      if (libraryId) {
+        params.push(libraryId);
+      }
+      params.push(limit);
+
       const rows = db
-        .prepare<[string, number], AlbumRow>(
-          `SELECT * FROM albums
-           WHERE normalized_title LIKE ?
-           ORDER BY COALESCE(sort_title, normalized_title) ASC, id ASC
+        .prepare<Array<string | number>, AlbumRow>(
+          `SELECT al.*
+           FROM albums al
+           WHERE al.normalized_title LIKE ? ESCAPE '\\'
+             AND EXISTS (
+               SELECT 1 FROM tracks t
+               JOIN libraries l ON l.id = t.library_id
+               WHERE t.album_id = al.id
+                 AND t.deleted_at IS NULL
+                 AND l.is_enabled = 1${libFilter}
+             )
+           ORDER BY COALESCE(al.sort_title, al.normalized_title) ASC, al.id ASC
            LIMIT ?`,
         )
-        .all(`%${normalized}%`, limit);
+        .all(...params);
       return rows.map(mapAlbumRow);
     },
 
-    listGenresWithCounts(): Array<{
+    listGenresWithCounts(libraryId?: string): Array<{
       id: string;
       name: string;
       trackCount: number;
     }> {
+      const params: string[] = [];
+      let libFilter = '';
+      if (libraryId) {
+        libFilter = ' AND t.library_id = ?';
+        params.push(libraryId);
+      }
       return db
-        .prepare<[], { id: string; name: string; trackCount: number }>(
-          `SELECT g.id, g.name, COUNT(t.id) AS trackCount
+        .prepare<string[], { id: string; name: string; trackCount: number }>(
+          `SELECT g.id, g.name, COUNT(DISTINCT t.id) AS trackCount
            FROM genres g
-           LEFT JOIN track_genres tg ON tg.genre_id = g.id
-           LEFT JOIN tracks t ON t.id = tg.track_id AND t.deleted_at IS NULL
+           INNER JOIN track_genres tg ON tg.genre_id = g.id
+           INNER JOIN tracks t ON t.id = tg.track_id AND t.deleted_at IS NULL
+           INNER JOIN libraries l ON l.id = t.library_id AND l.is_enabled = 1
+           WHERE 1 = 1${libFilter}
            GROUP BY g.id, g.name
+           HAVING COUNT(DISTINCT t.id) > 0
            ORDER BY g.name ASC`,
         )
-        .all();
+        .all(...params);
     },
 
-    listAlbumsForArtist(artistId: string): Album[] {
+    listAlbumsForArtist(artistId: string, libraryId?: string): Album[] {
+      const libFilter = libraryId ? ' AND te.library_id = ?' : '';
+      const params: string[] = [];
+      if (libraryId) {
+        params.push(libraryId);
+      }
+      params.push(artistId, artistId, artistId, artistId);
+      if (libraryId) {
+        params.push(libraryId);
+      }
+
       const rows = db
-        .prepare<[string, string, string], AlbumRow>(
-          `SELECT DISTINCT al.*
+        .prepare<string[], AlbumRow>(
+          `SELECT al.*
            FROM albums al
-           LEFT JOIN album_artists aa ON aa.album_id = al.id
-           LEFT JOIN tracks t ON t.album_id = al.id AND t.deleted_at IS NULL
-           WHERE al.album_artist_id = ?
-              OR aa.artist_id = ?
-              OR t.primary_artist_id = ?
+           WHERE EXISTS (
+             SELECT 1 FROM tracks te
+             JOIN libraries l ON l.id = te.library_id
+             WHERE te.album_id = al.id
+               AND te.deleted_at IS NULL
+               AND l.is_enabled = 1${libFilter}
+           )
+             AND (
+               al.album_artist_id = ?
+               OR EXISTS (
+                 SELECT 1 FROM album_artists aa
+                 WHERE aa.album_id = al.id AND aa.artist_id = ?
+               )
+               OR EXISTS (
+                 SELECT 1 FROM tracks te
+                 JOIN libraries l ON l.id = te.library_id
+                 LEFT JOIN track_artists tae ON tae.track_id = te.id
+                 WHERE te.album_id = al.id
+                   AND te.deleted_at IS NULL
+                   AND l.is_enabled = 1
+                   AND (te.primary_artist_id = ? OR tae.artist_id = ?)${libFilter}
+               )
+             )
            ORDER BY COALESCE(al.release_year, 0) DESC, COALESCE(al.sort_title, al.normalized_title) ASC`,
         )
-        .all(artistId, artistId, artistId);
+        .all(...params);
       return rows.map(mapAlbumRow);
     },
 
-    listTracksForAlbum(albumId: string): Track[] {
+    listTracksForAlbum(albumId: string, libraryId?: string): Track[] {
+      const params: string[] = [albumId];
+      let libFilter = '';
+      if (libraryId) {
+        libFilter = ' AND t.library_id = ?';
+        params.push(libraryId);
+      }
       const rows = db
-        .prepare<[string], TrackRow>(
-          `SELECT * FROM tracks
-           WHERE album_id = ? AND deleted_at IS NULL
-           ORDER BY disc_number ASC, COALESCE(track_number, 999999) ASC, title ASC`,
+        .prepare<string[], TrackRow>(
+          `SELECT t.*
+           FROM tracks t
+           JOIN libraries l ON l.id = t.library_id
+           WHERE t.album_id = ?
+             AND t.deleted_at IS NULL
+             AND l.is_enabled = 1${libFilter}
+           ORDER BY t.disc_number ASC, COALESCE(t.track_number, 999999) ASC, t.title ASC`,
         )
-        .all(albumId);
+        .all(...params);
       return rows.map(mapTrackRow);
     },
 
-    listTracksForArtist(artistId: string): Track[] {
+    listTracksForArtist(artistId: string, libraryId?: string): Track[] {
+      const params: string[] = [artistId, artistId];
+      let libFilter = '';
+      if (libraryId) {
+        libFilter = ' AND t.library_id = ?';
+        params.push(libraryId);
+      }
       const rows = db
-        .prepare<[string, string], TrackRow>(
+        .prepare<string[], TrackRow>(
           `SELECT DISTINCT t.*
            FROM tracks t
+           JOIN libraries l ON l.id = t.library_id
            LEFT JOIN track_artists ta ON ta.track_id = t.id
            WHERE t.deleted_at IS NULL
-             AND (t.primary_artist_id = ? OR ta.artist_id = ?)
+             AND l.is_enabled = 1
+             AND (t.primary_artist_id = ? OR ta.artist_id = ?)${libFilter}
            ORDER BY t.album_id ASC, t.disc_number ASC, COALESCE(t.track_number, 999999) ASC, t.title ASC`,
         )
-        .all(artistId, artistId);
+        .all(...params);
       return rows.map(mapTrackRow);
+    },
+
+    browseFolder(params: {
+      libraryId?: string | undefined;
+      path?: string | undefined;
+    }): FolderBrowseResponse {
+      const libRows = db
+        .prepare<[], LibraryRow & { track_count: number; album_count: number }>(
+          `SELECT
+             l.*,
+             COUNT(DISTINCT t.id) AS track_count,
+             COUNT(DISTINCT t.album_id) AS album_count
+           FROM libraries l
+           LEFT JOIN tracks t
+             ON t.library_id = l.id
+            AND t.deleted_at IS NULL
+           WHERE l.is_enabled = 1
+           GROUP BY l.id
+           ORDER BY l.created_at ASC`,
+        )
+        .all();
+
+      const libraries: LibraryPublicSummary[] = libRows.map((row) => ({
+        ...mapLibraryRow(row),
+        trackCount: row.track_count,
+        albumCount: row.album_count,
+      }));
+
+      if (libraries.length === 0) {
+        return {
+          libraries: [],
+          selectedLibrary: null,
+          currentPath: '',
+          parentPath: null,
+          directories: [],
+          tracks: [],
+        };
+      }
+
+      let selectedLibrary: LibraryPublicSummary | undefined;
+      if (params.libraryId) {
+        selectedLibrary = libraries.find((lib) => lib.id === params.libraryId);
+        if (!selectedLibrary) {
+          throw new NotFoundError(`Library ${params.libraryId} not found`);
+        }
+      } else {
+        selectedLibrary = libraries[0];
+      }
+
+      if (!selectedLibrary) {
+        return {
+          libraries,
+          selectedLibrary: null,
+          currentPath: '',
+          parentPath: null,
+          directories: [],
+          tracks: [],
+        };
+      }
+
+      const rawPath = params.path ?? '';
+      if (rawPath.includes('\0')) {
+        throw new ValidationError('Invalid folder path');
+      }
+      const segments = rawPath.replace(/\\/g, '/').split('/');
+      if (segments.includes('..')) {
+        throw new ValidationError('Invalid folder path');
+      }
+      const currentPath = segments
+        .filter((seg) => seg.length > 0 && seg !== '.')
+        .join('/');
+
+      const lastSlash = currentPath.lastIndexOf('/');
+      const parentPath =
+        currentPath === ''
+          ? null
+          : lastSlash === -1
+            ? ''
+            : currentPath.slice(0, lastSlash);
+
+      const queryParams: string[] = [selectedLibrary.id];
+      let pathFilterSql = '';
+      if (currentPath !== '') {
+        pathFilterSql = " AND t.file_path LIKE ? ESCAPE '\\'";
+        queryParams.push(`${escapeSqlLike(currentPath)}/%`);
+      }
+
+      const rows = db
+        .prepare<string[], TrackRow>(
+          `SELECT t.*
+           FROM tracks t
+           JOIN libraries l ON l.id = t.library_id
+           WHERE t.library_id = ?
+             AND t.deleted_at IS NULL
+             AND l.is_enabled = 1${pathFilterSql}
+           ORDER BY t.disc_number ASC, COALESCE(t.track_number, 999999) ASC, t.file_path ASC`,
+        )
+        .all(...queryParams);
+
+      const prefix = currentPath ? `${currentPath}/` : '';
+      const dirAgg = new Map<
+        string,
+        { trackCount: number; subdirs: Set<string> }
+      >();
+      const tracks: Track[] = [];
+
+      for (const row of rows) {
+        const rest = prefix
+          ? row.file_path.slice(prefix.length)
+          : row.file_path;
+        if (!rest) {
+          continue;
+        }
+        const slashIdx = rest.indexOf('/');
+        if (slashIdx === -1) {
+          tracks.push(mapTrackRow(row));
+          continue;
+        }
+        const childName = rest.slice(0, slashIdx);
+        const subRest = rest.slice(slashIdx + 1);
+        let entry = dirAgg.get(childName);
+        if (!entry) {
+          entry = { trackCount: 0, subdirs: new Set<string>() };
+          dirAgg.set(childName, entry);
+        }
+        entry.trackCount += 1;
+        const nextSlash = subRest.indexOf('/');
+        if (nextSlash !== -1) {
+          entry.subdirs.add(subRest.slice(0, nextSlash));
+        }
+      }
+
+      const directories: FolderEntry[] = Array.from(dirAgg.entries())
+        .map(([name, info]) => ({
+          name,
+          relativePath: currentPath ? `${currentPath}/${name}` : name,
+          trackCount: info.trackCount,
+          subdirectoryCount: info.subdirs.size,
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+
+      return {
+        libraries,
+        selectedLibrary,
+        currentPath,
+        parentPath,
+        directories,
+        tracks,
+      };
+    },
+
+    pruneOrphanedEntities(): {
+      deletedAlbums: number;
+      deletedArtists: number;
+      deletedGenres: number;
+    } {
+      const tx = db.transaction(() => {
+        db.prepare(
+          'DELETE FROM tracks_fts WHERE track_id NOT IN (SELECT id FROM tracks WHERE deleted_at IS NULL)',
+        ).run();
+        const albumRes = db
+          .prepare(
+            'DELETE FROM albums WHERE id NOT IN (SELECT DISTINCT album_id FROM tracks WHERE album_id IS NOT NULL)',
+          )
+          .run();
+        const artistRes = db
+          .prepare(
+            `DELETE FROM artists
+             WHERE id NOT IN (SELECT DISTINCT primary_artist_id FROM tracks WHERE primary_artist_id IS NOT NULL)
+               AND id NOT IN (SELECT DISTINCT album_artist_id FROM albums WHERE album_artist_id IS NOT NULL)
+               AND id NOT IN (SELECT DISTINCT artist_id FROM track_artists)
+               AND id NOT IN (SELECT DISTINCT artist_id FROM album_artists)`,
+          )
+          .run();
+        const genreRes = db
+          .prepare(
+            'DELETE FROM genres WHERE id NOT IN (SELECT DISTINCT genre_id FROM track_genres)',
+          )
+          .run();
+
+        return {
+          deletedAlbums: albumRes.changes,
+          deletedArtists: artistRes.changes,
+          deletedGenres: genreRes.changes,
+        };
+      });
+      return tx();
     },
   };
 
@@ -1107,10 +1962,219 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       return rows.map(mapPlayHistoryRow);
     },
   };
+
+  const playbackState = {
+    saveTrackProgress(input: {
+      userId: string;
+      trackId: string;
+      positionMs: number;
+      durationMs?: number | undefined;
+    }): TrackPlaybackProgress {
+      const track = catalog.getActiveEnabledTrackById(input.trackId);
+      const effectiveDuration = Math.max(
+        0,
+        Math.round(input.durationMs ?? track.durationMs),
+      );
+      const rawPos = Math.max(0, Math.round(input.positionMs));
+      const clampedPos =
+        effectiveDuration > 0 ? Math.min(rawPos, effectiveDuration) : rawPos;
+      const now = nowIso();
+
+      db.prepare(
+        `INSERT INTO user_track_progress (
+           user_id, track_id, position_ms, duration_ms, updated_at
+         ) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(user_id, track_id) DO UPDATE SET
+           position_ms = excluded.position_ms,
+           duration_ms = excluded.duration_ms,
+           updated_at = excluded.updated_at`,
+      ).run(input.userId, input.trackId, clampedPos, effectiveDuration, now);
+
+      const saved = db
+        .prepare<[string, string], UserTrackProgressRow>(
+          `SELECT * FROM user_track_progress WHERE user_id = ? AND track_id = ?`,
+        )
+        .get(input.userId, input.trackId);
+      if (!saved) {
+        throw new DatabaseError('Track playback progress missing after upsert');
+      }
+      return mapUserTrackProgressRow(saved);
+    },
+
+    getTrackProgress(
+      userId: string,
+      trackId: string,
+    ): TrackPlaybackProgress | null {
+      const row = db
+        .prepare<[string, string], UserTrackProgressRow>(
+          `SELECT p.*
+           FROM user_track_progress p
+           JOIN tracks t ON t.id = p.track_id
+           JOIN libraries l ON l.id = t.library_id
+           WHERE p.user_id = ?
+             AND p.track_id = ?
+             AND t.deleted_at IS NULL
+             AND l.is_enabled = 1`,
+        )
+        .get(userId, trackId);
+      return row ? mapUserTrackProgressRow(row) : null;
+    },
+
+    listContinueListening(userId: string, limit = 20): ContinueListeningItem[] {
+      const rows = db
+        .prepare<[string, number], UserTrackProgressRow>(
+          `SELECT p.*
+           FROM user_track_progress p
+           JOIN tracks t ON t.id = p.track_id
+           JOIN libraries l ON l.id = t.library_id
+           WHERE p.user_id = ?
+             AND t.deleted_at IS NULL
+             AND l.is_enabled = 1
+             AND p.position_ms > 0
+             AND (
+               (CASE WHEN p.duration_ms > 0 THEN p.duration_ms ELSE t.duration_ms END) <= 0
+               OR p.position_ms < MAX(
+                 1,
+                 CAST((CASE WHEN p.duration_ms > 0 THEN p.duration_ms ELSE t.duration_ms END) * 0.96 AS INTEGER)
+               )
+             )
+           ORDER BY p.updated_at DESC
+           LIMIT ?`,
+        )
+        .all(userId, Math.max(1, Math.min(100, limit)));
+
+      const tracksById = catalog.getActiveEnabledTracksByIds(
+        rows.map((r) => r.track_id),
+      );
+      const items: ContinueListeningItem[] = [];
+      for (const row of rows) {
+        const track = tracksById.get(row.track_id);
+        if (!track) continue;
+        items.push({
+          progress: mapUserTrackProgressRow(row),
+          track,
+        });
+      }
+      return items;
+    },
+
+    saveUserPlayQueue(input: {
+      userId: string;
+      currentTrackId: string | null;
+      positionMs?: number | undefined;
+      queueTrackIds: string[];
+      clientName?: string | null | undefined;
+    }): UserPlayQueueState {
+      const lookupIds = [
+        ...input.queueTrackIds,
+        ...(input.currentTrackId ? [input.currentTrackId] : []),
+      ];
+      const validTracks = catalog.getActiveEnabledTracksByIds(lookupIds);
+      const validQueueIds = input.queueTrackIds.filter((id) =>
+        validTracks.has(id),
+      );
+      const validCurrentTrackId =
+        input.currentTrackId && validTracks.has(input.currentTrackId)
+          ? input.currentTrackId
+          : null;
+      const positionMs = Math.max(0, Math.round(input.positionMs ?? 0));
+      const clientName = input.clientName?.trim()
+        ? input.clientName.trim().slice(0, 100)
+        : null;
+      const now = nowIso();
+
+      db.prepare(
+        `INSERT INTO user_play_queues (
+           user_id, current_track_id, position_ms, queue_track_ids_json, updated_by_client, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET
+           current_track_id = excluded.current_track_id,
+           position_ms = excluded.position_ms,
+           queue_track_ids_json = excluded.queue_track_ids_json,
+           updated_by_client = excluded.updated_by_client,
+           updated_at = excluded.updated_at`,
+      ).run(
+        input.userId,
+        validCurrentTrackId,
+        positionMs,
+        JSON.stringify(validQueueIds),
+        clientName,
+        now,
+      );
+
+      return this.getUserPlayQueue(input.userId);
+    },
+
+    getUserPlayQueue(userId: string): UserPlayQueueState {
+      const row = db
+        .prepare<[string], UserPlayQueueRow>(
+          `SELECT * FROM user_play_queues WHERE user_id = ?`,
+        )
+        .get(userId);
+
+      if (!row) {
+        return {
+          userId,
+          currentTrackId: null,
+          currentTrack: null,
+          positionMs: 0,
+          queueTrackIds: [],
+          queueTracks: [],
+          updatedByClient: null,
+          updatedAt: nowIso(),
+        };
+      }
+
+      let rawIds: string[] = [];
+      try {
+        const parsed = z
+          .array(z.string().min(1))
+          .safeParse(JSON.parse(row.queue_track_ids_json));
+        if (parsed.success) {
+          rawIds = parsed.data;
+        }
+      } catch {
+        rawIds = [];
+      }
+
+      const lookupIds = [
+        ...rawIds,
+        ...(row.current_track_id ? [row.current_track_id] : []),
+      ];
+      const tracksById = catalog.getActiveEnabledTracksByIds(lookupIds);
+
+      const queueTrackIds: string[] = [];
+      const queueTracks: Track[] = [];
+      for (const tid of rawIds) {
+        const track = tracksById.get(tid);
+        if (track) {
+          queueTrackIds.push(tid);
+          queueTracks.push(track);
+        }
+      }
+
+      const currentTrack = row.current_track_id
+        ? (tracksById.get(row.current_track_id) ?? null)
+        : null;
+
+      return {
+        userId: row.user_id,
+        currentTrackId: currentTrack?.id ?? null,
+        currentTrack,
+        positionMs: Math.max(0, row.position_ms),
+        queueTrackIds,
+        queueTracks,
+        updatedByClient: row.updated_by_client,
+        updatedAt: row.updated_at,
+      };
+    },
+  };
+
   return {
     catalog,
     playlists,
     favorites,
     playHistory,
+    playbackState,
   };
 }

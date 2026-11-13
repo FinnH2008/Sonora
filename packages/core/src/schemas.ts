@@ -37,6 +37,15 @@ export const EnvConfigSchema = z.object({
   ALLOW_INSECURE_LAN_COOKIES: BooleanEnvFlagSchema,
   DATABASE_PATH: z.string().trim().min(1).default('./data/sonora.db'),
   MEDIA_ROOT: z.string().trim().min(1).default('./music'),
+  EXTRA_MEDIA_ROOTS: z.string().trim().optional().default(''),
+  AUTO_CREATE_DEFAULT_LIBRARY: BooleanDefaultTrueEnvFlagSchema,
+  FS_WATCHER_ENABLED: BooleanDefaultTrueEnvFlagSchema,
+  FS_WATCHER_DEBOUNCE_MS: z.coerce
+    .number()
+    .int()
+    .min(500)
+    .max(300_000)
+    .default(4000),
   LOG_LEVEL: LogLevelSchema.default('info'),
   SETUP_TOKEN_REQUIRED: BooleanEnvFlagSchema,
   SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(8760).default(168),
@@ -88,6 +97,23 @@ export const EnvConfigSchema = z.object({
 });
 
 export type EnvConfig = z.infer<typeof EnvConfigSchema>;
+
+export function parseExtraMediaRoots(raw: string): string[] {
+  if (!raw.trim()) {
+    return [];
+  }
+  const seen = new Set<string>();
+  const roots: string[] = [];
+  for (const part of raw.split(/[,;]+/)) {
+    const trimmed = part.trim();
+    if (!trimmed || seen.has(trimmed)) {
+      continue;
+    }
+    seen.add(trimmed);
+    roots.push(trimmed);
+  }
+  return roots;
+}
 
 export function parseEnvConfig(
   rawEnv: Record<string, string | undefined>,

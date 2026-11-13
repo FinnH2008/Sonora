@@ -215,13 +215,39 @@ export function createDiscoveryRepositories(
       return row ? mapTrackAudioFeaturesRow(row) : null;
     },
 
+    getByTrackIds(
+      trackIds: readonly string[],
+    ): Map<string, TrackAudioFeatures> {
+      const result = new Map<string, TrackAudioFeatures>();
+      if (trackIds.length === 0) {
+        return result;
+      }
+      const uniqueIds = Array.from(new Set(trackIds));
+      const chunkSize = 400;
+      for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+        const chunk = uniqueIds.slice(i, i + chunkSize);
+        const placeholders = chunk.map(() => '?').join(', ');
+        const rows = db
+          .prepare<string[], TrackAudioFeaturesRow>(
+            `SELECT * FROM track_audio_features WHERE track_id IN (${placeholders})`,
+          )
+          .all(...chunk);
+        for (const row of rows) {
+          result.set(row.track_id, mapTrackAudioFeaturesRow(row));
+        }
+      }
+      return result;
+    },
+
     listTracksNeedingAnalysis(limit = 500): Track[] {
       const rows = db
         .prepare<[number], TrackRow>(
           `SELECT t.*
            FROM tracks t
+           JOIN libraries l ON l.id = t.library_id
            LEFT JOIN track_audio_features taf ON taf.track_id = t.id
            WHERE t.deleted_at IS NULL
+             AND l.is_enabled = 1
              AND (
                taf.track_id IS NULL
                OR taf.status IN ('pending', 'processing')
@@ -242,15 +268,21 @@ export function createDiscoveryRepositories(
     } {
       const totalRow = db
         .prepare<[], { cnt: number }>(
-          'SELECT COUNT(*) AS cnt FROM tracks WHERE deleted_at IS NULL',
+          `SELECT COUNT(*) AS cnt
+           FROM tracks t
+           JOIN libraries l ON l.id = t.library_id
+           WHERE t.deleted_at IS NULL
+             AND l.is_enabled = 1`,
         )
         .get();
       const analyzedRow = db
         .prepare<[], { cnt: number }>(
           `SELECT COUNT(*) AS cnt
            FROM tracks t
+           JOIN libraries l ON l.id = t.library_id
            JOIN track_audio_features taf ON taf.track_id = t.id
            WHERE t.deleted_at IS NULL
+             AND l.is_enabled = 1
              AND taf.status = 'completed'
              AND taf.file_hash_sha256 = t.file_hash_sha256`,
         )
@@ -259,8 +291,10 @@ export function createDiscoveryRepositories(
         .prepare<[], { cnt: number }>(
           `SELECT COUNT(*) AS cnt
            FROM tracks t
+           JOIN libraries l ON l.id = t.library_id
            JOIN track_audio_features taf ON taf.track_id = t.id
            WHERE t.deleted_at IS NULL
+             AND l.is_enabled = 1
              AND taf.status = 'failed'
              AND taf.file_hash_sha256 = t.file_hash_sha256`,
         )
@@ -290,7 +324,7 @@ export function createDiscoveryRepositories(
       seedFeatures: TrackAudioFeatures;
       items: SimilarTrackItem[];
     } {
-      const seedTrack = catalog.getTrackById(seedTrackId);
+      const seedTrack = catalog.getActiveEnabledTrackById(seedTrackId);
       const seedFeatures = this.getByTrackId(seedTrackId);
       if (!seedFeatures || seedFeatures.status !== 'completed') {
         throw new NotFoundError(
@@ -303,20 +337,23 @@ export function createDiscoveryRepositories(
           `SELECT taf.*
            FROM track_audio_features taf
            JOIN tracks t ON t.id = taf.track_id
+           JOIN libraries l ON l.id = t.library_id
            WHERE taf.track_id != ?
              AND taf.status = 'completed'
-             AND t.deleted_at IS NULL`,
+             AND t.deleted_at IS NULL
+             AND l.is_enabled = 1`,
         )
         .all(seedTrackId);
 
+      const candidateTracks = catalog.getActiveEnabledTracksByIds(
+        candidateRows.map((r) => r.track_id),
+      );
       const scored: SimilarTrackItem[] = [];
 
       for (const row of candidateRows) {
         const candidateFeatures = mapTrackAudioFeaturesRow(row);
-        let candidateTrack: Track;
-        try {
-          candidateTrack = catalog.getTrackById(candidateFeatures.trackId);
-        } catch {
+        const candidateTrack = candidateTracks.get(candidateFeatures.trackId);
+        if (!candidateTrack) {
           continue;
         }
 
@@ -426,8 +463,8 @@ export function createDiscoveryRepositories(
       trackId: string,
       rating: number | null,
     ): UserTrackRating | null {
-      // Ensure track exists
-      catalog.getTrackById(trackId);
+      // Ensure track exists and is enabled
+      catalog.getActiveEnabledTrackById(trackId);
       if (rating === null) {
         db.prepare(
           'DELETE FROM user_track_ratings WHERE user_id = ? AND track_id = ?',
@@ -812,6 +849,7 @@ export function createDiscoveryRepositories(
       const sql = `
         SELECT t.*
         FROM tracks t
+        INNER JOIN libraries l ON l.id = t.library_id
         LEFT JOIN albums a ON a.id = t.album_id
         LEFT JOIN track_audio_features taf ON taf.track_id = t.id AND taf.status = 'completed'
         LEFT JOIN user_track_ratings utr ON utr.track_id = t.id AND utr.user_id = ?
@@ -822,6 +860,7 @@ export function createDiscoveryRepositories(
           GROUP BY track_id
         ) ph ON ph.track_id = t.id
         WHERE t.deleted_at IS NULL
+          AND l.is_enabled = 1
           AND (${whereConditionBlock})
         ORDER BY ${orderByClause}
         LIMIT ?
@@ -889,7 +928,7 @@ export function createDiscoveryRepositories(
 
   const radio = {
     buildTrackRadio(seedTrackId: string, limit = 25): TrackRadioResponse {
-      const seedTrack = catalog.getTrackById(seedTrackId);
+      const seedTrack = catalog.getActiveEnabledTrackById(seedTrackId);
       const clampedLimit = Math.max(1, Math.min(100, limit));
 
       const items: RadioTrackItem[] = [
@@ -917,10 +956,11 @@ export function createDiscoveryRepositories(
         }));
       } catch {
         // Fallback when audio features are not yet analyzed
+        const poolLimit = Math.max(clampedLimit * 2, 50);
         const fallbackTracks = catalog
-          .listActiveTracks()
-          .slice(0, Math.max(clampedLimit * 2, 50))
-          .filter((t) => t.id !== seedTrack.id);
+          .listActiveTracks({ limit: poolLimit + 1 })
+          .filter((t) => t.id !== seedTrack.id)
+          .slice(0, poolLimit);
         candidateRadioItems = fallbackTracks.map((t) => ({
           track: t,
           similarityScore:
@@ -945,14 +985,36 @@ export function createDiscoveryRepositories(
 
     buildAlbumRadio(seedAlbumId: string, limit = 25): AlbumRadioResponse {
       const seedAlbum = catalog.getAlbumById(seedAlbumId);
+      if (
+        catalog.hasAnyTracksForAlbum(seedAlbumId) &&
+        !catalog.hasActiveEnabledTracksForAlbum(seedAlbumId)
+      ) {
+        throw new NotFoundError(`Album ${seedAlbumId} not found`);
+      }
       const clampedLimit = Math.max(1, Math.min(100, limit));
       const albumTracks = catalog.listTracksForAlbum(seedAlbumId);
 
+      const candidateMap = new Map<string, Track>();
+      for (const t of albumTracks) {
+        candidateMap.set(t.id, t);
+      }
+      for (const t of catalog.listActiveTracks({ limit: 500 })) {
+        if (!candidateMap.has(t.id)) {
+          candidateMap.set(t.id, t);
+        }
+      }
+      const candidatePool = Array.from(candidateMap.values());
+      const featuresByTrackId = audioFeatures.getByTrackIds(
+        candidatePool.map((t) => t.id),
+      );
+
       const albumFeatureRows = albumTracks
-        .map((t) => audioFeatures.getByTrackId(t.id))
+        .map((t) => featuresByTrackId.get(t.id))
         .filter(
           (f): f is TrackAudioFeatures =>
-            f !== null && f.status === 'completed' && f.embedding.length > 0,
+            f !== undefined &&
+            f.status === 'completed' &&
+            f.embedding.length > 0,
         );
 
       const centroid = computeAverageEmbedding(
@@ -967,12 +1029,11 @@ export function createDiscoveryRepositories(
       const dominantKey = albumFeatureRows[0]?.musicalKey ?? null;
       const dominantScale = albumFeatureRows[0]?.musicalScale ?? null;
 
-      const allActiveTracks = catalog.listActiveTracks().slice(0, 200);
       const albumTrackIds = new Set(albumTracks.map((t) => t.id));
 
       const scored: RadioTrackItem[] = [];
-      for (const candidate of allActiveTracks) {
-        const feat = audioFeatures.getByTrackId(candidate.id);
+      for (const candidate of candidatePool) {
+        const feat = featuresByTrackId.get(candidate.id);
         const isFromSeedAlbum = albumTrackIds.has(candidate.id);
         const reasons: string[] = [];
         let score = isFromSeedAlbum ? 0.82 : 0.65;
@@ -1036,35 +1097,31 @@ export function createDiscoveryRepositories(
 
     buildMix(rawRequest: BuildMixRequest): BuildMixResponse {
       const req = BuildMixRequestSchema.parse(rawRequest);
-      const artistIdSet = new Set(req.artistIds);
-      const albumIdSet = new Set(req.albumIds);
-
-      const allTracks = catalog.listActiveTracks().slice(0, 200);
-      const seedTracks: Track[] = [];
-      const nonSeedTracks: Track[] = [];
-
-      for (const track of allTracks) {
-        const matchesAlbum =
-          track.albumId !== null && albumIdSet.has(track.albumId);
-        let matchesArtist =
-          track.primaryArtistId !== null &&
-          artistIdSet.has(track.primaryArtistId);
-        if (!matchesArtist && artistIdSet.size > 0) {
-          const credits = catalog.getTrackArtists(track.id);
-          matchesArtist = credits.some((c) => artistIdSet.has(c.artistId));
+      const seedTrackMap = new Map<string, Track>();
+      for (const albumId of req.albumIds) {
+        for (const t of catalog.listTracksForAlbum(albumId)) {
+          seedTrackMap.set(t.id, t);
         }
-        if (matchesAlbum || matchesArtist) {
-          seedTracks.push(track);
-        } else {
-          nonSeedTracks.push(track);
+      }
+      for (const artistId of req.artistIds) {
+        for (const t of catalog.listTracksForArtist(artistId)) {
+          seedTrackMap.set(t.id, t);
         }
       }
 
+      const seedTracks = Array.from(seedTrackMap.values());
+      const nonSeedTracks = catalog
+        .listActiveTracks({ limit: 500 })
+        .filter((t) => !seedTrackMap.has(t.id));
+      const allTracks = [...seedTracks, ...nonSeedTracks];
+
+      const rawFeatures = audioFeatures.getByTrackIds(
+        allTracks.map((t) => t.id),
+      );
       const featureByTrackId = new Map<string, TrackAudioFeatures>();
-      for (const t of allTracks) {
-        const feat = audioFeatures.getByTrackId(t.id);
-        if (feat && feat.status === 'completed') {
-          featureByTrackId.set(t.id, feat);
+      for (const [trackId, feat] of rawFeatures) {
+        if (feat.status === 'completed') {
+          featureByTrackId.set(trackId, feat);
         }
       }
 
@@ -1185,7 +1242,7 @@ export function createDiscoveryRepositories(
         };
       }
 
-      // Default: 'harmonic_flow' Ã”Ã‡Ã¶ greedy nearest-neighbor transition chain
+      // Default: 'harmonic_flow' — greedy nearest-neighbor transition chain
       const remaining = [...combinedPool];
       const first = remaining.shift();
       const ordered: BuildMixItem[] = first ? [first] : [];
@@ -1247,7 +1304,7 @@ export function createDiscoveryRepositories(
                 pickedFeat.musicalScale,
               );
               if (keyCompat.compatible && keyCompat.reason) {
-                picked.reason = `${picked.reason} â”¬Ã€ ${keyCompat.reason}`;
+                picked.reason = `${picked.reason} · ${keyCompat.reason}`;
               }
             }
           }
@@ -1281,6 +1338,7 @@ export function createDiscoveryRepositories(
            FROM genres g
            INNER JOIN track_genres tg ON tg.genre_id = g.id
            INNER JOIN tracks t ON t.id = tg.track_id AND t.deleted_at IS NULL
+           INNER JOIN libraries l ON l.id = t.library_id AND l.is_enabled = 1
            GROUP BY g.id
            ORDER BY COUNT(tg.track_id) DESC, g.name ASC
            LIMIT 40`,
@@ -1291,6 +1349,15 @@ export function createDiscoveryRepositories(
         .prepare(
           `SELECT ar.name
            FROM artists ar
+           WHERE EXISTS (
+             SELECT 1
+             FROM tracks t
+             INNER JOIN libraries l ON l.id = t.library_id
+             LEFT JOIN track_artists ta ON ta.track_id = t.id
+             WHERE t.deleted_at IS NULL
+               AND l.is_enabled = 1
+               AND (t.primary_artist_id = ar.id OR ta.artist_id = ar.id)
+           )
            ORDER BY ar.sort_name ASC, ar.name ASC
            LIMIT 60`,
         )
@@ -1300,6 +1367,14 @@ export function createDiscoveryRepositories(
         .prepare(
           `SELECT al.title
            FROM albums al
+           WHERE EXISTS (
+             SELECT 1
+             FROM tracks t
+             INNER JOIN libraries l ON l.id = t.library_id
+             WHERE t.album_id = al.id
+               AND t.deleted_at IS NULL
+               AND l.is_enabled = 1
+           )
            ORDER BY al.release_year DESC, al.title ASC
            LIMIT 40`,
         )
@@ -1310,7 +1385,9 @@ export function createDiscoveryRepositories(
         .prepare(
           `SELECT t.title
            FROM tracks t
+           INNER JOIN libraries l ON l.id = t.library_id
            WHERE t.deleted_at IS NULL
+             AND l.is_enabled = 1
            ORDER BY t.created_at DESC, t.title ASC
            LIMIT 40`,
         )
@@ -1323,8 +1400,10 @@ export function createDiscoveryRepositories(
              MIN(al.release_year) AS min_year,
              MAX(al.release_year) AS max_year
            FROM tracks t
+           INNER JOIN libraries l ON l.id = t.library_id
            LEFT JOIN albums al ON al.id = t.album_id
-           WHERE t.deleted_at IS NULL`,
+           WHERE t.deleted_at IS NULL
+             AND l.is_enabled = 1`,
         )
         .get() as
         | {
@@ -1338,16 +1417,25 @@ export function createDiscoveryRepositories(
       const favCountRow = db
         .prepare(
           `SELECT COUNT(*) AS cnt
-           FROM favorites
-           WHERE user_id = ? AND entity_type = 'track'`,
+           FROM favorites f
+           INNER JOIN tracks t ON t.id = f.track_id
+           INNER JOIN libraries l ON l.id = t.library_id
+           WHERE f.user_id = ?
+             AND f.entity_type = 'track'
+             AND t.deleted_at IS NULL
+             AND l.is_enabled = 1`,
         )
         .get(userId) as { cnt: number } | undefined;
 
       const ratedCountRow = db
         .prepare(
           `SELECT COUNT(*) AS cnt
-           FROM user_track_ratings
-           WHERE user_id = ?`,
+           FROM user_track_ratings r
+           INNER JOIN tracks t ON t.id = r.track_id
+           INNER JOIN libraries l ON l.id = t.library_id
+           WHERE r.user_id = ?
+             AND t.deleted_at IS NULL
+             AND l.is_enabled = 1`,
         )
         .get(userId) as { cnt: number } | undefined;
 
@@ -1379,7 +1467,10 @@ export function createDiscoveryRepositories(
       const query = parsed.data;
 
       const sqlParams: Array<string | number> = [userId, userId, userId];
-      const hardWhereClauses: string[] = ['t.deleted_at IS NULL'];
+      const hardWhereClauses: string[] = [
+        't.deleted_at IS NULL',
+        'l.is_enabled = 1',
+      ];
 
       if (query.yearFrom !== null && query.yearFrom !== undefined) {
         hardWhereClauses.push('COALESCE(al.release_year, 0) >= ?');
@@ -1420,6 +1511,7 @@ export function createDiscoveryRepositories(
           taf.valence AS join_valence,
           taf.acousticness AS join_acousticness
         FROM tracks t
+        INNER JOIN libraries l ON l.id = t.library_id
         LEFT JOIN albums al ON al.id = t.album_id
         LEFT JOIN artists ar ON ar.id = t.primary_artist_id
         LEFT JOIN user_track_ratings utr
@@ -1465,7 +1557,10 @@ export function createDiscoveryRepositories(
         .prepare(
           `SELECT tg.track_id, g.name
            FROM track_genres tg
-           INNER JOIN genres g ON g.id = tg.genre_id`,
+           INNER JOIN genres g ON g.id = tg.genre_id
+           INNER JOIN tracks t ON t.id = tg.track_id
+           INNER JOIN libraries l ON l.id = t.library_id
+           WHERE t.deleted_at IS NULL AND l.is_enabled = 1`,
         )
         .all() as Array<{ track_id: string; name: string }>;
       for (const row of allTrackGenres) {
@@ -1479,7 +1574,10 @@ export function createDiscoveryRepositories(
         .prepare(
           `SELECT ta.track_id, ar.name
            FROM track_artists ta
-           INNER JOIN artists ar ON ar.id = ta.artist_id`,
+           INNER JOIN artists ar ON ar.id = ta.artist_id
+           INNER JOIN tracks t ON t.id = ta.track_id
+           INNER JOIN libraries l ON l.id = t.library_id
+           WHERE t.deleted_at IS NULL AND l.is_enabled = 1`,
         )
         .all() as Array<{ track_id: string; name: string }>;
       for (const row of allTrackArtists) {

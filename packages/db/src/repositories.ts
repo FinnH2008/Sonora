@@ -7,7 +7,9 @@ import { createMediaAndStatsRepositories } from './repositories/media-stats-repo
 
 export type {
   AlbumArtistCreditInput,
+  AlbumListFilterOptions,
   AppendAuditLogInput,
+  ArtistListFilterOptions,
   CreateApiKeyInput,
   CreateInvitationInput,
   CreateLibraryInput,
@@ -15,9 +17,11 @@ export type {
   CreateSessionInput,
   CreateUserInput,
   RecordPlayInput,
+  ServerMetricsSummary,
   StarEntityInput,
   StartScanRunInput,
   TrackArtistCreditInput,
+  TrackListFilterOptions,
   UpdateScanRunStatsInput,
   UpsertAlbumInput,
   UpsertArtistInput,
@@ -38,7 +42,7 @@ export function createRepositories(db: SqliteDatabase) {
     auditLog,
   } = createAuthAndAdminRepositories(db);
 
-  const { catalog, playlists, favorites, playHistory } =
+  const { catalog, playlists, favorites, playHistory, playbackState } =
     createCatalogAndPlaylistRepositories(db);
 
   const { audioFeatures, ratings, smartPlaylists, radio, aiPlaylists } =
@@ -60,6 +64,7 @@ export function createRepositories(db: SqliteDatabase) {
     playlists,
     favorites,
     playHistory,
+    playbackState,
     scanRuns,
     settings,
     auditLog,

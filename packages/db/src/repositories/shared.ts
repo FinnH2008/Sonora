@@ -6,6 +6,7 @@ import {
   type AudioCodec,
   type AudioFeatureAnalysisStatus,
   type AuditLogEntry,
+  type CatalogSortBy,
   type Favorite,
   type FavoriteEntityType,
   type Invitation,
@@ -25,6 +26,7 @@ import {
   type Track,
   type TrackArtistRole,
   type TrackAudioFeatures,
+  type TrackPlaybackProgress,
   type User,
 } from '@sonora/core';
 import { z } from 'zod';
@@ -702,4 +704,78 @@ export interface AppendAuditLogInput {
   ipAddress?: string | null;
   metadata?: Record<string, unknown>;
 }
+
+export interface UserTrackProgressRow {
+  user_id: string;
+  track_id: string;
+  position_ms: number;
+  duration_ms: number;
+  updated_at: string;
+}
+
+export interface UserPlayQueueRow {
+  user_id: string;
+  current_track_id: string | null;
+  position_ms: number;
+  queue_track_ids_json: string;
+  updated_by_client: string | null;
+  updated_at: string;
+}
+
+export function mapUserTrackProgressRow(
+  row: UserTrackProgressRow,
+): TrackPlaybackProgress {
+  return {
+    userId: row.user_id,
+    trackId: row.track_id,
+    positionMs: row.position_ms,
+    durationMs: row.duration_ms,
+    updatedAt: row.updated_at,
+  };
+}
+
+export interface ArtistListFilterOptions {
+  libraryId?: string | undefined;
+  q?: string | undefined;
+  sortBy?: CatalogSortBy | undefined;
+  limit?: number | undefined;
+  offset?: number | undefined;
+}
+
+export interface AlbumListFilterOptions {
+  libraryId?: string | undefined;
+  artistId?: string | undefined;
+  genreId?: string | undefined;
+  q?: string | undefined;
+  year?: number | undefined;
+  isCompilation?: boolean | undefined;
+  sortBy?: CatalogSortBy | undefined;
+  limit?: number | undefined;
+  offset?: number | undefined;
+}
+
+export interface TrackListFilterOptions {
+  libraryId?: string | undefined;
+  albumId?: string | undefined;
+  artistId?: string | undefined;
+  genreId?: string | undefined;
+  q?: string | undefined;
+  sortBy?: CatalogSortBy | undefined;
+  limit?: number | undefined;
+  offset?: number | undefined;
+}
+
+export interface ServerMetricsSummary {
+  usersCount: number;
+  librariesCount: number;
+  activeTracksCount: number;
+  albumsCount: number;
+  artistsCount: number;
+  scanRunsCount: number;
+}
+
+export function escapeSqlLike(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&');
+}
+
 export type { SqliteDatabase };

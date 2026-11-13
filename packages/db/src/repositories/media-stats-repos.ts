@@ -31,6 +31,7 @@ import {
   nowIso,
   generateId,
   type ArtistRow,
+  type ServerMetricsSummary,
   type TrackRow,
   mapArtistRow,
   mapTrackRow,
@@ -310,6 +311,7 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
     listDuePendingJobs(
       userId?: string,
       limit = 25,
+      ignoreBackoffDelay = false,
     ): Array<{
       id: string;
       userId: string;
@@ -319,26 +321,45 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
       attemptCount: number;
     }> {
       const now = nowIso();
-      const rows = userId
-        ? db
-            .prepare<[string, string, number], ScrobbleQueueJoinedRow>(
-              `SELECT * FROM scrobble_queue
-               WHERE user_id = ?
-                 AND status = 'pending'
-                 AND next_attempt_at <= ?
-               ORDER BY created_at ASC
-               LIMIT ?`,
-            )
-            .all(userId, now, limit)
-        : db
-            .prepare<[string, number], ScrobbleQueueJoinedRow>(
-              `SELECT * FROM scrobble_queue
-               WHERE status = 'pending'
-                 AND next_attempt_at <= ?
-               ORDER BY created_at ASC
-               LIMIT ?`,
-            )
-            .all(now, limit);
+      const rows = ignoreBackoffDelay
+        ? userId
+          ? db
+              .prepare<[string, number], ScrobbleQueueJoinedRow>(
+                `SELECT * FROM scrobble_queue
+                 WHERE user_id = ?
+                   AND status = 'pending'
+                 ORDER BY created_at ASC
+                 LIMIT ?`,
+              )
+              .all(userId, limit)
+          : db
+              .prepare<[number], ScrobbleQueueJoinedRow>(
+                `SELECT * FROM scrobble_queue
+                 WHERE status = 'pending'
+                 ORDER BY created_at ASC
+                 LIMIT ?`,
+              )
+              .all(limit)
+        : userId
+          ? db
+              .prepare<[string, string, number], ScrobbleQueueJoinedRow>(
+                `SELECT * FROM scrobble_queue
+                 WHERE user_id = ?
+                   AND status = 'pending'
+                   AND next_attempt_at <= ?
+                 ORDER BY created_at ASC
+                 LIMIT ?`,
+              )
+              .all(userId, now, limit)
+          : db
+              .prepare<[string, number], ScrobbleQueueJoinedRow>(
+                `SELECT * FROM scrobble_queue
+                 WHERE status = 'pending'
+                   AND next_attempt_at <= ?
+                 ORDER BY created_at ASC
+                 LIMIT ?`,
+              )
+              .all(now, limit);
 
       return rows.map((row) => {
         let payload: Record<string, unknown>;
@@ -481,7 +502,8 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
       }
 
       const rangeParams: Array<string | number> = [userId];
-      let rangeClause = 'ph.user_id = ? AND t.deleted_at IS NULL';
+      let rangeClause =
+        'ph.user_id = ? AND t.deleted_at IS NULL AND l.is_enabled = 1';
       if (minIsoDate !== null) {
         rangeClause += ' AND ph.played_at >= ?';
         rangeParams.push(minIsoDate);
@@ -500,6 +522,7 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
              COUNT(DISTINCT substr(ph.played_at, 1, 10)) AS active_days
            FROM play_history ph
            INNER JOIN tracks t ON t.id = ph.track_id
+           INNER JOIN libraries l ON l.id = t.library_id
            WHERE ${rangeClause}`,
         )
         .get(...rangeParams) as
@@ -526,6 +549,7 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
              MAX(ph.played_at) AS last_played_at
            FROM play_history ph
            INNER JOIN tracks t ON t.id = ph.track_id
+           INNER JOIN libraries l ON l.id = t.library_id
            LEFT JOIN artists ar ON ar.id = t.primary_artist_id
            LEFT JOIN albums al ON al.id = t.album_id
            WHERE ${rangeClause}
@@ -562,6 +586,7 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
              COUNT(DISTINCT t.id) AS unique_tracks_played
            FROM play_history ph
            INNER JOIN tracks t ON t.id = ph.track_id
+           INNER JOIN libraries l ON l.id = t.library_id
            INNER JOIN artists ar ON ar.id = t.primary_artist_id
            WHERE ${rangeClause}
            GROUP BY ar.id
@@ -592,6 +617,7 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
              COALESCE(SUM(CASE WHEN ph.position_ms > 0 THEN ph.position_ms ELSE t.duration_ms END), 0) AS total_listen_ms
            FROM play_history ph
            INNER JOIN tracks t ON t.id = ph.track_id
+           INNER JOIN libraries l ON l.id = t.library_id
            INNER JOIN track_genres tg ON tg.track_id = t.id
            INNER JOIN genres g ON g.id = tg.genre_id
            WHERE ${rangeClause}
@@ -620,6 +646,7 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
              COALESCE(SUM(CASE WHEN ph.position_ms > 0 THEN ph.position_ms ELSE t.duration_ms END), 0) AS total_listen_ms
            FROM play_history ph
            INNER JOIN tracks t ON t.id = ph.track_id
+           INNER JOIN libraries l ON l.id = t.library_id
            WHERE ${rangeClause}
            GROUP BY month_key
            ORDER BY month_key ASC
@@ -645,6 +672,7 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
              COUNT(*) AS play_count
            FROM play_history ph
            INNER JOIN tracks t ON t.id = ph.track_id
+           INNER JOIN libraries l ON l.id = t.library_id
            WHERE ${rangeClause}
            GROUP BY hour_utc`,
         )
@@ -673,9 +701,13 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
       // 7. Year in Review
       const yearRows = db
         .prepare<[string], { yr: number }>(
-          `SELECT DISTINCT CAST(substr(played_at, 1, 4) AS INTEGER) AS yr
-           FROM play_history
-           WHERE user_id = ?
+          `SELECT DISTINCT CAST(substr(ph.played_at, 1, 4) AS INTEGER) AS yr
+           FROM play_history ph
+           INNER JOIN tracks t ON t.id = ph.track_id
+           INNER JOIN libraries l ON l.id = t.library_id
+           WHERE ph.user_id = ?
+             AND t.deleted_at IS NULL
+             AND l.is_enabled = 1
            ORDER BY yr DESC`,
         )
         .all(userId);
@@ -708,8 +740,10 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
              COUNT(DISTINCT t.primary_artist_id) AS unique_artists
            FROM play_history ph
            INNER JOIN tracks t ON t.id = ph.track_id
+           INNER JOIN libraries l ON l.id = t.library_id
            WHERE ph.user_id = ?
              AND t.deleted_at IS NULL
+             AND l.is_enabled = 1
              AND substr(ph.played_at, 1, 5) = ?`,
         )
         .get(userId, yearPrefix);
@@ -730,9 +764,11 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
              COUNT(DISTINCT t.id) AS unique_tracks_played
            FROM play_history ph
            INNER JOIN tracks t ON t.id = ph.track_id
+           INNER JOIN libraries l ON l.id = t.library_id
            INNER JOIN artists ar ON ar.id = t.primary_artist_id
            WHERE ph.user_id = ?
              AND t.deleted_at IS NULL
+             AND l.is_enabled = 1
              AND substr(ph.played_at, 1, 5) = ?
            GROUP BY ar.id
            ORDER BY play_count DESC, total_listen_ms DESC
@@ -760,10 +796,12 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
              MAX(ph.played_at) AS last_played_at
            FROM play_history ph
            INNER JOIN tracks t ON t.id = ph.track_id
+           INNER JOIN libraries l ON l.id = t.library_id
            LEFT JOIN artists ar ON ar.id = t.primary_artist_id
            LEFT JOIN albums al ON al.id = t.album_id
            WHERE ph.user_id = ?
              AND t.deleted_at IS NULL
+             AND l.is_enabled = 1
              AND substr(ph.played_at, 1, 5) = ?
            GROUP BY t.id
            ORDER BY play_count DESC, total_listen_ms DESC
@@ -776,10 +814,12 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
           `SELECT g.name AS genre_name, COUNT(*) AS cnt
            FROM play_history ph
            INNER JOIN tracks t ON t.id = ph.track_id
+           INNER JOIN libraries l ON l.id = t.library_id
            INNER JOIN track_genres tg ON tg.track_id = t.id
            INNER JOIN genres g ON g.id = tg.genre_id
            WHERE ph.user_id = ?
              AND t.deleted_at IS NULL
+             AND l.is_enabled = 1
              AND substr(ph.played_at, 1, 5) = ?
            GROUP BY g.id
            ORDER BY cnt DESC, g.name ASC
@@ -792,8 +832,10 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
           `SELECT substr(ph.played_at, 1, 7) AS month_key, COUNT(*) AS cnt
            FROM play_history ph
            INNER JOIN tracks t ON t.id = ph.track_id
+           INNER JOIN libraries l ON l.id = t.library_id
            WHERE ph.user_id = ?
              AND t.deleted_at IS NULL
+             AND l.is_enabled = 1
              AND substr(ph.played_at, 1, 5) = ?
            GROUP BY month_key
            ORDER BY cnt DESC, month_key DESC
@@ -848,6 +890,63 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
         activityByMonth,
         hourOfDayDistribution,
         yearInReview,
+      };
+    },
+
+    getServerMetricsSummary(): ServerMetricsSummary {
+      const usersCount =
+        db
+          .prepare<[], { cnt: number }>('SELECT COUNT(*) AS cnt FROM users')
+          .get()?.cnt ?? 0;
+      const librariesCount =
+        db
+          .prepare<[], { cnt: number }>('SELECT COUNT(*) AS cnt FROM libraries')
+          .get()?.cnt ?? 0;
+      const activeTracksCount =
+        db
+          .prepare<[], { cnt: number }>(
+            `SELECT COUNT(*) AS cnt
+             FROM tracks t
+             JOIN libraries l ON l.id = t.library_id
+             WHERE t.deleted_at IS NULL AND l.is_enabled = 1`,
+          )
+          .get()?.cnt ?? 0;
+      const albumsCount =
+        db
+          .prepare<[], { cnt: number }>(
+            `SELECT COUNT(DISTINCT t.album_id) AS cnt
+             FROM tracks t
+             JOIN libraries l ON l.id = t.library_id
+             WHERE t.deleted_at IS NULL AND l.is_enabled = 1 AND t.album_id IS NOT NULL`,
+          )
+          .get()?.cnt ?? 0;
+      const artistsCount =
+        db
+          .prepare<[], { cnt: number }>(
+            `SELECT COUNT(*) AS cnt
+             FROM artists a
+             WHERE EXISTS (
+               SELECT 1 FROM tracks t
+               JOIN libraries l ON l.id = t.library_id
+               LEFT JOIN track_artists ta ON ta.track_id = t.id
+               WHERE t.deleted_at IS NULL
+                 AND l.is_enabled = 1
+                 AND (t.primary_artist_id = a.id OR ta.artist_id = a.id)
+             )`,
+          )
+          .get()?.cnt ?? 0;
+      const scanRunsCount =
+        db
+          .prepare<[], { cnt: number }>('SELECT COUNT(*) AS cnt FROM scan_runs')
+          .get()?.cnt ?? 0;
+
+      return {
+        usersCount,
+        librariesCount,
+        activeTracksCount,
+        albumsCount,
+        artistsCount,
+        scanRunsCount,
       };
     },
   };

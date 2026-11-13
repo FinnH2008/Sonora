@@ -60,28 +60,6 @@ export function createJamRepositories(
     updated_at: string;
   }
 
-  // Ensure existing on-disk SQLite databases have party_permissions_json and party_guests_json columns
-  try {
-    const jamColumns = db
-      .prepare<[], { name: string }>('PRAGMA table_info(jam_sessions)')
-      .all()
-      .map((c) => c.name);
-    if (jamColumns.length > 0) {
-      if (!jamColumns.includes('party_permissions_json')) {
-        db.exec(
-          "ALTER TABLE jam_sessions ADD COLUMN party_permissions_json TEXT NOT NULL DEFAULT '{}'",
-        );
-      }
-      if (!jamColumns.includes('party_guests_json')) {
-        db.exec(
-          "ALTER TABLE jam_sessions ADD COLUMN party_guests_json TEXT NOT NULL DEFAULT '[]'",
-        );
-      }
-    }
-  } catch {
-    // Table may not exist if migrations have not been run yet
-  }
-
   interface JamParticipantRow {
     session_id: string;
     user_id: string;
@@ -175,7 +153,7 @@ export function createJamRepositories(
 
   function findTrackByIdOptional(trackId: string): Track | null {
     try {
-      return catalog.getTrackById(trackId);
+      return catalog.getActiveEnabledTrackById(trackId);
     } catch {
       return null;
     }
@@ -192,29 +170,6 @@ export function createJamRepositories(
     const connectedSet = options?.connectedUserIds;
     const queueTrackIds = parseStringIdsArray(row.queue_track_ids_json);
     const invitedUserIds = parseStringIdsArray(row.invited_user_ids_json);
-
-    const queueTracks: Track[] = [];
-    const trackById = new Map<string, Track>();
-    for (const trackId of queueTrackIds) {
-      const existing = trackById.get(trackId);
-      if (existing) {
-        queueTracks.push(existing);
-        continue;
-      }
-      const fetched = findTrackByIdOptional(trackId);
-      if (fetched) {
-        trackById.set(trackId, fetched);
-        queueTracks.push(fetched);
-      }
-    }
-
-    let currentTrack: Track | null = null;
-    if (row.current_track_id) {
-      currentTrack =
-        trackById.get(row.current_track_id) ??
-        findTrackByIdOptional(row.current_track_id) ??
-        null;
-    }
 
     const participantRows = db
       .prepare<[string], JamParticipantRow>(
@@ -262,10 +217,28 @@ export function createJamRepositories(
       )
       .all(row.id);
 
+    const lookupTrackIds = [
+      ...queueTrackIds,
+      ...(row.current_track_id ? [row.current_track_id] : []),
+      ...suggestionRows.map((s) => s.track_id),
+    ];
+    const trackById = catalog.getActiveEnabledTracksByIds(lookupTrackIds);
+
+    const queueTracks: Track[] = [];
+    for (const trackId of queueTrackIds) {
+      const fetched = trackById.get(trackId);
+      if (fetched) {
+        queueTracks.push(fetched);
+      }
+    }
+
+    const currentTrack: Track | null = row.current_track_id
+      ? (trackById.get(row.current_track_id) ?? null)
+      : null;
+
     const suggestions: JamSuggestion[] = [];
     for (const s of suggestionRows) {
-      const track =
-        trackById.get(s.track_id) ?? findTrackByIdOptional(s.track_id);
+      const track = trackById.get(s.track_id);
       if (!track) continue;
       suggestions.push({
         id: s.id,
@@ -1400,7 +1373,7 @@ export function createJamRepositories(
       const permissions = parsePartyPermissions(row.party_permissions_json);
       if (!permissions.partyModeEnabled || !permissions.guestAccessEnabled) {
         throw new ForbiddenError(
-          'Der Gast-Zugang fâ”œâ•r diese Party-Session wurde vom Admin deaktiviert.',
+          'Der Gast-Zugang für diese Party-Session wurde vom Admin deaktiviert.',
         );
       }
       assertPartySessionNotTimedOut(row, permissions, nowMs);
@@ -1487,6 +1460,13 @@ export function createJamRepositories(
       }
 
       const permissions = parsePartyPermissions(row.party_permissions_json);
+      if (!permissions.partyModeEnabled || !permissions.guestAccessEnabled) {
+        throw new ForbiddenError(
+          'Der Gast-Zugang für diese Party-Session wurde vom Admin deaktiviert.',
+        );
+      }
+      assertPartySessionNotTimedOut(row, permissions, nowMs);
+
       const guests = parsePartyGuests(row.party_guests_json);
       const guest = params.guestId
         ? (guests.find((g) => g.guestId === params.guestId) ?? null)
@@ -1514,20 +1494,18 @@ export function createJamRepositories(
         nowMs,
       });
 
-      const allTracks = catalog.listActiveTracks();
-      const q = params.searchQuery?.trim().toLowerCase() ?? '';
-      const filteredTracks = q
-        ? allTracks
-            .filter((t) => t.title.toLowerCase().includes(q))
-            .slice(0, 60)
-        : allTracks.slice(0, 60);
+      const q = params.searchQuery?.trim();
+      const catalogTracks = catalog.listActiveTracks({
+        q: q && q.length > 0 ? q : undefined,
+        limit: 60,
+      });
 
       return {
         session,
         guest,
         remainingQuota,
         cooldownRemainingSec,
-        catalogTracks: filteredTracks,
+        catalogTracks,
       };
     },
 
@@ -1564,7 +1542,7 @@ export function createJamRepositories(
       const permissions = parsePartyPermissions(row.party_permissions_json);
       if (!permissions.partyModeEnabled || !permissions.guestAccessEnabled) {
         throw new ForbiddenError(
-          'Der Party-Modus fâ”œâ•r Gâ”œÃ±ste ist derzeit deaktiviert.',
+          'Der Party-Modus für Gäste ist derzeit deaktiviert.',
         );
       }
       assertPartySessionNotTimedOut(row, permissions, nowMs);
@@ -1581,7 +1559,7 @@ export function createJamRepositories(
       }
       if (existingGuest.isBlocked) {
         throw new ForbiddenError(
-          'Dein Gast-Zugang wurde vom Admin fâ”œâ•r diese Session gesperrt.',
+          'Dein Gast-Zugang wurde vom Admin für diese Session gesperrt.',
         );
       }
 
@@ -1603,7 +1581,7 @@ export function createJamRepositories(
           if (elapsedMs < requiredMs) {
             const waitSec = Math.ceil((requiredMs - elapsedMs) / 1000);
             throw new ForbiddenError(
-              `Timeout aktiv: Bitte warte noch ${String(waitSec)}s bis zum nâ”œÃ±chsten Lied.`,
+              `Timeout aktiv: Bitte warte noch ${String(waitSec)}s bis zum nächsten Lied.`,
             );
           }
         }
@@ -1662,7 +1640,7 @@ export function createJamRepositories(
       } else if (req.action === 'play' || req.action === 'pause') {
         if (!permissions.allowGuestPlayPause) {
           throw new ForbiddenError(
-            'Play/Pause ist fâ”œâ•r Gâ”œÃ±ste durch den Admin deaktiviert.',
+            'Play/Pause ist für Gäste durch den Admin deaktiviert.',
           );
         }
         this.applyControlAction({
@@ -1675,7 +1653,7 @@ export function createJamRepositories(
       } else if (req.action === 'next') {
         if (!permissions.allowGuestSkip) {
           throw new ForbiddenError(
-            'â”œÂ£berspringen (Skip) ist fâ”œâ•r Gâ”œÃ±ste durch den Admin deaktiviert.',
+            'Überspringen (Skip) ist für Gäste durch den Admin deaktiviert.',
           );
         }
         this.applyControlAction({
@@ -1688,7 +1666,7 @@ export function createJamRepositories(
       } else if (req.action === 'remove_queue_index') {
         if (!permissions.allowGuestRemoveTrack) {
           throw new ForbiddenError(
-            'Das Entfernen von Liedern ist fâ”œâ•r Gâ”œÃ±ste durch den Admin deaktiviert.',
+            'Das Entfernen von Liedern ist für Gäste durch den Admin deaktiviert.',
           );
         }
         this.applyControlAction({

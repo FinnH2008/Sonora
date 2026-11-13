@@ -11,6 +11,7 @@ import {
   JamRoleSchema,
   JamSessionSchema,
   JamSuggestionSchema,
+  LibrarySchema,
   PartyGuestEntrySchema,
   PartyPermissionsSchema,
   PartyQueueModeSchema,
@@ -70,9 +71,36 @@ export const CursorPaginationQuerySchema = z.object({
 });
 export type CursorPaginationQuery = z.infer<typeof CursorPaginationQuerySchema>;
 
+export const CatalogSortBySchema = z.enum([
+  'default',
+  'alphabetical',
+  'recent',
+  'year',
+  'most_played',
+  'quality',
+]);
+export type CatalogSortBy = z.infer<typeof CatalogSortBySchema>;
+
+export const ArtistsListQuerySchema = CursorPaginationQuerySchema.extend({
+  libraryId: z.string().trim().min(1).optional(),
+  q: z.string().trim().max(200).optional(),
+  sortBy: CatalogSortBySchema.optional().default('alphabetical'),
+});
+export type ArtistsListQuery = z.infer<typeof ArtistsListQuerySchema>;
+
 export const AlbumsListQuerySchema = CursorPaginationQuerySchema.extend({
   artistId: z.string().trim().min(1).optional(),
   genreId: z.string().trim().min(1).optional(),
+  libraryId: z.string().trim().min(1).optional(),
+  q: z.string().trim().max(200).optional(),
+  year: z.coerce.number().int().min(1800).max(2100).optional(),
+  isCompilation: z
+    .enum(['true', 'false', '1', '0'])
+    .optional()
+    .transform((v) =>
+      v === undefined ? undefined : v === 'true' || v === '1',
+    ),
+  sortBy: CatalogSortBySchema.optional().default('alphabetical'),
 });
 export type AlbumsListQuery = z.infer<typeof AlbumsListQuerySchema>;
 
@@ -80,6 +108,9 @@ export const TracksListQuerySchema = CursorPaginationQuerySchema.extend({
   albumId: z.string().trim().min(1).optional(),
   artistId: z.string().trim().min(1).optional(),
   genreId: z.string().trim().min(1).optional(),
+  libraryId: z.string().trim().min(1).optional(),
+  q: z.string().trim().max(200).optional(),
+  sortBy: CatalogSortBySchema.optional().default('default'),
 });
 export type TracksListQuery = z.infer<typeof TracksListQuerySchema>;
 
@@ -207,8 +238,115 @@ export const CreateLibraryRequestSchema = z.object({
   name: z.string().trim().min(1).max(120),
   rootPath: z.string().trim().min(1),
   isEnabled: z.boolean().optional().default(true),
+  autoScan: z.boolean().optional(),
 });
 export type CreateLibraryRequest = z.infer<typeof CreateLibraryRequestSchema>;
+
+export const UpdateLibraryRequestSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120).optional(),
+    isEnabled: z.boolean().optional(),
+  })
+  .refine(
+    (val) => val.name !== undefined || val.isEnabled !== undefined,
+    'Mindestens ein Feld (name oder isEnabled) ist erforderlich',
+  );
+export type UpdateLibraryRequest = z.infer<typeof UpdateLibraryRequestSchema>;
+
+export const LibraryPublicSummarySchema = LibrarySchema.extend({
+  trackCount: z.number().int().nonnegative(),
+  albumCount: z.number().int().nonnegative(),
+});
+export type LibraryPublicSummary = z.infer<typeof LibraryPublicSummarySchema>;
+
+export const FsMountRootSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  path: z.string().min(1),
+  source: z.enum(['media_root', 'extra_media_root', 'system_mount']),
+  exists: z.boolean(),
+  readable: z.boolean(),
+  errorCode: z.string().nullable(),
+  directAudioFileCount: z.number().int().nonnegative(),
+  audioFileCount: z.number().int().nonnegative(),
+  alreadyRegisteredLibraryId: z.string().nullable(),
+});
+export type FsMountRoot = z.infer<typeof FsMountRootSchema>;
+
+export const AdminFsRootsResponseSchema = z.object({
+  roots: z.array(FsMountRootSchema),
+});
+export type AdminFsRootsResponse = z.infer<typeof AdminFsRootsResponseSchema>;
+
+export const FolderBrowseQuerySchema = z.object({
+  libraryId: z.string().trim().min(1).optional(),
+  path: z.string().trim().max(1000).optional().default(''),
+});
+export type FolderBrowseQuery = z.infer<typeof FolderBrowseQuerySchema>;
+
+export const FolderEntrySchema = z.object({
+  name: z.string().min(1),
+  relativePath: z.string(),
+  trackCount: z.number().int().nonnegative(),
+  subdirectoryCount: z.number().int().nonnegative(),
+});
+export type FolderEntry = z.infer<typeof FolderEntrySchema>;
+
+export const FolderBrowseResponseSchema = z.object({
+  libraries: z.array(LibraryPublicSummarySchema),
+  selectedLibrary: LibraryPublicSummarySchema.nullable(),
+  currentPath: z.string(),
+  parentPath: z.string().nullable(),
+  directories: z.array(FolderEntrySchema),
+  tracks: z.array(TrackSchema),
+});
+export type FolderBrowseResponse = z.infer<typeof FolderBrowseResponseSchema>;
+
+export const TrackPlaybackProgressSchema = z.object({
+  userId: z.string().min(1),
+  trackId: z.string().min(1),
+  positionMs: z.number().int().nonnegative(),
+  durationMs: z.number().int().nonnegative(),
+  updatedAt: z.string(),
+});
+export type TrackPlaybackProgress = z.infer<typeof TrackPlaybackProgressSchema>;
+
+export const SavePlaybackProgressRequestSchema = z.object({
+  trackId: z.string().trim().min(1),
+  positionMs: z.number().int().nonnegative(),
+  durationMs: z.number().int().nonnegative().optional(),
+});
+export type SavePlaybackProgressRequest = z.infer<
+  typeof SavePlaybackProgressRequestSchema
+>;
+
+export const ContinueListeningItemSchema = z.object({
+  progress: TrackPlaybackProgressSchema,
+  track: TrackSchema,
+});
+export type ContinueListeningItem = z.infer<typeof ContinueListeningItemSchema>;
+
+export const UserPlayQueueStateSchema = z.object({
+  userId: z.string().min(1),
+  currentTrackId: z.string().nullable(),
+  currentTrack: TrackSchema.nullable(),
+  positionMs: z.number().int().nonnegative(),
+  queueTrackIds: z.array(z.string().min(1)),
+  queueTracks: z.array(TrackSchema),
+  updatedByClient: z.string().nullable(),
+  updatedAt: z.string(),
+});
+export type UserPlayQueueState = z.infer<typeof UserPlayQueueStateSchema>;
+
+export const SaveUserPlayQueueRequestSchema = z.object({
+  currentTrackId: z.string().trim().min(1).nullable(),
+  positionMs: z.number().int().nonnegative().optional().default(0),
+  queueTrackIds: z.array(z.string().trim().min(1)).max(500),
+  clientName: z.string().trim().max(100).nullable().optional(),
+});
+export type SaveUserPlayQueueRequest = z.infer<
+  typeof SaveUserPlayQueueRequestSchema
+>;
 
 export const SimilarTracksQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).optional().default(10),

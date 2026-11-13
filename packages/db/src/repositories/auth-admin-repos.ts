@@ -4,6 +4,7 @@ import {
   DatabaseError,
   type Invitation,
   type Library,
+  type LibraryPublicSummary,
   NotFoundError,
   type Role,
   type ScanRun,
@@ -397,6 +398,38 @@ export function createAuthAndAdminRepositories(db: SqliteDatabase) {
       return rows.map(mapLibraryRow);
     },
 
+    listEnabledLibraries(): Library[] {
+      const rows = db
+        .prepare<[], LibraryRow>(
+          'SELECT * FROM libraries WHERE is_enabled = 1 ORDER BY created_at ASC',
+        )
+        .all();
+      return rows.map(mapLibraryRow);
+    },
+
+    listPublicLibrarySummaries(): LibraryPublicSummary[] {
+      const rows = db
+        .prepare<[], LibraryRow & { track_count: number; album_count: number }>(
+          `SELECT
+             l.*,
+             COUNT(DISTINCT t.id) AS track_count,
+             COUNT(DISTINCT t.album_id) AS album_count
+           FROM libraries l
+           LEFT JOIN tracks t
+             ON t.library_id = l.id
+            AND t.deleted_at IS NULL
+           WHERE l.is_enabled = 1
+           GROUP BY l.id
+           ORDER BY l.created_at ASC`,
+        )
+        .all();
+      return rows.map((row) => ({
+        ...mapLibraryRow(row),
+        trackCount: row.track_count,
+        albumCount: row.album_count,
+      }));
+    },
+
     markScanned(libraryId: string, scannedAt = nowIso()): Library {
       db.prepare(
         'UPDATE libraries SET last_scanned_at = ?, updated_at = ? WHERE id = ?',
@@ -404,12 +437,42 @@ export function createAuthAndAdminRepositories(db: SqliteDatabase) {
       return this.getLibraryById(libraryId);
     },
 
-    setEnabled(libraryId: string, isEnabled: boolean): Library {
+    updateLibrary(
+      libraryId: string,
+      updates: {
+        name?: string | undefined;
+        isEnabled?: boolean | undefined;
+      },
+    ): Library {
+      const existing = this.getLibraryById(libraryId);
+      const nextName =
+        updates.name !== undefined ? updates.name.trim() : existing.name;
+      if (!nextName) {
+        throw new ValidationError('Library name must not be empty');
+      }
+      const nextEnabled =
+        updates.isEnabled !== undefined
+          ? updates.isEnabled
+          : existing.isEnabled;
       const now = nowIso();
-      db.prepare(
-        'UPDATE libraries SET is_enabled = ?, updated_at = ? WHERE id = ?',
-      ).run(isEnabled ? 1 : 0, now, libraryId);
+      try {
+        db.prepare(
+          'UPDATE libraries SET name = ?, is_enabled = ?, updated_at = ? WHERE id = ?',
+        ).run(nextName, nextEnabled ? 1 : 0, now, libraryId);
+      } catch (err) {
+        if (
+          err instanceof Error &&
+          err.message.includes('UNIQUE constraint failed')
+        ) {
+          throw new ValidationError('A library with that name already exists');
+        }
+        throw new DatabaseError('Failed to update library', { cause: err });
+      }
       return this.getLibraryById(libraryId);
+    },
+
+    setEnabled(libraryId: string, isEnabled: boolean): Library {
+      return this.updateLibrary(libraryId, { isEnabled });
     },
 
     deleteLibrary(libraryId: string): Library {
