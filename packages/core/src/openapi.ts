@@ -81,6 +81,7 @@ export function buildOpenApiV1Spec(
           required: [
             'id',
             'name',
+            'rootPath',
             'isEnabled',
             'trackCount',
             'albumCount',
@@ -90,6 +91,7 @@ export function buildOpenApiV1Spec(
           properties: {
             id: { type: 'string' },
             name: { type: 'string' },
+            rootPath: { type: 'string' },
             isEnabled: { type: 'boolean' },
             lastScannedAt: { type: ['string', 'null'], format: 'date-time' },
             trackCount: { type: 'integer' },
@@ -116,13 +118,7 @@ export function buildOpenApiV1Spec(
             path: { type: 'string' },
             source: {
               type: 'string',
-              enum: [
-                'media_root',
-                'extra_root',
-                'system_mount',
-                'mounted_subdir',
-                'library',
-              ],
+              enum: ['media_root', 'extra_media_root', 'system_mount'],
             },
             exists: { type: 'boolean' },
             readable: { type: 'boolean' },

@@ -6,6 +6,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.2.0] - 2026-11-13
+
+### Added
+
+- **Multi-Root Mount Discovery & Auto-Sync (`@sonora/{core,server}`, `Dockerfile`, `docker-compose.yml`)**:
+  - Added `EXTRA_MEDIA_ROOTS`, `AUTO_CREATE_DEFAULT_LIBRARY`, `FS_WATCHER_ENABLED`, and `FS_WATCHER_DEBOUNCE_MS` configuration flags to `EnvConfigSchema`.
+  - Added `discoverAudioMountCandidates` & `LibrarySyncService` to auto-discover mounted volumes across `MEDIA_ROOT` (`/music`), `EXTRA_MEDIA_ROOTS`, `/media`, and `/mnt` (with `fs.realpathSync` containment and `EACCES`/`EPERM` status reporting via `GET /api/v1/admin/fs/roots`), browse any allowed mount root via `GET /api/v1/admin/fs/browse?root=&path=`, watch mounted directories within strict directory/depth bounds, and schedule periodic rescans (`scan.watcher_enabled`, `scan.schedule_interval_minutes`).
+- **Plex-Parity Folder Browser, Catalog Filtering & Cross-Device Playback (`@sonora/{core,db,server,web}`)**:
+  - Added SQLite migration `008_plex_parity.sql` (`user_track_progress`, `user_play_queues`, and library/created-at catalog indexes).
+  - Added `GET /api/v1/libraries`, `GET /api/v1/folders`, `libraryId`/`q`/`sortBy`/`year`/`isCompilation` SQL filtering/sorting on albums, artists, tracks, and search, `GET /api/v1/history/continue`, `POST /api/v1/history/progress`, and `GET/PUT /api/v1/player/state`.
+- **OpenSubsonic (`v1.16.1`) & QR Party Cover Parity (`@sonora/{subsonic,server}`)**:
+  - Extended `/rest/*` with `startScan`/`getScanStatus`, `getIndexes`, `getMusicDirectory` (including directory IDs `dir:<libId>:<base64url>`), `getGenres`, expanded `getAlbumList`/`getAlbumList2` types, `getRandomSongs`, `getSongsByGenre`, `getTopSongs`, `getArtistInfo2`/`getAlbumInfo`/`getAlbumInfo2`, `getSimilarSongs`/`getSimilarSongs2`, `search2`/`search3`, `getStarred`/`getStarred2`, `setRating`, `getPlayQueue`/`savePlayQueue`, and `getLyrics`/`getLyricsBySongId`.
+  - Added `GET /api/v1/party/:inviteCode/cover/:id` so QR Party guests see album artwork without requiring a main session cookie.
+- **UI, Onboarding & PWA Service Worker (`@sonora/web`, `packages/web/public/sw.js`)**:
+  - Completely redesigned `AuthSetupView` first-run onboarding with interactive volume cards, permission diagnostics, multi-mount folder picker, library auto-scan telemetry, and clean 3-step setup clarity.
+  - Added `FolderBrowserView` (`Ordner`) and **Mediathek-Umschalter** bar across catalog/playlists/titles/history views, `Weiterspielen` resume rail, and live Auto-Sync watcher status in Admin.
+  - Added `packages/web/public/sw.js` for clean PWA registration and offline shell caching.
+
+### Changed & Fixed
+
+- **100% German UI & Light/Dark WCAG AA Contrast (`@sonora/web`)**:
+  - Eliminated remaining English labels/aria-labels, fixed Light-mode contrast on active pills/badges/icons/buttons (including mobile tab icons and top-dock pills), ensured `.sn-hover-reveal` controls remain usable on touch devices, and cleared stale detail state when switching libraries.
+- **Production Docker Image & Documentation (`Dockerfile`, `packages/core/src/openapi.ts`, `docs/*`)**:
+  - Added a dedicated `prod-deps` stage (`pnpm install --prod --frozen-lockfile`) so the Docker runtime image contains zero devDependencies, and synced `docs/api/openapi.v1.json`, `README.md`, `THIRD-PARTY.md`, and `docs/*`.
+
+---
+
 ## [1.1.1] - 2026-11-12
 
 ### Fixed & Hardened

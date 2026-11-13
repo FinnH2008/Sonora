@@ -35,17 +35,18 @@ graph TD
 
 ### 4. `@sonora/subsonic`
 
-- **Responsibility**: Implements the OpenSubsonic `/rest/*` compatibility layer in both JSON and XML formats, authenticating via the `apiKeyAuthentication` OpenSubsonic extension.
+- **Responsibility**: Implements the OpenSubsonic `v1.16.1` compatibility layer (`/rest/*`) in JSON, JSONP, and XML formats across browsing, directory hierarchy (`getIndexes`/`getMusicDirectory`), playlists, play queue sync (`getPlayQueue`/`savePlayQueue`), structured/LRC lyrics, similarity, scan control, and `apiKeyAuthentication`.
 
 ### 5. `@sonora/server`
 
 - **Responsibility**: Fastify HTTP application exposing:
   - `GET /healthz`: Minimal liveness check (`{ status: "ok", appName }`).
   - `/api/setup/*` & `/api/v1/auth/*`: First-run setup lock, Argon2id password auth, HttpOnly cookie sessions, rate limiting, and hashed API keys.
-  - `/api/stream/:trackId`: Authenticated HTTP Range streaming and bounded `ffmpeg` transcoding with on-disk LRU cache.
+  - `/api/stream/:trackId` & `/api/v1/tracks/:id/render`: Authenticated HTTP Range streaming and bounded `ffmpeg` transcoding/effect rendering with on-disk LRU caches.
   - `/api/v1/*` & `/api/v1/openapi.json`: Native REST API organized into domain route modules (`packages/server/src/api-v1/{shared,catalog-routes,playlists-routes,user-media-routes,jam-routes,admin-routes}.ts`) and generated OpenAPI 3.1 specification.
+  - `LibrarySyncService` (`packages/server/src/library-sync.ts`): Automatic discovery of mounted audio volumes (`/music`, `EXTRA_MEDIA_ROOTS`, `/media`, `/mnt`), startup auto-registration (`AUTO_CREATE_DEFAULT_LIBRARY`), debounced native `fs.watch` triggers, and configurable periodic rescan scheduling.
   - `/rest/*`: OpenSubsonic protocol routes.
 
 ### 6. `@sonora/web`
 
-- **Responsibility**: Mobile-first React 19 + TanStack Query PWA with CSS variable design tokens v2 (`docs/architecture/design-system.md`), decoupled playback clock (`PlayerTimeContext`), Web Audio DSP & 10-band parametric EQ engine, separated Party Mode (`party`) and Admin Remote (`remote`) views (`views/jam/{JamLobby,PartyGuestMobileView}.tsx`), mobile bottom tab bar, gapless/preload playback engine with Media Session API, first-run onboarding wizard, library browser (`TitlesView`, `CatalogViews`), and admin console.
+- **Responsibility**: Mobile-first German React 19 + TanStack Query PWA with CSS variable design tokens v2 (`docs/architecture/design-system.md`), Light/Dark WCAG AA palettes, decoupled playback clock (`PlayerTimeContext`), Web Audio DSP & 10-band parametric EQ engine, cross-device playback resume, multi-library switcher & folder browser (`Ordner`), separated Party Mode (`party`) and Admin Remote (`remote`) views (`views/jam/{JamLobby,PartyGuestMobileView}.tsx`), mobile bottom tab bar, first-run multi-volume onboarding wizard, and admin console.

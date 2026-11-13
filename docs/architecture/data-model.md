@@ -1,8 +1,8 @@
-# Sonora Data Model & Schema Architecture (Prompt 2 Proposal)
+# Sonora Data Model & Schema Architecture
 
 This document defines the relational SQLite data model for Sonora, covering multi-user authentication, role-based access control, library roots, normalized multi-artist/album-artist catalog metadata, incremental scan tracking with soft deletion, user-owned playlists, favorites, playback history, system settings, and security audit logging.
 
-> **Status**: Accepted & Implemented in `packages/db/migrations/002_domain_schema.sql` and `packages/db/src/repositories.ts`.
+> **Status**: Implemented across forward-only SQLite migrations `001`–`008` in `packages/db/migrations/` and modular repositories in `packages/db/src/repositories/`. Core tables (`roles` through `audit_log`) originated in `002_domain_schema.sql`; subsequent migrations added `track_audio_features` (`003`), `smart_playlists` & `user_track_ratings` (`004`), `track_lyrics_cache` & `scrobble_queue` (`005`), `jam_sessions` (`006`), `user_audio_presets` (`007`), and `user_track_progress`, `user_play_queues` & catalog/library indexes (`008_plex_parity.sql`).
 
 ---
 

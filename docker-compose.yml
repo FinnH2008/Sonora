@@ -14,6 +14,10 @@ services:
       PORT: 3000
       DATABASE_PATH: /data/sonora.db
       MEDIA_ROOT: /music
+      EXTRA_MEDIA_ROOTS: ${EXTRA_MEDIA_ROOTS:-}
+      AUTO_CREATE_DEFAULT_LIBRARY: ${AUTO_CREATE_DEFAULT_LIBRARY:-true}
+      FS_WATCHER_ENABLED: ${FS_WATCHER_ENABLED:-true}
+      FS_WATCHER_DEBOUNCE_MS: ${FS_WATCHER_DEBOUNCE_MS:-4000}
       TRANSCODE_CACHE_DIR: /data/transcode-cache
       COVER_CACHE_DIR: /data/covers
       RENDER_CACHE_DIR: /data/render-cache
@@ -23,6 +27,9 @@ services:
       ALLOW_INSECURE_LAN_COOKIES: ${ALLOW_INSECURE_LAN_COOKIES:-false}
     volumes:
       - ${MUSIC_HOST_PATH:-./music}:/music:ro
+      # Optionale zusätzliche Volumes / NAS-Ordner (werden unter /media und /mnt automatisch erkannt):
+      # - /pfad/zu/flac:/media/flac:ro
+      # - /mnt/hoerbuecher:/mnt/hoerbuecher:ro
       - sonora_data:/data
     healthcheck:
       test:

@@ -6,15 +6,15 @@ This guide covers day-2 operations for self-hosting **Sonora**: online backups, 
 
 ## 1. Persistent Data Layout
 
-In a standard Docker Compose deployment, Sonora stores all persistent state in a single read-write volume (`/data`) and mounts your audio collection read-only (`/music:ro`):
+In a standard Docker Compose deployment, Sonora stores all persistent state in a single read-write volume (`/data`) and mounts one or more audio directories read-only (`/music:ro`, plus optional `/media/*` or `/mnt/*` mounts):
 
-| Path (Container)                     | Environment Variable  | Contents                                                                                                      | Backup Priority                           |
-| :----------------------------------- | :-------------------- | :------------------------------------------------------------------------------------------------------------ | :---------------------------------------- |
-| `/data/sonora.db` (+ `-wal`, `-shm`) | `DATABASE_PATH`       | SQLite database (users, sessions, API keys, playlists, favorites, play history, catalog, settings, audit log) | **Critical**                              |
-| `/data/covers/`                      | `COVER_CACHE_DIR`     | Extracted album/track cover art and `256px`/`512px` JPEG thumbnails                                           | **Recommended** (regenerated on rescan)   |
-| `/data/transcode-cache/`             | `TRANSCODE_CACHE_DIR` | LRU cache of transcoded `.opus`/`.mp3`/`.m4a` streams                                                         | **Ephemeral** (safe to omit from backups) |
-| `/data/render-cache/`                | `RENDER_CACHE_DIR`    | LRU cache of server-side DSP effect preset renders                                                            | **Ephemeral** (safe to omit from backups) |
-| `/music/`                            | `MEDIA_ROOT`          | Master audio files (mounted `:ro` via `MUSIC_HOST_PATH`, default `./music`)                                   | **Critical** (managed on host NAS/disk)   |
+| Path (Container)                     | Environment Variable              | Contents                                                                                                      | Backup Priority                           |
+| :----------------------------------- | :-------------------------------- | :------------------------------------------------------------------------------------------------------------ | :---------------------------------------- |
+| `/data/sonora.db` (+ `-wal`, `-shm`) | `DATABASE_PATH`                   | SQLite database (users, sessions, API keys, playlists, resume/queue state, history, catalog, settings, audit) | **Critical**                              |
+| `/data/covers/`                      | `COVER_CACHE_DIR`                 | Extracted album/track cover art and `256px`/`512px` JPEG thumbnails                                           | **Recommended** (regenerated on rescan)   |
+| `/data/transcode-cache/`             | `TRANSCODE_CACHE_DIR`             | LRU cache of transcoded `.opus`/`.mp3`/`.m4a` streams                                                         | **Ephemeral** (safe to omit from backups) |
+| `/data/render-cache/`                | `RENDER_CACHE_DIR`                | LRU cache of server-side DSP effect preset renders                                                            | **Ephemeral** (safe to omit from backups) |
+| `/music/` (+ `/media/`, `/mnt/`)     | `MEDIA_ROOT`, `EXTRA_MEDIA_ROOTS` | Master audio files mounted `:ro` (auto-discovered by onboarding & `LibrarySyncService`, watched for changes)  | **Critical** (managed on host NAS/disk)   |
 
 ---
 

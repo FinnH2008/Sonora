@@ -56,6 +56,7 @@
         "required": [
           "id",
           "name",
+          "rootPath",
           "isEnabled",
           "trackCount",
           "albumCount",
@@ -67,6 +68,9 @@
             "type": "string"
           },
           "name": {
+            "type": "string"
+          },
+          "rootPath": {
             "type": "string"
           },
           "isEnabled": {
@@ -116,13 +120,7 @@
           },
           "source": {
             "type": "string",
-            "enum": [
-              "media_root",
-              "extra_root",
-              "system_mount",
-              "mounted_subdir",
-              "library"
-            ]
+            "enum": ["media_root", "extra_media_root", "system_mount"]
           },
           "exists": {
             "type": "boolean"

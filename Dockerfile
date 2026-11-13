@@ -11,15 +11,28 @@ COPY packages/scanner/package.json ./packages/scanner/
 COPY packages/subsonic/package.json ./packages/subsonic/
 COPY packages/server/package.json ./packages/server/
 COPY packages/web/package.json ./packages/web/
-RUN pnpm install
+RUN pnpm install --frozen-lockfile
 
-# Stage 2: Build web PWA
+# Stage 2: Production-only dependencies (no devDependencies in runtime image)
+FROM node:22-bookworm-slim AS prod-deps
+WORKDIR /app
+RUN corepack enable
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY packages/core/package.json ./packages/core/
+COPY packages/db/package.json ./packages/db/
+COPY packages/scanner/package.json ./packages/scanner/
+COPY packages/subsonic/package.json ./packages/subsonic/
+COPY packages/server/package.json ./packages/server/
+COPY packages/web/package.json ./packages/web/
+RUN pnpm install --prod --frozen-lockfile
+
+# Stage 3: Build web PWA
 FROM deps AS build-web
 COPY packages/core ./packages/core
 COPY packages/web ./packages/web
 RUN pnpm --filter @sonora/web build
 
-# Stage 3: Build backend packages and server
+# Stage 4: Build backend packages and server
 FROM deps AS build-server
 COPY packages/core ./packages/core
 COPY packages/db ./packages/db
@@ -28,21 +41,25 @@ COPY packages/subsonic ./packages/subsonic
 COPY packages/server ./packages/server
 RUN pnpm exec tsc -b packages/core packages/db packages/scanner packages/subsonic packages/server
 
-# Stage 4: Minimal Node runtime image with ffmpeg and non-root user
+# Stage 5: Minimal Node runtime image with ffmpeg and non-root user
 FROM node:22-bookworm-slim AS runtime
 WORKDIR /app
 
 RUN apt-get update && \
     apt-get install -y --no-install-recommends ffmpeg ca-certificates && \
     rm -rf /var/lib/apt/lists/* && \
-    mkdir -p /data /data/transcode-cache /data/covers /data/render-cache /music && \
-    chown -R node:node /app /data /music
+    mkdir -p /data /data/transcode-cache /data/covers /data/render-cache /music /media /mnt && \
+    chown -R node:node /app /data /music /media /mnt
 
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=3000 \
     DATABASE_PATH=/data/sonora.db \
     MEDIA_ROOT=/music \
+    EXTRA_MEDIA_ROOTS= \
+    AUTO_CREATE_DEFAULT_LIBRARY=true \
+    FS_WATCHER_ENABLED=true \
+    FS_WATCHER_DEBOUNCE_MS=4000 \
     TRANSCODE_CACHE_DIR=/data/transcode-cache \
     COVER_CACHE_DIR=/data/covers \
     RENDER_CACHE_DIR=/data/render-cache \
@@ -50,13 +67,13 @@ ENV NODE_ENV=production \
 
 VOLUME ["/data", "/music"]
 
-COPY --chown=node:node --from=deps /app/node_modules ./node_modules
-COPY --chown=node:node --from=deps /app/packages/core/node_modules ./packages/core/node_modules
-COPY --chown=node:node --from=deps /app/packages/db/node_modules ./packages/db/node_modules
-COPY --chown=node:node --from=deps /app/packages/scanner/node_modules ./packages/scanner/node_modules
-COPY --chown=node:node --from=deps /app/packages/subsonic/node_modules ./packages/subsonic/node_modules
-COPY --chown=node:node --from=deps /app/packages/server/node_modules ./packages/server/node_modules
-COPY --chown=node:node --from=deps /app/package.json ./package.json
+COPY --chown=node:node --from=prod-deps /app/node_modules ./node_modules
+COPY --chown=node:node --from=prod-deps /app/packages/core/node_modules ./packages/core/node_modules
+COPY --chown=node:node --from=prod-deps /app/packages/db/node_modules ./packages/db/node_modules
+COPY --chown=node:node --from=prod-deps /app/packages/scanner/node_modules ./packages/scanner/node_modules
+COPY --chown=node:node --from=prod-deps /app/packages/subsonic/node_modules ./packages/subsonic/node_modules
+COPY --chown=node:node --from=prod-deps /app/packages/server/node_modules ./packages/server/node_modules
+COPY --chown=node:node --from=prod-deps /app/package.json ./package.json
 COPY --chown=node:node --from=build-server /app/packages/core/package.json ./packages/core/package.json
 COPY --chown=node:node --from=build-server /app/packages/core/dist ./packages/core/dist
 COPY --chown=node:node --from=build-server /app/packages/db/package.json ./packages/db/package.json

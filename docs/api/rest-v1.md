@@ -16,11 +16,12 @@ Sonora exposes its primary JSON REST API under `/api/v1`. Every endpoint (except
 
 ## 3. Cursor Pagination
 
-Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/tracks`) use deterministic cursor-based pagination:
+Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/tracks`) use deterministic cursor-based pagination over SQL queries:
 
 - Query parameters:
   - `limit`: `1..200` (default `50`)
-  - `cursor`: Opaque base64url token encoding `{ sortKey, id }` of the last item from the previous page.
+  - `cursor`: Opaque base64url token encoding `{ sortKey, id }` (or SQL offset cursor) of the last item from the previous page.
+  - Common filters & sorting: `libraryId`, `q`, `sortBy` (`default`, `alphabetical`, `recent`, `year`, `most_played`, `quality`).
 - Response shape:
   ```json
   {
@@ -32,22 +33,24 @@ Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/
 
 ## 4. Endpoints Summary
 
-### Library Catalog & Search
+### Library Catalog, Folders & Search
 
-- `GET /api/v1/artists`: Paginated list of artists ordered by `COALESCE(sort_name, normalized_name)`.
+- `GET /api/v1/libraries`: Lists enabled audio libraries with public track and album counts (`LibraryPublicSummary`).
+- `GET /api/v1/folders?libraryId=&path=`: Browses relative directory hierarchies and active tracks for an enabled library (`FolderBrowseResponse`).
+- `GET /api/v1/artists`: Paginated list of artists (supports `?libraryId=`, `?q=`, `?sortBy=`).
 - `GET /api/v1/artists/:id`: Artist metadata, albums, and tracks.
-- `GET /api/v1/albums`: Paginated list of albums (optional `?artistId=` and `?genreId=` filters).
+- `GET /api/v1/albums`: Paginated list of albums (optional `?artistId=`, `?genreId=`, `?libraryId=`, `?q=`, `?year=`, `?isCompilation=`, `?sortBy=` filters).
 - `GET /api/v1/albums/:id`: Album metadata, ordered album-artist credits, and tracks ordered by disc and track number.
-- `GET /api/v1/tracks`: Paginated list of active tracks (optional `?albumId=`, `?artistId=`, `?genreId=` filters).
-- `GET /api/v1/tracks/:id`: Track metadata, ordered artist credits (`main`, `featured`, `composer`), and genres.
+- `GET /api/v1/tracks`: Paginated list of active tracks (optional `?albumId=`, `?artistId=`, `?genreId=`, `?libraryId=`, `?q=`, `?sortBy=` filters).
+- `GET /api/v1/tracks/:id`: Track metadata, ordered artist credits (`main`, `featured`, `composer`, `remixer`), and genres.
 - `GET /api/v1/tracks/:id/features`: Extracted audio features (`bpm`, `musicalKey`, `musicalScale`, `keyStrength`, `loudnessLufs`, `dynamicRangeDb`, `danceability`, `energy`, `valence`, `acousticness`, `spectralCentroidHz`) and 24-dimensional unit `L2` embedding vector.
-- `GET /api/v1/tracks/:id/lyrics?refresh=true|false`: Resolves synchronized (`LRC`) or plain lyrics in priority order: (1) embedded audio tags (`USLT`/`SYLT`/`LYRICS`/`TXXX:LYRICS`), (2) sidecar `.lrc`/`.txt` files inside the library root with `fs.realpathSync` containment checks, and (3) external LRCLIB (`GET /api/get`) using a polite `User-Agent: <APP_NAME>/1.0.0 (+https://github.com/sonora/sonora)` and SQLite cache (`track_lyrics_cache`).
+- `GET /api/v1/tracks/:id/lyrics?refresh=true|false`: Resolves synchronized (`LRC`) or plain lyrics in priority order: (1) embedded audio tags (`USLT`/`SYLT`/`LYRICS`/`TXXX:LYRICS`), (2) sidecar `.lrc`/`.txt` files inside the library root with `fs.realpathSync` containment checks, and (3) external LRCLIB (`GET /api/get`) using a polite `User-Agent` and SQLite cache (`track_lyrics_cache`).
 - `GET /api/v1/tracks/:id/similar?limit=<1..50>`: Nearest-neighbor tracks ranked by cosine similarity on the 24-D audio embeddings with human-readable `matchReasons`.
 - `GET /api/v1/tracks/:id/radio?limit=<1..100>`: Generates a Track Radio queue starting with the seed track followed by artist-diversified nearest-neighbor tracks.
 - `GET /api/v1/albums/:id/radio?limit=<1..100>`: Generates an Album Radio queue from the album's 24-D centroid embedding with artist diversity interleaving.
 - `POST /api/v1/mix/build`: Builds a custom multi-artist / multi-album mix (`artistIds`, `albumIds`, `discoveryRatio`, `orderMode`, `limit`).
 - `GET /api/v1/genres`: Genres with active track counts (`trackCount`).
-- `GET /api/v1/search?q=<query>&limit=<1..100>`: Full-text search across tracks (SQLite FTS5 `tracks_fts`), albums, and artists.
+- `GET /api/v1/search?q=<query>&limit=<1..100>&libraryId=`: Full-text search across tracks (SQLite FTS5 `tracks_fts`), albums, and artists, optionally scoped to a single library.
 
 ### Multi-User Playlists & Rule-Based Smart Playlists
 
@@ -66,7 +69,7 @@ Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/
 - `GET /api/v1/ai-playlists/status`: Returns `{ enabled, provider: 'openai_compatible', model }` indicating whether optional local LLM playlist generation is enabled.
 - `POST /api/v1/ai-playlists/generate`: Translates `{ prompt, limit, saveAs, isPublic }` via the configured local OpenAI-compatible endpoint (e.g., Ollama) into a Zod-validated `SmartPlaylistRules` AST (`smart_rules`) or structured `AiRankedLibraryQuery` (`ranked_query`), evaluates it safely in parameterized SQL over the requesting user's library context (never exposing raw file paths, `rawTags`, or other users' data), and optionally saves the result as a Smart Playlist or Standard Playlist.
 
-### Per-User Favorites, Track Ratings, Play History, Scrobbling & Listening Stats
+### Per-User Favorites, Track Ratings, Resume Playback, Scrobbling & Listening Stats
 
 - `GET /api/v1/favorites`: Returns starred `favorites` along with hydrated `tracks`, `albums`, and `artists`.
 - `POST /api/v1/favorites`: Stars `{ entityType: 'track' | 'album' | 'artist', entityId }`.
@@ -75,13 +78,16 @@ Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/
 - `PUT /api/v1/tracks/:id/rating`: Sets (`{ rating: 1..5 }`) or clears (`{ rating: null }`) the authenticated user's star rating on a track.
 - `GET /api/v1/history?limit=<1..200>`: Lists recent play history items for the current user.
 - `POST /api/v1/history`: Records a playback/scrobble event (`{ trackId, completed, positionMs, clientName }`) and enqueues a ListenBrainz `single` scrobble when enabled for the user.
+- `GET /api/v1/history/continue?limit=<1..100>`: Lists active/unfinished track resume points (`ContinueListeningItem[]`) ordered by recency.
+- `POST /api/v1/history/progress`: Persists per-track playback position (`{ trackId, positionMs, durationMs }`) for cross-device resume (`Continue Listening`).
+- `GET /api/v1/player/state` & `PUT /api/v1/player/state`: Reads or updates the authenticated user's persisted active play queue (`currentTrackId`, `positionMs`, `queueTrackIds`, `clientName`) synced with OpenSubsonic `getPlayQueue`/`savePlayQueue`.
 - `GET /api/v1/stats?range=7d|30d|90d|365d|all&year=YYYY`: Computes per-user listening statistics from `play_history` (`totalPlays`, `totalListenTimeMs`, `uniqueTracksCount`, `uniqueArtistsCount`, `topArtists`, `topTracks`, `topGenres`, `monthlyActivity`, `hourlyDistribution`, and `yearInReview`).
 - `GET /api/v1/scrobbling/status`: Returns the authenticated user's ListenBrainz configuration (`listenbrainzEnabled`, `hasToken`, `listenbrainzBaseUrl`), `queueCounts` (`pending`, `sent`, `failed`), and `recentQueue`.
 - `PUT /api/v1/scrobbling/settings`: Updates per-user ListenBrainz settings (`{ listenbrainzEnabled, listenbrainzToken, listenbrainzBaseUrl }`).
 - `POST /api/v1/scrobbling/playing-now`: Sends a non-queued `playing_now` notification to ListenBrainz (`POST /1/submit-listens`) if enabled for the user.
 - `POST /api/v1/scrobbling/flush`: Immediately processes due `pending` ListenBrainz scrobbles in `scrobble_queue` with exponential backoff and `X-RateLimit-Reset-In` respect.
 
-### Shared Listening Sessions (`Jam`)
+### Shared Listening Sessions (`Jam` & QR Party Mode)
 
 - `GET /api/v1/jams`: Lists active Jam sessions where the authenticated user is a joined participant or explicitly invited.
 - `POST /api/v1/jams`: Creates a new Jam session (`{ name, initialTrackIds?, currentTrackId?, invitedUserIds?, isPlaying?, positionMs? }`) with the creator as `host` and an 8-character cryptographic `inviteCode`.
@@ -97,6 +103,7 @@ Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/
 - `POST /api/v1/party/:inviteCode/join`: Public QR-code guest onboarding (`{ nickname, guestId? }`) returning live `PartyGuestStateResponse`.
 - `GET /api/v1/party/:inviteCode/state`: Public QR-code guest state endpoint (`?guestId=&q=`) returning live Now Playing state, shared queue, remaining song quota, active cooldown seconds, and searchable catalog tracks.
 - `POST /api/v1/party/:inviteCode/action`: Public QR-code guest queue & transport actions (`add_track`, `play`, `pause`, `skip`, `remove_queue_index`) enforcing `maxTracksPerGuest`, `cooldownSeconds`, `sessionTimeoutMinutes`, and guest transport flags.
+- `GET /api/v1/party/:inviteCode/cover/:id?size=128|256|512|original`: Public guest-scoped cover art endpoint verifying an active party session with `guestAccessEnabled === true`, per-IP rate limits, active enabled track/album lookup, and `fs.realpathSync` containment inside `COVER_CACHE_DIR`.
 - `POST /api/v1/jams/:id/suggestions`: Session members suggest a catalog track (`{ trackId, note? }`) to the host.
 - `POST /api/v1/jams/:id/suggestions/:suggestionId/resolve`: Host accepts (`decision: 'accept'`, optionally `playNext: true`) or rejects (`decision: 'reject'`) a track suggestion.
 - `DELETE /api/v1/jams/:id`: Host closes the session, broadcasting `jam:closed` and terminating all open SSE connections.
@@ -116,9 +123,10 @@ Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/
 
 ### Admin Control (`requireAdmin`)
 
-- `GET /api/v1/admin/fs/browse?path=<subpath>`: Browses directories inside `MEDIA_ROOT` with `fs.realpathSync` containment checks and recursive audio file counts (`countAudioFilesRecursive`).
-- `GET /api/v1/admin/libraries`, `POST /api/v1/admin/libraries`, `PATCH /api/v1/admin/libraries/:id`, & `DELETE /api/v1/admin/libraries/:id`: List, idempotently register, enable/disable, and delete library root directories (cleaning up associated tracks, `tracks_fts` entries, and orphaned albums/artists/genres).
+- `GET /api/v1/admin/fs/roots`: Discovers configured media roots (`MEDIA_ROOT`, `EXTRA_MEDIA_ROOTS`), container mount candidates (`/music`, `/media`, `/mnt` and readable subdirectories), permission status (`exists`, `readable`, `errorCode` for `EACCES`/`EPERM`), audio file counts, and already connected library IDs.
+- `GET /api/v1/admin/fs/browse?root=<rootIdOrPath>&path=<subpath>`: Browses directories inside any allowed mounted root or registered library with `fs.realpathSync` containment checks and recursive audio file counts.
+- `GET /api/v1/admin/libraries`, `POST /api/v1/admin/libraries`, `PATCH /api/v1/admin/libraries/:id`, & `DELETE /api/v1/admin/libraries/:id`: List, idempotently register (with optional `autoScan`), enable/disable, and delete library root directories (cleaning up associated tracks, `tracks_fts` entries, and orphaned albums/artists/genres).
 - `POST /api/v1/admin/libraries/:id/scan`: Triggers an incremental library scan via `BackgroundScanManager` and logs `admin.scan_triggered` to `audit_log`.
-- `GET /api/v1/admin/scans` & `GET /api/v1/admin/scans/:id`: Inspect scan run history, active scan progress, and per-file scan errors.
+- `GET /api/v1/admin/scans` & `GET /api/v1/admin/scans/:id`: Inspect scan run history, active scan progress, live Auto-Sync watcher/schedule status (`syncStatus`), and per-file scan errors.
 - `GET /api/v1/admin/analysis/status`, `POST /api/v1/admin/analysis/start`, & `POST /api/v1/admin/analysis/pause`: Inspect, trigger/resume, and pause background audio feature & embedding analysis.
-- `GET /api/v1/admin/settings` & `PUT /api/v1/admin/settings/:key`: Inspect and update server settings (`setup.locked` is protected from modification; `ai.enabled`, `ai.base_url`, `ai.model`, and `ai.timeout_ms` configure optional local LLM playlists).
+- `GET /api/v1/admin/settings` & `PUT /api/v1/admin/settings/:key`: Inspect and update server settings (`setup.locked` is protected from modification; sensitive keys like `ai.api_key` are redacted on `GET`; `scan.watcher_enabled` and `scan.schedule_interval_minutes` configure live `LibrarySyncService`; `ai.*` configures optional local LLM playlists).
