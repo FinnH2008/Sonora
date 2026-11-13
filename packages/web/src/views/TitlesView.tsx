@@ -1,5 +1,6 @@
 import type { Album, Artist, FavoriteEntityType, Track } from '@sonora/core';
 import { lazy, Suspense, useMemo, useState } from 'react';
+import { sonoraApi } from '../client.js';
 import {
   Button,
   Input,
@@ -46,6 +47,7 @@ function shuffled<T>(items: readonly T[]): T[] {
 }
 
 export function TitlesView({
+  libraryId,
   favoriteTracks,
   favoriteAlbums,
   favoriteArtists,
@@ -54,6 +56,7 @@ export function TitlesView({
   onSelectAlbum,
   onSelectArtist,
 }: {
+  libraryId?: string | undefined;
   favoriteTracks: Track[];
   favoriteAlbums: Album[];
   favoriteArtists: Artist[];
@@ -63,7 +66,7 @@ export function TitlesView({
   onSelectArtist: (artistId: string) => void;
 }) {
   const player = usePlayer();
-  const { tracks, metaByTrackId, isLoading } = useCatalogLookup();
+  const { tracks, metaByTrackId, isLoading } = useCatalogLookup(libraryId);
   const [tab, setTab] = useState<TitlesTab>('all');
   const [query, setQuery] = useState('');
   const [sortKey, setSortKey] = useState<TrackSortKey>('title');
@@ -89,7 +92,7 @@ export function TitlesView({
           </h1>
           <p className="sn-text-secondary text-xs">
             {tab === 'all'
-              ? `${String(tracks.length)} Titel in deiner Mediathek`
+              ? `${String(tracks.length)} Titel in der Auswahl`
               : `${String(favoriteTracks.length)} gespeicherte Titel`}
           </p>
         </div>
@@ -113,6 +116,7 @@ export function TitlesView({
           }
         >
           <FavoritesView
+            libraryId={libraryId}
             tracks={favoriteTracks}
             albums={favoriteAlbums}
             artists={favoriteArtists}
@@ -181,7 +185,7 @@ export function TitlesView({
           ) : visibleTracks.length === 0 ? (
             <p className="sn-text-secondary text-sm">
               {tracks.length === 0
-                ? 'Noch keine Titel in der Mediathek. Starte einen Scan, um Musik hinzuzufügen.'
+                ? 'Noch keine Titel in dieser Mediathek. Starte einen Scan oder wähle oben eine andere Bibliothek.'
                 : 'Keine Titel passen zu deinem Filter.'}
             </p>
           ) : (
@@ -194,8 +198,13 @@ export function TitlesView({
                       key={track.id}
                       index={idx + 1}
                       title={track.title}
-                      artist={meta?.artistCredit ?? 'Sonora Studio'}
+                      artist={meta?.artistCredit ?? 'Sonora Künstler'}
                       album={meta?.albumTitle}
+                      coverSrc={
+                        track.coverArtPath
+                          ? sonoraApi.getCoverUrl(track.id, '128')
+                          : null
+                      }
                       durationSeconds={Math.max(
                         1,
                         Math.round(track.durationMs / 1000),

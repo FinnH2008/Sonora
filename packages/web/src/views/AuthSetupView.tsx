@@ -1,4 +1,4 @@
-import type { Library, ScanRun } from '@sonora/core';
+import type { FsMountRoot, Library, ScanRun } from '@sonora/core';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   type FormEvent,
@@ -85,15 +85,15 @@ const WIZARD_CHAPTERS: ReadonlyArray<{
     step: 3,
     numberLabel: '03',
     title: 'Musikordner verbinden',
-    subtitle: 'Volume-Browser & Demo-Archiv',
-    maxWidthPx: 680,
+    subtitle: 'Volumes & Musikordner',
+    maxWidthPx: 720,
   },
   {
     step: 4,
     numberLabel: '04',
     title: 'Mediathek indizieren',
-    subtitle: 'Audio-Scanner & Cover-Art',
-    maxWidthPx: 540,
+    subtitle: 'Audio-Scanner & Auto-Sync',
+    maxWidthPx: 580,
   },
   {
     step: 5,
@@ -228,20 +228,30 @@ export function AuthSetupView({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  // Step 3: Server-side MEDIA_ROOT folder browser & libraries
+  // Step 3: Multi-root mounted volume discovery & safe folder browser
+  const [fsRoots, setFsRoots] = useState<FsMountRoot[]>([]);
+  const [selectedRootId, setSelectedRootId] = useState<string | undefined>(
+    undefined,
+  );
   const [browseData, setBrowseData] = useState<AdminBrowseFsResponseDto | null>(
     null,
   );
   const [isBrowsing, setIsBrowsing] = useState(false);
+  const [connectingRootPath, setConnectingRootPath] = useState<string | null>(
+    null,
+  );
   const [libraries, setLibraries] = useState<Library[]>([]);
   const [newLibName, setNewLibName] = useState('');
   const [newLibPath, setNewLibPath] = useState('');
   const [step3Error, setStep3Error] = useState<string | null>(null);
 
-  // Step 4: First scan & live progress
+  // Step 4: First scan, auto-sync watcher & schedule
   const [scanRuns, setScanRuns] = useState<ScanRun[]>([]);
   const [isScanning, setIsScanning] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
+  const [watcherEnabled, setWatcherEnabled] = useState(true);
+  const [scheduleIntervalMinutes, setScheduleIntervalMinutes] = useState(0);
+  const [isSavingSync, setIsSavingSync] = useState(false);
 
   // Step 5: Optional server settings (Hi-Res Lossless up to 9216 kbps supported)
   const [defaultTranscodeFormat, setDefaultTranscodeFormat] = useState<
@@ -323,9 +333,13 @@ export function AuthSetupView({
     step3Error,
     scanError,
     isBrowsing,
+    fsRoots.length,
+    selectedRootId,
     browseData,
     libraries.length,
     scanRuns.length,
+    watcherEnabled,
+    scheduleIntervalMinutes,
     defaultTranscodeFormat,
   ]);
 
@@ -333,24 +347,58 @@ export function AuthSetupView({
     return createdAdmin;
   }
 
-  async function loadFolderBrowser(subpath: string) {
+  async function loadFolderBrowser(subpath: string, rootId?: string) {
     setIsBrowsing(true);
     setStep3Error(null);
     try {
       await ensureWizardAdminSession();
-      const [fsRes, libsRes] = await Promise.all([
-        sonoraApi.adminBrowseFs(subpath),
+      const [rootsResult, libsResult] = await Promise.allSettled([
+        sonoraApi.adminDiscoverFsRoots(),
         sonoraApi.adminListLibraries(),
       ]);
-      setBrowseData(fsRes);
-      setLibraries(libsRes.libraries);
-      if (!newLibPath) {
-        setNewLibPath(fsRes.currentPath);
-        setNewLibName(
-          fsRes.relativePath
-            ? (fsRes.relativePath.split('/').pop() ?? 'Musikarchiv')
-            : 'Hauptmediathek',
-        );
+
+      const discoveredRoots =
+        rootsResult.status === 'fulfilled' ? rootsResult.value.roots : [];
+      if (rootsResult.status === 'fulfilled') {
+        setFsRoots(discoveredRoots);
+      }
+      if (libsResult.status === 'fulfilled') {
+        setLibraries(libsResult.value.libraries);
+      }
+
+      const fallbackRoot =
+        rootId ??
+        selectedRootId ??
+        discoveredRoots.find((r) => r.readable)?.id ??
+        discoveredRoots[0]?.id;
+
+      if (fallbackRoot !== selectedRootId) {
+        setSelectedRootId(fallbackRoot);
+      }
+
+      try {
+        const fsRes = await sonoraApi.adminBrowseFs(subpath, fallbackRoot);
+        setBrowseData(fsRes);
+        if (!newLibPath) {
+          setNewLibPath(fsRes.currentPath);
+          setNewLibName(
+            fsRes.relativePath
+              ? (fsRes.relativePath.split('/').pop() ?? 'Musikarchiv')
+              : (discoveredRoots.find(
+                  (r) => r.id === (fsRes.rootId ?? fallbackRoot),
+                )?.label ?? 'Hauptmediathek'),
+          );
+        }
+      } catch (browseErr) {
+        setBrowseData(null);
+        const firstRoot = discoveredRoots[0];
+        if (!firstRoot || firstRoot.readable) {
+          setStep3Error(
+            browseErr instanceof Error
+              ? browseErr.message
+              : 'Ordnerverzeichnis konnte nicht geladen werden',
+          );
+        }
       }
     } catch (err) {
       setStep3Error(
@@ -448,12 +496,15 @@ export function AuthSetupView({
         name: newLibName.trim(),
         rootPath: newLibPath.trim(),
         isEnabled: true,
+        autoScan: true,
       });
-      const libsRes = await sonoraApi.adminListLibraries();
-      setLibraries(libsRes.libraries);
+      await loadFolderBrowser('', selectedRootId);
       setNewLibName('');
       setNewLibPath('');
-      pushToast(`Ordner „${res.library.name}“ verbunden`, 'success');
+      pushToast(
+        `Ordner „${res.library.name}“ verbunden & Scan gestartet`,
+        'success',
+      );
     } catch (err) {
       setStep3Error(
         err instanceof Error
@@ -463,31 +514,30 @@ export function AuthSetupView({
     }
   }
 
-  async function handleConnectRootLibraryInStep3() {
+  async function handleConnectCandidateMount(root: FsMountRoot) {
     setStep3Error(null);
-    setIsBrowsing(true);
+    setConnectingRootPath(root.path);
     try {
       await ensureWizardAdminSession();
       const res = await sonoraApi.adminCreateLibrary({
-        name: 'Hauptmediathek',
-        rootPath: '.',
+        name: root.label,
+        rootPath: root.path,
         isEnabled: true,
+        autoScan: true,
       });
-      const libsRes = await sonoraApi.adminListLibraries();
-      setLibraries(libsRes.libraries);
-      await loadFolderBrowser('');
+      await loadFolderBrowser('', root.id);
       pushToast(
-        `Hauptordner „${res.library.name}“ (${res.library.rootPath}) verbunden`,
+        `Volume „${res.library.name}“ (${res.library.rootPath}) verbunden & Scan gestartet`,
         'success',
       );
     } catch (err) {
       setStep3Error(
         err instanceof Error
           ? err.message
-          : 'Hauptordner konnte nicht verbunden werden',
+          : 'Volume konnte nicht verbunden werden',
       );
     } finally {
-      setIsBrowsing(false);
+      setConnectingRootPath(null);
     }
   }
 
@@ -512,6 +562,32 @@ export function AuthSetupView({
       setScanError(err instanceof Error ? err.message : 'Scan fehlgeschlagen');
     } finally {
       setIsScanning(false);
+    }
+  }
+
+  async function handleContinueFromStep4() {
+    setIsSavingSync(true);
+    try {
+      await ensureWizardAdminSession();
+      await Promise.all([
+        sonoraApi.adminSetSetting('scan.watcher_enabled', watcherEnabled),
+        sonoraApi.adminSetSetting(
+          'scan.schedule_interval_minutes',
+          scheduleIntervalMinutes,
+        ),
+      ]);
+      const scansRes = await sonoraApi.adminListScans();
+      setScanRuns(scansRes.scanRuns);
+      goToStep(5);
+    } catch (err) {
+      pushToast(
+        err instanceof Error
+          ? err.message
+          : 'Sync-Einstellungen konnten nicht gespeichert werden',
+        'danger',
+      );
+    } finally {
+      setIsSavingSync(false);
     }
   }
 
@@ -811,11 +887,12 @@ export function AuthSetupView({
                     <div className="space-y-5">
                       <p className="text-sm text-studio-light/90 leading-relaxed">
                         Richte deinen persönlichen Musikserver in wenigen Klicks
-                        ein — mit verlustfreiem Streaming, automatischer
-                        Cover-Erkennung und dem iPhone Party-Modus per QR-Code.
+                        ein — mit verlustfreiem Streaming, direkter
+                        Volume-Einbindung und dem iPhone Party-Modus per
+                        QR-Code.
                       </p>
 
-                      <div className="divide-y divide-white/[0.07] border-y border-white/[0.07] text-xs sm:text-sm">
+                      <div className="divide-y divide-[var(--sn-border-subtle)] border-y border-[var(--sn-border-subtle)] text-xs sm:text-sm">
                         <div className="py-3.5 flex items-start gap-3.5">
                           <span className="font-bold text-brand sn-tabular pt-0.5">
                             01
@@ -837,11 +914,12 @@ export function AuthSetupView({
                           </span>
                           <div>
                             <p className="font-semibold text-white">
-                              Musikordner &amp; Referenz-Archiv
+                              Volumes &amp; Musikordner einhängen
                             </p>
                             <p className="text-xs text-studio-muted mt-0.5 leading-relaxed">
-                              Verbinde eigene Ordner oder starte sofort mit 5
-                              synthetisierten Lossless-Tracks.
+                              Erkennt automatisch eingehängte Docker-Volumes
+                              sowie lokale Ordner und hält sie per Auto-Sync
+                              aktuell.
                             </p>
                           </div>
                         </div>
@@ -887,7 +965,7 @@ export function AuthSetupView({
                         <button
                           type="button"
                           onClick={handleGenerateStrongPassphrase}
-                          className="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-xs font-medium text-white transition cursor-pointer shrink-0"
+                          className="px-2.5 py-1 rounded-lg bg-[var(--sn-bg-interactive)] hover:opacity-90 text-xs font-medium text-white transition cursor-pointer shrink-0 border border-[var(--sn-border-subtle)]"
                         >
                           Passphrase erzeugen
                         </button>
@@ -939,9 +1017,9 @@ export function AuthSetupView({
                                 password.length > 0 &&
                                 bar <= passwordStrength.score
                                   ? bar >= 4
-                                    ? 'bg-emerald-400'
+                                    ? 'bg-[var(--sn-success)]'
                                     : 'bg-brand'
-                                  : 'bg-white/10'
+                                  : 'bg-[var(--sn-border-subtle)]'
                               }`}
                             />
                           ))}
@@ -972,7 +1050,7 @@ export function AuthSetupView({
                         </p>
                       ) : null}
 
-                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.07]">
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--sn-border-subtle)]">
                         <Button
                           type="button"
                           variant="ghost"
@@ -994,25 +1072,146 @@ export function AuthSetupView({
                     </form>
                   ) : wizardStep === 3 ? (
                     <div className="space-y-4">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-xs text-studio-muted">
-                          Server-Verzeichnis:{' '}
-                          <span className="text-white font-medium">
-                            {browseData?.mediaRoot ?? '/music'}
-                          </span>
-                        </p>
-                        <Button
-                          variant="secondary"
-                          onClick={() => {
-                            void handleConnectRootLibraryInStep3();
-                          }}
-                        >
-                          + Hauptordner (/music) direkt verbinden
-                        </Button>
-                      </div>
+                      {fsRoots.length > 0 ? (
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs font-semibold text-white">
+                              Erkannte Volumes &amp; Mount-Punkte
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void loadFolderBrowser('', selectedRootId);
+                              }}
+                              className="text-[11px] font-medium text-brand hover:underline cursor-pointer"
+                            >
+                              Neu prüfen
+                            </button>
+                          </div>
+                          <ul className="space-y-2 max-h-44 overflow-y-auto pr-0.5">
+                            {fsRoots.map((root) => {
+                              const sourceLabel =
+                                root.source === 'media_root'
+                                  ? 'Hauptordner'
+                                  : root.source === 'extra_media_root'
+                                    ? 'Extra-Volume'
+                                    : 'Mount-Punkt';
+                              const isConnected = Boolean(
+                                root.alreadyRegisteredLibraryId,
+                              );
+                              return (
+                                <li
+                                  key={`${root.id}:${root.path}`}
+                                  className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-3 text-xs space-y-1.5"
+                                >
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="min-w-0">
+                                      <div className="flex items-center gap-2">
+                                        <span className="font-semibold text-white truncate">
+                                          {root.label}
+                                        </span>
+                                        <span className="sn-chip text-[10px]">
+                                          {sourceLabel}
+                                        </span>
+                                        {isConnected ? (
+                                          <span className="sn-chip sn-chip--accent text-[10px]">
+                                            Verbunden
+                                          </span>
+                                        ) : null}
+                                      </div>
+                                      <p className="text-[11px] text-studio-muted sn-tabular truncate">
+                                        {root.path}
+                                        {root.readable
+                                          ? ` · ${String(root.audioFileCount)} Audiodateien`
+                                          : ''}
+                                      </p>
+                                    </div>
+                                    <div className="flex shrink-0 items-center gap-1.5">
+                                      {root.readable ? (
+                                        <>
+                                          <Button
+                                            variant="ghost"
+                                            onClick={() => {
+                                              void loadFolderBrowser(
+                                                '',
+                                                root.id,
+                                              );
+                                            }}
+                                          >
+                                            Öffnen
+                                          </Button>
+                                          {!isConnected ? (
+                                            <Button
+                                              variant="secondary"
+                                              disabled={
+                                                connectingRootPath === root.path
+                                              }
+                                              onClick={() => {
+                                                void handleConnectCandidateMount(
+                                                  root,
+                                                );
+                                              }}
+                                            >
+                                              {connectingRootPath === root.path
+                                                ? 'Verbinde…'
+                                                : 'Verbinden & Scannen'}
+                                            </Button>
+                                          ) : null}
+                                        </>
+                                      ) : null}
+                                    </div>
+                                  </div>
 
-                      <div className="rounded-2xl bg-black/25 border border-white/[0.08] p-3.5 space-y-2.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/[0.07]">
+                                  {!root.exists ? (
+                                    <p className="sn-text-danger text-[11px]">
+                                      Ordner nicht gefunden — prüfe das Docker
+                                      Volume-Mapping (z. B.{' '}
+                                      <code>-v /pfad/musik:/music:ro</code>).
+                                    </p>
+                                  ) : !root.readable ? (
+                                    <p className="sn-text-danger text-[11px]">
+                                      Zugriff verweigert (
+                                      {root.errorCode ?? 'EACCES'}) — prüfe{' '}
+                                      <code>PUID</code>/<code>PGID</code> und
+                                      Leserechte auf dem Host-Ordner.
+                                    </p>
+                                  ) : null}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </div>
+                      ) : null}
+
+                      {fsRoots.filter((r) => r.readable).length > 1 ? (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] text-studio-muted mr-1">
+                            Basis-Volume:
+                          </span>
+                          {fsRoots
+                            .filter((r) => r.readable)
+                            .map((root) => (
+                              <button
+                                key={root.id}
+                                type="button"
+                                onClick={() => {
+                                  void loadFolderBrowser('', root.id);
+                                }}
+                                className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition cursor-pointer ${
+                                  (browseData?.rootId ?? selectedRootId) ===
+                                  root.id
+                                    ? 'bg-brand border-brand text-white'
+                                    : 'bg-[var(--sn-bg-interactive)] border-[var(--sn-border-subtle)] text-white hover:opacity-90'
+                                }`}
+                              >
+                                {root.label}
+                              </button>
+                            ))}
+                        </div>
+                      ) : null}
+
+                      <div className="rounded-2xl bg-[var(--sn-bg-elevated)] border border-[var(--sn-border-subtle)] p-3.5 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--sn-border-subtle)]">
                           <p className="truncate text-xs font-semibold text-white">
                             {browseData?.currentPath ??
                               'Verzeichnis wird geladen…'}
@@ -1025,6 +1224,7 @@ export function AuthSetupView({
                                 onClick={() => {
                                   void loadFolderBrowser(
                                     browseData.parentRelativePath ?? '',
+                                    browseData.rootId ?? selectedRootId,
                                   );
                                 }}
                               >
@@ -1056,7 +1256,7 @@ export function AuthSetupView({
                             Durchsuche Musikverzeichnis…
                           </p>
                         ) : browseData && browseData.directories.length > 0 ? (
-                          <ul className="max-h-40 divide-y divide-white/[0.06] overflow-y-auto">
+                          <ul className="max-h-36 divide-y divide-[var(--sn-border-subtle)] overflow-y-auto">
                             {browseData.directories.map((dir) => (
                               <li
                                 key={dir.relativePath}
@@ -1074,7 +1274,10 @@ export function AuthSetupView({
                                   <Button
                                     variant="ghost"
                                     onClick={() => {
-                                      void loadFolderBrowser(dir.relativePath);
+                                      void loadFolderBrowser(
+                                        dir.relativePath,
+                                        browseData.rootId ?? selectedRootId,
+                                      );
                                     }}
                                   >
                                     Öffnen
@@ -1138,7 +1341,7 @@ export function AuthSetupView({
                       </form>
 
                       {libraries.length > 0 ? (
-                        <ul className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.08] bg-black/20 text-xs max-h-28 overflow-y-auto">
+                        <ul className="divide-y divide-[var(--sn-border-subtle)] rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] text-xs max-h-28 overflow-y-auto">
                           {libraries.map((lib) => (
                             <li
                               key={lib.id}
@@ -1164,7 +1367,7 @@ export function AuthSetupView({
                         </p>
                       ) : null}
 
-                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.07]">
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--sn-border-subtle)]">
                         <Button
                           type="button"
                           variant="ghost"
@@ -1177,6 +1380,14 @@ export function AuthSetupView({
                         <Button
                           variant="primary"
                           onClick={() => {
+                            void sonoraApi
+                              .adminListScans()
+                              .then((res) => {
+                                setScanRuns(res.scanRuns);
+                              })
+                              .catch(() => {
+                                // Ignore scan prefetch error
+                              });
                             goToStep(4);
                           }}
                         >
@@ -1185,13 +1396,14 @@ export function AuthSetupView({
                       </div>
                     </div>
                   ) : wizardStep === 4 ? (
-                    <div className="space-y-5">
+                    <div className="space-y-4">
                       <p className="text-xs sm:text-sm text-studio-muted leading-relaxed">
-                        Liest alle Künstler-, Album- und ReplayGain-Tags aus und
-                        erzeugt hochauflösende Cover-Vorschauen.
+                        Liest alle Künstler-, Album- und ReplayGain-Tags aus,
+                        erzeugt Cover-Vorschauen und überwacht neue Dateien
+                        automatisch.
                       </p>
 
-                      <div className="rounded-2xl bg-black/25 border border-white/[0.08] p-4 flex items-center justify-between gap-4">
+                      <div className="rounded-2xl bg-[var(--sn-bg-elevated)] border border-[var(--sn-border-subtle)] p-4 flex items-center justify-between gap-4">
                         <div>
                           <p className="text-sm font-semibold text-white">
                             {String(libraries.length)} Musikordner verbunden
@@ -1211,6 +1423,66 @@ export function AuthSetupView({
                         </Button>
                       </div>
 
+                      <div className="rounded-2xl bg-[var(--sn-bg-elevated)] border border-[var(--sn-border-subtle)] p-3.5 space-y-3 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setWatcherEnabled((prev) => !prev);
+                          }}
+                          className="w-full flex items-center justify-between gap-3 text-left cursor-pointer"
+                        >
+                          <div>
+                            <p className="font-semibold text-white">
+                              Ordner-Überwachung (Auto-Sync)
+                            </p>
+                            <p className="text-[11px] text-studio-muted">
+                              Erkennt neue oder geänderte Audiodateien
+                              automatisch im Hintergrund.
+                            </p>
+                          </div>
+                          <span
+                            className={`font-semibold shrink-0 ${
+                              watcherEnabled
+                                ? 'text-brand'
+                                : 'text-studio-muted'
+                            }`}
+                          >
+                            {watcherEnabled ? 'Aktiv' : 'Aus'}
+                          </span>
+                        </button>
+
+                        <div className="pt-2 border-t border-[var(--sn-border-subtle)] space-y-1.5">
+                          <p className="font-semibold text-white">
+                            Periodischer Abgleich
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {(
+                              [
+                                { minutes: 0, label: 'Aus' },
+                                { minutes: 15, label: 'Alle 15 Min.' },
+                                { minutes: 60, label: 'Stündlich' },
+                                { minutes: 360, label: 'Alle 6 Std.' },
+                              ] as const
+                            ).map((preset) => (
+                              <button
+                                key={preset.minutes}
+                                type="button"
+                                onClick={() => {
+                                  setScheduleIntervalMinutes(preset.minutes);
+                                }}
+                                className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition cursor-pointer ${
+                                  scheduleIntervalMinutes === preset.minutes
+                                    ? 'bg-brand border-brand text-white'
+                                    : 'bg-[var(--sn-bg-interactive)] border-[var(--sn-border-subtle)] text-white hover:opacity-90'
+                                }`}
+                              >
+                                {preset.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
                       {scanError ? (
                         <p
                           role="alert"
@@ -1221,13 +1493,13 @@ export function AuthSetupView({
                       ) : null}
 
                       {scanRuns.length > 0 ? (
-                        <div className="space-y-2 rounded-2xl bg-black/25 border border-white/[0.08] p-3.5 text-xs">
+                        <div className="space-y-2 rounded-2xl bg-[var(--sn-bg-elevated)] border border-[var(--sn-border-subtle)] p-3.5 text-xs">
                           {scanRuns.slice(0, 2).map((run) => (
                             <div
                               key={run.id}
                               className="flex items-center justify-between gap-2"
                             >
-                              <span className="font-semibold text-emerald-400">
+                              <span className="sn-text-success font-semibold">
                                 ✓ {run.status}
                               </span>
                               <span className="text-studio-light sn-tabular">
@@ -1239,7 +1511,7 @@ export function AuthSetupView({
                         </div>
                       ) : null}
 
-                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.07]">
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--sn-border-subtle)]">
                         <Button
                           type="button"
                           variant="ghost"
@@ -1251,11 +1523,12 @@ export function AuthSetupView({
                         </Button>
                         <Button
                           variant="primary"
+                          disabled={isSavingSync}
                           onClick={() => {
-                            goToStep(5);
+                            void handleContinueFromStep4();
                           }}
                         >
-                          Weiter →
+                          {isSavingSync ? 'Speichere…' : 'Weiter →'}
                         </Button>
                       </div>
                     </div>

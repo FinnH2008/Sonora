@@ -89,7 +89,7 @@ export function IconButton({
   const baseVariant =
     variant === 'surface' ? 'sn-icon-btn-surface' : 'sn-icon-btn-ghost';
   const activeClass = active ? 'sn-icon-btn-active' : '';
-  const resolvedLabel = label ?? ariaLabel ?? 'Button';
+  const resolvedLabel = label ?? ariaLabel ?? 'Schaltfläche';
 
   return (
     <button
@@ -471,7 +471,7 @@ export function Cover({
     <div
       className={`relative shrink-0 select-none overflow-hidden ring-1 ring-white/10 bg-studio-elevated ${sizeClasses} ${className}`.trim()}
       aria-label={
-        subtitle ? `${title} by ${subtitle} cover art` : `${title} cover art`
+        subtitle ? `${title} von ${subtitle} Cover` : `${title} Cover`
       }
       role="img"
       data-cover-src={src ?? imageUrl ?? undefined}
@@ -546,7 +546,7 @@ export function Cover({
             >
               <div className="flex items-center justify-between">
                 <span className="text-[9px] font-semibold uppercase tracking-[0.16em] text-white/75">
-                  {subtitle ? subtitle.slice(0, 20) : 'Sonora Music'}
+                  {subtitle ? subtitle.slice(0, 20) : 'Sonora Musik'}
                 </span>
                 <span
                   className="h-2 w-2 rounded-full"
@@ -635,21 +635,17 @@ export function HiResBadge({
         'Hi-Res Lossless Audio (unkomprimierter Bit-Perfect Studio-Stream)'
       }
       className={`inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider sn-tabular shrink-0 border transition-all duration-300 ${
-        active
-          ? 'sn-hires-active bg-amber-400/20 border-amber-300/65 text-amber-200'
-          : 'bg-amber-400/12 border-amber-400/30 text-amber-300/90'
+        active ? 'sn-hires-active sn-hires-badge--active' : 'sn-hires-badge'
       }`}
     >
       {active ? (
         <span className="relative flex h-1.5 w-1.5 shrink-0" aria-hidden="true">
-          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-300 opacity-75" />
-          <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-amber-300" />
+          <span className="sn-hires-dot animate-ping absolute inline-flex h-full w-full rounded-full opacity-75" />
+          <span className="sn-hires-dot relative inline-flex rounded-full h-1.5 w-1.5" />
         </span>
       ) : null}
       <svg
-        className={`w-2.5 h-2.5 text-amber-300 shrink-0 ${
-          active ? 'sn-hires-wave' : ''
-        }`}
+        className={`w-2.5 h-2.5 shrink-0 ${active ? 'sn-hires-wave' : ''}`}
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
@@ -698,7 +694,7 @@ export function TrackRow({
   index,
   title,
   artist,
-  album = 'Studio Master',
+  album = 'Studio-Master',
   coverSrc,
   codec,
   codecBadge,
@@ -772,7 +768,7 @@ export function TrackRow({
         <button
           type="button"
           onClick={handlePlay}
-          aria-label={isPlaying ? `Pause ${title}` : `Play ${title}`}
+          aria-label={isPlaying ? `${title} pausieren` : `${title} abspielen`}
           className="sn-row-btn flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg py-0.5 text-left"
         >
           <Cover
@@ -826,8 +822,8 @@ export function TrackRow({
           <IconButton
             label={
               resolvedStarred
-                ? `Remove ${title} from favorites`
-                : `Favorite ${title}`
+                ? `${title} aus Favoriten entfernen`
+                : `${title} favorisieren`
             }
             active={resolvedStarred}
             onClick={handleStar}
@@ -837,7 +833,7 @@ export function TrackRow({
               className={`text-sm leading-none ${
                 resolvedStarred
                   ? 'text-brand'
-                  : 'text-studio-muted opacity-0 group-hover:opacity-100'
+                  : 'sn-hover-reveal text-studio-muted opacity-0 group-hover:opacity-100'
               }`}
             >
               {resolvedStarred ? '♥' : '♡'}
@@ -850,7 +846,10 @@ export function TrackRow({
         </span>
 
         {onAddToQueue && (
-          <IconButton label={`Queue ${title}`} onClick={onAddToQueue}>
+          <IconButton
+            label={`${title} in die Warteschlange`}
+            onClick={onAddToQueue}
+          >
             <span aria-hidden="true" className="text-xs font-medium">
               +
             </span>
@@ -928,15 +927,15 @@ export function Sheet({
       >
         <div className="sn-hairline-b flex items-center justify-between gap-4 pb-4">
           <div>
-            <p className="sn-text-muted text-xs">Now Playing Sheet</p>
+            <p className="sn-text-muted text-xs">Aktuelle Wiedergabe</p>
             <h2 className="sn-text-primary text-base font-semibold">{title}</h2>
           </div>
           <Button
             variant="secondary"
             onClick={onClose}
-            ariaLabel="Collapse player sheet"
+            ariaLabel="Player-Ansicht schließen"
           >
-            Collapse
+            Schließen
           </Button>
         </div>
         <div className="mt-6">{children}</div>
@@ -1196,9 +1195,9 @@ export function ErrorState({
   return (
     <div
       role="alert"
-      className={`flex flex-col items-center gap-2 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-8 text-center ${className ?? ''}`}
+      className={`flex flex-col items-center gap-2 rounded-2xl border border-[var(--sn-danger)]/35 bg-[var(--sn-danger)]/10 p-8 text-center ${className ?? ''}`}
     >
-      <p className="text-sm font-semibold text-rose-300">{title}</p>
+      <p className="sn-text-danger text-sm font-semibold">{title}</p>
       {message ? (
         <p className="sn-text-secondary max-w-md text-xs leading-relaxed">
           {message}

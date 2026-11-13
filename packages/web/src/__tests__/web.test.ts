@@ -85,9 +85,9 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(formatDurationSeconds(3725)).toBe('1:02:05');
     expect(formatDurationSeconds(-5)).toBe('00:00');
 
-    expect(formatDurationAccessible(0)).toBe('0 seconds');
-    expect(formatDurationAccessible(45)).toBe('45 seconds');
-    expect(formatDurationAccessible(102)).toBe('1 minute 42 seconds');
+    expect(formatDurationAccessible(0)).toBe('0 Sekunden');
+    expect(formatDurationAccessible(45)).toBe('45 Sekunden');
+    expect(formatDurationAccessible(102)).toBe('1 Minute 42 Sekunden');
   });
 
   it('clamps and steps slider values within bounds', () => {
@@ -237,6 +237,11 @@ describe('@sonora/web api client, design system & playback engine', () => {
       category: 'Mediathek',
       sectionLabel: 'Alben',
       detailLabel: 'Nachtflug in 96kHz',
+    });
+    expect(resolveStudioBreadcrumb('folders')).toEqual({
+      category: 'Mediathek',
+      sectionLabel: 'Ordner',
+      detailLabel: null,
     });
     expect(resolveStudioBreadcrumb('jam')).toEqual({
       category: 'Live & Studio',
@@ -491,6 +496,8 @@ describe('@sonora/web api client, design system & playback engine', () => {
       aiBaseUrl: 'http://192.168.1.50:11434/v1',
       aiModel: 'qwen2.5:7b',
       aiTimeoutMs: 120_000,
+      scanWatcherEnabled: true,
+      scanScheduleIntervalMinutes: 0,
     });
   });
 });

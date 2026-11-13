@@ -12,6 +12,8 @@ export interface AdminSettingsFormValues {
   aiBaseUrl: string;
   aiModel: string;
   aiTimeoutMs: number;
+  scanWatcherEnabled: boolean;
+  scanScheduleIntervalMinutes: number;
 }
 
 const VALID_FORMATS = new Set<AdminTranscodeFormat>(['opus', 'mp3', 'raw']);
@@ -28,6 +30,8 @@ export const DEFAULT_ADMIN_SETTINGS_FORM: AdminSettingsFormValues = {
   aiBaseUrl: 'http://127.0.0.1:11434/v1',
   aiModel: 'llama3.2',
   aiTimeoutMs: 15000,
+  scanWatcherEnabled: true,
+  scanScheduleIntervalMinutes: 0,
 };
 
 function parseBooleanSetting(value: unknown): boolean | undefined {
@@ -84,6 +88,12 @@ export function extractAdminSettingsDefaults(
   const rawAiBaseUrl = byKey.get('ai.base_url');
   const rawAiModel = byKey.get('ai.model');
   const rawAiTimeout = parseNumberSetting(byKey.get('ai.timeout_ms'));
+  const rawWatcherEnabled = parseBooleanSetting(
+    byKey.get('scan.watcher_enabled'),
+  );
+  const rawScheduleMinutes = parseNumberSetting(
+    byKey.get('scan.schedule_interval_minutes'),
+  );
 
   return {
     transcodeFormat: isTranscodeFormat(rawFormat)
@@ -109,5 +119,11 @@ export function extractAdminSettingsDefaults(
       rawAiTimeout !== undefined
         ? Math.max(500, Math.min(120_000, Math.round(rawAiTimeout)))
         : DEFAULT_ADMIN_SETTINGS_FORM.aiTimeoutMs,
+    scanWatcherEnabled:
+      rawWatcherEnabled ?? DEFAULT_ADMIN_SETTINGS_FORM.scanWatcherEnabled,
+    scanScheduleIntervalMinutes:
+      rawScheduleMinutes !== undefined
+        ? Math.max(0, Math.min(10080, Math.round(rawScheduleMinutes)))
+        : DEFAULT_ADMIN_SETTINGS_FORM.scanScheduleIntervalMinutes,
   };
 }

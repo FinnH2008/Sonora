@@ -1,5 +1,6 @@
 import type {
   AdminAnalysisStatus,
+  AdminFsRootsResponse,
   AiPlaylistsStatusResponse,
   Album,
   AlbumDetailResponse,
@@ -10,6 +11,8 @@ import type {
   AuditLogEntry,
   BuildMixRequest,
   BuildMixResponse,
+  CatalogSortBy,
+  ContinueListeningItem,
   CreateCustomAudioPresetRequest,
   CreateJamSessionRequest,
   CreateLibraryRequest,
@@ -19,6 +22,8 @@ import type {
   Favorite,
   FavoriteEntityType,
   FavoritesResponse,
+  FolderBrowseResponse,
+  FsMountRoot,
   GenerateAiPlaylistRequest,
   GenerateAiPlaylistResponse,
   GenreSummary,
@@ -29,6 +34,7 @@ import type {
   JamSuggestion,
   JoinPartyGuestRequest,
   Library,
+  LibraryPublicSummary,
   ListeningStatsResponse,
   ManagePartyGuestRequest,
   PaginatedResponse,
@@ -44,6 +50,8 @@ import type {
   RecordPlayRequest,
   ResolveJamSuggestionRequest,
   RoleName,
+  SavePlaybackProgressRequest,
+  SaveUserPlayQueueRequest,
   ScanRun,
   ScrobbleFlushResponse,
   ScrobbleStatusResponse,
@@ -59,15 +67,27 @@ import type {
   TrackAudioFeatures,
   TrackDetailResponse,
   TrackLyricsResponse,
+  TrackPlaybackProgress,
   TrackRadioResponse,
   UpdateCustomAudioPresetRequest,
+  UpdateLibraryRequest,
   UpdatePartyPermissionsRequest,
   UpdatePlaylistRequest,
   UpdateSmartPlaylistRequest,
   UpdateUserScrobbleSettingsRequest,
+  UserPlayQueueState,
   UserRatingsResponse,
   UserTrackRating,
 } from '@sonora/core';
+
+export type {
+  CatalogSortBy,
+  ContinueListeningItem,
+  FolderBrowseResponse,
+  FsMountRoot,
+  LibraryPublicSummary,
+  UserPlayQueueState,
+};
 
 export interface PublicUserDto {
   id: string;
@@ -109,12 +129,20 @@ export interface AdminBrowseDirectoryDto {
 }
 
 export interface AdminBrowseFsResponseDto {
+  rootId?: string;
   mediaRoot: string;
   currentPath: string;
   relativePath: string;
   parentRelativePath: string | null;
   audioFileCount: number;
   directories: AdminBrowseDirectoryDto[];
+}
+
+export interface AdminSyncStatusDto {
+  watcherEnabled: boolean;
+  watchedLibrariesCount: number;
+  watchedDirectoryCount: number;
+  scheduleIntervalMinutes: number;
 }
 
 export interface AdminApiKeyDto extends PublicApiKeyDto {
@@ -262,7 +290,7 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
   }
 
   function buildQuery(
-    params: Record<string, string | number | undefined>,
+    params: Record<string, string | number | boolean | undefined>,
   ): string {
     const search = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) {
@@ -377,13 +405,36 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
     },
 
     // Catalog
+    listLibraries(): Promise<{ libraries: LibraryPublicSummary[] }> {
+      return requestJson<{ libraries: LibraryPublicSummary[] }>(
+        '/api/v1/libraries',
+      );
+    },
+
+    browseFolders(params?: {
+      libraryId?: string | undefined;
+      path?: string | undefined;
+    }): Promise<FolderBrowseResponse> {
+      const qs = buildQuery({
+        libraryId: params?.libraryId,
+        path: params?.path,
+      });
+      return requestJson<FolderBrowseResponse>(`/api/v1/folders${qs}`);
+    },
+
     listArtists(params?: {
       cursor?: string | undefined;
       limit?: number | undefined;
+      libraryId?: string | undefined;
+      q?: string | undefined;
+      sortBy?: CatalogSortBy | undefined;
     }): Promise<PaginatedResponse<Artist>> {
       const qs = buildQuery({
         cursor: params?.cursor,
         limit: params?.limit,
+        libraryId: params?.libraryId,
+        q: params?.q,
+        sortBy: params?.sortBy,
       });
       return requestJson<PaginatedResponse<Artist>>(`/api/v1/artists${qs}`);
     },
@@ -399,12 +450,22 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       limit?: number | undefined;
       artistId?: string | undefined;
       genreId?: string | undefined;
+      libraryId?: string | undefined;
+      q?: string | undefined;
+      year?: number | undefined;
+      isCompilation?: boolean | undefined;
+      sortBy?: CatalogSortBy | undefined;
     }): Promise<PaginatedResponse<Album>> {
       const qs = buildQuery({
         cursor: params?.cursor,
         limit: params?.limit,
         artistId: params?.artistId,
         genreId: params?.genreId,
+        libraryId: params?.libraryId,
+        q: params?.q,
+        year: params?.year,
+        isCompilation: params?.isCompilation,
+        sortBy: params?.sortBy,
       });
       return requestJson<PaginatedResponse<Album>>(`/api/v1/albums${qs}`);
     },
@@ -421,6 +482,9 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       albumId?: string | undefined;
       artistId?: string | undefined;
       genreId?: string | undefined;
+      libraryId?: string | undefined;
+      q?: string | undefined;
+      sortBy?: CatalogSortBy | undefined;
     }): Promise<PaginatedResponse<Track>> {
       const qs = buildQuery({
         cursor: params?.cursor,
@@ -428,6 +492,9 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
         albumId: params?.albumId,
         artistId: params?.artistId,
         genreId: params?.genreId,
+        libraryId: params?.libraryId,
+        q: params?.q,
+        sortBy: params?.sortBy,
       });
       return requestJson<PaginatedResponse<Track>>(`/api/v1/tracks${qs}`);
     },
@@ -501,12 +568,17 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       );
     },
 
-    listGenres(): Promise<{ genres: GenreSummary[] }> {
-      return requestJson<{ genres: GenreSummary[] }>('/api/v1/genres');
+    listGenres(libraryId?: string): Promise<{ genres: GenreSummary[] }> {
+      const qs = buildQuery({ libraryId });
+      return requestJson<{ genres: GenreSummary[] }>(`/api/v1/genres${qs}`);
     },
 
-    search(q: string, limit?: number): Promise<SearchResponse> {
-      const qs = buildQuery({ q, limit });
+    search(
+      q: string,
+      limit?: number,
+      libraryId?: string,
+    ): Promise<SearchResponse> {
+      const qs = buildQuery({ q, limit, libraryId });
       return requestJson<SearchResponse>(`/api/v1/search${qs}`);
     },
 
@@ -696,9 +768,43 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       return requestJson<PlayHistoryResponse>(`/api/v1/history${qs}`);
     },
 
+    listContinueListening(
+      limit?: number,
+    ): Promise<{ items: ContinueListeningItem[] }> {
+      const qs = buildQuery({ limit });
+      return requestJson<{ items: ContinueListeningItem[] }>(
+        `/api/v1/history/continue${qs}`,
+      );
+    },
+
+    savePlaybackProgress(
+      body: SavePlaybackProgressRequest,
+    ): Promise<{ progress: TrackPlaybackProgress }> {
+      return requestJson<{ progress: TrackPlaybackProgress }>(
+        '/api/v1/history/progress',
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+        },
+      );
+    },
+
     recordPlay(body: RecordPlayRequest): Promise<{ entry: PlayHistoryEntry }> {
       return requestJson<{ entry: PlayHistoryEntry }>('/api/v1/history', {
         method: 'POST',
+        body: JSON.stringify(body),
+      });
+    },
+
+    getPlayerState(): Promise<UserPlayQueueState> {
+      return requestJson<UserPlayQueueState>('/api/v1/player/state');
+    },
+
+    savePlayerState(
+      body: SaveUserPlayQueueRequest,
+    ): Promise<UserPlayQueueState> {
+      return requestJson<UserPlayQueueState>('/api/v1/player/state', {
+        method: 'PUT',
         body: JSON.stringify(body),
       });
     },
@@ -1007,6 +1113,15 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       return `${baseUrl}/api/v1/cover/${encodeURIComponent(id)}${qs}`;
     },
 
+    getPartyCoverUrl(
+      inviteCode: string,
+      id: string,
+      size: '128' | '256' | '512' | 'original' = '512',
+    ): string {
+      const qs = buildQuery({ size });
+      return `${baseUrl}/api/v1/party/${encodeURIComponent(inviteCode)}/cover/${encodeURIComponent(id)}${qs}`;
+    },
+
     getStreamUrl(
       trackId: string,
       params?: { format?: 'raw' | 'opus' | 'mp3' | 'aac'; maxBitrate?: number },
@@ -1046,8 +1161,15 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
     },
 
     // Admin
-    adminBrowseFs(subpath?: string): Promise<AdminBrowseFsResponseDto> {
-      const qs = buildQuery({ path: subpath });
+    adminDiscoverFsRoots(): Promise<AdminFsRootsResponse> {
+      return requestJson<AdminFsRootsResponse>('/api/v1/admin/fs/roots');
+    },
+
+    adminBrowseFs(
+      subpath?: string,
+      root?: string,
+    ): Promise<AdminBrowseFsResponseDto> {
+      const qs = buildQuery({ path: subpath, root });
       return requestJson<AdminBrowseFsResponseDto>(
         `/api/v1/admin/fs/browse${qs}`,
       );
@@ -1068,13 +1190,15 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
 
     adminUpdateLibrary(
       libraryId: string,
-      isEnabled: boolean,
+      update: UpdateLibraryRequest | boolean,
     ): Promise<{ library: Library }> {
+      const body: UpdateLibraryRequest =
+        typeof update === 'boolean' ? { isEnabled: update } : update;
       return requestJson<{ library: Library }>(
         `/api/v1/admin/libraries/${encodeURIComponent(libraryId)}`,
         {
           method: 'PATCH',
-          body: JSON.stringify({ isEnabled }),
+          body: JSON.stringify(body),
         },
       );
     },
@@ -1106,10 +1230,12 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
     adminListScans(): Promise<{
       scanRuns: ScanRun[];
       activeProgress: Record<string, ScanProgressDto>;
+      syncStatus?: AdminSyncStatusDto | null;
     }> {
       return requestJson<{
         scanRuns: ScanRun[];
         activeProgress: Record<string, ScanProgressDto>;
+        syncStatus?: AdminSyncStatusDto | null;
       }>('/api/v1/admin/scans');
     },
 

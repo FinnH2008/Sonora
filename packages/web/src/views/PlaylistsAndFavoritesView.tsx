@@ -91,11 +91,13 @@ function createDefaultCondition(
 }
 
 export function PlaylistsView({
+  libraryId,
   currentUserId,
   playlists,
   favoriteTrackIds,
   onToggleFavoriteTrack,
 }: {
+  libraryId?: string | undefined;
   currentUserId: string;
   playlists: Playlist[];
   favoriteTrackIds: Set<string>;
@@ -109,7 +111,7 @@ export function PlaylistsView({
     albums: allCatalogAlbums,
     tracks: allCatalogTracks,
     metaByTrackId,
-  } = useCatalogLookup();
+  } = useCatalogLookup(libraryId);
 
   const [subTab, setSubTab] = useState<PlaylistsSubTab>('standard');
 
@@ -186,7 +188,7 @@ export function PlaylistsView({
     queryFn: () => sonoraApi.getAiPlaylistsStatus(),
   });
   const [aiPrompt, setAiPrompt] = useState(
-    'Late-night ambient & modern classical piano under 105 BPM',
+    'Ruhiger Ambient & modernes Klavier unter 105 BPM',
   );
   const [aiLimit, setAiLimit] = useState<number>(25);
   const [aiSaveAs, setAiSaveAs] = useState<AiPlaylistSaveMode>('none');
@@ -197,12 +199,46 @@ export function PlaylistsView({
   const [isGeneratingAi, setIsGeneratingAi] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
 
+  function translateSmartSortLabel(sortBy: SmartPlaylistSortBy): string {
+    switch (sortBy) {
+      case 'recently_added':
+        return 'Zuletzt hinzugefügt';
+      case 'title_asc':
+        return 'Titel (A–Z)';
+      case 'year_desc':
+        return 'Erscheinungsjahr';
+      case 'rating_desc':
+        return 'Bewertung';
+      case 'play_count_desc':
+        return 'Wiedergaben';
+      case 'bpm_desc':
+        return 'Tempo (BPM ↓)';
+      case 'bpm_asc':
+        return 'Tempo (BPM ↑)';
+      case 'energy_desc':
+        return 'Energie';
+      case 'danceability_desc':
+        return 'Tanzbarkeit';
+    }
+  }
+
+  function translateMixOrderMode(mode: MixOrderMode): string {
+    switch (mode) {
+      case 'harmonic_flow':
+        return 'Harmonischer Flow';
+      case 'interleaved':
+        return 'Künstler-Mix';
+      case 'high_energy':
+        return 'Hohe Energie zuerst';
+    }
+  }
+
   async function handleGenerateAiPlaylist(e: FormEvent) {
     e.preventDefault();
     setAiError(null);
     const trimmed = aiPrompt.trim();
     if (trimmed.length < 3) {
-      const msg = 'Enter a natural-language description (at least 3 chars).';
+      const msg = 'Bitte mindestens 3 Zeichen für die Beschreibung eingeben.';
       setAiError(msg);
       pushToast(msg, 'danger');
       return;
@@ -223,12 +259,14 @@ export function PlaylistsView({
         await queryClient.invalidateQueries({ queryKey: ['playlists'] });
       }
       pushToast(
-        `Translated "${res.translation.name}" (${String(res.tracks.length)} tracks via ${res.translation.strategy.kind})`,
+        `Übersetzt: „${res.translation.name}“ (${String(res.tracks.length)} Titel)`,
         'success',
       );
     } catch (err) {
       const msg =
-        err instanceof Error ? err.message : 'Failed to generate AI playlist';
+        err instanceof Error
+          ? err.message
+          : 'KI-Playlist konnte nicht erstellt werden';
       setAiError(msg);
       pushToast(msg, 'danger');
     } finally {
@@ -248,7 +286,7 @@ export function PlaylistsView({
 
   async function handlePreviewSmartRules() {
     if (smartConditions.length === 0) {
-      pushToast('Add at least one rule condition first', 'danger');
+      pushToast('Bitte zuerst mindestens eine Regel hinzufügen', 'danger');
       return;
     }
     setIsPreviewingSmart(true);
@@ -257,12 +295,14 @@ export function PlaylistsView({
       const res = await sonoraApi.previewSmartPlaylist(rules);
       setPreviewTracks(res.tracks);
       pushToast(
-        `Evaluated rules safely in SQL: ${String(res.tracks.length)} matching tracks`,
+        `SQL-Regeln ausgewertet: ${String(res.tracks.length)} passende Titel`,
         'success',
       );
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : 'Failed to preview smart playlist',
+        err instanceof Error
+          ? err.message
+          : 'Vorschau der Smart-Playlist fehlgeschlagen',
         'danger',
       );
     } finally {
@@ -274,11 +314,11 @@ export function PlaylistsView({
     e.preventDefault();
     const trimmed = smartName.trim();
     if (!trimmed) {
-      pushToast('Smart Playlist name is required', 'danger');
+      pushToast('Name der Smart-Playlist ist erforderlich', 'danger');
       return;
     }
     if (smartConditions.length === 0) {
-      pushToast('Add at least one rule condition', 'danger');
+      pushToast('Bitte mindestens eine Regel hinzufügen', 'danger');
       return;
     }
     setIsSavingSmart(true);
@@ -296,12 +336,14 @@ export function PlaylistsView({
       setSelectedSmartId(created.smartPlaylist.id);
       setPreviewTracks(created.tracks);
       pushToast(
-        `Saved Smart Playlist "${created.smartPlaylist.name}" (${String(created.tracks.length)} tracks)`,
+        `Smart-Playlist „${created.smartPlaylist.name}“ gespeichert (${String(created.tracks.length)} Titel)`,
         'success',
       );
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : 'Failed to save smart playlist',
+        err instanceof Error
+          ? err.message
+          : 'Smart-Playlist konnte nicht gespeichert werden',
         'danger',
       );
     } finally {
@@ -316,10 +358,12 @@ export function PlaylistsView({
         setSelectedSmartId(null);
       }
       await queryClient.invalidateQueries({ queryKey: ['smart-playlists'] });
-      pushToast(`Deleted Smart Playlist "${sp.name}"`, 'info');
+      pushToast(`Smart-Playlist „${sp.name}“ gelöscht`, 'info');
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : 'Failed to delete smart playlist',
+        err instanceof Error
+          ? err.message
+          : 'Smart-Playlist konnte nicht gelöscht werden',
         'danger',
       );
     }
@@ -327,7 +371,10 @@ export function PlaylistsView({
 
   async function handleBuildMix() {
     if (selectedMixArtistIds.length === 0 && selectedMixAlbumIds.length === 0) {
-      pushToast('Select at least one artist or album seed', 'danger');
+      pushToast(
+        'Bitte mindestens einen Künstler oder ein Album als Basis auswählen',
+        'danger',
+      );
       return;
     }
     setIsBuildingMix(true);
@@ -341,12 +388,12 @@ export function PlaylistsView({
       });
       setBuiltMixItems(res.items);
       pushToast(
-        `Built Studio Mix (${String(res.items.length)} tracks, ${mixOrderMode.replace('_', ' ')})`,
+        `Studio-Mix erstellt (${String(res.items.length)} Titel · ${translateMixOrderMode(mixOrderMode)})`,
         'success',
       );
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : 'Failed to build mix',
+        err instanceof Error ? err.message : 'Mix konnte nicht erstellt werden',
         'danger',
       );
     } finally {
@@ -358,7 +405,7 @@ export function PlaylistsView({
     e.preventDefault();
     const trimmed = newName.trim();
     if (!trimmed) {
-      pushToast('Playlist name is required', 'danger');
+      pushToast('Playlist-Name ist erforderlich', 'danger');
       return;
     }
     setIsCreating(true);
@@ -373,10 +420,12 @@ export function PlaylistsView({
       setNewIsPublic(false);
       await queryClient.invalidateQueries({ queryKey: ['playlists'] });
       setSelectedPlaylistId(created.playlist.id);
-      pushToast(`Created playlist "${created.playlist.name}"`, 'success');
+      pushToast(`Playlist „${created.playlist.name}“ erstellt`, 'success');
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : 'Failed to create playlist',
+        err instanceof Error
+          ? err.message
+          : 'Playlist konnte nicht erstellt werden',
         'danger',
       );
     } finally {
@@ -391,10 +440,12 @@ export function PlaylistsView({
         setSelectedPlaylistId(null);
       }
       await queryClient.invalidateQueries({ queryKey: ['playlists'] });
-      pushToast(`Deleted playlist "${name}"`, 'info');
+      pushToast(`Playlist „${name}“ gelöscht`, 'info');
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : 'Failed to delete playlist',
+        err instanceof Error
+          ? err.message
+          : 'Playlist konnte nicht gelöscht werden',
         'danger',
       );
     }
@@ -407,12 +458,14 @@ export function PlaylistsView({
       });
       await queryClient.invalidateQueries({ queryKey: ['playlists'] });
       pushToast(
-        `Playlist is now ${!playlist.isPublic ? 'public' : 'private'}`,
+        `Playlist ist jetzt ${!playlist.isPublic ? 'öffentlich' : 'privat'}`,
         'success',
       );
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : 'Failed to update playlist',
+        err instanceof Error
+          ? err.message
+          : 'Playlist konnte nicht aktualisiert werden',
         'danger',
       );
     }
@@ -424,10 +477,12 @@ export function PlaylistsView({
       await queryClient.invalidateQueries({
         queryKey: ['playlists', 'detail', playlistId],
       });
-      pushToast('Track added to playlist', 'success');
+      pushToast('Titel zur Playlist hinzugefügt', 'success');
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : 'Failed to add track',
+        err instanceof Error
+          ? err.message
+          : 'Titel konnte nicht hinzugefügt werden',
         'danger',
       );
     }
@@ -439,10 +494,12 @@ export function PlaylistsView({
       await queryClient.invalidateQueries({
         queryKey: ['playlists', 'detail', playlistId],
       });
-      pushToast('Track removed from playlist', 'info');
+      pushToast('Titel aus Playlist entfernt', 'info');
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : 'Failed to remove track',
+        err instanceof Error
+          ? err.message
+          : 'Titel konnte nicht entfernt werden',
         'danger',
       );
     }
@@ -468,7 +525,9 @@ export function PlaylistsView({
       });
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : 'Failed to reorder tracks',
+        err instanceof Error
+          ? err.message
+          : 'Reihenfolge konnte nicht geändert werden',
         'danger',
       );
     }
@@ -483,15 +542,14 @@ export function PlaylistsView({
 
   return (
     <div className="space-y-6">
-      {/* Sub-navigation between Standard Playlists, Rule-Based Smart Playlists, and Mix Builder */}
       <div className="sn-surface flex flex-wrap items-center justify-between gap-3 p-4">
         <div>
           <h2 className="text-lg font-bold">
-            Playlists, Smart Rules & Studio Mix Builder
+            Playlists, Smart-Regeln &amp; Studio Mix-Builder
           </h2>
           <p className="sn-text-secondary text-xs">
-            Curate manual playlists, evaluate dynamic SQL smart playlists, or
-            blend multi-artist/album mixes with acoustic embeddings.
+            Erstelle manuelle Playlists, werte dynamische SQL-Smart-Playlists
+            aus oder mische Künstler &amp; Alben per Audio-Analyse.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -501,7 +559,7 @@ export function PlaylistsView({
               setSubTab('standard');
             }}
           >
-            Standard Playlists ({String(playlists.length)})
+            Standard-Playlists ({String(playlists.length)})
           </Button>
           <Button
             variant={subTab === 'smart' ? 'primary' : 'secondary'}
@@ -509,7 +567,7 @@ export function PlaylistsView({
               setSubTab('smart');
             }}
           >
-            Smart Playlists ({String(smartPlaylists.length)})
+            Smart-Playlists ({String(smartPlaylists.length)})
           </Button>
           <Button
             variant={subTab === 'mix' ? 'primary' : 'secondary'}
@@ -517,7 +575,7 @@ export function PlaylistsView({
               setSubTab('mix');
             }}
           >
-            Mix Builder
+            Mix-Builder
           </Button>
           <Button
             variant={subTab === 'ai' ? 'primary' : 'secondary'}
@@ -525,7 +583,7 @@ export function PlaylistsView({
               setSubTab('ai');
             }}
           >
-            AI Playlist (Local LLM)
+            KI-Playlist (Lokales LLM)
           </Button>
         </div>
       </div>
@@ -540,10 +598,10 @@ export function PlaylistsView({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="sn-text-accent text-xs font-semibold uppercase tracking-widest">
-                  OpenAI-Compatible Local LLM (Ollama)
+                  OpenAI-kompatibles lokales LLM (Ollama)
                 </p>
                 <h3 className="text-base font-bold">
-                  Natural-Language Playlist Translator
+                  Playlist-Assistent in natürlicher Sprache
                 </h3>
               </div>
               <span
@@ -554,39 +612,42 @@ export function PlaylistsView({
                 }`}
               >
                 {aiStatusQuery.data?.enabled
-                  ? `Enabled · ${aiStatusQuery.data.model}`
-                  : 'Off by Default'}
+                  ? `Aktiv · ${aiStatusQuery.data.model}`
+                  : 'Standardmäßig aus'}
               </span>
             </div>
 
             <p className="sn-text-secondary text-xs">
-              Translates your description into a validated Smart Playlist rule
-              AST or ranked query over your own library. Raw file paths, other
-              users&apos; data, and free-form SQL are never exposed.
+              Übersetzt deine Beschreibung in einen geprüften
+              Smart-Playlist-Regelbaum oder eine gewichtete Abfrage über deine
+              eigene Mediathek. Dateipfade, fremde Nutzerdaten und freies SQL
+              werden niemals weitergegeben.
             </p>
 
             {!aiStatusQuery.data?.enabled ? (
-              <div className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-3.5 text-xs">
+              <div className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] p-3.5 text-xs">
                 <p className="font-semibold">
-                  Local LLM Playlists are currently disabled (off by default).
+                  Lokale KI-Playlists sind aktuell deaktiviert (standardmäßig
+                  aus).
                 </p>
                 <p className="sn-text-secondary mt-1">
-                  An administrator can enable <code>ai.enabled</code> and
-                  configure the local Ollama / OpenAI-compatible endpoint in{' '}
-                  <strong>Admin &rarr; Server Settings</strong>.
+                  Ein Administrator kann <code>ai.enabled</code> und den lokalen
+                  Ollama- bzw. OpenAI-kompatiblen Endpunkt unter{' '}
+                  <strong>Admin Studio → Server-Einstellungen</strong>{' '}
+                  aktivieren.
                 </p>
               </div>
             ) : null}
 
             <div className="space-y-1.5">
               <p className="sn-text-muted text-[11px] font-semibold uppercase">
-                Quick Studio Prompts
+                Schnell-Prompts
               </p>
               <div className="flex flex-wrap gap-1.5">
                 {[
-                  'Late-night ambient & modern classical piano under 105 BPM',
-                  'Upbeat electronic studio cuts >= 120 BPM from 2020 onwards',
-                  'C major acoustic piano tracks with calm energy',
+                  'Ruhiger Ambient & modernes Klavier unter 105 BPM',
+                  'Treibende Elektronik ab 120 BPM ab 2020',
+                  'Akustisches Klavier in C-Dur mit ruhiger Energie',
                 ].map((sample) => (
                   <Button
                     key={sample}
@@ -602,8 +663,8 @@ export function PlaylistsView({
             </div>
 
             <Input
-              label="Natural-Language Music Prompt"
-              placeholder="Describe mood, tempo, genre, era, or key…"
+              label="Playlist-Beschreibung"
+              placeholder="Stimmung, Tempo, Genre, Ära oder Tonart beschreiben…"
               value={aiPrompt}
               onChange={(e) => {
                 setAiPrompt(e.target.value);
@@ -613,31 +674,33 @@ export function PlaylistsView({
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="space-y-1 text-xs">
                 <span className="sn-text-secondary font-medium">
-                  Save Translation As
+                  Ergebnis speichern als
                 </span>
                 <select
-                  aria-label="Save AI playlist mode"
+                  aria-label="Speichermodus für KI-Playlist"
                   value={aiSaveAs}
                   onChange={(e) => {
                     setAiSaveAs(e.target.value as AiPlaylistSaveMode);
                   }}
-                  className="w-full rounded-lg border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] px-2.5 py-2 text-xs"
+                  className="sn-input w-full text-xs"
                 >
-                  <option value="none">Preview Only (Do Not Save)</option>
+                  <option value="none">Nur Vorschau (nicht speichern)</option>
                   <option value="smart_playlist">
-                    Save as Dynamic Smart Playlist
+                    Als dynamische Smart-Playlist speichern
                   </option>
-                  <option value="playlist">Save as Standard Playlist</option>
+                  <option value="playlist">
+                    Als Standard-Playlist speichern
+                  </option>
                 </select>
               </label>
 
               <label className="space-y-1 text-xs">
                 <span className="sn-text-secondary font-medium">
-                  Max Tracks (Limit)
+                  Max. Titel (Limit)
                 </span>
                 <input
                   type="number"
-                  aria-label="AI playlist max tracks"
+                  aria-label="Maximale Titelanzahl für KI-Playlist"
                   min={1}
                   max={100}
                   value={aiLimit}
@@ -646,7 +709,7 @@ export function PlaylistsView({
                       Math.max(1, Math.min(100, Number(e.target.value) || 25)),
                     );
                   }}
-                  className="w-full rounded-lg border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] px-2.5 py-2 text-xs"
+                  className="sn-input w-full text-xs"
                 />
               </label>
             </div>
@@ -661,7 +724,9 @@ export function PlaylistsView({
                   }}
                   className="h-4 w-4 accent-[var(--sn-accent)]"
                 />
-                <span>Share saved playlist publicly with server users</span>
+                <span>
+                  Gespeicherte Playlist öffentlich für Server-Nutzer freigeben
+                </span>
               </label>
             ) : null}
 
@@ -676,8 +741,8 @@ export function PlaylistsView({
 
             <Button type="submit" variant="primary" disabled={isGeneratingAi}>
               {isGeneratingAi
-                ? 'Translating with Local LLM…'
-                : 'Generate with Local LLM'}
+                ? 'Wird mit lokalem LLM übersetzt…'
+                : 'Mit lokalem LLM erstellen'}
             </Button>
           </form>
 
@@ -685,9 +750,9 @@ export function PlaylistsView({
             {!aiResult ? (
               <div className="sn-surface p-8 text-center">
                 <p className="sn-text-secondary text-sm">
-                  Enter a natural-language prompt and click &ldquo;Generate with
-                  Local LLM&rdquo; to inspect the validated rule AST / ranked
-                  query and preview matching tracks.
+                  Gib eine Beschreibung ein und klicke auf „Mit lokalem LLM
+                  erstellen“, um die geprüften Regeln sowie die passenden Titel
+                  anzusehen.
                 </p>
               </div>
             ) : (
@@ -697,12 +762,12 @@ export function PlaylistsView({
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="sn-text-accent text-xs font-semibold uppercase tracking-widest">
                         {aiResult.translation.strategy.kind === 'smart_rules'
-                          ? 'Validated Smart Playlist Rule AST'
-                          : 'Validated Ranked Library Query'}
+                          ? 'Geprüfte Smart-Playlist-Regeln'
+                          : 'Geprüfte gewichtete Katalog-Abfrage'}
                       </span>
                       {aiResult.promptInjectionFiltered ? (
                         <span className="rounded border border-[var(--sn-border-strong)] px-2 py-0.5 text-[10px] font-semibold uppercase">
-                          Prompt-Injection Sanitized
+                          Prompt-Injection gefiltert
                         </span>
                       ) : null}
                     </div>
@@ -721,14 +786,14 @@ export function PlaylistsView({
                         player.playTrackList(aiResult.tracks, 0, metaByTrackId);
                       }}
                     >
-                      Play AI Mix ({String(aiResult.tracks.length)})
+                      KI-Mix abspielen ({String(aiResult.tracks.length)})
                     </Button>
                   ) : null}
                 </div>
 
-                <div className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-3 text-xs">
+                <div className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] p-3 text-xs">
                   <p className="sn-text-muted mb-1 text-[10px] font-semibold uppercase">
-                    Structured Query Contract (Zero Free-Form SQL)
+                    Strukturierter Abfrage-Vertrag (kein freies SQL)
                   </p>
                   <pre className="sn-tabular overflow-x-auto text-[11px]">
                     {JSON.stringify(aiResult.translation.strategy, null, 2)}
@@ -737,10 +802,10 @@ export function PlaylistsView({
 
                 {aiResult.tracks.length === 0 ? (
                   <p className="sn-text-secondary text-sm">
-                    No tracks matched the translated criteria.
+                    Keine Titel entsprachen den übersetzten Kriterien.
                   </p>
                 ) : (
-                  <List ariaLabel="AI generated playlist tracks">
+                  <List ariaLabel="KI-generierte Playlist-Titel">
                     {aiResult.tracks.map((track, idx) => (
                       <TrackRow
                         key={track.id}
@@ -748,16 +813,23 @@ export function PlaylistsView({
                         title={track.title}
                         artist={
                           metaByTrackId[track.id]?.artistCredit ??
-                          'Sonora Studio'
+                          'Sonora Künstler'
                         }
                         album={
                           metaByTrackId[track.id]?.albumTitle ?? 'Master Audio'
+                        }
+                        coverSrc={
+                          track.coverArtPath
+                            ? sonoraApi.getCoverUrl(track.id, '128')
+                            : null
                         }
                         durationSeconds={Math.max(
                           1,
                           Math.round(track.durationMs / 1000),
                         )}
                         codecBadge={track.codec.toUpperCase()}
+                        sampleRateHz={track.sampleRateHz}
+                        bitsPerSample={track.bitsPerSample}
                         isFavorite={favoriteTrackIds.has(track.id)}
                         isPlaying={player.currentItem?.track.id === track.id}
                         onPlay={() => {
@@ -780,7 +852,7 @@ export function PlaylistsView({
         </div>
       ) : subTab === 'smart' ? (
         <div className="grid gap-6 lg:grid-cols-[1.05fr_0.95fr]">
-          {/* Left: Rule Builder + Save Form */}
+          {/* Links: Regel-Baukasten + Speichern */}
           <div className="space-y-6">
             <form
               onSubmit={handleCreateSmartPlaylist}
@@ -790,10 +862,10 @@ export function PlaylistsView({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="sn-text-accent text-xs font-semibold uppercase tracking-widest">
-                    Parameterized SQL Rule Engine
+                    Parametrisierte SQL-Regel-Engine
                   </p>
                   <h3 className="text-lg font-bold">
-                    Build Rule-Based Smart Playlist
+                    Regelbasierte Smart-Playlist erstellen
                   </h3>
                 </div>
                 <Button
@@ -806,21 +878,21 @@ export function PlaylistsView({
                     ]);
                   }}
                 >
-                  + Add Condition
+                  + Regel hinzufügen
                 </Button>
               </div>
 
-              {/* Quick Studio Rule Templates */}
+              {/* Schnellvorlagen */}
               <div className="space-y-1.5">
                 <p className="sn-text-muted text-xs font-semibold uppercase">
-                  Quick Studio Rule Presets
+                  Schnellvorlagen
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   <Button
                     type="button"
                     variant="secondary"
                     onClick={() => {
-                      setSmartName('Electronic & Ambient Cuts');
+                      setSmartName('Electronic & Ambient-Titel');
                       setSmartMatch('any');
                       setSmartConditions([
                         {
@@ -843,7 +915,7 @@ export function PlaylistsView({
                     type="button"
                     variant="secondary"
                     onClick={() => {
-                      setSmartName('Upbeat Tempo (>= 110 BPM)');
+                      setSmartName('Schnelleres Tempo (≥ 110 BPM)');
                       setSmartMatch('all');
                       setSmartConditions([
                         { field: 'bpm', operator: 'gte', value: 110 },
@@ -851,13 +923,13 @@ export function PlaylistsView({
                       setSmartSortBy('bpm_desc');
                     }}
                   >
-                    Upbeat &gt;= 110 BPM
+                    Tempo &ge; 110 BPM
                   </Button>
                   <Button
                     type="button"
                     variant="secondary"
                     onClick={() => {
-                      setSmartName('High Rated & Starred');
+                      setSmartName('Top bewertet & Favoriten');
                       setSmartMatch('any');
                       setSmartConditions([
                         { field: 'rating', operator: 'gte', value: 4 },
@@ -866,13 +938,13 @@ export function PlaylistsView({
                       setSmartSortBy('rating_desc');
                     }}
                   >
-                    Rated &gt;= 4★ or Starred
+                    Bewertung &ge; 4★ oder Favorit
                   </Button>
                   <Button
                     type="button"
                     variant="secondary"
                     onClick={() => {
-                      setSmartName('Fresh Studio Additions');
+                      setSmartName('Frisch hinzugefügt (30 Tage)');
                       setSmartMatch('all');
                       setSmartConditions([
                         {
@@ -884,7 +956,7 @@ export function PlaylistsView({
                       setSmartSortBy('recently_added');
                     }}
                   >
-                    Recently Added (30d)
+                    Zuletzt hinzugefügt (30 Tage)
                   </Button>
                 </div>
               </div>
@@ -892,70 +964,76 @@ export function PlaylistsView({
               <div className="grid gap-3 sm:grid-cols-3">
                 <label className="space-y-1 text-xs">
                   <span className="sn-text-secondary font-medium">
-                    Combinator
+                    Verknüpfung
                   </span>
                   <select
-                    aria-label="Rule combinator"
+                    aria-label="Regelverknüpfung"
                     value={smartMatch}
                     onChange={(e) => {
                       setSmartMatch(e.target.value === 'any' ? 'any' : 'all');
                     }}
-                    className="w-full rounded-lg border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] px-2.5 py-2 text-xs"
+                    className="sn-input w-full text-xs"
                   >
-                    <option value="all">Match ALL conditions (AND)</option>
-                    <option value="any">Match ANY condition (OR)</option>
-                  </select>
-                </label>
-
-                <label className="space-y-1 text-xs">
-                  <span className="sn-text-secondary font-medium">Sort By</span>
-                  <select
-                    aria-label="Smart playlist sort field"
-                    value={smartSortBy}
-                    onChange={(e) => {
-                      setSmartSortBy(e.target.value as SmartPlaylistSortBy);
-                    }}
-                    className="w-full rounded-lg border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] px-2.5 py-2 text-xs"
-                  >
-                    <option value="recently_added">
-                      Recently Added (Newest)
-                    </option>
-                    <option value="title_asc">Title (A–Z)</option>
-                    <option value="year_desc">Release Year (Newest)</option>
-                    <option value="rating_desc">
-                      User Rating (★ High–Low)
-                    </option>
-                    <option value="play_count_desc">
-                      Play Count (Most Played)
-                    </option>
-                    <option value="bpm_desc">Tempo (BPM High–Low)</option>
-                    <option value="bpm_asc">Tempo (BPM Low–High)</option>
-                    <option value="energy_desc">Energy (High–Low)</option>
-                    <option value="danceability_desc">
-                      Danceability (High–Low)
+                    <option value="all">Alle Bedingungen erfüllen (UND)</option>
+                    <option value="any">
+                      Mindestens eine Bedingung (ODER)
                     </option>
                   </select>
                 </label>
 
                 <label className="space-y-1 text-xs">
                   <span className="sn-text-secondary font-medium">
-                    Max Tracks (Limit)
+                    Sortierung
+                  </span>
+                  <select
+                    aria-label="Sortierung der Smart-Playlist"
+                    value={smartSortBy}
+                    onChange={(e) => {
+                      setSmartSortBy(e.target.value as SmartPlaylistSortBy);
+                    }}
+                    className="sn-input w-full text-xs"
+                  >
+                    <option value="recently_added">
+                      Zuletzt hinzugefügt (Neueste)
+                    </option>
+                    <option value="title_asc">Titel (A–Z)</option>
+                    <option value="year_desc">
+                      Erscheinungsjahr (Neueste)
+                    </option>
+                    <option value="rating_desc">
+                      Bewertung (★ hoch–niedrig)
+                    </option>
+                    <option value="play_count_desc">
+                      Wiedergaben (am häufigsten)
+                    </option>
+                    <option value="bpm_desc">Tempo (BPM absteigend)</option>
+                    <option value="bpm_asc">Tempo (BPM aufsteigend)</option>
+                    <option value="energy_desc">Energie (hoch–niedrig)</option>
+                    <option value="danceability_desc">
+                      Tanzbarkeit (hoch–niedrig)
+                    </option>
+                  </select>
+                </label>
+
+                <label className="space-y-1 text-xs">
+                  <span className="sn-text-secondary font-medium">
+                    Max. Titel (Limit)
                   </span>
                   <input
                     type="number"
-                    aria-label="Smart playlist max tracks"
+                    aria-label="Maximale Titelanzahl der Smart-Playlist"
                     min={1}
                     max={200}
                     value={smartLimit}
                     onChange={(e) => {
                       setSmartLimit(Number(e.target.value) || 50);
                     }}
-                    className="w-full rounded-lg border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] px-2.5 py-2 text-xs"
+                    className="sn-input w-full text-xs"
                   />
                 </label>
               </div>
 
-              {/* Dynamic Rule Conditions List */}
+              {/* Dynamische Bedingungen */}
               <div className="space-y-2.5">
                 {smartConditions.map((cond, idx) => (
                   <div
@@ -963,7 +1041,7 @@ export function PlaylistsView({
                     className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--sn-border-subtle)] p-3"
                   >
                     <select
-                      aria-label={`Condition ${String(idx + 1)} field`}
+                      aria-label={`Bedingung ${String(idx + 1)} Feld`}
                       value={cond.field}
                       onChange={(e) => {
                         const nextField = e.target
@@ -979,28 +1057,27 @@ export function PlaylistsView({
                       className="rounded-lg border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] px-2.5 py-1.5 text-xs font-semibold"
                     >
                       <option value="genre">Genre</option>
-                      <option value="year">Release Year</option>
-                      <option value="rating">User Rating (1–5★)</option>
-                      <option value="playCount">User Play Count</option>
+                      <option value="year">Erscheinungsjahr</option>
+                      <option value="rating">Bewertung (1–5★)</option>
+                      <option value="playCount">Wiedergaben</option>
                       <option value="recentlyAddedDays">
-                        Recently Added (Days)
+                        Zuletzt hinzugefügt (Tage)
                       </option>
-                      <option value="isFavorite">Starred Favorite</option>
+                      <option value="isFavorite">Favorit</option>
                       <option value="bpm">Tempo (BPM)</option>
-                      <option value="musicalKey">Musical Key</option>
-                      <option value="musicalScale">Musical Scale</option>
-                      <option value="loudnessLufs">Loudness (LUFS)</option>
-                      <option value="danceability">Danceability (0–1)</option>
-                      <option value="energy">Energy (0–1)</option>
-                      <option value="valence">Valence / Mood (0–1)</option>
-                      <option value="acousticness">Acousticness (0–1)</option>
+                      <option value="musicalKey">Tonart</option>
+                      <option value="musicalScale">Tongeschlecht</option>
+                      <option value="loudnessLufs">Lautheit (LUFS)</option>
+                      <option value="danceability">Tanzbarkeit (0–1)</option>
+                      <option value="energy">Energie (0–1)</option>
+                      <option value="valence">Stimmung / Valenz (0–1)</option>
+                      <option value="acousticness">Akustik (0–1)</option>
                     </select>
 
-                    {/* Field-specific operator and value controls */}
                     {cond.field === 'genre' ? (
                       <>
                         <select
-                          aria-label={`Condition ${String(idx + 1)} operator`}
+                          aria-label={`Bedingung ${String(idx + 1)} Operator`}
                           value={cond.operator}
                           onChange={(e) => {
                             const op = e.target.value as
@@ -1013,13 +1090,13 @@ export function PlaylistsView({
                           }}
                           className="rounded-lg border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] px-2 py-1.5 text-xs"
                         >
-                          <option value="contains">contains</option>
-                          <option value="is">is</option>
-                          <option value="is_not">is not</option>
+                          <option value="contains">enthält</option>
+                          <option value="is">ist</option>
+                          <option value="is_not">ist nicht</option>
                         </select>
                         <input
                           type="text"
-                          aria-label={`Condition ${String(idx + 1)} genre value`}
+                          aria-label={`Bedingung ${String(idx + 1)} Genre-Wert`}
                           value={cond.value}
                           onChange={(e) => {
                             const val = e.target.value;
@@ -1037,13 +1114,13 @@ export function PlaylistsView({
                     {cond.field === 'recentlyAddedDays' ? (
                       <>
                         <span className="sn-text-secondary text-xs">
-                          within last
+                          in den letzten
                         </span>
                         <input
                           type="number"
                           min={1}
                           max={3650}
-                          aria-label={`Condition ${String(idx + 1)} days value`}
+                          aria-label={`Bedingung ${String(idx + 1)} Tage`}
                           value={cond.value}
                           onChange={(e) => {
                             const val = Math.max(
@@ -1058,13 +1135,13 @@ export function PlaylistsView({
                           }}
                           className="w-24 rounded-lg border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] px-2.5 py-1.5 text-xs"
                         />
-                        <span className="sn-text-secondary text-xs">days</span>
+                        <span className="sn-text-secondary text-xs">Tagen</span>
                       </>
                     ) : null}
 
                     {cond.field === 'isFavorite' ? (
                       <select
-                        aria-label={`Condition ${String(idx + 1)} favorite value`}
+                        aria-label={`Bedingung ${String(idx + 1)} Favoritenstatus`}
                         value={cond.value ? 'true' : 'false'}
                         onChange={(e) => {
                           const val = e.target.value === 'true';
@@ -1076,15 +1153,15 @@ export function PlaylistsView({
                         }}
                         className="rounded-lg border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] px-2.5 py-1.5 text-xs"
                       >
-                        <option value="true">is Starred (true)</option>
-                        <option value="false">is Not Starred (false)</option>
+                        <option value="true">ist Favorit (Ja)</option>
+                        <option value="false">ist kein Favorit (Nein)</option>
                       </select>
                     ) : null}
 
                     {cond.field === 'musicalKey' ? (
                       <>
                         <select
-                          aria-label={`Condition ${String(idx + 1)} key operator`}
+                          aria-label={`Bedingung ${String(idx + 1)} Tonart-Operator`}
                           value={cond.operator}
                           onChange={(e) => {
                             const op =
@@ -1097,11 +1174,11 @@ export function PlaylistsView({
                           }}
                           className="rounded-lg border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] px-2 py-1.5 text-xs"
                         >
-                          <option value="is">is</option>
-                          <option value="is_not">is not</option>
+                          <option value="is">ist</option>
+                          <option value="is_not">ist nicht</option>
                         </select>
                         <select
-                          aria-label={`Condition ${String(idx + 1)} musical key`}
+                          aria-label={`Bedingung ${String(idx + 1)} Tonart`}
                           value={cond.value}
                           onChange={(e) => {
                             const val = e.target
@@ -1125,7 +1202,7 @@ export function PlaylistsView({
 
                     {cond.field === 'musicalScale' ? (
                       <select
-                        aria-label={`Condition ${String(idx + 1)} musical scale`}
+                        aria-label={`Bedingung ${String(idx + 1)} Tongeschlecht`}
                         value={cond.value}
                         onChange={(e) => {
                           const val =
@@ -1138,8 +1215,8 @@ export function PlaylistsView({
                         }}
                         className="rounded-lg border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] px-2.5 py-1.5 text-xs"
                       >
-                        <option value="major">major</option>
-                        <option value="minor">minor</option>
+                        <option value="major">Dur</option>
+                        <option value="minor">Moll</option>
                       </select>
                     ) : null}
 
@@ -1154,7 +1231,7 @@ export function PlaylistsView({
                     cond.field === 'acousticness' ? (
                       <>
                         <select
-                          aria-label={`Condition ${String(idx + 1)} numeric operator`}
+                          aria-label={`Bedingung ${String(idx + 1)} Vergleichsoperator`}
                           value={cond.operator}
                           onChange={(e) => {
                             const op = e.target.value as
@@ -1185,13 +1262,13 @@ export function PlaylistsView({
                           ) : null}
                           {cond.field !== 'rating' &&
                           cond.field !== 'playCount' ? (
-                            <option value="between">between</option>
+                            <option value="between">zwischen</option>
                           ) : null}
                         </select>
                         <input
                           type="number"
                           step="any"
-                          aria-label={`Condition ${String(idx + 1)} numeric value`}
+                          aria-label={`Bedingung ${String(idx + 1)} Zahlenwert`}
                           value={cond.value}
                           onChange={(e) => {
                             const val = Number(e.target.value);
@@ -1210,11 +1287,11 @@ export function PlaylistsView({
                         />
                         {cond.operator === 'between' ? (
                           <>
-                            <span className="sn-text-muted text-xs">and</span>
+                            <span className="sn-text-muted text-xs">und</span>
                             <input
                               type="number"
                               step="any"
-                              aria-label={`Condition ${String(idx + 1)} max value`}
+                              aria-label={`Bedingung ${String(idx + 1)} Maximalwert`}
                               value={cond.valueTo ?? cond.value}
                               onChange={(e) => {
                                 const maxVal = Number(e.target.value);
@@ -1240,7 +1317,7 @@ export function PlaylistsView({
 
                     {smartConditions.length > 1 ? (
                       <IconButton
-                        ariaLabel={`Remove condition ${String(idx + 1)}`}
+                        ariaLabel={`Bedingung ${String(idx + 1)} entfernen`}
                         onClick={() => {
                           setSmartConditions((prev) =>
                             prev.filter((_, i) => i !== idx),
@@ -1256,16 +1333,16 @@ export function PlaylistsView({
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <Input
-                  label="Smart Playlist Name"
-                  placeholder="Dynamic Studio Techno >= 120 BPM"
+                  label="Name der Smart-Playlist"
+                  placeholder="Dynamischer Studio-Techno ≥ 120 BPM"
                   value={smartName}
                   onChange={(e) => {
                     setSmartName(e.target.value);
                   }}
                 />
                 <Input
-                  label="Description (optional)"
-                  placeholder="Auto-updated from acoustic features & tags"
+                  label="Beschreibung (optional)"
+                  placeholder="Aktualisiert sich automatisch über Audio-Merkmale & Tags"
                   value={smartDesc}
                   onChange={(e) => {
                     setSmartDesc(e.target.value);
@@ -1282,7 +1359,9 @@ export function PlaylistsView({
                   }}
                   className="h-4 w-4 accent-[var(--sn-accent)]"
                 />
-                <span>Share smart playlist publicly with all server users</span>
+                <span>
+                  Smart-Playlist öffentlich für alle Server-Benutzer freigeben
+                </span>
               </label>
 
               <div className="flex flex-wrap items-center gap-2.5">
@@ -1295,29 +1374,29 @@ export function PlaylistsView({
                   }}
                 >
                   {isPreviewingSmart
-                    ? 'Evaluating SQL Rules…'
-                    : 'Preview Rule Matches'}
+                    ? 'SQL-Regeln werden ausgewertet…'
+                    : 'Regeltreffer prüfen'}
                 </Button>
                 <Button
                   type="submit"
                   variant="primary"
                   disabled={isSavingSmart}
                 >
-                  {isSavingSmart ? 'Saving…' : 'Save Smart Playlist'}
+                  {isSavingSmart ? 'Speichere…' : 'Smart-Playlist speichern'}
                 </Button>
               </div>
             </form>
 
-            {/* Saved Smart Playlists List */}
+            {/* Gespeicherte Smart-Playlists */}
             <section className="space-y-3">
               <h3 className="text-base font-semibold">
-                Saved Smart Playlists ({String(smartPlaylists.length)})
+                Gespeicherte Smart-Playlists ({String(smartPlaylists.length)})
               </h3>
               {smartPlaylists.length === 0 ? (
                 <div className="sn-surface p-5 text-center">
                   <p className="sn-text-secondary text-sm">
-                    No smart playlists saved yet. Build or choose a preset above
-                    and click &ldquo;Save Smart Playlist&rdquo;.
+                    Noch keine Smart-Playlists gespeichert. Wähle oben eine
+                    Vorlage oder erstelle eigene Regeln.
                   </p>
                 </div>
               ) : (
@@ -1334,10 +1413,12 @@ export function PlaylistsView({
                         <div className="min-w-0">
                           <p className="truncate font-semibold">{sp.name}</p>
                           <p className="sn-text-secondary text-xs">
-                            {String(sp.rules.conditions.length)} rule
-                            {sp.rules.conditions.length === 1 ? '' : 's'} (
-                            {sp.rules.match.toUpperCase()}) · Sort by{' '}
-                            {sp.rules.sortBy}
+                            {String(sp.rules.conditions.length)}{' '}
+                            {sp.rules.conditions.length === 1
+                              ? 'Regel'
+                              : 'Regeln'}{' '}
+                            ({sp.rules.match === 'all' ? 'UND' : 'ODER'}) ·{' '}
+                            {translateSmartSortLabel(sp.rules.sortBy)}
                           </p>
                         </div>
                         <div className="flex items-center gap-2">
@@ -1348,7 +1429,7 @@ export function PlaylistsView({
                               setPreviewTracks(null);
                             }}
                           >
-                            Open & Evaluate
+                            Öffnen &amp; auswerten
                           </Button>
                           {sp.ownerUserId === currentUserId ? (
                             <Button
@@ -1357,7 +1438,7 @@ export function PlaylistsView({
                                 void handleDeleteSmartPlaylist(sp);
                               }}
                             >
-                              Delete
+                              Löschen
                             </Button>
                           ) : null}
                         </div>
@@ -1369,17 +1450,17 @@ export function PlaylistsView({
             </section>
           </div>
 
-          {/* Right: Live Evaluated Smart Playlist / Rule Preview */}
+          {/* Rechts: Live-Regelvorschau / gespeicherte Smart-Playlist */}
           <div className="space-y-5">
             {previewTracks !== null ? (
               <div className="sn-surface space-y-4 p-6">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <p className="sn-text-accent text-xs font-semibold uppercase tracking-widest">
-                      Live Rule Preview
+                      Live-Regelvorschau
                     </p>
                     <h3 className="text-xl font-bold">
-                      {String(previewTracks.length)} Matching Tracks
+                      {String(previewTracks.length)} passende Titel
                     </h3>
                   </div>
                   {previewTracks.length > 0 ? (
@@ -1389,17 +1470,17 @@ export function PlaylistsView({
                         player.playTrackList(previewTracks, 0, metaByTrackId);
                       }}
                     >
-                      Play Preview ({String(previewTracks.length)})
+                      Vorschau abspielen ({String(previewTracks.length)})
                     </Button>
                   ) : null}
                 </div>
                 {previewTracks.length === 0 ? (
                   <p className="sn-text-secondary text-sm">
-                    No catalog tracks matched all rule conditions. Try loosening
-                    thresholds or switching combinator to ANY (OR).
+                    Keine Titel erfüllen alle Bedingungen. Lockere die
+                    Grenzwerte oder wechsle die Verknüpfung auf „ODER“.
                   </p>
                 ) : (
-                  <List ariaLabel="Smart playlist preview tracks">
+                  <List ariaLabel="Smart-Playlist Vorschau-Titel">
                     {previewTracks.map((track, idx) => (
                       <TrackRow
                         key={track.id}
@@ -1407,14 +1488,21 @@ export function PlaylistsView({
                         title={track.title}
                         artist={
                           metaByTrackId[track.id]?.artistCredit ??
-                          'Sonora Studio'
+                          'Sonora Künstler'
                         }
                         album={metaByTrackId[track.id]?.albumTitle}
+                        coverSrc={
+                          track.coverArtPath
+                            ? sonoraApi.getCoverUrl(track.id, '128')
+                            : null
+                        }
                         durationSeconds={Math.max(
                           1,
                           Math.round(track.durationMs / 1000),
                         )}
                         codecBadge={track.codec.toUpperCase()}
+                        sampleRateHz={track.sampleRateHz}
+                        bitsPerSample={track.bitsPerSample}
                         isPlaying={player.currentItem?.track.id === track.id}
                         isFavorite={favoriteTrackIds.has(track.id)}
                         onPlay={() => {
@@ -1437,7 +1525,7 @@ export function PlaylistsView({
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <p className="sn-text-accent text-xs font-semibold uppercase tracking-widest">
-                      Dynamic Smart Playlist
+                      Dynamische Smart-Playlist
                     </p>
                     <h3 className="text-xl font-bold">
                       {activeSmartDetail.smartPlaylist.name}
@@ -1459,7 +1547,7 @@ export function PlaylistsView({
                         );
                       }}
                     >
-                      Play Smart Playlist (
+                      Smart-Playlist abspielen (
                       {String(activeSmartDetail.tracks.length)})
                     </Button>
                   ) : null}
@@ -1467,7 +1555,8 @@ export function PlaylistsView({
 
                 {activeSmartDetail.tracks.length === 0 ? (
                   <p className="sn-text-secondary text-sm">
-                    No tracks currently match this smart playlist&apos;s rules.
+                    Derzeit erfüllen keine Titel die Regeln dieser
+                    Smart-Playlist.
                   </p>
                 ) : (
                   <List ariaLabel={activeSmartDetail.smartPlaylist.name}>
@@ -1478,14 +1567,21 @@ export function PlaylistsView({
                         title={track.title}
                         artist={
                           metaByTrackId[track.id]?.artistCredit ??
-                          'Sonora Studio'
+                          'Sonora Künstler'
                         }
                         album={metaByTrackId[track.id]?.albumTitle}
+                        coverSrc={
+                          track.coverArtPath
+                            ? sonoraApi.getCoverUrl(track.id, '128')
+                            : null
+                        }
                         durationSeconds={Math.max(
                           1,
                           Math.round(track.durationMs / 1000),
                         )}
                         codecBadge={track.codec.toUpperCase()}
+                        sampleRateHz={track.sampleRateHz}
+                        bitsPerSample={track.bitsPerSample}
                         isPlaying={player.currentItem?.track.id === track.id}
                         isFavorite={favoriteTrackIds.has(track.id)}
                         onPlay={() => {
@@ -1506,9 +1602,9 @@ export function PlaylistsView({
             ) : (
               <div className="sn-surface p-8 text-center">
                 <p className="sn-text-secondary text-sm">
-                  Click &ldquo;Preview Rule Matches&rdquo; to evaluate your
-                  conditions in real time, or select a saved Smart Playlist on
-                  the left.
+                  Klicke auf „Regeltreffer prüfen“, um deine Bedingungen live
+                  auszuwerten, oder wähle links eine gespeicherte Smart-Playlist
+                  aus.
                 </p>
               </div>
             )}
@@ -1516,24 +1612,27 @@ export function PlaylistsView({
         </div>
       ) : subTab === 'mix' ? (
         <div className="grid gap-6 lg:grid-cols-[0.95fr_1.05fr]">
-          {/* Left: Artist & Album Mix Seed Selector */}
+          {/* Links: Künstler- & Alben-Auswahl für den Mix */}
           <div className="sn-surface space-y-5 p-5">
             <div>
               <p className="sn-text-accent text-xs font-semibold uppercase tracking-widest">
-                Harmonic & Embedding Mix Engine
+                Harmonische &amp; Audio-DNA Mix-Engine
               </p>
-              <h3 className="text-lg font-bold">Artist & Album Mix Builder</h3>
+              <h3 className="text-lg font-bold">
+                Künstler- &amp; Alben-Mix-Builder
+              </h3>
               <p className="sn-text-secondary text-xs">
-                Combine multiple artists and albums, blend in nearest-neighbor
-                discovery tracks, and sequence transitions by harmonic Camelot
-                key compatibility or energy.
+                Kombiniere mehrere Künstler und Alben, mische klanglich passende
+                Entdeckungen hinzu und ordne Übergänge harmonisch nach Tonart
+                oder Energie.
               </p>
             </div>
 
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold uppercase">
-                  Seed Artists ({String(selectedMixArtistIds.length)} selected)
+                  Basis-Künstler ({String(selectedMixArtistIds.length)}{' '}
+                  ausgewählt)
                 </span>
                 {allCatalogArtists.length > 0 ? (
                   <Button
@@ -1547,8 +1646,8 @@ export function PlaylistsView({
                     }}
                   >
                     {selectedMixArtistIds.length === allCatalogArtists.length
-                      ? 'Clear Artists'
-                      : 'Select All Artists'}
+                      ? 'Auswahl aufheben'
+                      : 'Alle Künstler wählen'}
                   </Button>
                 ) : null}
               </div>
@@ -1578,7 +1677,7 @@ export function PlaylistsView({
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold uppercase">
-                  Seed Albums ({String(selectedMixAlbumIds.length)} selected)
+                  Basis-Alben ({String(selectedMixAlbumIds.length)} ausgewählt)
                 </span>
                 {allCatalogAlbums.length > 0 ? (
                   <Button
@@ -1592,8 +1691,8 @@ export function PlaylistsView({
                     }}
                   >
                     {selectedMixAlbumIds.length === allCatalogAlbums.length
-                      ? 'Clear Albums'
-                      : 'Select All Albums'}
+                      ? 'Auswahl aufheben'
+                      : 'Alle Alben wählen'}
                   </Button>
                 ) : null}
               </div>
@@ -1623,8 +1722,9 @@ export function PlaylistsView({
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="space-y-1 text-xs">
                 <span className="sn-text-secondary font-medium">
-                  Discovery Blend Ratio (
-                  {String(Math.round(mixDiscoveryRatio * 100))}%)
+                  Entdecker-Anteil (
+                  {String(Math.round(mixDiscoveryRatio * 100))}
+                  %)
                 </span>
                 <input
                   type="range"
@@ -1635,30 +1735,30 @@ export function PlaylistsView({
                   onChange={(e) => {
                     setMixDiscoveryRatio(Number(e.target.value));
                   }}
-                  className="w-full accent-[var(--sn-accent)]"
+                  className="sn-slider w-full"
                 />
               </label>
 
               <label className="space-y-1 text-xs">
                 <span className="sn-text-secondary font-medium">
-                  Ordering Mode
+                  Reihenfolge
                 </span>
                 <select
-                  aria-label="Mix ordering mode"
+                  aria-label="Mix-Reihenfolge"
                   value={mixOrderMode}
                   onChange={(e) => {
                     setMixOrderMode(e.target.value as MixOrderMode);
                   }}
-                  className="w-full rounded-lg border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] px-2.5 py-2 text-xs"
+                  className="sn-input w-full text-xs"
                 >
                   <option value="harmonic_flow">
-                    Harmonic Flow (Key & BPM Transitions)
+                    Harmonischer Flow (Tonart- &amp; BPM-Übergänge)
                   </option>
                   <option value="interleaved">
-                    Artist-Diversified Interleaved
+                    Abwechslungsreich nach Künstler
                   </option>
                   <option value="high_energy">
-                    High Energy First (Energy + Danceability)
+                    Hohe Energie zuerst (Energie + Tanzbarkeit)
                   </option>
                 </select>
               </label>
@@ -1666,7 +1766,7 @@ export function PlaylistsView({
 
             <div className="flex items-center justify-between gap-3">
               <label className="flex items-center gap-2 text-xs">
-                <span className="sn-text-secondary">Max Tracks:</span>
+                <span className="sn-text-secondary">Max. Titel:</span>
                 <input
                   type="number"
                   min={1}
@@ -1677,7 +1777,7 @@ export function PlaylistsView({
                       Math.max(1, Math.min(100, Number(e.target.value) || 25)),
                     );
                   }}
-                  className="w-20 rounded-lg border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] px-2 py-1.5 text-xs"
+                  className="sn-input w-20 text-xs"
                 />
               </label>
 
@@ -1688,19 +1788,21 @@ export function PlaylistsView({
                   void handleBuildMix();
                 }}
               >
-                {isBuildingMix ? 'Building Studio Mix…' : 'Build Studio Mix'}
+                {isBuildingMix
+                  ? 'Erstelle Studio-Mix…'
+                  : 'Studio-Mix erstellen'}
               </Button>
             </div>
           </div>
 
-          {/* Right: Generated Mix Output */}
+          {/* Rechts: Generierte Mix-Warteschlange */}
           <div className="space-y-4">
             {!builtMixItems ? (
               <div className="sn-surface p-8 text-center">
                 <p className="sn-text-secondary text-sm">
-                  Select one or more seed artists or albums on the left and
-                  click &ldquo;Build Studio Mix&rdquo; to generate a custom
-                  session.
+                  Wähle links einen oder mehrere Basis-Künstler bzw. Alben aus
+                  und klicke auf „Studio-Mix erstellen“, um einen
+                  maßgeschneiderten Mix zu erzeugen.
                 </p>
               </div>
             ) : (
@@ -1708,10 +1810,10 @@ export function PlaylistsView({
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <p className="sn-text-accent text-xs font-semibold uppercase tracking-widest">
-                      Generated Mix Queue
+                      Generierte Mix-Warteschlange
                     </p>
                     <h3 className="text-xl font-bold">
-                      {String(builtMixItems.length)} Sequenced Tracks
+                      {String(builtMixItems.length)} abgestimmte Titel
                     </h3>
                   </div>
                   {builtMixItems.length > 0 ? (
@@ -1722,7 +1824,7 @@ export function PlaylistsView({
                         player.playTrackList(tracks, 0, metaByTrackId);
                       }}
                     >
-                      Play Mix ({String(builtMixItems.length)})
+                      Mix abspielen ({String(builtMixItems.length)})
                     </Button>
                   ) : null}
                 </div>
@@ -1733,23 +1835,35 @@ export function PlaylistsView({
                       key={`${item.track.id}-${String(idx)}`}
                       className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
                     >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="sn-tabular sn-text-muted text-xs">
-                            {String(idx + 1).padStart(2, '0')}
-                          </span>
-                          <p className="truncate text-sm font-semibold">
-                            {item.track.title}
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                        <span className="sn-tabular sn-text-muted w-6 shrink-0 text-xs">
+                          {String(idx + 1).padStart(2, '0')}
+                        </span>
+                        <Cover
+                          title={item.track.title}
+                          src={
+                            item.track.coverArtPath
+                              ? sonoraApi.getCoverUrl(item.track.id, '128')
+                              : null
+                          }
+                          tint={resolveArtworkTintFromString(item.track.title)}
+                          size="sm"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="truncate text-sm font-semibold">
+                              {item.track.title}
+                            </p>
+                            <span className="sn-chip sn-chip--accent text-[10px] uppercase">
+                              {item.source === 'seed' ? 'Basis' : 'Entdeckung'}
+                            </span>
+                          </div>
+                          <p className="sn-text-secondary truncate text-xs">
+                            {metaByTrackId[item.track.id]?.artistCredit ??
+                              'Sonora Künstler'}{' '}
+                            · {item.reason}
                           </p>
-                          <span className="sn-text-accent rounded-full border border-[var(--sn-border-subtle)] px-2 py-0.5 text-[10px] font-bold uppercase">
-                            {item.source}
-                          </span>
                         </div>
-                        <p className="sn-text-secondary truncate text-xs">
-                          {metaByTrackId[item.track.id]?.artistCredit ??
-                            'Sonora Studio'}{' '}
-                          · {item.reason}
-                        </p>
                       </div>
                       <Button
                         variant="secondary"
@@ -1758,7 +1872,7 @@ export function PlaylistsView({
                           player.playTrackList(tracks, idx, metaByTrackId);
                         }}
                       >
-                        Play
+                        Abspielen
                       </Button>
                     </li>
                   ))}
@@ -1769,25 +1883,25 @@ export function PlaylistsView({
         </div>
       ) : (
         <div className="grid gap-6 lg:grid-cols-[0.9fr_1.1fr]">
-          {/* Left Column: Create + List Playlists */}
+          {/* Linke Spalte: Erstellen + Playlists */}
           <div className="space-y-6">
             <form
               onSubmit={handleCreatePlaylist}
               className="sn-surface space-y-4 p-5"
               noValidate
             >
-              <h2 className="text-lg font-bold">Create Playlist</h2>
+              <h2 className="text-lg font-bold">Playlist erstellen</h2>
               <Input
-                label="Playlist Name"
-                placeholder="Late Night Studio Cuts"
+                label="Playlist-Name"
+                placeholder="z. B. Late Night Studio Cuts"
                 value={newName}
                 onChange={(e) => {
                   setNewName(e.target.value);
                 }}
               />
               <Input
-                label="Description (optional)"
-                placeholder="Warm analog synth & piano sessions"
+                label="Beschreibung (optional)"
+                placeholder="Warme Synth- &amp; Klavier-Sessions"
                 value={newDescription}
                 onChange={(e) => {
                   setNewDescription(e.target.value);
@@ -1802,21 +1916,23 @@ export function PlaylistsView({
                   }}
                   className="h-4 w-4 accent-[var(--sn-accent)]"
                 />
-                <span>Share publicly with all users on this server</span>
+                <span>
+                  Öffentlich für alle Benutzer auf diesem Server freigeben
+                </span>
               </label>
               <Button type="submit" variant="primary" disabled={isCreating}>
-                {isCreating ? 'Creating…' : 'Create Playlist'}
+                {isCreating ? 'Erstelle…' : 'Playlist erstellen'}
               </Button>
             </form>
 
             <section className="space-y-3">
               <h3 className="text-base font-semibold">
-                Accessible Playlists ({String(playlists.length)})
+                Verfügbare Playlists ({String(playlists.length)})
               </h3>
               {playlists.length === 0 ? (
                 <div className="sn-surface p-5 text-center">
                   <p className="sn-text-secondary text-sm">
-                    No playlists created yet.
+                    Noch keine Playlists erstellt.
                   </p>
                 </div>
               ) : (
@@ -1833,7 +1949,7 @@ export function PlaylistsView({
                         <div className="min-w-0">
                           <p className="truncate font-semibold">{pl.name}</p>
                           <p className="sn-text-secondary truncate text-xs">
-                            {pl.isPublic ? 'Public' : 'Private'}
+                            {pl.isPublic ? 'Öffentlich' : 'Privat'}
                             {pl.description ? ` · ${pl.description}` : ''}
                           </p>
                         </div>
@@ -1844,7 +1960,7 @@ export function PlaylistsView({
                               setSelectedPlaylistId(pl.id);
                             }}
                           >
-                            Open
+                            Öffnen
                           </Button>
                         </div>
                       </li>
@@ -1855,13 +1971,13 @@ export function PlaylistsView({
             </section>
           </div>
 
-          {/* Right Column: Selected Playlist Detail */}
+          {/* Rechte Spalte: Ausgewählte Playlist im Detail */}
           <div className="space-y-5">
             {!selectedPlaylistId || !activeDetail ? (
               <div className="sn-surface p-8 text-center">
                 <p className="sn-text-secondary text-sm">
-                  Select a playlist on the left or create a new one to manage
-                  and reorder tracks.
+                  Wähle links eine Playlist aus oder erstelle eine neue, um
+                  Titel hinzuzufügen und neu zu sortieren.
                 </p>
               </div>
             ) : (
@@ -1870,7 +1986,7 @@ export function PlaylistsView({
                   <div>
                     <p className="sn-text-accent text-xs font-semibold uppercase tracking-widest">
                       {activeDetail.playlist.isPublic
-                        ? 'Public Playlist'
+                        ? 'Öffentliche Playlist'
                         : 'Private Playlist'}
                     </p>
                     <h3 className="mt-1 text-2xl font-bold">
@@ -1892,7 +2008,7 @@ export function PlaylistsView({
                         player.playTrackList(tracks, 0, metaByTrackId);
                       }}
                     >
-                      Play Playlist ({String(activeDetail.entries.length)})
+                      Playlist abspielen ({String(activeDetail.entries.length)})
                     </Button>
                     {isOwner ? (
                       <>
@@ -1902,10 +2018,9 @@ export function PlaylistsView({
                             void handleToggleVisibility(activeDetail.playlist);
                           }}
                         >
-                          Make{' '}
                           {activeDetail.playlist.isPublic
-                            ? 'Private'
-                            : 'Public'}
+                            ? 'Privat schalten'
+                            : 'Öffentlich teilen'}
                         </Button>
                         <Button
                           variant="danger"
@@ -1916,7 +2031,7 @@ export function PlaylistsView({
                             );
                           }}
                         >
-                          Delete
+                          Löschen
                         </Button>
                       </>
                     ) : null}
@@ -1925,8 +2040,8 @@ export function PlaylistsView({
 
                 {activeDetail.entries.length === 0 ? (
                   <p className="sn-text-secondary text-sm">
-                    This playlist has no tracks yet. Add tracks from the quick
-                    catalog picker below.
+                    Diese Playlist enthält noch keine Titel. Füge unten direkt
+                    Titel aus deiner Mediathek hinzu.
                   </p>
                 ) : (
                   <ul className="divide-y divide-[var(--sn-border-subtle)] rounded-xl border border-[var(--sn-border-subtle)]">
@@ -1950,16 +2065,28 @@ export function PlaylistsView({
                             }}
                             className="sn-row-btn flex min-w-0 flex-1 items-center gap-3 text-left"
                           >
-                            <span className="sn-tabular sn-text-muted w-6 text-xs">
+                            <span className="sn-tabular sn-text-muted w-6 shrink-0 text-xs">
                               {String(idx + 1).padStart(2, '0')}
                             </span>
+                            <Cover
+                              title={item.track.title}
+                              src={
+                                item.track.coverArtPath
+                                  ? sonoraApi.getCoverUrl(item.track.id, '128')
+                                  : null
+                              }
+                              tint={resolveArtworkTintFromString(
+                                item.track.title,
+                              )}
+                              size="sm"
+                            />
                             <div className="min-w-0 flex-1">
                               <p className="truncate text-sm font-medium">
                                 {item.track.title}
                               </p>
                               <p className="sn-text-secondary truncate text-xs">
                                 {metaByTrackId[item.track.id]?.artistCredit ??
-                                  'Sonora Studio'}{' '}
+                                  'Sonora Künstler'}{' '}
                                 ·{' '}
                                 {formatDurationSeconds(
                                   Math.round(item.track.durationMs / 1000),
@@ -1972,8 +2099,8 @@ export function PlaylistsView({
                             <IconButton
                               ariaLabel={
                                 isFav
-                                  ? `Unstar ${item.track.title}`
-                                  : `Star ${item.track.title}`
+                                  ? `${item.track.title} aus Favoriten entfernen`
+                                  : `${item.track.title} favorisieren`
                               }
                               active={isFav}
                               onClick={() => {
@@ -1987,7 +2114,7 @@ export function PlaylistsView({
                             {isOwner ? (
                               <>
                                 <IconButton
-                                  ariaLabel={`Move ${item.track.title} up`}
+                                  ariaLabel={`${item.track.title} nach oben schieben`}
                                   disabled={idx === 0}
                                   onClick={() => {
                                     void handleMoveEntry(
@@ -2001,7 +2128,7 @@ export function PlaylistsView({
                                   <span aria-hidden="true">↑</span>
                                 </IconButton>
                                 <IconButton
-                                  ariaLabel={`Move ${item.track.title} down`}
+                                  ariaLabel={`${item.track.title} nach unten schieben`}
                                   disabled={
                                     idx === activeDetail.entries.length - 1
                                   }
@@ -2017,7 +2144,7 @@ export function PlaylistsView({
                                   <span aria-hidden="true">↓</span>
                                 </IconButton>
                                 <IconButton
-                                  ariaLabel={`Remove ${item.track.title} from playlist`}
+                                  ariaLabel={`${item.track.title} aus Playlist entfernen`}
                                   onClick={() => {
                                     void handleRemoveEntry(
                                       activeDetail.playlist.id,
@@ -2039,7 +2166,7 @@ export function PlaylistsView({
                 {isOwner && allCatalogTracks.length > 0 ? (
                   <div className="sn-hairline-t space-y-2.5 pt-4">
                     <h4 className="text-xs font-semibold uppercase tracking-wider">
-                      Quick Add from Catalog
+                      Schnell aus Mediathek hinzufügen
                     </h4>
                     <div className="flex flex-wrap gap-2">
                       {allCatalogTracks.slice(0, 8).map((track) => (
@@ -2069,6 +2196,7 @@ export function PlaylistsView({
 }
 
 export function FavoritesView({
+  libraryId,
   tracks,
   albums,
   artists,
@@ -2076,6 +2204,7 @@ export function FavoritesView({
   onSelectAlbum,
   onSelectArtist,
 }: {
+  libraryId?: string | undefined;
   tracks: Track[];
   albums: Album[];
   artists: Artist[];
@@ -2084,15 +2213,15 @@ export function FavoritesView({
   onSelectArtist: (artistId: string) => void;
 }) {
   const player = usePlayer();
-  const { metaByTrackId } = useCatalogLookup();
+  const { metaByTrackId } = useCatalogLookup(libraryId);
 
   return (
     <div className="space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold">Starred Favorites</h2>
+          <h2 className="text-xl font-bold">Gespeicherte Favoriten</h2>
           <p className="sn-text-secondary text-xs">
-            Synchronized with OpenSubsonic getStarred2 / star / unstar
+            Synchronisiert mit OpenSubsonic (Favoriten &amp; Sterne)
           </p>
         </div>
         {tracks.length > 0 ? (
@@ -2102,36 +2231,43 @@ export function FavoritesView({
               player.playTrackList(tracks, 0, metaByTrackId);
             }}
           >
-            Play Starred Tracks ({String(tracks.length)})
+            Favorisierte Titel abspielen ({String(tracks.length)})
           </Button>
         ) : null}
       </div>
 
       <section className="space-y-3">
         <h3 className="text-base font-semibold">
-          Starred Tracks ({String(tracks.length)})
+          Favorisierte Titel ({String(tracks.length)})
         </h3>
         {tracks.length === 0 ? (
           <p className="sn-text-secondary text-sm">
-            No tracks starred yet. Click the ★ button on any track or in the
-            player to save it here.
+            Noch keine Titel favorisiert. Klicke auf ♥ bei einem beliebigen
+            Titel oder im Player, um ihn hier zu speichern.
           </p>
         ) : (
-          <List ariaLabel="Starred tracks">
+          <List ariaLabel="Favorisierte Titel">
             {tracks.map((track, idx) => (
               <TrackRow
                 key={track.id}
                 index={idx + 1}
                 title={track.title}
                 artist={
-                  metaByTrackId[track.id]?.artistCredit ?? 'Sonora Studio'
+                  metaByTrackId[track.id]?.artistCredit ?? 'Sonora Künstler'
                 }
                 album={metaByTrackId[track.id]?.albumTitle}
+                coverSrc={
+                  track.coverArtPath
+                    ? sonoraApi.getCoverUrl(track.id, '128')
+                    : null
+                }
                 durationSeconds={Math.max(
                   1,
                   Math.round(track.durationMs / 1000),
                 )}
                 codecBadge={track.codec.toUpperCase()}
+                sampleRateHz={track.sampleRateHz}
+                bitsPerSample={track.bitsPerSample}
                 isPlaying={player.currentItem?.track.id === track.id}
                 isFavorite={true}
                 onPlay={() => {
@@ -2148,7 +2284,7 @@ export function FavoritesView({
 
       <section className="space-y-3">
         <h3 className="text-base font-semibold">
-          Starred Albums ({String(albums.length)})
+          Favorisierte Alben ({String(albums.length)})
         </h3>
         {albums.length === 0 ? (
           <p className="sn-text-secondary text-sm">
@@ -2181,10 +2317,10 @@ export function FavoritesView({
                       onSelectAlbum(al.id);
                     }}
                   >
-                    Open
+                    Öffnen
                   </Button>
                   <IconButton
-                    ariaLabel={`Unstar ${al.title}`}
+                    ariaLabel={`${al.title} aus Favoriten entfernen`}
                     active={true}
                     onClick={() => {
                       onToggleFavorite('album', al.id);
@@ -2201,7 +2337,7 @@ export function FavoritesView({
 
       <section className="space-y-3">
         <h3 className="text-base font-semibold">
-          Starred Artists ({String(artists.length)})
+          Favorisierte Künstler ({String(artists.length)})
         </h3>
         {artists.length === 0 ? (
           <p className="sn-text-secondary text-sm">
@@ -2222,10 +2358,10 @@ export function FavoritesView({
                       onSelectArtist(ar.id);
                     }}
                   >
-                    View
+                    Öffnen
                   </Button>
                   <IconButton
-                    ariaLabel={`Unstar ${ar.name}`}
+                    ariaLabel={`${ar.name} aus Favoriten entfernen`}
                     active={true}
                     onClick={() => {
                       onToggleFavorite('artist', ar.id);
@@ -2248,28 +2384,43 @@ type HistorySubTab = 'stats' | 'scrobbling' | 'history';
 function formatListeningDurationHuman(totalMs: number): string {
   const totalSec = Math.max(0, Math.round(totalMs / 1000));
   if (totalSec < 60) {
-    return `${String(totalSec)}s`;
+    return `${String(totalSec)} Sek.`;
   }
   const hours = Math.floor(totalSec / 3600);
   const minutes = Math.floor((totalSec % 3600) / 60);
   const seconds = totalSec % 60;
   if (hours > 0) {
-    return `${String(hours)}h ${String(minutes)}m`;
+    return `${String(hours)} Std. ${String(minutes)} Min.`;
   }
-  return `${String(minutes)}m ${String(seconds)}s`;
+  return `${String(minutes)} Min. ${String(seconds)} Sek.`;
+}
+
+function translateScrobbleStatus(status: string): string {
+  switch (status) {
+    case 'sent':
+      return 'Gesendet';
+    case 'failed':
+      return 'Fehlgeschlagen';
+    case 'pending':
+      return 'Ausstehend';
+    default:
+      return status;
+  }
 }
 
 export function PlayHistoryView({
+  libraryId,
   favoriteTrackIds,
   onToggleFavoriteTrack,
 }: {
+  libraryId?: string | undefined;
   favoriteTrackIds: Set<string>;
   onToggleFavoriteTrack: (trackId: string) => void;
 }) {
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
   const player = usePlayer();
-  const { metaByTrackId, tracks } = useCatalogLookup();
+  const { metaByTrackId, tracks } = useCatalogLookup(libraryId);
 
   const [subTab, setSubTab] = useState<HistorySubTab>('stats');
   const [statsRange, setStatsRange] = useState<StatsRange>('30d');
@@ -2327,12 +2478,12 @@ export function PlayHistoryView({
       await queryClient.invalidateQueries({
         queryKey: ['scrobbling', 'status'],
       });
-      pushToast('Updated ListenBrainz scrobbling settings', 'success');
+      pushToast('ListenBrainz-Einstellungen gespeichert', 'success');
     } catch (err) {
       pushToast(
         err instanceof Error
           ? err.message
-          : 'Failed to update ListenBrainz settings',
+          : 'ListenBrainz-Einstellungen konnten nicht gespeichert werden',
         'danger',
       );
     } finally {
@@ -2352,10 +2503,12 @@ export function PlayHistoryView({
       await queryClient.invalidateQueries({
         queryKey: ['scrobbling', 'status'],
       });
-      pushToast('Cleared ListenBrainz user token', 'info');
+      pushToast('ListenBrainz-Token entfernt', 'info');
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : 'Failed to clear token',
+        err instanceof Error
+          ? err.message
+          : 'Token konnte nicht entfernt werden',
         'danger',
       );
     } finally {
@@ -2371,12 +2524,14 @@ export function PlayHistoryView({
         queryKey: ['scrobbling', 'status'],
       });
       pushToast(
-        `Flushed queue: ${String(res.sent)} sent · ${String(res.failed)} failed`,
+        `Warteschlange gesendet: ${String(res.sent)} erfolgreich · ${String(res.failed)} fehlgeschlagen`,
         res.failed > 0 ? 'info' : 'success',
       );
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : 'Failed to flush scrobble queue',
+        err instanceof Error
+          ? err.message
+          : 'Scrobble-Warteschlange konnte nicht gesendet werden',
         'danger',
       );
     } finally {
@@ -2389,30 +2544,37 @@ export function PlayHistoryView({
   const scrobbleStatus = scrobbleQuery.data;
 
   const trackById = new Map(tracks.map((t) => [t.id, t]));
+  const rangeLabelMap: Record<StatsRange, string> = {
+    '7d': '7 Tage',
+    '30d': '30 Tage',
+    '90d': '90 Tage',
+    '365d': '365 Tage',
+    all: 'Gesamtzeit',
+  };
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold">
-            Listening Statistics, Year in Review &amp; Scrobbling
+            Hörstatistiken, Jahresrückblick &amp; Scrobbling
           </h2>
           <p className="sn-text-secondary text-xs">
-            Personal listening analytics, Year in Review summary, ListenBrainz
-            queued scrobbling, and play history
+            Persönliche Hörauswertung, Jahresarchiv, ListenBrainz-Scrobbling und
+            Wiedergabeverlauf
           </p>
         </div>
         <Tabs
-          ariaLabel="History and statistics sections"
+          ariaLabel="Hörverlauf und Statistiken"
           activeId={subTab}
           onChange={(id) => {
             setSubTab(id as HistorySubTab);
           }}
           items={[
-            { id: 'stats', label: 'Listening Stats & Year in Review' },
+            { id: 'stats', label: 'Statistiken & Rückblick' },
             {
               id: 'scrobbling',
-              label: 'ListenBrainz Scrobbling',
+              label: 'ListenBrainz',
               badge:
                 scrobbleStatus && scrobbleStatus.counts.pending > 0
                   ? String(scrobbleStatus.counts.pending)
@@ -2420,7 +2582,7 @@ export function PlayHistoryView({
             },
             {
               id: 'history',
-              label: 'Play History',
+              label: 'Hörverlauf',
               badge: items.length > 0 ? String(items.length) : undefined,
             },
           ]}
@@ -2433,15 +2595,15 @@ export function PlayHistoryView({
           <div className="sn-surface flex flex-wrap items-center justify-between gap-3 p-4">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="sn-text-secondary mr-2 text-xs font-semibold">
-                Time Window:
+                Zeitraum:
               </span>
               {(
                 [
-                  { id: '7d', label: '7 Days' },
-                  { id: '30d', label: '30 Days' },
-                  { id: '90d', label: '90 Days' },
-                  { id: '365d', label: '365 Days' },
-                  { id: 'all', label: 'All Time' },
+                  { id: '7d', label: '7 Tage' },
+                  { id: '30d', label: '30 Tage' },
+                  { id: '90d', label: '90 Tage' },
+                  { id: '365d', label: '365 Tage' },
+                  { id: 'all', label: 'Gesamtzeit' },
                 ] as const
               ).map((r) => (
                 <Button
@@ -2464,7 +2626,7 @@ export function PlayHistoryView({
                   void historyQuery.refetch();
                 }}
               >
-                Refresh Stats
+                Aktualisieren
               </Button>
             </div>
           </div>
@@ -2472,44 +2634,44 @@ export function PlayHistoryView({
           {/* Primary Listening KPIs */}
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="sn-surface p-4">
-              <p className="sn-text-secondary text-xs">Total Listen Time</p>
+              <p className="sn-text-secondary text-xs">Gesamte Hörzeit</p>
               <p className="sn-tabular mt-1 text-2xl font-bold">
                 {formatListeningDurationHuman(
                   stats?.overview.totalListenMs ?? 0,
                 )}
               </p>
               <p className="sn-text-muted mt-1 text-xs">
-                Computed from play_history
+                Aus deinem Hörverlauf berechnet
               </p>
             </div>
 
             <div className="sn-surface p-4">
-              <p className="sn-text-secondary text-xs">Total Plays</p>
+              <p className="sn-text-secondary text-xs">Wiedergaben gesamt</p>
               <p className="sn-tabular mt-1 text-2xl font-bold">
                 {String(stats?.overview.totalPlays ?? 0)}
               </p>
               <p className="sn-text-muted mt-1 text-xs">
-                In selected {statsRange} window
+                Zeitraum: {rangeLabelMap[statsRange]}
               </p>
             </div>
 
             <div className="sn-surface p-4">
-              <p className="sn-text-secondary text-xs">Unique Tracks Heard</p>
+              <p className="sn-text-secondary text-xs">Verschiedene Titel</p>
               <p className="sn-tabular mt-1 text-2xl font-bold">
                 {String(stats?.overview.uniqueTracks ?? 0)}
               </p>
               <p className="sn-text-muted mt-1 text-xs">
-                Distinct catalog recordings
+                Unterschiedliche Aufnahmen
               </p>
             </div>
 
             <div className="sn-surface p-4">
-              <p className="sn-text-secondary text-xs">Unique Artists Heard</p>
+              <p className="sn-text-secondary text-xs">Verschiedene Künstler</p>
               <p className="sn-tabular mt-1 text-2xl font-bold">
                 {String(stats?.overview.uniqueArtists ?? 0)}
               </p>
               <p className="sn-text-muted mt-1 text-xs">
-                Primary &amp; featured artists
+                Haupt- &amp; Gastkünstler
               </p>
             </div>
           </div>
@@ -2517,16 +2679,16 @@ export function PlayHistoryView({
           {/* Year in Review Showcase Card */}
           <section
             className="sn-surface space-y-4 p-5"
-            aria-label="Year in Review"
+            aria-label="Jahresrückblick"
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="sn-text-accent text-xs font-semibold uppercase tracking-wider">
-                  Annual Archive
+                  Jahresarchiv
                 </p>
                 <h3 className="text-lg font-bold">
-                  {String(stats?.yearInReview.year ?? reviewYear)} Year in
-                  Review
+                  Jahresrückblick{' '}
+                  {String(stats?.yearInReview.year ?? reviewYear)}
                 </h3>
               </div>
               <div className="flex items-center gap-1.5">
@@ -2546,55 +2708,57 @@ export function PlayHistoryView({
 
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-3.5">
-                <p className="sn-text-secondary text-xs">Top Artist of Year</p>
+                <p className="sn-text-secondary text-xs">
+                  Top-Künstler des Jahres
+                </p>
                 <p className="mt-1 truncate text-base font-bold">
                   {stats?.yearInReview.topArtist?.artist.name ??
-                    'No plays recorded yet'}
+                    'Noch keine Wiedergaben'}
                 </p>
                 <p className="sn-text-muted sn-tabular mt-0.5 text-xs">
                   {stats?.yearInReview.topArtist
-                    ? `${String(stats.yearInReview.topArtist.playCount)} plays · ${formatListeningDurationHuman(stats.yearInReview.topArtist.totalListenMs)}`
-                    : 'Play tracks to populate'}
-                </p>
-              </div>
-
-              <div className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-3.5">
-                <p className="sn-text-secondary text-xs">Top Track of Year</p>
-                <p className="mt-1 truncate text-base font-bold">
-                  {stats?.yearInReview.topTrack?.track.title ??
-                    'No plays recorded yet'}
-                </p>
-                <p className="sn-text-muted sn-tabular mt-0.5 text-xs">
-                  {stats?.yearInReview.topTrack
-                    ? `${stats.yearInReview.topTrack.artistName} · ${String(stats.yearInReview.topTrack.playCount)} plays`
-                    : 'Play tracks to populate'}
+                    ? `${String(stats.yearInReview.topArtist.playCount)} Wiedergaben · ${formatListeningDurationHuman(stats.yearInReview.topArtist.totalListenMs)}`
+                    : 'Spiele Musik ab, um Daten zu sammeln'}
                 </p>
               </div>
 
               <div className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-3.5">
                 <p className="sn-text-secondary text-xs">
-                  Annual Listening Time
+                  Top-Titel des Jahres
                 </p>
+                <p className="mt-1 truncate text-base font-bold">
+                  {stats?.yearInReview.topTrack?.track.title ??
+                    'Noch keine Wiedergaben'}
+                </p>
+                <p className="sn-text-muted sn-tabular mt-0.5 text-xs">
+                  {stats?.yearInReview.topTrack
+                    ? `${stats.yearInReview.topTrack.artistName} · ${String(stats.yearInReview.topTrack.playCount)} Wiedergaben`
+                    : 'Spiele Musik ab, um Daten zu sammeln'}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-3.5">
+                <p className="sn-text-secondary text-xs">Hörzeit im Jahr</p>
                 <p className="sn-tabular mt-1 text-base font-bold">
                   {formatListeningDurationHuman(
                     stats?.yearInReview.totalListenMs ?? 0,
                   )}
                 </p>
                 <p className="sn-text-muted sn-tabular mt-0.5 text-xs">
-                  {String(stats?.yearInReview.totalPlays ?? 0)} total plays ·{' '}
-                  {String(stats?.yearInReview.activeDays ?? 0)} active days
+                  {String(stats?.yearInReview.totalPlays ?? 0)} Wiedergaben ·{' '}
+                  {String(stats?.yearInReview.activeDays ?? 0)} aktive Tage
                 </p>
               </div>
 
               <div className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-3.5">
                 <p className="sn-text-secondary text-xs">
-                  Top Genre &amp; Peak Month
+                  Top-Genre &amp; Spitzenmonat
                 </p>
                 <p className="mt-1 truncate text-base font-bold">
-                  {stats?.yearInReview.topGenre ?? 'Eclectic Mix'}
+                  {stats?.yearInReview.topGenre ?? 'Gemischte Genres'}
                 </p>
                 <p className="sn-text-muted sn-tabular mt-0.5 text-xs">
-                  Peak month: {stats?.yearInReview.peakMonth ?? '—'}
+                  Stärkster Monat: {stats?.yearInReview.peakMonth ?? '—'}
                 </p>
               </div>
             </div>
@@ -2604,15 +2768,15 @@ export function PlayHistoryView({
           <div className="grid gap-5 lg:grid-cols-2">
             <section className="sn-surface space-y-3 p-5">
               <div className="flex items-center justify-between">
-                <h3 className="text-base font-semibold">Top Artists</h3>
+                <h3 className="text-base font-semibold">Top-Künstler</h3>
                 <span className="sn-text-secondary text-xs">
-                  Ranked by listening time &amp; play count
+                  Nach Hörzeit &amp; Wiedergaben
                 </span>
               </div>
 
               {!stats || stats.topArtists.length === 0 ? (
                 <p className="sn-text-secondary py-4 text-sm">
-                  No artist plays recorded in this time window yet.
+                  Noch keine Künstler-Wiedergaben in diesem Zeitraum.
                 </p>
               ) : (
                 <ul className="divide-y divide-[var(--sn-border-subtle)]">
@@ -2630,7 +2794,7 @@ export function PlayHistoryView({
                             {artist.artist.name}
                           </p>
                           <p className="sn-text-secondary sn-tabular text-xs">
-                            {String(artist.playCount)} plays ·{' '}
+                            {String(artist.playCount)} Wiedergaben ·{' '}
                             {formatListeningDurationHuman(artist.totalListenMs)}
                           </p>
                         </div>
@@ -2643,15 +2807,15 @@ export function PlayHistoryView({
 
             <section className="sn-surface space-y-3 p-5">
               <div className="flex items-center justify-between">
-                <h3 className="text-base font-semibold">Top Tracks</h3>
+                <h3 className="text-base font-semibold">Top-Titel</h3>
                 <span className="sn-text-secondary text-xs">
-                  Most replayed recordings
+                  Meistgespielte Aufnahmen
                 </span>
               </div>
 
               {!stats || stats.topTracks.length === 0 ? (
                 <p className="sn-text-secondary py-4 text-sm">
-                  No track plays recorded in this time window yet.
+                  Noch keine Titel-Wiedergaben in diesem Zeitraum.
                 </p>
               ) : (
                 <ul className="divide-y divide-[var(--sn-border-subtle)]">
@@ -2671,7 +2835,8 @@ export function PlayHistoryView({
                               {tr.track.title}
                             </p>
                             <p className="sn-text-secondary sn-tabular truncate text-xs">
-                              {tr.artistName} · {String(tr.playCount)} plays ·{' '}
+                              {tr.artistName} · {String(tr.playCount)}{' '}
+                              Wiedergaben ·{' '}
                               {formatListeningDurationHuman(tr.totalListenMs)}
                             </p>
                           </div>
@@ -2685,7 +2850,7 @@ export function PlayHistoryView({
                             );
                           }}
                         >
-                          Play
+                          Abspielen
                         </Button>
                       </li>
                     );
@@ -2699,14 +2864,14 @@ export function PlayHistoryView({
           <div className="grid gap-5 lg:grid-cols-2">
             <section className="sn-surface space-y-3 p-5">
               <div className="flex items-center justify-between">
-                <h3 className="text-base font-semibold">Top Genres</h3>
+                <h3 className="text-base font-semibold">Top-Genres</h3>
                 <span className="sn-text-secondary text-xs">
-                  Genre distribution from played tracks
+                  Verteilung nach Genre-Tags
                 </span>
               </div>
               {!stats || stats.topGenres.length === 0 ? (
                 <p className="sn-text-secondary py-4 text-sm">
-                  Play tracks with genre tags to see your genre distribution.
+                  Spiele Titel mit Genre-Tags ab, um deine Verteilung zu sehen.
                 </p>
               ) : (
                 <ul className="space-y-2.5">
@@ -2717,7 +2882,7 @@ export function PlayHistoryView({
                     >
                       <span className="font-medium">{g.genreName}</span>
                       <span className="sn-text-secondary sn-tabular text-xs">
-                        {String(g.playCount)} plays ·{' '}
+                        {String(g.playCount)} Wiedergaben ·{' '}
                         {formatListeningDurationHuman(g.totalListenMs)}
                       </span>
                     </li>
@@ -2729,10 +2894,10 @@ export function PlayHistoryView({
             <section className="sn-surface space-y-3 p-5">
               <div className="flex items-center justify-between">
                 <h3 className="text-base font-semibold">
-                  24-Hour Listening Rhythm (UTC)
+                  24-Stunden-Hörrhythmus (UTC)
                 </h3>
                 <span className="sn-text-secondary text-xs">
-                  Plays by hour of day
+                  Wiedergaben nach Uhrzeit
                 </span>
               </div>
               <div className="grid grid-cols-6 gap-2 sm:grid-cols-8">
@@ -2757,39 +2922,41 @@ export function PlayHistoryView({
         <div className="space-y-6">
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="sn-surface p-4">
-              <p className="sn-text-secondary text-xs">ListenBrainz Status</p>
+              <p className="sn-text-secondary text-xs">ListenBrainz-Status</p>
               <p className="mt-1 text-lg font-bold">
                 {scrobbleStatus?.settings.listenbrainzEnabled
-                  ? 'Enabled'
-                  : 'Disabled'}
+                  ? 'Aktiv'
+                  : 'Deaktiviert'}
               </p>
               <p className="sn-text-muted mt-1 text-xs">
                 {scrobbleStatus?.settings.hasToken
-                  ? 'User token configured'
-                  : 'No user token saved'}
-              </p>
-            </div>
-
-            <div className="sn-surface p-4">
-              <p className="sn-text-secondary text-xs">Pending Retry Queue</p>
-              <p className="sn-tabular mt-1 text-lg font-bold">
-                {String(scrobbleStatus?.counts.pending ?? 0)}
-              </p>
-              <p className="sn-text-muted mt-1 text-xs">
-                Exponential backoff &amp; rate-limit aware
+                  ? 'Benutzer-Token hinterlegt'
+                  : 'Kein Benutzer-Token gespeichert'}
               </p>
             </div>
 
             <div className="sn-surface p-4">
               <p className="sn-text-secondary text-xs">
-                Delivered / Failed Scrobbles
+                Ausstehende Warteschlange
               </p>
               <p className="sn-tabular mt-1 text-lg font-bold">
-                {String(scrobbleStatus?.counts.sent ?? 0)} sent ·{' '}
-                {String(scrobbleStatus?.counts.failed ?? 0)} failed
+                {String(scrobbleStatus?.counts.pending ?? 0)}
               </p>
               <p className="sn-text-muted mt-1 text-xs">
-                Per-user isolated scrobble log
+                Automatischer Backoff &amp; Rate-Limit-Schutz
+              </p>
+            </div>
+
+            <div className="sn-surface p-4">
+              <p className="sn-text-secondary text-xs">
+                Übertragen / Fehlgeschlagen
+              </p>
+              <p className="sn-tabular mt-1 text-lg font-bold">
+                {String(scrobbleStatus?.counts.sent ?? 0)} gesendet ·{' '}
+                {String(scrobbleStatus?.counts.failed ?? 0)} fehlgeschlagen
+              </p>
+              <p className="sn-text-muted mt-1 text-xs">
+                Pro Benutzer isoliertes Scrobble-Protokoll
               </p>
             </div>
           </div>
@@ -2803,12 +2970,11 @@ export function PlayHistoryView({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-base font-semibold">
-                  ListenBrainz Scrobbling Configuration
+                  ListenBrainz-Scrobbling konfigurieren
                 </h3>
                 <p className="sn-text-secondary text-xs">
-                  Automatically submits playing_now and completed listens to
-                  ListenBrainz with polite User-Agent and X-RateLimit-Reset-In
-                  backoff
+                  Sendet „Läuft gerade“ und abgeschlossene Titel automatisch an
+                  ListenBrainz
                 </p>
               </div>
               <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
@@ -2819,7 +2985,7 @@ export function PlayHistoryView({
                     setLbEnabled(e.target.checked);
                   }}
                 />
-                <span>Enable ListenBrainz Scrobbling</span>
+                <span>ListenBrainz-Scrobbling aktivieren</span>
               </label>
             </div>
 
@@ -2827,8 +2993,8 @@ export function PlayHistoryView({
               <Input
                 label={
                   scrobbleStatus?.settings.hasToken
-                    ? 'ListenBrainz User Token (leave blank to keep existing)'
-                    : 'ListenBrainz User Token'
+                    ? 'ListenBrainz Benutzer-Token (leer lassen zum Beibehalten)'
+                    : 'ListenBrainz Benutzer-Token'
                 }
                 type="password"
                 value={lbToken}
@@ -2838,7 +3004,7 @@ export function PlayHistoryView({
                 placeholder={
                   scrobbleStatus?.settings.hasToken
                     ? '••••••••••••••••••••••••'
-                    : 'Paste your ListenBrainz user token'
+                    : 'ListenBrainz-Token einfügen'
                 }
               />
 
@@ -2859,9 +3025,7 @@ export function PlayHistoryView({
                   variant="primary"
                   disabled={isSavingScrobble}
                 >
-                  {isSavingScrobble
-                    ? 'Saving...'
-                    : 'Save ListenBrainz Settings'}
+                  {isSavingScrobble ? 'Speichere…' : 'Einstellungen speichern'}
                 </Button>
                 {scrobbleStatus?.settings.hasToken ? (
                   <Button
@@ -2872,7 +3036,7 @@ export function PlayHistoryView({
                       void handleClearListenBrainzToken();
                     }}
                   >
-                    Clear Saved Token
+                    Token entfernen
                   </Button>
                 ) : null}
               </div>
@@ -2886,8 +3050,8 @@ export function PlayHistoryView({
                 }}
               >
                 {isFlushingQueue
-                  ? 'Flushing Queue...'
-                  : 'Flush Retry Queue Now'}
+                  ? 'Sende Warteschlange…'
+                  : 'Warteschlange jetzt senden'}
               </Button>
             </div>
           </form>
@@ -2895,7 +3059,7 @@ export function PlayHistoryView({
           <section className="sn-surface space-y-3 p-5">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-semibold">
-                Recent Scrobble Queue Entries
+                Letzte Scrobble-Einträge
               </h3>
               <Button
                 variant="ghost"
@@ -2903,14 +3067,14 @@ export function PlayHistoryView({
                   void scrobbleQuery.refetch();
                 }}
               >
-                Refresh Queue
+                Aktualisieren
               </Button>
             </div>
 
             {!scrobbleStatus || scrobbleStatus.recentQueue.length === 0 ? (
               <p className="sn-text-secondary py-3 text-sm">
-                No queued ListenBrainz scrobbles yet. Enable ListenBrainz above
-                and play tracks to enqueue listens.
+                Noch keine ListenBrainz-Scrobbles in der Warteschlange.
+                Aktiviere ListenBrainz oben und spiele Musik ab.
               </p>
             ) : (
               <ul className="divide-y divide-[var(--sn-border-subtle)]">
@@ -2926,18 +3090,18 @@ export function PlayHistoryView({
                           {qItem.trackTitle || tr?.title || qItem.trackId}
                         </p>
                         <p className="sn-text-secondary sn-tabular text-xs">
-                          {qItem.artistName} · Listened at{' '}
-                          {new Date(
-                            qItem.listenedAtSec * 1000,
-                          ).toLocaleString()}{' '}
-                          · Attempts: {String(qItem.attemptCount)}
+                          {qItem.artistName} · Gespielt am{' '}
+                          {new Date(qItem.listenedAtSec * 1000).toLocaleString(
+                            'de-DE',
+                          )}{' '}
+                          · Versuche: {String(qItem.attemptCount)}
                           {qItem.lastError
-                            ? ` · Last error: ${qItem.lastError}`
+                            ? ` · Letzter Fehler: ${qItem.lastError}`
                             : ''}
                         </p>
                       </div>
                       <span className="sn-text-secondary sn-tabular text-xs font-semibold uppercase">
-                        {qItem.status}
+                        {translateScrobbleStatus(qItem.status)}
                       </span>
                     </li>
                   );
@@ -2950,12 +3114,10 @@ export function PlayHistoryView({
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="text-base font-semibold">
-                Recent Playback History
-              </h3>
+              <h3 className="text-base font-semibold">Letzte Wiedergaben</h3>
               <p className="sn-text-secondary text-xs">
-                Per-user playback log recorded from Web PWA and OpenSubsonic
-                scrobble clients
+                Persönlicher Wiedergabeverlauf über Web-PWA und
+                OpenSubsonic-Clients
               </p>
             </div>
             <Button
@@ -2964,19 +3126,19 @@ export function PlayHistoryView({
                 void historyQuery.refetch();
               }}
             >
-              Refresh History
+              Verlauf aktualisieren
             </Button>
           </div>
 
           {items.length === 0 ? (
             <div className="sn-surface p-6 text-center">
               <p className="sn-text-secondary text-sm">
-                No playback history recorded yet. Play any track to log a
-                listening session.
+                Noch kein Wiedergabeverlauf vorhanden. Spiele einen Titel ab, um
+                deine erste Hörsitzung aufzuzeichnen.
               </p>
             </div>
           ) : (
-            <List ariaLabel="Play history entries">
+            <List ariaLabel="Wiedergabeverlauf">
               {items.map((item, idx) => (
                 <TrackRow
                   key={item.entry.id}
@@ -2984,14 +3146,23 @@ export function PlayHistoryView({
                   title={item.track.title}
                   artist={
                     metaByTrackId[item.track.id]?.artistCredit ??
-                    'Sonora Studio'
+                    'Sonora Künstler'
                   }
-                  album={`${item.entry.clientName ?? 'Web'} · ${new Date(item.entry.playedAt).toLocaleTimeString()}`}
+                  album={`${item.entry.clientName ?? 'Web'} · ${new Date(item.entry.playedAt).toLocaleTimeString('de-DE')}`}
+                  coverSrc={
+                    item.track.coverArtPath
+                      ? sonoraApi.getCoverUrl(item.track.id, '128')
+                      : null
+                  }
                   durationSeconds={Math.max(
                     1,
                     Math.round(item.track.durationMs / 1000),
                   )}
-                  codecBadge={item.entry.completed ? 'COMPLETE' : 'NOW PLAYING'}
+                  codecBadge={
+                    item.entry.completed ? 'VOLLSTÄNDIG' : 'LÄUFT GERADE'
+                  }
+                  sampleRateHz={item.track.sampleRateHz}
+                  bitsPerSample={item.track.bitsPerSample}
                   isPlaying={player.currentItem?.track.id === item.track.id}
                   isFavorite={favoriteTrackIds.has(item.track.id)}
                   onPlay={() => {

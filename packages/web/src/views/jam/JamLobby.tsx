@@ -106,7 +106,7 @@ export function JamLobby({
                   onClick={() => {
                     void onCreate('remote');
                   }}
-                  className="min-h-[48px] px-5 rounded-2xl bg-gradient-to-r from-brand to-brand-strong text-white font-bold text-sm shadow-lg shadow-brand/30 active:scale-95 transition cursor-pointer"
+                  className="min-h-[48px] px-5 rounded-2xl bg-gradient-to-r from-brand to-brand-strong text-[var(--sn-accent-contrast)] font-bold text-sm shadow-lg shadow-brand/30 active:scale-95 transition cursor-pointer"
                 >
                   {isCreating
                     ? 'Starte Admin Remote…'
@@ -121,7 +121,7 @@ export function JamLobby({
             <section className="sn-apple-glass rounded-3xl border border-white/10 p-5 sm:p-6 space-y-5 lg:col-span-7 shadow-xl">
               <div className="flex items-center justify-between">
                 <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-brand-light">
+                  <span className="sn-text-accent text-[11px] font-bold uppercase tracking-wider">
                     Direkt-Steuerung
                   </span>
                   <h3 className="text-lg font-bold">
@@ -134,10 +134,10 @@ export function JamLobby({
               </div>
 
               {localCurrentTrack ? (
-                <div className="flex items-center gap-4 rounded-2xl border border-white/10 bg-black/30 p-3.5">
+                <div className="sn-surface-interactive flex items-center gap-4 p-3.5">
                   <Cover
                     title={localCurrentTrack.title}
-                    subtitle="Studio Player"
+                    subtitle="Sonora Player"
                     src={
                       localCurrentTrack.coverArtPath
                         ? sonoraApi.getCoverUrl(localCurrentTrack.id, '256')
@@ -146,7 +146,7 @@ export function JamLobby({
                     size="md"
                   />
                   <div className="min-w-0 flex-1 space-y-1">
-                    <span className="inline-block rounded-full bg-brand/20 px-2 py-0.5 font-mono text-[10px] font-bold text-brand-light">
+                    <span className="sn-text-accent inline-block rounded-full bg-brand/20 px-2 py-0.5 font-mono text-[10px] font-bold">
                       {player.isPlaying ? 'SPIELT' : 'PAUSIERT'}
                     </span>
                     <h4 className="font-bold text-base truncate">
@@ -164,7 +164,7 @@ export function JamLobby({
                   </div>
                 </div>
               ) : (
-                <div className="rounded-2xl border border-white/10 bg-black/25 p-5 text-center text-xs text-studio-muted">
+                <div className="sn-surface-interactive p-5 text-center text-xs text-studio-muted">
                   Kein aktiver Titel geladen. Wähle rechts einen Titel oder
                   starte eine Remote-Session.
                 </div>
@@ -214,14 +214,14 @@ export function JamLobby({
                   }}
                   className="min-h-[48px] rounded-2xl bg-white/[0.09] hover:bg-white/[0.15] active:scale-95 text-xs font-bold text-white cursor-pointer transition"
                 >
-                  ⏮ Prev
+                  ⏮ Zurück
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     player.togglePlayPause();
                   }}
-                  className="col-span-4 sm:col-span-1 order-first sm:order-none min-h-[48px] rounded-2xl bg-gradient-to-r from-brand to-brand-strong text-white text-xs font-extrabold shadow-lg shadow-brand/30 active:scale-95 cursor-pointer transition"
+                  className="col-span-4 sm:col-span-1 order-first sm:order-none min-h-[48px] rounded-2xl bg-gradient-to-r from-brand to-brand-strong text-[var(--sn-accent-contrast)] text-xs font-extrabold shadow-lg shadow-brand/30 active:scale-95 cursor-pointer transition"
                 >
                   {player.isPlaying ? '⏸ Pause' : '▶ Play'}
                 </button>
@@ -232,7 +232,7 @@ export function JamLobby({
                   }}
                   className="min-h-[48px] rounded-2xl bg-white/[0.09] hover:bg-white/[0.15] active:scale-95 text-xs font-bold text-white cursor-pointer transition"
                 >
-                  Next ⏭
+                  Weiter ⏭
                 </button>
                 <button
                   type="button"
@@ -245,7 +245,7 @@ export function JamLobby({
                 </button>
               </div>
 
-              <div className="rounded-2xl border border-white/10 bg-black/25 p-4 space-y-3">
+              <div className="sn-surface-interactive p-4 space-y-3">
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex-1">
                     <Slider
@@ -273,12 +273,12 @@ export function JamLobby({
                   </Button>
                 </div>
 
-                <div className="space-y-1.5 pt-2 border-t border-white/[0.06]">
+                <div className="space-y-1.5 pt-2 border-t border-[var(--sn-border-subtle)]">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-semibold text-studio-muted">
                       Klang-Preset (DSP Schnellwahl)
                     </span>
-                    <span className="font-mono text-[11px] text-brand-light">
+                    <span className="sn-text-accent font-mono text-[11px]">
                       {player.activePreset.name}
                     </span>
                   </div>
@@ -392,7 +392,7 @@ export function JamLobby({
           {/* Hero Card: Dedicated Party-Modus (QR Guests & Rules) */}
           <section className="sn-apple-glass rounded-3xl border border-white/10 p-6 sm:p-8 shadow-2xl relative overflow-hidden">
             <div className="max-w-2xl space-y-3">
-              <span className="inline-block rounded-full bg-brand/20 border border-brand/40 px-3 py-1 text-xs font-bold text-brand-light">
+              <span className="sn-text-accent inline-block rounded-full bg-brand/20 border border-brand/40 px-3 py-1 text-xs font-bold">
                 QR-Code Gästeliste · Song-Wünsche &amp; Limits
               </span>
               <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
@@ -411,7 +411,7 @@ export function JamLobby({
                   onClick={() => {
                     void onCreate('qr_guests');
                   }}
-                  className="min-h-[48px] px-5 rounded-2xl bg-gradient-to-r from-brand to-brand-strong text-white font-bold text-sm shadow-lg shadow-brand/30 active:scale-95 transition cursor-pointer"
+                  className="min-h-[48px] px-5 rounded-2xl bg-gradient-to-r from-brand to-brand-strong text-[var(--sn-accent-contrast)] font-bold text-sm shadow-lg shadow-brand/30 active:scale-95 transition cursor-pointer"
                 >
                   {isCreating
                     ? 'Starte Live-Party…'
@@ -563,12 +563,18 @@ export function JamLobby({
               return (
                 <div
                   key={item.id}
-                  className="flex flex-col justify-between gap-3 rounded-xl border border-white/10 bg-black/20 p-4"
+                  className="sn-surface-interactive flex flex-col justify-between gap-3 p-4"
                 >
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
-                      <span className="rounded bg-brand/20 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-brand-light">
-                        {item.myRole ?? (item.isInvited ? 'INVITED' : 'MEMBER')}
+                      <span className="sn-text-accent rounded bg-brand/20 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase">
+                        {item.myRole === 'host'
+                          ? 'HOST'
+                          : item.myRole === 'listener'
+                            ? 'MITGLIED'
+                            : item.isInvited
+                              ? 'EINGELADEN'
+                              : 'MITGLIED'}
                       </span>
                     </div>
                     <h4 className="font-bold">{item.name}</h4>

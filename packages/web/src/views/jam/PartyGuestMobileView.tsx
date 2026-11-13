@@ -235,6 +235,7 @@ export function PartyGuestMobileView({
 
   return (
     <div
+      data-theme="dark"
       className="sn-app-shell min-h-[100dvh] w-full flex flex-col justify-between bg-[#08080c] text-white select-none overflow-x-hidden"
       style={{
         paddingTop: 'max(0.75rem, env(safe-area-inset-top))',
@@ -372,7 +373,11 @@ export function PartyGuestMobileView({
                   subtitle={session.name}
                   src={
                     session.currentTrack?.coverArtPath
-                      ? sonoraApi.getCoverUrl(session.currentTrack.id, '256')
+                      ? sonoraApi.getPartyCoverUrl(
+                          normalizedCode,
+                          session.currentTrack.id,
+                          '256',
+                        )
                       : undefined
                   }
                   size="md"
@@ -519,6 +524,7 @@ export function PartyGuestMobileView({
                         onClick={() => {
                           setSearchQuery('');
                         }}
+                        aria-label="Suche leeren"
                         className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-studio-muted hover:text-white"
                       >
                         ✕
@@ -542,10 +548,14 @@ export function PartyGuestMobileView({
                             <div className="flex items-center gap-3 min-w-0 flex-1">
                               <Cover
                                 title={track.title}
-                                subtitle="Track"
+                                subtitle="Titel"
                                 src={
                                   track.coverArtPath
-                                    ? sonoraApi.getCoverUrl(track.id, '256')
+                                    ? sonoraApi.getPartyCoverUrl(
+                                        normalizedCode,
+                                        track.id,
+                                        '256',
+                                      )
                                     : undefined
                                 }
                                 size="sm"
@@ -579,7 +589,7 @@ export function PartyGuestMobileView({
                                   ? `${String(localCooldownSec)}s`
                                   : perms.queueMode === 'approval'
                                     ? '+ Wunsch'
-                                    : '+ Queue'}
+                                    : '+ Einreihen'}
                             </button>
                           </div>
                         );

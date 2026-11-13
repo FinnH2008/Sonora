@@ -36,6 +36,7 @@ import { resolvePlayerShortcut } from './shortcuts.js';
 import {
   AlbumsView,
   ArtistsView,
+  FolderBrowserView,
   HomeCatalogView,
   SearchCatalogView,
   useCatalogLookup,
@@ -83,6 +84,7 @@ export type StudioNavSection =
   | 'overview'
   | 'artists'
   | 'albums'
+  | 'folders'
   | 'search'
   | 'playlists'
   | 'jam'
@@ -121,6 +123,11 @@ const SECTION_META: Record<
     category: 'Mediathek',
     label: 'Künstler',
     subtitle: 'Diskografien & Mitwirkende',
+  },
+  folders: {
+    category: 'Mediathek',
+    label: 'Ordner',
+    subtitle: 'Verzeichnisstruktur & Dateibrowser',
   },
   favorites: {
     category: 'Mediathek',
@@ -447,6 +454,9 @@ function AuthenticatedStudioApp({
       }}
       onHistoryRecorded={() => {
         void queryClient.invalidateQueries({ queryKey: ['history'] });
+        void queryClient.invalidateQueries({
+          queryKey: ['catalog', 'continue-listening'],
+        });
         void queryClient.invalidateQueries({ queryKey: ['stats'] });
         void queryClient.invalidateQueries({ queryKey: ['scrobbling'] });
       }}
@@ -538,8 +548,29 @@ function StudioShellFrame({
   const player = usePlayer();
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
-  const { albums, artists, tracks, albumById, artistById } = useCatalogLookup();
   const isAdmin = user.roleName === 'admin';
+
+  const [selectedLibraryId, setSelectedLibraryId] = useState<
+    string | undefined
+  >(undefined);
+  const librariesQuery = useQuery({
+    queryKey: ['catalog', 'libraries'],
+    queryFn: () => sonoraApi.listLibraries(),
+  });
+  const libraries = librariesQuery.data?.libraries ?? [];
+
+  useEffect(() => {
+    if (
+      selectedLibraryId &&
+      librariesQuery.data &&
+      !librariesQuery.data.libraries.some((lib) => lib.id === selectedLibraryId)
+    ) {
+      setSelectedLibraryId(undefined);
+    }
+  }, [librariesQuery.data, selectedLibraryId]);
+
+  const { albums, artists, tracks, albumById, artistById } =
+    useCatalogLookup(selectedLibraryId);
 
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
   const [isSyncingLibrary, setIsSyncingLibrary] = useState(false);
@@ -650,18 +681,47 @@ function StudioShellFrame({
     try {
       if (isAdmin) {
         const libs = await sonoraApi.adminListLibraries();
-        const targetLibraries =
-          libs.libraries.length > 0
-            ? libs.libraries.filter((l) => l.isEnabled)
-            : [
-                (
-                  await sonoraApi.adminCreateLibrary({
-                    name: 'Hauptmediathek',
-                    rootPath: '.',
-                    isEnabled: true,
-                  })
-                ).library,
-              ];
+        let targetLibraries = libs.libraries.filter((l) => l.isEnabled);
+
+        if (libs.libraries.length === 0) {
+          const discovered = await sonoraApi.adminDiscoverFsRoots();
+          const candidateRoots = discovered.roots.filter(
+            (root) =>
+              root.exists && root.readable && !root.alreadyRegisteredLibraryId,
+          );
+          const audioRoots = candidateRoots.filter(
+            (root) => root.audioFileCount > 0,
+          );
+          const toRegister =
+            audioRoots.length > 0 ? audioRoots : candidateRoots.slice(0, 1);
+
+          if (toRegister.length > 0) {
+            const created = [];
+            for (const root of toRegister) {
+              const res = await sonoraApi.adminCreateLibrary({
+                name: root.label,
+                rootPath: root.path,
+                isEnabled: true,
+              });
+              created.push(res.library);
+            }
+            targetLibraries = created;
+          } else {
+            const fallback = await sonoraApi.adminCreateLibrary({
+              name: 'Hauptmediathek',
+              rootPath: '.',
+              isEnabled: true,
+            });
+            targetLibraries = [fallback.library];
+          }
+        } else if (targetLibraries.length === 0) {
+          pushToast(
+            'Alle Mediatheken sind derzeit deaktiviert – aktiviere mindestens eine im Admin Studio.',
+            'info',
+          );
+          return;
+        }
+
         let totalAdded = 0;
         let totalScanned = 0;
         for (const lib of targetLibraries) {
@@ -671,8 +731,8 @@ function StudioShellFrame({
         }
         pushToast(
           totalScanned > 0
-            ? `Mediathek synchronisiert (${totalScanned} Dateien geprüft, +${totalAdded} neu)`
-            : 'Mediathek geprüft – lege deine Lieder in den /music-Ordner',
+            ? `Mediathek synchronisiert (${String(totalScanned)} Dateien geprüft, +${String(totalAdded)} neu)`
+            : 'Mediathek geprüft – lege Audiodateien in /music oder mounte ein zusätzliches Volume',
           'success',
         );
       }
@@ -697,7 +757,7 @@ function StudioShellFrame({
       icon: (active) => (
         <svg
           className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active ? 'text-white scale-105' : 'text-brand'
+            active ? 'text-[var(--sn-accent-contrast)] scale-105' : 'text-brand'
           }`}
           fill="none"
           stroke="currentColor"
@@ -719,7 +779,7 @@ function StudioShellFrame({
       icon: (active) => (
         <svg
           className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active ? 'text-white scale-105' : 'text-brand'
+            active ? 'text-[var(--sn-accent-contrast)] scale-105' : 'text-brand'
           }`}
           fill="none"
           stroke="currentColor"
@@ -745,7 +805,7 @@ function StudioShellFrame({
       icon: (active) => (
         <svg
           className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active ? 'text-white scale-105' : 'text-brand'
+            active ? 'text-[var(--sn-accent-contrast)] scale-105' : 'text-brand'
           }`}
           fill="none"
           stroke="currentColor"
@@ -764,7 +824,7 @@ function StudioShellFrame({
       icon: (active) => (
         <svg
           className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active ? 'text-white scale-105' : 'text-brand'
+            active ? 'text-[var(--sn-accent-contrast)] scale-105' : 'text-brand'
           }`}
           fill="none"
           stroke="currentColor"
@@ -781,6 +841,29 @@ function StudioShellFrame({
       ),
     },
     {
+      id: 'folders',
+      label: 'Ordner',
+      badge: libraries.length > 0 ? String(libraries.length) : undefined,
+      icon: (active) => (
+        <svg
+          className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
+            active ? 'text-[var(--sn-accent-contrast)] scale-105' : 'text-brand'
+          }`}
+          fill="none"
+          stroke="currentColor"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth="2"
+            d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"
+          />
+        </svg>
+      ),
+    },
+    {
       id: 'favorites',
       label: 'Titel',
       badge:
@@ -792,7 +875,7 @@ function StudioShellFrame({
       icon: (active) => (
         <svg
           className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active ? 'text-white scale-105' : 'text-brand'
+            active ? 'text-[var(--sn-accent-contrast)] scale-105' : 'text-brand'
           }`}
           fill="none"
           stroke="currentColor"
@@ -815,7 +898,7 @@ function StudioShellFrame({
       icon: (active) => (
         <svg
           className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active ? 'text-white scale-105' : 'text-brand'
+            active ? 'text-[var(--sn-accent-contrast)] scale-105' : 'text-brand'
           }`}
           fill="none"
           stroke="currentColor"
@@ -837,7 +920,7 @@ function StudioShellFrame({
       icon: (active) => (
         <svg
           className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active ? 'text-white scale-105' : 'text-brand'
+            active ? 'text-[var(--sn-accent-contrast)] scale-105' : 'text-brand'
           }`}
           fill="none"
           stroke="currentColor"
@@ -864,7 +947,7 @@ function StudioShellFrame({
       icon: (active) => (
         <svg
           className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active ? 'text-white scale-105' : 'text-brand'
+            active ? 'text-[var(--sn-accent-contrast)] scale-105' : 'text-brand'
           }`}
           fill="none"
           stroke="currentColor"
@@ -886,7 +969,7 @@ function StudioShellFrame({
       icon: (active) => (
         <svg
           className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active ? 'text-white scale-105' : 'text-brand'
+            active ? 'text-[var(--sn-accent-contrast)] scale-105' : 'text-brand'
           }`}
           fill="none"
           stroke="currentColor"
@@ -910,7 +993,9 @@ function StudioShellFrame({
             icon: (active: boolean) => (
               <svg
                 className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-                  active ? 'text-white scale-105' : 'text-brand'
+                  active
+                    ? 'text-[var(--sn-accent-contrast)] scale-105'
+                    : 'text-brand'
                 }`}
                 fill="none"
                 stroke="currentColor"
@@ -951,6 +1036,9 @@ function StudioShellFrame({
     libraryNavItems.map((item) => item.id),
   );
   const isLibraryNavActive = libraryNavIds.has(activeNav);
+  const showLibrarySwitcher =
+    libraries.length > 0 &&
+    (activeNav === 'overview' || activeNav === 'search' || isLibraryNavActive);
   const bottomTabs: {
     id: StudioNavSection;
     label: string;
@@ -981,6 +1069,7 @@ function StudioShellFrame({
 
   const sharedCatalogProps = {
     isAdmin,
+    libraryId: selectedLibraryId,
     favoriteTrackIds,
     favoriteAlbumIds,
     favoriteArtistIds,
@@ -995,6 +1084,14 @@ function StudioShellFrame({
       setSelectedAlbumId(albumId);
       navigateTo('albums');
     },
+    onOpenFolders: () => {
+      navigateTo('folders');
+    },
+    onOpenAdmin: isAdmin
+      ? () => {
+          navigateTo('admin');
+        }
+      : undefined,
   };
 
   const userInitials = user.username.slice(0, 2).toUpperCase();
@@ -1019,7 +1116,7 @@ function StudioShellFrame({
             : 'justify-between px-3 py-2.5'
         } rounded-xl text-[13px] cursor-pointer group select-none ${
           isActive
-            ? 'text-white font-semibold'
+            ? 'text-[var(--sn-accent-contrast)] font-semibold'
             : 'text-studio-light/85 hover:text-white hover:bg-white/[0.06] font-medium'
         }`}
       >
@@ -1055,11 +1152,13 @@ function StudioShellFrame({
               item.isAccentBadge
                 ? `rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
                     isActive
-                      ? 'bg-white/20 text-white'
+                      ? 'bg-white/20 text-[var(--sn-accent-contrast)]'
                       : 'bg-brand/20 text-brand'
                   }`
                 : `text-[11px] ${
-                    isActive ? 'text-white/85' : 'text-studio-muted'
+                    isActive
+                      ? 'text-[var(--sn-accent-contrast)]/85'
+                      : 'text-studio-muted'
                   }`
             }`}
           >
@@ -1087,7 +1186,7 @@ function StudioShellFrame({
 
       {/* 1. LUXURY SPRING-ANIMATED STUDIO SIDEBAR (Desktop) */}
       <motion.aside
-        aria-label="Studio sidebar navigation"
+        aria-label="Studio-Seitenleiste"
         initial={false}
         animate={{ width: isSidebarCollapsed ? 80 : 264 }}
         transition={{
@@ -1269,7 +1368,7 @@ function StudioShellFrame({
           ) : null}
 
           {/* Primary Studio Sections with Gliding Spring Indicator */}
-          <nav className="space-y-4 pt-1" aria-label="Primary studio sections">
+          <nav className="space-y-4 pt-1" aria-label="Hauptbereiche">
             {/* Group 1: Entdecken */}
             <div className="space-y-0.5">
               {!isSidebarCollapsed ? (
@@ -1449,7 +1548,7 @@ function StudioShellFrame({
               type="button"
               onClick={handleHistoryBack}
               disabled={historyIdx <= 0}
-              aria-label="Navigate back"
+              aria-label="Zurück navigieren"
               title="Zurück"
               className="p-1.5 rounded-full text-studio-muted hover:text-white hover:bg-white/[0.08] active:scale-92 disabled:opacity-30 transition-all cursor-pointer"
             >
@@ -1476,7 +1575,7 @@ function StudioShellFrame({
               type="button"
               onClick={handleHistoryForward}
               disabled={historyIdx >= navHistory.length - 1}
-              aria-label="Navigate forward"
+              aria-label="Vorwärts navigieren"
               title="Vorwärts"
               className="p-1.5 rounded-full text-studio-muted hover:text-white hover:bg-white/[0.08] active:scale-92 disabled:opacity-30 transition-all cursor-pointer"
             >
@@ -1563,7 +1662,7 @@ function StudioShellFrame({
                 }}
                 className={`relative px-3.5 py-1 rounded-full text-xs cursor-pointer transition-colors select-none ${
                   isActive
-                    ? 'text-white font-semibold'
+                    ? 'text-[var(--sn-accent-contrast)] font-semibold'
                     : 'text-studio-light/80 hover:text-white hover:bg-white/[0.06] font-medium'
                 }`}
               >
@@ -1585,7 +1684,9 @@ function StudioShellFrame({
                   {item.badge ? (
                     <span
                       className={`sn-tabular text-[10px] ${
-                        isActive ? 'text-white/90' : 'text-studio-muted'
+                        isActive
+                          ? 'text-[var(--sn-accent-contrast)]/90'
+                          : 'text-studio-muted'
                       }`}
                     >
                       {item.badge}
@@ -1695,7 +1796,7 @@ function StudioShellFrame({
               </svg>
             ) : (
               <svg
-                className="w-3.5 h-3.5 text-indigo-400"
+                className="w-3.5 h-3.5 text-indigo-600"
                 fill="none"
                 stroke="currentColor"
                 viewBox="0 0 24 24"
@@ -1722,7 +1823,7 @@ function StudioShellFrame({
             title={`Profil & Einstellungen (${user.username})`}
             className="flex items-center gap-2 pl-1 pr-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] active:scale-95 border border-white/[0.08] transition-all duration-200 cursor-pointer"
           >
-            <span className="w-6 h-6 rounded-full bg-gradient-to-tr from-brand to-[#ff6b81] text-white font-semibold text-[11px] flex items-center justify-center shadow-sm">
+            <span className="w-6 h-6 rounded-full bg-gradient-to-tr from-brand to-[#ff6b81] text-[var(--sn-accent-contrast)] font-semibold text-[11px] flex items-center justify-center shadow-sm">
               {userInitials}
             </span>
             <span className="hidden sm:inline text-xs font-medium text-white/90">
@@ -1843,7 +1944,7 @@ function StudioShellFrame({
                       onSignedOut();
                     });
                   }}
-                  className="sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 transition cursor-pointer"
+                  className="sn-nav-item sn-text-danger w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-rose-500/10 transition cursor-pointer"
                 >
                   <span>Abmelden</span>
                 </button>
@@ -1873,15 +1974,104 @@ function StudioShellFrame({
                   id: item.id,
                   label: item.label,
                   badge: item.badge,
-                  icon: item.icon(activeNav === item.id),
+                  icon: item.icon(false),
                 }))}
               />
             </div>
           ) : null}
 
+          {/* Mediathek-Umschalter (Multi-Library & Volume Filter + Ordner-Schnellzugriff) */}
+          {showLibrarySwitcher ? (
+            <div
+              role="region"
+              aria-label="Mediathek-Filter"
+              className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.08] bg-white/[0.03] px-3 py-2"
+            >
+              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                <span className="px-1.5 text-[11px] font-semibold uppercase tracking-wider text-studio-muted">
+                  Mediathek
+                </span>
+                <button
+                  type="button"
+                  aria-pressed={selectedLibraryId === undefined}
+                  onClick={() => {
+                    setSelectedLibraryId(undefined);
+                    setSelectedAlbumId(null);
+                    setSelectedArtistId(null);
+                  }}
+                  className={`rounded-full px-3 py-1 text-xs transition cursor-pointer ${
+                    selectedLibraryId === undefined
+                      ? 'bg-brand text-[var(--sn-accent-contrast)] font-semibold shadow-sm'
+                      : 'bg-white/[0.05] text-studio-light/85 hover:bg-white/[0.1] hover:text-white font-medium'
+                  }`}
+                >
+                  Alle Mediatheken
+                </button>
+                {libraries.map((lib) => {
+                  const isLibSelected = selectedLibraryId === lib.id;
+                  return (
+                    <button
+                      key={lib.id}
+                      type="button"
+                      aria-pressed={isLibSelected}
+                      title={lib.rootPath}
+                      onClick={() => {
+                        setSelectedLibraryId(lib.id);
+                        setSelectedAlbumId(null);
+                        setSelectedArtistId(null);
+                      }}
+                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs transition cursor-pointer ${
+                        isLibSelected
+                          ? 'bg-brand text-[var(--sn-accent-contrast)] font-semibold shadow-sm'
+                          : 'bg-white/[0.05] text-studio-light/85 hover:bg-white/[0.1] hover:text-white font-medium'
+                      }`}
+                    >
+                      <span className="truncate max-w-[12rem]">{lib.name}</span>
+                      <span
+                        className={`sn-tabular text-[10px] ${
+                          isLibSelected
+                            ? 'text-[var(--sn-accent-contrast)]/85'
+                            : 'text-studio-muted'
+                        }`}
+                      >
+                        {String(lib.trackCount)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {activeNav !== 'folders' ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigateTo('folders');
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] hover:bg-white/[0.1] px-3 py-1 text-xs font-medium text-studio-light hover:text-white transition cursor-pointer shrink-0"
+                >
+                  <svg
+                    className="w-3.5 h-3.5 text-brand shrink-0"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth="2"
+                      d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"
+                    />
+                  </svg>
+                  <span>Ordner</span>
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
-              key={`${activeNav}-${selectedAlbumId ?? ''}-${selectedArtistId ?? ''}`}
+              key={`${activeNav}-${selectedLibraryId ?? 'all'}-${selectedAlbumId ?? ''}-${selectedArtistId ?? ''}`}
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
@@ -1892,7 +2082,7 @@ function StudioShellFrame({
             >
               <ErrorBoundary
                 fallbackTitle="Bereich konnte nicht geladen werden"
-                resetKey={`${activeNav}-${selectedAlbumId ?? ''}-${selectedArtistId ?? ''}`}
+                resetKey={`${activeNav}-${selectedLibraryId ?? 'all'}-${selectedAlbumId ?? ''}-${selectedArtistId ?? ''}`}
               >
                 <Suspense fallback={<ViewFallback />}>
                   {activeNav === 'overview' ? (
@@ -1913,6 +2103,8 @@ function StudioShellFrame({
                         setSelectedAlbumId(null);
                       }}
                     />
+                  ) : activeNav === 'folders' ? (
+                    <FolderBrowserView {...sharedCatalogProps} />
                   ) : activeNav === 'search' ? (
                     <SearchCatalogView
                       {...sharedCatalogProps}
@@ -1921,6 +2113,7 @@ function StudioShellFrame({
                     />
                   ) : activeNav === 'playlists' ? (
                     <PlaylistsView
+                      libraryId={selectedLibraryId}
                       currentUserId={user.id}
                       playlists={playlists}
                       favoriteTrackIds={favoriteTrackIds}
@@ -1934,6 +2127,7 @@ function StudioShellFrame({
                     <JamView currentUser={user} mode="remote" />
                   ) : activeNav === 'favorites' ? (
                     <TitlesView
+                      libraryId={selectedLibraryId}
                       favoriteTracks={favoritesData?.tracks ?? []}
                       favoriteAlbums={favoritesData?.albums ?? []}
                       favoriteArtists={favoritesData?.artists ?? []}
@@ -1950,6 +2144,7 @@ function StudioShellFrame({
                     />
                   ) : activeNav === 'history' ? (
                     <PlayHistoryView
+                      libraryId={selectedLibraryId}
                       favoriteTrackIds={favoriteTrackIds}
                       onToggleFavoriteTrack={(trackId) => {
                         onToggleFavorite('track', trackId);
@@ -1984,7 +2179,7 @@ function StudioShellFrame({
               }}
               className={`sn-bottom-tab ${isActive ? 'sn-bottom-tab-active' : ''}`}
             >
-              {descriptor ? descriptor.icon(isActive) : null}
+              {descriptor ? descriptor.icon(false) : null}
               <span>{tab.label}</span>
             </button>
           );

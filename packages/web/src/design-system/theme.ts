@@ -152,20 +152,20 @@ export function formatDurationSeconds(rawSeconds: number): string {
 }
 
 /**
- * Formats seconds into human-readable spoken text for screen readers (`aria-valuetext`).
+ * Formatiert Sekunden in gesprochenes Deutsch für Screenreader (`aria-valuetext`).
  */
 export function formatDurationAccessible(rawSeconds: number): string {
   if (!Number.isFinite(rawSeconds) || rawSeconds <= 0) {
-    return '0 seconds';
+    return '0 Sekunden';
   }
   const totalSeconds = Math.floor(rawSeconds);
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
 
   if (minutes === 0) {
-    return `${String(seconds)} ${seconds === 1 ? 'second' : 'seconds'}`;
+    return `${String(seconds)} ${seconds === 1 ? 'Sekunde' : 'Sekunden'}`;
   }
-  return `${String(minutes)} ${minutes === 1 ? 'minute' : 'minutes'} ${String(seconds)} ${seconds === 1 ? 'second' : 'seconds'}`;
+  return `${String(minutes)} ${minutes === 1 ? 'Minute' : 'Minuten'} ${String(seconds)} ${seconds === 1 ? 'Sekunde' : 'Sekunden'}`;
 }
 
 export function clampSliderValue(

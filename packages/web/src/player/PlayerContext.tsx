@@ -82,6 +82,11 @@ export interface PlayerContextValue {
     track: Track,
     meta?: { artistCredit?: string; albumTitle?: string },
   ) => void;
+  playTrackAtPosition: (
+    track: Track,
+    positionMs: number,
+    meta?: { artistCredit?: string; albumTitle?: string },
+  ) => void;
   playTrackList: (
     tracks: Track[],
     startIndex?: number,
@@ -273,6 +278,12 @@ export function PlayerProvider({
   const [positionSec, setPositionSecState] = useState(0);
   const [durationSec, setDurationSec] = useState(0);
   const positionSecRef = useRef(0);
+  const pendingSeekSecRef = useRef<number | null>(null);
+  const hasHydratedPlayerStateRef = useRef(false);
+  const queueStartedByUserRef = useRef(false);
+  const jamSyncActiveRef = useRef(false);
+  const lastProgressSavedAtRef = useRef(0);
+  const lastSavedPlayerStateSigRef = useRef('');
   const setPositionSec = useCallback((seconds: number) => {
     positionSecRef.current = seconds;
     setPositionSecState(seconds);
@@ -642,7 +653,7 @@ export function PlayerProvider({
 
     if (lastLoadedTrackKeyRef.current !== loadKey || audio.src !== targetHref) {
       lastLoadedTrackKeyRef.current = loadKey;
-      setPositionSec(0);
+      setPositionSec(Math.floor(pendingSeekSecRef.current ?? 0));
       audio.src = streamUrl;
       audio.load();
     }
@@ -785,8 +796,163 @@ export function PlayerProvider({
     [onHistoryRecorded],
   );
 
+  const flushPlaybackProgress = useCallback(
+    (item: QueueItem | null, posMs: number, notifyHistory = false) => {
+      if (!item || jamSyncActiveRef.current) return;
+      const clampedPosMs = Math.max(0, Math.round(posMs));
+      const durMs = Math.max(
+        clampedPosMs,
+        item.track.durationMs > 0
+          ? item.track.durationMs
+          : Math.round(durationSec * 1000),
+      );
+      lastProgressSavedAtRef.current = Date.now();
+      void sonoraApi
+        .savePlaybackProgress({
+          trackId: item.track.id,
+          positionMs: clampedPosMs,
+          durationMs: durMs,
+        })
+        .then(() => {
+          if (notifyHistory) {
+            onHistoryRecorded?.();
+          }
+        })
+        .catch(() => {
+          // Ignore transient offline progress errors
+        });
+    },
+    [durationSec, onHistoryRecorded],
+  );
+
+  const persistPlayerQueueState = useCallback(
+    (force = false) => {
+      if (!hasHydratedPlayerStateRef.current || jamSyncActiveRef.current) {
+        return;
+      }
+      const queueTrackIds = queue.items
+        .map((item) => item.track.id)
+        .slice(0, 500);
+      const currentTrackId = currentItem ? currentItem.track.id : null;
+      const posMs = Math.max(
+        0,
+        Math.round(
+          (audioRef.current?.currentTime ?? positionSecRef.current) * 1000,
+        ),
+      );
+      const sig = `${currentTrackId ?? 'none'}|${queueTrackIds.join(',')}|${String(Math.floor(posMs / 2000))}`;
+      if (!force && lastSavedPlayerStateSigRef.current === sig) {
+        return;
+      }
+      lastSavedPlayerStateSigRef.current = sig;
+      void sonoraApi
+        .savePlayerState({
+          currentTrackId,
+          positionMs: posMs,
+          queueTrackIds,
+          clientName: 'Sonora Web PWA',
+        })
+        .catch(() => {
+          // Ignore transient offline player-state save errors
+        });
+    },
+    [currentItem, queue.items],
+  );
+
+  // Hydrate last cross-device queue & position once on authenticated mount (paused, never autoplay)
+  useEffect(() => {
+    let cancelled = false;
+    void sonoraApi
+      .getPlayerState()
+      .then((state) => {
+        if (cancelled) return;
+        hasHydratedPlayerStateRef.current = true;
+        if (queueStartedByUserRef.current || state.queueTracks.length === 0) {
+          return;
+        }
+        const targetIdx = state.currentTrackId
+          ? Math.max(
+              0,
+              state.queueTracks.findIndex((t) => t.id === state.currentTrackId),
+            )
+          : 0;
+        const resumeSec = Math.max(0, state.positionMs / 1000);
+        const hydratedSig = `${state.queueTracks[targetIdx]?.id ?? 'none'}|${state.queueTracks
+          .map((t) => t.id)
+          .slice(0, 500)
+          .join(
+            ',',
+          )}|${String(Math.floor(Math.max(0, state.positionMs) / 2000))}`;
+        lastSavedPlayerStateSigRef.current = hydratedSig;
+        pendingSeekSecRef.current = resumeSec > 0 ? resumeSec : null;
+        setPositionSec(Math.floor(resumeSec));
+        setQueue((prev) =>
+          prev.items.length > 0
+            ? prev
+            : setQueueTracks(prev, state.queueTracks, targetIdx),
+        );
+        setIsPlaying(false);
+      })
+      .catch(() => {
+        hasHydratedPlayerStateRef.current = true;
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [setPositionSec]);
+
+  // Debounced cross-device queue persistence on queue / track changes
+  useEffect(() => {
+    if (!hasHydratedPlayerStateRef.current || jamSyncActiveRef.current) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      persistPlayerQueueState(false);
+    }, 1500);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [currentItem, persistPlayerQueueState, queue.items]);
+
+  // Flush exact progress & queue state when switching away or closing app
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') {
+      return;
+    }
+    const flushOnHide = () => {
+      if (jamSyncActiveRef.current) return;
+      if (currentItem) {
+        const posMs = Math.max(
+          0,
+          Math.round(
+            (audioRef.current?.currentTime ?? positionSecRef.current) * 1000,
+          ),
+        );
+        if (posMs >= 1000) {
+          flushPlaybackProgress(currentItem, posMs, false);
+        }
+      }
+      persistPlayerQueueState(true);
+    };
+    const onVisChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushOnHide();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisChange);
+    window.addEventListener('pagehide', flushOnHide);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisChange);
+      window.removeEventListener('pagehide', flushOnHide);
+    };
+  }, [currentItem, flushPlaybackProgress, persistPlayerQueueState]);
+
   const playTrack = useCallback(
     (track: Track, meta?: { artistCredit?: string; albumTitle?: string }) => {
+      queueStartedByUserRef.current = true;
+      hasHydratedPlayerStateRef.current = true;
+      jamSyncActiveRef.current = false;
+      pendingSeekSecRef.current = null;
       setQueue((prev) =>
         setQueueTracks(
           prev,
@@ -800,6 +966,31 @@ export function PlayerProvider({
     [],
   );
 
+  const playTrackAtPosition = useCallback(
+    (
+      track: Track,
+      positionMs: number,
+      meta?: { artistCredit?: string; albumTitle?: string },
+    ) => {
+      queueStartedByUserRef.current = true;
+      hasHydratedPlayerStateRef.current = true;
+      jamSyncActiveRef.current = false;
+      const targetSec = Math.max(0, positionMs / 1000);
+      pendingSeekSecRef.current = targetSec > 0 ? targetSec : null;
+      setPositionSec(Math.floor(targetSec));
+      setQueue((prev) =>
+        setQueueTracks(
+          prev,
+          [track],
+          0,
+          meta ? { [track.id]: meta } : undefined,
+        ),
+      );
+      setIsPlaying(true);
+    },
+    [setPositionSec],
+  );
+
   const playTrackList = useCallback(
     (
       tracks: Track[],
@@ -810,6 +1001,10 @@ export function PlayerProvider({
       >,
     ) => {
       if (tracks.length === 0) return;
+      queueStartedByUserRef.current = true;
+      hasHydratedPlayerStateRef.current = true;
+      jamSyncActiveRef.current = false;
+      pendingSeekSecRef.current = null;
       setQueue((prev) =>
         setQueueTracks(prev, tracks, startIndex, metaByTrackId),
       );
@@ -820,6 +1015,9 @@ export function PlayerProvider({
 
   const enqueue = useCallback(
     (track: Track, meta?: { artistCredit?: string; albumTitle?: string }) => {
+      queueStartedByUserRef.current = true;
+      hasHydratedPlayerStateRef.current = true;
+      jamSyncActiveRef.current = false;
       setQueue((prev) => {
         const next = enqueueTrack(prev, track, meta);
         if (prev.items.length === 0) {
@@ -834,6 +1032,9 @@ export function PlayerProvider({
 
   const playNext = useCallback(
     (track: Track, meta?: { artistCredit?: string; albumTitle?: string }) => {
+      queueStartedByUserRef.current = true;
+      hasHydratedPlayerStateRef.current = true;
+      jamSyncActiveRef.current = false;
       setQueue((prev) => {
         const next = playNextInQueue(prev, track, meta);
         if (prev.items.length === 0) {
@@ -861,6 +1062,7 @@ export function PlayerProvider({
   }, [currentItem, isPlaying]);
 
   const nextTrack = useCallback(() => {
+    pendingSeekSecRef.current = null;
     setQueue((prev) => {
       const { state, wrappedOrStopped } = advanceQueueTrack(prev, 'next');
       if (wrappedOrStopped) {
@@ -873,6 +1075,7 @@ export function PlayerProvider({
   }, []);
 
   const prevTrack = useCallback(() => {
+    pendingSeekSecRef.current = null;
     const audio = audioRef.current;
     if (audio && audio.currentTime > 3) {
       audio.currentTime = 0;
@@ -884,17 +1087,18 @@ export function PlayerProvider({
       setIsPlaying(true);
       return state;
     });
-  }, []);
+  }, [setPositionSec]);
 
   const seekToSeconds = useCallback(
     (seconds: number) => {
+      pendingSeekSecRef.current = null;
       const clamped = clampSliderValue(seconds, 0, Math.max(1, durationSec));
       setPositionSec(clamped);
       if (audioRef.current) {
         audioRef.current.currentTime = clamped;
       }
     },
-    [durationSec],
+    [durationSec, setPositionSec],
   );
 
   const setVolumePercent = useCallback((percent: number) => {
@@ -910,6 +1114,10 @@ export function PlayerProvider({
   }, []);
 
   const selectQueueIndex = useCallback((index: number) => {
+    pendingSeekSecRef.current = null;
+    queueStartedByUserRef.current = true;
+    hasHydratedPlayerStateRef.current = true;
+    jamSyncActiveRef.current = false;
     setQueue((prev) => {
       if (index < 0 || index >= prev.items.length) return prev;
       return { ...prev, currentIndex: index };
@@ -926,6 +1134,10 @@ export function PlayerProvider({
   }, []);
 
   const clearQueue = useCallback(() => {
+    pendingSeekSecRef.current = null;
+    queueStartedByUserRef.current = true;
+    hasHydratedPlayerStateRef.current = true;
+    jamSyncActiveRef.current = false;
     setQueue((prev) => ({ ...prev, items: [], currentIndex: -1 }));
     setIsPlaying(false);
   }, []);
@@ -984,7 +1196,7 @@ export function PlayerProvider({
 
   const handleSaveCustomPreset = useCallback(() => {
     const trimmed =
-      customPresetNameInput.trim() || `${activePreset.name} Custom`;
+      customPresetNameInput.trim() || `${activePreset.name} (Eigenes)`;
     setIsSavingCustomPreset(true);
     void sonoraApi
       .createCustomAudioPreset({
@@ -1002,12 +1214,14 @@ export function PlayerProvider({
         setActiveCustomPresetId(preset.id);
         setActivePreset(preset.definition);
         setCustomPresetNameInput('');
-        pushToast(`Saved custom preset "${preset.name}"`, 'success');
+        pushToast(`Klangprofil „${preset.name}“ gespeichert`, 'success');
       })
       .catch((err: unknown) => {
         pushToast(
-          err instanceof Error ? err.message : 'Failed to save custom preset',
-          'error',
+          err instanceof Error
+            ? err.message
+            : 'Klangprofil konnte nicht gespeichert werden',
+          'danger',
         );
       })
       .finally(() => {
@@ -1036,14 +1250,14 @@ export function PlayerProvider({
           }
           setEditingCustomPresetId(null);
           setEditingCustomPresetName('');
-          pushToast(`Updated custom preset "${preset.name}"`, 'success');
+          pushToast(`Klangprofil „${preset.name}“ aktualisiert`, 'success');
         })
         .catch((err: unknown) => {
           pushToast(
             err instanceof Error
               ? err.message
-              : 'Failed to update custom preset',
-            'error',
+              : 'Klangprofil konnte nicht aktualisiert werden',
+            'danger',
           );
         });
     },
@@ -1059,14 +1273,14 @@ export function PlayerProvider({
           if (activeCustomPresetId === preset.id) {
             setActiveCustomPresetId(null);
           }
-          pushToast(`Deleted custom preset "${preset.name}"`, 'info');
+          pushToast(`Klangprofil „${preset.name}“ entfernt`, 'info');
         })
         .catch((err: unknown) => {
           pushToast(
             err instanceof Error
               ? err.message
-              : 'Failed to delete custom preset',
-            'error',
+              : 'Klangprofil konnte nicht entfernt werden',
+            'danger',
           );
         });
     },
@@ -1083,6 +1297,9 @@ export function PlayerProvider({
       playbackRate: number;
       forceSeek?: boolean;
     }): JamDriftCorrectionResult | null => {
+      jamSyncActiveRef.current = true;
+      queueStartedByUserRef.current = true;
+      pendingSeekSecRef.current = null;
       if (params.tracks.length === 0) {
         setQueue((prev) => ({ ...prev, items: [], currentIndex: -1 }));
         setIsPlaying(false);
@@ -1157,7 +1374,7 @@ export function PlayerProvider({
 
       return correction;
     },
-    [],
+    [setPositionSec],
   );
 
   // Media Session API integration for lockscreen & hardware headphone controls
@@ -1179,8 +1396,8 @@ export function PlayerProvider({
     if (typeof MediaMetadata !== 'undefined') {
       ms.metadata = new MediaMetadata({
         title: currentItem.track.title,
-        artist: currentItem.artistCredit ?? 'Sonora Artist',
-        album: currentItem.albumTitle ?? 'Sonora Library',
+        artist: currentItem.artistCredit ?? 'Sonora Künstler',
+        album: currentItem.albumTitle ?? 'Sonora Mediathek',
         artwork: coverUrl
           ? [{ src: coverUrl, sizes: '512x512', type: 'image/jpeg' }]
           : [],
@@ -1233,6 +1450,7 @@ export function PlayerProvider({
       isPlayerSheetOpen,
       setPlayerSheetOpen,
       playTrack,
+      playTrackAtPosition,
       playTrackList,
       enqueue,
       playNext,
@@ -1282,6 +1500,7 @@ export function PlayerProvider({
       nextTrack,
       playNext,
       playTrack,
+      playTrackAtPosition,
       getPositionSec,
       playTrackList,
       prevTrack,
@@ -1316,6 +1535,25 @@ export function PlayerProvider({
     ? favoriteTrackIds.has(currentItem.track.id)
     : false;
 
+  const applyPendingSeekToElement = (el: HTMLAudioElement) => {
+    const pendingSeek = pendingSeekSecRef.current;
+    if (pendingSeek === null) return;
+    const maxDur =
+      Number.isFinite(el.duration) && el.duration > 0
+        ? el.duration
+        : currentItem
+          ? Math.max(1, currentItem.track.durationMs / 1000)
+          : Math.max(1, durationSec);
+    const clamped = clampSliderValue(pendingSeek, 0, Math.max(0, maxDur - 0.5));
+    try {
+      el.currentTime = clamped;
+      pendingSeekSecRef.current = null;
+      setPositionSec(Math.floor(clamped));
+    } catch {
+      // Retry when audio buffer becomes seekable on canplay
+    }
+  };
+
   return (
     <PlayerContext.Provider value={value}>
       <PlayerTimeContext.Provider value={timeValue}>
@@ -1334,26 +1572,50 @@ export function PlayerProvider({
             ) {
               recordScrobble(currentItem, false, el.currentTime * 1000);
             }
+            if (
+              currentItem &&
+              !jamSyncActiveRef.current &&
+              el.currentTime >= 2 &&
+              Date.now() - lastProgressSavedAtRef.current >= 10_000
+            ) {
+              flushPlaybackProgress(currentItem, el.currentTime * 1000, false);
+            }
           }}
           onLoadedMetadata={(e) => {
             const el = e.currentTarget;
             if (Number.isFinite(el.duration) && el.duration > 0) {
               setDurationSec(Math.max(1, Math.round(el.duration)));
             }
+            applyPendingSeekToElement(el);
+          }}
+          onCanPlay={(e) => {
+            applyPendingSeekToElement(e.currentTarget);
           }}
           onPlay={() => {
             setIsPlaying(true);
           }}
           onPause={() => {
             setIsPlaying(false);
+            if (currentItem && !jamSyncActiveRef.current) {
+              const posMs = Math.max(
+                0,
+                Math.round(
+                  (audioRef.current?.currentTime ?? positionSecRef.current) *
+                    1000,
+                ),
+              );
+              if (posMs >= 1000) {
+                flushPlaybackProgress(currentItem, posMs, true);
+              }
+              persistPlayerQueueState(true);
+            }
           }}
           onEnded={() => {
             if (currentItem) {
-              recordScrobble(
-                currentItem,
-                true,
-                currentItem.track.durationMs || durationSec * 1000,
-              );
+              const completedMs =
+                currentItem.track.durationMs || durationSec * 1000;
+              recordScrobble(currentItem, true, completedMs);
+              flushPlaybackProgress(currentItem, completedMs, true);
             }
             if (queue.repeat === 'one' && audioRef.current) {
               audioRef.current.currentTime = 0;
@@ -1445,8 +1707,8 @@ export function PlayerProvider({
                   type="button"
                   aria-label={
                     isCurrentStarred
-                      ? `Remove ${currentItem.track.title} from favorites`
-                      : `Save ${currentItem.track.title} to favorites`
+                      ? `${currentItem.track.title} aus den Favoriten entfernen`
+                      : `${currentItem.track.title} zu den Favoriten hinzufügen`
                   }
                   onClick={() => {
                     onToggleFavoriteTrack(currentItem.track.id);
@@ -1472,7 +1734,7 @@ export function PlayerProvider({
                 <div className="flex items-center gap-4 sm:gap-6 mb-0 sm:mb-1.5">
                   <button
                     type="button"
-                    aria-label="Toggle shuffle"
+                    aria-label="Zufallswiedergabe umschalten"
                     onClick={toggleShuffle}
                     className={`hidden sm:inline-flex transition cursor-pointer ${
                       queue.shuffle
@@ -1498,7 +1760,7 @@ export function PlayerProvider({
 
                   <button
                     type="button"
-                    aria-label="Previous track"
+                    aria-label="Vorheriger Titel"
                     onClick={prevTrack}
                     className="hidden sm:inline-flex text-studio-light hover:text-white transition cursor-pointer"
                   >
@@ -1515,8 +1777,8 @@ export function PlayerProvider({
                     type="button"
                     aria-label={
                       isPlaying
-                        ? `Pause ${currentItem.track.title}`
-                        : `Play ${currentItem.track.title}`
+                        ? `${currentItem.track.title} pausieren`
+                        : `${currentItem.track.title} abspielen`
                     }
                     onClick={togglePlayPause}
                     className="w-9 h-9 rounded-full bg-[var(--sn-text-primary)] text-[var(--sn-bg-canvas)] hover:scale-105 active:scale-95 transition-all duration-200 flex items-center justify-center shadow-md cursor-pointer"
@@ -1542,7 +1804,7 @@ export function PlayerProvider({
 
                   <button
                     type="button"
-                    aria-label="Next track"
+                    aria-label="Nächster Titel"
                     onClick={nextTrack}
                     className="text-studio-light hover:text-white transition cursor-pointer"
                   >
@@ -1557,7 +1819,7 @@ export function PlayerProvider({
 
                   <button
                     type="button"
-                    aria-label="Cycle repeat mode"
+                    aria-label="Wiederholungsmodus wechseln"
                     onClick={cycleRepeat}
                     className={`hidden sm:inline-flex transition cursor-pointer ${
                       queue.repeat !== 'off'
@@ -1589,7 +1851,7 @@ export function PlayerProvider({
                   <div className="relative flex-1 flex items-center">
                     <input
                       type="range"
-                      aria-label="Seek playback position"
+                      aria-label="Wiedergabeposition"
                       min={0}
                       max={Math.max(1, durationSec)}
                       step={1}
@@ -1619,16 +1881,16 @@ export function PlayerProvider({
                     setPlayerSheetOpen(true);
                   }}
                   title="Hi-Res Audio & Klang-Qualität"
-                  className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-400/12 hover:bg-amber-400/20 border border-amber-400/30 text-[10px] font-bold tracking-wider uppercase text-amber-300 transition cursor-pointer ${
+                  className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[10px] font-bold tracking-wider uppercase transition cursor-pointer ${
                     isPlaying &&
                     streamFormat === 'raw' &&
                     isTrackHiRes(currentItem.track)
-                      ? 'sn-hires-active'
-                      : ''
+                      ? 'sn-hires-badge--active sn-hires-active'
+                      : 'sn-hires-badge'
                   }`}
                 >
                   <svg
-                    className={`w-3.5 h-3.5 text-amber-300 ${
+                    className={`w-3.5 h-3.5 ${
                       isPlaying &&
                       streamFormat === 'raw' &&
                       isTrackHiRes(currentItem.track)
@@ -1714,7 +1976,7 @@ export function PlayerProvider({
                 <div className="hidden lg:flex items-center gap-2">
                   <button
                     type="button"
-                    aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
+                    aria-label={isMuted ? 'Ton einschalten' : 'Stummschalten'}
                     onClick={toggleMute}
                     className="text-studio-muted hover:text-white transition cursor-pointer"
                   >
@@ -1735,7 +1997,7 @@ export function PlayerProvider({
                   </button>
                   <input
                     type="range"
-                    aria-label="Master volume"
+                    aria-label="Lautstärke"
                     min={0}
                     max={100}
                     step={1}
@@ -1749,7 +2011,7 @@ export function PlayerProvider({
 
                 <button
                   type="button"
-                  aria-label="Open full player sheet"
+                  aria-label="Vollbild-Player öffnen"
                   onClick={() => {
                     setPlayerSheetOpen(true);
                   }}
@@ -1807,7 +2069,7 @@ export function PlayerProvider({
                       <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" />
                     </svg>
                   </span>
-                  <span className="w-9 h-9 rounded-full bg-white/20 text-white flex items-center justify-center">
+                  <span className="w-9 h-9 rounded-full bg-[var(--sn-bg-interactive)] text-studio-muted flex items-center justify-center">
                     <svg
                       className="w-4 h-4 fill-current ml-0.5"
                       viewBox="0 0 24 24"
@@ -1838,7 +2100,7 @@ export function PlayerProvider({
               </div>
 
               <div className="hidden sm:flex items-center justify-end gap-3 sm:w-1/3">
-                <span className="hidden md:inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-300 bg-amber-400/12 border border-amber-400/30 px-2.5 py-1 rounded-md">
+                <span className="hidden md:inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider sn-hires-badge border px-2.5 py-1 rounded-md">
                   Hi-Res Lossless · 9.216 kbps
                 </span>
               </div>
@@ -1907,7 +2169,7 @@ export function PlayerProvider({
                     isPlaying &&
                     streamFormat === 'raw' &&
                     isTrackHiRes(currentItem.track)
-                      ? 'sn-hires-active bg-amber-400/15 border-amber-300/60 text-amber-300'
+                      ? 'sn-hires-active sn-hires-badge--active'
                       : 'sn-topbar-dock text-studio-light'
                   }`}
                 >
@@ -1916,7 +2178,7 @@ export function PlayerProvider({
                       isPlaying &&
                       streamFormat === 'raw' &&
                       isTrackHiRes(currentItem.track)
-                        ? 'text-amber-300 sn-hires-wave'
+                        ? 'sn-hires-wave'
                         : 'text-brand'
                     }`}
                     viewBox="0 0 24 24"
@@ -2707,7 +2969,7 @@ export function PlayerProvider({
                                           !isEffectBypassed &&
                                           activePreset.presetId !== 'off'
                                             ? 'bg-brand shadow-[0_0_8px_rgba(250,45,72,0.8)]'
-                                            : 'bg-white/30'
+                                            : 'bg-[var(--sn-text-muted)]'
                                         }`}
                                       />
                                       <span className="text-[11px] font-semibold uppercase tracking-wider text-studio-muted">
@@ -2787,7 +3049,7 @@ export function PlayerProvider({
                                       y1={padY}
                                       x2={padX + plotW}
                                       y2={padY}
-                                      stroke="rgba(255,255,255,0.06)"
+                                      stroke="var(--sn-border-subtle)"
                                       strokeDasharray="3 3"
                                     />
                                     <line
@@ -2795,14 +3057,14 @@ export function PlayerProvider({
                                       y1={zeroY}
                                       x2={padX + plotW}
                                       y2={zeroY}
-                                      stroke="rgba(255,255,255,0.14)"
+                                      stroke="var(--sn-border-strong)"
                                     />
                                     <line
                                       x1={padX}
                                       y1={padY + plotH}
                                       x2={padX + plotW}
                                       y2={padY + plotH}
-                                      stroke="rgba(255,255,255,0.06)"
+                                      stroke="var(--sn-border-subtle)"
                                       strokeDasharray="3 3"
                                     />
 
@@ -2818,7 +3080,7 @@ export function PlayerProvider({
                                           y1={padY}
                                           x2={gx}
                                           y2={padY + plotH}
-                                          stroke="rgba(255,255,255,0.05)"
+                                          stroke="var(--sn-border-subtle)"
                                         />
                                       );
                                     })}
@@ -2889,7 +3151,7 @@ export function PlayerProvider({
                                     <text
                                       x={padX}
                                       y={151}
-                                      fill="rgba(255,255,255,0.42)"
+                                      fill="var(--sn-text-muted)"
                                       fontSize="9"
                                     >
                                       20 Hz
@@ -2897,7 +3159,7 @@ export function PlayerProvider({
                                     <text
                                       x={padX + plotW * 0.233 - 12}
                                       y={151}
-                                      fill="rgba(255,255,255,0.42)"
+                                      fill="var(--sn-text-muted)"
                                       fontSize="9"
                                     >
                                       100 Hz
@@ -2905,7 +3167,7 @@ export function PlayerProvider({
                                     <text
                                       x={padX + plotW * 0.566 - 10}
                                       y={151}
-                                      fill="rgba(255,255,255,0.42)"
+                                      fill="var(--sn-text-muted)"
                                       fontSize="9"
                                     >
                                       1 kHz
@@ -2913,7 +3175,7 @@ export function PlayerProvider({
                                     <text
                                       x={padX + plotW * 0.9 - 14}
                                       y={151}
-                                      fill="rgba(255,255,255,0.42)"
+                                      fill="var(--sn-text-muted)"
                                       fontSize="9"
                                     >
                                       10 kHz
@@ -2921,7 +3183,7 @@ export function PlayerProvider({
                                     <text
                                       x={padX + plotW - 24}
                                       y={151}
-                                      fill="rgba(255,255,255,0.42)"
+                                      fill="var(--sn-text-muted)"
                                       fontSize="9"
                                     >
                                       20 kHz
@@ -3440,7 +3702,7 @@ export function PlayerProvider({
                                                       item,
                                                     );
                                                   }}
-                                                  className="px-1.5 text-[11px] text-studio-muted hover:text-rose-400 cursor-pointer"
+                                                  className="px-1.5 text-[11px] text-studio-muted hover:text-[var(--sn-danger)] cursor-pointer"
                                                   title="Löschen"
                                                 >
                                                   ✕

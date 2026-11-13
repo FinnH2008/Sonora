@@ -1,7 +1,7 @@
 import type { RoleName } from '@sonora/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
-import { type PublicUserDto, sonoraApi } from '../client.js';
+import { type FsMountRoot, type PublicUserDto, sonoraApi } from '../client.js';
 import { Button, Input, Tabs, useToast } from '../design-system/components.js';
 import {
   type AdminTranscodeBitrate,
@@ -269,9 +269,18 @@ export function AdminConsoleView() {
   const [libName, setLibName] = useState('');
   const [libPath, setLibPath] = useState('');
   const [libFormError, setLibFormError] = useState<string | null>(null);
-  const [isConnectingRootLibrary, setIsConnectingRootLibrary] = useState(false);
+  const [createAutoScan, setCreateAutoScan] = useState(true);
+  const [connectingMountId, setConnectingMountId] = useState<string | null>(
+    null,
+  );
   const [showFolderBrowser, setShowFolderBrowser] = useState(false);
+  const [browseRootId, setBrowseRootId] = useState<string>('media_root');
   const [browseSubpath, setBrowseSubpath] = useState('');
+  const [editingLibId, setEditingLibId] = useState<string | null>(null);
+  const [editingLibName, setEditingLibName] = useState('');
+  const [confirmDeleteLibId, setConfirmDeleteLibId] = useState<string | null>(
+    null,
+  );
   const [expandedScanRunId, setExpandedScanRunId] = useState<string | null>(
     null,
   );
@@ -305,6 +314,12 @@ export function AdminConsoleView() {
   const [preferEmbeddedArt, setPreferEmbeddedArt] = useState(
     DEFAULT_ADMIN_SETTINGS_FORM.preferEmbeddedArt,
   );
+  const [scanWatcherEnabled, setScanWatcherEnabled] = useState(
+    DEFAULT_ADMIN_SETTINGS_FORM.scanWatcherEnabled,
+  );
+  const [scanScheduleIntervalMinutes, setScanScheduleIntervalMinutes] =
+    useState(DEFAULT_ADMIN_SETTINGS_FORM.scanScheduleIntervalMinutes);
+  const [isSavingSyncSettings, setIsSavingSyncSettings] = useState(false);
   const [aiEnabled, setAiEnabled] = useState(
     DEFAULT_ADMIN_SETTINGS_FORM.aiEnabled,
   );
@@ -327,9 +342,14 @@ export function AdminConsoleView() {
     queryFn: () => sonoraApi.adminListLibraries(),
   });
 
+  const fsRootsQuery = useQuery({
+    queryKey: ['admin', 'fs-roots'],
+    queryFn: () => sonoraApi.adminDiscoverFsRoots(),
+  });
+
   const browseQuery = useQuery({
-    queryKey: ['admin', 'fs-browse', browseSubpath],
-    queryFn: () => sonoraApi.adminBrowseFs(browseSubpath),
+    queryKey: ['admin', 'fs-browse', browseRootId, browseSubpath],
+    queryFn: () => sonoraApi.adminBrowseFs(browseSubpath, browseRootId),
     enabled: showFolderBrowser,
   });
 
@@ -373,6 +393,8 @@ export function AdminConsoleView() {
     setTranscodeBitrate(hydrated.transcodeBitrate);
     setMetadataLookup(hydrated.metadataLookup);
     setPreferEmbeddedArt(hydrated.preferEmbeddedArt);
+    setScanWatcherEnabled(hydrated.scanWatcherEnabled);
+    setScanScheduleIntervalMinutes(hydrated.scanScheduleIntervalMinutes);
     setAiEnabled(hydrated.aiEnabled);
     setAiBaseUrl(hydrated.aiBaseUrl);
     setAiModel(hydrated.aiModel);
@@ -389,12 +411,12 @@ export function AdminConsoleView() {
     [newPassword],
   );
 
-  async function handleConnectAndScanRoot() {
-    setIsConnectingRootLibrary(true);
+  async function handleConnectMountRoot(root: FsMountRoot) {
+    setConnectingMountId(root.id);
     try {
       const libRes = await sonoraApi.adminCreateLibrary({
-        name: 'Hauptmediathek',
-        rootPath: '.',
+        name: root.label,
+        rootPath: root.path,
         isEnabled: true,
       });
       const scanRes = await sonoraApi.adminTriggerScan(libRes.library.id, true);
@@ -405,7 +427,7 @@ export function AdminConsoleView() {
       pushToast(
         scanned > 0
           ? `„${libRes.library.name}“ gescannt (${scanned} Dateien geprüft, +${added} neu)`
-          : `„${libRes.library.name}“ verbunden – lege Audiodateien in ${libRes.library.rootPath} ab`,
+          : `„${libRes.library.name}“ verbunden (${libRes.library.rootPath})`,
         'success',
       );
     } catch (err) {
@@ -416,13 +438,41 @@ export function AdminConsoleView() {
         'danger',
       );
     } finally {
-      setIsConnectingRootLibrary(false);
+      setConnectingMountId(null);
+    }
+  }
+
+  async function handleRenameLibrary(libraryId: string) {
+    const cleanName = editingLibName.trim();
+    if (!cleanName) {
+      pushToast('Bitte einen gültigen Mediathek-Namen angeben', 'danger');
+      return;
+    }
+    try {
+      await sonoraApi.adminUpdateLibrary(libraryId, { name: cleanName });
+      setEditingLibId(null);
+      setEditingLibName('');
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'libraries'] });
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'fs-roots'] });
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] });
+      await queryClient.invalidateQueries({
+        queryKey: ['catalog', 'libraries'],
+      });
+      pushToast(`Mediathek in „${cleanName}“ umbenannt`, 'success');
+    } catch (err) {
+      pushToast(
+        err instanceof Error
+          ? err.message
+          : 'Mediathek konnte nicht umbenannt werden',
+        'danger',
+      );
     }
   }
 
   async function handleDeleteLibrary(libraryId: string, libraryName: string) {
     try {
       await sonoraApi.adminDeleteLibrary(libraryId);
+      setConfirmDeleteLibId(null);
       await queryClient.invalidateQueries({ queryKey: ['admin'] });
       await queryClient.invalidateQueries({ queryKey: ['catalog'] });
       pushToast(`Mediathek „${libraryName}“ entfernt`, 'info');
@@ -451,12 +501,18 @@ export function AdminConsoleView() {
         name: libName.trim(),
         rootPath: libPath.trim(),
         isEnabled: true,
+        autoScan: createAutoScan,
       });
       setLibName('');
       setLibPath('');
-      await queryClient.invalidateQueries({ queryKey: ['admin', 'libraries'] });
-      await queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] });
-      pushToast('Mediathek hinzugefügt', 'success');
+      await queryClient.invalidateQueries({ queryKey: ['admin'] });
+      await queryClient.invalidateQueries({ queryKey: ['catalog'] });
+      pushToast(
+        createAutoScan
+          ? 'Mediathek hinzugefügt & Hintergrund-Scan gestartet'
+          : 'Mediathek hinzugefügt',
+        'success',
+      );
     } catch (err) {
       const message =
         err instanceof Error
@@ -472,9 +528,11 @@ export function AdminConsoleView() {
     nextEnabled: boolean,
   ) {
     try {
-      await sonoraApi.adminUpdateLibrary(libraryId, nextEnabled);
+      await sonoraApi.adminUpdateLibrary(libraryId, { isEnabled: nextEnabled });
       await queryClient.invalidateQueries({ queryKey: ['admin', 'libraries'] });
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'scans'] });
       await queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] });
+      await queryClient.invalidateQueries({ queryKey: ['catalog'] });
       pushToast(
         nextEnabled ? 'Mediathek aktiviert' : 'Mediathek deaktiviert',
         'info',
@@ -486,6 +544,41 @@ export function AdminConsoleView() {
           : 'Mediathek konnte nicht aktualisiert werden',
         'danger',
       );
+    }
+  }
+
+  async function handleSaveSyncSettings(
+    nextWatcherEnabled: boolean,
+    nextIntervalMinutes: number,
+  ) {
+    setIsSavingSyncSettings(true);
+    const clampedMinutes = Math.max(
+      0,
+      Math.min(10080, Math.round(nextIntervalMinutes)),
+    );
+    try {
+      await Promise.all([
+        sonoraApi.adminSetSetting('scan.watcher_enabled', nextWatcherEnabled),
+        sonoraApi.adminSetSetting(
+          'scan.schedule_interval_minutes',
+          clampedMinutes,
+        ),
+      ]);
+      setScanWatcherEnabled(nextWatcherEnabled);
+      setScanScheduleIntervalMinutes(clampedMinutes);
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'settings'] });
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'scans'] });
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] });
+      pushToast('Auto-Sync & Ordner-Überwachung aktualisiert', 'success');
+    } catch (err) {
+      pushToast(
+        err instanceof Error
+          ? err.message
+          : 'Auto-Sync-Einstellungen konnten nicht gespeichert werden',
+        'danger',
+      );
+    } finally {
+      setIsSavingSyncSettings(false);
     }
   }
 
@@ -749,6 +842,8 @@ export function AdminConsoleView() {
   }
 
   const libraries = librariesQuery.data?.libraries ?? [];
+  const fsRoots = fsRootsQuery.data?.roots ?? [];
+  const syncStatus = scansQuery.data?.syncStatus ?? null;
   const scanRuns = scansQuery.data?.scanRuns ?? [];
   const activeProgress = scansQuery.data?.activeProgress ?? {};
   const users = usersQuery.data?.users ?? [];
@@ -781,9 +876,8 @@ export function AdminConsoleView() {
         <div>
           <h2 className="text-xl font-bold">Serververwaltung</h2>
           <p className="sn-text-secondary text-xs">
-            Verwalte Musikordner, inkrementelle Scanner-Läufe, Benutzer,
-            Einladungen, API-Schlüssel, Servereinstellungen und
-            Sicherheits-Audit-Logs
+            Verwalte gemountete Volumes, Mediathek-Ordner, Auto-Sync-Scanner,
+            Benutzer, API-Schlüssel, Servereinstellungen und Audit-Logs
           </p>
         </div>
 
@@ -825,36 +919,130 @@ export function AdminConsoleView() {
 
       {adminTab === 'libraries' ? (
         <div className="space-y-6">
-          <section className="sn-surface-tinted flex flex-wrap items-center justify-between gap-4 p-5">
-            <div className="space-y-1">
-              <h3 className="text-base font-bold">
-                Docker & Musikordner Schnellstart (
-                {browseData?.mediaRoot ?? '/music'})
-              </h3>
-              <p className="sn-text-secondary text-xs max-w-2xl">
-                Mounte deinen lokalen Musikordner per Docker nach{' '}
-                <code className="font-mono text-white">/music</code> (über{' '}
-                <code className="font-mono text-white">MUSIC_HOST_PATH</code> in{' '}
-                <code className="font-mono text-white">.env</code> oder{' '}
-                <code className="font-mono text-white">./music</code>). Aktuell
-                erkannte Audiodateien im Hauptordner:{' '}
-                <strong className="text-white sn-tabular">
-                  {String(browseData?.audioFileCount ?? 0)}
-                </strong>
-                .
-              </p>
+          <section className="sn-surface-tinted space-y-4 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-1">
+                <h3 className="text-base font-bold">
+                  Erkannte Volumes &amp; Mount-Punkte ({String(fsRoots.length)})
+                </h3>
+                <p className="sn-text-secondary text-xs max-w-2xl">
+                  Automatisch geprüfte Pfade aus{' '}
+                  <code className="font-mono">MEDIA_ROOT</code>,{' '}
+                  <code className="font-mono">EXTRA_MEDIA_ROOTS</code>,{' '}
+                  <code className="font-mono">/media</code> und{' '}
+                  <code className="font-mono">/mnt</code>. Mounte Musikordner in
+                  Docker bevorzugt mit <code className="font-mono">:ro</code>{' '}
+                  (Read-Only).
+                </p>
+              </div>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  void fsRootsQuery.refetch();
+                }}
+              >
+                {fsRootsQuery.isFetching ? 'Prüfe…' : 'Volumes neu prüfen'}
+              </Button>
             </div>
-            <Button
-              variant="primary"
-              disabled={isConnectingRootLibrary}
-              onClick={() => {
-                void handleConnectAndScanRoot();
-              }}
-            >
-              {isConnectingRootLibrary
-                ? 'Scanne Musikordner…'
-                : 'Hauptordner (/music) verbinden & scannen'}
-            </Button>
+
+            {fsRoots.length === 0 ? (
+              <p className="sn-text-secondary text-xs">
+                {fsRootsQuery.isLoading
+                  ? 'Suche nach gemounteten Volumes…'
+                  : 'Keine zusätzlichen Mount-Kandidaten gefunden. Prüfe MEDIA_ROOT oder EXTRA_MEDIA_ROOTS.'}
+              </p>
+            ) : (
+              <div className="grid gap-3 md:grid-cols-2">
+                {fsRoots.map((root) => {
+                  const isConnected = Boolean(root.alreadyRegisteredLibraryId);
+                  const isBusy = connectingMountId === root.id;
+                  const sourceLabel =
+                    root.source === 'media_root'
+                      ? 'Haupt-Volume'
+                      : root.source === 'extra_media_root'
+                        ? 'Zusatz-Mount'
+                        : 'System-Mount';
+                  return (
+                    <div
+                      key={root.id}
+                      className="sn-surface flex flex-col justify-between gap-3 p-4"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-sm font-bold">
+                            {root.label}
+                          </span>
+                          <span className="sn-chip">{sourceLabel}</span>
+                        </div>
+                        <p className="sn-text-muted sn-tabular text-xs break-all">
+                          {root.path}
+                        </p>
+                        {!root.exists ? (
+                          <p className="sn-text-danger text-xs">
+                            Pfad existiert im Container nicht — prüfe dein
+                            Docker Volume-Mapping (z. B.{' '}
+                            <code>-v /dein/pfad:{root.path}:ro</code>).
+                          </p>
+                        ) : !root.readable ? (
+                          <p className="sn-text-danger text-xs">
+                            Kein Lesezugriff ({root.errorCode ?? 'EACCES'}) —
+                            prüfe <code className="font-mono">PUID</code>/
+                            <code className="font-mono">PGID</code> oder
+                            Dateirechte auf dem Host.
+                          </p>
+                        ) : (
+                          <p className="sn-text-secondary sn-tabular text-xs">
+                            Lesbar ·{' '}
+                            <strong className="sn-text-primary">
+                              {String(root.audioFileCount)}
+                            </strong>{' '}
+                            Audiodateien erkannt
+                            {root.directAudioFileCount > 0
+                              ? ` (${String(root.directAudioFileCount)} direkt hier)`
+                              : ''}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        {root.exists && root.readable ? (
+                          <Button
+                            variant="ghost"
+                            onClick={() => {
+                              setBrowseRootId(root.id);
+                              setBrowseSubpath('');
+                              setShowFolderBrowser(true);
+                            }}
+                          >
+                            Ordner öffnen
+                          </Button>
+                        ) : (
+                          <span />
+                        )}
+
+                        {isConnected ? (
+                          <span className="sn-text-success text-xs font-semibold">
+                            ✓ Bereits als Mediathek verbunden
+                          </span>
+                        ) : (
+                          <Button
+                            variant="primary"
+                            disabled={!root.exists || !root.readable || isBusy}
+                            onClick={() => {
+                              void handleConnectMountRoot(root);
+                            }}
+                          >
+                            {isBusy
+                              ? 'Verbinde & scanne…'
+                              : 'Verbinden & Scannen'}
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </section>
 
           <div className="grid gap-6 lg:grid-cols-[0.95fr_1.05fr]">
@@ -881,11 +1069,35 @@ export function AdminConsoleView() {
                 </div>
 
                 {showFolderBrowser ? (
-                  <div className="rounded-xl border border-[var(--sn-border-subtle)] p-3.5 text-xs">
-                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
+                  <div className="rounded-xl border border-[var(--sn-border-subtle)] p-3.5 text-xs space-y-3">
+                    {fsRoots.some((r) => r.exists && r.readable) ? (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="sn-text-muted text-[11px] uppercase mr-1">
+                          Basis-Volume:
+                        </span>
+                        {fsRoots
+                          .filter((r) => r.exists && r.readable)
+                          .map((r) => (
+                            <Button
+                              key={r.id}
+                              variant={
+                                browseRootId === r.id ? 'primary' : 'secondary'
+                              }
+                              onClick={() => {
+                                setBrowseRootId(r.id);
+                                setBrowseSubpath('');
+                              }}
+                            >
+                              {r.label}
+                            </Button>
+                          ))}
+                      </div>
+                    ) : null}
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
                       <div className="min-w-0">
                         <p className="sn-text-muted text-[11px] uppercase">
-                          MEDIA_ROOT Browser
+                          Aktuelles Verzeichnis
                         </p>
                         <p className="sn-tabular truncate font-semibold">
                           {browseData?.currentPath ?? 'Wird geladen…'}
@@ -928,7 +1140,7 @@ export function AdminConsoleView() {
                     </div>
 
                     {browseData && browseData.directories.length > 0 ? (
-                      <ul className="max-h-40 divide-y divide-[var(--sn-border-subtle)] overflow-y-auto border-t border-[var(--sn-border-subtle)] pt-2">
+                      <ul className="max-h-44 divide-y divide-[var(--sn-border-subtle)] overflow-y-auto border-t border-[var(--sn-border-subtle)] pt-2">
                         {browseData.directories.map((dir) => (
                           <li
                             key={dir.relativePath}
@@ -965,8 +1177,7 @@ export function AdminConsoleView() {
                     ) : (
                       <p className="sn-text-secondary border-t border-[var(--sn-border-subtle)] pt-2">
                         Keine Unterordner in diesem Verzeichnis (
-                        {String(browseData?.audioFileCount ?? 0)} direkte
-                        Audiodateien).
+                        {String(browseData?.audioFileCount ?? 0)} Audiodateien).
                       </p>
                     )}
                   </div>
@@ -989,6 +1200,18 @@ export function AdminConsoleView() {
                   }}
                 />
 
+                <label className="sn-surface-interactive flex cursor-pointer items-center gap-3 p-3 text-xs">
+                  <input
+                    type="checkbox"
+                    checked={createAutoScan}
+                    onChange={(e) => {
+                      setCreateAutoScan(e.target.checked);
+                    }}
+                    className="h-4 w-4 accent-[var(--sn-accent)]"
+                  />
+                  <span>Direkt nach dem Verbinden im Hintergrund scannen</span>
+                </label>
+
                 {libFormError ? (
                   <p
                     role="alert"
@@ -1002,6 +1225,98 @@ export function AdminConsoleView() {
                   Mediathek-Ordner registrieren
                 </Button>
               </form>
+
+              <section className="sn-surface space-y-4 p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-base font-bold">
+                      Auto-Sync &amp; Ordner-Überwachung
+                    </h3>
+                    <p className="sn-text-secondary text-xs">
+                      Erkennt neue oder verschobene Alben automatisch per
+                      Dateisystem-Watcher und/oder festem Zeitplan.
+                    </p>
+                  </div>
+                  {syncStatus ? (
+                    <span className="sn-chip sn-tabular">
+                      {syncStatus.watcherEnabled
+                        ? `Watcher aktiv · ${String(syncStatus.watchedLibrariesCount)} Mediathek(en)`
+                        : 'Watcher aus'}
+                    </span>
+                  ) : null}
+                </div>
+
+                <label className="sn-surface-interactive flex cursor-pointer items-center justify-between gap-3 p-3 text-xs">
+                  <span>
+                    Echtzeit-Ordnerüberwachung (Auto-Sync bei neuen Dateien)
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={scanWatcherEnabled}
+                    onChange={(e) => {
+                      setScanWatcherEnabled(e.target.checked);
+                    }}
+                    className="h-4 w-4 accent-[var(--sn-accent)]"
+                  />
+                </label>
+
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold">
+                    Periodischer Hintergrund-Abgleich
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        { minutes: 0, label: 'Aus' },
+                        { minutes: 15, label: 'Alle 15 Min.' },
+                        { minutes: 60, label: 'Stündlich' },
+                        { minutes: 360, label: 'Alle 6 Std.' },
+                        { minutes: 1440, label: 'Täglich' },
+                      ] as const
+                    ).map((preset) => (
+                      <Button
+                        key={preset.minutes}
+                        variant={
+                          scanScheduleIntervalMinutes === preset.minutes
+                            ? 'primary'
+                            : 'secondary'
+                        }
+                        onClick={() => {
+                          setScanScheduleIntervalMinutes(preset.minutes);
+                        }}
+                      >
+                        {preset.label}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+
+                {syncStatus ? (
+                  <p className="sn-text-muted sn-tabular text-[11px]">
+                    Überwachte Ordner:{' '}
+                    {String(syncStatus.watchedDirectoryCount)} · Aktuelles
+                    Intervall:{' '}
+                    {syncStatus.scheduleIntervalMinutes > 0
+                      ? `${String(syncStatus.scheduleIntervalMinutes)} Min.`
+                      : 'Deaktiviert'}
+                  </p>
+                ) : null}
+
+                <Button
+                  variant="primary"
+                  disabled={isSavingSyncSettings}
+                  onClick={() => {
+                    void handleSaveSyncSettings(
+                      scanWatcherEnabled,
+                      scanScheduleIntervalMinutes,
+                    );
+                  }}
+                >
+                  {isSavingSyncSettings
+                    ? 'Speichere Auto-Sync…'
+                    : 'Auto-Sync-Einstellungen speichern'}
+                </Button>
+              </section>
             </div>
 
             <section className="sn-surface space-y-4 p-5">
@@ -1010,59 +1325,126 @@ export function AdminConsoleView() {
               </h3>
               {libraries.length === 0 ? (
                 <p className="sn-text-secondary text-sm">
-                  Noch keine Mediatheken registriert.
+                  Noch keine Mediatheken registriert. Verbinde oben ein
+                  erkanntes Volume oder durchsuche den Server.
                 </p>
               ) : (
                 <ul className="divide-y divide-[var(--sn-border-subtle)] rounded-xl border border-[var(--sn-border-subtle)]">
                   {libraries.map((lib) => {
                     const liveSnap = activeProgress[lib.id];
+                    const isEditingName = editingLibId === lib.id;
+                    const isConfirmingDelete = confirmDeleteLibId === lib.id;
                     return (
-                      <li key={lib.id} className="space-y-2 px-4 py-3">
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                          <div className="min-w-0">
-                            <p className="text-sm font-semibold">
-                              {lib.name}{' '}
-                              {!lib.isEnabled ? (
-                                <span className="sn-text-muted text-xs uppercase">
-                                  (Deaktiviert)
-                                </span>
-                              ) : null}
-                            </p>
-                            <p className="sn-text-muted sn-tabular truncate text-xs">
-                              {lib.rootPath}
-                            </p>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <Button
-                              variant="ghost"
-                              onClick={() => {
-                                void handleToggleLibraryEnabled(
-                                  lib.id,
-                                  !lib.isEnabled,
-                                );
-                              }}
-                            >
-                              {lib.isEnabled ? 'Deaktivieren' : 'Aktivieren'}
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              onClick={() => {
-                                void handleDeleteLibrary(lib.id, lib.name);
-                              }}
-                            >
-                              Entfernen
-                            </Button>
+                      <li key={lib.id} className="space-y-2.5 px-4 py-3.5">
+                        {isEditingName ? (
+                          <div className="flex flex-wrap items-end gap-2">
+                            <div className="min-w-[180px] flex-1">
+                              <Input
+                                label="Neuer Mediathek-Name"
+                                value={editingLibName}
+                                onChange={(e) => {
+                                  setEditingLibName(e.target.value);
+                                }}
+                              />
+                            </div>
                             <Button
                               variant="primary"
-                              disabled={!lib.isEnabled}
                               onClick={() => {
-                                void handleTriggerScan(lib.id);
+                                void handleRenameLibrary(lib.id);
                               }}
                             >
-                              Jetzt scannen
+                              Speichern
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              onClick={() => {
+                                setEditingLibId(null);
+                                setEditingLibName('');
+                              }}
+                            >
+                              Abbrechen
                             </Button>
                           </div>
-                        </div>
+                        ) : (
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold">
+                                {lib.name}{' '}
+                                {!lib.isEnabled ? (
+                                  <span className="sn-text-muted text-xs uppercase">
+                                    (Deaktiviert)
+                                  </span>
+                                ) : null}
+                              </p>
+                              <p className="sn-text-muted sn-tabular truncate text-xs">
+                                {lib.rootPath}
+                              </p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Button
+                                variant="ghost"
+                                onClick={() => {
+                                  setEditingLibId(lib.id);
+                                  setEditingLibName(lib.name);
+                                }}
+                              >
+                                Umbenennen
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                onClick={() => {
+                                  void handleToggleLibraryEnabled(
+                                    lib.id,
+                                    !lib.isEnabled,
+                                  );
+                                }}
+                              >
+                                {lib.isEnabled ? 'Deaktivieren' : 'Aktivieren'}
+                              </Button>
+                              {isConfirmingDelete ? (
+                                <>
+                                  <Button
+                                    variant="danger"
+                                    onClick={() => {
+                                      void handleDeleteLibrary(
+                                        lib.id,
+                                        lib.name,
+                                      );
+                                    }}
+                                  >
+                                    Wirklich entfernen?
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    onClick={() => {
+                                      setConfirmDeleteLibId(null);
+                                    }}
+                                  >
+                                    Abbrechen
+                                  </Button>
+                                </>
+                              ) : (
+                                <Button
+                                  variant="ghost"
+                                  onClick={() => {
+                                    setConfirmDeleteLibId(lib.id);
+                                  }}
+                                >
+                                  Entfernen
+                                </Button>
+                              )}
+                              <Button
+                                variant="primary"
+                                disabled={!lib.isEnabled}
+                                onClick={() => {
+                                  void handleTriggerScan(lib.id);
+                                }}
+                              >
+                                Jetzt scannen
+                              </Button>
+                            </div>
+                          </div>
+                        )}
                         {liveSnap ? (
                           <p className="sn-text-accent sn-tabular text-xs font-medium">
                             {liveSnap.status === 'running'
