@@ -1,3 +1,6 @@
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   DEFAULT_APP_NAME,
@@ -46,6 +49,37 @@ describe('@sonora/server HTTP integration', () => {
     });
 
     await app.close();
+  });
+
+  it('serves nested static assets instead of the SPA fallback', async () => {
+    const config = parseEnvConfig({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_PATH: ':memory:',
+    });
+    activeDb = createDatabase(':memory:');
+    runMigrations(activeDb);
+
+    const staticDir = mkdtempSync(join(tmpdir(), 'sonora-static-'));
+    const assetsDir = join(staticDir, 'assets');
+    mkdirSync(assetsDir);
+    writeFileSync(join(staticDir, 'index.html'), '<div>Sonora</div>');
+    writeFileSync(join(assetsDir, 'app.js'), 'export const ready = true;');
+
+    const app = await buildServer({ config, db: activeDb, staticDir });
+    try {
+      const response = await app.inject({
+        method: 'GET',
+        url: '/assets/app.js',
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['content-type']).toContain('javascript');
+      expect(response.body).toBe('export const ready = true;');
+    } finally {
+      await app.close();
+      rmSync(staticDir, { recursive: true, force: true });
+    }
   });
 
   it('reflects configured APP_NAME from single config source on GET /healthz', async () => {
