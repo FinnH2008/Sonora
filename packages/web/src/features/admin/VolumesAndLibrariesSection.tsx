@@ -587,10 +587,27 @@ export function VolumesAndLibrariesSection({
                 ))}
               </ul>
             ) : (
-              <p className="sn-text-secondary border-t border-[var(--sn-border-subtle)] pt-2">
-                Keine Unterordner in diesem Verzeichnis (
-                {String(browseData?.audioFileCount ?? 0)} Audiodateien).
-              </p>
+              <div className="border-t border-[var(--sn-border-subtle)] pt-2 space-y-1">
+                <p className="sn-text-secondary">
+                  Keine Unterordner in diesem Verzeichnis (
+                  {String(browseData?.audioFileCount ?? 0)} Audiodateien).
+                </p>
+                {(browseData?.audioFileCount ?? 0) === 0 ? (
+                  <p className="sn-text-muted text-[11px]">
+                    Tipp für Docker / CasaOS: Wenn dein Musikordner auf dem Host
+                    unter z.&nbsp;B.{' '}
+                    <code className="font-mono">
+                      /mnt/media/Musik Full Quality
+                    </code>{' '}
+                    liegt, binde ihn in deinen Container-Volumes als{' '}
+                    <code className="font-mono">
+                      /mnt/media/Musik Full Quality:/music:ro
+                    </code>{' '}
+                    ein — danach erscheinen alle Unterordner direkt hier unter{' '}
+                    <code className="font-mono">/music</code>.
+                  </p>
+                ) : null}
+              </div>
             )}
           </div>
 

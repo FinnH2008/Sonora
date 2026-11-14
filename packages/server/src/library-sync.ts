@@ -142,9 +142,9 @@ export function checkDirectoryAccess(dirPath: string): DirectoryAccessStatus {
 
 export function countAudioFilesDetails(
   dirPath: string,
-  maxDepth = 4,
+  maxDepth = 6,
   maxCount = 5000,
-  maxDirs = 400,
+  maxDirs = 600,
 ): { directAudioFileCount: number; audioFileCount: number } {
   let rootReal: string;
   try {
@@ -377,13 +377,13 @@ export function discoverAudioMountCandidates(
             if (!childStat.isDirectory()) {
               continue;
             }
-            // Surface distinct mountpoints or non-empty volume subdirectories directly
+            // Surface distinct mountpoints or volume subdirectories under /media and /mnt directly
             if (childStat.dev !== parentStat.dev || child.name.length > 0) {
               addCandidate({
                 rawPath: childPath,
                 label: `Mount (${childPath})`,
                 source: 'system_mount',
-                alwaysInclude: false,
+                alwaysInclude: true,
               });
             }
           } catch {
@@ -392,7 +392,7 @@ export function discoverAudioMountCandidates(
               rawPath: childPath,
               label: `Mount (${childPath})`,
               source: 'system_mount',
-              alwaysInclude: false,
+              alwaysInclude: true,
             });
           }
         }

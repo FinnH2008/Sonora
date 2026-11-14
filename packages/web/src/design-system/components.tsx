@@ -12,6 +12,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ChevronDownIcon,
   CloseIcon,
@@ -940,15 +941,7 @@ export function Sheet({
         ? document.activeElement
         : null;
 
-    const panel = sheetRef.current;
-    if (panel) {
-      const focusable = getFocusableElements(panel);
-      if (focusable[0]) {
-        focusable[0].focus();
-      } else {
-        panel.focus();
-      }
-    }
+    sheetRef.current?.focus();
 
     function onKeyDown(e: globalThis.KeyboardEvent) {
       if (e.key === 'Escape') {
@@ -982,7 +975,7 @@ export function Sheet({
 
   if (!open) return null;
 
-  return (
+  const sheetNode = (
     <div
       className="sn-sheet-backdrop"
       onClick={(e) => {
@@ -1021,6 +1014,10 @@ export function Sheet({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined'
+    ? createPortal(sheetNode, document.body)
+    : sheetNode;
 }
 
 /* ==========================================================================
@@ -1402,7 +1399,7 @@ export function ConfirmDialog({
 
   if (!open) return null;
 
-  return (
+  const dialogNode = (
     <div
       className="fixed inset-0 z-[85] flex items-center justify-center bg-black/65 backdrop-blur-md p-4"
       onClick={(e) => {
@@ -1442,6 +1439,10 @@ export function ConfirmDialog({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined'
+    ? createPortal(dialogNode, document.body)
+    : dialogNode;
 }
 
 /* ==========================================================================
