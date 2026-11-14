@@ -441,6 +441,22 @@ export function VolumesAndLibrariesSection({
                         {String(liveSnap.totalFilesDiscovered)} Dateien geprüft
                         ({translateScanStatus(liveSnap.status)})
                       </p>
+                      {liveSnap.errors && liveSnap.errors.length > 0 ? (
+                        <p className="sn-text-danger text-xs">
+                          {liveSnap.errors[0]?.error}
+                        </p>
+                      ) : liveSnap.status === 'completed' &&
+                        liveSnap.totalFilesDiscovered === 0 ? (
+                        <p className="sn-text-danger text-xs">
+                          Keine Audiodateien unter „{lib.rootPath}“ gefunden.
+                          Falls Sonora in Docker läuft, nutze den Container-Pfad{' '}
+                          <code className="font-mono">/music</code> (oder mounte{' '}
+                          <code className="font-mono">
+                            -v &quot;{lib.rootPath}:{lib.rootPath}:ro&quot;
+                          </code>
+                          ).
+                        </p>
+                      ) : null}
                     </div>
                   ) : null}
                 </li>

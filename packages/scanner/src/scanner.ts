@@ -15,13 +15,21 @@ export const SUPPORTED_AUDIO_EXTENSIONS = new Set([
   '.flac',
   '.mp3',
   '.m4a',
+  '.mp4',
   '.aac',
   '.alac',
   '.ogg',
+  '.oga',
   '.opus',
   '.wav',
   '.aiff',
+  '.aif',
   '.wv',
+  '.ape',
+  '.dsf',
+  '.dff',
+  '.wma',
+  '.mka',
 ]);
 
 /**
@@ -217,8 +225,35 @@ export async function walkLibraryAudioFiles(
   options: { signal?: AbortSignal } = {},
 ): Promise<{ files: DiscoveredAudioFile[]; errors: ScanFileError[] }> {
   const resolvedRoot = path.resolve(mediaRoot);
-  if (!fs.existsSync(resolvedRoot) || options.signal?.aborted) {
+  if (options.signal?.aborted) {
     return { files: [], errors: [] };
+  }
+
+  let rootStat: fs.Stats;
+  try {
+    rootStat = await fs.promises.stat(resolvedRoot);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | undefined)?.code ?? 'ENOENT';
+    const message =
+      code === 'EACCES' || code === 'EPERM'
+        ? `Keine Leseberechtigung für '${resolvedRoot}' (${code}) – bitte Dateirechte für den Container-Benutzer prüfen.`
+        : `Ordnerpfad '${resolvedRoot}' existiert im Container/Server nicht (${code}) – in Docker wird dein Host-Musikordner normalerweise unter '/music' eingebunden.`;
+    return {
+      files: [],
+      errors: [{ filePath: resolvedRoot, error: message }],
+    };
+  }
+
+  if (!rootStat.isDirectory()) {
+    return {
+      files: [],
+      errors: [
+        {
+          filePath: resolvedRoot,
+          error: `Pfad '${resolvedRoot}' ist kein Verzeichnis.`,
+        },
+      ],
+    };
   }
 
   const canonicalRoot = await fs.promises.realpath(resolvedRoot);
@@ -390,6 +425,24 @@ export async function scanLibrary(
         filePath: '.',
         error: 'Scan aborted due to server shutdown',
       });
+      return repos.scanRuns.finishScanRun(scanRun.id, 'failed', stats);
+    }
+
+    if (discoveredFiles.length === 0 && walkErrors.length > 0) {
+      if (options.onProgress) {
+        options.onProgress({
+          scanRunId: scanRun.id,
+          libraryId,
+          status: 'failed',
+          filesScanned: 0,
+          totalFilesDiscovered: 0,
+          tracksAdded: 0,
+          tracksUpdated: 0,
+          tracksMoved: 0,
+          tracksSoftDeleted: 0,
+          errors: [...stats.errors],
+        });
+      }
       return repos.scanRuns.finishScanRun(scanRun.id, 'failed', stats);
     }
 
