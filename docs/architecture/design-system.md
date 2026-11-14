@@ -10,7 +10,7 @@ Sonora's web interface is engineered as an **Apple-Music-inspired hi-fi audio wo
   - **10% Studio Crimson Accent (`--sn-accent`) & Album-Art Ambient Tint (`--sn-art-tint`)**: Apple Music crimson (`#fa243c` dark / `#d70015` light) paired with a low-chroma tint pulled from the active album sleeve.
 - **Zero External Font Requests**: Uses native system font stacks (`--font-sans`, `--font-mono`) with `font-variant-numeric: tabular-nums` enforced on all track numbers, durations, bitrates, and scrubbers.
 - **Typography Scale (`v2`)**: `.sn-title-lg` (34px/700), `.sn-title` (22px/700), `.sn-headline` (17px/600), `.sn-body` (15px), `.sn-caption` (12px), and `.sn-eyebrow` (11px uppercase crimson).
-- **Surface & Quality Primitives**: `.sn-hero` (spotlight stage with artwork tint), `.sn-cover-card` (hover-elevated artwork tile), `.sn-carousel` (horizontal snap row), and `.sn-chip` / `.sn-chip--accent` (compact quality & DSP pills such as `FLAC · 96 kHz`).
+- **Surface & Quality Primitives**: `.sn-hero` (spotlight stage with artwork tint), `.sn-cover-card` (hover-elevated artwork tile), `.sn-carousel` (horizontal snap row), `.sn-ambient-orb-primary` / `.sn-ambient-orb-secondary` (zero-filter radial ambient orbs tinted dynamically via `--sn-mesh-1..3`), and `.sn-chip` / `.sn-chip--accent` (compact quality & DSP pills such as `FLAC · 96 kHz`).
 
 ---
 
@@ -25,22 +25,24 @@ Sonora's web interface is engineered as an **Apple-Music-inspired hi-fi audio wo
 
 ---
 
-## 3. Hand-Built Component Primitives (`packages/web/src/design-system/components.tsx`)
+## 3. Hand-Built Component & Feature Primitives (`packages/web/src/design-system/components.tsx`, `components/`, `features/`)
 
-1. **`Button`**: `primary`, `secondary`, `ghost`, and `danger` variants; enforces `min-height: 44px` (`--sn-touch-min`) and `:focus-visible` ring.
-2. **`IconButton`**: Enforces `44px × 44px` minimum hit target, mandatory `label` (`aria-label`), and `aria-pressed` state.
+1. **`Button`**: `primary`, `secondary`, `ghost`, and `danger` variants; enforces `min-height: 44px` (`--sn-touch-min`) on coarse pointers and `:focus-visible` ring.
+2. **`IconButton`**: Enforces accessible minimum hit targets (`44px × 44px` on coarse pointers), mandatory `label` (`aria-label`), and `aria-pressed` state.
 3. **`Input`**: Accessible `<label>` binding via `useId()`, optional right action slot, and `role="alert"` error message binding.
-4. **`Slider`**: Seek and volume range input with `44px` touch hit area, keyboard arrow/Home/End support, `aria-valuetext` spoken progress, and tabular-numeral leading/trailing labels.
+4. **`Slider`**: Seek and volume range input with `44px` touch hit area on coarse pointers, keyboard arrow/Home/End support, `aria-valuetext` spoken progress, and tabular-numeral leading/trailing labels.
 5. **`Tabs`**: Segmented `role="tablist"` / `role="tab"` control with `ArrowLeft`, `ArrowRight`, `Home`, and `End` keyboard navigation.
-6. **`Cover`**: Aspect-locked `1:1` album sleeve (`sm`, `md`, `lg`, `xl`) with deterministic SVG vinyl/sleeve fallback and ambient tint support (`amber`, `cobalt`, `emerald`, `rose`, `slate`).
-7. **`List` & `TrackRow`**: Media list row with `tabular-nums` track number, cover thumbnail, unboxed metadata, favorite toggle, and queue action.
-8. **`Sheet`**: Bottom modal dialog (`role="dialog"`, `aria-modal="true"`) with Escape key dismissal, backdrop click, safe-area bottom inset, and ambient album-art gradient.
-9. **`ToastProvider` & `useToast`**: Non-intrusive `aria-live="polite"` notifications with explicit dismiss button.
-10. **`Skeleton`**: Calm luminance shimmer placeholders (`row`, `cover`, `title`, `line`) that respect `prefers-reduced-motion: reduce`.
+6. **`Cover` & Canvas Palette Extraction (`features/player/cover-colors.ts`)**: Aspect-locked `1:1` album sleeve (`sm`, `md`, `lg`, `xl`) with deterministic SVG vinyl/sleeve fallback paired with a bounded 48-entry LRU `16×16` canvas color extractor (`--sn-mesh-1..3`, `--sn-art-tint`, `--sn-art-border`).
+7. **`List`, `TrackRow` & `TrackActionSheet`**: Unified media list row with `tabular-nums` track number, cover thumbnail, unboxed metadata, favorite toggle, queue action, and a single shared `···` bottom/modal action sheet (`TrackActionSheet`) covering play, queue, playlist assignment, track radio, similar songs, rating, and album/artist navigation.
+8. **`Sheet` & `ConfirmDialog`**: Accessible modal dialogs (`role="dialog"` / `role="alertdialog"`, `aria-modal="true"`) with focus trap, focus restoration, Escape dismissal, and backdrop click guards.
+9. **`Disclosure`**: Accessible progressive-disclosure accordion (`aria-expanded` / `aria-controls`) used across Admin, Setup, Smart Playlists, and Audio FX controls.
+10. **`CommandPalette` (`⌘K` / `Strg+K`) & `ShortcutsHelpDialog` (`?`)**: Keyboard-navigable overlays (`role="dialog"`, `aria-modal="true"`) with focus management that cleanly layer above `FullscreenPlayer` (`z-[80]` / `z-[85]` vs `z-[70]`) without dismissing underlying modals on `Escape`.
+11. **`ToastProvider` & `useToast`**: Non-intrusive `aria-live="polite"` notifications stacked at `z-[90]` with explicit dismiss button.
+12. **`Skeleton`**: Calm luminance shimmer placeholders (`row`, `cover`, `title`, `line`) that respect `prefers-reduced-motion: reduce`.
 
-## 4. Brand Tokens
+## 4. Brand & Foreground Tokens
 
-The brand colour lives only in `packages/web/src/index.css` (`@theme`): `brand`, `brand-hover`, `brand-light`, `brand-strong`, `brand-soft`, `brand-border`. Components use Tailwind utilities such as `bg-brand/20`, `text-brand-light` or `from-brand to-brand-strong`; hard-coded hex values for the brand colour are not allowed in views. The only exception is the artwork tint palette in `Cover`, which is derived from album metadata.
+The brand colour and text hierarchy live cleanly in CSS tokens (`packages/web/src/index.css`): `brand`, `brand-hover`, `brand-light`, `brand-strong`, `brand-soft`, `brand-border`, alongside semantic surface/text tokens (`--sn-text-primary`, `--sn-text-secondary`, `--sn-text-muted`, `--sn-border-subtle`, `--sn-border-strong`). Views should use `var(--sn-text-primary)` (never hard-coded `text-white` outside guaranteed dark/crimson surfaces) so both Dark Mode and Light Mode preserve full contrast. Artwork tints (`--sn-mesh-*`, `--sn-art-tint`) derive dynamically from the active cover image or deterministic fallback hash.
 
 ## 5. State Components
 
@@ -55,6 +57,7 @@ Views should use these instead of ad-hoc `<p>` blocks so that loading, empty and
 ## 6. Accessibility Baseline
 
 - A global `:focus-visible` outline covers every `button`, `a`, `select`, `summary`, checkbox, `role="tab"` and `role="button"`.
-- On coarse pointers (phones, tablets) buttons, tabs and selects have a minimum height of 40 px.
+- Stacked modal overlays (`CommandPalette`, `ShortcutsHelpDialog`, `SignalPathPopover`, `ConfirmDialog`) guard `FullscreenPlayer`'s `Escape` and `Tab` listeners so dismissing a foreground overlay never unexpectedly closes the underlying player.
+- On coarse pointers (phones, tablets) buttons, tabs and selects have a minimum height of 44 px (`2.75rem`).
 - All animations respect `prefers-reduced-motion: reduce`.
 - UI copy is German throughout; `data-testid` attributes stay stable.

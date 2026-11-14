@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_APP_NAME, type Track, ValidationError } from '@sonora/core';
+import {
+  DEFAULT_APP_NAME,
+  type Track,
+  type TrackAudioFeatures,
+  ValidationError,
+} from '@sonora/core';
 import { parseHealthPayload } from '../api.js';
 import { encodeQrMatrix } from '../design-system/qrcode.js';
 import {
@@ -805,5 +810,196 @@ describe('@sonora/web api client, design system & playback engine', () => {
 
     const filtered = filterGuestSubmittedSuggestions(suggestions, 'Max');
     expect(filtered.map((s) => s.id)).toEqual(['sug-1', 'sug-2']);
+  });
+
+  it('extracts vibrant cover palettes with hue-separated secondary mesh and bounded LRU caching', async () => {
+    const {
+      BoundedCoverPaletteCache,
+      extractDominantPaletteFromPixels,
+      mapHueToArtworkTint,
+    } = await import('../features/player/cover-colors.js');
+
+    expect(mapHueToArtworkTint(35, 0.8)).toBe('amber');
+    expect(mapHueToArtworkTint(140, 0.7)).toBe('emerald');
+    expect(mapHueToArtworkTint(220, 0.75)).toBe('cobalt');
+    expect(mapHueToArtworkTint(350, 0.85)).toBe('rose');
+    expect(mapHueToArtworkTint(220, 0.05)).toBe('slate');
+
+    // Vibrant orange/amber dominant pixels mixed with deep cobalt secondary pixels (>= 60° apart)
+    const rgba = new Uint8ClampedArray([
+      235, 145, 25, 255, 235, 145, 25, 255, 235, 145, 25, 255, 45, 110, 235,
+      255, 45, 110, 235, 255,
+    ]);
+    const vibrant = extractDominantPaletteFromPixels(rgba, 'Sunset Mix');
+    expect(vibrant.fromCanvas).toBe(true);
+    expect(vibrant.tintPreset).toBe('amber');
+    expect(vibrant.mesh1Hex).not.toBe(vibrant.mesh2Hex);
+
+    // Grayscale neutral pixels should resolve to 'slate' fromCanvas=true
+    const monochrome = new Uint8ClampedArray([
+      128, 128, 128, 255, 140, 140, 140, 255,
+    ]);
+    const monoPalette = extractDominantPaletteFromPixels(monochrome, 'Mono');
+    expect(monoPalette.fromCanvas).toBe(true);
+    expect(monoPalette.tintPreset).toBe('slate');
+
+    // Fully transparent buffer falls back deterministically with fromCanvas=false
+    const transparent = new Uint8ClampedArray([0, 0, 0, 0, 255, 255, 255, 0]);
+    const fallback = extractDominantPaletteFromPixels(transparent, 'Empty');
+    expect(fallback.fromCanvas).toBe(false);
+
+    // BoundedCoverPaletteCache refreshes recency on get() and evicts oldest entry when full
+    const cache = new BoundedCoverPaletteCache(2);
+    cache.set('k1', vibrant);
+    cache.set('k2', monoPalette);
+    expect(cache.get('k1')).toEqual(vibrant);
+    cache.set('k3', fallback);
+    expect(cache.size).toBe(2);
+    expect(cache.get('k2')).toBeUndefined();
+    expect(cache.get('k1')).toEqual(vibrant);
+    expect(cache.get('k3')).toEqual(fallback);
+  });
+
+  it('orders playlists harmonically via Camelot wheel, BPM & energy while appending unanalyzed tracks', async () => {
+    const {
+      buildPlaylistFlowProfile,
+      computeHarmonicTransitionCost,
+      sortPlaylistEntriesHarmonically,
+      toCamelotPosition,
+    } = await import('../features/playlists/harmonic-sort.js');
+
+    expect(toCamelotPosition('A', 'minor')).toEqual({
+      hour: 8,
+      letter: 'A',
+      code: '8A',
+    });
+    expect(toCamelotPosition('C', 'major')).toEqual({
+      hour: 8,
+      letter: 'B',
+      code: '8B',
+    });
+    expect(toCamelotPosition(null, 'minor')).toBeNull();
+
+    const makeFeat = (
+      trackId: string,
+      bpm: number,
+      musicalKey: TrackAudioFeatures['musicalKey'],
+      musicalScale: TrackAudioFeatures['musicalScale'],
+      energy: number,
+    ): TrackAudioFeatures => ({
+      trackId,
+      fileHashSha256: 'a'.repeat(64),
+      status: 'completed',
+      analyzerBackend: 'essentia-test',
+      bpm,
+      musicalKey,
+      musicalScale,
+      keyStrength: 0.9,
+      loudnessLufs: -12,
+      dynamicRangeDb: 8,
+      danceability: 0.7,
+      energy,
+      valence: 0.6,
+      acousticness: 0.1,
+      spectralCentroidHz: 1800,
+      embedding: [],
+      errorMessage: null,
+      analyzedAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    });
+
+    const fCalm = makeFeat('t-calm', 96, 'A', 'minor', 0.3); // 8A
+    const fRelative = makeFeat('t-rel', 100, 'C', 'major', 0.55); // 8B (relative major)
+    const fStepUp = makeFeat('t-step', 104, 'G', 'major', 0.8); // 9B (neighbor of 8B)
+    const fJump = makeFeat('t-jump', 128, 'F#', 'minor', 0.9); // 11A
+
+    expect(computeHarmonicTransitionCost(fCalm, fRelative)).toBeLessThan(
+      computeHarmonicTransitionCost(fCalm, fJump),
+    );
+
+    const entries = [
+      { entryId: 'e1', trackId: 't-jump' },
+      { entryId: 'e2', trackId: 't-un1' },
+      { entryId: 'e3', trackId: 't-step' },
+      { entryId: 'e4', trackId: 't-calm' },
+      { entryId: 'e5', trackId: 't-rel' },
+      { entryId: 'e6', trackId: 't-un2' },
+    ];
+    const featuresMap: Record<string, TrackAudioFeatures | undefined> = {
+      't-jump': fJump,
+      't-step': fStepUp,
+      't-calm': fCalm,
+      't-rel': fRelative,
+    };
+
+    const sorted = sortPlaylistEntriesHarmonically(entries, featuresMap);
+    expect(sorted.map((e) => e.entryId)).toEqual([
+      'e4', // starts calmest (96 BPM, 8A)
+      'e5', // 8B relative major
+      'e3', // 9B step up
+      'e1', // 11A finale
+      'e2', // unanalyzed preserved in original relative order
+      'e6',
+    ]);
+
+    const profile = buildPlaylistFlowProfile(
+      sorted.map((e) => e.trackId),
+      featuresMap,
+    );
+    expect(profile.analyzedCount).toBe(4);
+    expect(profile.minBpm).toBe(96);
+    expect(profile.maxBpm).toBe(128);
+    expect(profile.distinctKeys).toBe(4);
+    expect(profile.points).toHaveLength(6);
+  });
+
+  it('parses Party invite codes and ranks CommandPalette items accurately', async () => {
+    const { filterCommandPaletteItems, parsePartyCodeCandidate } =
+      await import('../features/command/CommandPalette.js');
+
+    expect(parsePartyCodeCandidate('https://sonora.local/?party=ab12cd')).toBe(
+      'AB12CD',
+    );
+    expect(parsePartyCodeCandidate('?party=XYZ987&foo=1')).toBe('XYZ987');
+    expect(parsePartyCodeCandidate('party:k7m9p2x4')).toBe('K7M9P2X4');
+    expect(parsePartyCodeCandidate('K7M9P2')).toBe('K7M9P2');
+    expect(parsePartyCodeCandidate('room24')).toBe('ROOM24');
+    expect(parsePartyCodeCandidate('ambient')).toBeNull();
+    expect(parsePartyCodeCandidate('Coldplay')).toBeNull();
+    expect(parsePartyCodeCandidate('   ')).toBeNull();
+
+    const sampleItems = [
+      {
+        id: '1',
+        label: 'Klang: Konzertsaal',
+        subtitle: 'Offener Raumhall',
+        keywords: 'eq dsp reverb',
+      },
+      {
+        id: '2',
+        label: 'Lo-Fi Warmth Studio',
+        subtitle: 'Analoges Bandrauschen',
+        keywords: 'lofi tape',
+      },
+      {
+        id: '3',
+        label: 'Ordnerbrowser',
+        subtitle: 'Dateisystem durchsuchen',
+        keywords: 'folders volume',
+      },
+    ];
+
+    expect(filterCommandPaletteItems(sampleItems, '').map((i) => i.id)).toEqual(
+      ['1', '2', '3'],
+    );
+    expect(
+      filterCommandPaletteItems(sampleItems, 'lo-fi').map((i) => i.id),
+    ).toEqual(['2']);
+    expect(
+      filterCommandPaletteItems(sampleItems, 'reverb').map((i) => i.id),
+    ).toEqual(['1']);
+    expect(
+      filterCommandPaletteItems(sampleItems, 'datei volume').map((i) => i.id),
+    ).toEqual(['3']);
   });
 });

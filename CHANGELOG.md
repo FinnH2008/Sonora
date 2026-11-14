@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- **Command Palette (`⌘K` / `Strg+K`) & Keyboard Shortcuts Dialog (`?`) (`@sonora/web`)**:
+  - Added global `CommandPalette` (`features/command/CommandPalette.tsx`) with debounced live catalog search (`sonoraApi.search`), local matches, quick navigation, studio actions, all 12 localized DSP presets, and instant `?party=CODE` / `party:CODE` detection.
+  - Added `ShortcutsHelpDialog` (`features/command/ShortcutsHelpDialog.tsx`) and `?` shortcut mapping (`resolvePlayerShortcut` in `shortcuts.ts`), plus stacked modal `Escape`/`Tab` isolation in `FullscreenPlayer`.
+- **Interactive Fullscreen Stage, Canvas Cover Color Extraction & Harmonic Sorting (`@sonora/web`)**:
+  - Added `extractPaletteFromImageUrl` & `BoundedCoverPaletteCache` (`features/player/cover-colors.ts`) to drive dynamic `--sn-mesh-1..3` & `--sn-art-tint` CSS variables from active album artwork with deterministic hash fallback.
+  - Added 3-way stage mode (`Cover` · `Plattenspieler` via `VinylTurntableStage` · `Live-Spektrum` via Hi-DPI `SpectrumCanvas`) inside `FullscreenPlayer`.
+  - Added Camelot-wheel harmonic playlist sorting (`sortPlaylistEntriesHarmonically`, `toCamelotPosition`) and a **Stimmungs- & Tempo-Verlauf** SVG sparkline (`buildPlaylistFlowProfile`) in `StandardPlaylistsTab`.
+- **Modularized Dual-Deck Player, Signal Path & Audio FX (`@sonora/web`)**:
+  - Decomposed `PlayerContext` into focused UI modules (`MiniPlayer`, `FullscreenPlayer`, `LyricsPanel`, `QueuePanel`, `EffectsStudioPanel`, `SignalPathPopover`), added equal-power dual-deck crossfade (`crossfadeSeconds`), Web Audio A/B bypass toggle, sleep timer (`15/30/45/60` min & end-of-track), and a 2-mode **Einfach** / **Pro** Audio FX interface with interactive 5-band EQ keyboard/pointer stage (`Home` reset + arrow nudges).
+- **Accessible Design Primitives & Modularized Studio Views (`@sonora/web`)**:
+  - Extracted `StudioShellChrome` (`StudioSidebar`, `StudioTopbar`, `LibrarySwitcherBar`, `StudioMobileBottomTabs`), added `ConfirmDialog`, `Disclosure`, unified `TrackActionSheet`, localized DSP/key/smart-rule helpers (`utils/i18n.ts`), modularized onboarding wizard steps (`MountDiscoveryStep`, `ScanProgressStep`, `QualityProfileStep`, `SetupSummaryStep`), modularized Admin sections (`features/admin/*`), catalog views (`features/catalog/*` with `.sn-carousel` shelf & collapsible filters), playlists/stats (`features/playlists/*` with 24h local-timezone heatmap & year selector), and unified Party/Remote views (`HostSessionCockpit`, `TrackPickerCard`, unauthenticated guest back-button guard).
+
+### Changed & Fixed
+
+- **Light/Dark Mode & Accessibility Polish (`@sonora/web`)**:
+  - Replaced residual hard-coded `text-white` classes in `TrackRow`, `ConfirmDialog`, `Disclosure`, and shell chrome with semantic `--sn-text-primary` / `--sn-text-secondary` tokens; removed deprecated `TrackRow` prop aliases; normalized `Tabs` props cleanly across views (`TitlesView`); and ensured `<CommandPalette>`, `<ShortcutsHelpDialog>`, and `<SignalPathPopover>` do not dismiss `<FullscreenPlayer>` on `Escape`.
+
+---
+
 ## [1.2.0] - 2026-11-13
 
 ### Added

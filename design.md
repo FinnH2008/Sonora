@@ -9,15 +9,16 @@ Dieses Dokument definiert die verbindliche Design-Sprache für **Sonora** (orien
 1. **Artwork-First & Rahmenlose Klarheit**:
    - Alben und Playlists werden **nicht** in klobige, umrandete Karten-Container (`border + background box`) eingesperrt.
    - Das **Album-Cover selbst ist das primäre Objekt**: Quadratisch (`1:1`), `12px`–`14px` Eckradius (`rounded-xl`), ein hauchdünner innerer Lichtkanten-Schimmer (`ring-1 ring-white/10`) und ein weicher Tiefenschatten.
-   - Direkt unter dem Cover stehen ruhig und ohne Rahmen nur **Titel** (`14px`, `font-medium`, primäre Textfarbe) und **Künstler** (`13px`, sekundäre Textfarbe).
+   - Direkt unter dem Cover stehen ruhig und ohne Rahmen nur **Titel** (`14px`, `font-medium`, `--sn-text-primary`) und **Künstler** (`13px`, `--sn-text-secondary`).
 2. **Liquid Glass & Vibrancy (Transluzenz statt flacher Boxen)**:
-   - Navigation, Seitenleiste, Player-Leiste, Menüs und Vollbild-Player nutzen mehrschichtige **Frosted-Glass-Oberflächen** (`backdrop-filter: blur(48px) saturate(195%)`) über einem tiefschwarzen OLED-Canvas (`#000000` / `#09090b`) bzw. klarem Alabaster-Weiß (`#F5F5F7`) im Light-Mode.
-3. **Dynamisches Artwork-Mesh im Vollbild-Player**:
-   - Im Vollbild-Player („Now Playing“) verschmilzt das Album-Artwork zu einem langsam atmenden, mehrfarbigen **Mesh-Hintergrund** (`blur(110px) saturate(210%)`).
-   - Das Cover-Artwork skaliert wie in Apple Music organisch mit dem Wiedergabestatus (`scale(1.0)` mit tiefem Schatten bei _Play_, `scale(0.88)` bei _Pause_).
-4. **Reduktion auf das Wesentliche (Kein Technik-Ballast im Alltag)**:
-   - Keine technischen Monospace-Badges (`WAV 16/16`, `940 kbps`, `USB DAC`) auf Startseiten-Karten oder in der oberen Leiste.
-   - Ein dezentes Apple-Music-typisches **„Lossless“**-Emblem erscheint ausschließlich in der Player-Leiste, im Vollbild-Player und in der Album-Detailansicht.
+   - Navigation, Seitenleiste, Player-Leiste, Menüs und Vollbild-Player nutzen mehrschichtige **Frosted-Glass-Oberflächen** (`backdrop-filter: blur(22px) saturate(180%)` / `sn-sidebar-luxury`) über einem tiefschwarzen OLED-Canvas (`#09090b`) bzw. klarem Alabaster-Weiß (`#f5f5f7`) im Light-Mode.
+3. **Dynamisches Artwork-Mesh & Canvas-Farbextraktion**:
+   - Aus dem laufenden Cover extrahiert ein Offscreen-Canvas (`16×16` Pixel-Sampling in `cover-colors.ts` inkl. begrenztem LRU-Cache und deterministischem String-Hash-Fallback bei fehlenden oder geschützten Bildern) die dominanten Primär- und Sekundärtöne.
+   - Diese speisen live `--sn-mesh-1..3` und `--sn-art-tint` sowohl für die beiden Zero-Filter-Radial-Orbs (`.sn-ambient-orb-primary` / `.sn-ambient-orb-secondary`) als auch für den Vollbild-Player.
+   - Das Cover-Artwork skaliert organisch mit dem Wiedergabestatus (`scale(1.0)` mit tiefem Schatten bei _Play_, `scale(0.88)` bei _Pause_).
+4. **Reduktion auf das Wesentliche (Progressive Disclosure statt Technik-Ballast)**:
+   - Keine überladenen Technik-Badges auf Startseiten-Karten (`.sn-carousel` & „Heute für dich“). Sekundäre Metadaten, Filter, Experten-EQ-Bühne und Admin-Formulare öffnen sich erst bei Bedarf über `Disclosure`, `SignalPathPopover` oder `TrackActionSheet`.
+   - Ein dezentes Apple-Music-typisches **„Hi-Res“ / „Lossless“**-Emblem erscheint in der Player-Leiste, im Vollbild-Player und in Album-/Track-Kontexten.
 
 ---
 
@@ -30,7 +31,7 @@ Dieses Dokument definiert die verbindliche Design-Sprache für **Sonora** (orien
 | `--sn-bg-canvas`      | `#09090b`                 | Primärer Hintergrund (Deep Obsidian)                                   |
 | `--sn-bg-surface`     | `#141417`                 | Sekundäre Fläche / Listen-Container                                    |
 | `--sn-bg-elevated`    | `#1c1c21`                 | Erhöhte Sheets, Popovers & Modals                                      |
-| `--sn-bg-glass`       | `rgba(22, 22, 26, 0.74)`  | Frosted Glass für Sidebar, Header & Dock (`blur(48px) saturate(195%)`) |
+| `--sn-bg-glass`       | `rgba(22, 22, 26, 0.74)`  | Frosted Glass für Sidebar, Header & Dock (`blur(22px) saturate(180%)`) |
 | `--sn-text-primary`   | `#f5f5f7`                 | Primäre Überschriften, Album- & Songtitel (Kontrast `17.4:1`)          |
 | `--sn-text-secondary` | `#a1a1aa`                 | Künstlernamen, Untertitel, Navigation (Kontrast `7.6:1`)               |
 | `--sn-text-muted`     | `#7e7e87`                 | Zeitangaben, sekundäre Metadaten (Kontrast `4.8:1`)                    |
@@ -45,7 +46,7 @@ Dieses Dokument definiert die verbindliche Design-Sprache für **Sonora** (orien
 | `--sn-bg-canvas`      | `#f5f5f7`                   | Primärer Hintergrund (Apple System Gray 6)                           |
 | `--sn-bg-surface`     | `#ffffff`                   | Reine Karten- & Tabellen-Oberfläche                                  |
 | `--sn-bg-elevated`    | `#ffffff`                   | Popovers & Sheets                                                    |
-| `--sn-bg-glass`       | `rgba(255, 255, 255, 0.78)` | Frosted White Glass (`blur(48px) saturate(180%)`)                    |
+| `--sn-bg-glass`       | `rgba(255, 255, 255, 0.78)` | Frosted White Glass (`blur(22px) saturate(180%)`)                    |
 | `--sn-text-primary`   | `#1d1d1f`                   | Primärer Text (Kontrast `16.8:1`)                                    |
 | `--sn-text-secondary` | `#515154`                   | Sekundärer Text (Kontrast `7.5:1`)                                   |
 | `--sn-text-muted`     | `#6e6e73`                   | Tertiärer Text (Kontrast `4.8:1`)                                    |
@@ -56,63 +57,67 @@ Dieses Dokument definiert die verbindliche Design-Sprache für **Sonora** (orien
 ## 3. Typografie & Hierarchie
 
 - **Primäre Schriftfamilie (`--sn-font-sans`)**:
-  `-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Plus Jakarta Sans", "Inter", system-ui, sans-serif`
-- **Seiten-Titel (Hero Heading)**: `30px`–`34px` (`font-bold`, `tracking-tight: -0.025em`), direkt über einer feinen Haarlinie (`border-white/[0.07]`), wie in Apple Music („Startseite“, „Alben“, „Künstler“).
-- **Sektions-Überschriften**: `20px` (`text-xl font-bold tracking-tight`) mit optionalem dezentem Chevron `›`.
+  `-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Plus Jakarta Sans", "Inter", system-ui, sans-serif` (vollständig lokal, null externe Font- oder CDN-Requests).
+- **Seiten-Titel (Hero Heading)**: `30px`–`36px` (`.sn-title-lg`, `font-bold`, `tracking-tight: -0.025em`) über einer feinen Haarlinie (`.sn-hairline-b`).
+- **Sektions-Überschriften**: `22px` (`.sn-title font-bold tracking-tight`) über `SectionHeader` mit optionalem `actionLabel`.
 - **Album- & Track-Beschriftung**:
-  - Titel: `14px` (`text-sm font-medium text-white truncate`)
+  - Titel: `14px` (`text-sm font-medium text-[var(--sn-text-primary)] truncate`)
   - Künstler: `13px` (`text-[13px] text-studio-muted truncate`)
-- **Zahlen & Zeiten (`--sn-tabular`)**: `font-variant-numeric: tabular-nums` innerhalb der Sans-Serif-Schrift (kein technischer Schreibmaschinen-Look für normale Track-Dauern).
+- **Zahlen & Zeiten (`.sn-tabular`)**: `font-variant-numeric: tabular-nums` innerhalb der Sans-Serif-Schrift.
 
 ---
 
-## 4. Layout-Architektur (Apple Music 3-Zonen-Aufbau)
+## 4. Layout-Architektur (Liquid-Glass Shell & Befehlspalette)
 
-1. **Durchgehende Frosted-Glass-Sidebar links (`240px` Breite)**:
-   - Reicht auf Desktop von ganz oben bis zur unteren Player-Leiste.
-   - Enthält oben das **Sonora**-Emblem (mit Apple-Music-typischem Crimson-Verlauf), direkt darunter das **integrierte Suchfeld** (`Alben, Künstler, Titel suchen`) und die 6 klaren Alltags-Einträge:
-     - **Start**
-     - **Suche**
-     - **Alben**
-     - **Künstler**
-     - **Titel**
-     - **Playlists**
-   - Der aktive Eintrag erhält die charakteristische **Apple-Music-Kapsel** (`bg-[#fa243c] text-white shadow-sm` bzw. dezentes Transluzenz-Highlight).
-2. **Ruhige obere Leiste & Hauptbühne**:
-   - Oben links dezente Vor-/Zurück-Chevrons, oben rechts nur der runde **Profil- & Einstellungs-Button** (`AD`), über den sekundäre Bereiche (_Hi-Res Radios & Jam_, _Statistiken & Verlauf_, _API Keys & Konto_, _Admin Studio_, _Bibliothek synchronisieren_, _Darstellung wechseln_, _Abmelden_) erreichbar sind.
-   - Großzügige Abstände (`px-6 sm:px-10 py-8`) und ein rahmenloses 4er-/5er-Cover-Raster.
-3. **Feste Liquid-Glass Player-Leiste am unteren Rand (`h-20`)**:
-   - Schließt bündig am unteren Fensterrand ab (`left-0 right-0 bottom-0`) mit `backdrop-filter: blur(50px) saturate(200%)`.
-   - Links: Cover-Miniatur (`48×48px`, `rounded-lg`), Songtitel, Künstler und Favoriten-Herz.
-   - Mitte: Apple-Music-Transport-Steuerung (Shuffle, Zurück, Play/Pause, Weiter, Repeat) und ein feiner Fortschrittsbalken mit `Lossless`-Indikator.
-   - Rechts: Schnellzugriff auf **Lyrics**, **Warteschlange**, **Lautstärke** und **Vollbild-Player**.
+1. **Einklappbare Frosted-Glass-Sidebar links (`StudioSidebar`, `264px` / `80px` per `⌘B`)**:
+   - Reicht auf Desktop (`lg+`) von ganz oben bis zur unteren Player-Leiste (`bottom-20`).
+   - Enthält oben das **Sonora**-Emblem, den schnellen **Befehlspaletten-Trigger (`⌘K`)**, die drei klaren Gruppen (_Entdecken_: Start, Suche · _Mediathek_: Alben, Künstler, Ordner, Titel, Playlists, Hörverlauf · _Live & Studio_: Party-Modus, Admin Remote, optional Admin Studio), Katalogzähler sowie eine kompakte **„Jetzt läuft“**-Live-Vorschau.
+2. **Ruhige obere Leiste (`StudioTopbar`) & kontextbezogener Mediathek-Umschalter**:
+   - Oben links Vor-/Zurück-Chevrons und animierter Breadcrumb-Pfad (mit direktem Klick zurück aus Album-/Künstlerdetails); auf Mobilgeräten kompakte Direkt-Suche; oben rechts Befehle-Kapsel (`⌘K`), Design-Umschalter und das runde **Profilmenü** (Konto & API-Schlüssel, Admin Studio, Sync, Befehlspalette `⌘K`, Tastenkürzel `?`, Abmelden).
+   - Bei mehr als einer Mediathek erscheint in Katalog-/Playlist-/Verlaufsansichten die **`LibrarySwitcherBar`** (inkl. direktem Ordner-Sprung).
+3. **Globale Befehlspalette (`CommandPalette`, `⌘K` / `Strg+K`) & Tastenkürzel (`ShortcutsHelpDialog`, `?`)**:
+   - Barrierefreie `role="dialog"`-Overlays mit Fokusfalle und `Escape`-Schließen, ohne darunter geöffnete Ansichten versehentlich zu schließen.
+   - Die Befehlspalette durchsucht lokal und per Live-API Titel, Alben, Künstler, alle **12 Studio-Klangprofile**, Studio-Aktionen (`A/B-Bypass`, `Signalpfad`, `Dark/Light`, `Vollbild`) sowie direkt erkannte **`?party=CODE`** / **`party:CODE`**-Einladungen.
+4. **Feste Liquid-Glass Player-Leiste (`MiniPlayer`, `h-20`) & Mobile Bottom Tabs (`StudioMobileBottomTabs`)**:
+   - Schließt bündig am unteren Rand ab, unterstützt Dual-Deck-Equal-Power-Crossfade, direkte Favoriten-/Shuffle-/Repeat-/Lautstärke-Steuerung sowie Schnellzugriff auf **Signalpfad & Schlaf-Timer (`SignalPathPopover`)**, **Lyrics**, **Warteschlange**, **Audio FX** und den **Vollbild-Player**.
+   - Alle Track-Listen nutzen das einheitliche mobile und Desktop-sichere **`TrackActionSheet`** (`···`).
 
 ---
 
 ## 5. Apple Music Vollbild-Player („Now Playing“)
 
-- **Zweigeteilte Bühne (`lg:grid-cols-12`) über animiertem Artwork-Mesh**:
-  - **Linke Spalte**: Großes, frei schwebendes Album-Cover (`rounded-[24px]`, tiefer Ambient-Schatten, dynamische Play/Pause-Skalierung), darunter Songtitel, Künstler, Favoriten-Stern, weicher Scrubber mit vergangener und verbleibender Zeit (`-02:14`), große weiße Transport-Icons und Lautstärke-Regler.
-  - **Rechte Spalte**: Umschaltbar zwischen:
-    1. **Live-Lyrics**: Große, weich scrollende Liedtext-Zeilen (`text-2xl sm:text-3xl font-bold`), bei denen die aktive Zeile klar weiß leuchtet und inaktive Zeilen sanft abgedunkelt/weichgezeichnet (`opacity-35 blur-[0.4px]`) zurücktreten.
-    2. **Als Nächstes (Warteschlange)**: Übersichtliche Liste der kommenden Titel inkl. Shuffle/Repeat und Klangprofil-Schnellwahl.
-    3. **Audio FX / DSP Studio**: Echtzeit-Web-Audio-Presets und parametrischer Equalizer.
+- **Zweigeteilte Bühne (`lg:grid-cols-12`) über dynamischem Canvas-Artwork-Mesh**:
+  - **Linke Spalte (3-fach umschaltbare Artwork-Bühne)**:
+    1. **Cover**: Großes, frei schwebendes Album-Cover mit Play/Pause-Skalierung und weichem Lichtschimmer.
+    2. **Plattenspieler (`VinylTurntableStage`)**: Rotierender Vinyl-Teller mit Rillen, Mittel-Label-Cover und schwenkendem Tonarm passend zum Wiedergabestatus.
+    3. **Live-Spektrum (`SpectrumCanvas`)**: Hi-DPI-Canvas mit 48-Band-FFT-Balken und feiner Oszilloskop-Wellenform direkt aus den Web-Audio-Analysator-Daten.
+    - Darunter: Songtitel, Künstler, Favoriten-Herz, Scrubber mit vergangener/verbleibender Zeit (`-02:14`), Transport-Steuerung und Lautstärke-Regler.
+  - **Rechte Spalte (`Lyrics` · `Warteschlange` · `Audio FX`)**:
+    1. **Live-Lyrics (`LyricsPanel`)**: Große, weich scrollende Liedtext-Zeilen, optional manuell über LRCLIB nachladbar.
+    2. **Warteschlange (`QueuePanel`)**: Kommende Titel inkl. Verschieben, Entfernen, Leeren und Crossfade-Vorschau.
+    3. **Audio FX / DSP Studio (`EffectsStudioPanel`)**: Zwei-Stufen-Oberfläche (**Einfach** mit 12 Klangprofilen, Intensität & A/B-Bypass vs. **Pro** mit interaktiver 5-Punkt-EQ-SVG-Bühne inkl. Pfeiltasten-Steuerung & `Pos1`-Reset, Parameter-Reglern und eigenen gespeicherten Presets).
 
 ---
 
-## 6. iPhone Party-Modus (QR-Code) & Admin Remote
+## 6. iPhone Party-Modus (QR-Code), Admin Remote & Musik-Analyse
 
-- **Party-Gastansicht (`/?party=<CODE>`)**:
-  - Optimiert für iPhone-Displays (`min-h-[100dvh]`, `env(safe-area-inset-top)`, `env(safe-area-inset-bottom)`, große Touch-Ziele `>= 44px`).
-  - Gäste scannen den QR-Code ohne Benutzerkonto, sehen live das aktuelle Cover + Fortschritt, ihr verbleibendes Song-Kontingent (`Noch X von Y Liedern frei`) sowie einen sekundengenauen Countdown bei aktivem Cooldown (`Timeout: 00:45`).
-- **iPhone Admin Remote (`Party & Remote`)**:
-  - Vier daumenfreundliche Segmente: **Admin Remote** (Master-Transport, Scrubber, Lautstärke, DSP-Preset-Schnellwahl, Live-Cockpit), **Warteschlange** (Sortieren per `↑`/`↓`, Sofort-Start, Song-Wünsche annehmen/ablehnen), **Party-Regeln** (Song-Limit pro Gast, Cooldown-Timeout, Direkt- vs. Freigabe-Modus, Gast-Transportrechte) und **QR-Code & Gäste** (Vollbild-QR-Code, Kontingent-Reset, Gäste sperren/entfernen).
+- **Vereinheitlichtes Party- & Remote-Studio (`JamView` + `HostSessionCockpit`)**:
+  - Gemeinsame Daten- und Aktionsbasis für **Party-Modus** (QR-Code, Direkt-/Freigabe-Regeln, Gast-Kontingente, Cooldown-Timer, Wunsch-Eingang) und **Admin Remote** (Master-Transport, Scrubber, Lautstärke, DSP-Preset-Schnellwahl, Warteschlangen-Steuerung).
+- **Mobile Party-Gastansicht (`/?party=<CODE>`, `PartyGuestMobileView`)**:
+  - Optimiert für Smartphone-Displays ohne Anmeldepflicht (`min-h-[100dvh]`, Safe-Area-Insets, Touch-Ziele `>= 44px`, sauber isolierte Gast-Session ohne Zurück-Button für nicht angemeldete Gäste).
+- **Playlists & Hörverlauf**:
+  - **`StandardPlaylistsTab`**: Stimmungs- & Tempo-Verlauf-Sparkline (`buildPlaylistFlowProfile`) plus Camelot-Rad-gestütztes **„Harmonisch sortieren“** (`sortPlaylistEntriesHarmonically`).
+  - **`PlayHistoryStatsView`**: 24-Stunden-Aktivitäts-Heatmap (lokale Zeitzonen-Umrechnung), Jahresrückblick mit wählbarem Jahr, Top-Künstler/-Alben/-Genres und ListenBrainz-Scrobble-Status.
 
 ---
 
 ## 7. Studio Onboarding & Sign-In (Dynamisch Skalierendes Einzel-Fenster)
 
-- **Ein einziges zentriertes Liquid-Glass-Fenster (`rounded-[28px]`) ohne externe Zusatzspalten**:
-  - **Dynamische Breiten- & Höhen-Animation**: Das einzelne Fenster passt seine Breite (`460px` bis `680px`) und seine Höhe (über `ResizeObserver` + `cubic-bezier(0.16, 1, 0.3, 1)`) bei jedem Klick auf „Weiter“ oder „Zurück“ fließend an den jeweiligen Schritt-Inhalt an.
-  - **Durchgehende 2px-Fortschrittslinie**: Am oberen Fensterrand verläuft im Setup-Assistenten eine dünne Crimson-Fortschrittslinie (`h-0.5 bg-brand`), die sich von Schritt 1 bis 6 füllt.
-  - **Anmelde-Modus im selben Einzel-Fenster (`460px`)**: Integrierter 3-Wege-Umschalter (_Anmelden_ · _Party-Code_ · _Einladung_) sowie direkter Schnellstart für die Studio-Vorschau und den 6-Schritte-Setup-Assistenten.
+- **Ein einziges zentriertes Liquid-Glass-Fenster (`rounded-[28px]`) im 6-Schritte-Assistenten**:
+  1. **Willkommen**: Sprach- und Server-Überblick plus optionaler Quick-Import/Bestandskonto-Pfad.
+  2. **Admin-Konto**: Einrichtung inkl. Live-Passwortstärke-Indikator und Setup-Token-Unterstützung.
+  3. **Volumes & Ordner (`MountDiscoveryStep`)**: Erkennung aller gemounteten Ordner (`/music`, `EXTRA_MEDIA_ROOTS`, `/media`, `/mnt`) mit Diagnose bei Zugriffsrechten und optionalem Einzelordner-Browser.
+  4. **Mediathek-Scan (`ScanProgressStep`)**: Nicht blockierender Hintergrund-Scan mit Live-Fortschritt und sicherem Weiterklicken ohne Sackgasse.
+  5. **Klang- & Transcoding-Profil (`QualityProfileStep`)**: Drei klare Ausgangsprofile (_Studio Lossless_, _Hi-Fi Ausgewogen_, _Datensparsam_) sowie optionale Feineinstellungen im eingeklappten `Disclosure`-Bereich.
+  6. **Abschluss & PWA (`SetupSummaryStep`)**: Zusammenfassung aller eingerichteten Mounts/Regeln sowie direkte PWA-Installationshinweise (`beforeinstallprompt` & iOS Safari).
+- **Anmelde-Modus im selben Einzel-Fenster**: 3-Wege-Umschalter (_Anmelden_ · _Party-Code_ · _Einladung_) inklusive Theme-Umschalter.

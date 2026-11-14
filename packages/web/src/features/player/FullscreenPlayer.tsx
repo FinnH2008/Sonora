@@ -5,6 +5,7 @@ import {
   type TrackLyrics,
 } from '@sonora/core';
 import {
+  type CSSProperties,
   type RefObject,
   useCallback,
   useEffect,
@@ -48,14 +49,18 @@ import type {
   StreamFormatProfile,
 } from '../../player/queue.js';
 import { getLocalizedAudioPresetMeta } from '../../utils/i18n.js';
+import type { ExtractedCoverPalette } from './cover-colors.js';
 import { EffectsStudioPanel } from './EffectsStudioPanel.js';
 import { LyricsPanel } from './LyricsPanel.js';
 import { QueuePanel } from './QueuePanel.js';
+import { SpectrumCanvas } from './SpectrumCanvas.js';
 import {
+  type ArtworkStageViewMode,
   type FullscreenStageTab,
   resolveFullscreenStageLayout,
   type SleepTimerMode,
 } from './types.js';
+import { VinylTurntableStage } from './VinylTurntableStage.js';
 
 export interface FullscreenPlayerProps {
   open: boolean;
@@ -73,6 +78,7 @@ export interface FullscreenPlayerProps {
   isMuted: boolean;
   streamFormat: StreamFormatProfile;
   artworkTint: ArtworkTintPreset;
+  coverPalette?: ExtractedCoverPalette | undefined;
   isCurrentStarred: boolean;
   crossfadeSeconds: number;
   sleepTimerMode: SleepTimerMode;
@@ -89,6 +95,7 @@ export interface FullscreenPlayerProps {
   resolvedEffectSpec: ResolvedAudioGraphSpec;
   platformCaps: PlatformAudioCapabilities;
   sampleSpectrumBars: (barCount?: number) => Float32Array;
+  sampleWaveformData: (pointCount?: number) => Float32Array;
   onToggleFavoriteTrack: (trackId: string) => void;
   onTogglePlayPause: () => void;
   onNextTrack: () => void;
@@ -140,6 +147,7 @@ export function FullscreenPlayer({
   isMuted,
   streamFormat,
   artworkTint,
+  coverPalette,
   isCurrentStarred,
   crossfadeSeconds,
   sleepTimerMode,
@@ -156,6 +164,7 @@ export function FullscreenPlayer({
   resolvedEffectSpec,
   platformCaps,
   sampleSpectrumBars,
+  sampleWaveformData,
   onToggleFavoriteTrack,
   onTogglePlayPause,
   onNextTrack,
@@ -184,7 +193,11 @@ export function FullscreenPlayer({
 }: FullscreenPlayerProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
+  const [stageViewMode, setStageViewMode] =
+    useState<ArtworkStageViewMode>('cover');
   const [draftSeekSec, setDraftSeekSec] = useState<number | null>(null);
   const draggingSeekRef = useRef(false);
   const displayedPosSec = draftSeekSec ?? positionSec;
@@ -222,9 +235,15 @@ export function FullscreenPlayer({
     }, 0);
 
     const handleKeyDown = (e: globalThis.KeyboardEvent) => {
+      const hasOverlayModal = Array.from(
+        document.querySelectorAll('[aria-modal="true"]'),
+      ).some((el) => el !== dialogRef.current);
+      if (hasOverlayModal) {
+        return;
+      }
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (e.key === 'Tab' && dialogRef.current) {
@@ -248,7 +267,7 @@ export function FullscreenPlayer({
       window.removeEventListener('keydown', handleKeyDown);
       previousFocusRef.current?.focus();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -265,6 +284,18 @@ export function FullscreenPlayer({
     ? (customPresets.find((c) => c.id === activeCustomPresetId)?.name ?? null)
     : null;
   const sleepActive = sleepTimerMode !== 'off';
+  const coverSrc512 = currentItem.track.coverArtPath
+    ? sonoraApi.getCoverUrl(currentItem.track.id, '512')
+    : null;
+  const dynamicMeshStyle: CSSProperties | undefined = coverPalette?.fromCanvas
+    ? ({
+        '--sn-mesh-1': coverPalette.mesh1Hex,
+        '--sn-mesh-2': coverPalette.mesh2Hex,
+        '--sn-mesh-3': coverPalette.mesh3Hex,
+        '--sn-art-tint': `color-mix(in srgb, ${coverPalette.accentHex} 20%, transparent)`,
+        '--sn-art-border': `color-mix(in srgb, ${coverPalette.accentHex} 38%, transparent)`,
+      } as CSSProperties)
+    : undefined;
 
   return (
     <div
@@ -274,6 +305,7 @@ export function FullscreenPlayer({
       aria-label={`${currentItem.track.title} — Wiedergabe`}
       tabIndex={-1}
       data-art-tint={artworkTint}
+      style={dynamicMeshStyle}
       className="sn-fullscreen-enter sn-fullscreen-shell fixed inset-0 z-[70] flex flex-col overflow-hidden focus:outline-none"
     >
       {/* Zero-Filter GPU-Light Dynamic Mesh Ambient Background */}
@@ -450,32 +482,63 @@ export function FullscreenPlayer({
               stage.hasSidePanel
                 ? 'hidden lg:flex lg:col-span-5'
                 : 'flex w-full'
-            } flex-col justify-center space-y-6`}
+            } flex-col justify-center space-y-5`}
           >
-            {/* Floating Album Artwork */}
-            <div className="flex flex-col items-center justify-center">
+            {/* Switchable Artwork / Vinyl Turntable / Live Spectrum Stage */}
+            <div className="flex flex-col items-center justify-center gap-3">
               <div
                 className={`relative ${
                   stage.hasSidePanel
                     ? 'w-64 h-64 xl:w-80 xl:h-80'
                     : 'w-64 h-64 sm:w-80 sm:h-80 lg:w-96 lg:h-96'
                 } rounded-[28px] overflow-hidden shadow-[0_28px_80px_rgba(0,0,0,0.48)] ring-1 ring-[var(--sn-border-strong)] transition-all duration-500 ease-out ${
-                  isPlaying ? 'scale-100' : 'scale-[0.94] opacity-85'
+                  stageViewMode === 'cover' && !isPlaying
+                    ? 'scale-[0.94] opacity-85'
+                    : 'scale-100'
                 }`}
               >
-                <Cover
-                  title={currentItem.track.title}
-                  subtitle={currentItem.artistCredit ?? 'Sonora Studio'}
-                  src={
-                    currentItem.track.coverArtPath
-                      ? sonoraApi.getCoverUrl(currentItem.track.id, '512')
-                      : null
-                  }
-                  tint={artworkTint}
-                  size="fill"
-                  className="border-0 rounded-none"
-                />
+                {stageViewMode === 'cover' ? (
+                  <Cover
+                    title={currentItem.track.title}
+                    subtitle={currentItem.artistCredit ?? 'Sonora Studio'}
+                    src={coverSrc512}
+                    tint={artworkTint}
+                    size="fill"
+                    className="border-0 rounded-none"
+                  />
+                ) : stageViewMode === 'turntable' ? (
+                  <VinylTurntableStage
+                    title={currentItem.track.title}
+                    subtitle={currentItem.artistCredit ?? 'Sonora Studio'}
+                    coverSrc={coverSrc512}
+                    tint={artworkTint}
+                    isPlaying={isPlaying}
+                    accentHex={coverPalette?.accentHex}
+                  />
+                ) : (
+                  <SpectrumCanvas
+                    isPlaying={isPlaying}
+                    title={currentItem.track.title}
+                    sampleSpectrumBars={sampleSpectrumBars}
+                    sampleWaveformData={sampleWaveformData}
+                    accentHex={coverPalette?.mesh1Hex}
+                    secondaryHex={coverPalette?.mesh2Hex}
+                  />
+                )}
               </div>
+
+              <Tabs
+                ariaLabel="Bühnendarstellung"
+                activeId={stageViewMode}
+                onChange={(id) => {
+                  setStageViewMode(id as ArtworkStageViewMode);
+                }}
+                items={[
+                  { id: 'cover', label: 'Cover' },
+                  { id: 'turntable', label: 'Plattenspieler' },
+                  { id: 'spectrum', label: 'Live-Spektrum' },
+                ]}
+              />
             </div>
 
             {/* Track Identity & Favorite */}

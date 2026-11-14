@@ -15,3 +15,5 @@ export type EqPresetCategory = 'all' | 'atmosphere' | 'energy' | 'vintage';
 export type SleepTimerMode = 'off' | 'end-of-track' | 'timed';
 
 export type SleepTimerOption = 'off' | 'end-of-track' | 15 | 30 | 45 | 60;
+
+export type ArtworkStageViewMode = 'cover' | 'turntable' | 'spectrum';

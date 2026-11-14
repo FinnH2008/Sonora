@@ -1,6 +1,6 @@
-import type { Playlist, Track } from '@sonora/core';
+import type { Playlist, Track, TrackAudioFeatures } from '@sonora/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, useEffect, useMemo, useState } from 'react';
+import { type FormEvent, useEffect, useId, useMemo, useState } from 'react';
 import { sonoraApi } from '../../client.js';
 import {
   ChevronDownIcon,
@@ -13,6 +13,7 @@ import {
   PlusIcon,
   SearchIcon,
   TrashIcon,
+  WandIcon,
 } from '../../components/StudioIcons.js';
 import { TrackActionSheet } from '../../components/TrackActionSheet.js';
 import {
@@ -32,6 +33,10 @@ import {
   resolveArtworkTintFromString,
 } from '../../design-system/theme.js';
 import { usePlayer } from '../../player/PlayerContext.js';
+import {
+  buildPlaylistFlowProfile,
+  sortPlaylistEntriesHarmonically,
+} from './harmonic-sort.js';
 
 export interface StandardPlaylistsTabProps {
   currentUserId: string;
@@ -60,6 +65,7 @@ export function StandardPlaylistsTab({
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
   const player = usePlayer();
+  const sparkGradId = useId().replace(/:/g, '');
 
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(
     initialSelectedPlaylistId,
@@ -84,6 +90,7 @@ export function StandardPlaylistsTab({
   const [editName, setEditName] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [isSavingMeta, setIsSavingMeta] = useState(false);
+  const [isHarmonicSorting, setIsHarmonicSorting] = useState(false);
 
   // Delete confirmation
   const [deleteTarget, setDeleteTarget] = useState<{
@@ -113,6 +120,53 @@ export function StandardPlaylistsTab({
   const isOwner = activeDetail
     ? activeDetail.playlist.ownerUserId === currentUserId
     : false;
+
+  const playlistTrackIds = useMemo(
+    () => activeDetail?.entries.map((item) => item.track.id) ?? [],
+    [activeDetail],
+  );
+  const uniquePlaylistTrackIds = useMemo(
+    () => Array.from(new Set(playlistTrackIds)),
+    [playlistTrackIds],
+  );
+
+  const featuresQuery = useQuery({
+    queryKey: [
+      'playlists',
+      'track-features',
+      activeDetail?.playlist.id ?? null,
+      uniquePlaylistTrackIds,
+    ],
+    enabled: Boolean(activeDetail && activeDetail.entries.length >= 2),
+    staleTime: 60_000,
+    queryFn: async () => {
+      const record: Record<string, TrackAudioFeatures | undefined> = {};
+      const chunkSize = 6;
+      for (let i = 0; i < uniquePlaylistTrackIds.length; i += chunkSize) {
+        const chunk = uniquePlaylistTrackIds.slice(i, i + chunkSize);
+        const settled = await Promise.allSettled(
+          chunk.map((id) => sonoraApi.getTrackFeatures(id)),
+        );
+        for (let idx = 0; idx < chunk.length; idx += 1) {
+          const trackId = chunk[idx];
+          const res = settled[idx];
+          if (trackId && res?.status === 'fulfilled') {
+            record[trackId] = res.value.features;
+          }
+        }
+      }
+      return record;
+    },
+  });
+
+  const featuresMap = useMemo(
+    () => featuresQuery.data ?? {},
+    [featuresQuery.data],
+  );
+  const flowProfile = useMemo(
+    () => buildPlaylistFlowProfile(playlistTrackIds, featuresMap),
+    [playlistTrackIds, featuresMap],
+  );
 
   useEffect(() => {
     setIsEditingMeta(false);
@@ -305,6 +359,54 @@ export function StandardPlaylistsTab({
           : 'Reihenfolge konnte nicht geändert werden',
         'danger',
       );
+    }
+  }
+
+  async function handleHarmonicSort() {
+    if (!activeDetail || !isOwner || activeDetail.entries.length < 3) {
+      return;
+    }
+    const sortable = activeDetail.entries.map((item) => ({
+      entryId: item.entry.id,
+      trackId: item.track.id,
+    }));
+    const currentOrder = sortable.map((item) => item.entryId);
+    const reordered = sortPlaylistEntriesHarmonically(sortable, featuresMap);
+    const nextOrder = reordered.map((item) => item.entryId);
+    const changed = nextOrder.some((id, idx) => id !== currentOrder[idx]);
+
+    if (!changed) {
+      pushToast(
+        flowProfile.analyzedCount >= 2
+          ? 'Playlist ist bereits harmonisch nach Tonart & BPM sortiert'
+          : 'Mindestens zwei analysierte Titel werden für harmonische Übergänge benötigt',
+        'info',
+      );
+      return;
+    }
+
+    setIsHarmonicSorting(true);
+    try {
+      await sonoraApi.reorderPlaylistTracks(
+        activeDetail.playlist.id,
+        nextOrder,
+      );
+      await queryClient.invalidateQueries({
+        queryKey: ['playlists', 'detail', activeDetail.playlist.id],
+      });
+      pushToast(
+        'Playlist harmonisch nach Camelot-Tonart & Tempo sortiert',
+        'success',
+      );
+    } catch (err) {
+      pushToast(
+        err instanceof Error
+          ? err.message
+          : 'Harmonische Sortierung fehlgeschlagen',
+        'danger',
+      );
+    } finally {
+      setIsHarmonicSorting(false);
     }
   }
 
@@ -544,6 +646,26 @@ export function StandardPlaylistsTab({
                 </Button>
                 {isOwner ? (
                   <>
+                    {activeDetail.entries.length >= 3 ? (
+                      <Button
+                        variant="secondary"
+                        disabled={
+                          isHarmonicSorting ||
+                          featuresQuery.isLoading ||
+                          flowProfile.analyzedCount < 2
+                        }
+                        onClick={() => {
+                          void handleHarmonicSort();
+                        }}
+                      >
+                        <WandIcon className="w-4 h-4" />
+                        <span>
+                          {isHarmonicSorting
+                            ? 'Sortiere…'
+                            : 'Harmonisch sortieren'}
+                        </span>
+                      </Button>
+                    ) : null}
                     <Button
                       variant="secondary"
                       onClick={() => {
@@ -570,6 +692,155 @@ export function StandardPlaylistsTab({
                 ) : null}
               </div>
             </div>
+
+            {activeDetail.entries.length >= 2 ? (
+              <div className="rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] px-4 py-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-[var(--sn-text-primary)]">
+                    Stimmungs- &amp; Tempo-Verlauf
+                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {flowProfile.analyzedCount >= 2 ? (
+                      <>
+                        {flowProfile.minBpm !== null &&
+                        flowProfile.maxBpm !== null ? (
+                          <span className="sn-chip sn-tabular">
+                            {flowProfile.minBpm === flowProfile.maxBpm
+                              ? `${String(flowProfile.minBpm)} BPM`
+                              : `${String(flowProfile.minBpm)}–${String(flowProfile.maxBpm)} BPM`}
+                          </span>
+                        ) : null}
+                        {flowProfile.distinctKeys > 0 ? (
+                          <span className="sn-chip sn-tabular">
+                            {String(flowProfile.distinctKeys)}{' '}
+                            {flowProfile.distinctKeys === 1
+                              ? 'Tonart'
+                              : 'Tonarten'}
+                          </span>
+                        ) : null}
+                        <span className="sn-chip sn-tabular">
+                          {String(flowProfile.analyzedCount)}/
+                          {String(activeDetail.entries.length)} analysiert
+                        </span>
+                      </>
+                    ) : (
+                      <span className="sn-caption">
+                        {featuresQuery.isLoading
+                          ? 'Analysedaten werden geladen…'
+                          : `${String(flowProfile.analyzedCount)}/${String(activeDetail.entries.length)} Titel analysiert`}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {flowProfile.analyzedCount >= 2 &&
+                flowProfile.points.length >= 2 ? (
+                  (() => {
+                    const width = 320;
+                    const height = 56;
+                    const padX = 8;
+                    const padY = 8;
+                    const usableW = width - padX * 2;
+                    const usableH = height - padY * 2;
+                    const count = flowProfile.points.length;
+                    const coords = flowProfile.points.map((pt, i) => {
+                      const x =
+                        padX + (count <= 1 ? 0 : (i / (count - 1)) * usableW);
+                      const y = padY + (1 - pt.energy) * usableH;
+                      return { x, y, pt };
+                    });
+                    const linePoints = coords
+                      .map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`)
+                      .join(' ');
+                    const firstCoord = coords[0];
+                    const lastCoord = coords[coords.length - 1];
+                    const areaPath =
+                      firstCoord && lastCoord
+                        ? `M ${firstCoord.x.toFixed(1)},${String(height - 2)} ` +
+                          coords
+                            .map((c) => `L ${c.x.toFixed(1)},${c.y.toFixed(1)}`)
+                            .join(' ') +
+                          ` L ${lastCoord.x.toFixed(1)},${String(height - 2)} Z`
+                        : '';
+
+                    return (
+                      <svg
+                        viewBox={`0 0 ${String(width)} ${String(height)}`}
+                        className="h-14 w-full overflow-visible"
+                        role="img"
+                        aria-label="Energie- und Tempo-Verlauf über die Playlist"
+                      >
+                        <defs>
+                          <linearGradient
+                            id={`pl-flow-${sparkGradId}`}
+                            x1="0%"
+                            y1="0%"
+                            x2="0%"
+                            y2="100%"
+                          >
+                            <stop
+                              offset="0%"
+                              stopColor="var(--sn-accent)"
+                              stopOpacity="0.32"
+                            />
+                            <stop
+                              offset="100%"
+                              stopColor="var(--sn-accent)"
+                              stopOpacity="0.02"
+                            />
+                          </linearGradient>
+                        </defs>
+                        {areaPath ? (
+                          <path
+                            d={areaPath}
+                            fill={`url(#pl-flow-${sparkGradId})`}
+                          />
+                        ) : null}
+                        <polyline
+                          fill="none"
+                          stroke="var(--sn-accent)"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          points={linePoints}
+                        />
+                        {coords.map((c) => (
+                          <circle
+                            key={c.pt.index}
+                            cx={c.x}
+                            cy={c.y}
+                            r="2.8"
+                            fill="var(--sn-bg-surface)"
+                            stroke="var(--sn-accent)"
+                            strokeWidth="1.5"
+                          >
+                            <title>
+                              {[
+                                `#${String(c.pt.index + 1)}`,
+                                c.pt.bpm !== null
+                                  ? `${String(c.pt.bpm)} BPM`
+                                  : null,
+                                c.pt.camelotCode
+                                  ? `Camelot ${c.pt.camelotCode}`
+                                  : null,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </title>
+                          </circle>
+                        ))}
+                      </svg>
+                    );
+                  })()
+                ) : !featuresQuery.isLoading ? (
+                  <p className="sn-caption">
+                    Für Verlaufskurve &amp; harmonische Sortierung werden
+                    mindestens zwei audioanalysierte Titel benötigt (Admin
+                    Studio → Audioanalyse).
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
 
             {activeDetail.entries.length === 0 ? (
               <EmptyState

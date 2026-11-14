@@ -9,8 +9,8 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  type CSSProperties,
   lazy,
-  type ReactNode,
   Suspense,
   useEffect,
   useMemo,
@@ -21,15 +21,21 @@ import { fetchHealth } from './api.js';
 import { type PublicUserDto, sonoraApi } from './client.js';
 import { ErrorBoundary } from './components/ErrorBoundary.js';
 import {
-  formatTrackHiResBadge,
-  HiResBadge,
-  isTrackHiRes,
   Skeleton,
   Tabs,
   ToastProvider,
   useToast,
 } from './design-system/components.js';
 import type { ThemeMode } from './design-system/theme.js';
+import { CommandPalette } from './features/command/CommandPalette.js';
+import { ShortcutsHelpDialog } from './features/command/ShortcutsHelpDialog.js';
+import {
+  LibrarySwitcherBar,
+  type StudioNavDescriptor,
+  StudioMobileBottomTabs,
+  StudioSidebar,
+  StudioTopbar,
+} from './features/shell/StudioShellChrome.js';
 import { PlayerProvider, usePlayer } from './player/PlayerContext.js';
 import { loadUiPrefs, saveUiPrefs } from './prefs.js';
 import { resolvePlayerShortcut } from './shortcuts.js';
@@ -313,6 +319,15 @@ function SonoraStudioRoot() {
   const brandName = healthQuery.data?.appName ?? DEFAULT_APP_NAME;
   const canExitGuestMode = shouldShowGuestExitButton(authQuery.data?.user);
 
+  const enterPartyGuestMode = (code: string) => {
+    const normalized = code.trim().toUpperCase();
+    if (!normalized) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set('party', normalized);
+    window.history.replaceState({}, '', url.toString());
+    setPartyInviteCode(normalized);
+  };
+
   if (partyInviteCode) {
     return (
       <ErrorBoundary
@@ -367,12 +382,7 @@ function SonoraStudioRoot() {
             onToggleTheme={() => {
               setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
             }}
-            onJoinPartyCode={(code) => {
-              const url = new URL(window.location.href);
-              url.searchParams.set('party', code);
-              window.history.replaceState({}, '', url.toString());
-              setPartyInviteCode(code);
-            }}
+            onJoinPartyCode={enterPartyGuestMode}
             onAuthenticated={() => {
               void queryClient.invalidateQueries({ queryKey: ['auth'] });
               void queryClient.invalidateQueries({ queryKey: ['catalog'] });
@@ -394,6 +404,7 @@ function SonoraStudioRoot() {
       onToggleTheme={() => {
         setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
       }}
+      onJoinPartyCode={enterPartyGuestMode}
       onSignedOut={() => {
         pushToast('Von der Sitzung abgemeldet', 'info');
         void queryClient.invalidateQueries({ queryKey: ['auth'] });
@@ -408,6 +419,7 @@ function AuthenticatedStudioApp({
   onRefetchHealth,
   theme,
   onToggleTheme,
+  onJoinPartyCode,
   onSignedOut,
 }: {
   user: PublicUserDto;
@@ -415,6 +427,7 @@ function AuthenticatedStudioApp({
   onRefetchHealth: () => void;
   theme: ThemeMode;
   onToggleTheme: () => void;
+  onJoinPartyCode: (code: string) => void;
   onSignedOut: () => void;
 }) {
   const { pushToast } = useToast();
@@ -518,6 +531,7 @@ function AuthenticatedStudioApp({
         onRefetchHealth={onRefetchHealth}
         theme={theme}
         onToggleTheme={onToggleTheme}
+        onJoinPartyCode={onJoinPartyCode}
         onSignedOut={onSignedOut}
         activeNav={activeNav}
         setActiveNav={setActiveNav}
@@ -541,20 +555,13 @@ function AuthenticatedStudioApp({
   );
 }
 
-interface NavDescriptor {
-  id: StudioNavSection;
-  label: string;
-  badge?: string | undefined;
-  isAccentBadge?: boolean | undefined;
-  icon: (active: boolean) => ReactNode;
-}
-
 function StudioShellFrame({
   user,
   brandName,
   onRefetchHealth,
   theme,
   onToggleTheme,
+  onJoinPartyCode,
   onSignedOut,
   activeNav,
   setActiveNav,
@@ -575,6 +582,7 @@ function StudioShellFrame({
   onRefetchHealth: () => void;
   theme: ThemeMode;
   onToggleTheme: () => void;
+  onJoinPartyCode: (code: string) => void;
   onSignedOut: () => void;
   activeNav: StudioNavSection;
   setActiveNav: (nav: StudioNavSection) => void;
@@ -620,12 +628,14 @@ function StudioShellFrame({
     }
   }, [librariesQuery.data, selectedLibraryId]);
 
-  const { albums, artists, tracks, albumById, artistById } =
+  const { albums, artists, tracks, albumById, artistById, metaByTrackId } =
     useCatalogLookup(selectedLibraryId);
 
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
   const [isSyncingLibrary, setIsSyncingLibrary] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [shortcutsHelpOpen, setShortcutsHelpOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(
     () => loadUiPrefs().isSidebarCollapsed,
   );
@@ -636,7 +646,6 @@ function StudioShellFrame({
     'overview',
   ]);
   const [historyIdx, setHistoryIdx] = useState(0);
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
 
   function navigateTo(next: StudioNavSection) {
@@ -676,23 +685,27 @@ function StudioShellFrame({
   // Always points at the freshest closures so the global listeners below can be registered exactly once.
   const shortcutHandlersRef = useRef({
     navigateTo,
-    isSidebarCollapsed,
     player,
+    commandPaletteOpen,
+    shortcutsHelpOpen,
   });
-  shortcutHandlersRef.current = { navigateTo, isSidebarCollapsed, player };
+  shortcutHandlersRef.current = {
+    navigateTo,
+    player,
+    commandPaletteOpen,
+    shortcutsHelpOpen,
+  };
 
-  // Global shortcuts: Cmd/Ctrl+K search, Cmd/Ctrl+B sidebar, Escape/click-outside for profile menu,
-  // plus player keys (Space, M, Arrow left/right) when no editable control has focus.
+  // Global shortcuts: Cmd/Ctrl+K command palette, Cmd/Ctrl+B sidebar, ? shortcuts help,
+  // Escape/click-outside for profile menu, plus player keys (Space, M, Arrow left/right).
   useEffect(() => {
     function onKeyDown(e: globalThis.KeyboardEvent) {
       const handlers = shortcutHandlersRef.current;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        if (handlers.isSidebarCollapsed) {
-          setIsSidebarCollapsed(false);
-        }
-        searchInputRef.current?.focus();
-        handlers.navigateTo('search');
+        setProfileMenuOpen(false);
+        setShortcutsHelpOpen(false);
+        setCommandPaletteOpen((prev) => !prev);
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
         e.preventDefault();
         setIsSidebarCollapsed((prev) => !prev);
@@ -701,6 +714,16 @@ function StudioShellFrame({
       } else if (!e.metaKey && !e.ctrlKey && !e.altKey) {
         const action = resolvePlayerShortcut(e.key, e.target);
         if (!action) return;
+        if (action === 'open-shortcuts-help') {
+          e.preventDefault();
+          setProfileMenuOpen(false);
+          setCommandPaletteOpen(false);
+          setShortcutsHelpOpen((prev) => !prev);
+          return;
+        }
+        if (handlers.commandPaletteOpen || handlers.shortcutsHelpOpen) {
+          return;
+        }
         e.preventDefault();
         const { player: p } = handlers;
         if (action === 'toggle-play') p.togglePlayPause();
@@ -801,7 +824,7 @@ function StudioShellFrame({
     }
   }
 
-  const discoverNavItems: NavDescriptor[] = [
+  const discoverNavItems: StudioNavDescriptor[] = [
     {
       id: 'overview',
       label: 'Start',
@@ -848,7 +871,7 @@ function StudioShellFrame({
     },
   ];
 
-  const libraryNavItems: NavDescriptor[] = [
+  const libraryNavItems: StudioNavDescriptor[] = [
     {
       id: 'albums',
       label: 'Alben',
@@ -989,7 +1012,7 @@ function StudioShellFrame({
     },
   ];
 
-  const studioLiveNavItems: NavDescriptor[] = [
+  const studioLiveNavItems: StudioNavDescriptor[] = [
     {
       id: 'jam',
       label: 'Party-Modus',
@@ -1128,86 +1151,24 @@ function StudioShellFrame({
       : undefined,
   };
 
-  const userInitials = user.username.slice(0, 2).toUpperCase();
   const currentPlayingTrack = player.currentItem?.track ?? null;
-
-  function renderSidebarNavButton(item: NavDescriptor) {
-    const isActive = activeNav === item.id;
-
-    return (
-      <button
-        key={item.id}
-        type="button"
-        title={isSidebarCollapsed ? item.label : undefined}
-        aria-label={isSidebarCollapsed ? item.label : undefined}
-        aria-current={isActive ? 'page' : undefined}
-        onClick={() => {
-          navigateTo(item.id);
-        }}
-        className={`sn-nav-item relative w-full flex items-center ${
-          isSidebarCollapsed
-            ? 'justify-center px-2 py-2.5'
-            : 'justify-between px-3 py-2.5'
-        } rounded-xl text-[13px] cursor-pointer group select-none ${
-          isActive
-            ? 'text-[var(--sn-accent-contrast)] font-semibold'
-            : 'text-studio-light/85 hover:text-white hover:bg-white/[0.06] font-medium'
-        }`}
-      >
-        {/* Spring-Animated Sliding Active Pill */}
-        {isActive ? (
-          <motion.span
-            layoutId="sn-sidebar-active-pill"
-            aria-hidden="true"
-            className="sn-sidebar-active-pill pointer-events-none absolute inset-0 rounded-xl"
-            transition={{
-              type: 'spring',
-              stiffness: 380,
-              damping: 32,
-              mass: 0.8,
-            }}
-          />
-        ) : null}
-
-        <span
-          className={`relative z-10 flex items-center ${
-            isSidebarCollapsed ? 'justify-center' : 'gap-3 min-w-0'
-          }`}
-        >
-          {item.icon(isActive)}
-          {!isSidebarCollapsed ? (
-            <span className="truncate tracking-[-0.01em]">{item.label}</span>
-          ) : null}
-        </span>
-
-        {!isSidebarCollapsed && item.badge ? (
-          <span
-            className={`relative z-10 sn-tabular shrink-0 ${
-              item.isAccentBadge
-                ? `rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
-                    isActive
-                      ? 'bg-white/20 text-[var(--sn-accent-contrast)]'
-                      : 'bg-brand/20 text-brand'
-                  }`
-                : `text-[11px] ${
-                    isActive
-                      ? 'text-[var(--sn-accent-contrast)]/85'
-                      : 'text-studio-muted'
-                  }`
-            }`}
-          >
-            {item.badge}
-          </span>
-        ) : null}
-      </button>
-    );
-  }
+  const ambientMeshStyle: CSSProperties | undefined = player.coverPalette
+    .fromCanvas
+    ? ({
+        '--sn-mesh-1': player.coverPalette.mesh1Hex,
+        '--sn-mesh-2': player.coverPalette.mesh2Hex,
+        '--sn-mesh-3': player.coverPalette.mesh3Hex,
+        '--sn-art-tint': `color-mix(in srgb, ${player.coverPalette.accentHex} 20%, transparent)`,
+        '--sn-art-border': `color-mix(in srgb, ${player.coverPalette.accentHex} 38%, transparent)`,
+      } as CSSProperties)
+    : undefined;
 
   return (
     <div
       className="sn-app-shell relative flex flex-col min-h-screen overflow-x-hidden"
       data-theme={theme}
       data-art-tint={player.artworkTint}
+      style={ambientMeshStyle}
     >
       {/* Subtle Apple Music Ambient Mesh Glow (Zero-Filter Radial Gradients) */}
       <div
@@ -1218,725 +1179,82 @@ function StudioShellFrame({
         <div className="sn-ambient-orb-secondary absolute bottom-10 right-10 w-[30rem] h-[30rem] rounded-full" />
       </div>
 
-      {/* 1. LUXURY SPRING-ANIMATED STUDIO SIDEBAR (Desktop) */}
-      <motion.aside
-        aria-label="Studio-Seitenleiste"
-        initial={false}
-        animate={{ width: isSidebarCollapsed ? 80 : 264 }}
-        transition={{
-          type: 'spring',
-          stiffness: 360,
-          damping: 34,
-          mass: 0.85,
+      <StudioSidebar
+        brandName={brandName}
+        isCollapsed={isSidebarCollapsed}
+        onToggleCollapse={() => {
+          setIsSidebarCollapsed((prev) => !prev);
         }}
-        className="sn-sidebar-luxury fixed left-0 top-0 bottom-20 z-40 hidden lg:flex flex-col justify-between py-4 px-3 select-none overflow-y-auto overflow-x-hidden"
-      >
-        <div className="space-y-4">
-          {/* Brand Lockup & Collapsible Rail Toggle */}
-          <div
-            className={`flex items-center ${
-              isSidebarCollapsed ? 'justify-center' : 'justify-between px-1.5'
-            } pt-0.5`}
-          >
-            <button
-              type="button"
-              onClick={() => {
-                navigateTo('overview');
-              }}
-              title={brandName}
-              className="group flex items-center gap-3 py-1 cursor-pointer text-left min-w-0"
-            >
-              <div className="relative shrink-0">
-                <img
-                  src="/sonora-logo.png"
-                  alt={`${brandName} Logo`}
-                  className="w-8 h-8 rounded-[10px] object-cover shadow-md border border-white/15 transition-transform duration-300 group-hover:scale-105 group-active:scale-95 shrink-0"
-                />
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -inset-0.5 rounded-[12px] bg-gradient-to-tr from-brand/30 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 -z-10 blur-[2px]"
-                />
-              </div>
-              {!isSidebarCollapsed ? (
-                <div className="min-w-0">
-                  <span className="block font-bold text-[16px] leading-tight tracking-tight text-white truncate">
-                    {brandName}
-                  </span>
-                  <span className="block text-[10px] font-medium tracking-wide text-studio-muted/85 truncate">
-                    Audio Studio
-                  </span>
-                </div>
-              ) : null}
-            </button>
+        activeNav={activeNav}
+        onNavigate={navigateTo}
+        onOpenCommandPalette={() => {
+          setProfileMenuOpen(false);
+          setCommandPaletteOpen(true);
+        }}
+        discoverNavItems={discoverNavItems}
+        libraryNavItems={libraryNavItems}
+        studioLiveNavItems={studioLiveNavItems}
+        tracksCount={tracks.length}
+        albumsCount={albums.length}
+        artistsCount={artists.length}
+        currentPlayingTrack={currentPlayingTrack}
+        isPlaying={player.isPlaying}
+        onSelectPlayingAlbum={(albumId) => {
+          setSelectedAlbumId(albumId);
+          navigateTo('albums');
+        }}
+        isSyncingLibrary={isSyncingLibrary}
+        onQuickSync={() => {
+          void handleQuickSync();
+        }}
+      />
 
-            {!isSidebarCollapsed ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setIsSidebarCollapsed(true);
-                }}
-                aria-label="Seitenleiste einklappen"
-                title="Seitenleiste einklappen (⌘B)"
-                className="p-1.5 rounded-lg text-studio-muted hover:text-white hover:bg-white/[0.07] active:scale-95 transition-all cursor-pointer shrink-0"
-              >
-                <svg
-                  className="w-4 h-4"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth="2"
-                    d="M11 19l-7-7 7-7m8 14l-7-7 7-7"
-                  />
-                </svg>
-              </button>
-            ) : null}
-          </div>
-
-          {isSidebarCollapsed ? (
-            <div className="flex justify-center">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsSidebarCollapsed(false);
-                }}
-                aria-label="Seitenleiste ausklappen"
-                title="Seitenleiste ausklappen (⌘B)"
-                className="p-1.5 rounded-lg text-studio-muted hover:text-white hover:bg-white/[0.07] active:scale-95 transition-all cursor-pointer"
-              >
-                <svg
-                  className="w-4 h-4"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth="2"
-                    d="M13 5l7 7-7 7M5 5l7 7-7 7"
-                  />
-                </svg>
-              </button>
-            </div>
-          ) : null}
-
-          {/* Integrated Luxury Command Search Bar */}
-          {!isSidebarCollapsed ? (
-            <div className="px-0.5">
-              <div className="relative flex items-center group">
-                <svg
-                  className="w-3.5 h-3.5 text-studio-muted group-focus-within:text-brand transition-colors absolute left-3 pointer-events-none"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth="2.2"
-                    d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-                  />
-                </svg>
-                <input
-                  ref={searchInputRef}
-                  type="text"
-                  aria-label="Alben, Künstler, Titel suchen"
-                  value={globalSearchQuery}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setGlobalSearchQuery(val);
-                    if (activeNav !== 'search') {
-                      navigateTo('search');
-                    }
-                  }}
-                  onFocus={() => {
-                    if (
-                      globalSearchQuery.trim().length > 0 &&
-                      activeNav !== 'search'
-                    ) {
-                      navigateTo('search');
-                    }
-                  }}
-                  placeholder="Alben, Künstler, Titel suchen"
-                  className="w-full pl-8 pr-12 py-2 bg-white/[0.055] hover:bg-white/[0.085] focus:bg-white/[0.1] border border-white/[0.08] focus:border-brand/55 rounded-xl text-[13px] text-white placeholder-studio-muted focus:outline-none focus:ring-2 focus:ring-brand/20 transition-all duration-200"
-                />
-                {globalSearchQuery.length > 0 ? (
-                  <button
-                    type="button"
-                    aria-label="Suchfeld leeren"
-                    onClick={() => {
-                      setGlobalSearchQuery('');
-                      searchInputRef.current?.focus();
-                    }}
-                    className="absolute right-2 p-1 rounded-md text-studio-muted hover:text-white hover:bg-white/10 transition cursor-pointer"
-                  >
-                    <svg
-                      className="w-3 h-3"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                      aria-hidden="true"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth="2.2"
-                        d="M6 18L18 6M6 6l12 12"
-                      />
-                    </svg>
-                  </button>
-                ) : (
-                  <kbd className="pointer-events-none absolute right-2.5 px-1.5 py-0.5 text-[9px] font-medium text-studio-muted/85 bg-white/[0.06] border border-white/[0.06] rounded-md">
-                    ⌘K
-                  </kbd>
-                )}
-              </div>
-            </div>
-          ) : null}
-
-          {/* Primary Studio Sections with Gliding Spring Indicator */}
-          <nav className="space-y-4 pt-1" aria-label="Hauptbereiche">
-            {/* Group 1: Entdecken */}
-            <div className="space-y-0.5">
-              {!isSidebarCollapsed ? (
-                <div className=" pb-1 px-3 flex items-center justify-between">
-                  <span className="text-[10px] font-semibold tracking-wider text-studio-muted/75">
-                    Entdecken
-                  </span>
-                </div>
-              ) : null}
-              {discoverNavItems.map(renderSidebarNavButton)}
-            </div>
-
-            {/* Group 2: Mediathek */}
-            <div className="space-y-0.5">
-              {!isSidebarCollapsed ? (
-                <div className="pt-1 pb-1 px-3 flex items-center justify-between">
-                  <span className="text-[10px] font-semibold tracking-wider text-studio-muted/75">
-                    Mediathek
-                  </span>
-                  {tracks.length > 0 ? (
-                    <span className="sn-tabular text-[10px] text-studio-muted/60">
-                      {String(tracks.length)} Titel
-                    </span>
-                  ) : null}
-                </div>
-              ) : (
-                <div className="mx-3 my-2 border-t border-white/[0.06]" />
-              )}
-              {libraryNavItems.map(renderSidebarNavButton)}
-            </div>
-
-            {/* Group 3: Live & Studio */}
-            <div className="space-y-0.5">
-              {!isSidebarCollapsed ? (
-                <div className="pt-1 pb-1 px-3">
-                  <span className="text-[10px] font-semibold tracking-wider text-studio-muted/75">
-                    Live &amp; Studio
-                  </span>
-                </div>
-              ) : (
-                <div className="mx-3 my-2 border-t border-white/[0.06]" />
-              )}
-              {studioLiveNavItems.map(renderSidebarNavButton)}
-            </div>
-          </nav>
-        </div>
-
-        {/* Bottom Studio Signal & Quick-Sync Dock */}
-        <div className="pt-3 mt-3 border-t border-white/[0.06]">
-          {!isSidebarCollapsed ? (
-            <div className="rounded-2xl bg-white/[0.035] border border-white/[0.07] p-2.5 space-y-2">
-              {currentPlayingTrack ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (currentPlayingTrack.albumId) {
-                      setSelectedAlbumId(currentPlayingTrack.albumId);
-                      navigateTo('albums');
-                    } else {
-                      navigateTo('overview');
-                    }
-                  }}
-                  className="w-full flex items-center justify-between gap-2 text-left group cursor-pointer"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[10px] font-semibold text-brand">
-                        {player.isPlaying ? 'Aktiv im Stream' : 'Pausiert'}
-                      </span>
-                      {isTrackHiRes(currentPlayingTrack) ? (
-                        <HiResBadge
-                          active={player.isPlaying}
-                          label={formatTrackHiResBadge(currentPlayingTrack)}
-                        />
-                      ) : null}
-                    </div>
-                    <p className="text-xs font-semibold text-white truncate mt-0.5 group-hover:text-brand transition-colors">
-                      {currentPlayingTrack.title}
-                    </p>
-                  </div>
-                  {player.isPlaying ? (
-                    <div
-                      className="flex items-end gap-0.5 h-3.5 shrink-0 px-1"
-                      aria-hidden="true"
-                    >
-                      <span className="w-0.5 bg-brand rounded-full eq-bar-1" />
-                      <span className="w-0.5 bg-brand rounded-full eq-bar-2" />
-                      <span className="w-0.5 bg-brand rounded-full eq-bar-3" />
-                    </div>
-                  ) : null}
-                </button>
-              ) : (
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-[11px] font-semibold text-white/90 truncate">
-                      Studio-Katalog
-                    </p>
-                    <p className="sn-tabular text-[10px] text-studio-muted truncate">
-                      {String(albums.length)} Alben · {String(artists.length)}{' '}
-                      Künstler
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={isSyncingLibrary}
-                    onClick={() => {
-                      void handleQuickSync();
-                    }}
-                    title="Mediathek synchronisieren"
-                    className="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-[11px] font-semibold text-white/90 hover:text-white transition cursor-pointer disabled:opacity-50 shrink-0"
-                  >
-                    {isSyncingLibrary ? 'Sync…' : 'Sync'}
-                  </button>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="flex justify-center">
-              <button
-                type="button"
-                disabled={isSyncingLibrary}
-                onClick={() => {
-                  void handleQuickSync();
-                }}
-                aria-label="Mediathek synchronisieren"
-                title="Mediathek synchronisieren"
-                className="p-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.07] text-studio-muted hover:text-white transition cursor-pointer disabled:opacity-50"
-              >
-                <svg
-                  className={`w-4 h-4 ${isSyncingLibrary ? 'animate-spin text-brand' : ''}`}
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth="2"
-                    d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                  />
-                </svg>
-              </button>
-            </div>
-          )}
-        </div>
-      </motion.aside>
-
-      {/* 2. LUXURY TRANSLUCENT TOP BAR WITH CONTEXTUAL BREADCRUMB & QUICK-NAV DOCK */}
-      <header
-        className={`sn-topbar-luxury fixed top-0 left-0 ${
-          isSidebarCollapsed ? 'lg:left-20' : 'lg:left-[264px]'
-        } right-0 h-14 z-30 px-4 sm:px-8 flex items-center justify-between gap-3 transition-[left] duration-300 ease-out`}
-      >
-        {/* Left: Mobile Brand + History Capsule + Contextual Breadcrumb Trail */}
-        <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={() => {
-              navigateTo('overview');
-            }}
-            className="lg:hidden flex items-center gap-2 cursor-pointer shrink-0"
-          >
-            <img
-              src="/sonora-logo.png"
-              alt={`${brandName} Logo`}
-              className="w-7 h-7 rounded-lg object-cover shadow-sm border border-white/10 shrink-0"
-            />
-            <span className="font-bold text-sm tracking-tight text-white">
-              {brandName}
-            </span>
-          </button>
-
-          {/* Glass History Back/Forward Capsule */}
-          <div className="hidden sm:inline-flex items-center rounded-full bg-white/[0.045] border border-white/[0.08] p-0.5 shrink-0">
-            <button
-              type="button"
-              onClick={handleHistoryBack}
-              disabled={historyIdx <= 0}
-              aria-label="Zurück navigieren"
-              title="Zurück"
-              className="p-1.5 rounded-full text-studio-muted hover:text-white hover:bg-white/[0.08] active:scale-92 disabled:opacity-30 transition-all cursor-pointer"
-            >
-              <svg
-                className="w-3.5 h-3.5"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="2.2"
-                  d="M15 19l-7-7 7-7"
-                />
-              </svg>
-            </button>
-            <span
-              aria-hidden="true"
-              className="w-px h-3.5 bg-white/[0.08] mx-0.5"
-            />
-            <button
-              type="button"
-              onClick={handleHistoryForward}
-              disabled={historyIdx >= navHistory.length - 1}
-              aria-label="Vorwärts navigieren"
-              title="Vorwärts"
-              className="p-1.5 rounded-full text-studio-muted hover:text-white hover:bg-white/[0.08] active:scale-92 disabled:opacity-30 transition-all cursor-pointer"
-            >
-              <svg
-                className="w-3.5 h-3.5"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="2.2"
-                  d="M9 5l7 7-7 7"
-                />
-              </svg>
-            </button>
-          </div>
-
-          {/* Animated Contextual Breadcrumb Trail */}
-          <nav
-            aria-label="Aktueller Bereich"
-            className="hidden md:flex items-center gap-1.5 min-w-0 text-xs"
-          >
-            <span className="text-studio-muted/80 font-medium shrink-0">
-              {breadcrumb.category}
-            </span>
-            <span aria-hidden="true" className="text-studio-muted/50">
-              /
-            </span>
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.div
-                key={`${activeNav}-${breadcrumb.detailLabel ?? ''}`}
-                initial={{ opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                className="flex items-center gap-1.5 min-w-0"
-              >
-                {breadcrumb.detailLabel ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (activeNav === 'albums') setSelectedAlbumId(null);
-                        if (activeNav === 'artists') setSelectedArtistId(null);
-                      }}
-                      className="font-medium text-studio-light/85 hover:text-white transition-colors cursor-pointer shrink-0"
-                    >
-                      {breadcrumb.sectionLabel}
-                    </button>
-                    <span aria-hidden="true" className="text-studio-muted/50">
-                      /
-                    </span>
-                    <span className="font-semibold text-white truncate max-w-[14rem]">
-                      {breadcrumb.detailLabel}
-                    </span>
-                  </>
-                ) : (
-                  <span className="font-semibold text-white truncate">
-                    {breadcrumb.sectionLabel}
-                  </span>
-                )}
-              </motion.div>
-            </AnimatePresence>
-          </nav>
-        </div>
-
-        {/* Calm TopBar spacer on desktop */}
-        <div className="hidden lg:block flex-1" />
-
-        {/* Mobile Search Bar (shown only below lg since lg has sidebar search) */}
-        <div className="flex-1 max-w-xs mx-2 lg:hidden">
-          <input
-            type="text"
-            aria-label="Mobile Suche"
-            value={globalSearchQuery}
-            onChange={(e) => {
-              const val = e.target.value;
-              setGlobalSearchQuery(val);
-              if (activeNav !== 'search') {
-                navigateTo('search');
-              }
-            }}
-            placeholder="Alben, Künstler, Titel suchen"
-            className="w-full px-3 py-1.5 bg-white/[0.07] border border-white/[0.08] rounded-xl text-xs text-white placeholder-studio-muted focus:outline-none focus:border-brand/50"
-          />
-        </div>
-
-        {/* Right: Quick Search Trigger + Theme Toggle + User Profile Dropdown */}
-        <div
-          ref={profileMenuRef}
-          className="relative flex items-center gap-2 shrink-0 ml-auto lg:ml-0"
-        >
-          {/* Quick Command Search Trigger (only when sidebar search is hidden) */}
-          <button
-            type="button"
-            onClick={() => {
-              if (isSidebarCollapsed) {
-                setIsSidebarCollapsed(false);
-              }
-              navigateTo('search');
-              setTimeout(() => {
-                searchInputRef.current?.focus();
-              }, 40);
-            }}
-            aria-label="Schnellsuche öffnen"
-            title="Suche öffnen (⌘K)"
-            className={`${
-              isSidebarCollapsed
-                ? 'hidden sm:inline-flex'
-                : 'hidden sm:inline-flex lg:hidden'
-            } items-center gap-2 px-2.5 py-1 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs text-studio-light/85 hover:text-white transition cursor-pointer`}
-          >
-            <svg
-              className="w-3.5 h-3.5 text-brand"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2.2"
-                d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-              />
-            </svg>
-            <span className="hidden md:inline text-[11px] font-medium">
-              Suche
-            </span>
-            <kbd className="text-[9px] font-mono text-studio-muted bg-white/[0.06] px-1 py-0.5 rounded">
-              ⌘K
-            </kbd>
-          </button>
-
-          {/* Quick Theme Switcher */}
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            aria-label={
-              theme === 'dark'
-                ? 'Zum hellen Design wechseln'
-                : 'Zum dunklen Design wechseln'
-            }
-            title={
-              theme === 'dark'
-                ? 'Helles Studio-Design'
-                : 'Dunkles Studio-Design'
-            }
-            className="hidden sm:inline-flex items-center justify-center w-8 h-8 rounded-full bg-white/[0.05] hover:bg-white/[0.1] active:scale-95 border border-white/[0.08] text-studio-light/85 hover:text-white transition cursor-pointer"
-          >
-            {theme === 'dark' ? (
-              <svg
-                className="w-3.5 h-3.5 text-amber-300"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="2"
-                  d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"
-                />
-              </svg>
-            ) : (
-              <svg
-                className="w-3.5 h-3.5 text-indigo-600"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="2"
-                  d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"
-                />
-              </svg>
-            )}
-          </button>
-
-          {/* Profile Menu Trigger */}
-          <button
-            type="button"
-            aria-label="Profilmenü & Einstellungen öffnen"
-            aria-expanded={profileMenuOpen}
-            onClick={() => {
-              setProfileMenuOpen((prev) => !prev);
-            }}
-            title={`Profil & Einstellungen (${user.username})`}
-            className="flex items-center gap-2 pl-1 pr-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] active:scale-95 border border-white/[0.08] transition-all duration-200 cursor-pointer"
-          >
-            <span className="w-6 h-6 rounded-full bg-gradient-to-tr from-brand to-[#ff6b81] text-[var(--sn-accent-contrast)] font-semibold text-[11px] flex items-center justify-center shadow-sm">
-              {userInitials}
-            </span>
-            <span className="hidden sm:inline text-xs font-medium text-white/90">
-              {user.username}
-            </span>
-            <svg
-              className={`w-3.5 h-3.5 text-studio-muted transition-transform duration-200 ${
-                profileMenuOpen ? 'rotate-180 text-white' : ''
-              }`}
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                d="M19 9l-7 7-7-7"
-              />
-            </svg>
-          </button>
-
-          <AnimatePresence>
-            {profileMenuOpen ? (
-              <motion.div
-                role="menu"
-                aria-label="Einstellungen und Profilmenü"
-                initial={{ opacity: 0, y: -8, scale: 0.96 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -6, scale: 0.96 }}
-                transition={{
-                  type: 'spring',
-                  stiffness: 420,
-                  damping: 30,
-                  mass: 0.7,
-                }}
-                className="sn-apple-glass absolute right-0 top-11 w-56 rounded-2xl border border-white/10 shadow-2xl p-1.5 z-50 text-[13px] origin-top-right"
-              >
-                <div className="px-3 py-2 border-b border-white/[0.06] mb-1">
-                  <p className="font-semibold text-white truncate">
-                    {user.username}
-                  </p>
-                  <p className="text-[11px] text-studio-muted truncate">
-                    {user.roleName === 'admin' ? 'Administrator' : 'Mitglied'}
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    navigateTo('account');
-                  }}
-                  className="sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-studio-light hover:text-white hover:bg-white/[0.08] transition cursor-pointer"
-                >
-                  <span>Konto &amp; API-Schlüssel</span>
-                </button>
-
-                {isAdmin ? (
-                  <>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        navigateTo('admin');
-                      }}
-                      className="sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-studio-light hover:text-white hover:bg-white/[0.08] transition cursor-pointer"
-                    >
-                      <span>Admin Studio</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      disabled={isSyncingLibrary}
-                      onClick={() => {
-                        setProfileMenuOpen(false);
-                        void handleQuickSync();
-                      }}
-                      className="sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-studio-light hover:text-white hover:bg-white/[0.08] transition cursor-pointer disabled:opacity-50"
-                    >
-                      <span>
-                        {isSyncingLibrary
-                          ? 'Scanne Mediathek…'
-                          : 'Mediathek neu scannen'}
-                      </span>
-                      <span className="text-[11px] font-medium text-brand">
-                        Sync
-                      </span>
-                    </button>
-                  </>
-                ) : null}
-
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setProfileMenuOpen(false);
-                    onToggleTheme();
-                  }}
-                  className="sm:hidden sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-studio-light hover:text-white hover:bg-white/[0.08] transition cursor-pointer"
-                >
-                  <span>Darstellung</span>
-                  <span className="text-[11px] text-studio-muted">
-                    {theme === 'dark' ? 'Hell' : 'Dunkel'}
-                  </span>
-                </button>
-
-                <div className="my-1 border-t border-white/[0.06]" />
-
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setProfileMenuOpen(false);
-                    void sonoraApi.logout().finally(() => {
-                      onSignedOut();
-                    });
-                  }}
-                  className="sn-nav-item sn-text-danger w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-rose-500/10 transition cursor-pointer"
-                >
-                  <span>Abmelden</span>
-                </button>
-              </motion.div>
-            ) : null}
-          </AnimatePresence>
-        </div>
-      </header>
+      <StudioTopbar
+        brandName={brandName}
+        user={user}
+        isAdmin={isAdmin}
+        isSidebarCollapsed={isSidebarCollapsed}
+        activeNav={activeNav}
+        breadcrumb={breadcrumb}
+        historyIdx={historyIdx}
+        historyLength={navHistory.length}
+        onHistoryBack={handleHistoryBack}
+        onHistoryForward={handleHistoryForward}
+        onNavigate={navigateTo}
+        onClearDetailSelection={() => {
+          if (activeNav === 'albums') setSelectedAlbumId(null);
+          if (activeNav === 'artists') setSelectedArtistId(null);
+        }}
+        globalSearchQuery={globalSearchQuery}
+        onGlobalSearchChange={setGlobalSearchQuery}
+        onOpenCommandPalette={() => {
+          setProfileMenuOpen(false);
+          setCommandPaletteOpen(true);
+        }}
+        onOpenShortcutsHelp={() => {
+          setProfileMenuOpen(false);
+          setShortcutsHelpOpen(true);
+        }}
+        theme={theme}
+        onToggleTheme={onToggleTheme}
+        profileMenuRef={profileMenuRef}
+        profileMenuOpen={profileMenuOpen}
+        onToggleProfileMenu={() => {
+          setProfileMenuOpen((prev) => !prev);
+        }}
+        onCloseProfileMenu={() => {
+          setProfileMenuOpen(false);
+        }}
+        isSyncingLibrary={isSyncingLibrary}
+        onQuickSync={() => {
+          void handleQuickSync();
+        }}
+        onLogout={() => {
+          void sonoraApi.logout().finally(() => {
+            onSignedOut();
+          });
+        }}
+      />
 
       {/* 3. MAIN APPLE MUSIC STAGE WITH SPRING VIEW TRANSITIONS */}
       <div className="relative z-10 flex flex-1 pt-14 pb-24">
@@ -1966,93 +1284,20 @@ function StudioShellFrame({
             </div>
           ) : null}
 
-          {/* Mediathek-Umschalter (Multi-Library & Volume Filter + Ordner-Schnellzugriff) */}
           {showLibrarySwitcher ? (
-            <div
-              role="region"
-              aria-label="Mediathek-Filter"
-              className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.08] bg-white/[0.03] px-3 py-2"
-            >
-              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                <span className="px-1.5 text-[11px] font-semibold uppercase tracking-wider text-studio-muted">
-                  Mediathek
-                </span>
-                <button
-                  type="button"
-                  aria-pressed={selectedLibraryId === undefined}
-                  onClick={() => {
-                    setSelectedLibraryId(undefined);
-                    setSelectedAlbumId(null);
-                    setSelectedArtistId(null);
-                  }}
-                  className={`rounded-full px-3 py-1 text-xs transition cursor-pointer ${
-                    selectedLibraryId === undefined
-                      ? 'bg-brand text-[var(--sn-accent-contrast)] font-semibold shadow-sm'
-                      : 'bg-white/[0.05] text-studio-light/85 hover:bg-white/[0.1] hover:text-white font-medium'
-                  }`}
-                >
-                  Alle Mediatheken
-                </button>
-                {libraries.map((lib) => {
-                  const isLibSelected = selectedLibraryId === lib.id;
-                  return (
-                    <button
-                      key={lib.id}
-                      type="button"
-                      aria-pressed={isLibSelected}
-                      title={lib.rootPath}
-                      onClick={() => {
-                        setSelectedLibraryId(lib.id);
-                        setSelectedAlbumId(null);
-                        setSelectedArtistId(null);
-                      }}
-                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs transition cursor-pointer ${
-                        isLibSelected
-                          ? 'bg-brand text-[var(--sn-accent-contrast)] font-semibold shadow-sm'
-                          : 'bg-white/[0.05] text-studio-light/85 hover:bg-white/[0.1] hover:text-white font-medium'
-                      }`}
-                    >
-                      <span className="truncate max-w-[12rem]">{lib.name}</span>
-                      <span
-                        className={`sn-tabular text-[10px] ${
-                          isLibSelected
-                            ? 'text-[var(--sn-accent-contrast)]/85'
-                            : 'text-studio-muted'
-                        }`}
-                      >
-                        {String(lib.trackCount)}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {activeNav !== 'folders' ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigateTo('folders');
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] hover:bg-white/[0.1] px-3 py-1 text-xs font-medium text-studio-light hover:text-white transition cursor-pointer shrink-0"
-                >
-                  <svg
-                    className="w-3.5 h-3.5 text-brand shrink-0"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                    aria-hidden="true"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth="2"
-                      d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"
-                    />
-                  </svg>
-                  <span>Ordner</span>
-                </button>
-              ) : null}
-            </div>
+            <LibrarySwitcherBar
+              libraries={libraries}
+              selectedLibraryId={selectedLibraryId}
+              activeNav={activeNav}
+              onSelectLibrary={(nextLibraryId) => {
+                setSelectedLibraryId(nextLibraryId);
+                setSelectedAlbumId(null);
+                setSelectedArtistId(null);
+              }}
+              onOpenFolders={() => {
+                navigateTo('folders');
+              }}
+            />
           ) : null}
 
           <AnimatePresence mode="wait" initial={false}>
@@ -2150,29 +1395,57 @@ function StudioShellFrame({
         </main>
       </div>
 
-      {/* Mobile bottom tab bar (above the mini player) */}
-      <nav aria-label="Hauptnavigation" className="sn-bottom-tabs lg:hidden">
-        {bottomTabs.map((tab) => {
-          const descriptor = allMobileNavItems.find(
-            (item) => item.id === tab.id,
-          );
-          const isActive = tab.match.includes(activeNav);
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              aria-current={isActive ? 'page' : undefined}
-              onClick={() => {
-                navigateTo(tab.id);
-              }}
-              className={`sn-bottom-tab ${isActive ? 'sn-bottom-tab-active' : ''}`}
-            >
-              {descriptor ? descriptor.icon(false) : null}
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </nav>
+      <StudioMobileBottomTabs
+        bottomTabs={bottomTabs}
+        allMobileNavItems={allMobileNavItems}
+        activeNav={activeNav}
+        onNavigate={navigateTo}
+      />
+
+      <CommandPalette
+        open={commandPaletteOpen}
+        onClose={() => {
+          setCommandPaletteOpen(false);
+        }}
+        brandName={brandName}
+        libraryId={selectedLibraryId}
+        isAdmin={isAdmin}
+        theme={theme}
+        localTracks={tracks}
+        localAlbums={albums}
+        localArtists={artists}
+        metaByTrackId={metaByTrackId}
+        onNavigate={(nextNav) => {
+          player.setPlayerSheetOpen(false);
+          navigateTo(nextNav);
+        }}
+        onSelectAlbum={(albumId) => {
+          player.setPlayerSheetOpen(false);
+          setSelectedAlbumId(albumId);
+          navigateTo('albums');
+        }}
+        onSelectArtist={(artistId) => {
+          player.setPlayerSheetOpen(false);
+          setSelectedArtistId(artistId);
+          navigateTo('artists');
+        }}
+        onJoinPartyCode={(code) => {
+          player.setPlayerSheetOpen(false);
+          onJoinPartyCode(code);
+        }}
+        onToggleTheme={onToggleTheme}
+        onOpenShortcutsHelp={() => {
+          setCommandPaletteOpen(false);
+          setShortcutsHelpOpen(true);
+        }}
+      />
+
+      <ShortcutsHelpDialog
+        open={shortcutsHelpOpen}
+        onClose={() => {
+          setShortcutsHelpOpen(false);
+        }}
+      />
     </div>
   );
 }

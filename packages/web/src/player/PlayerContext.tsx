@@ -26,8 +26,12 @@ import { useToast } from '../design-system/components.js';
 import {
   type ArtworkTintPreset,
   clampSliderValue,
-  resolveArtworkTintFromString,
 } from '../design-system/theme.js';
+import {
+  type ExtractedCoverPalette,
+  extractPaletteFromImageUrl,
+  getFallbackCoverPalette,
+} from '../features/player/cover-colors.js';
 import { FullscreenPlayer } from '../features/player/FullscreenPlayer.js';
 import { MiniPlayer } from '../features/player/MiniPlayer.js';
 import { SignalPathPopover } from '../features/player/SignalPathPopover.js';
@@ -73,6 +77,7 @@ import {
 
 export {
   type EqPresetCategory,
+  type ExtractedCoverPalette,
   type FullscreenStageTab,
   resolveFullscreenStageLayout,
   type SleepTimerMode,
@@ -95,6 +100,7 @@ export interface PlayerContextValue {
   sleepTimerRemainingSec: number | null;
   setSleepTimer: (option: SleepTimerOption) => void;
   artworkTint: ArtworkTintPreset;
+  coverPalette: ExtractedCoverPalette;
   isPlayerSheetOpen: boolean;
   setPlayerSheetOpen: (open: boolean) => void;
   openFullscreenAtTab: (tab: FullscreenStageTab) => void;
@@ -370,11 +376,40 @@ export function PlayerProvider({
     currentItemRef.current = currentItem;
   }, [currentItem]);
 
-  const artworkTint = useMemo<ArtworkTintPreset>(() => {
-    if (!currentItem) return 'amber';
-    return resolveArtworkTintFromString(
-      `${currentItem.track.title}-${currentItem.albumTitle ?? currentItem.track.albumId ?? ''}`,
-    );
+  const [coverPalette, setCoverPalette] = useState<ExtractedCoverPalette>(() =>
+    getFallbackCoverPalette('default'),
+  );
+  const artworkTint = coverPalette.tintPreset;
+
+  useEffect(() => {
+    if (!currentItem) {
+      setCoverPalette(getFallbackCoverPalette('default'));
+      return;
+    }
+
+    const seed = `${currentItem.track.title}-${currentItem.albumTitle ?? currentItem.track.albumId ?? ''}`;
+    const fallback = getFallbackCoverPalette(seed);
+    setCoverPalette(fallback);
+
+    if (!currentItem.track.coverArtPath) {
+      return;
+    }
+
+    const abortController = new AbortController();
+    const coverSrc = sonoraApi.getCoverUrl(currentItem.track.id, '128');
+    void extractPaletteFromImageUrl(
+      coverSrc,
+      seed,
+      abortController.signal,
+    ).then((extracted) => {
+      if (!abortController.signal.aborted) {
+        setCoverPalette(extracted);
+      }
+    });
+
+    return () => {
+      abortController.abort();
+    };
   }, [currentItem]);
 
   // Load user-saved custom audio presets on mount
@@ -1913,6 +1948,7 @@ export function PlayerProvider({
       sleepTimerRemainingSec,
       setSleepTimer,
       artworkTint,
+      coverPalette,
       isPlayerSheetOpen,
       setPlayerSheetOpen,
       openFullscreenAtTab,
@@ -1958,6 +1994,7 @@ export function PlayerProvider({
       activePreset,
       artworkTint,
       clearQueue,
+      coverPalette,
       crossfadeSeconds,
       currentItem,
       customPresets,
@@ -2080,6 +2117,7 @@ export function PlayerProvider({
             isMuted={isMuted}
             streamFormat={streamFormat}
             artworkTint={artworkTint}
+            coverPalette={coverPalette}
             isCurrentStarred={isCurrentStarred}
             crossfadeSeconds={crossfadeSeconds}
             sleepTimerMode={sleepTimerMode}
@@ -2096,6 +2134,7 @@ export function PlayerProvider({
             resolvedEffectSpec={resolvedEffectSpec}
             platformCaps={platformCaps}
             sampleSpectrumBars={sampleSpectrumBars}
+            sampleWaveformData={sampleWaveformData}
             onToggleFavoriteTrack={onToggleFavoriteTrack}
             onTogglePlayPause={togglePlayPause}
             onNextTrack={nextTrack}

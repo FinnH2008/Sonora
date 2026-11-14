@@ -1,5 +1,5 @@
 import type { FsMountRoot, Library } from '@sonora/core';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import type { AdminBrowseFsResponseDto } from '../../client.js';
 import {
   CheckIcon,
@@ -53,7 +53,14 @@ export function MountDiscoveryStep({
   const [mode, setMode] = useState<DiscoveryMode>(
     fsRoots.length > 0 ? 'volumes' : 'browse',
   );
+  const [userToggledMode, setUserToggledMode] = useState(false);
   const [isAddingManual, setIsAddingManual] = useState(false);
+
+  useEffect(() => {
+    if (!userToggledMode && fsRoots.length > 0 && mode !== 'volumes') {
+      setMode('volumes');
+    }
+  }, [fsRoots.length, mode, userToggledMode]);
 
   const readableRoots = fsRoots.filter((r) => r.readable);
   const activeRootId = browseData?.rootId ?? selectedRootId;
@@ -81,6 +88,7 @@ export function MountDiscoveryStep({
           ariaLabel="Einbindungsmodus wählen"
           activeId={mode}
           onChange={(id) => {
+            setUserToggledMode(true);
             setMode(id as DiscoveryMode);
           }}
           items={[
@@ -120,6 +128,7 @@ export function MountDiscoveryStep({
               <Button
                 variant="secondary"
                 onClick={() => {
+                  setUserToggledMode(true);
                   setMode('browse');
                 }}
               >
@@ -172,6 +181,7 @@ export function MountDiscoveryStep({
                           <Button
                             variant="ghost"
                             onClick={() => {
+                              setUserToggledMode(true);
                               setMode('browse');
                               void onReloadBrowser('', root.id);
                             }}

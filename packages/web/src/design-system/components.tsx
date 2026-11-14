@@ -254,21 +254,14 @@ export interface TabItem {
 
 export interface TabsProps {
   ariaLabel: string;
-  tabs?: readonly TabItem[] | undefined;
-  items?: readonly TabItem[] | undefined;
+  items: readonly TabItem[];
   activeId: string;
   onChange: (id: string) => void;
 }
 
-export function Tabs({
-  ariaLabel,
-  tabs,
-  items,
-  activeId,
-  onChange,
-}: TabsProps) {
+export function Tabs({ ariaLabel, items, activeId, onChange }: TabsProps) {
   const tablistId = useId();
-  const resolvedTabs = tabs ?? items ?? [];
+  const resolvedTabs = items;
 
   function handleKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if (resolvedTabs.length === 0) return;
@@ -357,7 +350,6 @@ export interface CoverProps {
   subtitle?: string | undefined;
   tint?: ArtworkTintId | undefined;
   size?: 'sm' | 'md' | 'lg' | 'xl' | 'fill' | undefined;
-  imageUrl?: string | null | undefined;
   src?: string | null | undefined;
   className?: string | undefined;
 }
@@ -440,7 +432,6 @@ export function Cover({
   subtitle,
   tint = 'amber',
   size = 'md',
-  imageUrl,
   src,
   className = '',
 }: CoverProps) {
@@ -473,8 +464,7 @@ export function Cover({
   const orb3Y = 58 + ((seed >> 15) % 34);
   const showEditorialText = size === 'lg' || size === 'xl' || size === 'fill';
 
-  const candidateUrl = src ?? imageUrl;
-  const resolvedSrc = candidateUrl ? candidateUrl : undefined;
+  const resolvedSrc = src ? src : undefined;
   const [useFallbackSvg, setUseFallbackSvg] = useState(false);
 
   useEffect(() => {
@@ -488,7 +478,7 @@ export function Cover({
         subtitle ? `${title} von ${subtitle} Cover` : `${title} Cover`
       }
       role="img"
-      data-cover-src={src ?? imageUrl ?? undefined}
+      data-cover-src={resolvedSrc}
     >
       {resolvedSrc && !useFallbackSvg ? (
         <img
@@ -678,14 +668,12 @@ export function HiResBadge({
 }
 
 export interface TrackRowProps {
-  trackNumber?: number | undefined;
   index?: number | undefined;
   title: string;
   artist: string;
   album?: string | undefined;
   coverSrc?: string | null | undefined;
   codec?: string | undefined;
-  codecBadge?: string | undefined;
   isHiRes?: boolean | undefined;
   sampleRateHz?: number | null | undefined;
   bitsPerSample?: number | null | undefined;
@@ -695,11 +683,8 @@ export interface TrackRowProps {
   durationSeconds: number;
   tint?: ArtworkTintId | undefined;
   isPlaying?: boolean | undefined;
-  isStarred?: boolean | undefined;
   isFavorite?: boolean | undefined;
-  onPlayToggle?: (() => void) | undefined;
   onPlay?: (() => void) | undefined;
-  onStarToggle?: (() => void) | undefined;
   onToggleFavorite?: (() => void) | undefined;
   onAddToQueue?: (() => void) | undefined;
   onOpenMenu?: (() => void) | undefined;
@@ -708,14 +693,12 @@ export interface TrackRowProps {
 }
 
 export function TrackRow({
-  trackNumber,
   index,
   title,
   artist,
   album = 'Studio-Master',
   coverSrc,
   codec,
-  codecBadge,
   isHiRes,
   sampleRateHz,
   bitsPerSample,
@@ -725,36 +708,29 @@ export function TrackRow({
   durationSeconds,
   tint = 'amber',
   isPlaying = false,
-  isStarred,
-  isFavorite,
-  onPlayToggle,
+  isFavorite = false,
   onPlay,
-  onStarToggle,
   onToggleFavorite,
   onAddToQueue,
   onOpenMenu,
   menuLabel,
   trailingSlot,
 }: TrackRowProps) {
-  const resolvedNum = trackNumber ?? index ?? 1;
-  const resolvedCodec = codec ?? codecBadge;
+  const resolvedNum = index ?? 1;
   const resolvedQualityChip =
-    showFormatChip && resolvedCodec
+    showFormatChip && codec
       ? sampleRateHz && sampleRateHz > 0
-        ? `${resolvedCodec.toUpperCase()} · ${String(Math.round(sampleRateHz / 1000))} kHz`
-        : resolvedCodec.toUpperCase()
+        ? `${codec.toUpperCase()} · ${String(Math.round(sampleRateHz / 1000))} kHz`
+        : codec.toUpperCase()
       : null;
   const resolvedHiRes =
     isHiRes ??
     isTrackHiRes({
-      codec: resolvedCodec,
+      codec,
       sampleRateHz,
       bitsPerSample,
       bitrateKbps,
     });
-  const resolvedStarred = isStarred ?? isFavorite ?? false;
-  const handlePlay = onPlayToggle ?? onPlay;
-  const handleStar = onStarToggle ?? onToggleFavorite;
 
   return (
     <li
@@ -779,7 +755,7 @@ export function TrackRow({
             <>
               <span className="group-hover:hidden">{String(resolvedNum)}</span>
               <span
-                className="hidden group-hover:inline-flex items-center justify-center text-white"
+                className="hidden group-hover:inline-flex items-center justify-center text-[var(--sn-text-primary)]"
                 aria-hidden="true"
               >
                 <PlayIcon className="w-3.5 h-3.5" />
@@ -790,7 +766,7 @@ export function TrackRow({
 
         <button
           type="button"
-          onClick={handlePlay}
+          onClick={onPlay}
           aria-label={isPlaying ? `${title} pausieren` : `${title} abspielen`}
           className="sn-row-btn flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg py-0.5 text-left"
         >
@@ -805,7 +781,9 @@ export function TrackRow({
             <div className="min-w-0 flex items-center gap-2">
               <p
                 className={`truncate font-medium transition-colors ${
-                  isPlaying ? 'text-brand font-semibold' : 'text-white'
+                  isPlaying
+                    ? 'text-brand font-semibold'
+                    : 'text-[var(--sn-text-primary)]'
                 }`}
               >
                 {title}
@@ -815,9 +793,7 @@ export function TrackRow({
                   active={isPlaying}
                   label={isPlaying ? 'HI-RES AKTIV' : 'HI-RES'}
                   detail={
-                    resolvedCodec
-                      ? `Hi-Res Lossless (${resolvedCodec})`
-                      : 'Hi-Res Lossless'
+                    codec ? `Hi-Res Lossless (${codec})` : 'Hi-Res Lossless'
                   }
                 />
               ) : null}
@@ -843,22 +819,22 @@ export function TrackRow({
           </span>
         ) : null}
 
-        {handleStar ? (
+        {onToggleFavorite ? (
           <IconButton
             label={
-              resolvedStarred
+              isFavorite
                 ? `${title} aus Favoriten entfernen`
                 : `${title} favorisieren`
             }
-            active={resolvedStarred}
-            onClick={handleStar}
+            active={isFavorite}
+            onClick={onToggleFavorite}
             className={
-              resolvedStarred
+              isFavorite
                 ? 'text-brand'
                 : 'sn-hover-reveal text-studio-muted opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
             }
           >
-            <HeartIcon filled={resolvedStarred} className="w-4 h-4" />
+            <HeartIcon filled={isFavorite} className="w-4 h-4" />
           </IconButton>
         ) : null}
 
@@ -934,6 +910,8 @@ export function Sheet({
 }: SheetProps) {
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
@@ -955,7 +933,9 @@ export function Sheet({
     function onKeyDown(e: globalThis.KeyboardEvent) {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        onCloseRef.current();
         return;
       }
       if (e.key === 'Tab' && sheetRef.current) {
@@ -973,12 +953,12 @@ export function Sheet({
         }
       }
     }
-    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
     return () => {
-      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onKeyDown, true);
       previousFocusRef.current?.focus();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -1081,7 +1061,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         aria-live="polite"
         aria-label="Benachrichtigungen"
         className="pointer-events-none fixed right-4 z-[90] flex w-full max-w-sm flex-col gap-2 px-4 sm:px-0"
-        style={{ top: 'calc(1rem + var(--sn-safe-top))' }}
+        style={{ top: 'calc(4.5rem + var(--sn-safe-top))' }}
       >
         {toasts.map((t) => (
           <div
@@ -1355,6 +1335,10 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCancelRef = useRef(onCancel);
+  onCancelRef.current = onCancel;
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
   const titleId = useId();
   const descId = useId();
 
@@ -1370,9 +1354,11 @@ export function ConfirmDialog({
       else dialogRef.current.focus();
     }
     function onKeyDown(e: globalThis.KeyboardEvent) {
-      if (e.key === 'Escape' && !busy) {
+      if (e.key === 'Escape' && !busyRef.current) {
         e.preventDefault();
-        onCancel();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        onCancelRef.current();
       } else if (e.key === 'Tab' && dialogRef.current) {
         const focusable = getFocusableElements(dialogRef.current);
         const first = focusable[0];
@@ -1387,12 +1373,12 @@ export function ConfirmDialog({
         }
       }
     }
-    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
     return () => {
-      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onKeyDown, true);
       previousFocusRef.current?.focus();
     };
-  }, [open, busy, onCancel]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -1415,7 +1401,10 @@ export function ConfirmDialog({
         className="w-full max-w-md rounded-2xl border border-[var(--sn-border-strong)] bg-[var(--sn-bg-elevated)] p-5 sm:p-6 shadow-2xl space-y-4 focus:outline-none"
       >
         <div className="space-y-1.5">
-          <h2 id={titleId} className="text-base font-bold text-white">
+          <h2
+            id={titleId}
+            className="text-base font-bold text-[var(--sn-text-primary)]"
+          >
             {title}
           </h2>
           <p id={descId} className="text-xs leading-relaxed text-studio-muted">
@@ -1482,7 +1471,9 @@ export function Disclosure({
         className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-white/[0.04] transition cursor-pointer"
       >
         <div className="min-w-0">
-          <p className="text-xs font-semibold text-white truncate">{title}</p>
+          <p className="text-xs font-semibold text-[var(--sn-text-primary)] truncate">
+            {title}
+          </p>
           {summary ? (
             <p className="text-[11px] text-studio-muted truncate mt-0.5">
               {summary}
@@ -1491,7 +1482,7 @@ export function Disclosure({
         </div>
         <ChevronDownIcon
           className={`w-4 h-4 shrink-0 text-studio-muted transition-transform duration-200 ${
-            isOpen ? 'rotate-180 text-white' : ''
+            isOpen ? 'rotate-180 text-[var(--sn-text-primary)]' : ''
           }`}
         />
       </button>

@@ -1,5 +1,9 @@
 export type PlayerShortcutAction =
-  'toggle-play' | 'toggle-mute' | 'seek-back' | 'seek-forward';
+  | 'toggle-play'
+  | 'toggle-mute'
+  | 'seek-back'
+  | 'seek-forward'
+  | 'open-shortcuts-help';
 
 const INTERACTIVE_TAGS = new Set([
   'INPUT',
@@ -28,7 +32,7 @@ export function isInteractiveShortcutTarget(target: unknown): boolean {
   return role === 'slider' || role === 'textbox' || role === 'combobox';
 }
 
-/** Maps a plain key press to a global player action, or null if it should be ignored. */
+/** Maps a plain key press to a global player or help action, or null if it should be ignored. */
 export function resolvePlayerShortcut(
   key: string,
   target: unknown,
@@ -44,6 +48,8 @@ export function resolvePlayerShortcut(
       return 'seek-back';
     case 'ArrowRight':
       return 'seek-forward';
+    case '?':
+      return 'open-shortcuts-help';
     default:
       return null;
   }

@@ -1,0 +1,875 @@
+import {
+  type Album,
+  type Artist,
+  BUILT_IN_AUDIO_PRESETS,
+  type Track,
+} from '@sonora/core';
+import {
+  type KeyboardEvent as ReactKeyboardEvent,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import type { StudioNavSection } from '../../App.js';
+import { sonoraApi } from '../../client.js';
+import {
+  CloseIcon,
+  FolderIcon,
+  HeadphonesIcon,
+  KeyboardIcon,
+  MoonIcon,
+  MusicNoteIcon,
+  PlayIcon,
+  QrCodeIcon,
+  SearchIcon,
+  SettingsIcon,
+  SlidersIcon,
+  SparklesIcon,
+  UsersIcon,
+  WaveIcon,
+} from '../../components/StudioIcons.js';
+import { Cover } from '../../design-system/components.js';
+import {
+  formatDurationSeconds,
+  resolveArtworkTintFromString,
+  type ThemeMode,
+} from '../../design-system/theme.js';
+import { usePlayer } from '../../player/PlayerContext.js';
+import { getLocalizedAudioPresetMeta } from '../../utils/i18n.js';
+
+export type CommandPaletteCategory =
+  'party' | 'action' | 'nav' | 'preset' | 'track' | 'album' | 'artist';
+
+export interface CommandPaletteItem {
+  id: string;
+  category: CommandPaletteCategory;
+  categoryLabel: string;
+  label: string;
+  subtitle?: string | undefined;
+  keywords?: string | undefined;
+  badge?: string | undefined;
+  coverSrc?: string | null | undefined;
+  onSelect: () => void;
+}
+
+/**
+ * Extracts a Party invite code when the user types/pastes `?party=CODE`,
+ * `party:CODE`, or a standalone 6–12 character alphanumeric invite code.
+ */
+export function parsePartyCodeCandidate(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  const queryMatch = /(?:^|[?&/])party=([A-Za-z0-9]{4,16})(?:[&#\s]|$)/i.exec(
+    trimmed,
+  );
+  if (queryMatch?.[1]) {
+    return queryMatch[1].toUpperCase();
+  }
+
+  const prefixMatch = /^party:\s*([A-Za-z0-9]{4,16})$/i.exec(trimmed);
+  if (prefixMatch?.[1]) {
+    return prefixMatch[1].toUpperCase();
+  }
+
+  if (/^[A-Za-z0-9]{6,12}$/.test(trimmed)) {
+    const hasDigit = /\d/.test(trimmed);
+    const isAllUppercase =
+      trimmed === trimmed.toUpperCase() && /[A-Z]/.test(trimmed);
+    if (hasDigit || isAllUppercase) {
+      return trimmed.toUpperCase();
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Filters and scores command palette items across label, subtitle, and keywords.
+ */
+export function filterCommandPaletteItems<
+  T extends {
+    label: string;
+    subtitle?: string | undefined;
+    keywords?: string | undefined;
+  },
+>(items: readonly T[], query: string): T[] {
+  const q = query.trim().toLowerCase();
+  if (!q) {
+    return [...items];
+  }
+  const terms = q.split(/\s+/).filter(Boolean);
+  const scored: Array<{ item: T; score: number }> = [];
+
+  for (const item of items) {
+    const labelLower = item.label.toLowerCase();
+    const subtitleLower = (item.subtitle ?? '').toLowerCase();
+    const keywordsLower = (item.keywords ?? '').toLowerCase();
+    const haystack = `${labelLower} ${subtitleLower} ${keywordsLower}`;
+
+    if (!terms.every((term) => haystack.includes(term))) {
+      continue;
+    }
+
+    let score = 3;
+    if (labelLower.startsWith(q)) score = 0;
+    else if (labelLower.includes(q)) score = 1;
+    else if (subtitleLower.includes(q)) score = 2;
+
+    scored.push({ item, score });
+  }
+
+  scored.sort((a, b) => a.score - b.score);
+  return scored.map((entry) => entry.item);
+}
+
+function getFocusableElements(container: HTMLElement): HTMLElement[] {
+  return Array.from(
+    container.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ),
+  );
+}
+
+export interface CommandPaletteProps {
+  open: boolean;
+  onClose: () => void;
+  brandName: string;
+  libraryId?: string | undefined;
+  isAdmin: boolean;
+  theme: ThemeMode;
+  localTracks: readonly Track[];
+  localAlbums: readonly Album[];
+  localArtists: readonly Artist[];
+  metaByTrackId: Record<string, { artistCredit?: string; albumTitle?: string }>;
+  onNavigate: (nav: StudioNavSection) => void;
+  onSelectAlbum: (albumId: string) => void;
+  onSelectArtist: (artistId: string) => void;
+  onJoinPartyCode: (code: string) => void;
+  onToggleTheme: () => void;
+  onOpenShortcutsHelp: () => void;
+}
+
+export function CommandPalette({
+  open,
+  onClose,
+  brandName,
+  libraryId,
+  isAdmin,
+  theme,
+  localTracks,
+  localAlbums,
+  localArtists,
+  metaByTrackId,
+  onNavigate,
+  onSelectAlbum,
+  onSelectArtist,
+  onJoinPartyCode,
+  onToggleTheme,
+  onOpenShortcutsHelp,
+}: CommandPaletteProps) {
+  const player = usePlayer();
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [remoteResult, setRemoteResult] = useState<{
+    tracks: Track[];
+    albums: Album[];
+    artists: Artist[];
+  } | null>(null);
+  const [isSearchingRemote, setIsSearchingRemote] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      setQuery('');
+      setDebouncedQuery('');
+      setRemoteResult(null);
+      setActiveIndex(0);
+      return;
+    }
+
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+
+    inputRef.current?.focus();
+    const timer = window.setTimeout(() => {
+      inputRef.current?.focus();
+    }, 0);
+
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        onCloseRef.current();
+        return;
+      }
+      if (e.key === 'Tab' && dialogRef.current) {
+        const focusable = getFocusableElements(dialogRef.current);
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (!first || !last) return;
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('keydown', onKeyDown, true);
+      previousFocusRef.current?.focus();
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const trimmed = query.trim();
+    if (trimmed.length < 2 || parsePartyCodeCandidate(trimmed) !== null) {
+      setDebouncedQuery('');
+      setRemoteResult(null);
+      setIsSearchingRemote(false);
+      return;
+    }
+
+    setIsSearchingRemote(true);
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery(trimmed);
+    }, 160);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [open, query]);
+
+  useEffect(() => {
+    if (!open || debouncedQuery.length < 2) return;
+    let cancelled = false;
+    void sonoraApi
+      .search(debouncedQuery, 8, libraryId)
+      .then((res) => {
+        if (!cancelled) {
+          setRemoteResult({
+            tracks: res.tracks,
+            albums: res.albums,
+            artists: res.artists,
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setRemoteResult(null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsSearchingRemote(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [debouncedQuery, libraryId, open]);
+
+  const items = useMemo<CommandPaletteItem[]>(() => {
+    const trimmed = query.trim();
+    const partyCode = parsePartyCodeCandidate(trimmed);
+    const result: CommandPaletteItem[] = [];
+
+    if (partyCode) {
+      result.push({
+        id: `party-join-${partyCode}`,
+        category: 'party',
+        categoryLabel: 'Party-Beitritt',
+        label: `Party mit Code „${partyCode}“ beitreten`,
+        subtitle: 'Direkt in die mobile Party-Gastansicht wechseln',
+        badge: 'QR / Code',
+        onSelect: () => {
+          onClose();
+          onJoinPartyCode(partyCode);
+        },
+      });
+    }
+
+    const staticNavActions: CommandPaletteItem[] = [
+      {
+        id: 'nav-overview',
+        category: 'nav',
+        categoryLabel: 'Bereich',
+        label: 'Startseite',
+        subtitle: `${brandName} Übersicht & Empfehlungen`,
+        keywords: 'home start discover entdecken',
+        onSelect: () => {
+          onNavigate('overview');
+          onClose();
+        },
+      },
+      {
+        id: 'nav-albums',
+        category: 'nav',
+        categoryLabel: 'Bereich',
+        label: 'Alben',
+        subtitle: 'Alle Alben und Cover-Ansicht',
+        keywords: 'medien alben releases',
+        onSelect: () => {
+          onNavigate('albums');
+          onClose();
+        },
+      },
+      {
+        id: 'nav-artists',
+        category: 'nav',
+        categoryLabel: 'Bereich',
+        label: 'Künstler',
+        subtitle: 'Diskografien & Interpreten',
+        keywords: 'interpreten artists bands',
+        onSelect: () => {
+          onNavigate('artists');
+          onClose();
+        },
+      },
+      {
+        id: 'nav-folders',
+        category: 'nav',
+        categoryLabel: 'Bereich',
+        label: 'Ordnerbrowser',
+        subtitle: 'Dateisystem & gemountete Volumes durchsuchen',
+        keywords: 'folders verzeichnis volume',
+        onSelect: () => {
+          onNavigate('folders');
+          onClose();
+        },
+      },
+      {
+        id: 'nav-favorites',
+        category: 'nav',
+        categoryLabel: 'Bereich',
+        label: 'Titel & Favoriten',
+        subtitle: 'Alle Titel und gespeicherte Lieblingssongs',
+        keywords: 'songs tracks favoriten',
+        onSelect: () => {
+          onNavigate('favorites');
+          onClose();
+        },
+      },
+      {
+        id: 'nav-playlists',
+        category: 'nav',
+        categoryLabel: 'Bereich',
+        label: 'Playlists & Mix-Builder',
+        subtitle: 'Eigene Listen, Smart-Regeln & harmonische Sortierung',
+        keywords: 'playlists smart mix dj',
+        onSelect: () => {
+          onNavigate('playlists');
+          onClose();
+        },
+      },
+      {
+        id: 'nav-history',
+        category: 'nav',
+        categoryLabel: 'Bereich',
+        label: 'Hörverlauf & Statistik',
+        subtitle: '24h-Aktivität, Jahresrückblick & Scrobbling',
+        keywords: 'verlauf statistik heatmap listenbrainz',
+        onSelect: () => {
+          onNavigate('history');
+          onClose();
+        },
+      },
+      {
+        id: 'nav-jam',
+        category: 'nav',
+        categoryLabel: 'Live',
+        label: 'Party-Modus',
+        subtitle: 'QR-Gästeliste, Wünsche & Session starten',
+        keywords: 'party jam qr gäste',
+        onSelect: () => {
+          onNavigate('jam');
+          onClose();
+        },
+      },
+      {
+        id: 'nav-remote',
+        category: 'nav',
+        categoryLabel: 'Live',
+        label: 'Admin Remote',
+        subtitle: 'Steuerpult für Anlage, EQ & Warteschlange',
+        keywords: 'remote steuerung deck',
+        onSelect: () => {
+          onNavigate('remote');
+          onClose();
+        },
+      },
+      {
+        id: 'nav-search',
+        category: 'nav',
+        categoryLabel: 'Bereich',
+        label: 'Katalogsuche öffnen',
+        subtitle: 'Vollansicht für Titel-, Album- und Künstlersuche',
+        keywords: 'search suche filter',
+        onSelect: () => {
+          onNavigate('search');
+          onClose();
+        },
+      },
+      {
+        id: 'nav-account',
+        category: 'nav',
+        categoryLabel: 'Konto',
+        label: 'API Keys & Konto',
+        subtitle: 'Subsonic-Zugang & Sitzungssicherheit',
+        keywords: 'konto profil api subsonic',
+        onSelect: () => {
+          onNavigate('account');
+          onClose();
+        },
+      },
+    ];
+
+    if (isAdmin) {
+      staticNavActions.push({
+        id: 'nav-admin',
+        category: 'nav',
+        categoryLabel: 'System',
+        label: 'Admin Studio',
+        subtitle: 'Mediatheken, Scanner, Audioanalyse & Einstellungen',
+        keywords: 'admin server einstellungen scan volume',
+        onSelect: () => {
+          onNavigate('admin');
+          onClose();
+        },
+      });
+    }
+
+    const quickActions: CommandPaletteItem[] = [];
+    if (player.currentItem) {
+      quickActions.push({
+        id: 'action-play-pause',
+        category: 'action',
+        categoryLabel: 'Aktion',
+        label: player.isPlaying ? 'Wiedergabe pausieren' : 'Wiedergabe starten',
+        subtitle: player.currentItem.track.title,
+        keywords: 'play pause wiedergabe stop',
+        badge: 'Leertaste',
+        onSelect: () => {
+          player.togglePlayPause();
+          onClose();
+        },
+      });
+      quickActions.push({
+        id: 'action-fullscreen',
+        category: 'action',
+        categoryLabel: 'Aktion',
+        label: 'Vollbildplayer öffnen',
+        subtitle: 'Cover, Plattenspieler, Live-Spektrum & Lyrics',
+        keywords: 'vollbild player plattenspieler vinyl spektrum lyrics',
+        onSelect: () => {
+          player.setPlayerSheetOpen(true);
+          onClose();
+        },
+      });
+    }
+
+    quickActions.push(
+      {
+        id: 'action-signal-path',
+        category: 'action',
+        categoryLabel: 'Aktion',
+        label: 'Signalpfad, Qualität & Schlaf-Timer öffnen',
+        subtitle: 'Lossless/Opus, Audio-DNA, Crossfade & Sleep-Timer',
+        keywords: 'signalpfad lossless opus mp3 crossfade schlaf timer bpm',
+        onSelect: () => {
+          player.setSignalPathOpen(true);
+          onClose();
+        },
+      },
+      {
+        id: 'action-bypass',
+        category: 'action',
+        categoryLabel: 'Aktion',
+        label: player.isEffectBypassed
+          ? 'Klang-Effekte wieder aktivieren (A/B)'
+          : 'Klang-Effekte vorübergehend umgehen (A/B Bypass)',
+        subtitle: `Aktuell: ${
+          getLocalizedAudioPresetMeta(player.activePreset.presetId).name
+        }`,
+        keywords: 'eq dsp bypass effekt vergleich direkt',
+        onSelect: () => {
+          player.toggleEffectBypass();
+          onClose();
+        },
+      },
+      {
+        id: 'action-theme',
+        category: 'action',
+        categoryLabel: 'Aktion',
+        label:
+          theme === 'dark'
+            ? 'Zum hellen Studio-Design wechseln'
+            : 'Zum dunklen Studio-Design wechseln',
+        subtitle: 'Darstellung & Kontrast anpassen',
+        keywords: 'theme dark light hell dunkel design',
+        onSelect: () => {
+          onToggleTheme();
+          onClose();
+        },
+      },
+      {
+        id: 'action-shortcuts',
+        category: 'action',
+        categoryLabel: 'Hilfe',
+        label: 'Tastenkürzel anzeigen',
+        subtitle: 'Alle verfügbaren Tastatur-Shortcuts im Studio',
+        keywords: 'shortcuts tastatur hilfe hotkeys',
+        badge: '?',
+        onSelect: () => {
+          onClose();
+          onOpenShortcutsHelp();
+        },
+      },
+    );
+
+    const presetItems: CommandPaletteItem[] = BUILT_IN_AUDIO_PRESETS.map(
+      (entry) => {
+        const localized = getLocalizedAudioPresetMeta(entry.presetId);
+        const isCurrent =
+          player.activePreset.presetId === entry.presetId &&
+          !player.activeCustomPresetId;
+        return {
+          id: `preset-${entry.presetId}`,
+          category: 'preset',
+          categoryLabel: 'Klangprofil',
+          label: `Klang: ${localized.name}`,
+          subtitle: localized.subtitle,
+          keywords: `eq dsp preset ${entry.presetId} ${localized.description}`,
+          badge: isCurrent ? 'Aktiv' : localized.badge,
+          onSelect: () => {
+            player.selectBuiltInPreset(entry.presetId);
+            onClose();
+          },
+        };
+      },
+    );
+
+    const filteredStatic = filterCommandPaletteItems(
+      [...quickActions, ...staticNavActions, ...presetItems],
+      trimmed,
+    );
+
+    // Merge remote catalog search + local catalog matches when user types >= 2 chars
+    const catalogItems: CommandPaletteItem[] = [];
+    if (trimmed.length >= 2 && !partyCode) {
+      const qLower = trimmed.toLowerCase();
+      const matchedArtists = (
+        remoteResult?.artists ??
+        localArtists.filter((a) => a.name.toLowerCase().includes(qLower))
+      ).slice(0, 4);
+      const matchedAlbums = (
+        remoteResult?.albums ??
+        localAlbums.filter((a) => a.title.toLowerCase().includes(qLower))
+      ).slice(0, 5);
+      const matchedTracks = (
+        remoteResult?.tracks ??
+        localTracks.filter((t) => {
+          const meta = metaByTrackId[t.id];
+          return (
+            t.title.toLowerCase().includes(qLower) ||
+            (meta?.artistCredit ?? '').toLowerCase().includes(qLower)
+          );
+        })
+      ).slice(0, 6);
+
+      for (const track of matchedTracks) {
+        const meta = metaByTrackId[track.id];
+        catalogItems.push({
+          id: `track-${track.id}`,
+          category: 'track',
+          categoryLabel: 'Titel',
+          label: track.title,
+          subtitle: `${meta?.artistCredit ?? 'Sonora Künstler'} · ${formatDurationSeconds(
+            Math.round(track.durationMs / 1000),
+          )}`,
+          coverSrc: track.coverArtPath
+            ? sonoraApi.getCoverUrl(track.id, '128')
+            : null,
+          badge: 'Abspielen',
+          onSelect: () => {
+            player.playTrack(track, meta);
+            onClose();
+          },
+        });
+      }
+
+      for (const album of matchedAlbums) {
+        catalogItems.push({
+          id: `album-${album.id}`,
+          category: 'album',
+          categoryLabel: 'Album',
+          label: album.title,
+          subtitle: album.releaseYear
+            ? `Release ${String(album.releaseYear)}`
+            : 'Album öffnen',
+          badge: 'Album',
+          onSelect: () => {
+            onSelectAlbum(album.id);
+            onClose();
+          },
+        });
+      }
+
+      for (const artist of matchedArtists) {
+        catalogItems.push({
+          id: `artist-${artist.id}`,
+          category: 'artist',
+          categoryLabel: 'Künstler',
+          label: artist.name,
+          subtitle: 'Künstlerseite öffnen',
+          badge: 'Künstler',
+          onSelect: () => {
+            onSelectArtist(artist.id);
+            onClose();
+          },
+        });
+      }
+    }
+
+    if (trimmed.length === 0) {
+      return [...result, ...quickActions, ...staticNavActions.slice(0, 8)];
+    }
+
+    return [...result, ...catalogItems, ...filteredStatic].slice(0, 18);
+  }, [
+    brandName,
+    isAdmin,
+    localAlbums,
+    localArtists,
+    localTracks,
+    metaByTrackId,
+    onClose,
+    onJoinPartyCode,
+    onNavigate,
+    onOpenShortcutsHelp,
+    onSelectAlbum,
+    onSelectArtist,
+    onToggleTheme,
+    player,
+    query,
+    remoteResult,
+    theme,
+  ]);
+
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [items.length, query]);
+
+  if (!open) return null;
+
+  function renderCategoryIcon(item: CommandPaletteItem) {
+    switch (item.category) {
+      case 'party':
+        return <QrCodeIcon className="w-4 h-4 text-brand shrink-0" />;
+      case 'preset':
+        return <WaveIcon className="w-4 h-4 text-brand shrink-0" />;
+      case 'action':
+        if (item.id === 'action-play-pause') {
+          return <PlayIcon className="w-4 h-4 text-brand shrink-0" />;
+        }
+        if (item.id === 'action-theme') {
+          return <MoonIcon className="w-4 h-4 text-brand shrink-0" />;
+        }
+        if (item.id === 'action-shortcuts') {
+          return <KeyboardIcon className="w-4 h-4 text-brand shrink-0" />;
+        }
+        if (item.id === 'action-bypass') {
+          return <HeadphonesIcon className="w-4 h-4 text-brand shrink-0" />;
+        }
+        return <SlidersIcon className="w-4 h-4 text-brand shrink-0" />;
+      case 'track':
+        return item.coverSrc ? (
+          <Cover
+            title={item.label}
+            src={item.coverSrc}
+            tint={resolveArtworkTintFromString(item.label)}
+            size="sm"
+          />
+        ) : (
+          <MusicNoteIcon className="w-4 h-4 text-brand shrink-0" />
+        );
+      case 'album':
+        return <SparklesIcon className="w-4 h-4 text-brand shrink-0" />;
+      case 'artist':
+        return <UsersIcon className="w-4 h-4 text-brand shrink-0" />;
+      case 'nav':
+        if (item.id === 'nav-folders') {
+          return <FolderIcon className="w-4 h-4 text-brand shrink-0" />;
+        }
+        if (item.id === 'nav-admin') {
+          return <SettingsIcon className="w-4 h-4 text-brand shrink-0" />;
+        }
+        return <SearchIcon className="w-4 h-4 sn-text-muted shrink-0" />;
+    }
+  }
+
+  function handleInputKeyDown(e: ReactKeyboardEvent<HTMLInputElement>) {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (items.length > 0) {
+        setActiveIndex((prev) => (prev + 1) % items.length);
+      }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (items.length > 0) {
+        setActiveIndex((prev) => (prev - 1 + items.length) % items.length);
+      }
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      setActiveIndex(0);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      setActiveIndex(Math.max(0, items.length - 1));
+    } else if (e.key === 'Enter') {
+      const selected = items[activeIndex] ?? items[0];
+      if (selected) {
+        e.preventDefault();
+        selected.onSelect();
+      }
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-[80] flex items-start justify-center bg-black/65 backdrop-blur-md p-4 pt-12 sm:pt-20"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          onClose();
+        }
+      }}
+    >
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Befehlspalette"
+        className="w-full max-w-2xl overflow-hidden rounded-3xl border border-[var(--sn-border-strong)] bg-[var(--sn-bg-elevated)] shadow-2xl"
+      >
+        <div className="sn-hairline-b flex items-center gap-3 px-4 py-3.5">
+          <SearchIcon className="w-5 h-5 text-brand shrink-0" />
+          <input
+            ref={inputRef}
+            type="text"
+            aria-label="Befehl, Titel, Klangprofil oder Party-Code eingeben"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+            }}
+            onKeyDown={handleInputKeyDown}
+            placeholder="Suche Titel, Alben, Klangprofile (z. B. Lo-Fi) oder ?party=CODE…"
+            className="w-full bg-transparent text-sm text-[var(--sn-text-primary)] placeholder:text-[var(--sn-text-muted)] focus:outline-none"
+          />
+          {query ? (
+            <button
+              type="button"
+              aria-label="Eingabe leeren"
+              onClick={() => {
+                setQuery('');
+                inputRef.current?.focus();
+              }}
+              className="min-h-9 min-w-9 inline-flex items-center justify-center rounded-xl text-[var(--sn-text-muted)] hover:text-[var(--sn-text-primary)] hover:bg-[var(--sn-bg-interactive)] cursor-pointer"
+            >
+              <CloseIcon className="w-4 h-4" />
+            </button>
+          ) : null}
+          <button
+            type="button"
+            aria-label="Befehlspalette schließen"
+            onClick={onClose}
+            className="rounded-lg border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] px-2 py-1 text-[11px] font-semibold text-[var(--sn-text-muted)] hover:text-[var(--sn-text-primary)] cursor-pointer"
+          >
+            Esc
+          </button>
+        </div>
+
+        <div className="max-h-[min(62vh,28rem)] overflow-y-auto p-2">
+          {items.length === 0 ? (
+            <div className="py-10 text-center space-y-1.5">
+              <p className="text-sm font-semibold text-[var(--sn-text-primary)]">
+                {isSearchingRemote
+                  ? 'Durchsuche Katalog…'
+                  : 'Keine passenden Befehle oder Treffer'}
+              </p>
+              <p className="text-xs text-[var(--sn-text-muted)]">
+                Tippe einen Titel, ein Klangprofil wie „Konzertsaal“ oder einen
+                Party-Code wie „party:AB12CD“.
+              </p>
+            </div>
+          ) : (
+            <ul role="listbox" aria-label="Trefferliste" className="space-y-1">
+              {items.map((item, idx) => {
+                const isSelected = idx === activeIndex;
+                return (
+                  <li key={item.id} role="option" aria-selected={isSelected}>
+                    <button
+                      type="button"
+                      onMouseEnter={() => {
+                        setActiveIndex(idx);
+                      }}
+                      onClick={item.onSelect}
+                      className={`w-full flex items-center justify-between gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors cursor-pointer ${
+                        isSelected
+                          ? 'bg-[var(--sn-bg-interactive)] ring-1 ring-[var(--sn-accent)]/50'
+                          : 'hover:bg-[var(--sn-bg-interactive)]/60'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        {renderCategoryIcon(item)}
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold text-[var(--sn-text-primary)]">
+                            {item.label}
+                          </p>
+                          {item.subtitle ? (
+                            <p className="truncate text-xs text-[var(--sn-text-secondary)]">
+                              {item.subtitle}
+                            </p>
+                          ) : null}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-[11px] font-medium text-[var(--sn-text-muted)]">
+                          {item.categoryLabel}
+                        </span>
+                        {item.badge ? (
+                          <span className="sn-chip sn-chip--accent">
+                            {item.badge}
+                          </span>
+                        ) : null}
+                      </div>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+
+        <div className="sn-hairline-t flex flex-wrap items-center justify-between gap-2 bg-[var(--sn-bg-surface)] px-4 py-2.5 text-[11px] text-[var(--sn-text-muted)]">
+          <span>↑ ↓ Navigieren · Eingabe Ausführen · Esc Schließen</span>
+          <span>⌘K / Strg+K</span>
+        </div>
+      </div>
+    </div>
+  );
+}

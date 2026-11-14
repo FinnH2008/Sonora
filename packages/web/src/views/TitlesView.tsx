@@ -116,7 +116,7 @@ export function TitlesView({
         </div>
         <Tabs
           ariaLabel="Titelansicht"
-          tabs={[
+          items={[
             { id: 'all', label: 'Alle Titel' },
             { id: 'favorites', label: 'Favoriten' },
           ]}

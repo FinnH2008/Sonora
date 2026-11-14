@@ -1089,6 +1089,12 @@ select.sn-input optgroup {
     rgba(250, 36, 60, 0.025) 45%,
     transparent 72%
   );
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--sn-mesh-1) 11%, transparent) 0%,
+    color-mix(in srgb, var(--sn-mesh-1) 3%, transparent) 45%,
+    transparent 72%
+  );
 }
 
 .sn-ambient-orb-secondary {
@@ -1096,6 +1102,12 @@ select.sn-input optgroup {
     circle,
     rgba(99, 102, 241, 0.055) 0%,
     rgba(99, 102, 241, 0.015) 45%,
+    transparent 72%
+  );
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--sn-mesh-2) 8%, transparent) 0%,
+    color-mix(in srgb, var(--sn-mesh-2) 2%, transparent) 45%,
     transparent 72%
   );
 }
