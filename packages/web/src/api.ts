@@ -20,7 +20,9 @@ export async function fetchHealth(): Promise<HealthResponse> {
   });
 
   if (!response.ok) {
-    throw new Error(`Health check failed with HTTP ${String(response.status)}`);
+    throw new ValidationError(
+      `Health check failed with HTTP ${String(response.status)}`,
+    );
   }
 
   const raw: unknown = await response.json();

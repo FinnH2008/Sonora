@@ -473,12 +473,20 @@ input[type='checkbox']:focus-visible,
   outline-offset: 2px;
 }
 
-/* Comfortable minimum touch target on coarse pointers (phones/tablets). */
+/* Comfortable minimum touch target (44px) on coarse pointers (phones/tablets). */
 @media (pointer: coarse) {
   button,
   [role='tab'],
-  select {
-    min-height: 40px;
+  select,
+  .sn-btn {
+    min-height: 2.75rem;
+  }
+  .sn-icon-btn {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+  .sn-slider {
+    height: 2.75rem;
   }
 }
 
@@ -596,6 +604,12 @@ input[type='checkbox']:focus-visible,
     box-shadow var(--sn-duration-fast) var(--sn-ease-out);
 }
 
+select.sn-input option,
+select.sn-input optgroup {
+  background-color: var(--sn-bg-elevated);
+  color: var(--sn-text-primary);
+}
+
 [data-theme='light'] .sn-input {
   background-color: rgba(0, 0, 0, 0.04);
 }
@@ -675,6 +689,10 @@ input[type='checkbox']:focus-visible,
   border-radius: 9999px;
   background-color: #ffffff;
   border: none;
+}
+
+[data-theme='light'] .sn-slider::-moz-range-thumb {
+  background-color: var(--sn-accent);
 }
 
 /* Apple Segmented Control Tabs */
@@ -1473,9 +1491,38 @@ input[type='checkbox']:focus-visible,
   background-color: #b45309;
 }
 
-/* Reveal hover-only action buttons automatically on touch devices */
+/* Reveal hover-only action buttons automatically on focus or touch devices */
+.sn-hover-reveal:focus-visible {
+  opacity: 1 !important;
+  transform: none !important;
+}
+
 @media (hover: none), (pointer: coarse) {
   .sn-hover-reveal {
     opacity: 1 !important;
+  }
+}
+
+/* Vinyl turntable disc animation for Fullscreen Stage */
+@keyframes sn-vinyl-rotate {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.sn-vinyl-spin {
+  animation: sn-vinyl-rotate 9s linear infinite;
+}
+
+.sn-vinyl-spin--paused {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sn-vinyl-spin {
+    animation: none !important;
   }
 }

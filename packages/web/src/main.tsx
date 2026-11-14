@@ -1,3 +1,4 @@
+import { ConfigError } from '@sonora/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -24,7 +25,7 @@ const queryClient = new QueryClient({
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
-  throw new Error('Missing #root element in index.html');
+  throw new ConfigError('Missing #root element in index.html');
 }
 
 createRoot(rootElement).render(

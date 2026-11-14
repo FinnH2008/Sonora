@@ -500,4 +500,58 @@ describe('@sonora/web api client, design system & playback engine', () => {
       scanScheduleIntervalMinutes: 0,
     });
   });
+
+  it('hides global library switcher when only 0 or 1 library exists and exposes 5 clean mobile tabs including Playlists', async () => {
+    const { shouldShowLibrarySwitcherBar, resolveMobileBottomTabs } =
+      await import('../App.js');
+    expect(shouldShowLibrarySwitcherBar(0, 'overview')).toBe(false);
+    expect(shouldShowLibrarySwitcherBar(1, 'overview')).toBe(false);
+    expect(shouldShowLibrarySwitcherBar(1, 'albums')).toBe(false);
+    expect(shouldShowLibrarySwitcherBar(2, 'overview')).toBe(true);
+    expect(shouldShowLibrarySwitcherBar(2, 'playlists')).toBe(true);
+    expect(shouldShowLibrarySwitcherBar(2, 'admin')).toBe(false);
+
+    const tabs = resolveMobileBottomTabs();
+    expect(tabs.map((t) => t.id)).toEqual([
+      'overview',
+      'search',
+      'albums',
+      'playlists',
+      'jam',
+    ]);
+    const partyTab = tabs.find((t) => t.id === 'jam');
+    expect(partyTab?.match).toEqual(['jam', 'remote']);
+  });
+
+  it('localizes audio presets, parameters, scan/invite statuses, and musical keys into German', async () => {
+    const {
+      getLocalizedAudioPresetMeta,
+      getLocalizedPresetParameterLabel,
+      formatPresetParameterValue,
+      translateScanStatus,
+      translateInviteStatus,
+      translateScrobbleStatus,
+      translateUserRole,
+      translateMusicalKeyDe,
+    } = await import('../utils/i18n.js');
+
+    expect(getLocalizedAudioPresetMeta('off').name).toBe('Direkt Studio (Aus)');
+    expect(getLocalizedAudioPresetMeta('lofi').name).toBe('Lo-Fi Kassette');
+    expect(
+      getLocalizedPresetParameterLabel('playbackRate', 'Playback Speed'),
+    ).toBe('Wiedergabetempo');
+    expect(formatPresetParameterValue('x', 1.15, 'playbackRate')).toBe('1.15×');
+    expect(formatPresetParameterValue('%', 0.42, 'wetMix')).toBe('42 %');
+    expect(formatPresetParameterValue('', 1, 'lockPitchToSpeed')).toBe(
+      'Gekoppelt (Band)',
+    );
+    expect(translateScanStatus('running')).toBe('Läuft');
+    expect(translateScanStatus('completed')).toBe('Abgeschlossen');
+    expect(translateInviteStatus('pending')).toBe('Offen');
+    expect(translateScrobbleStatus('sent')).toBe('Übertragen');
+    expect(translateUserRole('admin')).toBe('Administrator');
+    expect(translateMusicalKeyDe('A', 'minor')).toBe('A-Moll');
+    expect(translateMusicalKeyDe('C', 'major')).toBe('C-Dur');
+    expect(translateMusicalKeyDe(null, 'major')).toBeNull();
+  });
 });

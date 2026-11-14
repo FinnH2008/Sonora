@@ -216,6 +216,47 @@ export function resolveProfileMenuItems(
     : ['account', 'logout'];
 }
 
+const LIBRARY_NAV_ID_SET: ReadonlySet<StudioNavSection> = new Set([
+  'albums',
+  'artists',
+  'folders',
+  'favorites',
+  'playlists',
+  'history',
+]);
+
+export function shouldShowLibrarySwitcherBar(
+  libraryCount: number,
+  activeNav: StudioNavSection,
+): boolean {
+  return (
+    libraryCount > 1 &&
+    (activeNav === 'overview' ||
+      activeNav === 'search' ||
+      LIBRARY_NAV_ID_SET.has(activeNav))
+  );
+}
+
+export interface MobileBottomTabConfig {
+  id: StudioNavSection;
+  label: string;
+  match: readonly StudioNavSection[];
+}
+
+export function resolveMobileBottomTabs(): readonly MobileBottomTabConfig[] {
+  return [
+    { id: 'overview', label: 'Start', match: ['overview'] },
+    { id: 'search', label: 'Suche', match: ['search'] },
+    {
+      id: 'albums',
+      label: 'Mediathek',
+      match: ['albums', 'artists', 'folders', 'favorites', 'history'],
+    },
+    { id: 'playlists', label: 'Playlists', match: ['playlists'] },
+    { id: 'jam', label: 'Party', match: ['jam', 'remote'] },
+  ];
+}
+
 export default function App() {
   return (
     <ToastProvider>
@@ -1022,38 +1063,15 @@ function StudioShellFrame({
     ...studioLiveNavItems,
   ];
 
-  const topDockItems = [
-    discoverNavItems[0],
-    libraryNavItems[0],
-    libraryNavItems[1],
-    libraryNavItems[2],
-    libraryNavItems[3],
-    studioLiveNavItems[0],
-    studioLiveNavItems[1],
-  ].filter((item): item is NavDescriptor => item !== undefined);
-
   const libraryNavIds = new Set<StudioNavSection>(
     libraryNavItems.map((item) => item.id),
   );
   const isLibraryNavActive = libraryNavIds.has(activeNav);
-  const showLibrarySwitcher =
-    libraries.length > 0 &&
-    (activeNav === 'overview' || activeNav === 'search' || isLibraryNavActive);
-  const bottomTabs: {
-    id: StudioNavSection;
-    label: string;
-    match: StudioNavSection[];
-  }[] = [
-    { id: 'overview', label: 'Start', match: ['overview'] },
-    { id: 'search', label: 'Suche', match: ['search'] },
-    {
-      id: 'albums',
-      label: 'Mediathek',
-      match: [...libraryNavIds],
-    },
-    { id: 'jam', label: 'Party', match: ['jam'] },
-    { id: 'remote', label: 'Remote', match: ['remote'] },
-  ];
+  const showLibrarySwitcher = shouldShowLibrarySwitcherBar(
+    libraries.length,
+    activeNav,
+  );
+  const bottomTabs = resolveMobileBottomTabs();
 
   const selectedAlbumObj = selectedAlbumId
     ? albumById.get(selectedAlbumId)
@@ -1645,58 +1663,8 @@ function StudioShellFrame({
           </nav>
         </div>
 
-        {/* Center: Floating Glass Quick-Navigation Pill Dock (Desktop xl+) */}
-        <div
-          role="navigation"
-          aria-label="Schnellnavigation"
-          className="sn-topbar-dock hidden xl:inline-flex items-center gap-0.5 rounded-full p-1 shrink-0"
-        >
-          {topDockItems.map((item) => {
-            const isActive = activeNav === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  navigateTo(item.id);
-                }}
-                className={`relative px-3.5 py-1 rounded-full text-xs cursor-pointer transition-colors select-none ${
-                  isActive
-                    ? 'text-[var(--sn-accent-contrast)] font-semibold'
-                    : 'text-studio-light/80 hover:text-white hover:bg-white/[0.06] font-medium'
-                }`}
-              >
-                {isActive ? (
-                  <motion.span
-                    layoutId="sn-topbar-active-pill"
-                    aria-hidden="true"
-                    className="sn-topbar-active-pill pointer-events-none absolute inset-0 rounded-full"
-                    transition={{
-                      type: 'spring',
-                      stiffness: 400,
-                      damping: 32,
-                      mass: 0.75,
-                    }}
-                  />
-                ) : null}
-                <span className="relative z-10 flex items-center gap-1.5">
-                  <span>{item.label}</span>
-                  {item.badge ? (
-                    <span
-                      className={`sn-tabular text-[10px] ${
-                        isActive
-                          ? 'text-[var(--sn-accent-contrast)]/90'
-                          : 'text-studio-muted'
-                      }`}
-                    >
-                      {item.badge}
-                    </span>
-                  ) : null}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+        {/* Calm TopBar spacer on desktop */}
+        <div className="hidden lg:block flex-1" />
 
         {/* Mobile Search Bar (shown only below lg since lg has sidebar search) */}
         <div className="flex-1 max-w-xs mx-2 lg:hidden">
@@ -1893,7 +1861,7 @@ function StudioShellFrame({
                       }}
                       className="sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-studio-light hover:text-white hover:bg-white/[0.08] transition cursor-pointer"
                     >
-                      <span>Server-Verwaltung</span>
+                      <span>Admin Studio</span>
                     </button>
 
                     <button
@@ -1959,10 +1927,10 @@ function StudioShellFrame({
         <main
           className={`${
             isSidebarCollapsed ? 'lg:ml-20' : 'lg:ml-[264px]'
-          } flex-1 px-5 sm:px-10 py-6 pb-44 lg:pb-28 max-w-[1600px] w-full transition-[margin-left] duration-300 ease-out`}
+          } flex-1 px-5 sm:px-10 py-6 pb-40 lg:pb-28 max-w-[1600px] w-full transition-[margin-left] duration-300 ease-out`}
         >
-          {/* Mobile library sub-navigation (only inside Mediathek sections) */}
-          {isLibraryNavActive ? (
+          {/* Mobile library sub-navigation (only inside Mediathek sections, excluding Playlists which has its own mobile tab) */}
+          {isLibraryNavActive && activeNav !== 'playlists' ? (
             <div className="mb-6 overflow-x-auto pb-1 lg:hidden">
               <Tabs
                 ariaLabel="Mediathek Bereiche"
@@ -1970,12 +1938,14 @@ function StudioShellFrame({
                 onChange={(id) => {
                   navigateTo(id as StudioNavSection);
                 }}
-                items={libraryNavItems.map((item) => ({
-                  id: item.id,
-                  label: item.label,
-                  badge: item.badge,
-                  icon: item.icon(false),
-                }))}
+                items={libraryNavItems
+                  .filter((item) => item.id !== 'playlists')
+                  .map((item) => ({
+                    id: item.id,
+                    label: item.label,
+                    badge: item.badge,
+                    icon: item.icon(false),
+                  }))}
               />
             </div>
           ) : null}

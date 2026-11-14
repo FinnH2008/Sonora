@@ -1,3 +1,4 @@
+import { ConfigError } from '@sonora/core';
 import { motion } from 'motion/react';
 import {
   createContext,
@@ -8,8 +9,17 @@ import {
   useContext,
   useEffect,
   useId,
+  useRef,
   useState,
 } from 'react';
+import {
+  ChevronDownIcon,
+  CloseIcon,
+  HeartIcon,
+  MoreHorizontalIcon,
+  PlayIcon,
+  PlusIcon,
+} from '../components/StudioIcons.js';
 import {
   type ArtworkTintId,
   clampSliderValue,
@@ -467,6 +477,10 @@ export function Cover({
   const resolvedSrc = candidateUrl ? candidateUrl : undefined;
   const [useFallbackSvg, setUseFallbackSvg] = useState(false);
 
+  useEffect(() => {
+    setUseFallbackSvg(false);
+  }, [resolvedSrc]);
+
   return (
     <div
       className={`relative shrink-0 select-none overflow-hidden ring-1 ring-white/10 bg-studio-elevated ${sizeClasses} ${className}`.trim()}
@@ -676,6 +690,8 @@ export interface TrackRowProps {
   sampleRateHz?: number | null | undefined;
   bitsPerSample?: number | null | undefined;
   bitrateKbps?: number | null | undefined;
+  showInlineQualityBadge?: boolean | undefined;
+  showFormatChip?: boolean | undefined;
   durationSeconds: number;
   tint?: ArtworkTintId | undefined;
   isPlaying?: boolean | undefined;
@@ -686,6 +702,8 @@ export interface TrackRowProps {
   onStarToggle?: (() => void) | undefined;
   onToggleFavorite?: (() => void) | undefined;
   onAddToQueue?: (() => void) | undefined;
+  onOpenMenu?: (() => void) | undefined;
+  menuLabel?: string | undefined;
   trailingSlot?: ReactNode | undefined;
 }
 
@@ -702,6 +720,8 @@ export function TrackRow({
   sampleRateHz,
   bitsPerSample,
   bitrateKbps,
+  showInlineQualityBadge = false,
+  showFormatChip = false,
   durationSeconds,
   tint = 'amber',
   isPlaying = false,
@@ -712,15 +732,18 @@ export function TrackRow({
   onStarToggle,
   onToggleFavorite,
   onAddToQueue,
+  onOpenMenu,
+  menuLabel,
   trailingSlot,
 }: TrackRowProps) {
   const resolvedNum = trackNumber ?? index ?? 1;
   const resolvedCodec = codec ?? codecBadge;
-  const resolvedQualityChip = resolvedCodec
-    ? sampleRateHz && sampleRateHz > 0
-      ? `${resolvedCodec.toUpperCase()} · ${String(Math.round(sampleRateHz / 1000))} kHz`
-      : resolvedCodec.toUpperCase()
-    : null;
+  const resolvedQualityChip =
+    showFormatChip && resolvedCodec
+      ? sampleRateHz && sampleRateHz > 0
+        ? `${resolvedCodec.toUpperCase()} · ${String(Math.round(sampleRateHz / 1000))} kHz`
+        : resolvedCodec.toUpperCase()
+      : null;
   const resolvedHiRes =
     isHiRes ??
     isTrackHiRes({
@@ -735,7 +758,7 @@ export function TrackRow({
 
   return (
     <li
-      className={`group flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-[13px] transition-colors ${
+      className={`group flex items-center justify-between gap-2.5 sm:gap-3 rounded-xl px-2.5 sm:px-3 py-2 text-[13px] transition-colors ${
         isPlaying
           ? 'bg-white/[0.08]'
           : 'hover:bg-white/[0.05] even:bg-white/[0.015]'
@@ -756,10 +779,10 @@ export function TrackRow({
             <>
               <span className="group-hover:hidden">{String(resolvedNum)}</span>
               <span
-                className="hidden group-hover:inline text-white"
+                className="hidden group-hover:inline-flex items-center justify-center text-white"
                 aria-hidden="true"
               >
-                ▶
+                <PlayIcon className="w-3.5 h-3.5" />
               </span>
             </>
           )}
@@ -778,7 +801,7 @@ export function TrackRow({
             tint={tint}
             size="sm"
           />
-          <div className="min-w-0 flex-1 grid grid-cols-1 sm:grid-cols-[1.5fr_1fr_1fr] items-center gap-2">
+          <div className="min-w-0 flex-1 grid grid-cols-1 sm:grid-cols-[1.5fr_1fr_1fr] items-center gap-1 sm:gap-2">
             <div className="min-w-0 flex items-center gap-2">
               <p
                 className={`truncate font-medium transition-colors ${
@@ -787,7 +810,7 @@ export function TrackRow({
               >
                 {title}
               </p>
-              {resolvedHiRes ? (
+              {showInlineQualityBadge && resolvedHiRes ? (
                 <HiResBadge
                   active={isPlaying}
                   label={isPlaying ? 'HI-RES AKTIV' : 'HI-RES'}
@@ -799,7 +822,9 @@ export function TrackRow({
                 />
               ) : null}
             </div>
-            <p className="truncate text-studio-muted">{artist}</p>
+            <p className="truncate text-studio-muted text-xs sm:text-[13px]">
+              {artist}
+            </p>
             <p className="hidden truncate text-studio-muted sm:block">
               {album}
             </p>
@@ -807,7 +832,7 @@ export function TrackRow({
         </button>
       </div>
 
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
         {resolvedQualityChip ? (
           <span
             className={`sn-chip hidden sm:inline-flex ${
@@ -827,17 +852,13 @@ export function TrackRow({
             }
             active={resolvedStarred}
             onClick={handleStar}
+            className={
+              resolvedStarred
+                ? 'text-brand'
+                : 'sn-hover-reveal text-studio-muted opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+            }
           >
-            <span
-              aria-hidden="true"
-              className={`text-sm leading-none ${
-                resolvedStarred
-                  ? 'text-brand'
-                  : 'sn-hover-reveal text-studio-muted opacity-0 group-hover:opacity-100'
-              }`}
-            >
-              {resolvedStarred ? '♥' : '♡'}
-            </span>
+            <HeartIcon filled={resolvedStarred} className="w-4 h-4" />
           </IconButton>
         ) : null}
 
@@ -845,16 +866,23 @@ export function TrackRow({
           {formatDurationSeconds(durationSeconds)}
         </span>
 
-        {onAddToQueue && (
+        {onAddToQueue ? (
           <IconButton
             label={`${title} in die Warteschlange`}
             onClick={onAddToQueue}
           >
-            <span aria-hidden="true" className="text-xs font-medium">
-              +
-            </span>
+            <PlusIcon className="w-3.5 h-3.5" />
           </IconButton>
-        )}
+        ) : null}
+
+        {onOpenMenu ? (
+          <IconButton
+            label={menuLabel ?? `Optionen für ${title}`}
+            onClick={onOpenMenu}
+          >
+            <MoreHorizontalIcon className="w-4 h-4" />
+          </IconButton>
+        ) : null}
 
         {trailingSlot}
       </div>
@@ -877,12 +905,21 @@ export function List({
 }
 
 /* ==========================================================================
-   8. Sheet (Accessible Bottom Sheet with Safe-Area Padding & Escape Key)
+   8. Sheet (Accessible Bottom Sheet with Focus Trap, Eyebrow & Escape Key)
    ========================================================================== */
+function getFocusableElements(container: HTMLElement): HTMLElement[] {
+  return Array.from(
+    container.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ),
+  );
+}
+
 export interface SheetProps {
   open: boolean;
   onClose: () => void;
   title: string;
+  eyebrow?: string | null | undefined;
   tint?: ArtworkTintId | undefined;
   children: ReactNode;
 }
@@ -891,19 +928,55 @@ export function Sheet({
   open,
   onClose,
   title,
+  eyebrow = 'Aktuelle Wiedergabe',
   tint = 'amber',
   children,
 }: SheetProps) {
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
   useEffect(() => {
     if (!open) return;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+
+    const panel = sheetRef.current;
+    if (panel) {
+      const focusable = getFocusableElements(panel);
+      if (focusable[0]) {
+        focusable[0].focus();
+      } else {
+        panel.focus();
+      }
+    }
+
     function onKeyDown(e: globalThis.KeyboardEvent) {
       if (e.key === 'Escape') {
+        e.preventDefault();
         onClose();
+        return;
+      }
+      if (e.key === 'Tab' && sheetRef.current) {
+        const focusable = getFocusableElements(sheetRef.current);
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (!first || !last) return;
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     }
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
+      previousFocusRef.current?.focus();
     };
   }, [open, onClose]);
 
@@ -919,21 +992,27 @@ export function Sheet({
       }}
     >
       <div
+        ref={sheetRef}
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        tabIndex={-1}
         data-art-tint={tint}
-        className="sn-sheet p-5 sm:p-7"
+        className="sn-sheet p-5 sm:p-7 focus:outline-none"
       >
         <div className="sn-hairline-b flex items-center justify-between gap-4 pb-4">
-          <div>
-            <p className="sn-text-muted text-xs">Aktuelle Wiedergabe</p>
-            <h2 className="sn-text-primary text-base font-semibold">{title}</h2>
+          <div className="min-w-0">
+            {eyebrow ? (
+              <p className="sn-text-muted text-xs truncate">{eyebrow}</p>
+            ) : null}
+            <h2 className="sn-text-primary text-base font-semibold truncate">
+              {title}
+            </h2>
           </div>
           <Button
             variant="secondary"
             onClick={onClose}
-            ariaLabel="Player-Ansicht schließen"
+            ariaLabel={`${title} schließen`}
           >
             Schließen
           </Button>
@@ -1034,9 +1113,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 dismissToast(t.id);
               }}
             >
-              <span aria-hidden="true" className="text-xs">
-                ✕
-              </span>
+              <CloseIcon className="w-3.5 h-3.5" />
             </IconButton>
           </div>
         ))}
@@ -1048,7 +1125,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 export function useToast(): ToastContextValue {
   const ctx = useContext(ToastContext);
   if (!ctx) {
-    throw new Error('useToast must be used within a ToastProvider');
+    throw new ConfigError('useToast must be used within a ToastProvider');
   }
   return ctx;
 }
@@ -1245,6 +1322,186 @@ export function SectionHeader({
         <button type="button" className="sn-section-link" onClick={onAction}>
           {actionLabel}
         </button>
+      ) : null}
+    </div>
+  );
+}
+
+/* ==========================================================================
+   13. ConfirmDialog (Accessible Destructive & Confirmation Modal)
+   ========================================================================== */
+export interface ConfirmDialogProps {
+  open: boolean;
+  title: string;
+  description: string;
+  confirmLabel?: string | undefined;
+  cancelLabel?: string | undefined;
+  variant?: 'danger' | 'primary' | undefined;
+  busy?: boolean | undefined;
+  onConfirm: () => void;
+  onCancel: () => void;
+}
+
+export function ConfirmDialog({
+  open,
+  title,
+  description,
+  confirmLabel = 'Bestätigen',
+  cancelLabel = 'Abbrechen',
+  variant = 'danger',
+  busy = false,
+  onConfirm,
+  onCancel,
+}: ConfirmDialogProps) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const titleId = useId();
+  const descId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    if (dialogRef.current) {
+      const focusable = getFocusableElements(dialogRef.current);
+      if (focusable[0]) focusable[0].focus();
+      else dialogRef.current.focus();
+    }
+    function onKeyDown(e: globalThis.KeyboardEvent) {
+      if (e.key === 'Escape' && !busy) {
+        e.preventDefault();
+        onCancel();
+      } else if (e.key === 'Tab' && dialogRef.current) {
+        const focusable = getFocusableElements(dialogRef.current);
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (!first || !last) return;
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      previousFocusRef.current?.focus();
+    };
+  }, [open, busy, onCancel]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-[85] flex items-center justify-center bg-black/65 backdrop-blur-md p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !busy) {
+          onCancel();
+        }
+      }}
+    >
+      <div
+        ref={dialogRef}
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={descId}
+        tabIndex={-1}
+        className="w-full max-w-md rounded-2xl border border-[var(--sn-border-strong)] bg-[var(--sn-bg-elevated)] p-5 sm:p-6 shadow-2xl space-y-4 focus:outline-none"
+      >
+        <div className="space-y-1.5">
+          <h2 id={titleId} className="text-base font-bold text-white">
+            {title}
+          </h2>
+          <p id={descId} className="text-xs leading-relaxed text-studio-muted">
+            {description}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+          <Button variant="secondary" disabled={busy} onClick={onCancel}>
+            {cancelLabel}
+          </Button>
+          <Button variant={variant} disabled={busy} onClick={onConfirm}>
+            {busy ? 'Bitte warten…' : confirmLabel}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ==========================================================================
+   14. Disclosure (Progressive Disclosure Accordion for Studio & Onboarding)
+   ========================================================================== */
+export interface DisclosureProps {
+  title: string;
+  summary?: string | undefined;
+  defaultOpen?: boolean | undefined;
+  open?: boolean | undefined;
+  onOpenChange?: ((open: boolean) => void) | undefined;
+  children: ReactNode;
+  className?: string | undefined;
+}
+
+export function Disclosure({
+  title,
+  summary,
+  defaultOpen = false,
+  open: controlledOpen,
+  onOpenChange,
+  children,
+  className = '',
+}: DisclosureProps) {
+  const [internalOpen, setInternalOpen] = useState(defaultOpen);
+  const isControlled = controlledOpen !== undefined;
+  const isOpen = isControlled ? controlledOpen : internalOpen;
+  const contentId = useId();
+
+  function toggle() {
+    const next = !isOpen;
+    if (!isControlled) {
+      setInternalOpen(next);
+    }
+    onOpenChange?.(next);
+  }
+
+  return (
+    <div
+      className={`rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] overflow-hidden ${className}`.trim()}
+    >
+      <button
+        type="button"
+        aria-expanded={isOpen}
+        aria-controls={contentId}
+        onClick={toggle}
+        className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-white/[0.04] transition cursor-pointer"
+      >
+        <div className="min-w-0">
+          <p className="text-xs font-semibold text-white truncate">{title}</p>
+          {summary ? (
+            <p className="text-[11px] text-studio-muted truncate mt-0.5">
+              {summary}
+            </p>
+          ) : null}
+        </div>
+        <ChevronDownIcon
+          className={`w-4 h-4 shrink-0 text-studio-muted transition-transform duration-200 ${
+            isOpen ? 'rotate-180 text-white' : ''
+          }`}
+        />
+      </button>
+      {isOpen ? (
+        <div
+          id={contentId}
+          className="border-t border-[var(--sn-border-subtle)] p-4 space-y-3"
+        >
+          {children}
+        </div>
       ) : null}
     </div>
   );
