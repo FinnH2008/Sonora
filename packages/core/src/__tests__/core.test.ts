@@ -97,5 +97,24 @@ describe('@sonora/core', () => {
         trustedOrigins: ['http://127.0.0.1:4100'],
       }),
     ).toBe('http://127.0.0.1:4100/relay');
+
+    expect(() => validateExternalServiceUrl('https://localhost./api')).toThrow(
+      ValidationError,
+    );
+    expect(() => validateExternalServiceUrl('https://.')).toThrow(
+      ValidationError,
+    );
+    expect(() =>
+      validateExternalServiceUrl('https://[64:ff9b::1.2.3.4]/api'),
+    ).toThrow(ValidationError);
+    expect(() =>
+      validateExternalServiceUrl('https://[64:ff9b:1::1]/api'),
+    ).toThrow(ValidationError);
+    expect(() =>
+      validateExternalServiceUrl('https://[::127.0.0.1]/api'),
+    ).toThrow(ValidationError);
+    expect(() => validateExternalServiceUrl('https://[::7f00:1]/api')).toThrow(
+      ValidationError,
+    );
   });
 });

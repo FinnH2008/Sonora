@@ -1153,4 +1153,103 @@ describe('OpenSubsonic API adapter (/rest/*)', () => {
 
     await app.close();
   });
+
+  it('rejects session-cookie fallback on /rest/* and advertises serverVersion 1.2.0', async () => {
+    const config = parseEnvConfig({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      MUSIC_DIR: musicRoot,
+      DATA_DIR: tmpDir,
+      COVER_CACHE_DIR: coverCacheDir,
+      TRANSCODE_CACHE_DIR: transcodeCacheDir,
+      SETUP_TOKEN_REQUIRED: 'false',
+    });
+
+    const app = await buildServer({
+      config,
+      db,
+      argon2Params: TEST_ARGON2ID_PARAMS,
+    });
+
+    const setupRes = await app.inject({
+      method: 'POST',
+      url: '/api/setup',
+      payload: {
+        username: 'admin',
+        password: 'AdminPassword123!',
+      },
+    });
+    expect(setupRes.statusCode).toBe(201);
+    const sessionCookie = setupRes.cookies.find(
+      (c) => c.name === 'sonora_session',
+    );
+    const csrfCookie = setupRes.cookies.find((c) => c.name === 'sonora_csrf');
+    const cookieHeader = `sonora_session=${String(sessionCookie?.value)}; sonora_csrf=${String(csrfCookie?.value)}`;
+
+    const keyRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/api-keys',
+      headers: {
+        cookie: cookieHeader,
+        'x-csrf-token': String(csrfCookie?.value),
+      },
+      payload: { label: 'Subsonic Check Key' },
+    });
+    expect(keyRes.statusCode).toBe(201);
+    const { apiKey } = keyRes.json<{ apiKey: string }>();
+
+    // Cookie alone must NOT authenticate OpenSubsonic /rest/* endpoints
+    const cookieOnlyPing = await app.inject({
+      method: 'GET',
+      url: '/rest/ping?f=json',
+      headers: {
+        cookie: `sonora_session=${String(sessionCookie?.value)}`,
+      },
+    });
+    expect(cookieOnlyPing.statusCode).toBe(200);
+    const cookieOnlyBody = cookieOnlyPing.json<SubsonicJsonEnvelope>();
+    expect(cookieOnlyBody['subsonic-response'].status).toBe('failed');
+    expect(cookieOnlyBody['subsonic-response'].error?.code).toBe(10);
+    expect(cookieOnlyBody['subsonic-response'].serverVersion).toBe('1.2.0');
+
+    // Explicit apiKey, Bearer token, X-API-Key header, and u+p succeed
+    const queryKeyRes = await app.inject({
+      method: 'GET',
+      url: `/rest/ping?apiKey=${encodeURIComponent(apiKey)}&f=json`,
+    });
+    expect(
+      queryKeyRes.json<SubsonicJsonEnvelope>()['subsonic-response'],
+    ).toMatchObject({
+      status: 'ok',
+      serverVersion: '1.2.0',
+    });
+
+    const bearerRes = await app.inject({
+      method: 'GET',
+      url: '/rest/ping?f=json',
+      headers: { authorization: `Bearer ${apiKey}` },
+    });
+    expect(
+      bearerRes.json<SubsonicJsonEnvelope>()['subsonic-response'].status,
+    ).toBe('ok');
+
+    const headerKeyRes = await app.inject({
+      method: 'GET',
+      url: '/rest/ping?f=json',
+      headers: { 'x-api-key': apiKey },
+    });
+    expect(
+      headerKeyRes.json<SubsonicJsonEnvelope>()['subsonic-response'].status,
+    ).toBe('ok');
+
+    const passwordRes = await app.inject({
+      method: 'GET',
+      url: '/rest/ping?u=admin&p=AdminPassword123!&f=json',
+    });
+    expect(
+      passwordRes.json<SubsonicJsonEnvelope>()['subsonic-response'].status,
+    ).toBe('ok');
+
+    await app.close();
+  });
 });

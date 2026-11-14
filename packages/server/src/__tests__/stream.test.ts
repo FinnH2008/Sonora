@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   parseEnvConfig,
   RangeNotSatisfiableError,
+  RateLimitError,
   ValidationError,
 } from '@sonora/core';
 import {
@@ -517,5 +518,43 @@ describe('@sonora/server audio streaming & transcoding', () => {
     releaseFirst();
 
     await app.close();
+  });
+
+  it('rejects semaphore queue overflow with RateLimitError and maintains accurate TranscodeCache totalSizeBytes', async () => {
+    const sem = new AsyncSemaphore(1, 1);
+    const rel1 = await sem.acquire();
+    const waitPromise = sem.acquire();
+    await expect(sem.acquire()).rejects.toBeInstanceOf(RateLimitError);
+    rel1();
+    const rel2 = await waitPromise;
+    rel2();
+
+    const cacheDir = makeTempDir('sonora-tc-size-');
+    const cache = new TranscodeCache(cacheDir, 10_000);
+    const key1 = '1'.repeat(64);
+    const key2 = '2'.repeat(64);
+
+    const tmp1 = cache.createTempFilePath(key1, 'mp3');
+    fs.writeFileSync(tmp1, Buffer.alloc(400, 1));
+    const hit1 = cache.commitTempFile(key1, 'mp3', tmp1);
+    expect(hit1?.sizeBytes).toBe(400);
+    expect(cache.getStats().totalSizeBytes).toBe(400);
+
+    // Re-reading via get() when file size grew externally updates totalSizeBytes delta accurately
+    fs.writeFileSync(hit1?.filePath ?? '', Buffer.alloc(650, 2));
+    const refreshed = cache.get(key1);
+    expect(refreshed?.sizeBytes).toBe(650);
+    expect(cache.getStats().totalSizeBytes).toBe(650);
+
+    const tmp2 = cache.createTempFilePath(key2, 'mp3');
+    fs.writeFileSync(tmp2, Buffer.alloc(350, 3));
+    cache.commitTempFile(key2, 'mp3', tmp2);
+    expect(cache.getStats().totalSizeBytes).toBe(1000);
+
+    // Re-committing same key adjusts size without double counting
+    const tmp1Replace = cache.createTempFilePath(key1, 'mp3');
+    fs.writeFileSync(tmp1Replace, Buffer.alloc(250, 4));
+    cache.commitTempFile(key1, 'mp3', tmp1Replace);
+    expect(cache.getStats().totalSizeBytes).toBe(600);
   });
 });

@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { NotFoundError, parseEnvConfig } from '@sonora/core';
+import { ForbiddenError, NotFoundError, parseEnvConfig } from '@sonora/core';
 import {
   createDatabase,
   createRepositories,
@@ -18,7 +18,10 @@ import { resolveCoverVariantPath } from '../api-v1.js';
 import { buildServer } from '../app.js';
 import { SESSION_COOKIE_NAME } from '../auth.js';
 import { TEST_ARGON2ID_PARAMS } from '../crypto.js';
-import { LibrarySyncService } from '../library-sync.js';
+import {
+  assertAllowedMediaDirectoryPath,
+  LibrarySyncService,
+} from '../library-sync.js';
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(currentDir, '../../../..');
@@ -914,6 +917,119 @@ describe('Phase 10 & 11: First-Run Onboarding E2E, Admin Area, Security Hardenin
       watchedLibrariesCount: 0,
       scheduleIntervalMinutes: 15,
     });
+
+    await app.close();
+  });
+
+  it('blocks filesystem root, sensitive system dirs, dangling symlinks targeting /etc, and case-insensitive secret setting suffixes', async () => {
+    for (const forbidden of [
+      '/',
+      'C:\\',
+      '/lib',
+      '/lib64',
+      '/run',
+      '/var/cache',
+      '/var/run',
+    ]) {
+      expect(() => assertAllowedMediaDirectoryPath(forbidden)).toThrow(
+        ForbiddenError,
+      );
+    }
+
+    const tmpRoot = makeTempDir('sonora-hardening-');
+    const mediaRoot = path.join(tmpRoot, 'music');
+    fs.mkdirSync(mediaRoot, { recursive: true });
+    const danglingEtcLink = path.join(tmpRoot, 'dangling-etc-link');
+    fs.symlinkSync('/etc/nonexistent-sonora-subdir', danglingEtcLink);
+
+    const config = parseEnvConfig({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_PATH: ':memory:',
+      MEDIA_ROOT: mediaRoot,
+      COVER_CACHE_DIR: path.join(tmpRoot, 'covers'),
+      TRANSCODE_CACHE_DIR: path.join(tmpRoot, 'transcode'),
+      RENDER_CACHE_DIR: path.join(tmpRoot, 'render'),
+    });
+    activeDb = createDatabase(':memory:');
+    runMigrations(activeDb);
+    const repos = createRepositories(activeDb);
+
+    const app = await buildServer({
+      config,
+      db: activeDb,
+      staticDir: '/non-existent-static-dir',
+      argon2Params: TEST_ARGON2ID_PARAMS,
+    });
+
+    const setupRes = await app.inject({
+      method: 'POST',
+      url: '/api/setup',
+      payload: { username: 'secrootadmin', password: 'StrongPassword!2026' },
+    });
+    expect(setupRes.statusCode).toBe(201);
+    const adminCookie =
+      extractCookieValue(setupRes.headers['set-cookie'], SESSION_COOKIE_NAME) ??
+      '';
+
+    // Dangling symlink pointing under /etc must be rejected with 403
+    const createDanglingLib = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/libraries',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+      payload: {
+        name: 'Dangling Escape',
+        rootPath: danglingEtcLink,
+      },
+    });
+    expect(createDanglingLib.statusCode).toBe(403);
+
+    // Mixed-case secret settings ending in .apiKey / .Password must be redacted on PUT & GET
+    const putBackupKey = await app.inject({
+      method: 'PUT',
+      url: '/api/v1/admin/settings/backup.apiKey',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+      payload: { value: 'backup-secret-123' },
+    });
+    expect(putBackupKey.statusCode).toBe(200);
+    expect(putBackupKey.json().setting.value).toBe('[REDACTED]');
+
+    const putSmtpPass = await app.inject({
+      method: 'PUT',
+      url: '/api/v1/admin/settings/smtp.Password',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+      payload: { value: 'smtp-secret-456' },
+    });
+    expect(putSmtpPass.statusCode).toBe(200);
+    expect(putSmtpPass.json().setting.value).toBe('[REDACTED]');
+
+    const listSettingsRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/admin/settings',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+    });
+    expect(listSettingsRes.statusCode).toBe(200);
+    const allSettings = listSettingsRes.json().settings as Array<{
+      key: string;
+      value: unknown;
+    }>;
+    expect(allSettings.find((s) => s.key === 'backup.apiKey')?.value).toBe(
+      '[REDACTED]',
+    );
+    expect(allSettings.find((s) => s.key === 'smtp.Password')?.value).toBe(
+      '[REDACTED]',
+    );
+
+    const preservePassRes = await app.inject({
+      method: 'PUT',
+      url: '/api/v1/admin/settings/smtp.Password',
+      cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+      payload: { value: '[REDACTED]' },
+    });
+    expect(preservePassRes.statusCode).toBe(200);
+    expect(repos.settings.getSetting('smtp.Password').value).toBe(
+      'smtp-secret-456',
+    );
 
     await app.close();
   });

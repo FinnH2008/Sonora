@@ -25,6 +25,7 @@ import {
   buildEffectRenderFfmpegArgs,
   buildPresetFfmpegFilterChain,
   EffectRenderCache,
+  EffectRenderManager,
   generateProceduralImpulseResponseWav,
   sanitizeRenderedDownloadFilename,
 } from '../effect-render.js';
@@ -635,6 +636,105 @@ describe('@sonora/server effect-render (ffmpeg server-side preset rendering)', (
     );
     expect(subsonicFormatPresetRes.headers['content-type']).toBe('audio/mpeg');
 
+    await app.close();
+  });
+
+  it('serves HEAD /api/v1/tracks/:id/render on cache miss without spawning ffmpeg and shuts down cleanly', async () => {
+    const libraryDir = makeTempDir('sonora-fx-head-lib-');
+    const cacheDir = makeTempDir('sonora-fx-head-cache-');
+
+    const wavBytes = createToneWavBuffer(300, 22050, 440, 0.5);
+    const wavPath = path.join(libraryDir, 'head-test.wav');
+    fs.writeFileSync(wavPath, wavBytes);
+    const stat = fs.statSync(wavPath);
+    const fileSha256 = crypto
+      .createHash('sha256')
+      .update(wavBytes)
+      .digest('hex');
+
+    const config = parseEnvConfig({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_PATH: ':memory:',
+      MEDIA_ROOT: libraryDir,
+      COVER_CACHE_DIR: makeTempDir('sonora-fx-head-cov-'),
+      TRANSCODE_CACHE_DIR: makeTempDir('sonora-fx-head-tc-'),
+      RENDER_CACHE_DIR: cacheDir,
+    });
+
+    activeDb = createDatabase(':memory:');
+    runMigrations(activeDb);
+    const repos = createRepositories(activeDb);
+
+    const lib = repos.libraries.createLibrary({
+      name: 'HEAD Test Library',
+      rootPath: libraryDir,
+    });
+    const track = repos.catalog.upsertTrack({
+      libraryId: lib.id,
+      title: 'Head Probe Tone',
+      trackNumber: 1,
+      discNumber: 1,
+      durationMs: 300,
+      filePath: wavPath,
+      fileSizeBytes: stat.size,
+      fileMtimeMs: Math.floor(stat.mtimeMs),
+      fileHashSha256: fileSha256,
+      codec: 'wav',
+      container: 'wav',
+      sampleRateHz: 22050,
+      channels: 2,
+    });
+
+    const renderCache = new EffectRenderCache(cacheDir, 1024 * 1024);
+    const renderQueue = new BoundedRenderQueue(1, 4);
+    const effectRenderManager = new EffectRenderManager({
+      cache: renderCache,
+      queue: renderQueue,
+      repos,
+      ffmpegBinary: '/nonexistent/ffmpeg-binary',
+    });
+
+    const app = await buildServer({
+      config,
+      db: activeDb,
+      staticDir: '/non-existent-static-dir',
+      argon2Params: TEST_ARGON2ID_PARAMS,
+      effectRenderCache: renderCache,
+      effectRenderQueue: renderQueue,
+      effectRenderManager,
+      ffmpegBinary: '/nonexistent/ffmpeg-binary',
+    });
+
+    const setupRes = await app.inject({
+      method: 'POST',
+      url: '/api/setup',
+      payload: {
+        username: 'headadmin',
+        password: 'HeadAdminPassword!123',
+      },
+    });
+    expect(setupRes.statusCode).toBe(201);
+    const cookieVal = extractCookieValue(
+      setupRes.headers['set-cookie'],
+      SESSION_COOKIE_NAME,
+    );
+    expect(cookieVal).toBeTruthy();
+
+    const headRes = await app.inject({
+      method: 'HEAD',
+      url: `/api/v1/tracks/${track.id}/render?preset=nightcore&format=wav`,
+      headers: {
+        cookie: `${SESSION_COOKIE_NAME}=${String(cookieVal)}`,
+      },
+    });
+    expect(headRes.statusCode).toBe(200);
+    expect(headRes.headers['x-sonora-render-cache']).toBe('MISS');
+    expect(headRes.headers['x-sonora-render-preset']).toBe('nightcore');
+    expect(headRes.headers['content-type']).toBe('audio/wav');
+    expect(headRes.rawPayload.length).toBe(0);
+
+    await expect(effectRenderManager.shutdown(500)).resolves.toBeUndefined();
     await app.close();
   });
 });

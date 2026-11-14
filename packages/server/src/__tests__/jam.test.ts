@@ -922,4 +922,162 @@ describe('Prompt 16: Shared Listening Sessions (Jam)', () => {
       db.close();
     }
   });
+
+  it('prevents Party guestId token leaks across guests and closes active SSE streams promptly during app.close()', async () => {
+    const trackPath = path.join(mediaRoot, '01 - Teardown Beat.wav');
+    writeSyntheticAudioFile(trackPath, {
+      title: 'Teardown Beat',
+      artists: ['Sync Test'],
+      album: 'SSE Album',
+      trackNumber: 1,
+      year: 2025,
+      genres: ['Electronic'],
+      durationMs: 30_000,
+    });
+
+    const db = createDatabase(':memory:');
+    runMigrations(db);
+    const repos = createRepositories(db);
+    const lib = repos.libraries.createLibrary({
+      name: 'Teardown Lib',
+      rootPath: mediaRoot,
+      isEnabled: true,
+    });
+    await scanLibrary(repos, lib.id, { coverCacheDir });
+
+    const tracks = repos.catalog.listActiveTracks();
+    const firstTrack = tracks[0];
+    if (!firstTrack) {
+      throw new Error('Expected indexed track');
+    }
+
+    const config = parseEnvConfig({
+      NODE_ENV: 'test',
+      PORT: '3000',
+      HOST: '127.0.0.1',
+      LOG_LEVEL: 'silent',
+      DATABASE_PATH: ':memory:',
+      MEDIA_ROOT: mediaRoot,
+      COVER_CACHE_DIR: coverCacheDir,
+      TRANSCODE_CACHE_DIR: transcodeCacheDir,
+      SETUP_TOKEN_REQUIRED: 'false',
+      AUDIO_ANALYSIS_ENABLED: 'false',
+    });
+
+    const app = await buildServer({
+      config,
+      db,
+      argon2Params: TEST_ARGON2ID_PARAMS,
+    });
+
+    try {
+      const address = await app.listen({ port: 0, host: '127.0.0.1' });
+
+      const setupRes = await app.inject({
+        method: 'POST',
+        url: '/api/setup',
+        payload: { username: 'ssehost', password: 'HostPassword!123' },
+      });
+      expect(setupRes.statusCode).toBe(201);
+      const rawCookie = setupRes.headers['set-cookie'];
+      const hostCookieStr = Array.isArray(rawCookie)
+        ? (rawCookie[0] ?? '')
+        : (rawCookie ?? '');
+
+      const createRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/jams',
+        headers: { cookie: hostCookieStr },
+        payload: {
+          name: 'Guest Isolation Party',
+          initialTrackIds: [firstTrack.id],
+          currentTrackId: firstTrack.id,
+        },
+      });
+      expect(createRes.statusCode).toBe(201);
+      const jam = (createRes.json() as { session: JamSession }).session;
+
+      // Two party guests join: neither must observe the other's guestId in session.partyGuests
+      const joinARes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/party/${jam.inviteCode}/join`,
+        payload: { nickname: 'Guest Alpha' },
+      });
+      expect(joinARes.statusCode).toBe(200);
+      const bodyA = joinARes.json() as {
+        session: JamSession;
+        guest: { guestId: string };
+      };
+      expect(bodyA.session.partyGuests?.map((g) => g.guestId)).toEqual([
+        bodyA.guest.guestId,
+      ]);
+
+      const joinBRes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/party/${jam.inviteCode}/join`,
+        payload: { nickname: 'Guest Beta' },
+      });
+      expect(joinBRes.statusCode).toBe(200);
+      const bodyB = joinBRes.json() as {
+        session: JamSession;
+        guest: { guestId: string };
+      };
+      expect(bodyB.session.partyGuests?.map((g) => g.guestId)).toEqual([
+        bodyB.guest.guestId,
+      ]);
+
+      // Polling /state with A's guestId only shows A; without guestId shows []
+      const stateARes = await app.inject({
+        method: 'GET',
+        url: `/api/v1/party/${jam.inviteCode}/state?guestId=${encodeURIComponent(bodyA.guest.guestId)}`,
+      });
+      expect(stateARes.statusCode).toBe(200);
+      expect(
+        (stateARes.json() as { session: JamSession }).session.partyGuests?.map(
+          (g) => g.guestId,
+        ),
+      ).toEqual([bodyA.guest.guestId]);
+
+      const anonStateRes = await app.inject({
+        method: 'GET',
+        url: `/api/v1/party/${jam.inviteCode}/state`,
+      });
+      expect(anonStateRes.statusCode).toBe(200);
+      expect(
+        (anonStateRes.json() as { session: JamSession }).session.partyGuests,
+      ).toEqual([]);
+
+      // Guest action also keeps partyGuests filtered strictly to the acting guest
+      const actionARes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/party/${jam.inviteCode}/action`,
+        payload: {
+          guestId: bodyA.guest.guestId,
+          action: 'add_track',
+          trackId: firstTrack.id,
+        },
+      });
+      expect(actionARes.statusCode).toBe(200);
+      expect(
+        (actionARes.json() as { session: JamSession }).session.partyGuests?.map(
+          (g) => g.guestId,
+        ),
+      ).toEqual([bodyA.guest.guestId]);
+
+      // Connect live SSE client and verify app.close() tears down promptly via preClose hook
+      const sseClient = collectSseEvents(
+        `${address}/api/v1/jams/${jam.id}/events`,
+        hostCookieStr,
+      );
+      await sseClient.waitForEvent((ev) => ev.type === 'jam:init');
+
+      const startedCloseAt = Date.now();
+      await Promise.all([app.close(), sseClient.waitForClose(2000)]);
+      expect(Date.now() - startedCloseAt).toBeLessThan(1500);
+      sseClient.close();
+    } finally {
+      await app.close().catch(() => undefined);
+      db.close();
+    }
+  });
 });

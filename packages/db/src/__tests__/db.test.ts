@@ -169,4 +169,42 @@ describe('@sonora/db migrations', () => {
       ValidationError,
     );
   });
+
+  it('sanitizes FTS5 metacharacters and null bytes in catalog.searchTracks without SQLite syntax errors', () => {
+    const db = createDatabase(':memory:');
+    runMigrations(db);
+    const repos = createRepositories(db);
+
+    const library = repos.libraries.createLibrary({
+      name: 'FTS Guard Lib',
+      rootPath: '/tmp/fts-guard',
+      isEnabled: true,
+    });
+    const artist = repos.catalog.upsertArtist({ name: 'Alpha Artist' });
+    const album = repos.catalog.upsertAlbum({
+      title: 'First Record',
+      albumArtistId: artist.id,
+    });
+    repos.catalog.upsertTrack({
+      libraryId: library.id,
+      albumId: album.id,
+      primaryArtistId: artist.id,
+      title: 'Alpha Song',
+      trackNumber: 1,
+      discNumber: 1,
+      durationMs: 120_000,
+      filePath: '/tmp/fts-guard/01.wav',
+      fileSizeBytes: 1024,
+      fileMtimeMs: 1_700_000_000_000,
+      fileHashSha256: 'a'.repeat(64),
+      codec: 'wav',
+      container: 'WAVE',
+    });
+
+    const results = repos.catalog.searchTracks('Alpha\0 "Song"*');
+    expect(results.map((t) => t.title)).toEqual(['Alpha Song']);
+    expect(repos.catalog.searchTracks('\0""**\'')).toEqual([]);
+
+    db.close();
+  });
 });
