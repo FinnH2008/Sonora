@@ -48,7 +48,7 @@ WORKDIR /app
 RUN apt-get update && \
     apt-get install -y --no-install-recommends ffmpeg ca-certificates && \
     rm -rf /var/lib/apt/lists/* && \
-    mkdir -p /data /data/transcode-cache /data/covers /data/render-cache /music /media /mnt && \
+    mkdir -p /app/packages/core /app/packages/db /app/packages/scanner /app/packages/subsonic /app/packages/server /app/packages/web /data /data/transcode-cache /data/covers /data/render-cache /music /media /mnt && \
     chown -R node:node /app /data /music /media /mnt
 
 ENV NODE_ENV=production \

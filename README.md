@@ -123,32 +123,43 @@ pnpm dev
 
 Alle Umgebungsvariablen werden beim Start durch `EnvConfigSchema` in `@sonora/core` validiert. Siehe [`.env.example`](./.env.example).
 
-| Variable                      | Standardwert               | Beschreibung                                                                                                 |
-| :---------------------------- | :------------------------- | :----------------------------------------------------------------------------------------------------------- |
-| `APP_NAME`                    | `"Sonora"`                 | Zentraler Anwendungsname für UI, OpenAPI und `/healthz`.                                                     |
-| `NODE_ENV`                    | `"development"`            | `development`, `production` oder `test` (`production` aktiviert `Secure`-Cookies & `HSTS`).                  |
-| `HOST`                        | `"0.0.0.0"`                | HTTP-Bind-Adresse.                                                                                           |
-| `PORT`                        | `3000`                     | HTTP-Port.                                                                                                   |
-| `TRUST_PROXY`                 | `"false"`                  | Auf `"true"` setzen, wenn Sonora hinter einem Reverse-Proxy (Caddy, Nginx, Traefik) läuft.                   |
-| `ALLOW_INSECURE_LAN_COOKIES`  | `"false"`                  | Opt-in für HTTP-LAN-Betrieb (z. B. Portainer `http://<LAN-IP>:3000`); deaktiviert `Secure` & `HSTS`.         |
-| `DATABASE_PATH`               | `"./data/sonora.db"`       | Pfad zur SQLite-Datenbankdatei (in Docker: `/data/sonora.db`).                                               |
-| `MEDIA_ROOT`                  | `"./music"`                | Wurzelverzeichnis für Musikdateien (in Docker: `/music`).                                                    |
-| `EXTRA_MEDIA_ROOTS`           | `""`                       | Komma-/Semikolon-getrennte Liste zusätzlicher gemounteter Medienordner (z. B. `/media/flac,/mnt/nas`).       |
-| `AUTO_CREATE_DEFAULT_LIBRARY` | `"true"`                   | Registriert & scannt beim Start automatisch ein lesbares Mount-Volume, falls noch keine Mediathek existiert. |
-| `FS_WATCHER_ENABLED`          | `"true"`                   | Aktiviert den nativen `fs.watch`-Live-Watcher (`LibrarySyncService`) für inkrementelle Auto-Scans.           |
-| `FS_WATCHER_DEBOUNCE_MS`      | `4000`                     | Debounce-Verzögerung des Watchers vor Auslösen des Auto-Scans in Millisekunden (`500–300000`).               |
-| `MUSIC_HOST_PATH`             | `"./music"`                | Host-Pfad für `docker-compose.yml`, der nach `/music:ro` gemountet wird.                                     |
-| `SETUP_TOKEN_REQUIRED`        | `"false"`                  | Wenn `"true"`, wird beim allerersten Start ein Einmal-Setup-Token im Server-Log ausgegeben.                  |
-| `SESSION_TTL_HOURS`           | `168`                      | Gültigkeitsdauer von Browser-Sessions in Stunden (`168` = 7 Tage).                                           |
-| `MAX_CONCURRENT_TRANSCODES`   | `2`                        | Maximale Anzahl gleichzeitiger `ffmpeg`-Transkodierungsprozesse (`1–32`).                                    |
-| `TRANSCODE_CACHE_DIR`         | `"./data/transcode-cache"` | Verzeichnis für den Transcode-LRU-Cache (in Docker: `/data/transcode-cache`).                                |
-| `TRANSCODE_CACHE_MAX_BYTES`   | `536870912`                | Maximale Größe des Transcode-Caches in Bytes (`512 MiB`).                                                    |
-| `COVER_CACHE_DIR`             | `"./data/covers"`          | Verzeichnis für extrahierte Cover-Thumbnails (in Docker: `/data/covers`).                                    |
-| `RENDER_CACHE_DIR`            | `"./data/render-cache"`    | Verzeichnis für gerenderte DSP-Preset-Audiodateien (in Docker: `/data/render-cache`).                        |
-| `AUDIO_ANALYSIS_ENABLED`      | `"true"`                   | Aktiviert die Hintergrund-Audioanalyse (BPM, Tonart, LUFS, 24-D-Embeddings).                                 |
-| `LRCLIB_ENABLED`              | `"true"`                   | Aktiviert den optionalen Abruf synchronisierter Liedtexte über LRCLIB (mit SQLite-Cache).                    |
-| `AI_PLAYLISTS_ENABLED`        | `"false"`                  | Aktiviert natürliche Sprach-Playlists über einen lokalen OpenAI-kompatiblen Endpunkt (z. B. Ollama).         |
-| `METRICS_ENABLED`             | `"false"`                  | Stellt bei `"true"` Prometheus-Metriken unter `GET /metrics` bereit.                                         |
+| Variable                      | Standardwert                     | Beschreibung                                                                                                 |
+| :---------------------------- | :------------------------------- | :----------------------------------------------------------------------------------------------------------- |
+| `APP_NAME`                    | `"Sonora"`                       | Zentraler Anwendungsname für UI, OpenAPI und `/healthz`.                                                     |
+| `NODE_ENV`                    | `"development"`                  | `development`, `production` oder `test` (`production` aktiviert `Secure`-Cookies & `HSTS`).                  |
+| `HOST`                        | `"0.0.0.0"`                      | HTTP-Bind-Adresse.                                                                                           |
+| `PORT`                        | `3000`                           | HTTP-Port.                                                                                                   |
+| `TRUST_PROXY`                 | `"false"`                        | Auf `"true"` setzen, wenn Sonora hinter einem Reverse-Proxy (Caddy, Nginx, Traefik) läuft.                   |
+| `ALLOW_INSECURE_LAN_COOKIES`  | `"false"`                        | Opt-in für HTTP-LAN-Betrieb (z. B. Portainer `http://<LAN-IP>:3000`); deaktiviert `Secure` & `HSTS`.         |
+| `DATABASE_PATH`               | `"./data/sonora.db"`             | Pfad zur SQLite-Datenbankdatei (in Docker: `/data/sonora.db`).                                               |
+| `MEDIA_ROOT`                  | `"./music"`                      | Wurzelverzeichnis für Musikdateien (in Docker: `/music`).                                                    |
+| `EXTRA_MEDIA_ROOTS`           | `""`                             | Komma-/Semikolon-getrennte Liste zusätzlicher gemounteter Medienordner (z. B. `/media/flac,/mnt/nas`).       |
+| `AUTO_CREATE_DEFAULT_LIBRARY` | `"true"`                         | Registriert & scannt beim Start automatisch ein lesbares Mount-Volume, falls noch keine Mediathek existiert. |
+| `FS_WATCHER_ENABLED`          | `"true"`                         | Aktiviert den nativen `fs.watch`-Live-Watcher (`LibrarySyncService`) für inkrementelle Auto-Scans.           |
+| `FS_WATCHER_DEBOUNCE_MS`      | `4000`                           | Debounce-Verzögerung des Watchers vor Auslösen des Auto-Scans in Millisekunden (`500–300000`).               |
+| `MUSIC_HOST_PATH`             | `"./music"`                      | Host-Pfad für `docker-compose.yml`, der nach `/music:ro` gemountet wird.                                     |
+| `LOG_LEVEL`                   | `"info"`                         | Pino Log-Level: `fatal`, `error`, `warn`, `info`, `debug`, `trace` oder `silent`.                            |
+| `SETUP_TOKEN_REQUIRED`        | `"false"`                        | Wenn `"true"`, wird beim allerersten Start ein Einmal-Setup-Token im Server-Log ausgegeben.                  |
+| `SESSION_TTL_HOURS`           | `168`                            | Gültigkeitsdauer von Browser-Sessions in Stunden (`1–8760`, Standard `168` = 7 Tage).                        |
+| `MAX_CONCURRENT_TRANSCODES`   | `2`                              | Maximale Anzahl gleichzeitiger `ffmpeg`-Transkodierungsprozesse (`1–32`).                                    |
+| `TRANSCODE_CACHE_DIR`         | `"./data/transcode-cache"`       | Verzeichnis für den Transcode-LRU-Cache (in Docker: `/data/transcode-cache`).                                |
+| `TRANSCODE_CACHE_MAX_BYTES`   | `536870912`                      | Maximale Größe des Transcode-Caches in Bytes (`512 MiB`, `0` = Cache deaktiviert).                           |
+| `COVER_CACHE_DIR`             | `"./data/covers"`                | Verzeichnis für extrahierte Cover-Thumbnails (in Docker: `/data/covers`).                                    |
+| `MAX_CONCURRENT_RENDERS`      | `2`                              | Maximale Anzahl gleichzeitiger serverseitiger `ffmpeg`-Effekt-Renderings (`1–32`).                           |
+| `MAX_RENDER_QUEUE_SIZE`       | `16`                             | Maximale Größe der Warteschlange für serverseitige DSP-Effekt-Renderings (`1–256`).                          |
+| `RENDER_CACHE_DIR`            | `"./data/render-cache"`          | Verzeichnis für gerenderte DSP-Preset-Audiodateien (in Docker: `/data/render-cache`).                        |
+| `RENDER_CACHE_MAX_BYTES`      | `536870912`                      | Maximale Größe des Effekt-Render-LRU-Caches in Bytes (`512 MiB`, `0` = flüchtige Einzelauslieferung).        |
+| `AUDIO_ANALYSIS_ENABLED`      | `"true"`                         | Aktiviert die Hintergrund-Audioanalyse (BPM, Tonart, LUFS, 24-D-Embeddings).                                 |
+| `AUDIO_ANALYSIS_THROTTLE_MS`  | `50`                             | Pause in Millisekunden zwischen analysierten Tracks (`0–60000`) zur CPU-Entlastung.                          |
+| `ESSENTIA_BINARY_PATH`        | `""`                             | Optionaler Pfad zum nativen `essentia_streaming_extractor_music`-Binary (`AGPL-3.0`).                        |
+| `LRCLIB_ENABLED`              | `"true"`                         | Aktiviert den optionalen Abruf synchronisierter Liedtexte über LRCLIB (mit SQLite-Cache).                    |
+| `LRCLIB_BASE_URL`             | `"https://lrclib.net"`           | Basis-URL für den LRCLIB-Liedtextdienst (`http`/`https`, SSRF-validiert).                                    |
+| `LISTENBRAINZ_BASE_URL`       | `"https://api.listenbrainz.org"` | Standard-Basis-URL für ListenBrainz-Scrobbling (`http`/`https`, SSRF-validiert).                             |
+| `AI_PLAYLISTS_ENABLED`        | `"false"`                        | Aktiviert natürliche Sprach-Playlists über einen lokalen OpenAI-kompatiblen Endpunkt (z. B. Ollama).         |
+| `AI_LLM_BASE_URL`             | `"http://127.0.0.1:11434/v1"`    | Basis-URL des OpenAI-kompatiblen LLM-Endpunkts für KI-Playlists.                                             |
+| `AI_LLM_MODEL`                | `"llama3.2"`                     | Modellname für KI-Playlist-Übersetzungen auf dem konfigurierten LLM-Endpunkt.                                |
+| `AI_LLM_TIMEOUT_MS`           | `15000`                          | Zeitlimit pro LLM-Anfrage in Millisekunden (`500–120000`).                                                   |
+| `METRICS_ENABLED`             | `"false"`                        | Stellt bei `"true"` Prometheus-Metriken unter `GET /metrics` bereit.                                         |
 
 ---
 

@@ -35,14 +35,15 @@ When `?format=raw` (the default):
 
 ## 4. Transcoding (`ffmpeg`) & Bounded Concurrency
 
-Clients can request on-the-fly transcoding via `?format=opus|mp3|aac&maxBitrate=<32..320>`:
+Clients can request lossless passthrough or on-the-fly transcoding via `?format=raw|flac|hires|opus|mp3|aac&maxBitrate=<32..9216>`:
 
-- **Profiles**:
-  - `opus`: `libopus` in Ogg container (`audio/ogg; codecs=opus`, default `128k` VBR).
-  - `mp3`: `libmp3lame` (`audio/mpeg`, default `192k`).
-  - `aac`: `aac` in fragmented MP4 (`audio/mp4`, default `128k`, `-movflags frag_keyframe+empty_moov+default_base_moof`).
-- **Command Injection Prevention**: `buildFfmpegArgs` returns an explicit `string[]` passed to `child_process.spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe'] })` (`shell: false`). All source metadata tags and embedded cover video streams (`-vn -map_metadata -1`) are stripped from transcoded streams.
-- **Bounded Concurrency (`AsyncSemaphore`)**: Concurrent `ffmpeg` processes are capped by `MAX_CONCURRENT_TRANSCODES` (default `2`). Additional requests queue asynchronously until a slot opens.
+- **Profiles (`TRANSCODE_PROFILES`)**:
+  - `opus`: `libopus` in Ogg container (`audio/ogg; codecs=opus`, default `256k` VBR, max `512k`, `libopus` capped at `510k`).
+  - `mp3`: `libmp3lame` (`audio/mpeg`, default `320k`, max `320k`).
+  - `aac`: `aac` in fragmented MP4 (`audio/mp4`, default `256k`, max `512k`, `-movflags frag_keyframe+empty_moov+default_base_moof`).
+  - `flac` / `hires`: Lossless direct-play passthrough (`X-Sonora-Stream-Quality: Hi-Res-Lossless`); `maxBitrate` `1411`, `4608`, or `9216` with `format=raw` also triggers lossless passthrough instead of lossy transcoding.
+- **Command Injection & Timeout Safety**: `buildFfmpegArgs` returns an explicit `string[]` passed to `child_process.spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe'], shell: false })` with a `300 s` live transcode timeout (`DEFAULT_LIVE_TRANSCODE_TIMEOUT_MS`). All source metadata tags and embedded cover video streams (`-vn -map_metadata -1`) are stripped from transcoded streams.
+- **Bounded Concurrency & Queue (`AsyncSemaphore`)**: Concurrent `ffmpeg` processes are capped by `MAX_CONCURRENT_TRANSCODES` (default `2`) with a bounded waiting queue (`maxQueueSize = 64`), rejecting overflow with `429 RateLimitError`.
 - **Disconnect Cleanup**: If the HTTP client aborts or closes the socket before `ffmpeg` finishes, `liveHandle.abort()` sends `SIGTERM` (followed by `SIGKILL` after 500 ms if needed), deletes the partial `.tmp` file, and immediately releases the concurrency slot.
 
 ## 5. On-Disk LRU Transcode Cache (`TranscodeCache`)

@@ -28,8 +28,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **100% German UI & Light/Dark WCAG AA Contrast (`@sonora/web`)**:
   - Eliminated remaining English labels/aria-labels, fixed Light-mode contrast on active pills/badges/icons/buttons (including mobile tab icons and top-dock pills), ensured `.sn-hover-reveal` controls remain usable on touch devices, and cleared stale detail state when switching libraries.
-- **Production Docker Image & Documentation (`Dockerfile`, `packages/core/src/openapi.ts`, `docs/*`)**:
-  - Added a dedicated `prod-deps` stage (`pnpm install --prod --frozen-lockfile`) so the Docker runtime image contains zero devDependencies, and synced `docs/api/openapi.v1.json`, `README.md`, `THIRD-PARTY.md`, and `docs/*`.
+- **Security, Media Lifecycle & Party Guest Isolation (`@sonora/{core,db,scanner,server,subsonic,web}`)**:
+  - Extended SSRF validation (`url-security.ts`) for trailing dots, NAT64 (`64:ff9b:*`), and deprecated IPv4-compatible IPv6 addresses; added multi-hop/dangling symlink canonicalization (`canonicalizeLibraryTarget`), additional blocked OS prefixes (`/`, `/lib`, `/lib64`, `/run`, `/var/cache`, `/var/run`), case-insensitive secret suffix masking, FTS5 null-byte stripping, and `LIKE ESCAPE` escaping.
+  - Enforced strict CSP `script-src 'self'`, removed session-cookie fallback on `/rest/*`, added `sanitizeSessionForPartyGuest` isolation for QR Party guests, fixed Light-theme Party UI variables, added cache-only `HEAD` probes and bounded `AsyncSemaphore(maxConcurrency, 64)` queue limits on `ffmpeg` transcoding/rendering, and wired deterministic `preClose`/`SIGINT`/`SIGTERM` teardown.
+- **Production Docker Image & Documentation (`Dockerfile`, `docker-compose.yml`, `packages/core/src/openapi.ts`, `docs/*`)**:
+  - Added a dedicated `prod-deps` stage (`pnpm install --prod --frozen-lockfile`) with pre-created `node:node`-owned package directories so the Docker runtime image contains zero devDependencies; forwarded all `EnvConfigSchema` runtime flags in `docker-compose.yml`; and synced `docs/api/openapi.v1.json`, `README.md`, `SECURITY.md`, `THIRD-PARTY.md`, and `docs/*`.
 
 ---
 

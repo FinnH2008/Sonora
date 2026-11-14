@@ -11,7 +11,6 @@ graph TD
   Server --> Subsonic["@sonora/subsonic (OpenSubsonic Adapter)"]
   Server --> Scanner["@sonora/scanner (Tag & Cover Scanner)"]
   Server --> DB["@sonora/db (SQLite + Migrations + Repos)"]
-  Subsonic --> DB
   Scanner --> DB
   Web --> Core["@sonora/core (Zod Schemas, Config, Errors)"]
   Server --> Core
@@ -41,7 +40,7 @@ graph TD
 
 - **Responsibility**: Fastify HTTP application exposing:
   - `GET /healthz`: Minimal liveness check (`{ status: "ok", appName }`).
-  - `/api/setup/*` & `/api/v1/auth/*`: First-run setup lock, Argon2id password auth, HttpOnly cookie sessions, rate limiting, and hashed API keys.
+  - `/api/setup/*`, `/api/auth/*`, & `/api/admin/*`: First-run setup lock, Argon2id password auth, HttpOnly cookie sessions, rate limiting, user/invite administration, and hashed API keys.
   - `/api/stream/:trackId` & `/api/v1/tracks/:id/render`: Authenticated HTTP Range streaming and bounded `ffmpeg` transcoding/effect rendering with on-disk LRU caches.
   - `/api/v1/*` & `/api/v1/openapi.json`: Native REST API organized into domain route modules (`packages/server/src/api-v1/{shared,catalog-routes,playlists-routes,user-media-routes,jam-routes,admin-routes}.ts`) and generated OpenAPI 3.1 specification.
   - `LibrarySyncService` (`packages/server/src/library-sync.ts`): Automatic discovery of mounted audio volumes (`/music`, `EXTRA_MEDIA_ROOTS`, `/media`, `/mnt`), startup auto-registration (`AUTO_CREATE_DEFAULT_LIBRARY`), debounced native `fs.watch` triggers, and configurable periodic rescan scheduling.

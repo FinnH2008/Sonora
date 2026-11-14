@@ -49,7 +49,7 @@ Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/
 - `GET /api/v1/tracks/:id/radio?limit=<1..100>`: Generates a Track Radio queue starting with the seed track followed by artist-diversified nearest-neighbor tracks.
 - `GET /api/v1/albums/:id/radio?limit=<1..100>`: Generates an Album Radio queue from the album's 24-D centroid embedding with artist diversity interleaving.
 - `POST /api/v1/mix/build`: Builds a custom multi-artist / multi-album mix (`artistIds`, `albumIds`, `discoveryRatio`, `orderMode`, `limit`).
-- `GET /api/v1/genres`: Genres with active track counts (`trackCount`).
+- `GET /api/v1/genres`: Genres with active track and album counts (`id`, `name`, `trackCount`, `albumCount`).
 - `GET /api/v1/search?q=<query>&limit=<1..100>&libraryId=`: Full-text search across tracks (SQLite FTS5 `tracks_fts`), albums, and artists, optionally scoped to a single library.
 
 ### Multi-User Playlists & Rule-Based Smart Playlists
@@ -81,8 +81,8 @@ Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/
 - `GET /api/v1/history/continue?limit=<1..100>`: Lists active/unfinished track resume points (`ContinueListeningItem[]`) ordered by recency.
 - `POST /api/v1/history/progress`: Persists per-track playback position (`{ trackId, positionMs, durationMs }`) for cross-device resume (`Continue Listening`).
 - `GET /api/v1/player/state` & `PUT /api/v1/player/state`: Reads or updates the authenticated user's persisted active play queue (`currentTrackId`, `positionMs`, `queueTrackIds`, `clientName`) synced with OpenSubsonic `getPlayQueue`/`savePlayQueue`.
-- `GET /api/v1/stats?range=7d|30d|90d|365d|all&year=YYYY`: Computes per-user listening statistics from `play_history` (`totalPlays`, `totalListenTimeMs`, `uniqueTracksCount`, `uniqueArtistsCount`, `topArtists`, `topTracks`, `topGenres`, `monthlyActivity`, `hourlyDistribution`, and `yearInReview`).
-- `GET /api/v1/scrobbling/status`: Returns the authenticated user's ListenBrainz configuration (`listenbrainzEnabled`, `hasToken`, `listenbrainzBaseUrl`), `queueCounts` (`pending`, `sent`, `failed`), and `recentQueue`.
+- `GET /api/v1/stats?range=7d|30d|90d|365d|all&year=YYYY`: Computes per-user listening statistics from `play_history` (`range`, `overview` [`totalPlays`, `completedPlays`, `totalListenMs`, `uniqueTracks`, `uniqueArtists`, `uniqueAlbums`, `activeDays`], `topTracks`, `topArtists`, `topGenres`, `activityByMonth`, `hourOfDayDistribution`, and `yearInReview`).
+- `GET /api/v1/scrobbling/status`: Returns the authenticated user's ListenBrainz configuration (`settings`: `{ userId, listenbrainzEnabled, hasToken, listenbrainzBaseUrl, lastScrobbledAt, lastError, updatedAt }`), `counts` (`pending`, `sent`, `failed`), and `recentQueue`.
 - `PUT /api/v1/scrobbling/settings`: Updates per-user ListenBrainz settings (`{ listenbrainzEnabled, listenbrainzToken, listenbrainzBaseUrl }`).
 - `POST /api/v1/scrobbling/playing-now`: Sends a non-queued `playing_now` notification to ListenBrainz (`POST /1/submit-listens`) if enabled for the user.
 - `POST /api/v1/scrobbling/flush`: Immediately processes due `pending` ListenBrainz scrobbles in `scrobble_queue` with exponential backoff and `X-RateLimit-Reset-In` respect.
@@ -102,7 +102,7 @@ Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/
 - `POST /api/v1/jams/:id/party-guests/:guestId/manage`: Host/Admin management of connected QR party guests (`action: 'reset_quota' | 'toggle_block' | 'remove'`).
 - `POST /api/v1/party/:inviteCode/join`: Public QR-code guest onboarding (`{ nickname, guestId? }`) returning live `PartyGuestStateResponse`.
 - `GET /api/v1/party/:inviteCode/state`: Public QR-code guest state endpoint (`?guestId=&q=`) returning live Now Playing state, shared queue, remaining song quota, active cooldown seconds, and searchable catalog tracks.
-- `POST /api/v1/party/:inviteCode/action`: Public QR-code guest queue & transport actions (`add_track`, `play`, `pause`, `skip`, `remove_queue_index`) enforcing `maxTracksPerGuest`, `cooldownSeconds`, `sessionTimeoutMinutes`, and guest transport flags.
+- `POST /api/v1/party/:inviteCode/action`: Public QR-code guest queue & transport actions (`add_track`, `play`, `pause`, `next`, `remove_queue_index`) enforcing `maxTracksPerGuest`, `cooldownSeconds`, `sessionTimeoutMinutes`, and guest transport flags.
 - `GET /api/v1/party/:inviteCode/cover/:id?size=128|256|512|original`: Public guest-scoped cover art endpoint verifying an active party session with `guestAccessEnabled === true`, per-IP rate limits, active enabled track/album lookup, and `fs.realpathSync` containment inside `COVER_CACHE_DIR`.
 - `POST /api/v1/jams/:id/suggestions`: Session members suggest a catalog track (`{ trackId, note? }`) to the host.
 - `POST /api/v1/jams/:id/suggestions/:suggestionId/resolve`: Host accepts (`decision: 'accept'`, optionally `playNext: true`) or rejects (`decision: 'reject'`) a track suggestion.
@@ -129,4 +129,4 @@ Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/
 - `POST /api/v1/admin/libraries/:id/scan`: Triggers an incremental library scan via `BackgroundScanManager` and logs `admin.scan_triggered` to `audit_log`.
 - `GET /api/v1/admin/scans` & `GET /api/v1/admin/scans/:id`: Inspect scan run history, active scan progress, live Auto-Sync watcher/schedule status (`syncStatus`), and per-file scan errors.
 - `GET /api/v1/admin/analysis/status`, `POST /api/v1/admin/analysis/start`, & `POST /api/v1/admin/analysis/pause`: Inspect, trigger/resume, and pause background audio feature & embedding analysis.
-- `GET /api/v1/admin/settings` & `PUT /api/v1/admin/settings/:key`: Inspect and update server settings (`setup.locked` is protected from modification; sensitive keys like `ai.api_key` are redacted on `GET`; `scan.watcher_enabled` and `scan.schedule_interval_minutes` configure live `LibrarySyncService`; `ai.*` configures optional local LLM playlists).
+- `GET /api/v1/admin/settings` & `PUT /api/v1/admin/settings/:key`: Inspect and update server settings (`setup.locked` is protected from modification; sensitive keys like `ai.api_key` and keys ending in `.api_key`, `.apikey`, `.token`, `.secret`, or `.password` are redacted case-insensitively on `GET`/`PUT`; `scan.watcher_enabled` and `scan.schedule_interval_minutes` configure live `LibrarySyncService`; `ai.*` configures optional local LLM playlists).

@@ -755,6 +755,14 @@ export function buildOpenApiV1Spec(
           operationId: 'getPlaylistById',
           summary: 'Get playlist detail and ordered tracks',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
           responses: {
             '200': { description: 'Playlist detail' },
             '403': { description: 'Forbidden private playlist' },
@@ -765,6 +773,14 @@ export function buildOpenApiV1Spec(
           operationId: 'updatePlaylist',
           summary: 'Update playlist metadata (owner only)',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
           responses: {
             '200': { description: 'Updated playlist' },
             '403': { description: 'Not playlist owner' },
@@ -774,6 +790,14 @@ export function buildOpenApiV1Spec(
           operationId: 'deletePlaylist',
           summary: 'Delete playlist (owner only)',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
           responses: {
             '200': { description: 'Deleted status' },
             '403': { description: 'Not playlist owner' },
@@ -785,6 +809,14 @@ export function buildOpenApiV1Spec(
           operationId: 'addPlaylistTrack',
           summary: 'Append a track to a playlist (owner only)',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
           responses: {
             '201': { description: 'Added playlist track entry' },
           },
@@ -795,6 +827,14 @@ export function buildOpenApiV1Spec(
           operationId: 'reorderPlaylistTracks',
           summary: 'Atomically reorder playlist track entries (owner only)',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
           responses: {
             '200': { description: 'Reordered playlist detail' },
           },
@@ -805,6 +845,20 @@ export function buildOpenApiV1Spec(
           operationId: 'removePlaylistTrackEntry',
           summary: 'Remove a track entry from a playlist (owner only)',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+            {
+              name: 'entryId',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
           responses: {
             '200': { description: 'Removed status' },
           },
@@ -845,6 +899,14 @@ export function buildOpenApiV1Spec(
           summary:
             'Get smart playlist metadata, rules, and dynamically evaluated tracks',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
           responses: {
             '200': {
               description: 'Smart playlist detail and evaluated tracks',
@@ -857,6 +919,14 @@ export function buildOpenApiV1Spec(
           operationId: 'updateSmartPlaylist',
           summary: 'Update smart playlist metadata or rules (owner only)',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
           responses: {
             '200': { description: 'Updated smart playlist' },
             '403': { description: 'Not smart playlist owner' },
@@ -866,6 +936,14 @@ export function buildOpenApiV1Spec(
           operationId: 'deleteSmartPlaylist',
           summary: 'Delete smart playlist (owner only)',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
           responses: {
             '200': { description: 'Deleted status' },
             '403': { description: 'Not smart playlist owner' },
@@ -924,6 +1002,20 @@ export function buildOpenApiV1Spec(
           operationId: 'unstarEntity',
           summary: 'Unstar a track, album, or artist',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'entityType',
+              in: 'path',
+              required: true,
+              schema: { type: 'string', enum: ['track', 'album', 'artist'] },
+            },
+            {
+              name: 'entityId',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
           responses: {
             '200': { description: 'Unstarred status' },
           },
@@ -960,7 +1052,7 @@ export function buildOpenApiV1Spec(
               schema: {
                 type: 'integer',
                 minimum: 1,
-                maximum: 50,
+                maximum: 100,
                 default: 20,
               },
             },
@@ -1110,6 +1202,14 @@ export function buildOpenApiV1Spec(
           summary:
             'Get authoritative Jam session state, participants, and track suggestions',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
           responses: {
             '200': { description: 'Authoritative Jam session state' },
             '403': { description: 'Not authorized for this Jam session' },
@@ -1120,6 +1220,14 @@ export function buildOpenApiV1Spec(
           operationId: 'closeJamSession',
           summary: 'Close and tear down a Jam session (host only)',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
           responses: {
             '200': { description: 'Jam session closed' },
             '403': { description: 'Only the host can close the Jam session' },
@@ -1132,6 +1240,14 @@ export function buildOpenApiV1Spec(
           summary:
             'Invite a user by userId or username to a Jam session (host only)',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
           responses: {
             '200': { description: 'Updated Jam session state' },
             '403': { description: 'Only the host can invite users' },
@@ -1144,6 +1260,14 @@ export function buildOpenApiV1Spec(
           summary:
             'Join a Jam session as an invited user or with a valid invite code',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
           responses: {
             '200': { description: 'Joined Jam session state' },
             '403': { description: 'Not invited to this Jam session' },
@@ -1156,6 +1280,14 @@ export function buildOpenApiV1Spec(
           summary:
             'Leave a Jam session (triggers automatic host succession if host leaves while listeners remain)',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
           responses: {
             '200': { description: 'Left Jam session' },
           },
@@ -1167,6 +1299,14 @@ export function buildOpenApiV1Spec(
           summary:
             'Transfer host role to another participant in the Jam session (host only)',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
           responses: {
             '200': { description: 'Updated Jam session state with new host' },
             '403': {
@@ -1181,6 +1321,14 @@ export function buildOpenApiV1Spec(
           summary:
             'Mutate authoritative Jam playback state or shared queue (host only)',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
           responses: {
             '200': { description: 'Updated authoritative Jam session state' },
             '403': { description: 'Only the host can control Jam playback' },
@@ -1193,6 +1341,14 @@ export function buildOpenApiV1Spec(
           summary:
             'Suggest a catalog track to the Jam host (session members only)',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
           responses: {
             '201': { description: 'Created track suggestion' },
             '403': { description: 'Not a participant of this Jam session' },
@@ -1205,6 +1361,20 @@ export function buildOpenApiV1Spec(
           summary:
             'Accept (and enqueue) or reject a listener track suggestion (host only)',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+            {
+              name: 'suggestionId',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
           responses: {
             '200': { description: 'Updated Jam session state' },
             '403': { description: 'Only the host can resolve suggestions' },
@@ -1217,11 +1387,149 @@ export function buildOpenApiV1Spec(
           summary:
             'Subscribe to real-time Server-Sent Events (SSE) for a Jam session (session members only)',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
           responses: {
             '200': {
               description: 'text/event-stream of JamEventPayload messages',
             },
             '403': { description: 'Not a participant of this Jam session' },
+          },
+        },
+      },
+      '/api/v1/jams/{id}/party-permissions': {
+        put: {
+          operationId: 'updatePartyPermissions',
+          summary:
+            'Configure Party Mode permissions, guest quotas, cooldowns, and session timeouts (host only)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Updated Jam session state with party permissions',
+            },
+            '403': {
+              description: 'Only the host can update party permissions',
+            },
+            '404': { description: 'Jam session not found' },
+          },
+        },
+      },
+      '/api/v1/jams/{id}/party-guests/{guestId}/manage': {
+        post: {
+          operationId: 'managePartyGuest',
+          summary:
+            'Reset quota, toggle block status, or remove a Party guest (host only)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+            {
+              name: 'guestId',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'Updated Jam session state' },
+            '403': { description: 'Only the host can manage party guests' },
+            '404': { description: 'Jam session or party guest not found' },
+          },
+        },
+      },
+      '/api/v1/party/{inviteCode}/join': {
+        post: {
+          operationId: 'joinPartyAsGuest',
+          summary:
+            'Join an active Party Mode Jam session using its public invite code',
+          parameters: [
+            {
+              name: 'inviteCode',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Sanitized Party guest session state and guestId',
+            },
+            '403': {
+              description: 'Party guest access disabled or guest blocked',
+            },
+            '404': { description: 'Party session not found' },
+            '429': {
+              description: 'Too many Party join attempts from this IP address',
+            },
+          },
+        },
+      },
+      '/api/v1/party/{inviteCode}/state': {
+        get: {
+          operationId: 'getPartyGuestState',
+          summary:
+            'Poll sanitized Party Mode session state, guest quota, and searchable catalog tracks',
+          parameters: [
+            {
+              name: 'inviteCode',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+            { name: 'guestId', in: 'query', schema: { type: 'string' } },
+            { name: 'q', in: 'query', schema: { type: 'string' } },
+          ],
+          responses: {
+            '200': { description: 'Sanitized Party guest state' },
+            '403': { description: 'Party guest access disabled' },
+            '404': { description: 'Party session not found' },
+            '429': {
+              description: 'Too many Party state requests from this IP address',
+            },
+          },
+        },
+      },
+      '/api/v1/party/{inviteCode}/action': {
+        post: {
+          operationId: 'applyPartyGuestAction',
+          summary:
+            'Submit a Party guest queue or playback action subject to host-configured permissions and quotas',
+          parameters: [
+            {
+              name: 'inviteCode',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'Updated sanitized Party guest state' },
+            '403': {
+              description:
+                'Action disabled by host, guest blocked, or quota/cooldown exceeded',
+            },
+            '404': { description: 'Party session or track not found' },
+            '429': {
+              description: 'Too many Party guest actions from this IP address',
+            },
           },
         },
       },
@@ -1445,6 +1753,14 @@ export function buildOpenApiV1Spec(
           operationId: 'adminTriggerLibraryScan',
           summary: 'Trigger a library scan (admin only)',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
           responses: {
             '202': { description: 'Scan started or completed' },
           },
@@ -1468,6 +1784,14 @@ export function buildOpenApiV1Spec(
           operationId: 'adminGetScanRunById',
           summary: 'Get scan run status and errors by ID (admin only)',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
           responses: {
             '200': { description: 'Scan run detail' },
           },
@@ -1488,6 +1812,14 @@ export function buildOpenApiV1Spec(
           operationId: 'adminSetSetting',
           summary: 'Upsert a server setting (admin only)',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'key',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
           responses: {
             '200': { description: 'Updated setting' },
           },
@@ -1532,6 +1864,37 @@ export function buildOpenApiV1Spec(
           summary:
             'Stream track audio with HTTP Range (206) and optional ffmpeg transcoding',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'trackId',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+            {
+              name: 'format',
+              in: 'query',
+              schema: {
+                type: 'string',
+                enum: ['raw', 'flac', 'hires', 'opus', 'mp3', 'aac'],
+                default: 'raw',
+              },
+            },
+            {
+              name: 'maxBitrate',
+              in: 'query',
+              schema: {
+                type: 'integer',
+                minimum: 32,
+                maximum: 9216,
+              },
+            },
+            {
+              name: 'apiKey',
+              in: 'query',
+              schema: { type: 'string' },
+            },
+          ],
           responses: {
             '200': { description: 'Full audio stream' },
             '206': { description: 'Partial content byte range' },

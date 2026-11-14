@@ -2,7 +2,7 @@
 
 Sonora is distributed under the **GNU Affero General Public License v3.0 (`AGPL-3.0-only`)** (see [`LICENSE`](./LICENSE) and [ADR 0002](./docs/adr/0002-agplv3-license.md)).
 
-Every direct runtime and development dependency in the monorepo has been audited for compatibility with `AGPL-3.0-only`. Permissive licenses (`MIT`, `ISC`, `BSD-2-Clause`, `BSD-3-Clause`, `0BSD`) and `Apache-2.0` (compatible with GPLv3/AGPLv3 under FSF & SPDX guidelines) are permitted.
+Every direct and transitive production dependency in the monorepo has been audited for compatibility with `AGPL-3.0-only`. In CI (`license-checker`), permissive licenses (`MIT`, `ISC`, `BSD-2-Clause`, `BSD-3-Clause`, `0BSD`, `BlueOak-1.0.0`, `CC0-1.0`, `CC-BY-4.0`, `Unlicense`), `MPL-2.0`, `Python-2.0`, `Apache-2.0` (compatible with GPLv3/AGPLv3 under FSF & SPDX guidelines), and `AGPL-3.0-only` / `AGPL-3.0-or-later` are permitted.
 
 ---
 
