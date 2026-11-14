@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CROSSFADE_PREFS_KEY,
   DEFAULT_PLAYER_PREFS,
   DEFAULT_UI_PREFS,
+  loadCrossfadeSeconds,
   loadPlayerPrefs,
   loadUiPrefs,
   PLAYER_PREFS_KEY,
+  saveCrossfadeSeconds,
   savePlayerPrefs,
   saveUiPrefs,
   type StorageLike,
@@ -59,6 +62,31 @@ describe('player preferences', () => {
       streamFormat: 'raw',
       replayGainEnabled: false,
     });
+  });
+});
+
+describe('crossfade preferences', () => {
+  it('defaults to 0s and ignores corrupt storage without altering PlayerPrefs keys', () => {
+    expect(loadCrossfadeSeconds(null)).toBe(0);
+    expect(loadCrossfadeSeconds(createMemoryStorage())).toBe(0);
+    expect(
+      loadCrossfadeSeconds(
+        createMemoryStorage({ [CROSSFADE_PREFS_KEY]: 'not-json' }),
+      ),
+    ).toBe(0);
+  });
+
+  it('clamps crossfade seconds strictly into 0..8 and persists safely', () => {
+    const storage = createMemoryStorage();
+    saveCrossfadeSeconds(4, storage);
+    expect(loadCrossfadeSeconds(storage)).toBe(4);
+    expect(loadPlayerPrefs(storage)).toEqual(DEFAULT_PLAYER_PREFS);
+
+    saveCrossfadeSeconds(25, storage);
+    expect(loadCrossfadeSeconds(storage)).toBe(8);
+
+    saveCrossfadeSeconds(-3, storage);
+    expect(loadCrossfadeSeconds(storage)).toBe(0);
   });
 });
 

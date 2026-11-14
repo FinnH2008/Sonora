@@ -9,6 +9,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import {
   applyMediaElementSpeedAndPitch,
+  computeEqualPowerGains,
   computeEqFrequencyResponseCurve,
   computeReplayGainLinear,
   detectAudioPlatformCapabilities,
@@ -19,6 +20,7 @@ import {
   renderPresetOffline,
   resolveEffectiveGraphSpec,
   resolveInteractiveEqNode,
+  WebAudioEffectsController,
 } from '../player/effects-engine.js';
 
 function createSineWave(params: {
@@ -419,6 +421,249 @@ describe('Web Audio Effect Presets & OfflineAudioContext DSP Engine', () => {
         const resolvedNode = resolveInteractiveEqNode(updatedDef, updatedSpec);
         expect(resolvedNode.normX).toBeCloseTo(dragX, 1);
         expect(resolvedNode.normY).toBeCloseTo(dragY, 1);
+      }
+    }
+  });
+
+  it('computes equal-power crossfade gains maintaining constant power sum across transition', () => {
+    const start = computeEqualPowerGains(0);
+    expect(start.outgoingGain).toBeCloseTo(1, 5);
+    expect(start.incomingGain).toBeCloseTo(0, 5);
+
+    const mid = computeEqualPowerGains(0.5);
+    expect(mid.outgoingGain).toBeCloseTo(Math.SQRT1_2, 4);
+    expect(mid.incomingGain).toBeCloseTo(Math.SQRT1_2, 4);
+    expect(
+      mid.outgoingGain * mid.outgoingGain + mid.incomingGain * mid.incomingGain,
+    ).toBeCloseTo(1, 4);
+
+    const end = computeEqualPowerGains(1);
+    expect(end.outgoingGain).toBeCloseTo(0, 5);
+    expect(end.incomingGain).toBeCloseTo(1, 5);
+  });
+
+  it('wires dual-deck GainNodes, 512-bin AnalyserNode, equal-power curves, and guarded M/S matrix in WebAudioEffectsController', () => {
+    function createMockAudioParam(initial = 0) {
+      const targetCalls: Array<{
+        value: number;
+        time: number;
+        tc: number;
+      }> = [];
+      const curveCalls: Array<{
+        values: Float32Array;
+        time: number;
+        dur: number;
+      }> = [];
+      return {
+        value: initial,
+        targetCalls,
+        curveCalls,
+        setTargetAtTime: (value: number, time: number, tc: number) => {
+          targetCalls.push({ value, time, tc });
+        },
+        cancelScheduledValues: () => undefined,
+        setValueAtTime: (value: number) => {
+          void value;
+        },
+        setValueCurveAtTime: (
+          values: Float32Array,
+          time: number,
+          dur: number,
+        ) => {
+          curveCalls.push({ values, time, dur });
+        },
+        linearRampToValueAtTime: () => undefined,
+      };
+    }
+
+    function createMockAudioContext(options: { withSplitMerger: boolean }) {
+      const gains: Array<{
+        gain: ReturnType<typeof createMockAudioParam>;
+        connect: (target: unknown) => unknown;
+      }> = [];
+      const makeGain = () => {
+        const node = {
+          gain: createMockAudioParam(1),
+          connect: (target: unknown) => target,
+        };
+        gains.push(node);
+        return node;
+      };
+      const fakeCtx: Record<string, unknown> = {
+        sampleRate: 48000,
+        currentTime: 2.0,
+        state: 'running',
+        destination: {},
+        resume: async () => undefined,
+        suspend: async () => undefined,
+        createGain: makeGain,
+        createBiquadFilter: () => ({
+          type: 'lowpass',
+          frequency: createMockAudioParam(1000),
+          gain: createMockAudioParam(0),
+          connect: (target: unknown) => target,
+        }),
+        createOscillator: () => ({
+          type: 'sine',
+          frequency: createMockAudioParam(1),
+          connect: (target: unknown) => target,
+          start: () => undefined,
+        }),
+        createWaveShaper: () => ({
+          oversample: 'none',
+          curve: null as Float32Array | null,
+          connect: (target: unknown) => target,
+        }),
+        createDelay: () => ({
+          delayTime: createMockAudioParam(0),
+          connect: (target: unknown) => target,
+        }),
+        createStereoPanner: () => ({
+          pan: createMockAudioParam(0),
+          connect: (target: unknown) => target,
+        }),
+        createConvolver: () => ({
+          buffer: null,
+          connect: (target: unknown) => target,
+        }),
+        createDynamicsCompressor: () => ({
+          threshold: createMockAudioParam(-12),
+          knee: createMockAudioParam(0),
+          ratio: createMockAudioParam(1),
+          attack: createMockAudioParam(0.01),
+          release: createMockAudioParam(0.1),
+          connect: (target: unknown) => target,
+        }),
+        createBufferSource: () => ({
+          buffer: null,
+          loop: false,
+          connect: (target: unknown) => target,
+          start: () => undefined,
+        }),
+        createBuffer: (_ch: number, len: number) => ({
+          getChannelData: () => new Float32Array(len),
+        }),
+        createAnalyser: () => {
+          const analyser = {
+            fftSize: 2048,
+            smoothingTimeConstant: 0.8,
+            get frequencyBinCount() {
+              return Math.floor(analyser.fftSize / 2);
+            },
+            getByteFrequencyData: (arr: Uint8Array) => {
+              arr.fill(128);
+            },
+            getFloatTimeDomainData: (arr: Float32Array) => {
+              for (let i = 0; i < arr.length; i += 1) {
+                arr[i] = i % 2 === 0 ? 0.5 : -0.5;
+              }
+            },
+            connect: (target: unknown) => target,
+          };
+          return analyser;
+        },
+        createMediaElementSource: () => ({
+          connect: (target: unknown) => target,
+        }),
+      };
+      if (options.withSplitMerger) {
+        fakeCtx['createChannelSplitter'] = () => ({
+          connect: (target: unknown) => target,
+        });
+        fakeCtx['createChannelMerger'] = () => ({
+          connect: (target: unknown) => target,
+        });
+      }
+      return { fakeCtx, gains };
+    }
+
+    const originalWindow = (globalThis as { window?: unknown }).window;
+
+    try {
+      const { fakeCtx } = createMockAudioContext({ withSplitMerger: true });
+      (globalThis as { window?: unknown }).window = {
+        AudioContext: function FakeAudioContext() {
+          return fakeCtx;
+        },
+      };
+
+      const controller = new WebAudioEffectsController();
+      const deck0 = {
+        playbackRate: 1,
+        preservesPitch: true,
+      } as HTMLAudioElement;
+      const deck1 = {
+        playbackRate: 1,
+        preservesPitch: true,
+      } as HTMLAudioElement;
+
+      controller.attachMediaElements(deck0, deck1);
+      expect(controller.getAnalyserFftSize()).toBe(512);
+
+      const deck0Gain = controller.getDeckGain(deck0) as unknown as {
+        gain: {
+          value: number;
+          curveCalls: Array<{ values: Float32Array; dur: number }>;
+        };
+      };
+      const deck1Gain = controller.getDeckGain(deck1) as unknown as {
+        gain: {
+          value: number;
+          curveCalls: Array<{ values: Float32Array; dur: number }>;
+        };
+      };
+      expect(deck0Gain.gain.value).toBe(1);
+      expect(deck1Gain.gain.value).toBe(0);
+
+      // Equal-power crossfade schedules curves onto both deck GainNodes
+      expect(controller.startDeckCrossfade(deck0, deck1, 3.0)).toBe(true);
+      expect(deck0Gain.gain.curveCalls).toHaveLength(1);
+      expect(deck1Gain.gain.curveCalls).toHaveLength(1);
+      expect(deck0Gain.gain.curveCalls[0]?.values[0]).toBeCloseTo(1, 3);
+      expect(deck0Gain.gain.curveCalls[0]?.values[64]).toBeCloseTo(0, 3);
+      expect(deck1Gain.gain.curveCalls[0]?.values[0]).toBeCloseTo(0, 3);
+      expect(deck1Gain.gain.curveCalls[0]?.values[64]).toBeCloseTo(1, 3);
+
+      // Spectrum & Waveform sampling work cleanly against the 512 FFT AnalyserNode
+      const bars = controller.sampleSpectrumBars(16);
+      expect(bars).toHaveLength(16);
+      expect(bars[0]).toBeCloseTo(128 / 255, 3);
+
+      const wave = controller.sampleWaveformData(32);
+      expect(wave).toHaveLength(32);
+      expect(Math.abs(wave[0] ?? 0)).toBeCloseTo(0.5, 3);
+
+      // Apply Mono & Karaoke preset across M/S matrix + Speed update
+      const karaokeDef =
+        getBuiltInAudioPresetEntry('mono-karaoke').defaultDefinition;
+      controller.applyPreset(
+        karaokeDef,
+        { intensity: 1, bypass: false, masterVolume: 0.9 },
+        [deck0, deck1],
+      );
+      expect(controller.getCurrentSpec()?.vocalReduction).toBeGreaterThan(0);
+
+      // Guarded M/S fallback when createChannelSplitter/Merger are absent
+      const fallbackEnv = createMockAudioContext({ withSplitMerger: false });
+      (globalThis as { window?: unknown }).window = {
+        AudioContext: function FallbackAudioContext() {
+          return fallbackEnv.fakeCtx;
+        },
+      };
+      const fallbackController = new WebAudioEffectsController();
+      expect(() => {
+        fallbackController.attachMediaElements(deck0, null);
+        fallbackController.applyPreset(
+          karaokeDef,
+          { intensity: 1, bypass: false, masterVolume: 0.8 },
+          [deck0],
+        );
+      }).not.toThrow();
+    } finally {
+      if (originalWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = originalWindow;
       }
     }
   });

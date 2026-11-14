@@ -1,0 +1,228 @@
+import type { TrackLyrics } from '@sonora/core';
+import { type RefObject, useEffect, useRef, useState } from 'react';
+import { ChevronDownIcon, RefreshIcon } from '../../components/StudioIcons.js';
+
+export interface LyricsPanelProps {
+  trackId: string;
+  trackTitle: string;
+  trackLyrics: TrackLyrics | null;
+  isLoadingLyrics: boolean;
+  activeLyricIndex: number;
+  activeLyricLineRef: RefObject<HTMLButtonElement | null>;
+  onRefreshLyrics: () => void;
+  onSeekToSeconds: (seconds: number) => void;
+}
+
+export function LyricsPanel({
+  trackId,
+  trackTitle,
+  trackLyrics,
+  isLoadingLyrics,
+  activeLyricIndex,
+  activeLyricLineRef,
+  onRefreshLyrics,
+  onSeekToSeconds,
+}: LyricsPanelProps) {
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const userInteractedRef = useRef(false);
+  const [isUserScrolledAway, setIsUserScrolledAway] = useState(false);
+
+  // Reset scroll lock when switching tracks
+  useEffect(() => {
+    setIsUserScrolledAway(false);
+    userInteractedRef.current = false;
+  }, [trackId]);
+
+  // Smooth auto-scroll when synced line advances (only while user hasn't scrolled away)
+  useEffect(() => {
+    if (isUserScrolledAway) return;
+    if (activeLyricLineRef.current) {
+      activeLyricLineRef.current.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+    }
+  }, [activeLyricIndex, activeLyricLineRef, isUserScrolledAway]);
+
+  const handleRecenter = () => {
+    setIsUserScrolledAway(false);
+    userInteractedRef.current = false;
+    activeLyricLineRef.current?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'center',
+    });
+  };
+
+  return (
+    <div className="relative flex flex-col h-full max-h-[calc(100dvh-7.5rem)]">
+      {/* Top Status & Refresh Bar */}
+      <div className="flex items-center justify-end gap-2 pb-1">
+        {trackLyrics?.source && trackLyrics.source !== 'none' ? (
+          <span className="rounded-full border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--sn-text-secondary)]">
+            {trackLyrics.isSynced ? 'Live-Sync' : 'Songtext'}
+          </span>
+        ) : null}
+        <button
+          type="button"
+          disabled={isLoadingLyrics}
+          onClick={onRefreshLyrics}
+          className="sn-topbar-dock inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] transition cursor-pointer disabled:opacity-40"
+        >
+          <RefreshIcon
+            className={`w-3.5 h-3.5 ${isLoadingLyrics ? 'animate-spin' : ''}`}
+          />
+          <span>{isLoadingLyrics ? 'Suche…' : 'Aktualisieren'}</span>
+        </button>
+      </div>
+
+      {/* Scrollable Lyrics Viewport */}
+      <div
+        ref={viewportRef}
+        onWheel={() => {
+          userInteractedRef.current = true;
+          if (trackLyrics?.isSynced) {
+            setIsUserScrolledAway(true);
+          }
+        }}
+        onTouchMove={() => {
+          userInteractedRef.current = true;
+          if (trackLyrics?.isSynced) {
+            setIsUserScrolledAway(true);
+          }
+        }}
+        onScroll={() => {
+          if (userInteractedRef.current && trackLyrics?.isSynced) {
+            setIsUserScrolledAway(true);
+          }
+        }}
+        className="sn-lyrics-viewport flex-1 overflow-y-auto px-2 sm:px-6 py-10 sm:py-14"
+        role="region"
+        aria-label="Synchronisierte Songtexte"
+      >
+        {isLoadingLyrics ? (
+          <div className="py-24 flex items-center justify-center gap-2.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-[var(--sn-text-muted)] animate-pulse" />
+            <span className="h-2.5 w-2.5 rounded-full bg-[var(--sn-text-muted)] animate-pulse [animation-delay:180ms]" />
+            <span className="h-2.5 w-2.5 rounded-full bg-[var(--sn-text-muted)] animate-pulse [animation-delay:360ms]" />
+          </div>
+        ) : trackLyrics &&
+          trackLyrics.isSynced &&
+          trackLyrics.lines.length > 0 ? (
+          <div className="space-y-6 sm:space-y-7 pb-24">
+            {/* Instrumental / Intro dots before first sung line */}
+            {activeLyricIndex < 0 ? (
+              <div
+                aria-label="Instrumental-Intro"
+                className="flex items-center gap-2.5 py-2"
+              >
+                <span className="h-3 w-3 rounded-full bg-[var(--sn-text-primary)] animate-pulse" />
+                <span className="h-3 w-3 rounded-full bg-[var(--sn-text-primary)] opacity-75 animate-pulse [animation-delay:180ms]" />
+                <span className="h-3 w-3 rounded-full bg-[var(--sn-text-primary)] opacity-45 animate-pulse [animation-delay:360ms]" />
+              </div>
+            ) : null}
+
+            {trackLyrics.lines.map((line, idx) => {
+              const isActive = idx === activeLyricIndex;
+              const distance =
+                activeLyricIndex < 0
+                  ? idx + 1
+                  : Math.abs(idx - activeLyricIndex);
+              const lineSec = Math.floor(line.timeMs / 1000);
+              const depthClass = isActive
+                ? 'sn-lyric-active opacity-100 scale-[1.03] blur-0'
+                : distance === 1
+                  ? 'text-[var(--sn-text-primary)] opacity-50 blur-[0.35px] hover:opacity-95 hover:blur-0 hover:scale-[1.01]'
+                  : distance === 2
+                    ? 'text-[var(--sn-text-primary)] opacity-35 blur-[0.8px] hover:opacity-95 hover:blur-0 hover:scale-[1.01]'
+                    : 'text-[var(--sn-text-primary)] opacity-25 blur-[1.2px] hover:opacity-95 hover:blur-0 hover:scale-[1.01]';
+
+              const isInstrumentalGap = !line.text.trim();
+
+              return (
+                <button
+                  key={`${String(line.timeMs)}-${String(idx)}`}
+                  ref={isActive ? activeLyricLineRef : null}
+                  type="button"
+                  onClick={() => {
+                    setIsUserScrolledAway(false);
+                    userInteractedRef.current = false;
+                    onSeekToSeconds(lineSec);
+                  }}
+                  className={`sn-lyric-line block w-full py-1 text-left cursor-pointer focus-visible:outline-none ${depthClass}`}
+                >
+                  {isInstrumentalGap ? (
+                    <span
+                      aria-label="Instrumentalpause"
+                      className="inline-flex items-center gap-2 py-1"
+                    >
+                      <span
+                        className={`h-2.5 w-2.5 rounded-full bg-current ${isActive ? 'animate-pulse' : ''}`}
+                      />
+                      <span
+                        className={`h-2.5 w-2.5 rounded-full bg-current opacity-70 ${isActive ? 'animate-pulse [animation-delay:180ms]' : ''}`}
+                      />
+                      <span
+                        className={`h-2.5 w-2.5 rounded-full bg-current opacity-40 ${isActive ? 'animate-pulse [animation-delay:360ms]' : ''}`}
+                      />
+                    </span>
+                  ) : (
+                    <span className="block text-2xl sm:text-3xl lg:text-[34px] font-extrabold leading-[1.18] tracking-tight">
+                      {line.text}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        ) : trackLyrics?.rawLyrics ? (
+          <div className="space-y-4 pb-20">
+            {trackLyrics.rawLyrics.split(/\r?\n/).map((rawLine, idx) => {
+              const trimmed = rawLine.trim();
+              if (!trimmed) {
+                return (
+                  <div
+                    key={`gap-${String(idx)}`}
+                    className="h-5"
+                    aria-hidden="true"
+                  />
+                );
+              }
+              return (
+                <p
+                  key={`line-${String(idx)}`}
+                  className="text-xl sm:text-2xl lg:text-[28px] font-extrabold leading-[1.24] tracking-tight text-[var(--sn-text-primary)] opacity-85 hover:opacity-100 transition-opacity"
+                >
+                  {trimmed}
+                </p>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="py-24 text-center space-y-2">
+            <p className="text-xl font-bold text-[var(--sn-text-primary)]">
+              Kein Songtext verfügbar
+            </p>
+            <p className="text-sm text-[var(--sn-text-muted)] max-w-sm mx-auto">
+              Für „{trackTitle}“ wurden weder eingebettete Lyrics noch eine
+              .lrc-Datei oder ein LRCLIB-Eintrag gefunden.
+            </p>
+          </div>
+        )}
+      </div>
+
+      {/* Floating Re-Center Pill after manual scrolling */}
+      {isUserScrolledAway && trackLyrics?.isSynced ? (
+        <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">
+          <button
+            type="button"
+            onClick={handleRecenter}
+            className="pointer-events-auto sn-btn sn-btn-primary text-xs shadow-xl"
+          >
+            <ChevronDownIcon className="w-3.5 h-3.5" />
+            <span>Zur aktuellen Zeile</span>
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}

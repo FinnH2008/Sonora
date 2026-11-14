@@ -109,7 +109,7 @@ export function detectAudioPlatformCapabilities(
 
   const backgroundAudioContextRisk = isIosWebKit;
   const backgroundNotice = backgroundAudioContextRisk
-    ? 'iOS WebKit suspends Web Audio graphs when the screen locks in an installed PWA. Effects automatically run in foreground-only mode and bypass to direct audio in background so playback never stops.'
+    ? 'iOS WebKit pausiert Web-Audio-Effekte, sobald bei einer installierten PWA der Bildschirm gesperrt wird. Effekte laufen daher im Vordergrund-Modus und schalten im Hintergrund automatisch auf direkte Audiowiedergabe um, damit die Musik nicht abreißt.'
     : null;
 
   return {
@@ -119,6 +119,20 @@ export function detectAudioPlatformCapabilities(
     supportsPreservesPitch,
     backgroundAudioContextRisk,
     backgroundNotice,
+  };
+}
+
+/**
+ * Computes equal-power crossfade gain curves for outgoing & incoming audio decks (`cos`/`sin` half-pi law).
+ */
+export function computeEqualPowerGains(progress01: number): {
+  outgoingGain: number;
+  incomingGain: number;
+} {
+  const t = clampNumberToRange(progress01, 0, 1, 0);
+  return {
+    outgoingGain: Math.cos(t * 0.5 * Math.PI),
+    incomingGain: Math.sin(t * 0.5 * Math.PI),
   };
 }
 
@@ -1251,8 +1265,9 @@ export class WebAudioEffectsController {
   private ctx: AudioContext | null = null;
   private attachedElements = new WeakMap<
     HTMLMediaElement,
-    MediaElementAudioSourceNode
+    { source: MediaElementAudioSourceNode; deckGain: GainNode }
   >();
+  private hasInitialPrimaryDeck = false;
   private inputBus: GainNode | null = null;
   private dryBypassGain: GainNode | null = null;
   private wetEffectGain: GainNode | null = null;
@@ -1268,6 +1283,10 @@ export class WebAudioEffectsController {
   private modWetGain: GainNode | null = null;
   private modLfo: OscillatorNode | null = null;
   private modLfoGain: GainNode | null = null;
+  private midDirectGain: GainNode | null = null;
+  private midBassLowpass: BiquadFilterNode | null = null;
+  private midBassGain: GainNode | null = null;
+  private sideWidthGain: GainNode | null = null;
   private spatialPanner: StereoPannerNode | null = null;
   private panLfo: OscillatorNode | null = null;
   private panLfoGain: GainNode | null = null;
@@ -1283,6 +1302,7 @@ export class WebAudioEffectsController {
   private limiterNode: DynamicsCompressorNode | null = null;
   private analyserNode: AnalyserNode | null = null;
   private analyserBins: Uint8Array<ArrayBuffer> | null = null;
+  private analyserWaveBins: Float32Array<ArrayBuffer> | null = null;
 
   private lastIrSignature = '';
   private workletLoaded = false;
@@ -1295,6 +1315,15 @@ export class WebAudioEffectsController {
 
   public getAudioContextState(): AudioContextState | 'uninitialized' {
     return this.ctx ? this.ctx.state : 'uninitialized';
+  }
+
+  public getAnalyserFftSize(): number {
+    return this.analyserNode ? this.analyserNode.fftSize : 0;
+  }
+
+  public getDeckGain(el: HTMLMediaElement | null): GainNode | null {
+    if (!el) return null;
+    return this.attachedElements.get(el)?.deckGain ?? null;
   }
 
   /**
@@ -1322,6 +1351,30 @@ export class WebAudioEffectsController {
       );
       const raw = this.analyserBins[binIdx] ?? 0;
       out[i] = clampNumberToRange(raw / 255, 0, 1, 0);
+    }
+    return out;
+  }
+
+  /**
+   * Samples real-time post-limiter time-domain waveform points (-1..1) for oscilloscope display.
+   */
+  public sampleWaveformData(pointCount = 128): Float32Array {
+    const safeCount = Math.max(16, Math.min(512, Math.floor(pointCount)));
+    const out = new Float32Array(safeCount);
+    if (
+      !this.analyserNode ||
+      !this.analyserWaveBins ||
+      !this.ctx ||
+      this.ctx.state !== 'running' ||
+      typeof this.analyserNode.getFloatTimeDomainData !== 'function'
+    ) {
+      return out;
+    }
+    this.analyserNode.getFloatTimeDomainData(this.analyserWaveBins);
+    const srcLen = this.analyserWaveBins.length;
+    for (let i = 0; i < safeCount; i += 1) {
+      const idx = Math.min(srcLen - 1, Math.floor((i / safeCount) * srcLen));
+      out[i] = clampNumberToRange(this.analyserWaveBins[idx] ?? 0, -1, 1, 0);
     }
     return out;
   }
@@ -1474,7 +1527,80 @@ export class WebAudioEffectsController {
     modDryGain.connect(modMerge);
     modWetGain.connect(modMerge);
 
-    modMerge.connect(spatialPanner);
+    // Mid/Side Stereo Width & Center Vocal Reduction Matrix (unity pass-through by default)
+    if (
+      typeof ctx.createChannelSplitter === 'function' &&
+      typeof ctx.createChannelMerger === 'function'
+    ) {
+      const splitter = ctx.createChannelSplitter(2);
+      const merger = ctx.createChannelMerger(2);
+
+      const midFromL = ctx.createGain();
+      midFromL.gain.value = 0.5;
+      const midFromR = ctx.createGain();
+      midFromR.gain.value = 0.5;
+      const midSum = ctx.createGain();
+
+      const sideFromL = ctx.createGain();
+      sideFromL.gain.value = 0.5;
+      const sideFromR = ctx.createGain();
+      sideFromR.gain.value = -0.5;
+      const sideSum = ctx.createGain();
+
+      const midDirectGain = ctx.createGain();
+      midDirectGain.gain.value = 1;
+
+      const midBassLowpass = ctx.createBiquadFilter();
+      midBassLowpass.type = 'lowpass';
+      midBassLowpass.frequency.value = 140;
+
+      const midBassGain = ctx.createGain();
+      midBassGain.gain.value = 0;
+
+      const midOutBus = ctx.createGain();
+
+      const sideWidthGain = ctx.createGain();
+      sideWidthGain.gain.value = 1;
+
+      const sideInvertGain = ctx.createGain();
+      sideInvertGain.gain.value = -1;
+
+      modMerge.connect(splitter);
+      splitter.connect(midFromL, 0);
+      splitter.connect(midFromR, 1);
+      midFromL.connect(midSum);
+      midFromR.connect(midSum);
+
+      splitter.connect(sideFromL, 0);
+      splitter.connect(sideFromR, 1);
+      sideFromL.connect(sideSum);
+      sideFromR.connect(sideSum);
+
+      midSum.connect(midDirectGain);
+      midDirectGain.connect(midOutBus);
+
+      midSum.connect(midBassLowpass);
+      midBassLowpass.connect(midBassGain);
+      midBassGain.connect(midOutBus);
+
+      sideSum.connect(sideWidthGain);
+
+      midOutBus.connect(merger, 0, 0);
+      sideWidthGain.connect(merger, 0, 0);
+
+      midOutBus.connect(merger, 0, 1);
+      sideWidthGain.connect(sideInvertGain);
+      sideInvertGain.connect(merger, 0, 1);
+
+      merger.connect(spatialPanner);
+
+      this.midDirectGain = midDirectGain;
+      this.midBassLowpass = midBassLowpass;
+      this.midBassGain = midBassGain;
+      this.sideWidthGain = sideWidthGain;
+    } else {
+      modMerge.connect(spatialPanner);
+    }
 
     spatialPanner.connect(reverbDryGain);
     spatialPanner.connect(preDelayNode);
@@ -1488,17 +1614,20 @@ export class WebAudioEffectsController {
     compressorNode.connect(wetEffectGain);
     wetEffectGain.connect(masterGainNode);
 
-    // Master -> Brickwall Limiter -> Analyser -> Destination
+    // Master -> Brickwall Limiter -> Analyser (512 FFT) -> Destination
     masterGainNode.connect(limiterNode);
     if (typeof ctx.createAnalyser === 'function') {
       const analyserNode = ctx.createAnalyser();
-      analyserNode.fftSize = 128;
+      analyserNode.fftSize = 512;
       analyserNode.smoothingTimeConstant = 0.82;
       limiterNode.connect(analyserNode);
       analyserNode.connect(ctx.destination);
       this.analyserNode = analyserNode;
       this.analyserBins = new Uint8Array(
         new ArrayBuffer(analyserNode.frequencyBinCount),
+      );
+      this.analyserWaveBins = new Float32Array(
+        new ArrayBuffer(analyserNode.fftSize * Float32Array.BYTES_PER_ELEMENT),
       );
     } else {
       limiterNode.connect(ctx.destination);
@@ -1575,15 +1704,99 @@ export class WebAudioEffectsController {
     const ctx = this.ensureGraph();
     if (!ctx || !this.inputBus) return;
 
-    for (const el of [primary, secondary]) {
+    for (const [idx, el] of [primary, secondary].entries()) {
       if (!el || this.attachedElements.has(el)) continue;
       try {
         const source = ctx.createMediaElementSource(el);
-        source.connect(this.inputBus);
-        this.attachedElements.set(el, source);
+        const deckGain = ctx.createGain();
+        const isInitialPrimary = idx === 0 && !this.hasInitialPrimaryDeck;
+        deckGain.gain.value = isInitialPrimary ? 1 : 0;
+        if (isInitialPrimary) {
+          this.hasInitialPrimaryDeck = true;
+        }
+        source.connect(deckGain);
+        deckGain.connect(this.inputBus);
+        this.attachedElements.set(el, { source, deckGain });
       } catch {
         // Element may already be attached or unsupported in headless test mock
       }
+    }
+  }
+
+  public setActiveMediaElement(
+    activeEl: HTMLMediaElement | null,
+    inactiveEl: HTMLMediaElement | null,
+  ): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const activeEntry = activeEl ? this.attachedElements.get(activeEl) : null;
+    const inactiveEntry = inactiveEl
+      ? this.attachedElements.get(inactiveEl)
+      : null;
+
+    if (activeEntry) {
+      activeEntry.deckGain.gain.cancelScheduledValues?.(now);
+      activeEntry.deckGain.gain.setTargetAtTime(1, now, RAMP_TIME_CONSTANT_SEC);
+    }
+    if (inactiveEntry) {
+      inactiveEntry.deckGain.gain.cancelScheduledValues?.(now);
+      inactiveEntry.deckGain.gain.setTargetAtTime(
+        0,
+        now,
+        RAMP_TIME_CONSTANT_SEC,
+      );
+    }
+  }
+
+  public startDeckCrossfade(
+    outgoingEl: HTMLMediaElement | null,
+    incomingEl: HTMLMediaElement | null,
+    durationSec: number,
+  ): boolean {
+    const ctx = this.ctx;
+    if (!ctx || !outgoingEl || !incomingEl || durationSec <= 0.05) {
+      return false;
+    }
+    const outEntry = this.attachedElements.get(outgoingEl);
+    const inEntry = this.attachedElements.get(incomingEl);
+    if (!outEntry || !inEntry) {
+      return false;
+    }
+
+    const steps = 65;
+    const outCurve = new Float32Array(steps);
+    const inCurve = new Float32Array(steps);
+    for (let i = 0; i < steps; i += 1) {
+      const { outgoingGain, incomingGain } = computeEqualPowerGains(
+        i / (steps - 1),
+      );
+      outCurve[i] = outgoingGain;
+      inCurve[i] = incomingGain;
+    }
+
+    const now = ctx.currentTime;
+    const safeDuration = clampNumberToRange(durationSec, 0.1, 10, 1);
+
+    try {
+      outEntry.deckGain.gain.cancelScheduledValues?.(now);
+      inEntry.deckGain.gain.cancelScheduledValues?.(now);
+      outEntry.deckGain.gain.setValueAtTime(1, now);
+      inEntry.deckGain.gain.setValueAtTime(0, now);
+
+      if (
+        typeof outEntry.deckGain.gain.setValueCurveAtTime === 'function' &&
+        typeof inEntry.deckGain.gain.setValueCurveAtTime === 'function'
+      ) {
+        outEntry.deckGain.gain.setValueCurveAtTime(outCurve, now, safeDuration);
+        inEntry.deckGain.gain.setValueCurveAtTime(inCurve, now, safeDuration);
+      } else {
+        outEntry.deckGain.gain.linearRampToValueAtTime(0, now + safeDuration);
+        inEntry.deckGain.gain.linearRampToValueAtTime(1, now + safeDuration);
+      }
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -1716,6 +1929,19 @@ export class WebAudioEffectsController {
       );
       this.modDryGain.gain.setTargetAtTime(1 - spec.modDelayMix, now, tc);
       this.modWetGain.gain.setTargetAtTime(spec.modDelayMix, now, tc);
+    }
+
+    if (
+      this.midDirectGain &&
+      this.midBassLowpass &&
+      this.midBassGain &&
+      this.sideWidthGain
+    ) {
+      const vr = clampNumberToRange(spec.vocalReduction, 0, 1, 0);
+      this.midDirectGain.gain.setTargetAtTime(1 - vr, now, tc);
+      this.midBassLowpass.frequency.setTargetAtTime(spec.bassAnchorHz, now, tc);
+      this.midBassGain.gain.setTargetAtTime(vr, now, tc);
+      this.sideWidthGain.gain.setTargetAtTime(spec.stereoWidth, now, tc);
     }
 
     if (this.spatialPanner && this.panLfo && this.panLfoGain) {

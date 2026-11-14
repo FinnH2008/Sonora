@@ -116,6 +116,27 @@ export function savePlayerPrefs(
   writeJson(storage, PLAYER_PREFS_KEY, { ...current, ...prefs });
 }
 
+export const CROSSFADE_PREFS_KEY = 'sonora.player.crossfade.v1';
+
+export function loadCrossfadeSeconds(
+  storage: StorageLike | null = getBrowserStorage(),
+): number {
+  const rec = readJsonRecord(storage, CROSSFADE_PREFS_KEY);
+  const raw = rec['crossfadeSeconds'];
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return 0;
+  return Math.min(8, Math.max(0, Math.round(raw)));
+}
+
+export function saveCrossfadeSeconds(
+  crossfadeSeconds: number,
+  storage: StorageLike | null = getBrowserStorage(),
+): void {
+  const clamped = Number.isFinite(crossfadeSeconds)
+    ? Math.min(8, Math.max(0, Math.round(crossfadeSeconds)))
+    : 0;
+  writeJson(storage, CROSSFADE_PREFS_KEY, { crossfadeSeconds: clamped });
+}
+
 export function loadUiPrefs(
   storage: StorageLike | null = getBrowserStorage(),
 ): UiPrefs {
