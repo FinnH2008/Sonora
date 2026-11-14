@@ -554,4 +554,33 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(translateMusicalKeyDe('C', 'major')).toBe('C-Dur');
     expect(translateMusicalKeyDe(null, 'major')).toBeNull();
   });
+
+  it('computes bounded audio analysis progress percentages and keeps setup quality profiles consistent', async () => {
+    const { computeAnalysisProgressPct } =
+      await import('../features/admin/AudioAnalysisSection.js');
+    const { AUDIO_QUALITY_PROFILES } =
+      await import('../features/setup/QualityProfileStep.js');
+
+    expect(computeAnalysisProgressPct(undefined)).toBe(0);
+    expect(
+      computeAnalysisProgressPct({ analyzedTracks: 0, totalTracks: 0 }),
+    ).toBe(0);
+    expect(
+      computeAnalysisProgressPct({ analyzedTracks: 5, totalTracks: 10 }),
+    ).toBe(50);
+    expect(
+      computeAnalysisProgressPct({ analyzedTracks: 15, totalTracks: 10 }),
+    ).toBe(100);
+
+    expect(AUDIO_QUALITY_PROFILES.map((p) => p.id)).toEqual([
+      'raw',
+      'opus',
+      'mp3',
+    ]);
+    expect(
+      AUDIO_QUALITY_PROFILES.every(
+        (p) => p.defaultKbps > 0 && p.title.length > 0,
+      ),
+    ).toBe(true);
+  });
 });

@@ -1,0 +1,270 @@
+import type { ScanRun } from '@sonora/core';
+import { Fragment, useState } from 'react';
+import type { AdminSyncStatusDto } from '../../client.js';
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  Skeleton,
+} from '../../design-system/components.js';
+import { translateScanStatus } from '../../utils/i18n.js';
+
+export interface ScanRunsSectionProps {
+  scanRuns: ScanRun[];
+  syncStatus: AdminSyncStatusDto | null;
+  scanWatcherEnabled: boolean;
+  scanScheduleIntervalMinutes: number;
+  isSavingSyncSettings: boolean;
+  isLoading: boolean;
+  isError: boolean;
+  errorMessage?: string | undefined;
+  onRetry: () => void;
+  onChangeWatcherEnabled: (next: boolean) => void;
+  onChangeScheduleInterval: (minutes: number) => void;
+  onSaveSyncSettings: (
+    nextWatcherEnabled: boolean,
+    nextIntervalMinutes: number,
+  ) => Promise<void>;
+}
+
+export function ScanRunsSection({
+  scanRuns,
+  syncStatus,
+  scanWatcherEnabled,
+  scanScheduleIntervalMinutes,
+  isSavingSyncSettings,
+  isLoading,
+  isError,
+  errorMessage,
+  onRetry,
+  onChangeWatcherEnabled,
+  onChangeScheduleInterval,
+  onSaveSyncSettings,
+}: ScanRunsSectionProps) {
+  const [expandedScanRunId, setExpandedScanRunId] = useState<string | null>(
+    null,
+  );
+
+  return (
+    <div className="space-y-6">
+      <section className="sn-surface space-y-4 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-base font-bold sn-text-primary">
+              Auto-Sync &amp; Ordner-Überwachung
+            </h3>
+            <p className="sn-text-secondary text-xs">
+              Erkennt neue oder verschobene Alben automatisch per
+              Dateisystem-Watcher und/oder festem Zeitplan.
+            </p>
+          </div>
+          {syncStatus ? (
+            <span className="sn-chip sn-tabular">
+              {syncStatus.watcherEnabled
+                ? `Watcher aktiv · ${String(syncStatus.watchedLibrariesCount)} Mediathek(en)`
+                : 'Watcher aus'}
+            </span>
+          ) : null}
+        </div>
+
+        <label className="sn-surface-interactive flex cursor-pointer items-center justify-between gap-3 p-3 text-xs">
+          <span>Echtzeit-Ordnerüberwachung (Auto-Sync bei neuen Dateien)</span>
+          <input
+            type="checkbox"
+            checked={scanWatcherEnabled}
+            onChange={(e) => {
+              onChangeWatcherEnabled(e.target.checked);
+            }}
+            className="h-4 w-4 accent-[var(--sn-accent)]"
+          />
+        </label>
+
+        <div className="space-y-2">
+          <p className="text-xs font-semibold sn-text-primary">
+            Periodischer Hintergrund-Abgleich
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                { minutes: 0, label: 'Aus' },
+                { minutes: 15, label: 'Alle 15 Min.' },
+                { minutes: 60, label: 'Stündlich' },
+                { minutes: 360, label: 'Alle 6 Std.' },
+                { minutes: 1440, label: 'Täglich' },
+              ] as const
+            ).map((preset) => (
+              <Button
+                key={preset.minutes}
+                variant={
+                  scanScheduleIntervalMinutes === preset.minutes
+                    ? 'primary'
+                    : 'secondary'
+                }
+                onClick={() => {
+                  onChangeScheduleInterval(preset.minutes);
+                }}
+              >
+                {preset.label}
+              </Button>
+            ))}
+          </div>
+        </div>
+
+        {syncStatus ? (
+          <p className="sn-text-muted sn-tabular text-[11px]">
+            Überwachte Ordner: {String(syncStatus.watchedDirectoryCount)} ·
+            Aktuelles Intervall:{' '}
+            {syncStatus.scheduleIntervalMinutes > 0
+              ? `${String(syncStatus.scheduleIntervalMinutes)} Min.`
+              : 'Deaktiviert'}
+          </p>
+        ) : null}
+
+        <Button
+          variant="primary"
+          disabled={isSavingSyncSettings}
+          onClick={() => {
+            void onSaveSyncSettings(
+              scanWatcherEnabled,
+              scanScheduleIntervalMinutes,
+            );
+          }}
+        >
+          {isSavingSyncSettings
+            ? 'Speichere Auto-Sync…'
+            : 'Auto-Sync-Einstellungen speichern'}
+        </Button>
+      </section>
+
+      <section className="sn-surface space-y-3 p-5">
+        <h3 className="text-base font-bold sn-text-primary">
+          Letzte Scanner-Läufe &amp; Dateifehler-Inspektor (
+          {String(scanRuns.length)})
+        </h3>
+
+        {isLoading ? (
+          <Skeleton variant="row" count={4} />
+        ) : isError ? (
+          <ErrorState
+            title="Scanner-Verlauf konnte nicht geladen werden"
+            message={errorMessage}
+            onRetry={onRetry}
+          />
+        ) : scanRuns.length === 0 ? (
+          <EmptyState
+            title="Noch keine Scanner-Läufe protokolliert"
+            description="Sobald du unter „Volumes & Ordner“ einen Scan startest, erscheinen hier Status und Diagnose."
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="sn-hairline-b sn-text-muted uppercase">
+                  <th className="py-2 pr-3">Status</th>
+                  <th className="py-2 pr-3">Geprüft</th>
+                  <th className="py-2 pr-3">Neu</th>
+                  <th className="py-2 pr-3">Aktualisiert</th>
+                  <th className="py-2 pr-3">Entfernt</th>
+                  <th className="py-2 pr-3">Fehler</th>
+                  <th className="py-2 pr-3">Gestartet</th>
+                  <th className="py-2">Diagnose</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--sn-border-subtle)]">
+                {scanRuns.slice(0, 12).map((run) => {
+                  const isExpanded = expandedScanRunId === run.id;
+                  return (
+                    <Fragment key={run.id}>
+                      <tr className="sn-tabular">
+                        <td
+                          className={`py-2.5 pr-3 font-semibold ${
+                            run.status === 'failed'
+                              ? 'sn-text-danger'
+                              : run.status === 'running'
+                                ? 'sn-text-accent'
+                                : 'sn-text-primary'
+                          }`}
+                        >
+                          {translateScanStatus(run.status)}
+                        </td>
+                        <td className="py-2.5 pr-3">
+                          {String(run.filesScanned)}
+                        </td>
+                        <td className="py-2.5 pr-3">
+                          +{String(run.tracksAdded)}
+                        </td>
+                        <td className="py-2.5 pr-3">
+                          {String(run.tracksUpdated)}
+                        </td>
+                        <td className="py-2.5 pr-3">
+                          {String(run.tracksSoftDeleted)}
+                        </td>
+                        <td className="py-2.5 pr-3">
+                          {String(run.errorCount)}
+                        </td>
+                        <td className="py-2.5 pr-3">
+                          {new Date(run.startedAt).toLocaleTimeString('de-DE')}
+                        </td>
+                        <td className="py-2.5">
+                          <Button
+                            variant="ghost"
+                            onClick={() => {
+                              setExpandedScanRunId(isExpanded ? null : run.id);
+                            }}
+                          >
+                            {isExpanded
+                              ? 'Ausblenden'
+                              : `Fehlerliste (${String(run.errors.length)})`}
+                          </Button>
+                        </td>
+                      </tr>
+                      {isExpanded ? (
+                        <tr>
+                          <td colSpan={8} className="py-3 px-2">
+                            <div
+                              role="region"
+                              aria-label="Fehlerdiagnose des Scan-Laufs"
+                              className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-3.5 text-xs"
+                            >
+                              {run.errors.length === 0 ? (
+                                <p className="sn-text-secondary">
+                                  0 Dateifehler für Scan-Lauf{' '}
+                                  <code className="sn-tabular">
+                                    {run.id.slice(0, 8)}
+                                  </code>
+                                  . Alle Audiodateien wurden sauber eingelesen.
+                                </p>
+                              ) : (
+                                <div className="space-y-2">
+                                  <p className="font-semibold sn-text-primary">
+                                    Dateifehler ({String(run.errors.length)})
+                                  </p>
+                                  <ul className="divide-y divide-[var(--sn-border-subtle)]">
+                                    {run.errors.map((errItem, idx) => (
+                                      <li key={idx} className="py-2">
+                                        <p className="sn-tabular font-semibold sn-text-primary break-all">
+                                          {errItem.filePath}
+                                        </p>
+                                        <p className="sn-text-danger mt-0.5">
+                                          {errItem.error}
+                                        </p>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ) : null}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
