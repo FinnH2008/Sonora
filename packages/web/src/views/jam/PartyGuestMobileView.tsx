@@ -1,10 +1,21 @@
 import {
   DEFAULT_PARTY_PERMISSIONS,
+  type JamSuggestion,
   type PartyGuestActionRequest,
 } from '@sonora/core';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { sonoraApi } from '../../client.js';
+import {
+  CloseIcon,
+  MusicNoteIcon,
+  PauseIcon,
+  PlayIcon,
+  PlusIcon,
+  QueueListIcon,
+  SearchIcon,
+  SkipForwardIcon,
+} from '../../components/StudioIcons.js';
 import {
   Button,
   Cover,
@@ -12,11 +23,14 @@ import {
   Skeleton,
   useToast,
 } from '../../design-system/components.js';
-import { formatDurationSeconds } from '../../design-system/theme.js';
+import {
+  formatDurationSeconds,
+  resolveArtworkTintFromString,
+} from '../../design-system/theme.js';
 
 export interface PartyGuestMobileViewProps {
   inviteCode: string;
-  onExitGuestMode?: () => void;
+  onExitGuestMode?: (() => void) | undefined;
 }
 
 interface StoredPartyGuestIdentity {
@@ -25,11 +39,30 @@ interface StoredPartyGuestIdentity {
 }
 
 type GuestActionInput =
-  | { action: 'add_track'; trackId: string; note?: string }
+  | { action: 'add_track'; trackId: string; note?: string | undefined }
   | { action: 'play' }
   | { action: 'pause' }
   | { action: 'next' }
   | { action: 'remove_queue_index'; index: number };
+
+export function filterGuestSubmittedSuggestions(
+  suggestions: readonly JamSuggestion[],
+  guestNickname: string,
+): JamSuggestion[] {
+  const normalized = guestNickname.trim().toLocaleLowerCase('de-DE');
+  if (!normalized) return [];
+  const bracketPrefix = `[Party-Gast ${normalized}]`.toLocaleLowerCase('de-DE');
+  const plainPrefix =
+    `Vorgeschlagen von Party-Gast ${normalized}`.toLocaleLowerCase('de-DE');
+  return suggestions.filter((s) => {
+    const note = (s.note ?? '').trim().toLocaleLowerCase('de-DE');
+    return (
+      note === bracketPrefix ||
+      note.startsWith(`${bracketPrefix} `) ||
+      note === plainPrefix
+    );
+  });
+}
 
 function getGuestStorageKey(inviteCode: string): string {
   return `sonora_party_guest_${inviteCode.trim().toUpperCase()}`;
@@ -71,8 +104,8 @@ function writeStoredGuestIdentity(
 }
 
 /**
- * iPhone-optimized Apple Music Liquid Glass view for Party Guests who scan the QR code (`/?party=CODE`).
- * Works without requiring a Sonora user account and enforces Admin-configured limits & cooldowns live.
+ * Mobile-optimized Apple Music Liquid Glass view for Party Guests scanning a QR code (`/?party=CODE`).
+ * Works without a Sonora user account and enforces Admin-configured limits & cooldowns live.
  */
 export function PartyGuestMobileView({
   inviteCode,
@@ -92,6 +125,7 @@ export function PartyGuestMobileView({
     null,
   );
   const [localCooldownSec, setLocalCooldownSec] = useState(0);
+  const [displayPositionMs, setDisplayPositionMs] = useState(0);
 
   const guestStateQuery = useQuery({
     queryKey: [
@@ -110,6 +144,8 @@ export function PartyGuestMobileView({
   });
 
   const serverCooldown = guestStateQuery.data?.cooldownRemainingSec ?? 0;
+  const state = guestStateQuery.data;
+  const session = state?.session;
 
   useEffect(() => {
     setLocalCooldownSec(serverCooldown);
@@ -124,6 +160,32 @@ export function PartyGuestMobileView({
       window.clearInterval(timer);
     };
   }, [localCooldownSec]);
+
+  // Smooth local 1s playback position ticker between 2.5s polls
+  const serverPositionMs = session?.currentPositionMs ?? 0;
+  const trackDurationMs = session?.currentTrack?.durationMs ?? 0;
+  const isTrackPlaying = Boolean(session?.isPlaying && session?.currentTrack);
+
+  useEffect(() => {
+    setDisplayPositionMs(serverPositionMs);
+  }, [
+    serverPositionMs,
+    session?.currentTrack?.id,
+    guestStateQuery.dataUpdatedAt,
+  ]);
+
+  useEffect(() => {
+    if (!isTrackPlaying) return;
+    const timer = window.setInterval(() => {
+      setDisplayPositionMs((prev) => {
+        const next = prev + 1000;
+        return trackDurationMs > 0 ? Math.min(next, trackDurationMs) : next;
+      });
+    }, 1000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [isTrackPlaying, trackDurationMs]);
 
   async function handleJoinParty() {
     const trimmed = nicknameInput.trim();
@@ -144,7 +206,7 @@ export function PartyGuestMobileView({
       setIdentity(nextIdentity);
       writeStoredGuestIdentity(normalizedCode, nextIdentity);
       await guestStateQuery.refetch();
-      pushToast(`Willkommen bei "${joined.session.name}"!`, 'success');
+      pushToast(`Willkommen bei „${joined.session.name}“!`, 'success');
     } catch (err) {
       pushToast(
         err instanceof Error
@@ -206,7 +268,7 @@ export function PartyGuestMobileView({
           DEFAULT_PARTY_PERMISSIONS.queueMode;
         pushToast(
           mode === 'approval'
-            ? 'Song als Wunsch an den Admin gesendet!'
+            ? 'Song als Wunsch an den Host gesendet!'
             : 'Song zur Party-Warteschlange hinzugefügt!',
           'success',
         );
@@ -221,8 +283,6 @@ export function PartyGuestMobileView({
     }
   }
 
-  const state = guestStateQuery.data;
-  const session = state?.session;
   const perms = session?.partyPermissions ?? DEFAULT_PARTY_PERMISSIONS;
   const remainingQuota = state?.remainingQuota ?? perms.maxTracksPerGuest;
   const isBlocked = state?.guest?.isBlocked ?? false;
@@ -232,6 +292,19 @@ export function PartyGuestMobileView({
     !isBlocked &&
     remainingQuota > 0 &&
     localCooldownSec <= 0;
+
+  const activeGuestNickname =
+    state?.guest?.nickname ?? identity?.nickname ?? '';
+  const mySuggestions = useMemo(
+    () =>
+      session && activeGuestNickname
+        ? filterGuestSubmittedSuggestions(
+            session.suggestions,
+            activeGuestNickname,
+          )
+        : [],
+    [session, activeGuestNickname],
+  );
 
   return (
     <div
@@ -243,35 +316,22 @@ export function PartyGuestMobileView({
       }}
       data-testid="party-guest-mobile-view"
     >
-      {/* Ambient Apple Music Glow */}
+      {/* Zero-Filter Radial Ambient Orbs */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 overflow-hidden z-0"
       >
-        <div className="sn-orb-float absolute -top-24 left-1/2 -translate-x-1/2 w-80 h-80 rounded-full bg-brand/20 blur-[110px]" />
-        <div className="sn-orb-float-slow absolute bottom-12 right-0 w-72 h-72 rounded-full bg-indigo-500/10 blur-[110px]" />
+        <div className="sn-ambient-orb-primary sn-orb-float absolute -top-24 left-1/2 -translate-x-1/2 w-[26rem] h-[26rem] rounded-full" />
+        <div className="sn-ambient-orb-secondary sn-orb-float-slow absolute bottom-12 right-0 w-[22rem] h-[22rem] rounded-full" />
       </div>
 
-      {/* Main iPhone Centered Column */}
+      {/* Main Mobile Centered Column */}
       <div className="relative z-10 mx-auto w-full max-w-md px-4 space-y-4 flex-1 flex flex-col">
-        {/* Top iPhone Pill Bar */}
+        {/* Top Mobile Pill Bar */}
         <header className="sn-apple-glass rounded-2xl border border-white/10 px-4 py-3 flex items-center justify-between gap-2 shadow-lg">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-brand to-brand-light flex items-center justify-center text-white shadow-md shadow-brand/30 shrink-0">
-              <svg
-                className="w-4 h-4"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.3"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"
-                />
-              </svg>
+              <MusicNoteIcon className="w-4 h-4" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
@@ -294,7 +354,7 @@ export function PartyGuestMobileView({
               <button
                 type="button"
                 onClick={onExitGuestMode}
-                className="rounded-xl bg-white/10 hover:bg-white/15 active:scale-95 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer transition"
+                className="min-h-[44px] rounded-xl bg-white/10 hover:bg-white/15 active:scale-95 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer transition"
               >
                 Zurück
               </button>
@@ -323,7 +383,7 @@ export function PartyGuestMobileView({
             ) : null}
           </div>
         ) : !identity || !state.guest ? (
-          /* Step 1: Quick iPhone Guest Onboarding Card */
+          /* Step 1: Quick Mobile Guest Onboarding Card */
           <section className="sn-apple-glass rounded-3xl border border-white/10 p-6 space-y-4 shadow-2xl my-auto">
             <div className="space-y-1 text-center">
               <span className="inline-block rounded-full bg-brand/20 px-3 py-1 text-[11px] font-semibold text-brand-light">
@@ -363,7 +423,7 @@ export function PartyGuestMobileView({
             </button>
           </section>
         ) : (
-          /* Step 2: Connected iPhone Party Guest Interface */
+          /* Step 2: Connected Mobile Party Guest Interface */
           <>
             {/* Live Now Playing Card */}
             <section className="sn-apple-glass rounded-3xl border border-white/10 p-4 space-y-3 shadow-xl">
@@ -371,6 +431,9 @@ export function PartyGuestMobileView({
                 <Cover
                   title={session.currentTrack?.title ?? 'Party'}
                   subtitle={session.name}
+                  tint={resolveArtworkTintFromString(
+                    session.currentTrack?.title ?? session.name,
+                  )}
                   src={
                     session.currentTrack?.coverArtPath
                       ? sonoraApi.getPartyCoverUrl(
@@ -405,7 +468,7 @@ export function PartyGuestMobileView({
                                 100,
                                 Math.max(
                                   0,
-                                  (session.currentPositionMs /
+                                  (displayPositionMs /
                                     Math.max(
                                       1,
                                       session.currentTrack.durationMs,
@@ -420,7 +483,7 @@ export function PartyGuestMobileView({
                       <div className="flex justify-between font-mono text-[10px] text-studio-muted">
                         <span>
                           {formatDurationSeconds(
-                            Math.floor(session.currentPositionMs / 1000),
+                            Math.floor(displayPositionMs / 1000),
                           )}
                         </span>
                         <span>
@@ -434,9 +497,9 @@ export function PartyGuestMobileView({
                 </div>
               </div>
 
-              {/* Optional Guest Transport Controls (only shown if Admin enabled them) */}
+              {/* Optional Guest Transport Controls (only if Host enabled them) */}
               {perms.allowGuestPlayPause || perms.allowGuestSkip ? (
-                <div className="flex items-center gap-2 pt-1 border-t border-white/[0.07]">
+                <div className="flex items-center gap-2 pt-2 border-t border-white/[0.07]">
                   {perms.allowGuestPlayPause ? (
                     <button
                       type="button"
@@ -447,9 +510,17 @@ export function PartyGuestMobileView({
                       }}
                       className="flex-1 min-h-[44px] rounded-xl bg-white/10 hover:bg-white/15 active:scale-95 text-xs font-semibold text-white flex items-center justify-center gap-2 cursor-pointer transition"
                     >
-                      <span>
-                        {session.isPlaying ? '⏸ Pause' : '▶ Abspielen'}
-                      </span>
+                      {session.isPlaying ? (
+                        <>
+                          <PauseIcon className="w-4 h-4 shrink-0" />
+                          <span>Pause</span>
+                        </>
+                      ) : (
+                        <>
+                          <PlayIcon className="w-4 h-4 shrink-0" />
+                          <span>Abspielen</span>
+                        </>
+                      )}
                     </button>
                   ) : null}
                   {perms.allowGuestSkip ? (
@@ -460,7 +531,8 @@ export function PartyGuestMobileView({
                       }}
                       className="flex-1 min-h-[44px] rounded-xl bg-white/10 hover:bg-white/15 active:scale-95 text-xs font-semibold text-white flex items-center justify-center gap-2 cursor-pointer transition"
                     >
-                      <span>⏭ Überspringen</span>
+                      <SkipForwardIcon className="w-4 h-4 shrink-0" />
+                      <span>Überspringen</span>
                     </button>
                   ) : null}
                 </div>
@@ -497,17 +569,18 @@ export function PartyGuestMobileView({
                   <span className="rounded-lg bg-white/[0.06] px-2.5 py-1 text-[11px] text-studio-muted">
                     {perms.queueMode === 'direct'
                       ? 'Direkt in Warteschlange'
-                      : 'Mit Admin-Freigabe'}
+                      : 'Mit Host-Freigabe'}
                   </span>
                 )}
               </div>
             </section>
 
-            {/* Main Content Area: Add Songs or View Queue */}
+            {/* Main Content Area: Add Songs or View Queue & Wishes */}
             <section className="sn-apple-glass rounded-3xl border border-white/10 p-4 flex-1 flex flex-col space-y-3 min-h-[320px]">
               {guestTab === 'add' ? (
                 <>
                   <div className="relative">
+                    <SearchIcon className="w-4 h-4 text-studio-muted pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       aria-label="Songs für die Party suchen"
@@ -516,7 +589,7 @@ export function PartyGuestMobileView({
                         setSearchQuery(e.target.value);
                       }}
                       placeholder="Titel in der Mediathek suchen…"
-                      className="w-full min-h-[44px] pl-4 pr-9 rounded-2xl bg-white/[0.07] border border-white/10 text-sm text-white placeholder-studio-muted focus:outline-none focus:border-brand"
+                      className="w-full min-h-[44px] pl-10 pr-11 rounded-2xl bg-white/[0.07] border border-white/10 text-sm text-white placeholder-studio-muted focus:outline-none focus:border-brand"
                     />
                     {searchQuery ? (
                       <button
@@ -525,9 +598,9 @@ export function PartyGuestMobileView({
                           setSearchQuery('');
                         }}
                         aria-label="Suche leeren"
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-studio-muted hover:text-white"
+                        className="absolute right-0 top-1/2 -translate-y-1/2 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-2xl text-studio-muted hover:text-white cursor-pointer"
                       >
-                        ✕
+                        <CloseIcon className="w-4 h-4" />
                       </button>
                     ) : null}
                   </div>
@@ -549,6 +622,7 @@ export function PartyGuestMobileView({
                               <Cover
                                 title={track.title}
                                 subtitle="Titel"
+                                tint={resolveArtworkTintFromString(track.title)}
                                 src={
                                   track.coverArtPath
                                     ? sonoraApi.getPartyCoverUrl(
@@ -581,7 +655,7 @@ export function PartyGuestMobileView({
                                   trackId: track.id,
                                 });
                               }}
-                              className="min-h-[42px] px-3.5 rounded-xl bg-gradient-to-r from-brand to-brand-strong text-white text-xs font-bold shadow-sm active:scale-95 transition cursor-pointer disabled:opacity-40 shrink-0"
+                              className="min-h-[44px] px-3.5 rounded-xl bg-gradient-to-r from-brand to-brand-strong text-white text-xs font-bold shadow-sm active:scale-95 transition cursor-pointer disabled:opacity-40 shrink-0"
                             >
                               {isBusy
                                 ? '…'
@@ -598,79 +672,131 @@ export function PartyGuestMobileView({
                   </div>
                 </>
               ) : (
-                <div className="flex-1 overflow-y-auto space-y-2 pr-0.5 max-h-[52vh]">
-                  <div className="flex items-center justify-between pb-1">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-studio-muted">
-                      Aktuelle Warteschlange (
-                      {String(session.queueTracks.length)})
-                    </h3>
-                  </div>
-
-                  {session.queueTracks.length === 0 ? (
-                    <p className="text-center text-xs text-studio-muted py-8">
-                      Die Warteschlange ist noch leer. Füge den ersten Song
-                      hinzu!
-                    </p>
-                  ) : (
-                    session.queueTracks.map((track, idx) => {
-                      const isCurrent = idx === session.currentIndex;
-                      return (
-                        <div
-                          key={`${track.id}-${String(idx)}`}
-                          className={`flex items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5 text-xs ${
-                            isCurrent
-                              ? 'border border-brand/50 bg-brand/15'
-                              : 'border border-white/[0.05] bg-white/[0.03]'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                            <span className="font-mono text-[11px] text-studio-muted w-5">
-                              {isCurrent
-                                ? '▶'
-                                : String(idx + 1).padStart(2, '0')}
-                            </span>
-                            <div className="min-w-0 flex-1">
-                              <p className="font-semibold text-sm truncate">
-                                {track.title}
-                              </p>
-                              <p className="font-mono text-[10px] text-studio-muted">
-                                {formatDurationSeconds(
-                                  Math.floor(track.durationMs / 1000),
-                                )}
-                              </p>
-                            </div>
-                          </div>
-
-                          {perms.allowGuestRemoveTrack && !isCurrent ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                void handleGuestAction({
-                                  action: 'remove_queue_index',
-                                  index: idx,
-                                });
-                              }}
-                              className="min-h-[38px] min-w-[38px] rounded-xl bg-white/10 hover:bg-rose-500/20 text-rose-300 font-bold text-xs cursor-pointer"
-                              aria-label="Aus Warteschlange entfernen"
+                <div className="flex-1 overflow-y-auto space-y-4 pr-0.5 max-h-[52vh]">
+                  {/* Eigene Song-Wünsche & Freigabestatus */}
+                  {mySuggestions.length > 0 ? (
+                    <div className="space-y-2">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-brand-light">
+                        Deine Song-Wünsche ({String(mySuggestions.length)})
+                      </h3>
+                      <div className="space-y-1.5">
+                        {mySuggestions.map((wish) => {
+                          const statusLabel =
+                            wish.status === 'accepted'
+                              ? 'Angenommen'
+                              : wish.status === 'rejected'
+                                ? 'Abgelehnt'
+                                : 'Offen';
+                          const statusTone =
+                            wish.status === 'accepted'
+                              ? 'border-emerald-400/35 bg-emerald-500/15 text-emerald-300'
+                              : wish.status === 'rejected'
+                                ? 'border-rose-400/35 bg-rose-500/15 text-rose-300'
+                                : 'border-amber-400/35 bg-amber-500/15 text-amber-300';
+                          return (
+                            <div
+                              key={wish.id}
+                              className="flex items-center justify-between gap-2 rounded-2xl border border-white/[0.08] bg-white/[0.04] px-3.5 py-2.5 text-xs"
                             >
-                              ✕
-                            </button>
-                          ) : null}
-                        </div>
-                      );
-                    })
-                  )}
+                              <div className="min-w-0 flex-1">
+                                <p className="font-semibold text-sm truncate">
+                                  {wish.track.title}
+                                </p>
+                                <p className="font-mono text-[10px] text-studio-muted">
+                                  {formatDurationSeconds(
+                                    Math.floor(wish.track.durationMs / 1000),
+                                  )}
+                                </p>
+                              </div>
+                              <span
+                                className={`rounded-lg border px-2 py-0.5 text-[10px] font-bold uppercase shrink-0 ${statusTone}`}
+                              >
+                                {statusLabel}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between pb-1">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-studio-muted">
+                        Aktuelle Warteschlange (
+                        {String(session.queueTracks.length)})
+                      </h3>
+                    </div>
+
+                    {session.queueTracks.length === 0 ? (
+                      <p className="text-center text-xs text-studio-muted py-6">
+                        Die Warteschlange ist noch leer. Füge den ersten Song
+                        hinzu!
+                      </p>
+                    ) : (
+                      session.queueTracks.map((track, idx) => {
+                        const isCurrent = idx === session.currentIndex;
+                        return (
+                          <div
+                            key={`${track.id}-${String(idx)}`}
+                            className={`flex items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5 text-xs ${
+                              isCurrent
+                                ? 'border border-brand/50 bg-brand/15'
+                                : 'border border-white/[0.05] bg-white/[0.03]'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                              <span className="font-mono text-[11px] text-studio-muted w-5 flex items-center justify-center shrink-0">
+                                {isCurrent ? (
+                                  <PlayIcon className="w-3.5 h-3.5 text-brand-light" />
+                                ) : (
+                                  String(idx + 1).padStart(2, '0')
+                                )}
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <p className="font-semibold text-sm truncate">
+                                  {track.title}
+                                </p>
+                                <p className="font-mono text-[10px] text-studio-muted">
+                                  {formatDurationSeconds(
+                                    Math.floor(track.durationMs / 1000),
+                                  )}
+                                </p>
+                              </div>
+                            </div>
+
+                            {perms.allowGuestRemoveTrack && !isCurrent ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void handleGuestAction({
+                                    action: 'remove_queue_index',
+                                    index: idx,
+                                  });
+                                }}
+                                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-white/10 hover:bg-rose-500/20 text-rose-300 cursor-pointer shrink-0"
+                                aria-label="Aus Warteschlange entfernen"
+                              >
+                                <CloseIcon className="w-4 h-4" />
+                              </button>
+                            ) : null}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
                 </div>
               )}
             </section>
 
-            {/* Bottom iPhone Thumb Navigation Bar */}
+            {/* Bottom Mobile Thumb Navigation Bar */}
             <nav
               aria-label="Party Gast Navigation"
               className="sn-apple-glass rounded-2xl border border-white/10 p-1.5 grid grid-cols-2 gap-1.5 shadow-2xl"
             >
               <button
                 type="button"
+                aria-pressed={guestTab === 'add'}
                 onClick={() => {
                   setGuestTab('add');
                 }}
@@ -680,10 +806,12 @@ export function PartyGuestMobileView({
                     : 'text-studio-muted hover:text-white'
                 }`}
               >
-                <span>＋ Lied hinzufügen</span>
+                <PlusIcon className="w-4 h-4 shrink-0" />
+                <span>Lied hinzufügen</span>
               </button>
               <button
                 type="button"
+                aria-pressed={guestTab === 'queue'}
                 onClick={() => {
                   setGuestTab('queue');
                 }}
@@ -693,8 +821,10 @@ export function PartyGuestMobileView({
                     : 'text-studio-muted hover:text-white'
                 }`}
               >
+                <QueueListIcon className="w-4 h-4 shrink-0" />
                 <span>
-                  ☰ Warteschlange ({String(session.queueTracks.length)})
+                  Warteschlange (
+                  {String(session.queueTracks.length + mySuggestions.length)})
                 </span>
               </button>
             </nav>

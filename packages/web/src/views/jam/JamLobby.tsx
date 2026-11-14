@@ -2,6 +2,18 @@ import { BUILT_IN_AUDIO_PRESETS } from '@sonora/core';
 import { useEffect, useRef, useState } from 'react';
 import { sonoraApi } from '../../client.js';
 import {
+  PauseIcon,
+  PlayIcon,
+  QrCodeIcon,
+  RefreshIcon,
+  SkipBackIcon,
+  SkipForwardIcon,
+  SlidersIcon,
+  UsersIcon,
+  VolumeMutedIcon,
+  VolumeOnIcon,
+} from '../../components/StudioIcons.js';
+import {
   Button,
   Cover,
   EmptyState,
@@ -10,8 +22,12 @@ import {
   Skeleton,
   Slider,
 } from '../../design-system/components.js';
-import { formatDurationSeconds } from '../../design-system/theme.js';
+import {
+  formatDurationSeconds,
+  resolveArtworkTintFromString,
+} from '../../design-system/theme.js';
 import { usePlayer } from '../../player/PlayerContext.js';
+import { getLocalizedAudioPresetMeta } from '../../utils/i18n.js';
 
 export type JamListItem = Awaited<
   ReturnType<typeof sonoraApi.listJamSessions>
@@ -64,6 +80,10 @@ export function JamLobby({
   const player = usePlayer();
   const localCurrentTrack = player.currentItem?.track ?? null;
 
+  const activePresetLabel = player.activeCustomPresetId
+    ? player.activePreset.name
+    : getLocalizedAudioPresetMeta(player.activePreset.presetId).name;
+
   // Live position for the direct-control scrubber (Admin Remote lobby)
   const [localPosSec, setLocalPosSec] = useState(0);
   const getPositionSecRef = useRef(player.getPositionSec);
@@ -85,52 +105,33 @@ export function JamLobby({
     <div className="space-y-6 pb-16">
       {isRemoteMode ? (
         <>
-          {/* Hero Card: Dedicated Admin Remote */}
-          <section className="sn-apple-glass rounded-3xl border border-white/10 p-6 sm:p-8 shadow-2xl relative overflow-hidden">
-            <div className="max-w-2xl space-y-3">
-              <span className="inline-block rounded-full bg-brand/20 border border-brand/40 px-3 py-1 text-xs font-bold text-brand-light">
-                Studio-Fernbedienung · Anlage, Lautstärke &amp; DSP
-              </span>
-              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
-                Admin Remote
-              </h2>
-              <p className="sn-text-secondary text-sm leading-relaxed">
-                Steuere Wiedergabe, Master-Lautstärke, DSP-Klangprofile und die
-                Warteschlange deiner Anlage direkt oder starte eine
-                geräteübergreifende Remote-Session für dein iPhone.
-              </p>
-              <div className="flex flex-wrap gap-3 pt-2">
-                <button
-                  type="button"
-                  disabled={isCreating}
-                  onClick={() => {
-                    void onCreate('remote');
-                  }}
-                  className="min-h-[48px] px-5 rounded-2xl bg-gradient-to-r from-brand to-brand-strong text-[var(--sn-accent-contrast)] font-bold text-sm shadow-lg shadow-brand/30 active:scale-95 transition cursor-pointer"
-                >
-                  {isCreating
-                    ? 'Starte Admin Remote…'
-                    : '🎛️ Neue Remote-Session starten'}
-                </button>
+          {/* Ruhiger Hero: Admin Remote */}
+          <section className="sn-hero p-6 sm:p-8">
+            <div className="max-w-2xl space-y-2.5">
+              <div className="inline-flex items-center gap-2 rounded-full border border-[var(--sn-border-subtle)] bg-[var(--sn-accent-soft)] px-3 py-1 text-xs font-semibold sn-text-accent">
+                <SlidersIcon className="w-3.5 h-3.5" />
+                <span>Studio-Fernbedienung · Anlage, Pegel &amp; DSP</span>
               </div>
+              <h2 className="sn-title-lg">Admin Remote</h2>
+              <p className="sn-text-secondary text-sm leading-relaxed">
+                Steuere Wiedergabe, Master-Lautstärke und Klangprofile deiner
+                Anlage direkt im Browser oder starte eine synchronisierte
+                Remote-Session für dein Smartphone.
+              </p>
             </div>
           </section>
 
-          {/* Direct Local Studio Remote Control Deck */}
+          {/* Direct Local Studio Remote Control Deck + Start/Join */}
           <div className="grid gap-6 lg:grid-cols-12">
-            <section className="sn-apple-glass rounded-3xl border border-white/10 p-5 sm:p-6 space-y-5 lg:col-span-7 shadow-xl">
-              <div className="flex items-center justify-between">
+            <section className="sn-surface rounded-3xl p-5 sm:p-6 space-y-5 lg:col-span-7">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <span className="sn-text-accent text-[11px] font-bold uppercase tracking-wider">
-                    Direkt-Steuerung
-                  </span>
-                  <h3 className="text-lg font-bold">
+                  <span className="sn-eyebrow">Direkt-Steuerung</span>
+                  <h3 className="sn-headline mt-0.5">
                     Aktiver Studio-Player &amp; Master-Pegel
                   </h3>
                 </div>
-                <span className="rounded-full bg-white/[0.06] px-2.5 py-1 font-mono text-[11px] text-studio-muted">
-                  DSP: {player.activePreset.name}
-                </span>
+                <span className="sn-chip">DSP: {activePresetLabel}</span>
               </div>
 
               {localCurrentTrack ? (
@@ -138,6 +139,7 @@ export function JamLobby({
                   <Cover
                     title={localCurrentTrack.title}
                     subtitle="Sonora Player"
+                    tint={resolveArtworkTintFromString(localCurrentTrack.title)}
                     src={
                       localCurrentTrack.coverArtPath
                         ? sonoraApi.getCoverUrl(localCurrentTrack.id, '256')
@@ -146,13 +148,13 @@ export function JamLobby({
                     size="md"
                   />
                   <div className="min-w-0 flex-1 space-y-1">
-                    <span className="sn-text-accent inline-block rounded-full bg-brand/20 px-2 py-0.5 font-mono text-[10px] font-bold">
-                      {player.isPlaying ? 'SPIELT' : 'PAUSIERT'}
+                    <span className="sn-chip sn-chip--accent">
+                      {player.isPlaying ? 'Spielt' : 'Pausiert'}
                     </span>
                     <h4 className="font-bold text-base truncate">
                       {localCurrentTrack.title}
                     </h4>
-                    <p className="text-xs text-studio-muted font-mono">
+                    <p className="sn-text-secondary font-mono text-xs">
                       {localCurrentTrack.codec.toUpperCase()} ·{' '}
                       {String(
                         Math.round(
@@ -164,9 +166,9 @@ export function JamLobby({
                   </div>
                 </div>
               ) : (
-                <div className="sn-surface-interactive p-5 text-center text-xs text-studio-muted">
-                  Kein aktiver Titel geladen. Wähle rechts einen Titel oder
-                  starte eine Remote-Session.
+                <div className="sn-surface-interactive p-5 text-center text-xs sn-text-secondary">
+                  Kein aktiver Titel geladen. Starte Musik aus der Mediathek
+                  oder verbinde eine Remote-Session.
                 </div>
               )}
 
@@ -203,43 +205,58 @@ export function JamLobby({
                       Math.max(0, player.getPositionSec() - 10),
                     );
                   }}
-                  className="min-h-[48px] rounded-2xl bg-white/[0.07] hover:bg-white/[0.12] active:scale-95 font-mono text-xs font-bold text-white cursor-pointer transition"
+                  className="min-h-[48px] rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] hover:bg-[var(--sn-bg-elevated)] active:scale-95 font-mono text-xs font-bold sn-text-primary cursor-pointer transition"
                 >
-                  -10s
+                  −10s
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     player.prevTrack();
                   }}
-                  className="min-h-[48px] rounded-2xl bg-white/[0.09] hover:bg-white/[0.15] active:scale-95 text-xs font-bold text-white cursor-pointer transition"
+                  aria-label="Vorheriger Titel"
+                  className="min-h-[48px] rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] hover:bg-[var(--sn-bg-elevated)] active:scale-95 text-xs font-bold sn-text-primary flex items-center justify-center gap-1.5 cursor-pointer transition"
                 >
-                  ⏮ Zurück
+                  <SkipBackIcon className="w-4 h-4 shrink-0" />
+                  <span>Zurück</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     player.togglePlayPause();
                   }}
-                  className="col-span-4 sm:col-span-1 order-first sm:order-none min-h-[48px] rounded-2xl bg-gradient-to-r from-brand to-brand-strong text-[var(--sn-accent-contrast)] text-xs font-extrabold shadow-lg shadow-brand/30 active:scale-95 cursor-pointer transition"
+                  aria-label={player.isPlaying ? 'Pausieren' : 'Abspielen'}
+                  className="col-span-4 sm:col-span-1 order-first sm:order-none min-h-[48px] rounded-2xl bg-[var(--sn-accent)] text-[var(--sn-accent-contrast)] text-xs font-extrabold shadow-md active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer transition"
                 >
-                  {player.isPlaying ? '⏸ Pause' : '▶ Play'}
+                  {player.isPlaying ? (
+                    <>
+                      <PauseIcon className="w-4 h-4 shrink-0" />
+                      <span>Pause</span>
+                    </>
+                  ) : (
+                    <>
+                      <PlayIcon className="w-4 h-4 shrink-0" />
+                      <span>Play</span>
+                    </>
+                  )}
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     player.nextTrack();
                   }}
-                  className="min-h-[48px] rounded-2xl bg-white/[0.09] hover:bg-white/[0.15] active:scale-95 text-xs font-bold text-white cursor-pointer transition"
+                  aria-label="Nächster Titel"
+                  className="min-h-[48px] rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] hover:bg-[var(--sn-bg-elevated)] active:scale-95 text-xs font-bold sn-text-primary flex items-center justify-center gap-1.5 cursor-pointer transition"
                 >
-                  Weiter ⏭
+                  <span>Weiter</span>
+                  <SkipForwardIcon className="w-4 h-4 shrink-0" />
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     player.seekToSeconds(player.getPositionSec() + 10);
                   }}
-                  className="min-h-[48px] rounded-2xl bg-white/[0.07] hover:bg-white/[0.12] active:scale-95 font-mono text-xs font-bold text-white cursor-pointer transition"
+                  className="min-h-[48px] rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] hover:bg-[var(--sn-bg-elevated)] active:scale-95 font-mono text-xs font-bold sn-text-primary cursor-pointer transition"
                 >
                   +10s
                 </button>
@@ -256,7 +273,7 @@ export function JamLobby({
                       valueLabel={
                         player.isMuted
                           ? 'Stumm'
-                          : `${String(player.volumePercent)}%`
+                          : `${String(player.volumePercent)} %`
                       }
                       onChange={(val) => {
                         player.setVolumePercent(val);
@@ -269,17 +286,27 @@ export function JamLobby({
                       player.toggleMute();
                     }}
                   >
-                    {player.isMuted ? 'Ton an' : 'Stumm'}
+                    {player.isMuted ? (
+                      <>
+                        <VolumeMutedIcon className="w-4 h-4 shrink-0" />
+                        <span>Ton an</span>
+                      </>
+                    ) : (
+                      <>
+                        <VolumeOnIcon className="w-4 h-4 shrink-0" />
+                        <span>Stumm</span>
+                      </>
+                    )}
                   </Button>
                 </div>
 
-                <div className="space-y-1.5 pt-2 border-t border-[var(--sn-border-subtle)]">
+                <div className="space-y-2 pt-2 border-t border-[var(--sn-border-subtle)]">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-studio-muted">
+                    <span className="font-semibold sn-text-secondary">
                       Klang-Preset (DSP Schnellwahl)
                     </span>
                     <span className="sn-text-accent font-mono text-[11px]">
-                      {player.activePreset.name}
+                      {activePresetLabel}
                     </span>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -287,20 +314,22 @@ export function JamLobby({
                       const isSelected =
                         !player.activeCustomPresetId &&
                         player.activePreset.presetId === entry.presetId;
+                      const meta = getLocalizedAudioPresetMeta(entry.presetId);
                       return (
                         <button
                           key={entry.presetId}
                           type="button"
+                          aria-pressed={isSelected}
                           onClick={() => {
                             player.selectBuiltInPreset(entry.presetId);
                           }}
-                          className={`rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition cursor-pointer ${
+                          className={`min-h-[44px] rounded-xl px-3 py-1.5 text-xs font-semibold transition cursor-pointer border ${
                             isSelected
-                              ? 'bg-brand text-white'
-                              : 'bg-white/[0.06] text-studio-muted hover:text-white'
+                              ? 'border-[var(--sn-accent)] bg-[var(--sn-accent)] text-[var(--sn-accent-contrast)]'
+                              : 'border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] sn-text-secondary hover:bg-[var(--sn-bg-elevated)] hover:sn-text-primary'
                           }`}
                         >
-                          {entry.name}
+                          {meta.shortLabel}
                         </button>
                       );
                     })}
@@ -309,11 +338,11 @@ export function JamLobby({
               </div>
             </section>
 
-            {/* Right: Create or Connect Remote Session */}
+            {/* Right: Create or Connect Remote Session (kein doppelter Hero-Startbutton) */}
             <div className="space-y-6 lg:col-span-5">
               <section className="sn-card space-y-4 p-5">
                 <div>
-                  <h3 className="text-base font-bold">Jam-Session starten</h3>
+                  <h3 className="text-base font-bold">Session starten</h3>
                   <p className="sn-text-secondary text-xs">
                     Starte eine synchronisierte Remote-Session für mehrere
                     Geräte.
@@ -329,7 +358,7 @@ export function JamLobby({
                   }}
                 />
 
-                <label className="flex items-center gap-2 text-xs">
+                <label className="flex min-h-[44px] items-center gap-2.5 text-xs cursor-pointer">
                   <input
                     type="checkbox"
                     checked={seedWithCatalog}
@@ -350,7 +379,12 @@ export function JamLobby({
                     void onCreate('remote');
                   }}
                 >
-                  {isCreating ? 'Erstelle Session…' : 'Session erstellen'}
+                  <SlidersIcon className="w-4 h-4 shrink-0" />
+                  <span>
+                    {isCreating
+                      ? 'Starte Admin Remote…'
+                      : 'Remote-Session starten'}
+                  </span>
                 </Button>
               </section>
 
@@ -389,45 +423,30 @@ export function JamLobby({
         </>
       ) : (
         <>
-          {/* Hero Card: Dedicated Party-Modus (QR Guests & Rules) */}
-          <section className="sn-apple-glass rounded-3xl border border-white/10 p-6 sm:p-8 shadow-2xl relative overflow-hidden">
-            <div className="max-w-2xl space-y-3">
-              <span className="sn-text-accent inline-block rounded-full bg-brand/20 border border-brand/40 px-3 py-1 text-xs font-bold">
-                QR-Code Gästeliste · Song-Wünsche &amp; Limits
-              </span>
-              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
-                Party-Modus
-              </h2>
-              <p className="sn-text-secondary text-sm leading-relaxed">
-                Starte eine interaktive Live-Party mit scannbarem QR-Code für
-                deine Gäste. Lege genau fest, wie viele Songs jeder Gast
-                einreihen darf, aktiviere Cooldown-Timeouts und moderiere
-                Musikwünsche in Echtzeit.
-              </p>
-              <div className="flex flex-wrap gap-3 pt-2">
-                <button
-                  type="button"
-                  disabled={isCreating}
-                  onClick={() => {
-                    void onCreate('qr_guests');
-                  }}
-                  className="min-h-[48px] px-5 rounded-2xl bg-gradient-to-r from-brand to-brand-strong text-[var(--sn-accent-contrast)] font-bold text-sm shadow-lg shadow-brand/30 active:scale-95 transition cursor-pointer"
-                >
-                  {isCreating
-                    ? 'Starte Live-Party…'
-                    : '📱 Live-Party mit QR-Code starten'}
-                </button>
+          {/* Ruhiger Hero: Party-Modus */}
+          <section className="sn-hero p-6 sm:p-8">
+            <div className="max-w-2xl space-y-2.5">
+              <div className="inline-flex items-center gap-2 rounded-full border border-[var(--sn-border-subtle)] bg-[var(--sn-accent-soft)] px-3 py-1 text-xs font-semibold sn-text-accent">
+                <QrCodeIcon className="w-3.5 h-3.5" />
+                <span>QR-Code Gästeliste · Song-Wünsche &amp; Limits</span>
               </div>
+              <h2 className="sn-title-lg">Party-Modus</h2>
+              <p className="sn-text-secondary text-sm leading-relaxed">
+                Starte eine Live-Party mit scannbarem QR-Code für deine Gäste.
+                Lege Song-Limits und Wartezeiten fest und steuere Wiedergabe,
+                Gästerechte und Remote-Pult gemeinsam in einem Studio.
+              </p>
             </div>
           </section>
 
           <div className="grid gap-6 md:grid-cols-2">
-            {/* Create Party Room Card */}
+            {/* Session starten (einzige klare Start-Karte) */}
             <section className="sn-card space-y-4 p-5">
               <div>
-                <h3 className="text-base font-bold">Jam-Session starten</h3>
+                <h3 className="text-base font-bold">Session starten</h3>
                 <p className="sn-text-secondary text-xs">
-                  Eigener Raumname für deine QR-Party mit Gäste-Warteschlange.
+                  Eigener Raumname für deine QR-Party mit Gäste-Warteschlange
+                  und Remote-Pult.
                 </p>
               </div>
 
@@ -440,7 +459,7 @@ export function JamLobby({
                 }}
               />
 
-              <label className="flex items-center gap-2 text-xs">
+              <label className="flex min-h-[44px] items-center gap-2.5 text-xs cursor-pointer">
                 <input
                   type="checkbox"
                   checked={seedWithCatalog}
@@ -460,11 +479,16 @@ export function JamLobby({
                   void onCreate('qr_guests');
                 }}
               >
-                {isCreating ? 'Erstelle Session…' : 'Session erstellen'}
+                <QrCodeIcon className="w-4 h-4 shrink-0" />
+                <span>
+                  {isCreating
+                    ? 'Starte Live-Party…'
+                    : 'Live-Party mit QR-Code starten'}
+                </span>
               </Button>
             </section>
 
-            {/* Join by Invite Code Card */}
+            {/* Mit Einladungscode beitreten */}
             <section className="sn-card space-y-4 p-5">
               <div>
                 <h3 className="text-base font-bold">
@@ -472,7 +496,7 @@ export function JamLobby({
                 </h3>
                 <p className="sn-text-secondary text-xs">
                   Gib einen 8-stelligen Party-Code ein oder öffne direkt die
-                  iPhone-Gastansicht.
+                  mobile Gast-Ansicht.
                 </p>
               </div>
 
@@ -513,17 +537,19 @@ export function JamLobby({
 
       {/* Active & Invited Sessions List */}
       <section className="sn-card space-y-4 p-5">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-base font-bold">
-              Deine aktiven &amp; eingeladenen Sessions (
-              {String(sessions.length)})
-            </h3>
-            <p className="sn-text-secondary text-xs">
-              {isRemoteMode
-                ? 'Verfügbare Remote-Sessions für deine Anlage.'
-                : 'Offene Party-Räume für QR-Code Gäste.'}
-            </p>
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <UsersIcon className="w-5 h-5 sn-text-accent shrink-0" />
+            <div>
+              <h3 className="text-base font-bold">
+                Aktive &amp; eingeladene Sessions ({String(sessions.length)})
+              </h3>
+              <p className="sn-text-secondary text-xs">
+                {isRemoteMode
+                  ? 'Verfügbare Remote-Sessions für deine Anlage.'
+                  : 'Offene Party-Räume für QR-Code Gäste.'}
+              </p>
+            </div>
           </div>
           <Button
             variant="ghost"
@@ -531,7 +557,8 @@ export function JamLobby({
               onRefresh();
             }}
           >
-            Aktualisieren
+            <RefreshIcon className="w-4 h-4 shrink-0" />
+            <span>Aktualisieren</span>
           </Button>
         </div>
 
@@ -553,7 +580,7 @@ export function JamLobby({
             description={
               isRemoteMode
                 ? 'Starte oben eine neue Remote-Session oder nutze die Direkt-Steuerung.'
-                : 'Starte oben eine Live-Party mit QR-Code oder gib einen Party-Code ein.'
+                : 'Starte oben eine Live-Party mit QR-Code oder gib einen 8-stelligen Code ein.'
             }
           />
         ) : (
@@ -567,14 +594,14 @@ export function JamLobby({
                 >
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
-                      <span className="sn-text-accent rounded bg-brand/20 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase">
+                      <span className="sn-chip sn-chip--accent uppercase">
                         {item.myRole === 'host'
-                          ? 'HOST'
+                          ? 'Host'
                           : item.myRole === 'listener'
-                            ? 'MITGLIED'
+                            ? 'Mitglied'
                             : item.isInvited
-                              ? 'EINGELADEN'
-                              : 'MITGLIED'}
+                              ? 'Eingeladen'
+                              : 'Mitglied'}
                       </span>
                     </div>
                     <h4 className="font-bold">{item.name}</h4>

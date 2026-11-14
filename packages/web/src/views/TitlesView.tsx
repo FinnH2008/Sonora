@@ -134,7 +134,9 @@ export function TitlesView({
             tracks={favoriteTracks}
             albums={favoriteAlbums}
             artists={favoriteArtists}
+            playlists={playlists}
             onToggleFavorite={onToggleFavorite}
+            onAddTrackToPlaylist={onAddTrackToPlaylist}
             onSelectAlbum={onSelectAlbum}
             onSelectArtist={onSelectArtist}
           />

@@ -645,4 +645,165 @@ describe('@sonora/web api client, design system & playback engine', () => {
       'alb-old',
     ]);
   });
+
+  it('clamps smart-playlist numeric values and resolves valid "between" ranges for 0..1 audio features', async () => {
+    const {
+      clampConditionValue,
+      resolveBetweenValueTo,
+      summarizeSmartConditionDe,
+      summarizeAiStrategyDe,
+    } = await import('../features/playlists/smart-rule-utils.js');
+
+    expect(clampConditionValue('energy', 1.4)).toBe(1);
+    expect(clampConditionValue('valence', -0.2)).toBe(0);
+    expect(clampConditionValue('bpm', 500)).toBe(300);
+
+    // 0..1 ratio fields must never exceed 1.0 when switching to "between"
+    expect(resolveBetweenValueTo('energy', 0.9)).toEqual({
+      value: 0.9,
+      valueTo: 1,
+    });
+    expect(resolveBetweenValueTo('valence', 0.4, 0.2)).toEqual({
+      value: 0.4,
+      valueTo: 0.4,
+    });
+    expect(resolveBetweenValueTo('danceability', 0.5)).toEqual({
+      value: 0.5,
+      valueTo: 0.75,
+    });
+    expect(resolveBetweenValueTo('bpm', 120)).toEqual({
+      value: 120,
+      valueTo: 140,
+    });
+    expect(resolveBetweenValueTo('year', 2020)).toEqual({
+      value: 2020,
+      valueTo: 2025,
+    });
+
+    expect(
+      summarizeSmartConditionDe({
+        field: 'energy',
+        operator: 'between',
+        value: 0.5,
+        valueTo: 0.8,
+      }),
+    ).toBe('Energie 50 % – 80 %');
+
+    expect(
+      summarizeAiStrategyDe({
+        kind: 'ranked_query',
+        query: {
+          genres: ['House'],
+          artistNames: [],
+          searchTerms: ['Club'],
+          yearFrom: 2020,
+          yearTo: 2025,
+          minRating: 4,
+          onlyFavorites: true,
+          targetBpm: 124,
+          targetEnergy: 0.8,
+          targetDanceability: 0.75,
+          targetValence: null,
+          targetAcousticness: null,
+          musicalKey: 'A',
+          musicalScale: 'minor',
+          sortBy: 'energy_desc',
+          limit: 25,
+        },
+      }),
+    ).toContain('Tonart: A-Moll');
+  });
+
+  it('converts UTC hourly listening distribution to local time while preserving total play counts', async () => {
+    const {
+      convertUtcHourlyDistributionToLocal,
+      resolveAvailableReviewYears,
+      formatYearMonthShortDe,
+    } = await import('../features/playlists/stats-helpers.js');
+
+    const utcInput = [
+      { hour: 23, playCount: 4 },
+      { hour: 2, playCount: 7 },
+    ];
+    // UTC+1 (timezoneOffset = -60 -> +1h)
+    const plusOne = convertUtcHourlyDistributionToLocal(utcInput, -60);
+    expect(plusOne).toHaveLength(24);
+    expect(plusOne[0]?.playCount).toBe(4);
+    expect(plusOne[3]?.playCount).toBe(7);
+    expect(plusOne.reduce((sum, b) => sum + b.playCount, 0)).toBe(11);
+
+    // UTC-5 (timezoneOffset = +300 -> -5h)
+    const minusFive = convertUtcHourlyDistributionToLocal(utcInput, 300);
+    expect(minusFive[18]?.playCount).toBe(4);
+    expect(minusFive[21]?.playCount).toBe(7);
+    expect(minusFive.reduce((sum, b) => sum + b.playCount, 0)).toBe(11);
+
+    expect(resolveAvailableReviewYears([2024, 2026, 2024], 2025)).toEqual([
+      2026, 2024,
+    ]);
+    expect(resolveAvailableReviewYears([], 2026)).toEqual([2026]);
+    expect(formatYearMonthShortDe('2026-03')).toBe('Mär 26');
+  });
+
+  it('guards QR party guest exit button visibility and filters guest-owned suggestions accurately', async () => {
+    const { shouldShowGuestExitButton } = await import('../App.js');
+    const { filterGuestSubmittedSuggestions } =
+      await import('../views/jam/PartyGuestMobileView.js');
+
+    expect(shouldShowGuestExitButton(null)).toBe(false);
+    expect(shouldShowGuestExitButton(undefined)).toBe(false);
+    expect(
+      shouldShowGuestExitButton({
+        id: 'u1',
+        username: 'admin',
+        roleName: 'admin',
+        isActive: true,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      }),
+    ).toBe(true);
+
+    const track = makeFixtureTrack('t-wish', 'Nachtlicht');
+    const suggestions = [
+      {
+        id: 'sug-1',
+        sessionId: 'jam-1',
+        userId: 'guest-host',
+        username: 'Party-Gast',
+        trackId: track.id,
+        track,
+        note: '[Party-Gast Max] Bitte spielen!',
+        status: 'pending' as const,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        resolvedAt: null,
+      },
+      {
+        id: 'sug-2',
+        sessionId: 'jam-1',
+        userId: 'guest-host',
+        username: 'Party-Gast',
+        trackId: track.id,
+        track,
+        note: 'Vorgeschlagen von Party-Gast max',
+        status: 'accepted' as const,
+        createdAt: '2026-01-01T00:01:00.000Z',
+        resolvedAt: '2026-01-01T00:02:00.000Z',
+      },
+      {
+        id: 'sug-3',
+        sessionId: 'jam-1',
+        userId: 'guest-host',
+        username: 'Party-Gast',
+        trackId: track.id,
+        track,
+        note: '[Party-Gast Maxi] Anderer Gast',
+        status: 'pending' as const,
+        createdAt: '2026-01-01T00:03:00.000Z',
+        resolvedAt: null,
+      },
+    ];
+
+    const filtered = filterGuestSubmittedSuggestions(suggestions, 'Max');
+    expect(filtered.map((s) => s.id)).toEqual(['sug-1', 'sug-2']);
+  });
 });

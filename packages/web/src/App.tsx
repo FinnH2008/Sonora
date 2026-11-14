@@ -257,6 +257,12 @@ export function resolveMobileBottomTabs(): readonly MobileBottomTabConfig[] {
   ];
 }
 
+export function shouldShowGuestExitButton(
+  user: PublicUserDto | null | undefined,
+): boolean {
+  return Boolean(user);
+}
+
 export default function App() {
   return (
     <ToastProvider>
@@ -292,7 +298,6 @@ function SonoraStudioRoot() {
     queryKey: ['auth', 'bootstrap'],
     queryFn: () => sonoraApi.getSessionBootstrap(),
     retry: false,
-    enabled: !partyInviteCode,
   });
 
   useEffect(() => {
@@ -306,6 +311,7 @@ function SonoraStudioRoot() {
   }, [queryClient]);
 
   const brandName = healthQuery.data?.appName ?? DEFAULT_APP_NAME;
+  const canExitGuestMode = shouldShowGuestExitButton(authQuery.data?.user);
 
   if (partyInviteCode) {
     return (
@@ -316,12 +322,16 @@ function SonoraStudioRoot() {
         <Suspense fallback={<ViewFallback />}>
           <PartyGuestMobileView
             inviteCode={partyInviteCode}
-            onExitGuestMode={() => {
-              const url = new URL(window.location.href);
-              url.searchParams.delete('party');
-              window.history.replaceState({}, '', url.toString());
-              setPartyInviteCode(null);
-            }}
+            {...(canExitGuestMode
+              ? {
+                  onExitGuestMode: () => {
+                    const url = new URL(window.location.href);
+                    url.searchParams.delete('party');
+                    window.history.replaceState({}, '', url.toString());
+                    setPartyInviteCode(null);
+                  },
+                }
+              : {})}
           />
         </Suspense>
       </ErrorBoundary>

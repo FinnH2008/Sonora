@@ -1,0 +1,876 @@
+import type { Playlist, Track } from '@sonora/core';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { type FormEvent, useEffect, useMemo, useState } from 'react';
+import { sonoraApi } from '../../client.js';
+import {
+  ChevronDownIcon,
+  ChevronUpIcon,
+  CloseIcon,
+  EditIcon,
+  HeartIcon,
+  MoreHorizontalIcon,
+  PlayIcon,
+  PlusIcon,
+  SearchIcon,
+  TrashIcon,
+} from '../../components/StudioIcons.js';
+import { TrackActionSheet } from '../../components/TrackActionSheet.js';
+import {
+  Button,
+  ConfirmDialog,
+  Cover,
+  Disclosure,
+  EmptyState,
+  ErrorState,
+  IconButton,
+  Input,
+  Skeleton,
+  useToast,
+} from '../../design-system/components.js';
+import {
+  formatDurationSeconds,
+  resolveArtworkTintFromString,
+} from '../../design-system/theme.js';
+import { usePlayer } from '../../player/PlayerContext.js';
+
+export interface StandardPlaylistsTabProps {
+  currentUserId: string;
+  playlists: Playlist[];
+  allCatalogTracks: Track[];
+  metaByTrackId: Record<string, { artistCredit?: string; albumTitle?: string }>;
+  favoriteTrackIds: Set<string>;
+  onToggleFavoriteTrack: (trackId: string) => void;
+  onAddTrackToAnyPlaylist: (
+    playlistId: string,
+    trackId: string,
+  ) => Promise<void>;
+  initialSelectedPlaylistId?: string | null | undefined;
+}
+
+export function StandardPlaylistsTab({
+  currentUserId,
+  playlists,
+  allCatalogTracks,
+  metaByTrackId,
+  favoriteTrackIds,
+  onToggleFavoriteTrack,
+  onAddTrackToAnyPlaylist,
+  initialSelectedPlaylistId = null,
+}: StandardPlaylistsTabProps) {
+  const { pushToast } = useToast();
+  const queryClient = useQueryClient();
+  const player = usePlayer();
+
+  const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(
+    initialSelectedPlaylistId,
+  );
+  useEffect(() => {
+    if (initialSelectedPlaylistId) {
+      setSelectedPlaylistId(initialSelectedPlaylistId);
+    }
+  }, [initialSelectedPlaylistId]);
+
+  const [playlistFilter, setPlaylistFilter] = useState('');
+  const [newName, setNewName] = useState('');
+  const [newDescription, setNewDescription] = useState('');
+  const [newIsPublic, setNewIsPublic] = useState(false);
+  const [isCreating, setIsCreating] = useState(false);
+  const [createPanelOpen, setCreatePanelOpen] = useState(
+    playlists.length === 0,
+  );
+
+  // Edit existing playlist metadata
+  const [isEditingMeta, setIsEditingMeta] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [isSavingMeta, setIsSavingMeta] = useState(false);
+
+  // Delete confirmation
+  const [deleteTarget, setDeleteTarget] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  // Searchable track picker
+  const [trackSearchQuery, setTrackSearchQuery] = useState('');
+  const [showPickerLimit, setShowPickerLimit] = useState(20);
+  const [addingTrackId, setAddingTrackId] = useState<string | null>(null);
+
+  // TrackActionSheet state
+  const [actionTrack, setActionTrack] = useState<Track | null>(null);
+
+  const detailQuery = useQuery({
+    queryKey: ['playlists', 'detail', selectedPlaylistId],
+    queryFn: () =>
+      selectedPlaylistId
+        ? sonoraApi.getPlaylist(selectedPlaylistId)
+        : Promise.resolve(null),
+    enabled: Boolean(selectedPlaylistId),
+  });
+
+  const activeDetail = detailQuery.data;
+  const isOwner = activeDetail
+    ? activeDetail.playlist.ownerUserId === currentUserId
+    : false;
+
+  useEffect(() => {
+    setIsEditingMeta(false);
+    setTrackSearchQuery('');
+    setShowPickerLimit(20);
+  }, [selectedPlaylistId]);
+
+  const visiblePlaylists = useMemo(() => {
+    const q = playlistFilter.trim().toLowerCase();
+    if (!q) return playlists;
+    return playlists.filter(
+      (pl) =>
+        pl.name.toLowerCase().includes(q) ||
+        (pl.description ?? '').toLowerCase().includes(q),
+    );
+  }, [playlists, playlistFilter]);
+
+  const filteredCatalogTracks = useMemo(() => {
+    const q = trackSearchQuery.trim().toLowerCase();
+    if (!q) return allCatalogTracks;
+    return allCatalogTracks.filter((track) => {
+      const meta = metaByTrackId[track.id];
+      return (
+        track.title.toLowerCase().includes(q) ||
+        (meta?.artistCredit ?? '').toLowerCase().includes(q) ||
+        (meta?.albumTitle ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [allCatalogTracks, metaByTrackId, trackSearchQuery]);
+
+  async function handleCreatePlaylist(e: FormEvent) {
+    e.preventDefault();
+    const trimmed = newName.trim();
+    if (!trimmed) {
+      pushToast('Playlist-Name ist erforderlich', 'danger');
+      return;
+    }
+    setIsCreating(true);
+    try {
+      const created = await sonoraApi.createPlaylist({
+        name: trimmed,
+        description: newDescription.trim() || null,
+        isPublic: newIsPublic,
+      });
+      setNewName('');
+      setNewDescription('');
+      setNewIsPublic(false);
+      setCreatePanelOpen(false);
+      await queryClient.invalidateQueries({ queryKey: ['playlists'] });
+      setSelectedPlaylistId(created.playlist.id);
+      pushToast(`Playlist „${created.playlist.name}“ erstellt`, 'success');
+    } catch (err) {
+      pushToast(
+        err instanceof Error
+          ? err.message
+          : 'Playlist konnte nicht erstellt werden',
+        'danger',
+      );
+    } finally {
+      setIsCreating(false);
+    }
+  }
+
+  async function handleSaveMeta(e: FormEvent) {
+    e.preventDefault();
+    if (!activeDetail) return;
+    const trimmed = editName.trim();
+    if (!trimmed) {
+      pushToast('Playlist-Name darf nicht leer sein', 'danger');
+      return;
+    }
+    setIsSavingMeta(true);
+    try {
+      await sonoraApi.updatePlaylist(activeDetail.playlist.id, {
+        name: trimmed,
+        description: editDescription.trim() || null,
+      });
+      await queryClient.invalidateQueries({ queryKey: ['playlists'] });
+      await queryClient.invalidateQueries({
+        queryKey: ['playlists', 'detail', activeDetail.playlist.id],
+      });
+      setIsEditingMeta(false);
+      pushToast(`Playlist „${trimmed}“ aktualisiert`, 'success');
+    } catch (err) {
+      pushToast(
+        err instanceof Error
+          ? err.message
+          : 'Playlist konnte nicht umbenannt werden',
+        'danger',
+      );
+    } finally {
+      setIsSavingMeta(false);
+    }
+  }
+
+  async function handleConfirmDeletePlaylist() {
+    if (!deleteTarget) return;
+    setIsDeleting(true);
+    try {
+      await sonoraApi.deletePlaylist(deleteTarget.id);
+      if (selectedPlaylistId === deleteTarget.id) {
+        setSelectedPlaylistId(null);
+      }
+      await queryClient.invalidateQueries({ queryKey: ['playlists'] });
+      pushToast(`Playlist „${deleteTarget.name}“ gelöscht`, 'info');
+      setDeleteTarget(null);
+    } catch (err) {
+      pushToast(
+        err instanceof Error
+          ? err.message
+          : 'Playlist konnte nicht gelöscht werden',
+        'danger',
+      );
+    } finally {
+      setIsDeleting(false);
+    }
+  }
+
+  async function handleToggleVisibility(playlist: Playlist) {
+    try {
+      await sonoraApi.updatePlaylist(playlist.id, {
+        isPublic: !playlist.isPublic,
+      });
+      await queryClient.invalidateQueries({ queryKey: ['playlists'] });
+      await queryClient.invalidateQueries({
+        queryKey: ['playlists', 'detail', playlist.id],
+      });
+      pushToast(
+        `Playlist ist jetzt ${!playlist.isPublic ? 'öffentlich' : 'privat'}`,
+        'success',
+      );
+    } catch (err) {
+      pushToast(
+        err instanceof Error
+          ? err.message
+          : 'Playlist konnte nicht aktualisiert werden',
+        'danger',
+      );
+    }
+  }
+
+  async function handleAddTrackToSelected(playlistId: string, trackId: string) {
+    setAddingTrackId(trackId);
+    try {
+      await onAddTrackToAnyPlaylist(playlistId, trackId);
+    } finally {
+      setAddingTrackId(null);
+    }
+  }
+
+  async function handleRemoveEntry(playlistId: string, entryId: string) {
+    try {
+      await sonoraApi.removePlaylistTrack(playlistId, entryId);
+      await queryClient.invalidateQueries({
+        queryKey: ['playlists', 'detail', playlistId],
+      });
+      pushToast('Titel aus Playlist entfernt', 'info');
+    } catch (err) {
+      pushToast(
+        err instanceof Error
+          ? err.message
+          : 'Titel konnte nicht entfernt werden',
+        'danger',
+      );
+    }
+  }
+
+  async function handleMoveEntry(
+    playlistId: string,
+    entryIds: string[],
+    fromIdx: number,
+    toIdx: number,
+  ) {
+    if (toIdx < 0 || toIdx >= entryIds.length) return;
+    const nextOrder = [...entryIds];
+    const moved = nextOrder[fromIdx];
+    if (!moved) return;
+    nextOrder.splice(fromIdx, 1);
+    nextOrder.splice(toIdx, 0, moved);
+
+    try {
+      await sonoraApi.reorderPlaylistTracks(playlistId, nextOrder);
+      await queryClient.invalidateQueries({
+        queryKey: ['playlists', 'detail', playlistId],
+      });
+    } catch (err) {
+      pushToast(
+        err instanceof Error
+          ? err.message
+          : 'Reihenfolge konnte nicht geändert werden',
+        'danger',
+      );
+    }
+  }
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-[0.9fr_1.1fr]">
+      {/* Linke Spalte: Erstellen + Playlists */}
+      <div className="space-y-4">
+        <Disclosure
+          title="Neue Playlist erstellen"
+          summary="Eigene Titel-Sammlung anlegen"
+          open={createPanelOpen}
+          onOpenChange={setCreatePanelOpen}
+        >
+          <form
+            onSubmit={handleCreatePlaylist}
+            className="space-y-4"
+            noValidate
+          >
+            <Input
+              label="Playlist-Name"
+              placeholder="z. B. Late Night Studio Cuts"
+              value={newName}
+              onChange={(e) => {
+                setNewName(e.target.value);
+              }}
+            />
+            <Input
+              label="Beschreibung (optional)"
+              placeholder="Warme Synth- & Klavier-Sessions"
+              value={newDescription}
+              onChange={(e) => {
+                setNewDescription(e.target.value);
+              }}
+            />
+            <label className="flex cursor-pointer items-center gap-2.5 text-sm">
+              <input
+                type="checkbox"
+                checked={newIsPublic}
+                onChange={(e) => {
+                  setNewIsPublic(e.target.checked);
+                }}
+                className="h-4 w-4 accent-[var(--sn-accent)]"
+              />
+              <span>
+                Öffentlich für alle Benutzer auf diesem Server freigeben
+              </span>
+            </label>
+            <Button type="submit" variant="primary" disabled={isCreating}>
+              <PlusIcon className="w-4 h-4" />
+              <span>{isCreating ? 'Erstelle…' : 'Playlist erstellen'}</span>
+            </Button>
+          </form>
+        </Disclosure>
+
+        <section className="sn-surface space-y-3 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-base font-semibold">
+              Verfügbare Playlists ({String(playlists.length)})
+            </h3>
+          </div>
+
+          {playlists.length > 4 ? (
+            <div className="relative">
+              <SearchIcon className="w-4 h-4 sn-text-muted pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                aria-label="Playlists durchsuchen"
+                value={playlistFilter}
+                onChange={(e) => {
+                  setPlaylistFilter(e.target.value);
+                }}
+                placeholder="Playlist filtern…"
+                className="sn-input w-full pl-9 text-xs"
+              />
+            </div>
+          ) : null}
+
+          {playlists.length === 0 ? (
+            <EmptyState
+              title="Noch keine Playlists vorhanden"
+              description="Lege oben deine erste Standard-Playlist an oder speichere einen Mix als Playlist."
+            />
+          ) : visiblePlaylists.length === 0 ? (
+            <p className="sn-text-secondary py-4 text-center text-xs">
+              Keine Playlist passt zu „{playlistFilter}“.
+            </p>
+          ) : (
+            <ul className="space-y-2">
+              {visiblePlaylists.map((pl) => {
+                const isSelected = selectedPlaylistId === pl.id;
+                return (
+                  <li
+                    key={pl.id}
+                    className={`rounded-2xl border p-3.5 transition-colors flex items-center justify-between gap-3 ${
+                      isSelected
+                        ? 'border-[var(--sn-accent)] bg-[var(--sn-bg-interactive)]'
+                        : 'border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)]'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-sm">
+                        {pl.name}
+                      </p>
+                      <p className="sn-text-secondary truncate text-xs">
+                        {pl.isPublic ? 'Öffentlich' : 'Privat'}
+                        {pl.description ? ` · ${pl.description}` : ''}
+                      </p>
+                    </div>
+                    <Button
+                      variant={isSelected ? 'primary' : 'secondary'}
+                      onClick={() => {
+                        setSelectedPlaylistId(pl.id);
+                      }}
+                    >
+                      {isSelected ? 'Geöffnet' : 'Öffnen'}
+                    </Button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      </div>
+
+      {/* Rechte Spalte: Ausgewählte Playlist im Detail */}
+      <div className="space-y-5">
+        {!selectedPlaylistId ? (
+          <EmptyState
+            title="Keine Playlist ausgewählt"
+            description="Wähle links eine Playlist aus oder erstelle eine neue, um Titel hinzuzufügen und neu zu sortieren."
+          />
+        ) : detailQuery.isLoading ? (
+          <div className="sn-surface p-6 space-y-4">
+            <Skeleton variant="title" />
+            <Skeleton variant="row" count={5} />
+          </div>
+        ) : detailQuery.isError || !activeDetail ? (
+          <ErrorState
+            title="Playlist konnte nicht geladen werden"
+            message={
+              detailQuery.error instanceof Error
+                ? detailQuery.error.message
+                : undefined
+            }
+            onRetry={() => {
+              void detailQuery.refetch();
+            }}
+          />
+        ) : (
+          <div className="sn-surface space-y-5 p-5 sm:p-6">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="min-w-0 flex-1">
+                <p className="sn-text-accent text-xs font-semibold uppercase tracking-widest">
+                  {activeDetail.playlist.isPublic
+                    ? 'Öffentliche Playlist'
+                    : 'Private Playlist'}
+                </p>
+                {!isEditingMeta ? (
+                  <>
+                    <div className="mt-1 flex items-center gap-2">
+                      <h3 className="text-2xl font-bold truncate">
+                        {activeDetail.playlist.name}
+                      </h3>
+                      {isOwner ? (
+                        <IconButton
+                          label="Playlist umbenennen oder Beschreibung bearbeiten"
+                          onClick={() => {
+                            setEditName(activeDetail.playlist.name);
+                            setEditDescription(
+                              activeDetail.playlist.description ?? '',
+                            );
+                            setIsEditingMeta(true);
+                          }}
+                        >
+                          <EditIcon className="w-4 h-4" />
+                        </IconButton>
+                      ) : null}
+                    </div>
+                    {activeDetail.playlist.description ? (
+                      <p className="sn-text-secondary mt-1 text-sm">
+                        {activeDetail.playlist.description}
+                      </p>
+                    ) : null}
+                  </>
+                ) : (
+                  <form
+                    onSubmit={handleSaveMeta}
+                    className="mt-2 space-y-3 rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] p-3.5"
+                    noValidate
+                  >
+                    <Input
+                      label="Neuer Name"
+                      value={editName}
+                      onChange={(e) => {
+                        setEditName(e.target.value);
+                      }}
+                    />
+                    <Input
+                      label="Beschreibung (optional)"
+                      value={editDescription}
+                      onChange={(e) => {
+                        setEditDescription(e.target.value);
+                      }}
+                    />
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="submit"
+                        variant="primary"
+                        disabled={isSavingMeta}
+                      >
+                        {isSavingMeta ? 'Speichere…' : 'Speichern'}
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        onClick={() => {
+                          setIsEditingMeta(false);
+                        }}
+                      >
+                        Abbrechen
+                      </Button>
+                    </div>
+                  </form>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="primary"
+                  disabled={activeDetail.entries.length === 0}
+                  onClick={() => {
+                    const tracks = activeDetail.entries.map((e) => e.track);
+                    player.playTrackList(tracks, 0, metaByTrackId);
+                  }}
+                >
+                  <PlayIcon className="w-4 h-4" />
+                  <span>Abspielen ({String(activeDetail.entries.length)})</span>
+                </Button>
+                {isOwner ? (
+                  <>
+                    <Button
+                      variant="secondary"
+                      onClick={() => {
+                        void handleToggleVisibility(activeDetail.playlist);
+                      }}
+                    >
+                      {activeDetail.playlist.isPublic
+                        ? 'Privat schalten'
+                        : 'Öffentlich teilen'}
+                    </Button>
+                    <Button
+                      variant="danger"
+                      onClick={() => {
+                        setDeleteTarget({
+                          id: activeDetail.playlist.id,
+                          name: activeDetail.playlist.name,
+                        });
+                      }}
+                    >
+                      <TrashIcon className="w-4 h-4" />
+                      <span>Löschen</span>
+                    </Button>
+                  </>
+                ) : null}
+              </div>
+            </div>
+
+            {activeDetail.entries.length === 0 ? (
+              <EmptyState
+                title="Noch keine Titel in dieser Playlist"
+                description="Nutze die Mediathek-Suche unten, um passende Titel hinzuzufügen."
+              />
+            ) : (
+              <ul className="divide-y divide-[var(--sn-border-subtle)] rounded-xl border border-[var(--sn-border-subtle)]">
+                {activeDetail.entries.map((item, idx) => {
+                  const allEntryIds = activeDetail.entries.map(
+                    (e) => e.entry.id,
+                  );
+                  const isFav = favoriteTrackIds.has(item.track.id);
+                  const isCurrent =
+                    player.currentItem?.track.id === item.track.id;
+                  return (
+                    <li
+                      key={item.entry.id}
+                      className={`flex items-center justify-between gap-2 px-3 py-2.5 ${
+                        isCurrent ? 'bg-[var(--sn-bg-interactive)]' : ''
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const tracks = activeDetail.entries.map(
+                            (e) => e.track,
+                          );
+                          player.playTrackList(tracks, idx, metaByTrackId);
+                        }}
+                        className="sn-row-btn flex min-w-0 flex-1 items-center gap-3 text-left"
+                      >
+                        <span className="sn-tabular sn-text-muted w-6 shrink-0 text-xs">
+                          {String(idx + 1).padStart(2, '0')}
+                        </span>
+                        <Cover
+                          title={item.track.title}
+                          src={
+                            item.track.coverArtPath
+                              ? sonoraApi.getCoverUrl(item.track.id, '128')
+                              : null
+                          }
+                          tint={resolveArtworkTintFromString(item.track.title)}
+                          size="sm"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p
+                            className={`truncate text-sm font-medium ${
+                              isCurrent ? 'sn-text-accent font-semibold' : ''
+                            }`}
+                          >
+                            {item.track.title}
+                          </p>
+                          <p className="sn-text-secondary truncate text-xs">
+                            {metaByTrackId[item.track.id]?.artistCredit ??
+                              'Sonora Künstler'}{' '}
+                            ·{' '}
+                            {formatDurationSeconds(
+                              Math.round(item.track.durationMs / 1000),
+                            )}
+                          </p>
+                        </div>
+                      </button>
+
+                      <div className="flex items-center gap-1">
+                        <IconButton
+                          label={
+                            isFav
+                              ? `${item.track.title} aus Favoriten entfernen`
+                              : `${item.track.title} favorisieren`
+                          }
+                          active={isFav}
+                          onClick={() => {
+                            onToggleFavoriteTrack(item.track.id);
+                          }}
+                        >
+                          <HeartIcon filled={isFav} className="w-4 h-4" />
+                        </IconButton>
+
+                        <IconButton
+                          label={`Optionen für ${item.track.title}`}
+                          onClick={() => {
+                            setActionTrack(item.track);
+                          }}
+                        >
+                          <MoreHorizontalIcon className="w-4 h-4" />
+                        </IconButton>
+
+                        {isOwner ? (
+                          <>
+                            <IconButton
+                              label={`${item.track.title} nach oben schieben`}
+                              disabled={idx === 0}
+                              onClick={() => {
+                                void handleMoveEntry(
+                                  activeDetail.playlist.id,
+                                  allEntryIds,
+                                  idx,
+                                  idx - 1,
+                                );
+                              }}
+                            >
+                              <ChevronUpIcon className="w-4 h-4" />
+                            </IconButton>
+                            <IconButton
+                              label={`${item.track.title} nach unten schieben`}
+                              disabled={idx === activeDetail.entries.length - 1}
+                              onClick={() => {
+                                void handleMoveEntry(
+                                  activeDetail.playlist.id,
+                                  allEntryIds,
+                                  idx,
+                                  idx + 1,
+                                );
+                              }}
+                            >
+                              <ChevronDownIcon className="w-4 h-4" />
+                            </IconButton>
+                            <IconButton
+                              label={`${item.track.title} aus Playlist entfernen`}
+                              onClick={() => {
+                                void handleRemoveEntry(
+                                  activeDetail.playlist.id,
+                                  item.entry.id,
+                                );
+                              }}
+                            >
+                              <CloseIcon className="w-4 h-4" />
+                            </IconButton>
+                          </>
+                        ) : null}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+
+            {isOwner && allCatalogTracks.length > 0 ? (
+              <div className="sn-hairline-t space-y-3 pt-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-xs font-semibold uppercase tracking-wider">
+                    Titel aus Mediathek hinzufügen
+                  </h4>
+                  <span className="sn-text-muted sn-tabular text-xs">
+                    {String(filteredCatalogTracks.length)} Treffer
+                  </span>
+                </div>
+
+                <div className="relative">
+                  <SearchIcon className="w-4 h-4 sn-text-muted pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    aria-label="Titel zum Hinzufügen suchen"
+                    value={trackSearchQuery}
+                    onChange={(e) => {
+                      setTrackSearchQuery(e.target.value);
+                      setShowPickerLimit(20);
+                    }}
+                    placeholder="Nach Titel, Künstler oder Album suchen…"
+                    className="sn-input w-full pl-9 pr-11 text-xs"
+                  />
+                  {trackSearchQuery ? (
+                    <button
+                      type="button"
+                      aria-label="Titelsuche leeren"
+                      onClick={() => {
+                        setTrackSearchQuery('');
+                      }}
+                      className="sn-text-muted absolute right-0 top-1/2 -translate-y-1/2 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl hover:bg-[var(--sn-bg-interactive)] cursor-pointer"
+                    >
+                      <CloseIcon className="w-4 h-4" />
+                    </button>
+                  ) : null}
+                </div>
+
+                {filteredCatalogTracks.length === 0 ? (
+                  <p className="sn-text-secondary py-3 text-center text-xs">
+                    Keine passenden Titel in der Mediathek gefunden.
+                  </p>
+                ) : (
+                  <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
+                    {filteredCatalogTracks
+                      .slice(0, showPickerLimit)
+                      .map((track) => {
+                        const meta = metaByTrackId[track.id];
+                        const isBusy = addingTrackId === track.id;
+                        return (
+                          <div
+                            key={track.id}
+                            className="flex items-center justify-between gap-3 rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] px-3 py-2"
+                          >
+                            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                              <Cover
+                                title={track.title}
+                                src={
+                                  track.coverArtPath
+                                    ? sonoraApi.getCoverUrl(track.id, '128')
+                                    : null
+                                }
+                                tint={resolveArtworkTintFromString(track.title)}
+                                size="sm"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-xs font-semibold">
+                                  {track.title}
+                                </p>
+                                <p className="sn-text-muted truncate text-[11px]">
+                                  {meta?.artistCredit ?? 'Sonora Künstler'} ·{' '}
+                                  {formatDurationSeconds(
+                                    Math.round(track.durationMs / 1000),
+                                  )}
+                                </p>
+                              </div>
+                            </div>
+                            <Button
+                              variant="secondary"
+                              disabled={isBusy}
+                              onClick={() => {
+                                void handleAddTrackToSelected(
+                                  activeDetail.playlist.id,
+                                  track.id,
+                                );
+                              }}
+                            >
+                              <PlusIcon className="w-3.5 h-3.5" />
+                              <span>
+                                {isBusy ? 'Füge hinzu…' : 'Hinzufügen'}
+                              </span>
+                            </Button>
+                          </div>
+                        );
+                      })}
+
+                    {filteredCatalogTracks.length > showPickerLimit ? (
+                      <div className="pt-1 text-center">
+                        <Button
+                          variant="ghost"
+                          onClick={() => {
+                            setShowPickerLimit((prev) => prev + 25);
+                          }}
+                        >
+                          Weitere Titel anzeigen (
+                          {String(
+                            filteredCatalogTracks.length - showPickerLimit,
+                          )}{' '}
+                          übrig)
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
+                )}
+              </div>
+            ) : null}
+          </div>
+        )}
+      </div>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Playlist wirklich löschen?"
+        description={
+          deleteTarget
+            ? `Die Playlist „${deleteTarget.name}“ und ihre Sortierung werden unwiderruflich entfernt. Deine Audiodateien bleiben unangetastet.`
+            : ''
+        }
+        confirmLabel="Playlist löschen"
+        cancelLabel="Behalten"
+        variant="danger"
+        busy={isDeleting}
+        onCancel={() => {
+          setDeleteTarget(null);
+        }}
+        onConfirm={() => {
+          void handleConfirmDeletePlaylist();
+        }}
+      />
+
+      <TrackActionSheet
+        track={actionTrack}
+        artistCredit={
+          actionTrack
+            ? (metaByTrackId[actionTrack.id]?.artistCredit ?? 'Sonora Künstler')
+            : undefined
+        }
+        albumTitle={
+          actionTrack
+            ? (metaByTrackId[actionTrack.id]?.albumTitle ?? 'Unbekanntes Album')
+            : undefined
+        }
+        playlists={playlists}
+        isFavorite={actionTrack ? favoriteTrackIds.has(actionTrack.id) : false}
+        metaByTrackId={metaByTrackId}
+        onClose={() => {
+          setActionTrack(null);
+        }}
+        onToggleFavorite={onToggleFavoriteTrack}
+        onAddTrackToPlaylist={(playlistId, trackId) => {
+          void onAddTrackToAnyPlaylist(playlistId, trackId);
+        }}
+      />
+    </div>
+  );
+}
