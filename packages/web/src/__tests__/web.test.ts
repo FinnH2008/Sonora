@@ -583,4 +583,66 @@ describe('@sonora/web api client, design system & playback engine', () => {
       ),
     ).toBe(true);
   });
+
+  it('sorts newest albums descending by createdAt for the home shelf carousel', async () => {
+    const { sortAlbumsByCreatedAtDesc } =
+      await import('../views/CatalogViews.js');
+
+    const sorted = sortAlbumsByCreatedAtDesc([
+      {
+        id: 'alb-old',
+        title: 'Frühes Werk',
+        normalizedTitle: 'fruehes werk',
+        sortTitle: null,
+        albumArtistId: null,
+        releaseYear: 2020,
+        isCompilation: false,
+        mbid: null,
+        mbReleaseGroupId: null,
+        coverArtPath: null,
+        replaygainAlbumGain: null,
+        replaygainAlbumPeak: null,
+        createdAt: '2025-01-10T10:00:00.000Z',
+        updatedAt: '2025-01-10T10:00:00.000Z',
+      },
+      {
+        id: 'alb-newest',
+        title: 'Studio Session',
+        normalizedTitle: 'studio session',
+        sortTitle: null,
+        albumArtistId: null,
+        releaseYear: 2026,
+        isCompilation: false,
+        mbid: null,
+        mbReleaseGroupId: null,
+        coverArtPath: null,
+        replaygainAlbumGain: null,
+        replaygainAlbumPeak: null,
+        createdAt: '2026-03-01T14:30:00.000Z',
+        updatedAt: '2026-03-01T14:30:00.000Z',
+      },
+      {
+        id: 'alb-mid',
+        title: 'Nachtflug',
+        normalizedTitle: 'nachtflug',
+        sortTitle: null,
+        albumArtistId: null,
+        releaseYear: 2025,
+        isCompilation: false,
+        mbid: null,
+        mbReleaseGroupId: null,
+        coverArtPath: null,
+        replaygainAlbumGain: null,
+        replaygainAlbumPeak: null,
+        createdAt: '2025-11-20T09:15:00.000Z',
+        updatedAt: '2025-11-20T09:15:00.000Z',
+      },
+    ]);
+
+    expect(sorted.map((album) => album.id)).toEqual([
+      'alb-newest',
+      'alb-mid',
+      'alb-old',
+    ]);
+  });
 });

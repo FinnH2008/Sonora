@@ -1,12 +1,24 @@
-import type { Album, Artist, FavoriteEntityType, Track } from '@sonora/core';
+import type {
+  Album,
+  Artist,
+  FavoriteEntityType,
+  Playlist,
+  Track,
+} from '@sonora/core';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { sonoraApi } from '../client.js';
+import { PlayIcon } from '../components/StudioIcons.js';
+import { TrackActionSheet } from '../components/TrackActionSheet.js';
 import {
   Button,
+  EmptyState,
+  ErrorState,
   Input,
   List,
+  Skeleton,
   Tabs,
   TrackRow,
+  useToast,
 } from '../design-system/components.js';
 import { usePlayer } from '../player/PlayerContext.js';
 import {
@@ -52,7 +64,9 @@ export function TitlesView({
   favoriteAlbums,
   favoriteArtists,
   favoriteTrackIds,
+  playlists = [],
   onToggleFavorite,
+  onAddTrackToPlaylist,
   onSelectAlbum,
   onSelectArtist,
 }: {
@@ -61,16 +75,22 @@ export function TitlesView({
   favoriteAlbums: Album[];
   favoriteArtists: Artist[];
   favoriteTrackIds: Set<string>;
+  playlists?: Playlist[] | undefined;
   onToggleFavorite: (entityType: FavoriteEntityType, entityId: string) => void;
+  onAddTrackToPlaylist?:
+    ((playlistId: string, trackId: string) => void) | undefined;
   onSelectAlbum: (albumId: string) => void;
   onSelectArtist: (artistId: string) => void;
 }) {
   const player = usePlayer();
-  const { tracks, metaByTrackId, isLoading } = useCatalogLookup(libraryId);
+  const { pushToast } = useToast();
+  const { tracks, metaByTrackId, isLoading, isError, error, refetch } =
+    useCatalogLookup(libraryId);
   const [tab, setTab] = useState<TitlesTab>('all');
   const [query, setQuery] = useState('');
   const [sortKey, setSortKey] = useState<TrackSortKey>('title');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [actionTrack, setActionTrack] = useState<Track | null>(null);
 
   const visibleTracks = useMemo(
     () =>
@@ -85,14 +105,12 @@ export function TitlesView({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="sn-hairline-b pb-3.5 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="sn-text-primary text-3xl font-bold tracking-tight">
-            Titel
-          </h1>
-          <p className="sn-text-secondary text-xs">
+          <h1 className="sn-title-lg">Titel</h1>
+          <p className="sn-text-secondary text-xs mt-0.5">
             {tab === 'all'
-              ? `${String(tracks.length)} Titel in der Auswahl`
+              ? `${String(tracks.length)} Titel in der Mediathek`
               : `${String(favoriteTracks.length)} gespeicherte Titel`}
           </p>
         </div>
@@ -110,11 +128,7 @@ export function TitlesView({
       </div>
 
       {tab === 'favorites' ? (
-        <Suspense
-          fallback={
-            <p className="sn-text-secondary text-sm">Lade Favoriten…</p>
-          }
-        >
+        <Suspense fallback={<Skeleton variant="row" count={5} />}>
           <FavoritesView
             libraryId={libraryId}
             tracks={favoriteTracks}
@@ -167,7 +181,8 @@ export function TitlesView({
                 player.playTrackList(visibleTracks, 0, metaByTrackId);
               }}
             >
-              Alle abspielen ({String(visibleTracks.length)})
+              <PlayIcon className="w-3.5 h-3.5 shrink-0" />
+              <span>Alle abspielen ({String(visibleTracks.length)})</span>
             </Button>
             <Button
               variant="secondary"
@@ -180,14 +195,37 @@ export function TitlesView({
             </Button>
           </div>
 
-          {isLoading ? (
-            <p className="sn-text-secondary text-sm">Lade Mediathek…</p>
+          {isError && tracks.length === 0 ? (
+            <ErrorState
+              title="Titel konnten nicht geladen werden"
+              message={error instanceof Error ? error.message : undefined}
+              onRetry={refetch}
+            />
+          ) : isLoading && tracks.length === 0 ? (
+            <Skeleton variant="row" count={8} />
           ) : visibleTracks.length === 0 ? (
-            <p className="sn-text-secondary text-sm">
-              {tracks.length === 0
-                ? 'Noch keine Titel in dieser Mediathek. Starte einen Scan oder wähle oben eine andere Bibliothek.'
-                : 'Keine Titel passen zu deinem Filter.'}
-            </p>
+            <EmptyState
+              title={
+                tracks.length === 0
+                  ? 'Noch keine Titel in dieser Mediathek'
+                  : 'Keine passenden Titel gefunden'
+              }
+              description={
+                tracks.length === 0
+                  ? 'Starte einen Scan im Admin Studio oder wechsle oben auf eine andere Mediathek.'
+                  : 'Passe den Suchfilter an, um weitere Titel anzuzeigen.'
+              }
+              action={
+                query.trim().length > 0
+                  ? {
+                      label: 'Filter zurücksetzen',
+                      onClick: () => {
+                        setQuery('');
+                      },
+                    }
+                  : undefined
+              }
+            />
           ) : (
             <>
               <List ariaLabel="Alle Titel">
@@ -209,9 +247,11 @@ export function TitlesView({
                         1,
                         Math.round(track.durationMs / 1000),
                       )}
-                      codecBadge={track.codec.toUpperCase()}
+                      codec={track.codec}
                       sampleRateHz={track.sampleRateHz}
                       bitsPerSample={track.bitsPerSample}
+                      showInlineQualityBadge={false}
+                      showFormatChip={false}
                       isPlaying={player.currentItem?.track.id === track.id}
                       isFavorite={favoriteTrackIds.has(track.id)}
                       onPlay={() => {
@@ -222,6 +262,13 @@ export function TitlesView({
                       }}
                       onAddToQueue={() => {
                         player.enqueue(track, meta);
+                        pushToast(
+                          `„${track.title}“ in die Warteschlange`,
+                          'info',
+                        );
+                      }}
+                      onOpenMenu={() => {
+                        setActionTrack(track);
                       }}
                     />
                   );
@@ -244,6 +291,30 @@ export function TitlesView({
           )}
         </section>
       )}
+
+      <TrackActionSheet
+        track={actionTrack}
+        artistCredit={
+          actionTrack ? metaByTrackId[actionTrack.id]?.artistCredit : undefined
+        }
+        albumTitle={
+          actionTrack ? metaByTrackId[actionTrack.id]?.albumTitle : undefined
+        }
+        playlists={playlists}
+        isFavorite={actionTrack ? favoriteTrackIds.has(actionTrack.id) : false}
+        metaByTrackId={metaByTrackId}
+        onClose={() => {
+          setActionTrack(null);
+        }}
+        onToggleFavorite={(trackId) => {
+          onToggleFavorite('track', trackId);
+        }}
+        onAddTrackToPlaylist={(playlistId, trackId) => {
+          onAddTrackToPlaylist?.(playlistId, trackId);
+        }}
+        onSelectAlbum={onSelectAlbum}
+        onSelectArtist={onSelectArtist}
+      />
     </div>
   );
 }

@@ -1102,6 +1102,12 @@ function StudioShellFrame({
       setSelectedAlbumId(albumId);
       navigateTo('albums');
     },
+    onOpenAlbums: () => {
+      navigateTo('albums');
+    },
+    onOpenTitles: () => {
+      navigateTo('favorites');
+    },
     onOpenFolders: () => {
       navigateTo('folders');
     },
@@ -2102,7 +2108,9 @@ function StudioShellFrame({
                       favoriteAlbums={favoritesData?.albums ?? []}
                       favoriteArtists={favoritesData?.artists ?? []}
                       favoriteTrackIds={favoriteTrackIds}
+                      playlists={playlists}
                       onToggleFavorite={onToggleFavorite}
+                      onAddTrackToPlaylist={onAddTrackToPlaylist}
                       onSelectAlbum={(albumId) => {
                         setSelectedAlbumId(albumId);
                         navigateTo('albums');
