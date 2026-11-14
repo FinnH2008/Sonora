@@ -61,6 +61,7 @@
   --sn-danger: #ff453a;
   --sn-success: #30d158;
   --sn-shadow-sheet: 0 -24px 80px rgba(0, 0, 0, 0.78);
+  --color-white: #ffffff;
 }
 
 [data-theme='light'] {
@@ -118,10 +119,13 @@
   --color-brand-soft: rgba(215, 0, 21, 0.1);
 }
 
-/* Saturated or scrimmed surfaces keep white foregrounds in both themes. */
+/* Saturated, scrimmed, or explicitly nested dark surfaces keep white foregrounds in both themes. */
 [data-theme='light']
   :is(
+    [data-theme='dark'],
     .bg-brand,
+    .bg-brand-strong,
+    .from-brand,
     .bg-black\/55,
     .bg-black\/60,
     .sn-btn-primary,

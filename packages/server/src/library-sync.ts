@@ -26,9 +26,14 @@ export const FORBIDDEN_SYSTEM_PREFIXES = [
   '/root',
   '/bin',
   '/sbin',
+  '/lib',
+  '/lib64',
   '/usr',
   '/boot',
+  '/run',
   '/var/log',
+  '/var/cache',
+  '/var/run',
   '/windows',
   '/system32',
 ] as const;
@@ -50,6 +55,11 @@ export function assertAllowedMediaDirectoryPath(targetPath: string): void {
     .replace(/^[a-zA-Z]:/, '')
     .replace(/\/+$/, '')
     .toLowerCase();
+  if (normalizedPosix === '') {
+    throw new ForbiddenError(
+      `Library rootPath '${targetPath}' cannot point to the filesystem root`,
+    );
+  }
   for (const prefix of FORBIDDEN_SYSTEM_PREFIXES) {
     const lowerPrefix = prefix.toLowerCase();
     if (
@@ -136,6 +146,26 @@ export function countAudioFilesDetails(
   maxCount = 5000,
   maxDirs = 400,
 ): { directAudioFileCount: number; audioFileCount: number } {
+  let rootReal: string;
+  try {
+    rootReal = fs.realpathSync(dirPath);
+  } catch {
+    return { directAudioFileCount: 0, audioFileCount: 0 };
+  }
+  if (isForbiddenSystemPath(rootReal)) {
+    return { directAudioFileCount: 0, audioFileCount: 0 };
+  }
+
+  const isContainedAllowedRealPath = (targetReal: string): boolean => {
+    if (isForbiddenSystemPath(targetReal)) {
+      return false;
+    }
+    const rel = path.relative(rootReal, targetReal);
+    return (
+      rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)
+    );
+  };
+
   let directAudioFileCount = 0;
   let audioFileCount = 0;
   let visitedDirsCount = 0;
@@ -156,7 +186,7 @@ export function countAudioFilesDetails(
     } catch {
       return;
     }
-    if (visitedRealDirs.has(realDir)) {
+    if (!isContainedAllowedRealPath(realDir) || visitedRealDirs.has(realDir)) {
       return;
     }
     visitedRealDirs.add(realDir);
@@ -189,7 +219,11 @@ export function countAudioFilesDetails(
         walk(entryPath, depth + 1);
       } else if (entry.isSymbolicLink()) {
         try {
-          const stat = fs.statSync(entryPath);
+          const targetReal = fs.realpathSync(entryPath);
+          if (!isContainedAllowedRealPath(targetReal)) {
+            continue;
+          }
+          const stat = fs.statSync(targetReal);
           if (stat.isFile()) {
             const ext = path.extname(entry.name).toLowerCase();
             if (SUPPORTED_AUDIO_EXTENSIONS.has(ext)) {
@@ -199,7 +233,7 @@ export function countAudioFilesDetails(
               }
             }
           } else if (stat.isDirectory() && depth < maxDepth) {
-            walk(entryPath, depth + 1);
+            walk(targetReal, depth + 1);
           }
         } catch {
           // Ignore broken symlink

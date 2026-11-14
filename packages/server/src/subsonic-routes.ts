@@ -257,7 +257,6 @@ export function registerSubsonicRoutes(
   const {
     config,
     repos,
-    authenticateRequest,
     checkAuthRateLimit,
     assertAuthRateLimitAllowed,
     recordAuthRateLimitFailure,
@@ -271,7 +270,7 @@ export function registerSubsonicRoutes(
 
   const activeLiveTranscodes = new Set<LiveTranscodeHandle>();
 
-  app.addHook('onClose', async () => {
+  app.addHook('preClose', async () => {
     for (const handle of activeLiveTranscodes) {
       handle.abort();
     }
@@ -328,8 +327,18 @@ export function registerSubsonicRoutes(
       );
     }
 
-    // 2. Check OpenSubsonic `apiKey` parameter (rate-limited against brute-force guessing)
-    const apiKeyParam = getParamString(params, 'apiKey')?.trim();
+    // 2. Check OpenSubsonic `apiKey` parameter or Bearer/X-API-Key headers (no session cookies on /rest/*)
+    const authHeader = request.headers.authorization;
+    const bearerApiKey =
+      typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+        ? authHeader.slice('Bearer '.length).trim()
+        : undefined;
+    const headerApiKey =
+      typeof request.headers['x-api-key'] === 'string'
+        ? request.headers['x-api-key'].trim()
+        : undefined;
+    const apiKeyParam =
+      getParamString(params, 'apiKey')?.trim() || bearerApiKey || headerApiKey;
     if (apiKeyParam) {
       assertSubsonicRateLimit(request.ip);
       const keyHash = sha256Hex(apiKeyParam);
@@ -394,16 +403,10 @@ export function registerSubsonicRoutes(
       return user;
     }
 
-    // 4. Fallback to session cookie or Authorization header if present
-    try {
-      const authCtx = authenticateRequest(request);
-      return authCtx.user;
-    } catch {
-      throw new SubsonicProtocolError(
-        10,
-        'Required authentication parameters missing (provide apiKey or u + p)',
-      );
-    }
+    throw new SubsonicProtocolError(
+      10,
+      'Required authentication parameters missing (provide apiKey or u + p)',
+    );
   }
 
   function resolveOptionalMusicFolderId(
@@ -796,7 +799,7 @@ export function registerSubsonicRoutes(
       format,
       callback,
       serverName: config.APP_NAME,
-      serverVersion: '0.1.0',
+      serverVersion: '1.2.0',
     };
 
     const rawMethod = request.params.rawMethod;
@@ -2276,6 +2279,40 @@ export function registerSubsonicRoutes(
               }
             }
 
+            if (request.method === 'HEAD') {
+              const probed = effectRenderManager.probeCachedRender({
+                track,
+                userId: user.id,
+                presetParam: requestedPreset,
+                format: renderFormat,
+                requestedBitrateKbps:
+                  maxBitRate !== undefined && maxBitRate > 0
+                    ? maxBitRate
+                    : undefined,
+                intensity,
+              });
+              reply.header('X-Sonora-Render-Cache', probed.cacheStatus);
+              reply.header(
+                'X-Sonora-Render-Preset',
+                probed.resolvedPreset.presetKey,
+              );
+              reply.header('X-Sonora-Render-Format', probed.extension);
+              if (probed.hit) {
+                const etag = `"fx-${probed.cacheKey}-${String(probed.hit.sizeBytes)}"`;
+                return serveSubsonicSeekableFile(
+                  request,
+                  reply,
+                  probed.hit.filePath,
+                  probed.contentType,
+                  etag,
+                  probed.hit.mtimeMs,
+                );
+              }
+              reply.header('Content-Type', probed.contentType);
+              reply.header('Cache-Control', 'no-store');
+              return reply.status(200).send();
+            }
+
             const rendered = await effectRenderManager.renderTrack({
               track,
               safeInputPath: safeFilePath,
@@ -2288,6 +2325,12 @@ export function registerSubsonicRoutes(
                   : undefined,
               intensity,
             });
+
+            if (rendered.ephemeral) {
+              reply.raw.once('close', () => {
+                effectRenderManager.releaseEphemeralFile(rendered);
+              });
+            }
 
             reply.header('X-Sonora-Render-Cache', rendered.cacheStatus);
             reply.header(
@@ -2443,6 +2486,39 @@ export function registerSubsonicRoutes(
               32,
               9216,
             );
+            if (request.method === 'HEAD') {
+              const probed = effectRenderManager.probeCachedRender({
+                track,
+                userId: user.id,
+                presetParam: requestedPreset,
+                format: renderFormat,
+                requestedBitrateKbps: bitrate,
+              });
+              reply.header('X-Sonora-Render-Cache', probed.cacheStatus);
+              reply.header(
+                'X-Sonora-Render-Preset',
+                probed.resolvedPreset.presetKey,
+              );
+              reply.header(
+                'Content-Disposition',
+                `attachment; filename="${probed.downloadFilename}"`,
+              );
+              if (probed.hit) {
+                const etag = `"fx-${probed.cacheKey}-${String(probed.hit.sizeBytes)}"`;
+                return serveSubsonicSeekableFile(
+                  request,
+                  reply,
+                  probed.hit.filePath,
+                  probed.contentType,
+                  etag,
+                  probed.hit.mtimeMs,
+                );
+              }
+              reply.header('Content-Type', probed.contentType);
+              reply.header('Cache-Control', 'no-store');
+              return reply.status(200).send();
+            }
+
             const rendered = await effectRenderManager.renderTrack({
               track,
               safeInputPath: safeFilePath,
@@ -2451,6 +2527,11 @@ export function registerSubsonicRoutes(
               format: renderFormat,
               requestedBitrateKbps: bitrate,
             });
+            if (rendered.ephemeral) {
+              reply.raw.once('close', () => {
+                effectRenderManager.releaseEphemeralFile(rendered);
+              });
+            }
             reply.header('X-Sonora-Render-Cache', rendered.cacheStatus);
             reply.header(
               'X-Sonora-Render-Preset',

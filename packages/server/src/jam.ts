@@ -383,6 +383,18 @@ export class JamSessionManager {
     return session;
   }
 
+  private sanitizeSessionForPartyGuest(
+    session: JamSession,
+    selfGuestId: string | null | undefined,
+  ): JamSession {
+    return {
+      ...session,
+      partyGuests: selfGuestId
+        ? (session.partyGuests ?? []).filter((g) => g.guestId === selfGuestId)
+        : [],
+    };
+  }
+
   public joinPartyGuest(params: {
     inviteCode: string;
     nickname: string;
@@ -407,7 +419,13 @@ export class JamSessionManager {
       actorUserId: null,
       reason: 'party:guest_joined',
     });
-    return result;
+    return {
+      ...result,
+      session: this.sanitizeSessionForPartyGuest(
+        result.session,
+        result.guest.guestId,
+      ),
+    };
   }
 
   public getPartyGuestState(params: {
@@ -421,13 +439,20 @@ export class JamSessionManager {
     const connectedIds = existing
       ? this.getConnectedUserIds(existing.id)
       : undefined;
-    return this.repos.jams.getPartyGuestState({
+    const state = this.repos.jams.getPartyGuestState({
       inviteCode: params.inviteCode,
       guestId: params.guestId,
       searchQuery: params.searchQuery,
       connectedUserIds: connectedIds,
       nowMs: this.nowFn(),
     });
+    return {
+      ...state,
+      session: this.sanitizeSessionForPartyGuest(
+        state.session,
+        state.guest?.guestId ?? null,
+      ),
+    };
   }
 
   public applyPartyGuestAction(params: {
@@ -459,7 +484,13 @@ export class JamSessionManager {
       reason: `party:${params.request.action}`,
     });
 
-    return result;
+    return {
+      ...result,
+      session: this.sanitizeSessionForPartyGuest(
+        result.session,
+        result.guest.guestId,
+      ),
+    };
   }
 
   public attachSseClient(params: {

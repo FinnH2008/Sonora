@@ -95,6 +95,7 @@ async function main(): Promise<void> {
     }
   }
 
+  let shuttingDown = false;
   let startedBackgroundScan = false;
   // Auto-provision primary or mounted audio volume when setup is complete and libraries are still empty
   if (
@@ -137,6 +138,7 @@ async function main(): Promise<void> {
       startedBackgroundScan = true;
       void scanManager.triggerScan(library.id).finally(() => {
         if (
+          !shuttingDown &&
           analysisManager.isEnabled() &&
           repos.audioFeatures.getCounts().pendingTracks > 0
         ) {
@@ -148,7 +150,6 @@ async function main(): Promise<void> {
     }
   }
 
-  let shuttingDown = false;
   const closeGracefully = async (signal: string): Promise<void> => {
     if (shuttingDown) {
       return;
@@ -162,17 +163,23 @@ async function main(): Promise<void> {
     }, 10_000);
     forceTimer.unref();
 
+    let exitCode = 0;
     try {
       librarySync.close();
       await app.close();
-      db.close();
-      clearTimeout(forceTimer);
-      process.exit(0);
     } catch (err) {
+      exitCode = 1;
       app.log.error({ err }, 'Error during graceful shutdown');
+    } finally {
+      try {
+        db.close();
+      } catch (dbErr) {
+        exitCode = 1;
+        app.log.error({ err: dbErr }, 'Error closing database during shutdown');
+      }
       clearTimeout(forceTimer);
-      process.exit(1);
     }
+    process.exit(exitCode);
   };
 
   process.on('SIGINT', () => {

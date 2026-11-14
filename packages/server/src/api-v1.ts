@@ -48,9 +48,12 @@ export function registerApiV1Routes(
   const jamManager = options.jamManager ?? new JamSessionManager({ repos });
   jamManager.startHeartbeat();
 
-  app.addHook('onClose', async () => {
+  app.addHook('preClose', async () => {
     options.librarySync?.close();
     jamManager.shutdown();
+  });
+
+  app.addHook('onClose', async () => {
     await Promise.allSettled([
       analysisManager.shutdown(),
       scanManager.shutdown(),

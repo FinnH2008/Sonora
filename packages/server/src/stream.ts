@@ -360,12 +360,12 @@ export function registerStreamRoutes(
 
   const activeLiveTranscodes = new Set<LiveTranscodeHandle>();
 
-  app.addHook('onClose', async () => {
+  app.addHook('preClose', async () => {
     for (const handle of activeLiveTranscodes) {
       handle.abort();
     }
     activeLiveTranscodes.clear();
-    effectRenderManager.shutdown();
+    await effectRenderManager.shutdown();
   });
 
   async function handleStreamRequest(
@@ -520,6 +520,55 @@ export function registerStreamRoutes(
       library.rootPath,
     );
 
+    if (request.method === 'HEAD') {
+      const probed = effectRenderManager.probeCachedRender({
+        track,
+        userId,
+        presetParam: parsedQuery.data.preset,
+        format: parsedQuery.data.format,
+        requestedBitrateKbps: parsedQuery.data.bitrate,
+        intensity: parsedQuery.data.intensity,
+      });
+
+      const adjustedDurationSec =
+        track.durationMs /
+        1000 /
+        Math.max(0.25, probed.filterPlan.effectivePlaybackRate);
+      reply.header('X-Sonora-Duration-Seconds', adjustedDurationSec.toFixed(3));
+      reply.header('X-Sonora-Render-Cache', probed.cacheStatus);
+      reply.header('X-Sonora-Render-Preset', probed.resolvedPreset.presetKey);
+      reply.header('X-Sonora-Render-Format', probed.extension);
+      reply.header(
+        'X-Sonora-Effective-Rate',
+        probed.filterPlan.effectivePlaybackRate.toFixed(3),
+      );
+      if (probed.bitrateKbps !== null) {
+        reply.header('X-Sonora-Render-Bitrate', String(probed.bitrateKbps));
+      }
+      if (parsedQuery.data.download) {
+        reply.header(
+          'Content-Disposition',
+          `attachment; filename="${probed.downloadFilename}"`,
+        );
+      }
+
+      if (probed.hit) {
+        const etag = `"fx-${probed.cacheKey}-${String(probed.hit.sizeBytes)}"`;
+        return serveSeekableAudioFile(
+          request,
+          reply,
+          probed.hit.filePath,
+          probed.contentType,
+          etag,
+          probed.hit.mtimeMs,
+        );
+      }
+
+      reply.header('Content-Type', probed.contentType);
+      reply.header('Cache-Control', 'no-store');
+      return reply.status(200).send();
+    }
+
     const rendered = await effectRenderManager.renderTrack({
       track,
       safeInputPath: safeFilePath,
@@ -529,6 +578,12 @@ export function registerStreamRoutes(
       requestedBitrateKbps: parsedQuery.data.bitrate,
       intensity: parsedQuery.data.intensity,
     });
+
+    if (rendered.ephemeral) {
+      reply.raw.once('close', () => {
+        effectRenderManager.releaseEphemeralFile(rendered);
+      });
+    }
 
     const adjustedDurationSec =
       track.durationMs /

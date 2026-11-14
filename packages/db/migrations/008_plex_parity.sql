@@ -29,3 +29,12 @@ CREATE INDEX IF NOT EXISTS idx_tracks_created_at
 
 CREATE INDEX IF NOT EXISTS idx_albums_created_at
   ON albums(created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_playlists_public
+  ON playlists(is_public) WHERE is_public = 1;
+
+CREATE INDEX IF NOT EXISTS idx_track_audio_features_status
+  ON track_audio_features(status, track_id);
+
+CREATE INDEX IF NOT EXISTS idx_play_history_user_track
+  ON play_history(user_id, track_id);

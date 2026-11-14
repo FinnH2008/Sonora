@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PassThrough, type Readable } from 'node:stream';
 import { z } from 'zod';
-import { SonoraError, ValidationError } from '@sonora/core';
+import { RateLimitError, SonoraError, ValidationError } from '@sonora/core';
 import { sha256Hex } from './crypto.js';
 
 export const TranscodeFormatSchema = z.enum(['opus', 'mp3', 'aac']);
@@ -150,14 +150,16 @@ export function buildFfmpegArgs(
 
 export class AsyncSemaphore {
   private readonly maxConcurrency: number;
+  private readonly maxQueueSize: number;
   private active = 0;
   private readonly queue: Array<{
     grant: () => void;
     cancel: () => void;
   }> = [];
 
-  constructor(maxConcurrency: number) {
+  constructor(maxConcurrency: number, maxQueueSize = 64) {
     this.maxConcurrency = Math.max(1, maxConcurrency);
+    this.maxQueueSize = Math.max(0, maxQueueSize);
   }
 
   public activeCount(): number {
@@ -172,6 +174,17 @@ export class AsyncSemaphore {
     if (signal?.aborted) {
       return Promise.reject(
         new ValidationError('Transcode request aborted while queued'),
+      );
+    }
+
+    if (
+      this.active >= this.maxConcurrency &&
+      this.queue.length >= this.maxQueueSize
+    ) {
+      return Promise.reject(
+        new RateLimitError(
+          `Transcode queue is full (active=${String(this.active)}, waiting=${String(this.queue.length)}); please retry shortly`,
+        ),
       );
     }
 
@@ -326,7 +339,11 @@ export class TranscodeCache {
         this.removeEntry(key);
         return null;
       }
-      // Move to MRU tail of Map
+      // Move to MRU tail of Map and keep totalSizeBytes accurate
+      this.totalSizeBytes = Math.max(
+        0,
+        this.totalSizeBytes + (stat.size - existing.sizeBytes),
+      );
       this.entries.delete(key);
       existing.lastAccessedMs = Date.now();
       existing.sizeBytes = stat.size;
@@ -501,11 +518,6 @@ export async function startLiveTranscode(
   const tempWriteStream = tempFilePath
     ? fs.createWriteStream(tempFilePath)
     : null;
-  if (tempWriteStream) {
-    tempWriteStream.on('error', () => {
-      // Ignore write stream errors on abort or temp dir cleanup
-    });
-  }
 
   const args = buildFfmpegArgs(inputPath, format, bitrateKbps);
   const child = spawn(ffmpegBinary, args, {
@@ -516,9 +528,23 @@ export async function startLiveTranscode(
   const outputStream = new PassThrough();
   let aborted = false;
   let cleanedUp = false;
-  let pausedForDrain = false;
+  let tempWriteFailed = false;
+  let pausedForOutputDrain = false;
+  let pausedForTempDrain = false;
+
+  const syncStdoutFlow = (): void => {
+    if (aborted || child.stdout.destroyed) {
+      return;
+    }
+    if (pausedForOutputDrain || pausedForTempDrain) {
+      child.stdout.pause();
+    } else {
+      child.stdout.resume();
+    }
+  };
 
   const cleanupTempFile = (): void => {
+    pausedForTempDrain = false;
     if (tempWriteStream) {
       tempWriteStream.destroy();
     }
@@ -531,14 +557,24 @@ export async function startLiveTranscode(
         // Ignore
       }
     }
+    syncStdoutFlow();
   };
 
+  if (tempWriteStream) {
+    tempWriteStream.on('error', () => {
+      tempWriteFailed = true;
+      cleanupTempFile();
+    });
+  }
+
   let timeoutTimer: NodeJS.Timeout | null = null;
-  const onDrain = (): void => {
-    pausedForDrain = false;
-    if (!aborted && !child.stdout.destroyed) {
-      child.stdout.resume();
-    }
+  const onOutputDrain = (): void => {
+    pausedForOutputDrain = false;
+    syncStdoutFlow();
+  };
+  const onTempDrain = (): void => {
+    pausedForTempDrain = false;
+    syncStdoutFlow();
   };
 
   const finalizeOnce = (): void => {
@@ -549,7 +585,8 @@ export async function startLiveTranscode(
       timeoutTimer = null;
     }
     signal?.removeEventListener('abort', abort);
-    outputStream.removeListener('drain', onDrain);
+    outputStream.removeListener('drain', onOutputDrain);
+    tempWriteStream?.removeListener('drain', onTempDrain);
     releaseSlot();
   };
 
@@ -580,15 +617,19 @@ export async function startLiveTranscode(
 
   child.stdout.on('data', (chunk: Buffer) => {
     if (aborted) return;
-    if (tempWriteStream && !tempWriteStream.destroyed) {
-      tempWriteStream.write(chunk);
+    if (tempWriteStream && !tempWriteFailed && !tempWriteStream.destroyed) {
+      const tempOk = tempWriteStream.write(chunk);
+      if (!tempOk && !pausedForTempDrain) {
+        pausedForTempDrain = true;
+        tempWriteStream.once('drain', onTempDrain);
+      }
     }
     const ok = outputStream.write(chunk);
-    if (!ok && !pausedForDrain) {
-      pausedForDrain = true;
-      child.stdout.pause();
-      outputStream.once('drain', onDrain);
+    if (!ok && !pausedForOutputDrain) {
+      pausedForOutputDrain = true;
+      outputStream.once('drain', onOutputDrain);
     }
+    syncStdoutFlow();
   });
 
   let stderrBuf = '';
@@ -612,13 +653,36 @@ export async function startLiveTranscode(
     }
 
     if (code === 0) {
-      if (tempWriteStream && tempFilePath) {
-        tempWriteStream.end(() => {
-          cache.commitTempFile(cacheKey, format, tempFilePath);
+      if (
+        tempWriteStream &&
+        tempFilePath &&
+        !tempWriteFailed &&
+        !tempWriteStream.destroyed
+      ) {
+        let settledClose = false;
+        const finishSuccess = (): void => {
+          if (settledClose) return;
+          settledClose = true;
           outputStream.end();
           finalizeOnce();
+        };
+        const onCloseError = (): void => {
+          tempWriteFailed = true;
+          cleanupTempFile();
+          finishSuccess();
+        };
+        tempWriteStream.once('error', onCloseError);
+        tempWriteStream.end(() => {
+          tempWriteStream.removeListener('error', onCloseError);
+          if (!tempWriteFailed && !aborted) {
+            cache.commitTempFile(cacheKey, format, tempFilePath);
+          } else {
+            cleanupTempFile();
+          }
+          finishSuccess();
         });
       } else {
+        cleanupTempFile();
         outputStream.end();
         finalizeOnce();
       }

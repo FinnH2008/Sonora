@@ -63,13 +63,15 @@ export function isCloudMetadataHost(hostname: string): boolean {
 }
 
 export function isPrivateOrReservedIpAddress(rawHost: string): boolean {
-  const bare =
+  const bare = (
     rawHost
       .replace(/^\[|\]$/g, '')
       .toLowerCase()
-      .split('%')[0] ?? '';
+      .split('%')[0] ?? ''
+  ).replace(/\.+$/, '');
 
   if (
+    bare === '' ||
     bare === 'localhost' ||
     bare.endsWith('.localhost') ||
     bare.endsWith('.local') ||
@@ -92,6 +94,9 @@ export function isPrivateOrReservedIpAddress(rawHost: string): boolean {
 
   if (bare.includes(':')) {
     if (bare === '::' || bare === '::1') return true;
+    if (bare.startsWith('64:ff9b:') || bare.startsWith('64:ff9b:1:')) {
+      return true;
+    }
     if (bare.startsWith('::ffff:')) {
       const suffix = bare.slice('::ffff:'.length);
       if (suffix.includes('.')) {
@@ -107,6 +112,17 @@ export function isPrivateOrReservedIpAddress(rawHost: string): boolean {
         }
       }
       return true;
+    }
+    // Deprecated IPv4-compatible IPv6 form (::127.0.0.1 or ::7f00:1)
+    if (bare.startsWith('::')) {
+      const suffix = bare.slice(2);
+      if (suffix.includes('.')) {
+        return isPrivateOrReservedIpAddress(suffix);
+      }
+      const hexParts = suffix.split(':').filter(Boolean);
+      if (hexParts.length === 1 || hexParts.length === 2) {
+        return true;
+      }
     }
     const firstHextet = Number.parseInt(bare.split(':')[0] ?? '0', 16);
     if (Number.isFinite(firstHextet)) {

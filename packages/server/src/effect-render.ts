@@ -1141,6 +1141,7 @@ export interface RenderCacheHit {
   filePath: string;
   sizeBytes: number;
   mtimeMs: number;
+  ephemeral?: boolean;
 }
 
 /**
@@ -1159,11 +1160,30 @@ export class EffectRenderCache {
     fs.mkdirSync(this.cacheDir, { recursive: true });
     if (this.maxBytes > 0) {
       this.hydrateExistingFiles();
+    } else {
+      this.cleanupStaleTempFiles();
     }
   }
 
   public getCacheDir(): string {
     return this.cacheDir;
+  }
+
+  private cleanupStaleTempFiles(): void {
+    try {
+      const dirEntries = fs.readdirSync(this.cacheDir, { withFileTypes: true });
+      for (const dirent of dirEntries) {
+        if (!dirent.isFile()) continue;
+        if (
+          dirent.name.includes('.tmp.') ||
+          dirent.name.includes('.ephemeral.')
+        ) {
+          this.safeUnlink(path.join(this.cacheDir, dirent.name));
+        }
+      }
+    } catch {
+      // Ignore cleanup errors
+    }
   }
 
   private hydrateExistingFiles(): void {
@@ -1178,7 +1198,10 @@ export class EffectRenderCache {
     for (const dirent of dirEntries) {
       if (!dirent.isFile()) continue;
       const fullPath = path.join(this.cacheDir, dirent.name);
-      if (dirent.name.includes('.tmp.')) {
+      if (
+        dirent.name.includes('.tmp.') ||
+        dirent.name.includes('.ephemeral.')
+      ) {
         this.safeUnlink(fullPath);
         continue;
       }
@@ -1261,6 +1284,10 @@ export class EffectRenderCache {
         this.removeEntry(key);
         return null;
       }
+      this.totalSizeBytes = Math.max(
+        0,
+        this.totalSizeBytes + (stat.size - existing.sizeBytes),
+      );
       this.entries.delete(key);
       existing.lastAccessedMs = Date.now();
       existing.sizeBytes = stat.size;
@@ -1273,6 +1300,7 @@ export class EffectRenderCache {
         filePath: existing.filePath,
         sizeBytes: existing.sizeBytes,
         mtimeMs: existing.mtimeMs,
+        ephemeral: false,
       };
     } catch {
       this.removeEntry(key);
@@ -1313,13 +1341,31 @@ export class EffectRenderCache {
     }
 
     const ext = RENDER_FORMAT_PROFILES[format].extension;
-    const targetPath = path.join(this.cacheDir, `${key}.${ext}`);
+    const isEphemeral = this.maxBytes <= 0;
+    const targetPath = isEphemeral
+      ? path.join(
+          this.cacheDir,
+          `${key}.ephemeral.${crypto.randomBytes(6).toString('hex')}.${ext}`,
+        )
+      : path.join(this.cacheDir, `${key}.${ext}`);
 
     try {
       fs.renameSync(tempFilePath, targetPath);
     } catch (err) {
       this.safeUnlink(tempFilePath);
       throw err;
+    }
+
+    if (isEphemeral) {
+      const finalStat = fs.statSync(targetPath);
+      return {
+        key,
+        format,
+        filePath: targetPath,
+        sizeBytes: finalStat.size,
+        mtimeMs: finalStat.mtimeMs,
+        ephemeral: true,
+      };
     }
 
     const prev = this.entries.get(key);
@@ -1338,11 +1384,9 @@ export class EffectRenderCache {
       lastAccessedMs: Date.now(),
     };
 
-    if (this.maxBytes > 0) {
-      this.entries.set(key, entry);
-      this.totalSizeBytes += entry.sizeBytes;
-      this.evictIfNeeded(key);
-    }
+    this.entries.set(key, entry);
+    this.totalSizeBytes += entry.sizeBytes;
+    this.evictIfNeeded(key);
 
     return {
       key: entry.key,
@@ -1350,6 +1394,7 @@ export class EffectRenderCache {
       filePath: entry.filePath,
       sizeBytes: entry.sizeBytes,
       mtimeMs: entry.mtimeMs,
+      ephemeral: false,
     };
   }
 
@@ -1439,6 +1484,19 @@ export interface RenderTrackWithPresetResult {
   mtimeMs: number;
   cacheKey: string;
   cacheStatus: 'HIT' | 'MISS';
+  ephemeral: boolean;
+  contentType: string;
+  extension: string;
+  bitrateKbps: number | null;
+  resolvedPreset: ResolvedRenderPreset;
+  filterPlan: BuiltFfmpegFilterPlan;
+  downloadFilename: string;
+}
+
+export interface ProbeRenderResult {
+  hit: RenderCacheHit | null;
+  cacheKey: string;
+  cacheStatus: 'HIT' | 'MISS';
   contentType: string;
   extension: string;
   bitrateKbps: number | null;
@@ -1481,18 +1539,48 @@ export class EffectRenderManager {
     return this.queue;
   }
 
-  public shutdown(): void {
-    for (const child of this.activeChildren) {
-      if (child.exitCode === null && !child.killed) {
-        child.kill('SIGTERM');
-        const forceTimer = setTimeout(() => {
-          if (child.exitCode === null && child.signalCode === null) {
-            child.kill('SIGKILL');
-          }
-        }, 500);
-        forceTimer.unref();
-      }
+  public releaseEphemeralFile(result: {
+    ephemeral?: boolean | undefined;
+    filePath: string;
+  }): void {
+    if (result.ephemeral) {
+      this.cache.safeUnlink(result.filePath);
     }
+  }
+
+  public async shutdown(timeoutMs = 2000): Promise<void> {
+    const children = [...this.activeChildren];
+    if (children.length === 0) {
+      return;
+    }
+
+    const exitPromises = children.map(
+      (child) =>
+        new Promise<void>((resolve) => {
+          if (child.exitCode !== null || child.signalCode !== null) {
+            resolve();
+            return;
+          }
+          child.once('close', () => resolve());
+          child.once('error', () => resolve());
+          if (!child.killed) {
+            child.kill('SIGTERM');
+            const forceTimer = setTimeout(() => {
+              if (child.exitCode === null && child.signalCode === null) {
+                child.kill('SIGKILL');
+              }
+            }, 500);
+            forceTimer.unref();
+          }
+        }),
+    );
+
+    const timeoutPromise = new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, timeoutMs);
+      timer.unref();
+    });
+
+    await Promise.race([Promise.allSettled(exitPromises), timeoutPromise]);
     this.activeChildren.clear();
   }
 
@@ -1561,9 +1649,24 @@ export class EffectRenderManager {
     return irPath;
   }
 
-  public async renderTrack(
-    params: RenderTrackWithPresetParams,
-  ): Promise<RenderTrackWithPresetResult> {
+  private prepareRenderPlan(params: {
+    track: Track;
+    userId: string;
+    presetParam: string;
+    format: RenderTrackFormat;
+    requestedBitrateKbps?: number | undefined;
+    intensity?: number | undefined;
+    useAfirConvolution?: boolean | undefined;
+  }): {
+    resolvedPreset: ResolvedRenderPreset;
+    intensity: number;
+    filterPlan: BuiltFfmpegFilterPlan;
+    profile: (typeof RENDER_FORMAT_PROFILES)[RenderTrackFormat];
+    bitrateKbps: number | null;
+    useAfirImpulse: boolean;
+    cacheKey: string;
+    downloadFilename: string;
+  } {
     const resolvedPreset = resolveRenderPresetForUser(
       params.presetParam,
       params.userId,
@@ -1604,6 +1707,63 @@ export class EffectRenderManager {
       profile.extension,
     );
 
+    return {
+      resolvedPreset,
+      intensity,
+      filterPlan,
+      profile,
+      bitrateKbps,
+      useAfirImpulse,
+      cacheKey,
+      downloadFilename,
+    };
+  }
+
+  public probeCachedRender(params: {
+    track: Track;
+    userId: string;
+    presetParam: string;
+    format: RenderTrackFormat;
+    requestedBitrateKbps?: number | undefined;
+    intensity?: number | undefined;
+    useAfirConvolution?: boolean | undefined;
+  }): ProbeRenderResult {
+    const {
+      resolvedPreset,
+      filterPlan,
+      profile,
+      bitrateKbps,
+      cacheKey,
+      downloadFilename,
+    } = this.prepareRenderPlan(params);
+    const hit = this.cache.get(cacheKey);
+    return {
+      hit,
+      cacheKey,
+      cacheStatus: hit ? 'HIT' : 'MISS',
+      contentType: profile.contentType,
+      extension: profile.extension,
+      bitrateKbps,
+      resolvedPreset,
+      filterPlan,
+      downloadFilename,
+    };
+  }
+
+  public async renderTrack(
+    params: RenderTrackWithPresetParams,
+  ): Promise<RenderTrackWithPresetResult> {
+    const {
+      resolvedPreset,
+      intensity,
+      filterPlan,
+      profile,
+      bitrateKbps,
+      useAfirImpulse,
+      cacheKey,
+      downloadFilename,
+    } = this.prepareRenderPlan(params);
+
     const existingHit = this.cache.get(cacheKey);
     if (existingHit) {
       return {
@@ -1612,6 +1772,7 @@ export class EffectRenderManager {
         mtimeMs: existingHit.mtimeMs,
         cacheKey,
         cacheStatus: 'HIT',
+        ephemeral: Boolean(existingHit.ephemeral),
         contentType: profile.contentType,
         extension: profile.extension,
         bitrateKbps,
@@ -1669,6 +1830,7 @@ export class EffectRenderManager {
       mtimeMs: renderedHit.mtimeMs,
       cacheKey,
       cacheStatus: 'MISS',
+      ephemeral: Boolean(renderedHit.ephemeral),
       contentType: profile.contentType,
       extension: profile.extension,
       bitrateKbps,

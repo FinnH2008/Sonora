@@ -1512,7 +1512,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
     },
 
     searchTracks(query: string, limit = 50, libraryId?: string): Track[] {
-      const sanitized = query.replace(/["'*]/g, ' ').trim();
+      const sanitized = query.replace(/["'*\0]/g, ' ').trim();
       if (!sanitized) {
         return [];
       }

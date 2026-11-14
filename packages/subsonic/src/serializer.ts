@@ -138,7 +138,7 @@ export function serializeSubsonicResponse(
   options: SubsonicEnvelopeOptions,
 ): SerializedSubsonicPayload {
   const serverName = (options.serverName ?? 'sonora').toLowerCase();
-  const serverVersion = options.serverVersion ?? '0.1.0';
+  const serverVersion = options.serverVersion ?? '1.2.0';
 
   const rootObject: Record<string, unknown> = {
     status: 'ok',
@@ -188,7 +188,7 @@ export function serializeSubsonicError(
   options: SubsonicEnvelopeOptions,
 ): SerializedSubsonicPayload {
   const serverName = (options.serverName ?? 'sonora').toLowerCase();
-  const serverVersion = options.serverVersion ?? '0.1.0';
+  const serverVersion = options.serverVersion ?? '1.2.0';
 
   const rootObject: Record<string, unknown> = {
     status: 'failed',

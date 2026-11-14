@@ -54,7 +54,15 @@ export interface BuildServerOptions {
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const defaultWebDist = path.resolve(currentDir, '../../web/dist');
 
-const SENSITIVE_QUERY_KEYS = new Set(['sessiontoken', 'apikey', 'p', 't']);
+const SENSITIVE_QUERY_KEYS = new Set([
+  'sessiontoken',
+  'apikey',
+  'p',
+  't',
+  's',
+  'invitationtoken',
+  'setuptoken',
+]);
 
 export function redactSensitiveUrlQuery(rawUrl: string): string {
   const qIndex = rawUrl.indexOf('?');
@@ -129,7 +137,7 @@ export async function buildServer(
       const frameAncestors = config.NODE_ENV === 'production' ? "'self'" : '*';
       reply.header(
         'Content-Security-Policy',
-        `default-src 'self'; script-src 'self' 'unsafe-inline'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: data:; connect-src 'self'; font-src 'self' data:; frame-ancestors ${frameAncestors}; base-uri 'self'; form-action 'self'`,
+        `default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: data:; connect-src 'self'; font-src 'self' data:; frame-ancestors ${frameAncestors}; base-uri 'self'; form-action 'self'`,
       );
     }
     if (
@@ -254,7 +262,7 @@ export async function buildServer(
   if (options.librarySync !== undefined) {
     apiV1Options.librarySync = options.librarySync;
     const syncRef = options.librarySync;
-    app.addHook('onClose', async () => {
+    app.addHook('preClose', async () => {
       syncRef.close();
     });
   }
@@ -353,13 +361,13 @@ export async function buildServer(
         return reply.sendFile('index.html');
       }
       throw new NotFoundError(
-        `Route ${request.method}:${request.url} not found`,
+        `Route ${request.method}:${redactSensitiveUrlQuery(request.url)} not found`,
       );
     });
   } else {
     app.setNotFoundHandler((request) => {
       throw new NotFoundError(
-        `Route ${request.method}:${request.url} not found`,
+        `Route ${request.method}:${redactSensitiveUrlQuery(request.url)} not found`,
       );
     });
   }

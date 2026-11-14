@@ -132,20 +132,53 @@ function resolveInsideBrowseRoot(
 }
 
 function canonicalizeLibraryTarget(targetPath: string): string {
-  if (fs.existsSync(targetPath)) {
-    return fs.realpathSync(targetPath);
-  }
-  let cursor = path.dirname(targetPath);
-  const remainder: string[] = [path.basename(targetPath)];
-  while (!fs.existsSync(cursor)) {
-    const parent = path.dirname(cursor);
-    if (parent === cursor) {
-      return targetPath;
+  let current = path.resolve(targetPath);
+  for (let hops = 0; hops < 16; hops++) {
+    if (fs.existsSync(current)) {
+      return fs.realpathSync(current);
     }
-    remainder.unshift(path.basename(cursor));
-    cursor = parent;
+
+    try {
+      const lst = fs.lstatSync(current);
+      if (lst.isSymbolicLink()) {
+        const linkTarget = fs.readlinkSync(current);
+        current = path.isAbsolute(linkTarget)
+          ? path.resolve(linkTarget)
+          : path.resolve(path.dirname(current), linkTarget);
+        continue;
+      }
+    } catch {
+      // Not a symlink
+    }
+
+    let cursor = path.dirname(current);
+    const remainder: string[] = [path.basename(current)];
+    while (true) {
+      if (fs.existsSync(cursor)) {
+        return path.join(fs.realpathSync(cursor), ...remainder);
+      }
+      try {
+        const cursorLstat = fs.lstatSync(cursor);
+        if (cursorLstat.isSymbolicLink()) {
+          const linkTarget = fs.readlinkSync(cursor);
+          const resolvedLink = path.isAbsolute(linkTarget)
+            ? path.resolve(linkTarget)
+            : path.resolve(path.dirname(cursor), linkTarget);
+          current = path.join(resolvedLink, ...remainder);
+          break;
+        }
+      } catch {
+        // Cursor does not exist yet
+      }
+      const parent = path.dirname(cursor);
+      if (parent === cursor) {
+        return current;
+      }
+      remainder.unshift(path.basename(cursor));
+      cursor = parent;
+    }
   }
-  return path.join(fs.realpathSync(cursor), ...remainder);
+  throw new ForbiddenError('Too many levels of symbolic links in rootPath');
 }
 
 export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
@@ -254,7 +287,7 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
             name: entry.name,
             fullPath: childReal,
             relativePath: normalizedChildRel,
-            audioFileCount: countAudioFilesRecursive(childReal),
+            audioFileCount: countAudioFilesRecursive(childReal, 2, 1000),
           });
         } catch {
           // Skip unreadable or broken symlink entries
@@ -308,6 +341,11 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
         ? path.resolve(rawRoot)
         : path.resolve(config.MEDIA_ROOT, rawRoot);
 
+      assertAllowedMediaDirectoryPath(rawRoot);
+      assertAllowedMediaDirectoryPath(candidateRoot);
+      const resolvedRoot = canonicalizeLibraryTarget(candidateRoot);
+      assertAllowedMediaDirectoryPath(resolvedRoot);
+
       const absMediaRoot = path.resolve(config.MEDIA_ROOT);
       if (!fs.existsSync(absMediaRoot)) {
         try {
@@ -317,18 +355,11 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
         }
       }
 
-      if (fs.existsSync(candidateRoot)) {
-        const stat = fs.statSync(candidateRoot);
+      if (fs.existsSync(resolvedRoot)) {
+        const stat = fs.statSync(resolvedRoot);
         if (!stat.isDirectory()) {
           throw new ValidationError('Library rootPath must be a directory');
         }
-      }
-
-      const resolvedRoot = canonicalizeLibraryTarget(candidateRoot);
-      assertAllowedMediaDirectoryPath(rawRoot.replace(/\/+$/, ''));
-      assertAllowedMediaDirectoryPath(resolvedRoot);
-
-      if (fs.existsSync(resolvedRoot)) {
         const access = checkDirectoryAccess(resolvedRoot);
         if (!access.readable) {
           throw new ForbiddenError(
@@ -525,18 +556,27 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
     },
   );
 
-  const isSecretSettingKey = (key: string): boolean =>
-    key === 'ai.api_key' ||
-    key.endsWith('.api_key') ||
-    key.endsWith('.token') ||
-    key.endsWith('.secret');
+  const isSecretSettingKey = (key: string): boolean => {
+    const lower = key.toLowerCase();
+    return (
+      lower === 'ai.api_key' ||
+      lower.endsWith('.api_key') ||
+      lower.endsWith('.apikey') ||
+      lower.endsWith('.token') ||
+      lower.endsWith('.secret') ||
+      lower.endsWith('.password')
+    );
+  };
 
   const redactSetting = (setting: Setting): Setting => {
-    if (
-      isSecretSettingKey(setting.key) &&
-      typeof setting.value === 'string' &&
-      setting.value.trim().length > 0
-    ) {
+    if (!isSecretSettingKey(setting.key)) {
+      return setting;
+    }
+    const hasSecretValue =
+      typeof setting.value === 'string'
+        ? setting.value.trim().length > 0
+        : setting.value !== null && setting.value !== undefined;
+    if (hasSecretValue) {
       return { ...setting, value: '[REDACTED]' };
     }
     return setting;

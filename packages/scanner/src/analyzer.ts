@@ -747,6 +747,7 @@ export interface BackgroundAnalysisManagerOptions {
 export class BackgroundAnalysisManager {
   private enabled: boolean;
   private paused = false;
+  private closed = false;
   private runningPromise: Promise<number> | null = null;
   private abortController: AbortController | null = null;
   private throttleMs: number;
@@ -794,6 +795,7 @@ export class BackgroundAnalysisManager {
   }
 
   public async shutdown(timeoutMs = 5000): Promise<void> {
+    this.closed = true;
     this.pause();
     if (!this.runningPromise) {
       return;
@@ -803,7 +805,10 @@ export class BackgroundAnalysisManager {
         () => undefined,
         () => undefined,
       ),
-      sleepMs(timeoutMs),
+      new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, timeoutMs);
+        timer.unref();
+      }),
     ]);
   }
 
@@ -884,6 +889,9 @@ export class BackgroundAnalysisManager {
    * or modified tracks (`file_hash_sha256` mismatch). Returns the number of tracks analyzed.
    */
   public start(options: { forceWhenDisabled?: boolean } = {}): Promise<number> {
+    if (this.closed) {
+      return Promise.resolve(0);
+    }
     if (!options.forceWhenDisabled && !this.isEnabled()) {
       return Promise.resolve(0);
     }

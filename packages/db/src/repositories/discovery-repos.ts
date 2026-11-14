@@ -30,6 +30,7 @@ type CatalogRepo = ReturnType<
   typeof createCatalogAndPlaylistRepositories
 >['catalog'];
 import {
+  escapeSqlLike,
   nowIso,
   generateId,
   type TrackRow,
@@ -599,11 +600,11 @@ export function createDiscoveryRepositories(
             WHERE tg.track_id = t.id AND LOWER(g.name) = LOWER(?)
           )`;
         }
-        params.push(`%${cond.value}%`);
+        params.push(`%${escapeSqlLike(cond.value)}%`);
         return `EXISTS (
           SELECT 1 FROM track_genres tg
           JOIN genres g ON g.id = tg.genre_id
-          WHERE tg.track_id = t.id AND LOWER(g.name) LIKE LOWER(?)
+          WHERE tg.track_id = t.id AND LOWER(g.name) LIKE LOWER(?) ESCAPE '\\'
         )`;
       }
       case 'year':
