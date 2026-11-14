@@ -26,6 +26,9 @@ jobs:
           node-version: '22'
           cache: 'pnpm'
 
+      - name: Install ffmpeg for audio analysis & transcode tests
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
       - name: Install dependencies
         run: pnpm install
 
@@ -38,11 +41,11 @@ jobs:
       - name: Typecheck all packages
         run: pnpm typecheck
 
-      - name: Run unit and integration tests
-        run: pnpm test
-
       - name: Build all packages
         run: pnpm build
+
+      - name: Run unit and integration tests
+        run: pnpm test
 
   security-and-licenses:
     name: Advisory & AGPL-Compatible License Checks
