@@ -436,6 +436,18 @@ export function Cover({
   className = '',
 }: CoverProps) {
   const uid = useId().replace(/:/g, '');
+  const displayTitle =
+    title.trim().toLowerCase() === 'unknown album'
+      ? 'Unbekanntes Album'
+      : title.trim().toLowerCase() === 'unknown artist'
+        ? 'Unbekannter Künstler'
+        : title;
+  const displaySubtitle =
+    subtitle?.trim().toLowerCase() === 'unknown artist'
+      ? 'Unbekannter Künstler'
+      : subtitle?.trim().toLowerCase() === 'unknown album'
+        ? 'Unbekanntes Album'
+        : subtitle;
   const sizeClasses =
     size === 'sm'
       ? 'w-10 h-10 rounded-lg'
@@ -447,7 +459,9 @@ export function Cover({
             ? 'w-full h-full rounded-xl'
             : 'w-64 h-64 sm:w-72 sm:h-72 rounded-3xl';
 
-  const seed = computeTitleHash(`${title}:${subtitle ?? ''}:${tint}`);
+  const seed = computeTitleHash(
+    `${displayTitle}:${displaySubtitle ?? ''}:${tint}`,
+  );
   const palette = EDITORIAL_PALETTES[seed % EDITORIAL_PALETTES.length] ?? {
     baseStart: '#140b18',
     baseEnd: '#09090b',
@@ -462,7 +476,9 @@ export function Cover({
   const orb2Y = 42 + ((seed >> 9) % 48);
   const orb3X = 18 + ((seed >> 12) % 64);
   const orb3Y = 58 + ((seed >> 15) % 34);
-  const showEditorialText = size === 'lg' || size === 'xl' || size === 'fill';
+  const isCircular = className.includes('rounded-full');
+  const showEditorialText =
+    !isCircular && (size === 'lg' || size === 'xl' || size === 'fill');
 
   const resolvedSrc = src ? src : undefined;
   const [useFallbackSvg, setUseFallbackSvg] = useState(false);
@@ -475,7 +491,9 @@ export function Cover({
     <div
       className={`relative shrink-0 select-none overflow-hidden ring-1 ring-white/10 bg-studio-elevated ${sizeClasses} ${className}`.trim()}
       aria-label={
-        subtitle ? `${title} von ${subtitle} Cover` : `${title} Cover`
+        displaySubtitle
+          ? `${displayTitle} von ${displaySubtitle} Cover`
+          : `${displayTitle} Cover`
       }
       role="img"
       data-cover-src={resolvedSrc}
@@ -483,7 +501,7 @@ export function Cover({
       {resolvedSrc && !useFallbackSvg ? (
         <img
           src={resolvedSrc}
-          alt={title}
+          alt={displayTitle}
           className="h-full w-full object-cover"
           loading="lazy"
           onError={() => {
@@ -550,7 +568,9 @@ export function Cover({
             >
               <div className="flex items-center justify-between">
                 <span className="text-[9px] font-semibold uppercase tracking-[0.16em] text-white/75">
-                  {subtitle ? subtitle.slice(0, 20) : 'Sonora Musik'}
+                  {displaySubtitle
+                    ? displaySubtitle.slice(0, 20)
+                    : 'Sonora Musik'}
                 </span>
                 <span
                   className="h-2 w-2 rounded-full"
@@ -559,7 +579,7 @@ export function Cover({
               </div>
               <div>
                 <p className="line-clamp-2 text-xs sm:text-sm font-bold leading-tight tracking-tight text-white drop-shadow-sm">
-                  {title}
+                  {displayTitle}
                 </p>
               </div>
             </div>
@@ -1060,14 +1080,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         role="region"
         aria-live="polite"
         aria-label="Benachrichtigungen"
-        className="pointer-events-none fixed right-4 z-[90] flex w-full max-w-sm flex-col gap-2 px-4 sm:px-0"
-        style={{ top: 'calc(4.5rem + var(--sn-safe-top))' }}
+        className="pointer-events-none fixed left-1/2 -translate-x-1/2 z-[90] flex w-full max-w-md flex-col gap-2 px-4"
+        style={{ top: 'calc(0.75rem + var(--sn-safe-top))' }}
       >
         {toasts.map((t) => (
           <div
             key={t.id}
             role={t.tone === 'danger' ? 'alert' : 'status'}
-            className={`sn-surface pointer-events-auto flex items-start justify-between gap-3 p-3.5 shadow-lg ${
+            className={`pointer-events-auto flex items-start justify-between gap-3 rounded-2xl bg-[var(--sn-bg-elevated)]/95 backdrop-blur-2xl border border-[var(--sn-border-strong)] p-3.5 shadow-2xl ${
               t.tone === 'danger'
                 ? 'border-[var(--sn-danger)]'
                 : t.tone === 'success'

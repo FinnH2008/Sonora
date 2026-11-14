@@ -263,3 +263,12 @@ export function translateMusicalKeyDe(
   if (musicalScale === 'minor') return `${musicalKey}-Moll`;
   return musicalKey;
 }
+
+export function localizeCatalogLabel(value: string): string {
+  const trimmed = value.trim();
+  const lower = trimmed.toLowerCase();
+  if (lower === 'unknown artist') return 'Unbekannter Künstler';
+  if (lower === 'unknown album') return 'Unbekanntes Album';
+  if (lower === 'unknown track') return 'Unbekannter Titel';
+  return value;
+}

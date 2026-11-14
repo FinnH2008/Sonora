@@ -2,6 +2,7 @@ import type { Album, Artist } from '@sonora/core';
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
 import { sonoraApi } from '../../client.js';
+import { localizeCatalogLabel } from '../../utils/i18n.js';
 import { fetchAllPaginated } from '../../utils/pagination.js';
 
 export function useCatalogLookup(libraryId?: string) {
@@ -32,21 +33,39 @@ export function useCatalogLookup(libraryId?: string) {
     queryFn: () => sonoraApi.listGenres(libraryId),
   });
 
+  const artists = useMemo(
+    () =>
+      (artistsQuery.data?.items ?? []).map((ar) => ({
+        ...ar,
+        name: localizeCatalogLabel(ar.name),
+      })),
+    [artistsQuery.data],
+  );
+
+  const albums = useMemo(
+    () =>
+      (albumsQuery.data?.items ?? []).map((al) => ({
+        ...al,
+        title: localizeCatalogLabel(al.title),
+      })),
+    [albumsQuery.data],
+  );
+
   const albumById = useMemo(() => {
     const map = new Map<string, Album>();
-    for (const al of albumsQuery.data?.items ?? []) {
+    for (const al of albums) {
       map.set(al.id, al);
     }
     return map;
-  }, [albumsQuery.data]);
+  }, [albums]);
 
   const artistById = useMemo(() => {
     const map = new Map<string, Artist>();
-    for (const ar of artistsQuery.data?.items ?? []) {
+    for (const ar of artists) {
       map.set(ar.id, ar);
     }
     return map;
-  }, [artistsQuery.data]);
+  }, [artists]);
 
   const metaByTrackId = useMemo(() => {
     const out: Record<string, { artistCredit?: string; albumTitle?: string }> =
@@ -57,8 +76,8 @@ export function useCatalogLookup(libraryId?: string) {
         ? artistById.get(album.albumArtistId)
         : undefined;
       out[t.id] = {
-        artistCredit: artist?.name ?? 'Sonora Künstler',
-        albumTitle: album?.title ?? 'Album',
+        artistCredit: artist?.name ?? 'Unbekannter Künstler',
+        albumTitle: album?.title ?? 'Unbekanntes Album',
       };
     }
     return out;
@@ -85,8 +104,8 @@ export function useCatalogLookup(libraryId?: string) {
   }, [artistsQuery, albumsQuery, tracksQuery, genresQuery]);
 
   return {
-    artists: artistsQuery.data?.items ?? [],
-    albums: albumsQuery.data?.items ?? [],
+    artists,
+    albums,
     tracks: tracksQuery.data?.items ?? [],
     genres: genresQuery.data?.genres ?? [],
     isLoading:

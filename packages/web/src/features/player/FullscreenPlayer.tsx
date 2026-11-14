@@ -224,14 +224,7 @@ export function FullscreenPlayer({
         : null;
 
     const focusTimer = window.setTimeout(() => {
-      const panel = dialogRef.current;
-      if (!panel) return;
-      const focusable = getFocusableElements(panel);
-      if (focusable[0]) {
-        focusable[0].focus();
-      } else {
-        panel.focus();
-      }
+      dialogRef.current?.focus();
     }, 0);
 
     const handleKeyDown = (e: globalThis.KeyboardEvent) => {

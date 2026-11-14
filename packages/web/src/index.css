@@ -1449,6 +1449,12 @@ select.sn-input optgroup {
   border-top: 1px solid var(--sn-border-subtle);
 }
 
+@media (min-width: 1024px) {
+  .sn-bottom-tabs {
+    display: none;
+  }
+}
+
 .sn-bottom-tab {
   display: flex;
   flex-direction: column;

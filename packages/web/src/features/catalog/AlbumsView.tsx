@@ -661,7 +661,7 @@ export function AlbumsView(
                   />
                   <span
                     aria-hidden="true"
-                    className="sn-hover-reveal pointer-events-none absolute bottom-3 left-3 w-10 h-10 rounded-full bg-black/60 text-white backdrop-blur-xl flex items-center justify-center shadow-lg opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transform translate-y-1.5 group-hover:translate-y-0 transition-all duration-300"
+                    className="sn-hover-reveal pointer-events-none absolute bottom-3 right-3 w-10 h-10 rounded-full bg-black/60 text-white backdrop-blur-xl flex items-center justify-center shadow-lg opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transform translate-y-1.5 group-hover:translate-y-0 transition-all duration-300"
                   >
                     <PlayIcon className="w-4 h-4 ml-0.5" />
                   </span>

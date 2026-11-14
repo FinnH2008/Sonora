@@ -429,8 +429,8 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                       aria-hidden="true"
                       className={
                         card.isActiveTrack
-                          ? 'sn-playing-glow absolute bottom-3 left-3 w-10 h-10 rounded-full bg-brand text-white flex items-center justify-center shadow-lg transition-all duration-300'
-                          : 'sn-hover-reveal absolute bottom-3 left-3 w-10 h-10 rounded-full bg-black/60 text-white backdrop-blur-xl flex items-center justify-center opacity-0 translate-y-1.5 group-hover:opacity-100 group-hover:translate-y-0 group-focus-visible:opacity-100 group-focus-visible:translate-y-0 transition-all duration-300 shadow-lg'
+                          ? 'sn-playing-glow absolute bottom-3 right-3 w-10 h-10 rounded-full bg-brand text-white flex items-center justify-center shadow-lg transition-all duration-300'
+                          : 'sn-hover-reveal absolute bottom-3 right-3 w-10 h-10 rounded-full bg-black/60 text-white backdrop-blur-xl flex items-center justify-center opacity-0 translate-y-1.5 group-hover:opacity-100 group-hover:translate-y-0 group-focus-visible:opacity-100 group-focus-visible:translate-y-0 transition-all duration-300 shadow-lg'
                       }
                     >
                       {card.isPlayingNow ? (
@@ -523,7 +523,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                     />
                     <span
                       aria-hidden="true"
-                      className="sn-hover-reveal absolute bottom-3 left-3 w-10 h-10 rounded-full bg-black/60 text-white backdrop-blur-xl flex items-center justify-center shadow-lg opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transform translate-y-1.5 group-hover:translate-y-0 transition-all duration-300"
+                      className="sn-hover-reveal absolute bottom-3 right-3 w-10 h-10 rounded-full bg-black/60 text-white backdrop-blur-xl flex items-center justify-center shadow-lg opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transform translate-y-1.5 group-hover:translate-y-0 transition-all duration-300"
                     >
                       <PlayIcon className="w-4 h-4 ml-0.5" />
                     </span>
