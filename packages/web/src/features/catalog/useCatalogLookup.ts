@@ -72,9 +72,8 @@ export function useCatalogLookup(libraryId?: string) {
       {};
     for (const t of tracksQuery.data?.items ?? []) {
       const album = t.albumId ? albumById.get(t.albumId) : undefined;
-      const artist = album?.albumArtistId
-        ? artistById.get(album.albumArtistId)
-        : undefined;
+      const artistId = t.primaryArtistId ?? album?.albumArtistId ?? null;
+      const artist = artistId ? artistById.get(artistId) : undefined;
       out[t.id] = {
         artistCredit: artist?.name ?? 'Unbekannter Künstler',
         albumTitle: album?.title ?? 'Unbekanntes Album',

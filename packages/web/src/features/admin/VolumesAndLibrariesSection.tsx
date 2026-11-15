@@ -52,7 +52,7 @@ export interface VolumesAndLibrariesSectionProps {
     nextEnabled: boolean,
   ) => Promise<void>;
   onDeleteLibrary: (libraryId: string, libraryName: string) => Promise<void>;
-  onTriggerScan: (libraryId: string) => Promise<void>;
+  onTriggerScan: (libraryId: string, forceRescan?: boolean) => Promise<void>;
 
   browseRootId: string;
   browseSubpath: string;
@@ -297,18 +297,19 @@ export function VolumesAndLibrariesSection({
       {/* Configured Libraries */}
       <section className="sn-surface space-y-4 p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 className="text-base font-bold sn-text-primary">
-            Konfigurierte Mediatheken ({String(libraries.length)})
-          </h3>
-          <Button
-            variant="secondary"
-            onClick={() => {
-              onSetDrawerOpen(true);
-            }}
-          >
-            <PlusIcon className="w-3.5 h-3.5 mr-1.5" />
-            Manuellen Ordner hinzufügen
-          </Button>
+          <div className="space-y-0.5">
+            <h3 className="text-base font-bold sn-text-primary">
+              Konfigurierte Mediatheken ({String(libraries.length)})
+            </h3>
+            <p className="sn-text-secondary text-xs">
+              Liest Audio-Tags sowie vorhandene Ordner-Metadaten (
+              <code className="font-mono">.nfo</code>,{' '}
+              <code className="font-mono">.cue</code>,{' '}
+              <code className="font-mono">.json</code>,{' '}
+              <code className="font-mono">.lrc</code>) und Cover-Bilder im
+              Verzeichnis.
+            </p>
+          </div>
         </div>
 
         {isLoadingLibraries ? (
@@ -334,6 +335,7 @@ export function VolumesAndLibrariesSection({
           <ul className="divide-y divide-[var(--sn-border-subtle)] rounded-xl border border-[var(--sn-border-subtle)]">
             {libraries.map((lib) => {
               const liveSnap = activeProgress[lib.id];
+              const isScanRunning = liveSnap?.status === 'running';
               const isEditingName = editingLibId === lib.id;
               return (
                 <li key={lib.id} className="space-y-2.5 px-4 py-3.5">
@@ -418,14 +420,28 @@ export function VolumesAndLibrariesSection({
                           Entfernen
                         </Button>
                         <Button
-                          variant="primary"
-                          disabled={!lib.isEnabled}
+                          variant="secondary"
+                          disabled={!lib.isEnabled || isScanRunning}
                           onClick={() => {
-                            void onTriggerScan(lib.id);
+                            void onTriggerScan(lib.id, true);
                           }}
                         >
-                          <RefreshIcon className="w-3.5 h-3.5 mr-1" />
-                          Jetzt scannen
+                          <RefreshIcon
+                            className={`w-3.5 h-3.5 mr-1 ${isScanRunning ? 'animate-spin' : ''}`}
+                          />
+                          Metadaten &amp; Cover neu einlesen
+                        </Button>
+                        <Button
+                          variant="primary"
+                          disabled={!lib.isEnabled || isScanRunning}
+                          onClick={() => {
+                            void onTriggerScan(lib.id, false);
+                          }}
+                        >
+                          <RefreshIcon
+                            className={`w-3.5 h-3.5 mr-1 ${isScanRunning ? 'animate-spin' : ''}`}
+                          />
+                          {isScanRunning ? 'Scannt…' : 'Jetzt scannen'}
                         </Button>
                       </div>
                     </div>
@@ -442,6 +458,9 @@ export function VolumesAndLibrariesSection({
                         ({translateScanStatus(liveSnap.status)}
                         {liveSnap.tracksAdded > 0
                           ? ` · +${String(liveSnap.tracksAdded)} Titel importiert`
+                          : ''}
+                        {liveSnap.tracksUpdated > 0
+                          ? ` · ${String(liveSnap.tracksUpdated)} aktualisiert`
                           : ''}
                         )
                       </p>

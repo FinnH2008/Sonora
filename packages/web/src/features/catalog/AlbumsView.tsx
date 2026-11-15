@@ -634,39 +634,72 @@ export function AlbumsView(
               : undefined;
 
             return (
-              <button
+              <div
                 key={album.id}
-                type="button"
                 style={{ animationDelay: `${String(idx * 45)}ms` }}
-                onClick={() => {
-                  props.onSelectAlbum(album.id);
-                }}
                 className="sn-card-enter sn-card-interactive sn-cover-card group"
               >
                 <div className="sn-cover-frame w-full bg-studio-elevated">
-                  <Cover
-                    title={album.title}
-                    subtitle={
-                      albumArtist ??
-                      (album.releaseYear ? String(album.releaseYear) : 'Album')
-                    }
-                    src={
-                      album.coverArtPath
-                        ? sonoraApi.getCoverUrl(album.id, '256')
-                        : null
-                    }
-                    tint={tint}
-                    size="fill"
-                    className="rounded-none transition-transform duration-500 ease-out group-hover:scale-[1.03]"
-                  />
-                  <span
-                    aria-hidden="true"
-                    className="sn-hover-reveal pointer-events-none absolute bottom-3 right-3 w-10 h-10 rounded-full bg-black/60 text-white backdrop-blur-xl flex items-center justify-center shadow-lg opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transform translate-y-1.5 group-hover:translate-y-0 transition-all duration-300"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      props.onSelectAlbum(album.id);
+                    }}
+                    aria-label={`Album ${album.title} öffnen`}
+                    className="block w-full h-full cursor-pointer text-left"
+                  >
+                    <Cover
+                      title={album.title}
+                      subtitle={
+                        albumArtist ??
+                        (album.releaseYear
+                          ? String(album.releaseYear)
+                          : 'Album')
+                      }
+                      src={
+                        album.coverArtPath
+                          ? sonoraApi.getCoverUrl(album.id, '256')
+                          : null
+                      }
+                      tint={tint}
+                      size="fill"
+                      className="rounded-none transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Album ${album.title} abspielen`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void sonoraApi
+                        .getAlbum(album.id)
+                        .then((detail) => {
+                          if (detail.tracks.length > 0) {
+                            player.playTrackList(
+                              detail.tracks,
+                              0,
+                              metaByTrackId,
+                            );
+                          } else {
+                            props.onSelectAlbum(album.id);
+                          }
+                        })
+                        .catch(() => {
+                          props.onSelectAlbum(album.id);
+                        });
+                    }}
+                    className="sn-hover-reveal absolute bottom-3 right-3 z-10 w-11 h-11 rounded-full bg-black/65 hover:bg-brand text-[var(--sn-accent-contrast)] backdrop-blur-xl flex items-center justify-center shadow-lg opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transform translate-y-1.5 group-hover:translate-y-0 transition-all duration-300 cursor-pointer"
                   >
                     <PlayIcon className="w-4 h-4 ml-0.5" />
-                  </span>
+                  </button>
                 </div>
-                <div className="min-w-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    props.onSelectAlbum(album.id);
+                  }}
+                  className="min-w-0 text-left cursor-pointer"
+                >
                   <h2 className="sn-text-primary truncate text-[14px] font-medium leading-snug">
                     {album.title}
                   </h2>
@@ -674,8 +707,8 @@ export function AlbumsView(
                     {albumArtist ?? 'Sonora Künstler'}
                     {album.releaseYear ? ` · ${String(album.releaseYear)}` : ''}
                   </p>
-                </div>
-              </button>
+                </button>
+              </div>
             );
           })}
         </div>

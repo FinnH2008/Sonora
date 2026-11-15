@@ -1217,12 +1217,13 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
     adminTriggerScan(
       libraryId: string,
       waitForCompletion = false,
+      forceRescan = false,
     ): Promise<{ scanRun?: ScanRun; status?: string }> {
       return requestJson<{ scanRun?: ScanRun; status?: string }>(
         `/api/v1/admin/libraries/${encodeURIComponent(libraryId)}/scan`,
         {
           method: 'POST',
-          body: JSON.stringify({ waitForCompletion }),
+          body: JSON.stringify({ waitForCompletion, forceRescan }),
         },
       );
     },

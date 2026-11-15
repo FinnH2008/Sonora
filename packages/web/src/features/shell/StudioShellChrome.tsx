@@ -63,7 +63,7 @@ export function StudioSidebar({
   discoverNavItems,
   libraryNavItems,
   studioLiveNavItems,
-  tracksCount,
+  tracksCount: _tracksCount,
   albumsCount,
   artistsCount,
   currentPlayingTrack,
@@ -291,11 +291,6 @@ export function StudioSidebar({
                 <span className="text-[10px] font-semibold tracking-wider text-studio-muted/75">
                   Mediathek
                 </span>
-                {tracksCount > 0 ? (
-                  <span className="sn-tabular text-[10px] text-studio-muted/65">
-                    {String(tracksCount)} Titel
-                  </span>
-                ) : null}
               </div>
             ) : (
               <div className="mx-3 my-2 border-t border-[var(--sn-border-subtle)]" />

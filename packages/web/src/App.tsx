@@ -796,17 +796,30 @@ function StudioShellFrame({
           return;
         }
 
+        const shouldWaitSync = tracks.length <= 150;
         let totalAdded = 0;
+        let totalUpdated = 0;
         let totalScanned = 0;
+        let startedBackground = false;
         for (const lib of targetLibraries) {
-          const res = await sonoraApi.adminTriggerScan(lib.id, true);
+          const res = await sonoraApi.adminTriggerScan(
+            lib.id,
+            shouldWaitSync,
+            true,
+          );
+          if (!res.scanRun) {
+            startedBackground = true;
+          }
           totalAdded += res.scanRun?.tracksAdded ?? 0;
+          totalUpdated += res.scanRun?.tracksUpdated ?? 0;
           totalScanned += res.scanRun?.filesScanned ?? 0;
         }
         pushToast(
-          totalScanned > 0
-            ? `Mediathek synchronisiert (${String(totalScanned)} Dateien geprüft, +${String(totalAdded)} neu)`
-            : 'Mediathek geprüft – lege Audiodateien in /music oder mounte ein zusätzliches Volume',
+          startedBackground
+            ? 'Hintergrund-Scan mit Metadaten- & Cover-Aktualisierung gestartet'
+            : totalScanned > 0
+              ? `Mediathek synchronisiert (${String(totalScanned)} Dateien geprüft, +${String(totalAdded)} neu${totalUpdated > 0 ? `, ${String(totalUpdated)} aktualisiert` : ''})`
+              : 'Mediathek geprüft – lege Audiodateien in /music oder mounte ein zusätzliches Volume',
           'success',
         );
       }
@@ -940,12 +953,7 @@ function StudioShellFrame({
     {
       id: 'favorites',
       label: 'Titel',
-      badge:
-        favoriteTrackIds.size > 0
-          ? String(favoriteTrackIds.size)
-          : tracks.length > 0
-            ? String(tracks.length)
-            : undefined,
+      badge: tracks.length > 0 ? String(tracks.length) : undefined,
       icon: (active) => (
         <svg
           className={`w-4 h-4 shrink-0 transition-transform duration-300 ${

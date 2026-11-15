@@ -138,12 +138,13 @@ export function HomeCatalogView(props: CatalogSharedProps) {
         : resume.entries.map((entry) => entry.track),
     [resume, scopedContinueItems],
   );
-  const resumeSectionTitle =
-    scopedContinueItems.length > 0 || resume.fromHistory
-      ? 'Weiterspielen'
-      : 'Entdecken';
+  const hasResumeActivity =
+    scopedContinueItems.length > 0 || resume.fromHistory;
 
   const resumeCards = useMemo(() => {
+    if (!hasResumeActivity) {
+      return [];
+    }
     if (scopedContinueItems.length > 0) {
       return scopedContinueItems.map((item, idx) => {
         const { track, progress } = item;
@@ -214,6 +215,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
     });
   }, [
     durationSec,
+    hasResumeActivity,
     metaByTrackId,
     player.currentItem?.track.id,
     player.isPlaying,
@@ -221,6 +223,22 @@ export function HomeCatalogView(props: CatalogSharedProps) {
     resume,
     scopedContinueItems,
   ]);
+
+  async function handleQuickPlayAlbum(albumId: string) {
+    const localAlbumTracks = tracks.filter((t) => t.albumId === albumId);
+    if (localAlbumTracks.length > 0) {
+      player.playTrackList(localAlbumTracks, 0, metaByTrackId);
+      return;
+    }
+    try {
+      const detail = await sonoraApi.getAlbum(albumId);
+      if (detail.tracks.length > 0) {
+        player.playTrackList(detail.tracks, 0, metaByTrackId);
+      }
+    } catch {
+      props.onSelectAlbum(albumId);
+    }
+  }
 
   const recentAlbums = useMemo(
     () => sortAlbumsByCreatedAtDesc(albums).slice(0, 12),
@@ -380,7 +398,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
       {/* SECTION 1: WEITERSPIELEN (Semantic button cards without nested buttons) */}
       {resumeCards.length > 0 ? (
         <section className="space-y-4">
-          <SectionHeader title={resumeSectionTitle} />
+          <SectionHeader title="Weiterspielen" />
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-6">
             {resumeCards.map((card, cardIdx) => {
@@ -492,51 +510,67 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                 : undefined;
 
               return (
-                <button
+                <div
                   key={album.id}
-                  type="button"
                   style={{
                     animationDelay: `${String(140 + albumIdx * 40)}ms`,
-                  }}
-                  onClick={() => {
-                    props.onSelectAlbum(album.id);
                   }}
                   className="sn-card-enter sn-card-interactive sn-cover-card group"
                 >
                   <div className="sn-cover-frame w-full bg-studio-elevated">
-                    <Cover
-                      title={album.title}
-                      subtitle={
-                        albumArtist ??
-                        (album.releaseYear
-                          ? String(album.releaseYear)
-                          : 'Album')
-                      }
-                      src={
-                        album.coverArtPath
-                          ? sonoraApi.getCoverUrl(album.id, '256')
-                          : null
-                      }
-                      tint={tint}
-                      size="fill"
-                      className="rounded-none transition-transform duration-500 ease-out group-hover:scale-[1.03]"
-                    />
-                    <span
-                      aria-hidden="true"
-                      className="sn-hover-reveal absolute bottom-3 right-3 w-10 h-10 rounded-full bg-black/60 text-white backdrop-blur-xl flex items-center justify-center shadow-lg opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transform translate-y-1.5 group-hover:translate-y-0 transition-all duration-300"
+                    <button
+                      type="button"
+                      onClick={() => {
+                        props.onSelectAlbum(album.id);
+                      }}
+                      aria-label={`Album ${album.title} öffnen`}
+                      className="block w-full h-full cursor-pointer text-left"
+                    >
+                      <Cover
+                        title={album.title}
+                        subtitle={
+                          albumArtist ??
+                          (album.releaseYear
+                            ? String(album.releaseYear)
+                            : 'Album')
+                        }
+                        src={
+                          album.coverArtPath
+                            ? sonoraApi.getCoverUrl(album.id, '256')
+                            : null
+                        }
+                        tint={tint}
+                        size="fill"
+                        className="rounded-none transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Album ${album.title} abspielen`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void handleQuickPlayAlbum(album.id);
+                      }}
+                      className="sn-hover-reveal absolute bottom-3 right-3 z-10 w-11 h-11 rounded-full bg-black/65 hover:bg-brand text-[var(--sn-accent-contrast)] backdrop-blur-xl flex items-center justify-center shadow-lg opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transform translate-y-1.5 group-hover:translate-y-0 transition-all duration-300 cursor-pointer"
                     >
                       <PlayIcon className="w-4 h-4 ml-0.5" />
-                    </span>
+                    </button>
                   </div>
-                  <div className="min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      props.onSelectAlbum(album.id);
+                    }}
+                    className="min-w-0 text-left cursor-pointer"
+                  >
                     <h3 className="sn-text-primary font-medium text-[14px] leading-snug truncate">
                       {album.title}
                     </h3>
                     <p className="sn-text-muted text-[13px] truncate">
                       {albumArtist ?? 'Sonora Künstler'}
                     </p>
-                  </div>
-                </button>
+                  </button>
+                </div>
               );
             })}
           </div>

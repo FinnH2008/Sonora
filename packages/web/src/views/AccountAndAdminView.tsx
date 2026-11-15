@@ -590,13 +590,18 @@ export function AdminConsoleView() {
     }
   }
 
-  async function handleTriggerScan(libraryId: string) {
+  async function handleTriggerScan(libraryId: string, forceRescan = false) {
     try {
-      await sonoraApi.adminTriggerScan(libraryId, false);
+      await sonoraApi.adminTriggerScan(libraryId, false, forceRescan);
       await queryClient.invalidateQueries({ queryKey: ['admin', 'scans'] });
       await queryClient.invalidateQueries({ queryKey: ['admin', 'analysis'] });
       await queryClient.invalidateQueries({ queryKey: ['catalog'] });
-      pushToast('Inkrementeller Mediathek-Scan gestartet', 'success');
+      pushToast(
+        forceRescan
+          ? 'Vollständiger Metadaten- & Cover-Scan gestartet'
+          : 'Mediathek-Scan gestartet',
+        'success',
+      );
     } catch (err) {
       pushToast(
         err instanceof Error ? err.message : 'Mediathek-Scan fehlgeschlagen',
