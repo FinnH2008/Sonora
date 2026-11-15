@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MAX_JAM_QUEUE_ITEMS } from './constants.js';
 import {
   AiPlaylistTranslationSchema,
   AlbumArtistCreditSchema,
@@ -668,7 +669,10 @@ export type ListeningStatsResponse = z.infer<
 
 export const CreateJamSessionRequestSchema = z.object({
   name: z.string().trim().min(1).max(120),
-  initialTrackIds: z.array(z.string().min(1)).max(200).optional(),
+  initialTrackIds: z
+    .array(z.string().min(1))
+    .max(MAX_JAM_QUEUE_ITEMS)
+    .optional(),
   currentTrackId: z.string().min(1).nullable().optional(),
   invitedUserIds: z.array(z.string().min(1)).max(100).optional(),
   isPlaying: z.boolean().optional(),
@@ -801,7 +805,7 @@ export const JamControlActionSchema = z.discriminatedUnion('action', [
   }),
   z.object({
     action: z.literal('set_queue'),
-    trackIds: z.array(z.string().min(1)).max(200),
+    trackIds: z.array(z.string().min(1)).max(MAX_JAM_QUEUE_ITEMS),
     currentIndex: z.number().int().nonnegative().optional(),
     isPlaying: z.boolean().optional(),
   }),

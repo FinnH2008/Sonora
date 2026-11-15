@@ -126,6 +126,7 @@ export function PartyGuestMobileView({
   );
   const [localCooldownSec, setLocalCooldownSec] = useState(0);
   const [displayPositionMs, setDisplayPositionMs] = useState(0);
+  const [showFullQueue, setShowFullQueue] = useState(false);
 
   const guestStateQuery = useQuery({
     queryKey: [
@@ -734,55 +735,99 @@ export function PartyGuestMobileView({
                         hinzu!
                       </p>
                     ) : (
-                      session.queueTracks.map((track, idx) => {
-                        const isCurrent = idx === session.currentIndex;
+                      (() => {
+                        const GUEST_QUEUE_LIMIT = 100;
+                        const isWindowed =
+                          !showFullQueue &&
+                          session.queueTracks.length > GUEST_QUEUE_LIMIT;
+                        const startIdx = isWindowed
+                          ? Math.min(
+                              Math.max(0, session.currentIndex - 10),
+                              Math.max(
+                                0,
+                                session.queueTracks.length - GUEST_QUEUE_LIMIT,
+                              ),
+                            )
+                          : 0;
+                        const endIdx = isWindowed
+                          ? Math.min(
+                              session.queueTracks.length,
+                              startIdx + GUEST_QUEUE_LIMIT,
+                            )
+                          : session.queueTracks.length;
                         return (
-                          <div
-                            key={`${track.id}-${String(idx)}`}
-                            className={`flex items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5 text-xs ${
-                              isCurrent
-                                ? 'border border-brand/50 bg-brand/15'
-                                : 'border border-white/[0.05] bg-white/[0.03]'
-                            }`}
-                          >
-                            <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                              <span className="font-mono text-[11px] text-studio-muted w-5 flex items-center justify-center shrink-0">
-                                {isCurrent ? (
-                                  <PlayIcon className="w-3.5 h-3.5 text-brand-light" />
-                                ) : (
-                                  String(idx + 1).padStart(2, '0')
-                                )}
-                              </span>
-                              <div className="min-w-0 flex-1">
-                                <p className="font-semibold text-sm truncate">
-                                  {track.title}
-                                </p>
-                                <p className="font-mono text-[10px] text-studio-muted">
-                                  {formatDurationSeconds(
-                                    Math.floor(track.durationMs / 1000),
-                                  )}
-                                </p>
-                              </div>
-                            </div>
+                          <>
+                            {session.queueTracks
+                              .slice(startIdx, endIdx)
+                              .map((track, offset) => {
+                                const idx = startIdx + offset;
+                                const isCurrent = idx === session.currentIndex;
+                                return (
+                                  <div
+                                    key={`${track.id}-${String(idx)}`}
+                                    className={`flex items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5 text-xs ${
+                                      isCurrent
+                                        ? 'border border-brand/50 bg-brand/15'
+                                        : 'border border-white/[0.05] bg-white/[0.03]'
+                                    }`}
+                                  >
+                                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                      <span className="font-mono sn-tabular text-[11px] text-studio-muted min-w-[2rem] flex items-center justify-center shrink-0">
+                                        {isCurrent ? (
+                                          <PlayIcon className="w-3.5 h-3.5 text-brand-light" />
+                                        ) : (
+                                          String(idx + 1).padStart(2, '0')
+                                        )}
+                                      </span>
+                                      <div className="min-w-0 flex-1">
+                                        <p className="font-semibold text-sm truncate">
+                                          {track.title}
+                                        </p>
+                                        <p className="font-mono text-[10px] text-studio-muted">
+                                          {formatDurationSeconds(
+                                            Math.floor(track.durationMs / 1000),
+                                          )}
+                                        </p>
+                                      </div>
+                                    </div>
 
-                            {perms.allowGuestRemoveTrack && !isCurrent ? (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  void handleGuestAction({
-                                    action: 'remove_queue_index',
-                                    index: idx,
-                                  });
-                                }}
-                                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-white/10 hover:bg-rose-500/20 text-rose-300 cursor-pointer shrink-0"
-                                aria-label="Aus Warteschlange entfernen"
-                              >
-                                <CloseIcon className="w-4 h-4" />
-                              </button>
+                                    {perms.allowGuestRemoveTrack &&
+                                    !isCurrent ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          void handleGuestAction({
+                                            action: 'remove_queue_index',
+                                            index: idx,
+                                          });
+                                        }}
+                                        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-white/10 hover:bg-rose-500/20 text-rose-300 cursor-pointer shrink-0"
+                                        aria-label="Aus Warteschlange entfernen"
+                                      >
+                                        <CloseIcon className="w-4 h-4" />
+                                      </button>
+                                    ) : null}
+                                  </div>
+                                );
+                              })}
+                            {session.queueTracks.length > GUEST_QUEUE_LIMIT ? (
+                              <div className="pt-1 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setShowFullQueue((prev) => !prev);
+                                  }}
+                                  className="min-h-[44px] rounded-xl bg-white/[0.06] hover:bg-white/[0.12] px-3 py-1.5 text-xs font-semibold text-white/90 cursor-pointer transition"
+                                >
+                                  {showFullQueue
+                                    ? 'Nur aktuellen Bereich zeigen'
+                                    : `Alle ${String(session.queueTracks.length)} Titel anzeigen`}
+                                </button>
+                              </div>
                             ) : null}
-                          </div>
+                          </>
                         );
-                      })
+                      })()
                     )}
                   </div>
                 </div>

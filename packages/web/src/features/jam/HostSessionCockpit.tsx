@@ -134,6 +134,7 @@ export function HostSessionCockpit({
     username: string;
   } | null>(null);
   const [isTransferringHost, setIsTransferringHost] = useState(false);
+  const [showFullQueue, setShowFullQueue] = useState(false);
 
   useEffect(() => {
     if (!fullscreenQrOpen) return;
@@ -161,6 +162,25 @@ export function HostSessionCockpit({
   const resolvedSuggestions = liveSession.suggestions.filter(
     (s) => s.status !== 'pending',
   );
+
+  const QUEUE_WINDOW_LIMIT = 100;
+  const isQueueWindowed =
+    !showFullQueue && liveSession.queueTracks.length > QUEUE_WINDOW_LIMIT;
+  const queueWindowStart = isQueueWindowed
+    ? Math.min(
+        Math.max(0, liveSession.currentIndex - 10),
+        Math.max(0, liveSession.queueTracks.length - QUEUE_WINDOW_LIMIT),
+      )
+    : 0;
+  const queueWindowEnd = isQueueWindowed
+    ? Math.min(
+        liveSession.queueTracks.length,
+        queueWindowStart + QUEUE_WINDOW_LIMIT,
+      )
+    : liveSession.queueTracks.length;
+  const visibleQueueEntries = liveSession.queueTracks
+    .slice(queueWindowStart, queueWindowEnd)
+    .map((track, offset) => ({ track, idx: queueWindowStart + offset }));
 
   const partyJoinUrl = `${window.location.origin}/?party=${liveSession.inviteCode}`;
   const durationSec = Math.max(
@@ -751,7 +771,7 @@ export function HostSessionCockpit({
                 />
               ) : (
                 <div className="space-y-1.5 max-h-80 overflow-y-auto pr-1">
-                  {liveSession.queueTracks.map((track, idx) => {
+                  {visibleQueueEntries.map(({ track, idx }) => {
                     const isCurrent = idx === liveSession.currentIndex;
                     return (
                       <div
@@ -763,7 +783,7 @@ export function HostSessionCockpit({
                         }`}
                       >
                         <div className="min-w-0 flex-1 flex items-center gap-2">
-                          <span className="font-mono sn-text-muted w-6 shrink-0">
+                          <span className="font-mono sn-tabular sn-text-muted min-w-[2.25rem] shrink-0">
                             {String(idx + 1).padStart(2, '0')}
                           </span>
                           <span className="truncate font-semibold">
@@ -805,6 +825,20 @@ export function HostSessionCockpit({
                       </div>
                     );
                   })}
+                  {liveSession.queueTracks.length > QUEUE_WINDOW_LIMIT ? (
+                    <div className="pt-1 text-center">
+                      <Button
+                        variant="ghost"
+                        onClick={() => {
+                          setShowFullQueue((prev) => !prev);
+                        }}
+                      >
+                        {showFullQueue
+                          ? 'Auf aktuellen Bereich fokussieren'
+                          : `Alle ${String(liveSession.queueTracks.length)} Titel anzeigen`}
+                      </Button>
+                    </div>
+                  ) : null}
                 </div>
               )}
             </div>
@@ -860,7 +894,7 @@ export function HostSessionCockpit({
               />
             ) : (
               <div className="space-y-2 max-h-[460px] overflow-y-auto pr-1">
-                {liveSession.queueTracks.map((track, idx) => {
+                {visibleQueueEntries.map(({ track, idx }) => {
                   const isCurrent = idx === liveSession.currentIndex;
                   return (
                     <div
@@ -872,7 +906,7 @@ export function HostSessionCockpit({
                       }`}
                     >
                       <div className="min-w-0 flex-1 flex items-center gap-2.5">
-                        <span className="sn-text-secondary font-mono w-6 shrink-0">
+                        <span className="sn-text-secondary font-mono sn-tabular min-w-[2.25rem] shrink-0">
                           {String(idx + 1).padStart(2, '0')}
                         </span>
                         <div className="min-w-0 flex-1">
@@ -957,6 +991,20 @@ export function HostSessionCockpit({
                     </div>
                   );
                 })}
+                {liveSession.queueTracks.length > QUEUE_WINDOW_LIMIT ? (
+                  <div className="pt-1 text-center">
+                    <Button
+                      variant="ghost"
+                      onClick={() => {
+                        setShowFullQueue((prev) => !prev);
+                      }}
+                    >
+                      {showFullQueue
+                        ? 'Auf aktuellen Bereich fokussieren'
+                        : `Alle ${String(liveSession.queueTracks.length)} Titel anzeigen`}
+                    </Button>
+                  </div>
+                ) : null}
               </div>
             )}
           </section>

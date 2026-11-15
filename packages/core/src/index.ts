@@ -209,7 +209,7 @@ export {
   type UpdateCustomAudioPresetRequest,
   UpdateCustomAudioPresetRequestSchema,
 } from './audio-presets.js';
-export { DEFAULT_APP_NAME } from './constants.js';
+export { DEFAULT_APP_NAME, MAX_JAM_QUEUE_ITEMS } from './constants.js';
 export {
   type AiPlaylistStrategy,
   AiPlaylistStrategySchema,

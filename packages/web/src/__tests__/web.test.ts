@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_APP_NAME,
+  MAX_JAM_QUEUE_ITEMS,
   type Track,
   type TrackAudioFeatures,
   ValidationError,
@@ -1001,5 +1002,106 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(
       filterCommandPaletteItems(sampleItems, 'datei volume').map((i) => i.id),
     ).toEqual(['3']);
+  });
+
+  it('builds initial Jam queues honoring seedWithCatalog toggle and MAX_JAM_QUEUE_ITEMS windowing', async () => {
+    const { buildInitialJamQueue } = await import('../views/JamView.js');
+
+    const trackIds = Array.from(
+      { length: MAX_JAM_QUEUE_ITEMS + 50 },
+      (_, idx) => `trk-${String(idx + 1)}`,
+    );
+
+    // 1. Unchecking seedWithCatalog yields an empty queue even if player has items
+    expect(
+      buildInitialJamQueue({
+        seedWithCatalog: false,
+        playerQueueIds: trackIds.slice(0, 10),
+        currentIndex: 2,
+        currentTrackId: 'trk-3',
+        isPlaying: true,
+        positionMs: 42_000,
+        catalogTrackIds: trackIds.slice(0, 20),
+      }),
+    ).toEqual({
+      initialTrackIds: [],
+      currentTrackId: null,
+      isPlaying: false,
+      positionMs: 0,
+      wasTruncated: false,
+    });
+
+    // 2. Player queue between 201 and MAX_JAM_QUEUE_ITEMS passes untruncated
+    const mediumQueue = trackIds.slice(0, 320);
+    const mediumSeed = buildInitialJamQueue({
+      seedWithCatalog: true,
+      playerQueueIds: mediumQueue,
+      currentIndex: 15,
+      currentTrackId: 'trk-16',
+      isPlaying: true,
+      positionMs: 12_345,
+      catalogTrackIds: mediumQueue,
+    });
+    expect(mediumSeed.wasTruncated).toBe(false);
+    expect(mediumSeed.initialTrackIds).toHaveLength(320);
+    expect(mediumSeed.currentTrackId).toBe('trk-16');
+    expect(mediumSeed.isPlaying).toBe(true);
+    expect(mediumSeed.positionMs).toBe(12_345);
+
+    // 3a. Player queue slightly exceeding MAX_JAM_QUEUE_ITEMS keeps a full contiguous window anchored near currentIndex
+    const largeSeed = buildInitialJamQueue({
+      seedWithCatalog: true,
+      playerQueueIds: trackIds,
+      currentIndex: 120,
+      currentTrackId: 'trk-121',
+      isPlaying: true,
+      positionMs: 9_000,
+      catalogTrackIds: trackIds,
+    });
+    expect(largeSeed.wasTruncated).toBe(true);
+    expect(largeSeed.initialTrackIds).toHaveLength(MAX_JAM_QUEUE_ITEMS);
+    expect(largeSeed.initialTrackIds[0]).toBe('trk-51');
+    expect(largeSeed.initialTrackIds).toContain('trk-121');
+    expect(largeSeed.currentTrackId).toBe('trk-121');
+
+    // 3b. With ample trailing tracks beyond currentIndex, the window starts directly at currentIndex
+    const widerTrackIds = Array.from(
+      { length: MAX_JAM_QUEUE_ITEMS + 200 },
+      (_, idx) => `trk-${String(idx + 1)}`,
+    );
+    const forwardSeed = buildInitialJamQueue({
+      seedWithCatalog: true,
+      playerQueueIds: widerTrackIds,
+      currentIndex: 100,
+      currentTrackId: 'trk-101',
+      isPlaying: true,
+      positionMs: 9_000,
+      catalogTrackIds: widerTrackIds,
+    });
+    expect(forwardSeed.wasTruncated).toBe(true);
+    expect(forwardSeed.initialTrackIds).toHaveLength(MAX_JAM_QUEUE_ITEMS);
+    expect(forwardSeed.initialTrackIds[0]).toBe('trk-101');
+    expect(forwardSeed.currentTrackId).toBe('trk-101');
+    expect(forwardSeed.initialTrackIds[MAX_JAM_QUEUE_ITEMS - 1]).toBe(
+      `trk-${String(MAX_JAM_QUEUE_ITEMS + 100)}`,
+    );
+
+    // 4. Empty player queue with seedWithCatalog falls back to first 8 catalog items
+    const catalogFallback = buildInitialJamQueue({
+      seedWithCatalog: true,
+      playerQueueIds: [],
+      currentIndex: 0,
+      currentTrackId: null,
+      isPlaying: false,
+      positionMs: 0,
+      catalogTrackIds: trackIds.slice(0, 20),
+    });
+    expect(catalogFallback).toEqual({
+      initialTrackIds: trackIds.slice(0, 8),
+      currentTrackId: 'trk-1',
+      isPlaying: false,
+      positionMs: 0,
+      wasTruncated: false,
+    });
   });
 });

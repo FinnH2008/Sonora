@@ -332,9 +332,16 @@ export function createJamRepositories(
       const nowMs = input.nowMs ?? Date.now();
       const id = generateId();
 
+      const requestedInitialIds = input.initialTrackIds ?? [];
+      const idsToValidate = input.currentTrackId
+        ? [...requestedInitialIds, input.currentTrackId]
+        : requestedInitialIds;
+      const validTracksById =
+        catalog.getActiveEnabledTracksByIds(idsToValidate);
+
       const validQueueIds: string[] = [];
-      for (const tid of input.initialTrackIds ?? []) {
-        if (findTrackByIdOptional(tid)) {
+      for (const tid of requestedInitialIds) {
+        if (validTracksById.has(tid)) {
           validQueueIds.push(tid);
         }
       }
@@ -342,7 +349,7 @@ export function createJamRepositories(
       let currentTrackId: string | null = null;
       let currentIndex = 0;
 
-      if (input.currentTrackId && findTrackByIdOptional(input.currentTrackId)) {
+      if (input.currentTrackId && validTracksById.has(input.currentTrackId)) {
         currentTrackId = input.currentTrackId;
         const idx = validQueueIds.indexOf(currentTrackId);
         if (idx >= 0) {
@@ -965,9 +972,12 @@ export function createJamRepositories(
           break;
         }
         case 'set_queue': {
+          const validTracksById = catalog.getActiveEnabledTracksByIds(
+            control.trackIds,
+          );
           const validIds: string[] = [];
           for (const tid of control.trackIds) {
-            if (findTrackByIdOptional(tid)) {
+            if (validTracksById.has(tid)) {
               validIds.push(tid);
             }
           }

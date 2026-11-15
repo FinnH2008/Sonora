@@ -8,6 +8,7 @@ import {
   computeAuthoritativeJamPositionMs,
   type JamEventPayload,
   type JamSession,
+  MAX_JAM_QUEUE_ITEMS,
   parseEnvConfig,
 } from '@sonora/core';
 import { createDatabase, createRepositories, runMigrations } from '@sonora/db';
@@ -1075,6 +1076,130 @@ describe('Prompt 16: Shared Listening Sessions (Jam)', () => {
       await Promise.all([app.close(), sseClient.waitForClose(2000)]);
       expect(Date.now() - startedCloseAt).toBeLessThan(1500);
       sseClient.close();
+    } finally {
+      await app.close().catch(() => undefined);
+      db.close();
+    }
+  });
+
+  it('supports Party/Jam queues exceeding 200 items up to MAX_JAM_QUEUE_ITEMS across creation and set_queue', async () => {
+    const db = createDatabase(':memory:');
+    runMigrations(db);
+    const repos = createRepositories(db);
+    const lib = repos.libraries.createLibrary({
+      name: 'Large Queue Lib',
+      rootPath: mediaRoot,
+      isEnabled: true,
+    });
+
+    const createdTrackIds: string[] = [];
+    db.transaction(() => {
+      for (let i = 1; i <= 260; i += 1) {
+        const track = repos.catalog.upsertTrack({
+          libraryId: lib.id,
+          title: `Queue Track ${String(i).padStart(3, '0')}`,
+          trackNumber: i,
+          discNumber: 1,
+          durationMs: 120_000,
+          filePath: `disc/track-${String(i).padStart(3, '0')}.flac`,
+          fileSizeBytes: 1_024_000,
+          fileMtimeMs: 1_700_000_000_000 + i,
+          fileHashSha256: String(i).padStart(64, '0'),
+          codec: 'flac',
+          container: 'FLAC',
+          sampleRateHz: 44_100,
+          channels: 2,
+          bitsPerSample: 16,
+        });
+        createdTrackIds.push(track.id);
+      }
+    })();
+
+    const config = parseEnvConfig({
+      NODE_ENV: 'test',
+      PORT: '3000',
+      HOST: '127.0.0.1',
+      LOG_LEVEL: 'silent',
+      DATABASE_PATH: ':memory:',
+      MEDIA_ROOT: mediaRoot,
+      COVER_CACHE_DIR: coverCacheDir,
+      TRANSCODE_CACHE_DIR: transcodeCacheDir,
+      SETUP_TOKEN_REQUIRED: 'false',
+      AUDIO_ANALYSIS_ENABLED: 'false',
+    });
+
+    const app = await buildServer({
+      config,
+      db,
+      argon2Params: TEST_ARGON2ID_PARAMS,
+    });
+
+    try {
+      const setupRes = await app.inject({
+        method: 'POST',
+        url: '/api/setup',
+        payload: { username: 'queuehost', password: 'HostPassword!123' },
+      });
+      expect(setupRes.statusCode).toBe(201);
+      const rawCookie = setupRes.headers['set-cookie'];
+      const hostCookieStr = Array.isArray(rawCookie)
+        ? (rawCookie[0] ?? '')
+        : (rawCookie ?? '');
+
+      // 1. Creating a Jam session with 260 items must succeed (no longer fails at >200)
+      const createRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/jams',
+        headers: { cookie: hostCookieStr },
+        payload: {
+          name: 'Big Library Party',
+          initialTrackIds: createdTrackIds,
+          currentTrackId: createdTrackIds[10],
+          isPlaying: true,
+          positionMs: 15_000,
+        },
+      });
+      expect(createRes.statusCode).toBe(201);
+      const jam = (createRes.json() as { session: JamSession }).session;
+      expect(jam.queueTracks).toHaveLength(260);
+      expect(jam.currentIndex).toBe(10);
+      expect(jam.currentTrackId).toBe(createdTrackIds[10]);
+
+      // 2. Updating the Jam queue with set_queue (>200 tracks) must also succeed
+      const reversedIds = [...createdTrackIds].reverse();
+      const setQueueRes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/jams/${jam.id}/control`,
+        headers: { cookie: hostCookieStr },
+        payload: {
+          action: 'set_queue',
+          trackIds: reversedIds,
+          currentIndex: 250,
+          isPlaying: true,
+        },
+      });
+      expect(setQueueRes.statusCode).toBe(200);
+      const updatedJam = (setQueueRes.json() as { session: JamSession })
+        .session;
+      expect(updatedJam.queueTracks).toHaveLength(260);
+      expect(updatedJam.currentIndex).toBe(250);
+      expect(updatedJam.currentTrackId).toBe(reversedIds[250]);
+
+      // 3. Payloads strictly exceeding MAX_JAM_QUEUE_ITEMS must be rejected cleanly with 400
+      const oversizedIds = Array.from(
+        { length: MAX_JAM_QUEUE_ITEMS + 1 },
+        (_, idx) => createdTrackIds[idx % createdTrackIds.length] ?? 'trk-1',
+      );
+      const oversizedRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/jams',
+        headers: { cookie: hostCookieStr },
+        payload: {
+          name: 'Too Many Items Party',
+          initialTrackIds: oversizedIds,
+        },
+      });
+      expect(oversizedRes.statusCode).toBe(400);
     } finally {
       await app.close().catch(() => undefined);
       db.close();

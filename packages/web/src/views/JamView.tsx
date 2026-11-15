@@ -3,6 +3,7 @@ import {
   type JamEventPayload,
   JamEventPayloadSchema,
   type JamSession,
+  MAX_JAM_QUEUE_ITEMS,
   type PartyPermissions,
 } from '@sonora/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -21,6 +22,79 @@ import { PartyGuestMobileView } from './jam/PartyGuestMobileView.js';
 export interface JamViewProps {
   currentUser: PublicUserDto;
   mode?: 'party' | 'remote';
+}
+
+export interface InitialJamQueueSelection {
+  initialTrackIds: string[];
+  currentTrackId: string | null;
+  isPlaying: boolean;
+  positionMs: number;
+  wasTruncated: boolean;
+}
+
+/**
+ * Computes the bounded initial Jam/Party queue payload while honoring `seedWithCatalog`
+ * and keeping the user's active player track inside the window when the player queue
+ * exceeds `MAX_JAM_QUEUE_ITEMS`.
+ */
+export function buildInitialJamQueue(params: {
+  seedWithCatalog: boolean;
+  playerQueueIds: readonly string[];
+  currentIndex: number;
+  currentTrackId: string | null;
+  isPlaying: boolean;
+  positionMs: number;
+  catalogTrackIds: readonly string[];
+  maxItems?: number;
+}): InitialJamQueueSelection {
+  const maxItems = params.maxItems ?? MAX_JAM_QUEUE_ITEMS;
+  if (!params.seedWithCatalog) {
+    return {
+      initialTrackIds: [],
+      currentTrackId: null,
+      isPlaying: false,
+      positionMs: 0,
+      wasTruncated: false,
+    };
+  }
+
+  if (params.playerQueueIds.length > 0) {
+    const safeCurrentIndex = Math.min(
+      Math.max(0, params.currentIndex),
+      params.playerQueueIds.length - 1,
+    );
+    const wasTruncated = params.playerQueueIds.length > maxItems;
+    const startIdx = wasTruncated
+      ? Math.min(
+          safeCurrentIndex,
+          Math.max(0, params.playerQueueIds.length - maxItems),
+        )
+      : 0;
+    const initialTrackIds = params.playerQueueIds.slice(
+      startIdx,
+      startIdx + maxItems,
+    );
+    const activeTrackId =
+      params.currentTrackId && initialTrackIds.includes(params.currentTrackId)
+        ? params.currentTrackId
+        : (initialTrackIds[0] ?? null);
+    return {
+      initialTrackIds,
+      currentTrackId: activeTrackId,
+      isPlaying: params.isPlaying && Boolean(activeTrackId),
+      positionMs: Math.max(0, Math.round(params.positionMs)),
+      wasTruncated,
+    };
+  }
+
+  const catalogSeedIds = params.catalogTrackIds.slice(0, 8);
+  return {
+    initialTrackIds: catalogSeedIds,
+    currentTrackId: catalogSeedIds[0] ?? null,
+    isPlaying: false,
+    positionMs: 0,
+    wasTruncated: false,
+  };
 }
 
 export { PartyGuestMobileView } from './jam/PartyGuestMobileView.js';
@@ -250,28 +324,34 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
       (isRemoteMode ? 'Studio Admin Remote' : 'Live QR-Party');
     setIsCreating(true);
     try {
-      const playerQueueIds = player.queue.items.map((i) => i.track.id);
-      const initialTrackIds =
-        playerQueueIds.length > 0
-          ? playerQueueIds
-          : seedWithCatalog
-            ? catalogTracks.slice(0, 8).map((t) => t.id)
-            : [];
-      const currentTrackId =
-        player.currentItem?.track.id ?? initialTrackIds[0] ?? null;
+      const seed = buildInitialJamQueue({
+        seedWithCatalog,
+        playerQueueIds: player.queue.items.map((i) => i.track.id),
+        currentIndex: player.queue.currentIndex,
+        currentTrackId: player.currentItem?.track.id ?? null,
+        isPlaying: player.isPlaying,
+        positionMs: Math.round(player.getPositionSec() * 1000),
+        catalogTrackIds: catalogTracks.map((t) => t.id),
+      });
 
       const { session } = await sonoraApi.createJamSession({
         name: trimmed,
-        initialTrackIds,
-        currentTrackId,
-        isPlaying: player.isPlaying,
-        positionMs: Math.round(player.getPositionSec() * 1000),
+        initialTrackIds: seed.initialTrackIds,
+        currentTrackId: seed.currentTrackId,
+        isPlaying: seed.isPlaying,
+        positionMs: seed.positionMs,
       });
 
       await queryClient.invalidateQueries({ queryKey: ['jams'] });
       setLiveSession(session);
       setActiveSessionId(session.id);
       setActiveTab(openTab ?? (isRemoteMode ? 'remote' : 'qr_guests'));
+      if (seed.wasTruncated) {
+        pushToast(
+          `Warteschlange wurde auf ${String(MAX_JAM_QUEUE_ITEMS)} Titel im Bereich des aktuellen Songs begrenzt`,
+          'info',
+        );
+      }
       pushToast(
         isRemoteMode
           ? `Admin Remote „${session.name}“ gestartet`
