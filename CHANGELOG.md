@@ -22,10 +22,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Accessible Design Primitives & Modularized Studio Views (`@sonora/web`)**:
   - Extracted `StudioShellChrome` (`StudioSidebar`, `StudioTopbar`, `LibrarySwitcherBar`, `StudioMobileBottomTabs`), added `ConfirmDialog`, `Disclosure`, unified `TrackActionSheet`, localized DSP/key/smart-rule helpers (`utils/i18n.ts`), modularized onboarding wizard steps (`MountDiscoveryStep`, `ScanProgressStep`, `QualityProfileStep`, `SetupSummaryStep`), modularized Admin sections (`features/admin/*`), catalog views (`features/catalog/*` with `.sn-carousel` shelf & collapsible filters), playlists/stats (`features/playlists/*` with 24h local-timezone heatmap & year selector), and unified Party/Remote views (`HostSessionCockpit`, `TrackPickerCard`, unauthenticated guest back-button guard).
 
+- **Sidecar Metadata, Extended Cover Discovery & Force Rescan (`@sonora/{scanner,server,web}`)**:
+  - Extended `@sonora/scanner` to parse sidecar folder and track metadata files (`.nfo` XML with CDATA & key-value, `.cue` sheets, `.info.json`/`.json`, `.lrc`/`.txt`), expand fallback cover matching (`<trackBasename>.*`, folder-name art, `artwork`/`poster`/`thumb`/`default`/subfolder images) respecting `metadata.prefer_embedded_art`, probe `:stream_tags` via `ffprobe`, and expose `forceRescan` (`POST /api/v1/admin/libraries/:id/scan` & **"Metadaten & Cover neu einlesen"**).
+  - Resolved Tier-2 sidecar lyrics from scanned `rawTags.sidecarLyrics` in `resolveTrackLyrics` (`packages/server/src/lyrics.ts`) and bypassed stale `'none'` cache entries when sidecar lyrics are available.
+
 ### Changed & Fixed
 
-- **Light/Dark Mode & Accessibility Polish (`@sonora/web`)**:
-  - Replaced residual hard-coded `text-white` classes in `TrackRow`, `ConfirmDialog`, `Disclosure`, and shell chrome with semantic `--sn-text-primary` / `--sn-text-secondary` tokens; removed deprecated `TrackRow` prop aliases; normalized `Tabs` props cleanly across views (`TitlesView`); and ensured `<CommandPalette>`, `<ShortcutsHelpDialog>`, and `<SignalPathPopover>` do not dismiss `<FullscreenPlayer>` on `Escape`.
+- **Party/Jam Queue Capacity & Performance (`@sonora/{core,db,web}`)**:
+  - Raised Jam initial & `set_queue` validation limit from `200` to shared `MAX_JAM_QUEUE_ITEMS` (`2000`) in `@sonora/core`, eliminated per-track N+1 queries during Jam creation/`set_queue` via chunked `getActiveEnabledTracksByIds` in `@sonora/db`, honored `seedWithCatalog` toggle & bounded queue windowing (`buildInitialJamQueue`) in `JamView`, and added queue windowing (`100` items anchored near the active track) in `HostSessionCockpit` and `PartyGuestMobileView`.
+- **UI Deduplication, Contrast & Accessibility Polish (`@sonora/{web}`)**:
+  - Removed duplicate manual folder actions in `VolumesAndLibrariesSection` and redundant `"Titel"` sidebar badge in `StudioShellChrome`, disabled scan buttons cleanly during active runs (`isScanRunning`), surfaced compilation track artist credits in `useCatalogLookup`, anchored album quick-play buttons inside `.sn-cover-frame` (`HomeCatalogView`, `AlbumsView`), and replaced residual hard-coded `text-white` classes in `TrackRow`, `ConfirmDialog`, `Disclosure`, and shell chrome with semantic `--sn-text-primary` / `--sn-text-secondary` tokens; normalized `Tabs` props cleanly across views (`TitlesView`); and ensured `<CommandPalette>`, `<ShortcutsHelpDialog>`, and `<SignalPathPopover>` do not dismiss `<FullscreenPlayer>` on `Escape`.
 
 ---
 

@@ -44,7 +44,7 @@ Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/
 - `GET /api/v1/tracks`: Paginated list of active tracks (optional `?albumId=`, `?artistId=`, `?genreId=`, `?libraryId=`, `?q=`, `?sortBy=` filters).
 - `GET /api/v1/tracks/:id`: Track metadata, ordered artist credits (`main`, `featured`, `composer`, `remixer`), and genres.
 - `GET /api/v1/tracks/:id/features`: Extracted audio features (`bpm`, `musicalKey`, `musicalScale`, `keyStrength`, `loudnessLufs`, `dynamicRangeDb`, `danceability`, `energy`, `valence`, `acousticness`, `spectralCentroidHz`) and 24-dimensional unit `L2` embedding vector.
-- `GET /api/v1/tracks/:id/lyrics?refresh=true|false`: Resolves synchronized (`LRC`) or plain lyrics in priority order: (1) embedded audio tags (`USLT`/`SYLT`/`LYRICS`/`TXXX:LYRICS`), (2) sidecar `.lrc`/`.txt` files inside the library root with `fs.realpathSync` containment checks, and (3) external LRCLIB (`GET /api/get`) using a polite `User-Agent` and SQLite cache (`track_lyrics_cache`).
+- `GET /api/v1/tracks/:id/lyrics?refresh=true|false`: Resolves synchronized (`LRC`) or plain lyrics in priority order: (1) embedded audio tags (`USLT`/`SYLT`/`LYRICS`/`TXXX:LYRICS`), (2) sidecar `.lrc`, `.txt`, or `.info.json` files inside the library root with `fs.realpathSync` containment checks, and (3) external LRCLIB (`GET /api/get`) using a polite `User-Agent` and SQLite cache (`track_lyrics_cache`).
 - `GET /api/v1/tracks/:id/similar?limit=<1..50>`: Nearest-neighbor tracks ranked by cosine similarity on the 24-D audio embeddings with human-readable `matchReasons`.
 - `GET /api/v1/tracks/:id/radio?limit=<1..100>`: Generates a Track Radio queue starting with the seed track followed by artist-diversified nearest-neighbor tracks.
 - `GET /api/v1/albums/:id/radio?limit=<1..100>`: Generates an Album Radio queue from the album's 24-D centroid embedding with artist diversity interleaving.
@@ -90,14 +90,14 @@ Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/
 ### Shared Listening Sessions (`Jam` & QR Party Mode)
 
 - `GET /api/v1/jams`: Lists active Jam sessions where the authenticated user is a joined participant or explicitly invited.
-- `POST /api/v1/jams`: Creates a new Jam session (`{ name, initialTrackIds?, currentTrackId?, invitedUserIds?, isPlaying?, positionMs? }`) with the creator as `host` and an 8-character cryptographic `inviteCode`.
+- `POST /api/v1/jams`: Creates a new Jam session (`{ name, initialTrackIds? (max MAX_JAM_QUEUE_ITEMS = 2000), currentTrackId?, invitedUserIds?, isPlaying?, positionMs? }`) with the creator as `host` and an 8-character cryptographic `inviteCode`.
 - `POST /api/v1/jams/join`: Joins an active Jam session using its `inviteCode`.
 - `GET /api/v1/jams/:id`: Returns full authoritative Jam session state (`currentPositionMs` computed from `(isPlaying, basePositionMs, anchorServerTimeMs, playbackRate)` at `serverTimeMs`), participant roster, and track suggestions. Requires session membership or invitation.
 - `POST /api/v1/jams/:id/invite`: Host invites a server user by `userId` or `username`.
 - `POST /api/v1/jams/:id/join`: Joins a Jam session as an invited user or by presenting the session's `inviteCode`.
 - `POST /api/v1/jams/:id/leave`: Leaves a Jam session. If the `host` leaves while listeners remain, the earliest-joined participant is automatically promoted to `host`; if no participants remain, the session is closed and torn down.
 - `POST /api/v1/jams/:id/host`: Host transfers host control (`{ newHostUserId }`) to another active participant.
-- `POST /api/v1/jams/:id/control`: Host-only playback and shared queue mutations (`play`, `pause`, `seek`, `next`, `previous`, `select_queue_index`, `set_queue`, `append_queue`, `play_next_queue`, `move_queue_item`, `remove_queue_index`).
+- `POST /api/v1/jams/:id/control`: Host-only playback and shared queue mutations (`play`, `pause`, `seek`, `next`, `previous`, `select_queue_index`, `set_queue` [max `MAX_JAM_QUEUE_ITEMS = 2000`], `append_queue`, `play_next_queue`, `move_queue_item`, `remove_queue_index`).
 - `PUT /api/v1/jams/:id/party-permissions`: Host/Admin live configuration of QR Party Mode permissions (`guestAccessEnabled`, `queueMode: 'direct' | 'approval'`, `maxTracksPerGuest`, `cooldownSeconds`, `allowGuestPlayPause`, `allowGuestSkip`, `allowGuestRemoveTrack`, `sessionTimeoutMinutes`).
 - `POST /api/v1/jams/:id/party-guests/:guestId/manage`: Host/Admin management of connected QR party guests (`action: 'reset_quota' | 'toggle_block' | 'remove'`).
 - `POST /api/v1/party/:inviteCode/join`: Public QR-code guest onboarding (`{ nickname, guestId? }`) returning live `PartyGuestStateResponse`.
@@ -126,7 +126,7 @@ Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/
 - `GET /api/v1/admin/fs/roots`: Discovers configured media roots (`MEDIA_ROOT`, `EXTRA_MEDIA_ROOTS`), container mount candidates (`/music`, `/media`, `/mnt` and readable subdirectories), permission status (`exists`, `readable`, `errorCode` for `EACCES`/`EPERM`), audio file counts, and already connected library IDs.
 - `GET /api/v1/admin/fs/browse?root=<rootIdOrPath>&path=<subpath>`: Browses directories inside any allowed mounted root or registered library with `fs.realpathSync` containment checks and recursive audio file counts.
 - `GET /api/v1/admin/libraries`, `POST /api/v1/admin/libraries`, `PATCH /api/v1/admin/libraries/:id`, & `DELETE /api/v1/admin/libraries/:id`: List, idempotently register (with optional `autoScan`), enable/disable, and delete library root directories (cleaning up associated tracks, `tracks_fts` entries, and orphaned albums/artists/genres).
-- `POST /api/v1/admin/libraries/:id/scan`: Triggers an incremental library scan via `BackgroundScanManager` and logs `admin.scan_triggered` to `audit_log`.
+- `POST /api/v1/admin/libraries/:id/scan`: Triggers an incremental (or `{ forceRescan: true }` full metadata/sidecar/cover re-read) library scan via `BackgroundScanManager` and logs `admin.scan_triggered` to `audit_log`.
 - `GET /api/v1/admin/scans` & `GET /api/v1/admin/scans/:id`: Inspect scan run history, active scan progress, live Auto-Sync watcher/schedule status (`syncStatus`), and per-file scan errors.
 - `GET /api/v1/admin/analysis/status`, `POST /api/v1/admin/analysis/start`, & `POST /api/v1/admin/analysis/pause`: Inspect, trigger/resume, and pause background audio feature & embedding analysis.
 - `GET /api/v1/admin/settings` & `PUT /api/v1/admin/settings/:key`: Inspect and update server settings (`setup.locked` is protected from modification; sensitive keys like `ai.api_key` and keys ending in `.api_key`, `.apikey`, `.token`, `.secret`, or `.password` are redacted case-insensitively on `GET`/`PUT`; `scan.watcher_enabled` and `scan.schedule_interval_minutes` configure live `LibrarySyncService`; `ai.*` configures optional local LLM playlists).
