@@ -49,7 +49,7 @@ services:
       # - /pfad/zu/flac:/media/flac:ro
       # - /mnt/hoerbuecher:/mnt/hoerbuecher:ro
       - sonora_data:/data
-      - "/mnt/media/Musik Full Quality:/music:ro"
+      - '/mnt/media/Musik Full Quality:/music:ro'
     healthcheck:
       test:
         [
