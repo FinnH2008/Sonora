@@ -439,11 +439,23 @@ export function VolumesAndLibrariesSection({
                           : 'Letzter Scan'}
                         : {String(liveSnap.filesScanned)} /{' '}
                         {String(liveSnap.totalFilesDiscovered)} Dateien geprüft
-                        ({translateScanStatus(liveSnap.status)})
+                        ({translateScanStatus(liveSnap.status)}
+                        {liveSnap.tracksAdded > 0
+                          ? ` · +${String(liveSnap.tracksAdded)} Titel importiert`
+                          : ''}
+                        )
                       </p>
-                      {liveSnap.errors && liveSnap.errors.length > 0 ? (
+                      {liveSnap.status === 'failed' &&
+                      liveSnap.errors &&
+                      liveSnap.errors.length > 0 ? (
                         <p className="sn-text-danger text-xs">
                           {liveSnap.errors[0]?.error}
+                        </p>
+                      ) : liveSnap.errors && liveSnap.errors.length > 0 ? (
+                        <p className="sn-text-secondary text-xs">
+                          {String(liveSnap.errors.length)} nicht lesbare Datei
+                          {liveSnap.errors.length === 1 ? '' : 'en'}{' '}
+                          übersprungen (Details unter „Scanner &amp; Verlauf“).
                         </p>
                       ) : liveSnap.status === 'completed' &&
                         liveSnap.totalFilesDiscovered === 0 ? (

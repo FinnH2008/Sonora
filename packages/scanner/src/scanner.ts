@@ -1,7 +1,9 @@
+import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseFile } from 'music-metadata';
+import { promisify } from 'node:util';
+import { type IAudioMetadata, parseFile } from 'music-metadata';
 import {
   type AudioCodec,
   type ScanFileError,
@@ -10,6 +12,8 @@ import {
 } from '@sonora/core';
 import type { SonoraRepositories } from '@sonora/db';
 import { extractAndCacheCoverArt } from './cover.js';
+
+const execFileAsync = promisify(execFile);
 
 export const SUPPORTED_AUDIO_EXTENSIONS = new Set([
   '.flac',
@@ -207,6 +211,242 @@ function splitArtistNames(
     }
   }
   return result.length > 0 ? result : ['Unknown Artist'];
+}
+
+interface InferredPathMetadata {
+  artist: string | null;
+  album: string | null;
+  title: string;
+  trackNumber: number | null;
+  discNumber: number | null;
+}
+
+function inferPathMetadataFallback(relativePath: string): InferredPathMetadata {
+  const normalized = relativePath.split(path.sep).join(path.posix.sep);
+  const segments = normalized.split('/').filter(Boolean);
+  const ext = path.posix.extname(normalized);
+  const rawBase = path.posix.basename(normalized, ext).trim();
+
+  const dirSegments = segments.slice(0, -1);
+  let discNumber: number | null = null;
+  let effectiveDirs = dirSegments;
+
+  const lastDir = dirSegments[dirSegments.length - 1];
+  if (lastDir) {
+    const discMatch = /^(?:cd|disc|disk)\s*0*(\d+)$/i.exec(lastDir.trim());
+    if (discMatch?.[1]) {
+      discNumber = Number.parseInt(discMatch[1], 10);
+      effectiveDirs = dirSegments.slice(0, -1);
+    }
+  }
+
+  let album: string | null = null;
+  let artist: string | null = null;
+  if (effectiveDirs.length >= 2) {
+    album = effectiveDirs[effectiveDirs.length - 1]?.trim() || null;
+    artist = effectiveDirs[effectiveDirs.length - 2]?.trim() || null;
+  } else if (effectiveDirs.length === 1) {
+    album = effectiveDirs[0]?.trim() || null;
+  }
+
+  let trackNumber: number | null = null;
+  let restTitle = rawBase;
+  const trackPrefixMatch = /^0*(\d{1,3})(?:\s*[-._]\s*|\s+)(.+)$/.exec(rawBase);
+  if (trackPrefixMatch?.[1] && trackPrefixMatch[2]) {
+    const parsedNo = Number.parseInt(trackPrefixMatch[1], 10);
+    if (parsedNo >= 1 && parsedNo <= 999) {
+      trackNumber = parsedNo;
+      restTitle = trackPrefixMatch[2].trim();
+    }
+  }
+
+  if (!artist && restTitle.includes(' - ')) {
+    const sepIdx = restTitle.indexOf(' - ');
+    const left = restTitle.slice(0, sepIdx).trim();
+    const right = restTitle.slice(sepIdx + 3).trim();
+    if (left && right && /[a-zA-Z\u00C0-\u024F]/.test(left)) {
+      artist = left;
+      restTitle = right;
+    }
+  }
+
+  return {
+    artist,
+    album,
+    title: restTitle || rawBase || 'Unbekannter Titel',
+    trackNumber,
+    discNumber,
+  };
+}
+
+interface FfprobeProbeOutput {
+  streams?: Array<{
+    codec_type?: string;
+    codec_name?: string;
+    sample_rate?: string;
+    channels?: number;
+    bits_per_sample?: number;
+    bit_rate?: string;
+  }>;
+  format?: {
+    duration?: string;
+    bit_rate?: string;
+    tags?: Record<string, string>;
+  };
+}
+
+async function probeAudioWithFfprobe(
+  fullPath: string,
+): Promise<IAudioMetadata | null> {
+  try {
+    const { stdout } = await execFileAsync(
+      'ffprobe',
+      [
+        '-v',
+        'error',
+        '-show_entries',
+        'format=duration,bit_rate:format_tags:stream=codec_type,codec_name,sample_rate,channels,bits_per_sample,bit_rate',
+        '-of',
+        'json',
+        fullPath,
+      ],
+      { timeout: 10_000, windowsHide: true },
+    );
+    const parsed = JSON.parse(stdout) as FfprobeProbeOutput;
+    const audioStream = (parsed.streams ?? []).find(
+      (s) => s.codec_type === 'audio' && Boolean(s.codec_name),
+    );
+    if (!audioStream?.codec_name) {
+      return null;
+    }
+
+    const durationSec = Number.parseFloat(parsed.format?.duration ?? '0');
+    const sampleRate = Number.parseInt(audioStream.sample_rate ?? '0', 10);
+    if (
+      (!Number.isFinite(durationSec) || durationSec <= 0) &&
+      (!Number.isFinite(sampleRate) || sampleRate <= 0)
+    ) {
+      return null;
+    }
+
+    const rawTags = parsed.format?.tags ?? {};
+    const getTag = (...keys: string[]): string | undefined => {
+      for (const [k, v] of Object.entries(rawTags)) {
+        if (keys.includes(k.toLowerCase()) && v.trim().length > 0) {
+          return v.trim();
+        }
+      }
+      return undefined;
+    };
+
+    const bitrateRaw = Number.parseInt(
+      audioStream.bit_rate ?? parsed.format?.bit_rate ?? '0',
+      10,
+    );
+    const trackTag = getTag('track', 'tracknumber');
+    const trackNo = trackTag
+      ? Number.parseInt(trackTag.split('/')[0] ?? '', 10)
+      : null;
+    const discTag = getTag('disc', 'discnumber');
+    const discNo = discTag
+      ? Number.parseInt(discTag.split('/')[0] ?? '', 10)
+      : null;
+    const yearTag = getTag('date', 'year', 'originaldate');
+    const yearNo = yearTag ? Number.parseInt(yearTag.slice(0, 4), 10) : null;
+    const artistVal = getTag('artist', 'performer');
+    const genreVal = getTag('genre');
+
+    return {
+      format: {
+        tagTypes: [],
+        trackInfo: [],
+        codec: audioStream.codec_name,
+        duration:
+          Number.isFinite(durationSec) && durationSec > 0
+            ? durationSec
+            : undefined,
+        bitrate:
+          Number.isFinite(bitrateRaw) && bitrateRaw > 0
+            ? bitrateRaw
+            : undefined,
+        sampleRate:
+          Number.isFinite(sampleRate) && sampleRate > 0
+            ? sampleRate
+            : undefined,
+        numberOfChannels: audioStream.channels,
+        bitsPerSample:
+          audioStream.bits_per_sample && audioStream.bits_per_sample > 0
+            ? audioStream.bits_per_sample
+            : undefined,
+      },
+      native: {},
+      quality: { warnings: [] },
+      common: {
+        track: {
+          no: Number.isFinite(trackNo) ? trackNo : null,
+          of: null,
+        },
+        disk: {
+          no: Number.isFinite(discNo) ? discNo : null,
+          of: null,
+        },
+        movementIndex: { no: null, of: null },
+        title: getTag('title'),
+        artist: artistVal,
+        artists: artistVal ? [artistVal] : undefined,
+        albumartist: getTag('album_artist', 'albumartist'),
+        album: getTag('album'),
+        year: Number.isFinite(yearNo) ? (yearNo ?? undefined) : undefined,
+        genre: genreVal ? [genreVal] : undefined,
+      },
+    } as IAudioMetadata;
+  } catch {
+    return null;
+  }
+}
+
+async function parseAudioFileResilient(
+  fullPath: string,
+): Promise<IAudioMetadata> {
+  try {
+    return await parseFile(fullPath, {
+      duration: true,
+      skipCovers: false,
+    });
+  } catch (primaryErr) {
+    try {
+      const fastMeta = await parseFile(fullPath, {
+        duration: false,
+        skipCovers: false,
+      });
+      if (!fastMeta.format.duration || fastMeta.format.duration <= 0) {
+        const ffprobeMeta = await probeAudioWithFfprobe(fullPath);
+        if (ffprobeMeta) {
+          const resolvedDuration =
+            ffprobeMeta.format.duration ?? fastMeta.format.duration;
+          const resolvedCodec =
+            fastMeta.format.codec ?? ffprobeMeta.format.codec;
+          return {
+            ...fastMeta,
+            format: {
+              ...fastMeta.format,
+              ...(resolvedDuration !== undefined
+                ? { duration: resolvedDuration }
+                : {}),
+              ...(resolvedCodec !== undefined ? { codec: resolvedCodec } : {}),
+            },
+          };
+        }
+      }
+      return fastMeta;
+    } catch {
+      const ffprobeMeta = await probeAudioWithFfprobe(fullPath);
+      if (ffprobeMeta) {
+        return ffprobeMeta;
+      }
+      throw primaryErr;
+    }
+  }
 }
 
 export interface DiscoveredAudioFile {
@@ -450,6 +690,12 @@ export async function scanLibrary(
     const existingByPath = new Map(
       existingTracks.map((track) => [track.filePath, track]),
     );
+    const unknownAlbumIds = new Set(
+      repos.catalog
+        .listAlbums({ q: 'Unknown Album' })
+        .filter((album) => album.title === 'Unknown Album')
+        .map((album) => album.id),
+    );
     const discoveredPathsSet = new Set(
       discoveredFiles.map((f) => f.relativePath),
     );
@@ -506,13 +752,20 @@ export async function scanLibrary(
         }
 
         const existingAtPath = existingByPath.get(file.relativePath);
+        const pathFallback = inferPathMetadataFallback(file.relativePath);
+        const needsMetadataUpgrade = Boolean(
+          existingAtPath?.albumId &&
+          unknownAlbumIds.has(existingAtPath.albumId) &&
+          (pathFallback.album !== null || pathFallback.artist !== null),
+        );
 
         // Fast incremental skip if path, size, and mtime match an active track
         if (
           existingAtPath &&
           existingAtPath.deletedAt === null &&
           existingAtPath.fileSizeBytes === file.sizeBytes &&
-          existingAtPath.fileMtimeMs === file.mtimeMs
+          existingAtPath.fileMtimeMs === file.mtimeMs &&
+          !needsMetadataUpgrade
         ) {
           activeSeenTrackIds.add(existingAtPath.id);
           emitProgress();
@@ -545,11 +798,8 @@ export async function scanLibrary(
           }
         }
 
-        // Parse tags and technical stream info via music-metadata
-        const metadata = await parseFile(file.fullPath, {
-          duration: true,
-          skipCovers: false,
-        });
+        // Parse tags and technical stream info via music-metadata (with resilient ADTS/ffprobe fallback)
+        const metadata = await parseAudioFileResilient(file.fullPath);
 
         const durationSeconds = metadata.format.duration ?? 0;
         if (!metadata.format.codec && durationSeconds <= 0) {
@@ -561,11 +811,17 @@ export async function scanLibrary(
         const durationMs = Math.max(0, Math.round(durationSeconds * 1000));
 
         const common = metadata.common;
-        const parsedArtistNames = splitArtistNames(
-          common.artists,
-          common.artist,
-          common.albumartist,
+        const hasEmbeddedArtist = Boolean(
+          (common.artists &&
+            common.artists.some((name) => name.trim().length > 0)) ||
+          common.artist?.trim() ||
+          common.albumartist?.trim(),
         );
+        const parsedArtistNames = hasEmbeddedArtist
+          ? splitArtistNames(common.artists, common.artist, common.albumartist)
+          : pathFallback.artist
+            ? splitArtistNames(undefined, pathFallback.artist, undefined)
+            : ['Unknown Artist'];
         const isCompilation = Boolean(common.compilation);
         const albumArtistName =
           common.albumartist?.trim() ||
@@ -592,12 +848,13 @@ export async function scanLibrary(
           coverCacheDir,
         });
 
-        const albumTitle = common.album?.trim() || 'Unknown Album';
-        const fallbackTitle = path.basename(
-          file.relativePath,
-          path.extname(file.relativePath),
-        );
-        const trackTitle = common.title?.trim() || fallbackTitle;
+        const albumTitle =
+          common.album?.trim() || pathFallback.album || 'Unknown Album';
+        const trackTitle = common.title?.trim() || pathFallback.title;
+        const resolvedTrackNumber =
+          common.track.no ?? pathFallback.trackNumber ?? null;
+        const resolvedDiscNumber =
+          common.disk.no ?? pathFallback.discNumber ?? 1;
 
         let embeddedLyrics: string | undefined;
         if (common.lyrics && common.lyrics.length > 0) {
@@ -674,9 +931,8 @@ export async function scanLibrary(
           track: {
             libraryId,
             title: trackTitle,
-            trackNumber: common.track.no ?? null,
-            discNumber:
-              common.disk.no && common.disk.no >= 1 ? common.disk.no : 1,
+            trackNumber: resolvedTrackNumber,
+            discNumber: resolvedDiscNumber,
             durationMs,
             filePath: file.relativePath,
             fileSizeBytes: file.sizeBytes,
@@ -740,7 +996,7 @@ export async function scanLibrary(
       }
     }
 
-    if (stats.tracksSoftDeleted > 0) {
+    if (stats.tracksSoftDeleted > 0 || stats.tracksUpdated > 0) {
       repos.catalog.pruneOrphanedEntities();
     }
 

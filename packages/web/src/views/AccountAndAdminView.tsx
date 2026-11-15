@@ -412,6 +412,20 @@ export function AdminConsoleView() {
     },
   });
 
+  const scanCatalogSyncSignature = Object.values(
+    scansQuery.data?.activeProgress ?? {},
+  )
+    .map(
+      (p) =>
+        `${p.libraryId}:${p.status}:${String(Math.floor(p.filesScanned / 50))}:${String(p.tracksAdded)}:${String(p.tracksUpdated)}`,
+    )
+    .join('|');
+
+  useEffect(() => {
+    if (!scanCatalogSyncSignature) return;
+    void queryClient.invalidateQueries({ queryKey: ['catalog'] });
+  }, [queryClient, scanCatalogSyncSignature]);
+
   const analysisQuery = useQuery({
     queryKey: ['admin', 'analysis'],
     queryFn: () => sonoraApi.adminGetAnalysisStatus(),

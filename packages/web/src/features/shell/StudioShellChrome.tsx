@@ -694,7 +694,7 @@ export function StudioTopbar({
                 damping: 30,
                 mass: 0.7,
               }}
-              className="sn-apple-glass absolute right-0 top-11 w-60 rounded-2xl border border-[var(--sn-border-strong)] shadow-2xl p-1.5 z-50 text-[13px] origin-top-right"
+              className="bg-[var(--sn-bg-elevated)] backdrop-blur-2xl absolute right-0 top-11 w-60 rounded-2xl border border-[var(--sn-border-strong)] shadow-2xl p-1.5 z-50 text-[13px] origin-top-right"
             >
               <div className="px-3 py-2 border-b border-[var(--sn-border-subtle)] mb-1">
                 <p className="font-semibold text-[var(--sn-text-primary)] truncate">

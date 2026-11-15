@@ -420,4 +420,38 @@ describe('@sonora/scanner', () => {
     expect(repos.catalog.listGenresWithCounts()).toHaveLength(0);
     expect(repos.catalog.searchTracks('Hells')).toHaveLength(0);
   });
+
+  it('infers artist, album, disc number, track number, and title from folder structure when embedded tags are absent', async () => {
+    const library = repos.libraries.createLibrary({
+      name: 'Untagged Folder Library',
+      rootPath: mediaRoot,
+    });
+
+    const untaggedPath = path.join(
+      mediaRoot,
+      'Daft Punk',
+      'Random Access Memories',
+      'CD 2',
+      '03 - Giorgio by Moroder.wav',
+    );
+    // Write a pure PCM WAV without RIFF LIST INFO tags
+    writeSyntheticAudioFile(untaggedPath, {});
+
+    const scanResult = await scanLibrary(repos, library.id, { coverCacheDir });
+    expect(scanResult.status).toBe('completed');
+    expect(scanResult.tracksAdded).toBe(1);
+
+    const tracks = repos.catalog.listActiveTracks();
+    expect(tracks).toHaveLength(1);
+    expect(tracks[0]?.title).toBe('Giorgio by Moroder');
+    expect(tracks[0]?.trackNumber).toBe(3);
+    expect(tracks[0]?.discNumber).toBe(2);
+
+    const albums = repos.catalog.listAlbums();
+    expect(albums).toHaveLength(1);
+    expect(albums[0]?.title).toBe('Random Access Memories');
+
+    const artists = repos.catalog.listArtists();
+    expect(artists.map((a) => a.name)).toContain('Daft Punk');
+  });
 });
