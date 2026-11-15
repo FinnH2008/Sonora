@@ -219,6 +219,37 @@ interface InferredPathMetadata {
   title: string;
   trackNumber: number | null;
   discNumber: number | null;
+  year: number | null;
+}
+
+function cleanFolderAlbumTitle(rawAlbum: string): {
+  album: string;
+  year: number | null;
+} {
+  let text = rawAlbum.trim();
+  let year: number | null = null;
+
+  const leadingYearMatch = /^(19\d{2}|20\d{2})\s*[-._]\s*(.+)$/.exec(text);
+  if (leadingYearMatch?.[1] && leadingYearMatch[2]) {
+    year = Number.parseInt(leadingYearMatch[1], 10);
+    text = leadingYearMatch[2].trim();
+  }
+
+  const bracketYearMatch = /[([]\s*(19\d{2}|20\d{2})\s*[)\]]/.exec(text);
+  if (bracketYearMatch?.[1]) {
+    year ??= Number.parseInt(bracketYearMatch[1], 10);
+    text = text.replace(bracketYearMatch[0], ' ').trim();
+  }
+
+  text = text
+    .replace(
+      /\s*[([]\s*(?:flac|mp3|aac|alac|wav|ogg|opus|web|cd|vinyl|deluxe|remaster(?:ed)?|\d{2}[-/]\d{2,3}|\d{3}\s*kbps)[^)\]]*[)\]]/gi,
+      ' ',
+    )
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+
+  return { album: text || rawAlbum.trim(), year };
 }
 
 function inferPathMetadataFallback(relativePath: string): InferredPathMetadata {
@@ -242,31 +273,94 @@ function inferPathMetadataFallback(relativePath: string): InferredPathMetadata {
 
   let album: string | null = null;
   let artist: string | null = null;
+  let year: number | null = null;
+
   if (effectiveDirs.length >= 2) {
-    album = effectiveDirs[effectiveDirs.length - 1]?.trim() || null;
+    const rawAlbumDir = effectiveDirs[effectiveDirs.length - 1]?.trim() || null;
     artist = effectiveDirs[effectiveDirs.length - 2]?.trim() || null;
+    if (rawAlbumDir) {
+      const cleaned = cleanFolderAlbumTitle(rawAlbumDir);
+      album = cleaned.album;
+      year = cleaned.year;
+    }
   } else if (effectiveDirs.length === 1) {
-    album = effectiveDirs[0]?.trim() || null;
+    const singleDir = effectiveDirs[0]?.trim() || null;
+    if (singleDir) {
+      if (singleDir.includes(' - ')) {
+        const sepIdx = singleDir.indexOf(' - ');
+        const left = singleDir.slice(0, sepIdx).trim();
+        const right = singleDir.slice(sepIdx + 3).trim();
+        if (left && right && !/^\d+$/.test(left)) {
+          artist = left;
+          const cleaned = cleanFolderAlbumTitle(right);
+          album = cleaned.album;
+          year = cleaned.year;
+        } else {
+          const cleaned = cleanFolderAlbumTitle(singleDir);
+          album = cleaned.album;
+          year = cleaned.year;
+        }
+      } else {
+        const cleaned = cleanFolderAlbumTitle(singleDir);
+        album = cleaned.album;
+        year = cleaned.year;
+      }
+    }
+  }
+
+  if (
+    album &&
+    artist &&
+    album.toLowerCase().startsWith(`${artist.toLowerCase()} - `)
+  ) {
+    const stripped = album.slice(artist.length + 3).trim();
+    if (stripped) {
+      album = stripped;
+    }
   }
 
   let trackNumber: number | null = null;
   let restTitle = rawBase;
-  const trackPrefixMatch = /^0*(\d{1,3})(?:\s*[-._]\s*|\s+)(.+)$/.exec(rawBase);
-  if (trackPrefixMatch?.[1] && trackPrefixMatch[2]) {
-    const parsedNo = Number.parseInt(trackPrefixMatch[1], 10);
-    if (parsedNo >= 1 && parsedNo <= 999) {
-      trackNumber = parsedNo;
-      restTitle = trackPrefixMatch[2].trim();
+
+  const discTrackMatch =
+    /^0*(\d{1,2})\s*[-.]\s*0*(\d{1,3})(?:\s*[-._]\s*|\s+)(.+)$/.exec(rawBase);
+  if (discTrackMatch?.[1] && discTrackMatch[2] && discTrackMatch[3]) {
+    const parsedDisc = Number.parseInt(discTrackMatch[1], 10);
+    const parsedTrack = Number.parseInt(discTrackMatch[2], 10);
+    if (
+      parsedDisc >= 1 &&
+      parsedDisc <= 99 &&
+      parsedTrack >= 1 &&
+      parsedTrack <= 999
+    ) {
+      discNumber ??= parsedDisc;
+      trackNumber = parsedTrack;
+      restTitle = discTrackMatch[3].trim();
+    }
+  } else {
+    const trackPrefixMatch = /^0*(\d{1,3})(?:\s*[-._]\s*|\s+)(.+)$/.exec(
+      rawBase,
+    );
+    if (trackPrefixMatch?.[1] && trackPrefixMatch[2]) {
+      const parsedNo = Number.parseInt(trackPrefixMatch[1], 10);
+      if (parsedNo >= 1 && parsedNo <= 999) {
+        trackNumber = parsedNo;
+        restTitle = trackPrefixMatch[2].trim();
+      }
     }
   }
 
-  if (!artist && restTitle.includes(' - ')) {
+  if (restTitle.includes(' - ')) {
     const sepIdx = restTitle.indexOf(' - ');
     const left = restTitle.slice(0, sepIdx).trim();
     const right = restTitle.slice(sepIdx + 3).trim();
     if (left && right && /[a-zA-Z\u00C0-\u024F]/.test(left)) {
-      artist = left;
-      restTitle = right;
+      if (!artist) {
+        artist = left;
+        restTitle = right;
+      } else if (left.toLowerCase() === artist.toLowerCase()) {
+        restTitle = right;
+      }
     }
   }
 
@@ -276,7 +370,646 @@ function inferPathMetadataFallback(relativePath: string): InferredPathMetadata {
     title: restTitle || rawBase || 'Unbekannter Titel',
     trackNumber,
     discNumber,
+    year,
   };
+}
+
+interface CueTrackEntry {
+  trackNumber: number | null;
+  title: string | null;
+  artist: string | null;
+  fileStem: string | null;
+}
+
+interface FolderSidecarMetadata {
+  artist: string | null;
+  albumArtist: string | null;
+  album: string | null;
+  year: number | null;
+  genres: string[];
+  mbAlbumId: string | null;
+  mbReleaseGroupId: string | null;
+  mbArtistId: string | null;
+  cueTracks: CueTrackEntry[];
+}
+
+interface TrackSidecarMetadata {
+  title: string | null;
+  artist: string | null;
+  albumArtist: string | null;
+  album: string | null;
+  trackNumber: number | null;
+  discNumber: number | null;
+  year: number | null;
+  genres: string[];
+  lyrics: string | null;
+  mbAlbumId: string | null;
+  mbReleaseGroupId: string | null;
+  mbArtistId: string | null;
+  mbRecordingId: string | null;
+}
+
+function decodeBasicXmlEntities(input: string): string {
+  const withoutCdata = input
+    .trim()
+    .replace(/^<!\[CDATA\[([\s\S]*?)\]\]>$/i, '$1');
+  return withoutCdata
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&apos;/gi, "'")
+    .trim();
+}
+
+function extractXmlTags(rawText: string, tagName: string): string[] {
+  const results: string[] = [];
+  const lower = rawText.toLowerCase();
+  const openPrefix = `<${tagName.toLowerCase()}`;
+  const closeTag = `</${tagName.toLowerCase()}>`;
+  let cursor = 0;
+  let cachedCloseIdx = -2;
+
+  while (cursor < lower.length) {
+    const openIdx = lower.indexOf(openPrefix, cursor);
+    if (openIdx === -1) break;
+
+    const afterNameChar = lower.charAt(openIdx + openPrefix.length);
+    if (afterNameChar !== '>' && !/\s/.test(afterNameChar)) {
+      cursor = openIdx + openPrefix.length;
+      continue;
+    }
+
+    const openEndIdx = rawText.indexOf('>', openIdx + openPrefix.length);
+    if (openEndIdx === -1) break;
+
+    if (rawText.charAt(openEndIdx - 1) === '/') {
+      cursor = openEndIdx + 1;
+      continue;
+    }
+
+    if (cachedCloseIdx === -2 || cachedCloseIdx < openEndIdx + 1) {
+      cachedCloseIdx = lower.indexOf(closeTag, openEndIdx + 1);
+    }
+    if (cachedCloseIdx === -1) break;
+
+    const closeIdx = cachedCloseIdx;
+    const rawInner = rawText.slice(openEndIdx + 1, closeIdx);
+    const val = decodeBasicXmlEntities(rawInner);
+    if (val.length > 0 && !/<[a-zA-Z/]/.test(val)) {
+      results.push(val);
+    }
+
+    cursor = closeIdx + closeTag.length;
+    cachedCloseIdx = -2;
+  }
+
+  return results;
+}
+
+function parseNfoText(rawText: string): {
+  title: string | null;
+  artist: string | null;
+  albumArtist: string | null;
+  album: string | null;
+  year: number | null;
+  genres: string[];
+  mbAlbumId: string | null;
+  mbReleaseGroupId: string | null;
+  mbArtistId: string | null;
+  mbRecordingId: string | null;
+} {
+  const isXml =
+    /<\s*(?:album|artist|musicvideo|song|track|episodedetails)\b/i.test(
+      rawText,
+    );
+  if (isXml) {
+    const isArtistRoot =
+      /<\s*artist\b/i.test(rawText) && !/<\s*album\b/i.test(rawText);
+    const isAlbumRoot = /<\s*album\b/i.test(rawText);
+    const titleVal = extractXmlTags(rawText, 'title')[0] ?? null;
+    const nameVal = extractXmlTags(rawText, 'name')[0] ?? null;
+    const artistVal = isArtistRoot
+      ? (nameVal ?? titleVal)
+      : (extractXmlTags(rawText, 'artist')[0] ?? null);
+    const albumArtistVal =
+      extractXmlTags(rawText, 'albumartist')[0] ?? artistVal;
+    const albumVal = isAlbumRoot
+      ? titleVal
+      : (extractXmlTags(rawText, 'album')[0] ?? null);
+    const yearStr =
+      extractXmlTags(rawText, 'year')[0] ??
+      extractXmlTags(rawText, 'premiered')[0] ??
+      extractXmlTags(rawText, 'releasedate')[0] ??
+      null;
+    const yearMatch = yearStr ? /\b(19\d{2}|20\d{2})\b/.exec(yearStr) : null;
+    const year = yearMatch?.[1] ? Number.parseInt(yearMatch[1], 10) : null;
+    const genres = extractXmlTags(rawText, 'genre')
+      .flatMap((g) => g.split(/[;/,]/))
+      .map((g) => g.trim())
+      .filter(Boolean);
+
+    return {
+      title: !isAlbumRoot && !isArtistRoot ? titleVal : null,
+      artist: artistVal,
+      albumArtist: albumArtistVal,
+      album: albumVal,
+      year,
+      genres,
+      mbAlbumId:
+        extractXmlTags(rawText, 'musicbrainzalbumid')[0] ??
+        extractXmlTags(rawText, 'releaseid')[0] ??
+        null,
+      mbReleaseGroupId:
+        extractXmlTags(rawText, 'musicbrainzreleasegroupid')[0] ?? null,
+      mbArtistId: extractXmlTags(rawText, 'musicbrainzartistid')[0] ?? null,
+      mbRecordingId:
+        extractXmlTags(rawText, 'musicbrainztrackid')[0] ??
+        extractXmlTags(rawText, 'musicbrainzrecordingid')[0] ??
+        null,
+    };
+  }
+
+  const findKv = (pattern: RegExp): string | null => {
+    const m = pattern.exec(rawText);
+    const val = m?.[1]?.trim();
+    return val && val.length > 0 ? val : null;
+  };
+
+  const artist = findKv(
+    /^\s*(?:artist|interpret|performer|band)(?:\s|\.)*[:=-]\s*(.+)$/im,
+  );
+  const albumArtist = findKv(
+    /^\s*(?:album\s*artist|albumartist)(?:\s|\.)*[:=-]\s*(.+)$/im,
+  );
+  const album = findKv(
+    /^\s*(?:album|release\s*title|album\s*title)(?:\s|\.)*[:=-]\s*(.+)$/im,
+  );
+  const title = findKv(
+    /^\s*(?:track\s*title|title|titel)(?:\s|\.)*[:=-]\s*(.+)$/im,
+  );
+  const yearLine = findKv(
+    /^\s*(?:year|date|release\s*date|jahr)(?:\s|\.)*[:=-]\s*(.+)$/im,
+  );
+  const yearMatch = yearLine ? /\b(19\d{2}|20\d{2})\b/.exec(yearLine) : null;
+  const year = yearMatch?.[1] ? Number.parseInt(yearMatch[1], 10) : null;
+  const genreLine = findKv(/^\s*(?:genre|style)(?:\s|\.)*[:=-]\s*(.+)$/im);
+  const genres = genreLine
+    ? genreLine
+        .split(/[;/,]/)
+        .map((g) => g.trim())
+        .filter(Boolean)
+    : [];
+
+  return {
+    title,
+    artist,
+    albumArtist: albumArtist ?? artist,
+    album,
+    year,
+    genres,
+    mbAlbumId: null,
+    mbReleaseGroupId: null,
+    mbArtistId: null,
+    mbRecordingId: null,
+  };
+}
+
+function parseCueSheet(rawText: string): {
+  album: string | null;
+  albumArtist: string | null;
+  year: number | null;
+  genres: string[];
+  tracks: CueTrackEntry[];
+} {
+  let album: string | null = null;
+  let albumArtist: string | null = null;
+  let year: number | null = null;
+  const genres: string[] = [];
+  const tracks: CueTrackEntry[] = [];
+
+  let currentFileStem: string | null = null;
+  let currentTrack: CueTrackEntry | null = null;
+
+  const unquote = (val: string): string =>
+    val
+      .trim()
+      .replace(/^["']|["']$/g, '')
+      .trim();
+
+  for (const rawLine of rawText.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+
+    const remDateMatch = /^REM\s+DATE\s+(.+)$/i.exec(line);
+    if (remDateMatch?.[1]) {
+      const ym = /\b(19\d{2}|20\d{2})\b/.exec(unquote(remDateMatch[1]));
+      if (ym?.[1]) {
+        year ??= Number.parseInt(ym[1], 10);
+      }
+      continue;
+    }
+
+    const remGenreMatch = /^REM\s+GENRE\s+(.+)$/i.exec(line);
+    if (remGenreMatch?.[1]) {
+      const g = unquote(remGenreMatch[1]);
+      if (g && !genres.includes(g)) {
+        genres.push(g);
+      }
+      continue;
+    }
+
+    const fileMatch = /^FILE\s+(?:"([^"]+)"|(\S+))\s+\S+$/i.exec(line);
+    if (fileMatch) {
+      const fileName = (fileMatch[1] ?? fileMatch[2] ?? '').trim();
+      const base = path.posix.basename(fileName.replace(/\\/g, '/'));
+      const ext = path.posix.extname(base);
+      currentFileStem =
+        path.posix.basename(base, ext).trim().toLowerCase() || null;
+      continue;
+    }
+
+    const trackMatch = /^TRACK\s+0*(\d+)\s+AUDIO$/i.exec(line);
+    if (trackMatch?.[1]) {
+      if (currentTrack) {
+        tracks.push(currentTrack);
+      }
+      currentTrack = {
+        trackNumber: Number.parseInt(trackMatch[1], 10),
+        title: null,
+        artist: null,
+        fileStem: currentFileStem,
+      };
+      continue;
+    }
+
+    const titleMatch = /^TITLE\s+(.+)$/i.exec(line);
+    if (titleMatch?.[1]) {
+      const val = unquote(titleMatch[1]);
+      if (val) {
+        if (currentTrack) {
+          currentTrack.title = val;
+        } else {
+          album ??= val;
+        }
+      }
+      continue;
+    }
+
+    const performerMatch = /^PERFORMER\s+(.+)$/i.exec(line);
+    if (performerMatch?.[1]) {
+      const val = unquote(performerMatch[1]);
+      if (val) {
+        if (currentTrack) {
+          currentTrack.artist = val;
+        } else {
+          albumArtist ??= val;
+        }
+      }
+    }
+  }
+
+  if (currentTrack) {
+    tracks.push(currentTrack);
+  }
+
+  return { album, albumArtist, year, genres, tracks };
+}
+
+function parseJsonSidecar(rawText: string): Partial<TrackSidecarMetadata> {
+  try {
+    const parsed: unknown = JSON.parse(rawText);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {};
+    }
+    const obj = parsed as Record<string, unknown>;
+    const str = (...keys: string[]): string | null => {
+      for (const k of keys) {
+        const v = obj[k];
+        if (typeof v === 'string' && v.trim().length > 0) {
+          return v.trim();
+        }
+        if (Array.isArray(v)) {
+          const firstStr = v.find(
+            (item): item is string =>
+              typeof item === 'string' && item.trim().length > 0,
+          );
+          if (firstStr) return firstStr.trim();
+        }
+      }
+      return null;
+    };
+    const num = (...keys: string[]): number | null => {
+      for (const k of keys) {
+        const v = obj[k];
+        if (typeof v === 'number' && Number.isFinite(v)) {
+          return Math.trunc(v);
+        }
+        if (typeof v === 'string' && /^\d+$/.test(v.trim())) {
+          return Number.parseInt(v.trim(), 10);
+        }
+      }
+      return null;
+    };
+
+    const rawYear =
+      num('release_year', 'year') ??
+      (() => {
+        const dateStr = str('release_date', 'upload_date', 'date');
+        if (!dateStr) return null;
+        const m = /^(19\d{2}|20\d{2})/.exec(dateStr);
+        return m?.[1] ? Number.parseInt(m[1], 10) : null;
+      })();
+
+    const genres: string[] = [];
+    for (const k of ['genre', 'genres', 'style']) {
+      const v = obj[k];
+      if (typeof v === 'string' && v.trim().length > 0) {
+        for (const part of v.split(/[;/,]/)) {
+          if (part.trim()) genres.push(part.trim());
+        }
+      } else if (Array.isArray(v)) {
+        for (const item of v) {
+          if (typeof item === 'string' && item.trim()) {
+            genres.push(item.trim());
+          }
+        }
+      }
+    }
+
+    const result: Partial<TrackSidecarMetadata> = {};
+    const title = str('track', 'title', 'name');
+    const artist = str(
+      'artist',
+      'artists',
+      'creator',
+      'performer',
+      'uploader',
+      'channel',
+    );
+    const albumArtist = str('album_artist', 'albumArtist');
+    const album = str('album', 'playlist_title');
+    const trackNumber = num('track_number', 'trackNumber', 'playlist_index');
+    const discNumber = num('disc_number', 'discNumber');
+    const lyrics = str('lyrics', 'unsynced_lyrics');
+
+    if (title) result.title = title;
+    if (artist) result.artist = artist;
+    if (albumArtist) result.albumArtist = albumArtist;
+    if (album) result.album = album;
+    if (trackNumber !== null && trackNumber > 0)
+      result.trackNumber = trackNumber;
+    if (discNumber !== null && discNumber > 0) result.discNumber = discNumber;
+    if (rawYear !== null) result.year = rawYear;
+    if (genres.length > 0) result.genres = genres;
+    if (lyrics) result.lyrics = lyrics;
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+async function readSafeTextFile(
+  mediaRoot: string,
+  relativePath: string,
+  maxBytes = 512 * 1024,
+): Promise<string | null> {
+  try {
+    const safeFull = resolveRealMediaPath(mediaRoot, relativePath);
+    const stat = await fs.promises.stat(safeFull);
+    if (!stat.isFile() || stat.size <= 0 || stat.size > maxBytes) {
+      return null;
+    }
+    const buf = await fs.promises.readFile(safeFull);
+    return buf.toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
+async function loadFolderSidecarMetadata(
+  mediaRoot: string,
+  trackRelativeDir: string,
+  cache: Map<string, FolderSidecarMetadata>,
+): Promise<FolderSidecarMetadata> {
+  const cleanRel = trackRelativeDir === '.' ? '' : trackRelativeDir;
+  const cached = cache.get(cleanRel);
+  if (cached) {
+    return cached;
+  }
+
+  const meta: FolderSidecarMetadata = {
+    artist: null,
+    albumArtist: null,
+    album: null,
+    year: null,
+    genres: [],
+    mbAlbumId: null,
+    mbReleaseGroupId: null,
+    mbArtistId: null,
+    cueTracks: [],
+  };
+
+  const dirsToInspect: string[] = [cleanRel];
+  if (cleanRel !== '') {
+    const parent = path.posix.dirname(cleanRel);
+    dirsToInspect.push(parent === '.' ? '' : parent);
+  }
+
+  for (let i = 0; i < dirsToInspect.length; i += 1) {
+    const relDir = dirsToInspect[i] ?? '';
+    const isParentDir = i > 0;
+    let realDir: string;
+    try {
+      realDir = resolveRealMediaPath(mediaRoot, relDir === '' ? '.' : relDir);
+    } catch {
+      continue;
+    }
+
+    let entries: fs.Dirent[];
+    try {
+      entries = await fs.promises.readdir(realDir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+
+    for (const entry of entries) {
+      if (!entry.isFile() && !entry.isSymbolicLink()) continue;
+      const lowerName = entry.name.toLowerCase();
+      const entryRel =
+        relDir === '' ? entry.name : path.posix.join(relDir, entry.name);
+
+      if (lowerName.endsWith('.nfo')) {
+        if (isParentDir && lowerName !== 'artist.nfo') {
+          continue;
+        }
+        const text = await readSafeTextFile(mediaRoot, entryRel);
+        if (!text) continue;
+        const parsed = parseNfoText(text);
+        meta.artist ??= parsed.artist;
+        meta.albumArtist ??= parsed.albumArtist;
+        if (!isParentDir) {
+          meta.album ??= parsed.album;
+          meta.year ??= parsed.year;
+          meta.mbAlbumId ??= parsed.mbAlbumId;
+          meta.mbReleaseGroupId ??= parsed.mbReleaseGroupId;
+          for (const g of parsed.genres) {
+            if (!meta.genres.includes(g)) meta.genres.push(g);
+          }
+        }
+        meta.mbArtistId ??= parsed.mbArtistId;
+      } else if (!isParentDir && lowerName.endsWith('.cue')) {
+        const text = await readSafeTextFile(mediaRoot, entryRel);
+        if (!text) continue;
+        const parsedCue = parseCueSheet(text);
+        meta.album ??= parsedCue.album;
+        meta.albumArtist ??= parsedCue.albumArtist;
+        meta.artist ??= parsedCue.albumArtist;
+        meta.year ??= parsedCue.year;
+        for (const g of parsedCue.genres) {
+          if (!meta.genres.includes(g)) meta.genres.push(g);
+        }
+        if (parsedCue.tracks.length > 0) {
+          meta.cueTracks.push(...parsedCue.tracks);
+        }
+      } else if (
+        !isParentDir &&
+        (lowerName === 'album.json' ||
+          lowerName === 'metadata.json' ||
+          lowerName === 'info.json')
+      ) {
+        const text = await readSafeTextFile(mediaRoot, entryRel);
+        if (!text) continue;
+        const parsedJson = parseJsonSidecar(text);
+        meta.artist ??= parsedJson.artist ?? null;
+        meta.albumArtist ??=
+          parsedJson.albumArtist ?? parsedJson.artist ?? null;
+        meta.album ??= parsedJson.album ?? null;
+        meta.year ??= parsedJson.year ?? null;
+        for (const g of parsedJson.genres ?? []) {
+          if (!meta.genres.includes(g)) meta.genres.push(g);
+        }
+      }
+    }
+  }
+
+  cache.set(cleanRel, meta);
+  return meta;
+}
+
+async function loadTrackSidecarMetadata(
+  mediaRoot: string,
+  trackRelativePath: string,
+  folderSidecar: FolderSidecarMetadata,
+  fallbackTrackNumber: number | null,
+): Promise<TrackSidecarMetadata> {
+  const relDir = path.posix.dirname(trackRelativePath);
+  const cleanDir = relDir === '.' ? '' : relDir;
+  const ext = path.posix.extname(trackRelativePath);
+  const trackStem = path.posix.basename(trackRelativePath, ext).trim();
+  const joinRel = (fileName: string): string =>
+    cleanDir === '' ? fileName : path.posix.join(cleanDir, fileName);
+
+  const result: TrackSidecarMetadata = {
+    title: null,
+    artist: folderSidecar.artist,
+    albumArtist: folderSidecar.albumArtist,
+    album: folderSidecar.album,
+    trackNumber: null,
+    discNumber: null,
+    year: folderSidecar.year,
+    genres: [...folderSidecar.genres],
+    lyrics: null,
+    mbAlbumId: folderSidecar.mbAlbumId,
+    mbReleaseGroupId: folderSidecar.mbReleaseGroupId,
+    mbArtistId: folderSidecar.mbArtistId,
+    mbRecordingId: null,
+  };
+
+  if (folderSidecar.cueTracks.length > 0) {
+    const lowerStem = trackStem.toLowerCase();
+    const cueMatch =
+      folderSidecar.cueTracks.find(
+        (t) => t.fileStem !== null && t.fileStem === lowerStem,
+      ) ??
+      (fallbackTrackNumber !== null
+        ? folderSidecar.cueTracks.find(
+            (t) => t.trackNumber === fallbackTrackNumber,
+          )
+        : undefined);
+    if (cueMatch) {
+      if (cueMatch.title) result.title = cueMatch.title;
+      if (cueMatch.artist) result.artist = cueMatch.artist;
+      if (cueMatch.trackNumber !== null)
+        result.trackNumber = cueMatch.trackNumber;
+    }
+  }
+
+  for (const jsonCandidate of [`${trackStem}.info.json`, `${trackStem}.json`]) {
+    const jsonText = await readSafeTextFile(mediaRoot, joinRel(jsonCandidate));
+    if (jsonText) {
+      const parsed = parseJsonSidecar(jsonText);
+      if (parsed.title) result.title = parsed.title;
+      if (parsed.artist) result.artist = parsed.artist;
+      if (parsed.albumArtist) result.albumArtist = parsed.albumArtist;
+      if (parsed.album) result.album = parsed.album;
+      if (parsed.trackNumber !== undefined && parsed.trackNumber !== null) {
+        result.trackNumber = parsed.trackNumber;
+      }
+      if (parsed.discNumber !== undefined && parsed.discNumber !== null) {
+        result.discNumber = parsed.discNumber;
+      }
+      if (parsed.year !== undefined && parsed.year !== null) {
+        result.year = parsed.year;
+      }
+      if (parsed.genres && parsed.genres.length > 0) {
+        for (const g of parsed.genres) {
+          if (!result.genres.includes(g)) result.genres.push(g);
+        }
+      }
+      if (parsed.lyrics) result.lyrics = parsed.lyrics;
+      break;
+    }
+  }
+
+  const trackNfoText = await readSafeTextFile(
+    mediaRoot,
+    joinRel(`${trackStem}.nfo`),
+  );
+  if (trackNfoText) {
+    const parsedNfo = parseNfoText(trackNfoText);
+    if (parsedNfo.title) result.title = parsedNfo.title;
+    if (parsedNfo.artist) result.artist = parsedNfo.artist;
+    if (parsedNfo.albumArtist) result.albumArtist = parsedNfo.albumArtist;
+    if (parsedNfo.album) result.album = parsedNfo.album;
+    if (parsedNfo.year !== null) result.year = parsedNfo.year;
+    if (parsedNfo.mbRecordingId) result.mbRecordingId = parsedNfo.mbRecordingId;
+    for (const g of parsedNfo.genres) {
+      if (!result.genres.includes(g)) result.genres.push(g);
+    }
+  }
+
+  if (!result.lyrics) {
+    const lrcText = await readSafeTextFile(
+      mediaRoot,
+      joinRel(`${trackStem}.lrc`),
+    );
+    if (lrcText && lrcText.trim().length > 0) {
+      result.lyrics = lrcText.trim();
+    } else {
+      const txtText = await readSafeTextFile(
+        mediaRoot,
+        joinRel(`${trackStem}.txt`),
+      );
+      if (txtText && txtText.trim().length > 0) {
+        result.lyrics = txtText.trim();
+      }
+    }
+  }
+
+  return result;
 }
 
 interface FfprobeProbeOutput {
@@ -287,6 +1020,7 @@ interface FfprobeProbeOutput {
     channels?: number;
     bits_per_sample?: number;
     bit_rate?: string;
+    tags?: Record<string, string>;
   }>;
   format?: {
     duration?: string;
@@ -305,7 +1039,7 @@ async function probeAudioWithFfprobe(
         '-v',
         'error',
         '-show_entries',
-        'format=duration,bit_rate:format_tags:stream=codec_type,codec_name,sample_rate,channels,bits_per_sample,bit_rate',
+        'format=duration,bit_rate:format_tags:stream=codec_type,codec_name,sample_rate,channels,bits_per_sample,bit_rate:stream_tags',
         '-of',
         'json',
         fullPath,
@@ -329,7 +1063,10 @@ async function probeAudioWithFfprobe(
       return null;
     }
 
-    const rawTags = parsed.format?.tags ?? {};
+    const rawTags: Record<string, string> = {
+      ...(audioStream.tags ?? {}),
+      ...(parsed.format?.tags ?? {}),
+    };
     const getTag = (...keys: string[]): string | undefined => {
       for (const [k, v] of Object.entries(rawTags)) {
         if (keys.includes(k.toLowerCase()) && v.trim().length > 0) {
@@ -626,6 +1363,7 @@ export interface ScanProgressSnapshot {
 export interface ScanLibraryOptions {
   triggeredByUserId?: string | null;
   coverCacheDir?: string;
+  forceRescan?: boolean;
   signal?: AbortSignal;
   onProgress?: (progress: ScanProgressSnapshot) => void;
 }
@@ -637,6 +1375,13 @@ export async function scanLibrary(
 ): Promise<ScanRun> {
   const library = repos.libraries.getLibraryById(libraryId);
   const coverCacheDir = options.coverCacheDir ?? path.resolve('./data/covers');
+  const preferEmbeddedSetting = repos.settings
+    .listSettings()
+    .find((s) => s.key === 'metadata.prefer_embedded_art')?.value;
+  const preferEmbeddedArt =
+    preferEmbeddedSetting !== false &&
+    preferEmbeddedSetting !== 'false' &&
+    preferEmbeddedSetting !== '0';
 
   const scanRun = repos.scanRuns.startScanRun({
     libraryId,
@@ -696,6 +1441,13 @@ export async function scanLibrary(
         .filter((album) => album.title === 'Unknown Album')
         .map((album) => album.id),
     );
+    const unknownArtistIds = new Set(
+      repos.catalog
+        .listArtists({ q: 'Unknown Artist' })
+        .filter((artist) => artist.name === 'Unknown Artist')
+        .map((artist) => artist.id),
+    );
+    const folderSidecarCache = new Map<string, FolderSidecarMetadata>();
     const discoveredPathsSet = new Set(
       discoveredFiles.map((f) => f.relativePath),
     );
@@ -754,9 +1506,14 @@ export async function scanLibrary(
         const existingAtPath = existingByPath.get(file.relativePath);
         const pathFallback = inferPathMetadataFallback(file.relativePath);
         const needsMetadataUpgrade = Boolean(
-          existingAtPath?.albumId &&
-          unknownAlbumIds.has(existingAtPath.albumId) &&
-          (pathFallback.album !== null || pathFallback.artist !== null),
+          options.forceRescan ||
+          (existingAtPath &&
+            ((existingAtPath.albumId &&
+              unknownAlbumIds.has(existingAtPath.albumId) &&
+              (pathFallback.album !== null || pathFallback.artist !== null)) ||
+              (existingAtPath.primaryArtistId &&
+                unknownArtistIds.has(existingAtPath.primaryArtistId) &&
+                pathFallback.artist !== null))),
         );
 
         // Fast incremental skip if path, size, and mtime match an active track
@@ -810,6 +1567,20 @@ export async function scanLibrary(
         const { codec, container } = classifyCodec(ext, metadata.format.codec);
         const durationMs = Math.max(0, Math.round(durationSeconds * 1000));
 
+        const trackRelDir = path.posix.dirname(file.relativePath);
+        const cleanTrackRelDir = trackRelDir === '.' ? '' : trackRelDir;
+        const folderSidecar = await loadFolderSidecarMetadata(
+          library.rootPath,
+          cleanTrackRelDir,
+          folderSidecarCache,
+        );
+        const trackSidecar = await loadTrackSidecarMetadata(
+          library.rootPath,
+          file.relativePath,
+          folderSidecar,
+          pathFallback.trackNumber,
+        );
+
         const common = metadata.common;
         const hasEmbeddedArtist = Boolean(
           (common.artists &&
@@ -817,44 +1588,78 @@ export async function scanLibrary(
           common.artist?.trim() ||
           common.albumartist?.trim(),
         );
+        const fallbackArtistSource =
+          trackSidecar.artist ??
+          trackSidecar.albumArtist ??
+          pathFallback.artist;
         const parsedArtistNames = hasEmbeddedArtist
           ? splitArtistNames(common.artists, common.artist, common.albumartist)
-          : pathFallback.artist
-            ? splitArtistNames(undefined, pathFallback.artist, undefined)
+          : fallbackArtistSource
+            ? splitArtistNames(
+                undefined,
+                fallbackArtistSource,
+                trackSidecar.albumArtist ?? undefined,
+              )
             : ['Unknown Artist'];
         const isCompilation = Boolean(common.compilation);
         const albumArtistName =
           common.albumartist?.trim() ||
+          trackSidecar.albumArtist?.trim() ||
           (isCompilation
             ? 'Various Artists'
             : (parsedArtistNames[0] ?? 'Unknown Artist'));
 
         const mainArtistsInput = parsedArtistNames.map((name, idx) => ({
           name,
-          mbid: idx === 0 ? (common.musicbrainz_artistid?.[0] ?? null) : null,
+          mbid:
+            idx === 0
+              ? (common.musicbrainz_artistid?.[0] ??
+                trackSidecar.mbArtistId ??
+                null)
+              : null,
         }));
 
         const albumArtistInput = {
           name: albumArtistName,
-          mbid: common.musicbrainz_albumartistid?.[0] ?? null,
+          mbid:
+            common.musicbrainz_albumartistid?.[0] ??
+            trackSidecar.mbArtistId ??
+            null,
         };
 
-        // Extract and cache cover art (embedded or folder.jpg/cover.jpg)
-        const trackRelDir = path.posix.dirname(file.relativePath);
+        // Extract and cache cover art (embedded or folder/track sidecar image)
+        const trackBasename = path.posix.basename(
+          file.relativePath,
+          path.posix.extname(file.relativePath),
+        );
         const cachedCoverPath = await extractAndCacheCoverArt({
           mediaRoot: library.rootPath,
-          trackRelativeDir: trackRelDir === '.' ? '' : trackRelDir,
+          trackRelativeDir: cleanTrackRelDir,
+          trackBasename,
           embeddedPictures: common.picture,
           coverCacheDir,
+          preferEmbeddedArt,
         });
 
         const albumTitle =
-          common.album?.trim() || pathFallback.album || 'Unknown Album';
-        const trackTitle = common.title?.trim() || pathFallback.title;
+          common.album?.trim() ||
+          trackSidecar.album ||
+          pathFallback.album ||
+          'Unknown Album';
+        const trackTitle =
+          common.title?.trim() || trackSidecar.title || pathFallback.title;
         const resolvedTrackNumber =
-          common.track.no ?? pathFallback.trackNumber ?? null;
+          common.track.no ??
+          trackSidecar.trackNumber ??
+          pathFallback.trackNumber ??
+          null;
         const resolvedDiscNumber =
-          common.disk.no ?? pathFallback.discNumber ?? 1;
+          common.disk.no ??
+          trackSidecar.discNumber ??
+          pathFallback.discNumber ??
+          1;
+        const resolvedYear =
+          common.year ?? trackSidecar.year ?? pathFallback.year ?? null;
 
         let embeddedLyrics: string | undefined;
         if (common.lyrics && common.lyrics.length > 0) {
@@ -901,7 +1706,6 @@ export async function scanLibrary(
             if (embeddedLyrics) break;
           }
         }
-
         const composerInputs = (common.composer ?? [])
           .map((compName) => compName.trim())
           .filter(Boolean)
@@ -913,17 +1717,20 @@ export async function scanLibrary(
                 .flatMap((g) => g.split(/[;/]/))
                 .map((g) => g.trim())
                 .filter(Boolean)
-            : [];
+            : trackSidecar.genres;
 
         const upsertedTrack = repos.catalog.ingestScannedTrack({
           mainArtists: mainArtistsInput,
           albumArtist: albumArtistInput,
           album: {
             title: albumTitle,
-            releaseYear: common.year ?? null,
+            releaseYear: resolvedYear,
             isCompilation,
-            mbid: common.musicbrainz_albumid ?? null,
-            mbReleaseGroupId: common.musicbrainz_releasegroupid ?? null,
+            mbid: common.musicbrainz_albumid ?? trackSidecar.mbAlbumId ?? null,
+            mbReleaseGroupId:
+              common.musicbrainz_releasegroupid ??
+              trackSidecar.mbReleaseGroupId ??
+              null,
             coverArtPath: cachedCoverPath,
             replaygainAlbumGain: common.replaygain_album_gain?.dB ?? null,
             replaygainAlbumPeak: common.replaygain_album_peak?.ratio ?? null,
@@ -946,7 +1753,10 @@ export async function scanLibrary(
             sampleRateHz: metadata.format.sampleRate ?? null,
             channels: metadata.format.numberOfChannels ?? null,
             bitsPerSample: metadata.format.bitsPerSample ?? null,
-            mbid: common.musicbrainz_recordingid ?? null,
+            mbid:
+              common.musicbrainz_recordingid ??
+              trackSidecar.mbRecordingId ??
+              null,
             mbReleaseTrackId: common.musicbrainz_trackid ?? null,
             replaygainTrackGain: common.replaygain_track_gain?.dB ?? null,
             replaygainTrackPeak: common.replaygain_track_peak?.ratio ?? null,
@@ -957,6 +1767,9 @@ export async function scanLibrary(
               composer: common.composer,
               isrc: common.isrc,
               ...(embeddedLyrics ? { lyrics: embeddedLyrics } : {}),
+              ...(trackSidecar.lyrics
+                ? { sidecarLyrics: trackSidecar.lyrics }
+                : {}),
             },
             coverArtPath: cachedCoverPath,
           },
@@ -1073,6 +1886,7 @@ export class BackgroundScanManager {
   public triggerScan(
     libraryId: string,
     triggeredByUserId?: string | null,
+    options?: { forceRescan?: boolean },
   ): Promise<ScanRun> {
     const existing = this.activeScans.get(libraryId);
     if (existing) {
@@ -1084,6 +1898,7 @@ export class BackgroundScanManager {
 
     const scanOptions: ScanLibraryOptions = {
       triggeredByUserId: triggeredByUserId ?? null,
+      ...(options?.forceRescan ? { forceRescan: true } : {}),
       signal: controller.signal,
       onProgress: (snapshot) => {
         this.latestProgress.set(libraryId, snapshot);

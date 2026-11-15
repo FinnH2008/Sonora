@@ -5,14 +5,15 @@ import path from 'node:path';
 import { type IPicture } from 'music-metadata';
 import { resolveRealMediaPath } from './scanner.js';
 
-const COVER_FALLBACK_REGEX =
-  /^(cover|folder|front|album|artwork)\.(jpe?g|png|webp)$/i;
 const COVER_STEM_RANK: ReadonlyArray<string> = [
   'cover',
   'folder',
   'front',
   'album',
   'artwork',
+  'poster',
+  'thumb',
+  'default',
 ];
 const COVER_EXT_RANK: Record<string, number> = {
   '.jpg': 0,
@@ -89,6 +90,7 @@ function resizeCoverWithFfmpeg(
 async function findFallbackCoverInDirs(
   mediaRoot: string,
   trackRelativeDir: string,
+  trackBasename?: string,
 ): Promise<{ bytes: Uint8Array; ext: string } | null> {
   const normalizedRel = trackRelativeDir
     .replace(/\\/g, '/')
@@ -100,7 +102,10 @@ async function findFallbackCoverInDirs(
     candidateDirs.push(parent === '.' ? '' : parent);
   }
 
-  for (const relDir of candidateDirs) {
+  const normalizedTrackStem = trackBasename?.trim().toLowerCase() ?? '';
+
+  for (let dirIdx = 0; dirIdx < candidateDirs.length; dirIdx += 1) {
+    const relDir = candidateDirs[dirIdx] ?? '';
     let realDir: string;
     try {
       realDir = resolveRealMediaPath(mediaRoot, relDir === '' ? '.' : relDir);
@@ -122,24 +127,65 @@ async function findFallbackCoverInDirs(
       ext: string;
     }> = [];
 
+    const folderStem = path.posix.basename(relDir).trim().toLowerCase();
+
     for (const entry of entries) {
       if (!entry.isFile() && !entry.isSymbolicLink()) {
         continue;
       }
-      const match = COVER_FALLBACK_REGEX.exec(entry.name);
-      if (!match) {
+      const rawExt = path.extname(entry.name).toLowerCase();
+      const extRank = COVER_EXT_RANK[rawExt];
+      if (extRank === undefined) {
         continue;
       }
-      const stem = (match[1] ?? '').toLowerCase();
-      const rawExt = path.extname(entry.name).toLowerCase();
-      const stemRank = COVER_STEM_RANK.indexOf(stem);
+      const stem = path
+        .basename(entry.name, path.extname(entry.name))
+        .trim()
+        .toLowerCase();
+      if (!stem) {
+        continue;
+      }
+
+      let stemRank = -1;
+      if (
+        dirIdx === 0 &&
+        normalizedTrackStem.length > 0 &&
+        stem === normalizedTrackStem
+      ) {
+        stemRank = 0;
+      } else {
+        const exactIdx = COVER_STEM_RANK.indexOf(stem);
+        if (exactIdx !== -1) {
+          stemRank = exactIdx + 1;
+        } else if (folderStem.length > 0 && stem === folderStem) {
+          stemRank = 20;
+        } else if (
+          stem.startsWith('cover') ||
+          stem.startsWith('folder') ||
+          stem.startsWith('front') ||
+          stem.startsWith('albumart') ||
+          stem.startsWith('artwork')
+        ) {
+          stemRank = stem.includes('small') ? 35 : 25;
+        } else if (
+          relDir !== '' &&
+          !stem.startsWith('back') &&
+          !stem.startsWith('inlay') &&
+          !stem.startsWith('booklet')
+        ) {
+          // Any image file inside a dedicated album/artist subfolder
+          stemRank = 50;
+        }
+      }
+
       if (stemRank === -1) {
         continue;
       }
+
       candidates.push({
         name: entry.name,
         stemRank,
-        extRank: COVER_EXT_RANK[rawExt] ?? 99,
+        extRank,
         ext: rawExt === '.jpeg' ? '.jpg' : rawExt,
       });
     }
@@ -176,24 +222,51 @@ async function findFallbackCoverInDirs(
 export async function extractAndCacheCoverArt(options: {
   mediaRoot: string;
   trackRelativeDir: string;
+  trackBasename?: string | undefined;
   embeddedPictures: IPicture[] | undefined;
   coverCacheDir: string;
+  preferEmbeddedArt?: boolean | undefined;
 }): Promise<string | null> {
-  const { mediaRoot, trackRelativeDir, embeddedPictures, coverCacheDir } =
-    options;
+  const {
+    mediaRoot,
+    trackRelativeDir,
+    trackBasename,
+    embeddedPictures,
+    coverCacheDir,
+    preferEmbeddedArt = true,
+  } = options;
 
   let imageBytes: Uint8Array | null = null;
   let ext = '.jpg';
 
   const firstEmbedded = embeddedPictures?.[0];
-  if (firstEmbedded && firstEmbedded.data.byteLength > 0) {
-    imageBytes = firstEmbedded.data;
-    ext = extensionForMime(firstEmbedded.format);
+  if (preferEmbeddedArt) {
+    if (firstEmbedded && firstEmbedded.data.byteLength > 0) {
+      imageBytes = firstEmbedded.data;
+      ext = extensionForMime(firstEmbedded.format);
+    } else {
+      const fallback = await findFallbackCoverInDirs(
+        mediaRoot,
+        trackRelativeDir,
+        trackBasename,
+      );
+      if (fallback) {
+        imageBytes = fallback.bytes;
+        ext = fallback.ext;
+      }
+    }
   } else {
-    const fallback = await findFallbackCoverInDirs(mediaRoot, trackRelativeDir);
+    const fallback = await findFallbackCoverInDirs(
+      mediaRoot,
+      trackRelativeDir,
+      trackBasename,
+    );
     if (fallback) {
       imageBytes = fallback.bytes;
       ext = fallback.ext;
+    } else if (firstEmbedded && firstEmbedded.data.byteLength > 0) {
+      imageBytes = firstEmbedded.data;
+      ext = extensionForMime(firstEmbedded.format);
     }
   }
 

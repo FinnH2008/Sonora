@@ -7,7 +7,7 @@ import {
   type TrackLyrics,
 } from '@sonora/core';
 import type { SonoraRepositories } from '@sonora/db';
-import { resolveRealMediaPath } from '@sonora/scanner';
+import { resolveSafeMediaPath } from '@sonora/scanner';
 import { z } from 'zod';
 import { validateAndResolveExternalUrl } from './url-guard.js';
 
@@ -166,27 +166,43 @@ function extractEmbeddedLyricsFromRawTags(
   return null;
 }
 
-function readSidecarLyricsFile(
+async function readSidecarLyricsFile(
   mediaRoot: string,
   trackRelativePath: string,
-): string | null {
+): Promise<string | null> {
   const parsed = path.posix.parse(trackRelativePath);
   const baseRel =
     parsed.dir && parsed.dir !== '.'
       ? `${parsed.dir}/${parsed.name}`
       : parsed.name;
 
+  let canonicalRoot: string;
+  try {
+    canonicalRoot = await fs.promises.realpath(path.resolve(mediaRoot));
+  } catch {
+    return null;
+  }
+
   for (const ext of ['.lrc', '.LRC', '.txt', '.TXT']) {
     try {
       const candidateRel = `${baseRel}${ext}`;
-      const fullPath = resolveRealMediaPath(mediaRoot, candidateRel);
-      if (fs.existsSync(fullPath)) {
-        const stat = fs.statSync(fullPath);
-        if (stat.isFile() && stat.size > 0 && stat.size <= 262_144) {
-          const content = fs.readFileSync(fullPath, 'utf8').trim();
-          if (content.length > 0) {
-            return content;
-          }
+      const safeFull = resolveSafeMediaPath(mediaRoot, candidateRel);
+      const canonicalCandidate = await fs.promises.realpath(safeFull);
+      const rel = path.relative(canonicalRoot, canonicalCandidate);
+      if (
+        rel === '..' ||
+        rel.startsWith(`..${path.sep}`) ||
+        path.isAbsolute(rel)
+      ) {
+        continue;
+      }
+      const stat = await fs.promises.stat(canonicalCandidate);
+      if (stat.isFile() && stat.size > 0 && stat.size <= 262_144) {
+        const content = (
+          await fs.promises.readFile(canonicalCandidate, 'utf8')
+        ).trim();
+        if (content.length > 0) {
+          return content;
         }
       }
     } catch {
@@ -211,7 +227,10 @@ export async function resolveTrackLyrics(
 
   if (!refresh) {
     const cached = repos.lyrics.getCached(trackId);
-    if (cached) {
+    const hasRawSidecarLyrics =
+      typeof track.rawTags.sidecarLyrics === 'string' &&
+      track.rawTags.sidecarLyrics.trim().length > 0;
+    if (cached && !(cached.source === 'none' && hasRawSidecarLyrics)) {
       return cached;
     }
   }
@@ -230,10 +249,19 @@ export async function resolveTrackLyrics(
     });
   }
 
-  // Tier 2: Sidecar .lrc or .txt file next to the audio file inside library root
+  // Tier 2: Sidecar .lrc, .txt, or .info.json lyrics next to the audio file inside library root
   try {
     const library = repos.libraries.getLibraryById(track.libraryId);
-    const sidecarText = readSidecarLyricsFile(library.rootPath, track.filePath);
+    const rawSidecarTag = track.rawTags.sidecarLyrics;
+    const diskSidecarText = await readSidecarLyricsFile(
+      library.rootPath,
+      track.filePath,
+    );
+    const sidecarText =
+      diskSidecarText ??
+      (typeof rawSidecarTag === 'string' && rawSidecarTag.trim().length > 0
+        ? rawSidecarTag.trim()
+        : null);
     if (sidecarText) {
       const parsed = parseLrcContent(sidecarText);
       return repos.lyrics.upsertCache({

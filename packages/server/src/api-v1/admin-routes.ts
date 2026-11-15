@@ -489,6 +489,7 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
 
   const TriggerScanBodySchema = z.object({
     waitForCompletion: z.boolean().optional().default(false),
+    forceRescan: z.boolean().optional().default(false),
   });
 
   app.post<{ Params: { id: string } }>(
@@ -508,10 +509,15 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
         targetType: 'library',
         targetId: library.id,
         ipAddress: request.ip,
-        metadata: { libraryName: library.name },
+        metadata: {
+          libraryName: library.name,
+          forceRescan: parsed.data.forceRescan,
+        },
       });
 
-      const scanPromise = scanManager.triggerScan(library.id, authCtx.user.id);
+      const scanPromise = scanManager.triggerScan(library.id, authCtx.user.id, {
+        forceRescan: parsed.data.forceRescan,
+      });
       if (parsed.data.waitForCompletion) {
         const completedRun = await scanPromise;
         return reply.status(200).send({ scanRun: completedRun });

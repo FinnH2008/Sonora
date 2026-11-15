@@ -454,4 +454,130 @@ describe('@sonora/scanner', () => {
     const artists = repos.catalog.listArtists();
     expect(artists.map((a) => a.name)).toContain('Daft Punk');
   });
+
+  it('reads folder sidecar metadata (.nfo, .cue, .info.json, .lrc) and arbitrary folder cover images on scan and forceRescan', async () => {
+    const library = repos.libraries.createLibrary({
+      name: 'Sidecar Metadata Library',
+      rootPath: mediaRoot,
+    });
+
+    const releaseDir = path.join(mediaRoot, 'ReleaseFolder');
+    fs.mkdirSync(releaseDir, { recursive: true });
+
+    const track1Path = path.join(releaseDir, '01_track_one.wav');
+    const track2Path = path.join(releaseDir, '02_track_two.wav');
+    writeSyntheticAudioFile(track1Path, {});
+    writeSyntheticAudioFile(track2Path, {});
+
+    // Write XML album.nfo + CUE sheet + per-track .info.json + .lrc + arbitrary image in folder
+    fs.writeFileSync(
+      path.join(releaseDir, 'album.nfo'),
+      `<?xml version="1.0" encoding="UTF-8"?>
+<album>
+  <title>Mezzanine</title>
+  <artist>Massive Attack</artist>
+  <year>1998</year>
+  <genre>Trip-Hop;Electronic</genre>
+</album>`,
+      'utf8',
+    );
+
+    fs.writeFileSync(
+      path.join(releaseDir, 'release.cue'),
+      `PERFORMER "Massive Attack"
+TITLE "Mezzanine"
+REM DATE 1998
+FILE "01_track_one.wav" WAVE
+  TRACK 01 AUDIO
+    TITLE "Angel"
+    PERFORMER "Massive Attack"
+`,
+      'utf8',
+    );
+
+    fs.writeFileSync(
+      path.join(releaseDir, '02_track_two.info.json'),
+      JSON.stringify({
+        track: 'Teardrop',
+        artist: 'Massive Attack',
+        album: 'Mezzanine',
+        track_number: 2,
+        release_year: 1998,
+      }),
+      'utf8',
+    );
+
+    fs.writeFileSync(
+      path.join(releaseDir, '01_track_one.lrc'),
+      '[00:01.00] You are my angel',
+      'utf8',
+    );
+
+    fs.writeFileSync(
+      path.join(releaseDir, 'scan_scan001.png'),
+      createSyntheticPngBuffer(),
+    );
+
+    const scanResult = await scanLibrary(repos, library.id, { coverCacheDir });
+    expect(scanResult.status).toBe('completed');
+    expect(scanResult.tracksAdded).toBe(2);
+
+    const tracks = repos.catalog
+      .listActiveTracks()
+      .sort((a, b) => (a.trackNumber ?? 99) - (b.trackNumber ?? 99));
+    expect(tracks).toHaveLength(2);
+    expect(tracks[0]?.title).toBe('Angel');
+    expect(tracks[0]?.trackNumber).toBe(1);
+    expect(tracks[0]?.coverArtPath).not.toBeNull();
+    expect(tracks[0]?.rawTags?.sidecarLyrics).toContain('You are my angel');
+
+    expect(tracks[1]?.title).toBe('Teardrop');
+    expect(tracks[1]?.trackNumber).toBe(2);
+
+    const albums = repos.catalog.listAlbums();
+    expect(albums).toHaveLength(1);
+    expect(albums[0]?.title).toBe('Mezzanine');
+    expect(albums[0]?.releaseYear).toBe(1998);
+    expect(albums[0]?.coverArtPath).not.toBeNull();
+
+    const artists = repos.catalog.listArtists();
+    expect(artists.map((a) => a.name)).toContain('Massive Attack');
+
+    const genres = repos.catalog.listGenresWithCounts();
+    expect(genres.map((g) => g.name)).toEqual(
+      expect.arrayContaining(['Trip-Hop', 'Electronic']),
+    );
+  });
+
+  it('parses CDATA .nfo tags and handles unclosed repeated XML tags without ReDoS', async () => {
+    const library = repos.libraries.createLibrary({
+      name: 'Adversarial NFO Library',
+      rootPath: mediaRoot,
+    });
+
+    const dir = path.join(mediaRoot, 'CdataAlbum');
+    fs.mkdirSync(dir, { recursive: true });
+    const wavPath = path.join(dir, 'track.wav');
+    writeSyntheticAudioFile(wavPath, {});
+
+    // Mix 30,000 unclosed <title> tags before valid CDATA-wrapped tags (~210 KiB)
+    const malformedPrefix = '<album>\n' + '<title>'.repeat(30_000);
+    const validNfo = `${malformedPrefix}
+  <title><![CDATA[Blue Lines &amp; Echoes]]></title>
+  <artist><![CDATA[Bristol Collective]]></artist>
+  <year>1991</year>
+</album>`;
+    fs.writeFileSync(path.join(dir, 'album.nfo'), validNfo, 'utf8');
+
+    const startedAt = Date.now();
+    const scanResult = await scanLibrary(repos, library.id, { coverCacheDir });
+    const elapsedMs = Date.now() - startedAt;
+
+    expect(scanResult.status).toBe('completed');
+    expect(scanResult.tracksAdded).toBe(1);
+    expect(elapsedMs).toBeLessThan(3000);
+    expect(repos.catalog.listArtists().map((a) => a.name)).toContain(
+      'Bristol Collective',
+    );
+  });
 });
