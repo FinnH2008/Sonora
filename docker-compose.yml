@@ -5,6 +5,8 @@ services:
       dockerfile: Dockerfile
     container_name: sonora
     restart: unless-stopped
+    # Für automatische DLNA/SSDP-Multicast-Erkennung im lokalen Netzwerk unter Linux-Docker:
+    # `ports:` auskommentieren und `network_mode: host` aktivieren (Bridge-Mode funktioniert direkt per Geräte-XML-URL).
     ports:
       - '${PORT:-3000}:3000'
     environment:
@@ -12,6 +14,11 @@ services:
       NODE_ENV: production
       HOST: 0.0.0.0
       PORT: 3000
+      DLNA_ENABLED: ${DLNA_ENABLED:-false}
+      DLNA_LAN_ONLY: ${DLNA_LAN_ONLY:-true}
+      DLNA_FRIENDLY_NAME: ${DLNA_FRIENDLY_NAME:-}
+      DLNA_ADVERTISE_HOST: ${DLNA_ADVERTISE_HOST:-}
+      DLNA_SSDP_PORT: ${DLNA_SSDP_PORT:-1900}
       DATABASE_PATH: /data/sonora.db
       MEDIA_ROOT: /music
       EXTRA_MEDIA_ROOTS: ${EXTRA_MEDIA_ROOTS:-}

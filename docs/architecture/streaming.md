@@ -68,3 +68,9 @@ For offline downloads and third-party OpenSubsonic clients that cannot run brows
 - **User-Scoped Access & Shell Safety**:
   - Built-in presets are available to any authenticated user; custom preset IDs (`<uuid>` or `custom:<uuid>`) are resolved strictly via `repos.audioPresets.getByIdForUser(id, userId)` so users can never render another user's custom preset.
   - `ffmpeg` is spawned with `shell: false` and explicit `string[]` arguments; user strings are never interpolated into filter expressions.
+
+## 7. DLNA / UPnP `MediaServer:1` Streaming (`dlna.ts`)
+
+- **Local-Network Access Guard**: Controlled by `DLNA_ENABLED` and `DLNA_LAN_ONLY` (live-configurable via `PUT /api/v1/admin/dlna/settings`). When `lanOnly` is enabled, HTTP `/dlna/*` requests and SSDP `M-SEARCH` queries from non-private/public IPs are rejected (`403 Forbidden`).
+- **Client-Browsable File-Type Filtering (`by-format` / `format:<codec>`)**: UPnP `ContentDirectory:1` places **`by-format` („Nach Dateityp“)** first in root container `0`, branching per codec (`FLAC`, `WAV`, `MP3`, `AAC / ALAC`, `Ogg Vorbis`, `Opus`) into codec-specific tracks, albums, and artists subtrees powered by SQLite codec filtering, plus UPnP `Search` parsing `res@protocolInfo` MIME/codec filters.
+- **Seekable DLNA Media Delivery**: `GET /dlna/stream/:trackIdOrFile` delegates to `serveTrackStream` with `transferMode.dlna.org: Streaming`, `contentFeatures.dlna.org` (`DLNA.ORG_OP=01`), RFC 9110 `206 Partial Content` byte ranges, and on-demand Phase-2 enrichment prioritization.

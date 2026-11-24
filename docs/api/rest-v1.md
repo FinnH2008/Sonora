@@ -2,9 +2,10 @@
 
 ## 1. Overview
 
-Sonora exposes its primary JSON REST API under `/api/v1`. Every endpoint (except `GET /api/v1/openapi.json`) requires authentication via either:
+Sonora exposes its primary JSON REST API under `/api/v1`. Every endpoint (except `GET /api/v1/openapi.json` and public `/api/v1/party/:inviteCode/*` guest routes) requires authentication via either:
 
 - `sonora_session` (`HttpOnly`, `SameSite=Lax` cookie),
+- `X-Sonora-Session: <session_token>` header (cookie-less LAN fallback),
 - `Authorization: Bearer <api_key>`, or
 - `X-API-Key: <api_key>` (plus `?apiKey=<api_key>` on media stream and cover art routes).
 
@@ -33,29 +34,53 @@ Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/
 
 ## 4. Endpoints Summary
 
-### Library Catalog, Folders & Search
+### Library Catalog, Folders, Discovery Hubs, Radios & Search
 
-- `GET /api/v1/libraries`: Lists enabled audio libraries with public track and album counts (`LibraryPublicSummary`).
+- `GET /api/v1/libraries`: Lists enabled audio libraries with public track and album counts (`PublicLibrarySummarySchema`, omitting host `rootPath` for non-admin privacy).
+- `GET /api/v1/library/ingest-status`: Returns real-time 2-phase ingest and Phase-2 metadata enrichment telemetry (`running`, `scanRunning`, `discoveredCount`, `enrichedCount`, `failedCount`, `totalActiveTracks`, `currentTrackId`, `currentTrackTitle`).
 - `GET /api/v1/folders?libraryId=&path=`: Browses relative directory hierarchies and active tracks for an enabled library (`FolderBrowseResponse`).
-- `GET /api/v1/artists`: Paginated list of artists (supports `?libraryId=`, `?q=`, `?sortBy=`).
-- `GET /api/v1/artists/:id`: Artist metadata, albums, and tracks.
-- `GET /api/v1/albums`: Paginated list of albums (optional `?artistId=`, `?genreId=`, `?libraryId=`, `?q=`, `?year=`, `?isCompilation=`, `?sortBy=` filters).
-- `GET /api/v1/albums/:id`: Album metadata, ordered album-artist credits, and tracks ordered by disc and track number.
-- `GET /api/v1/tracks`: Paginated list of active tracks (optional `?albumId=`, `?artistId=`, `?genreId=`, `?libraryId=`, `?q=`, `?sortBy=` filters).
-- `GET /api/v1/tracks/:id`: Track metadata, ordered artist credits (`main`, `featured`, `composer`, `remixer`), and genres.
+- `GET /api/v1/discover/hubs?libraryId=`: Returns personalized and catalog-wide discovery hubs (`recentlyAddedAlbums`, `mostPlayedTracks`, `forgottenGems`, `moodHubs`, `decades`, `genres`, `collections`).
+- `GET /api/v1/artists`: Paginated list of artists (supports `?libraryId=`, `?codec=flac|mp3|aac|vorbis|opus|wav`, `?q=`, `?sortBy=`).
+- `GET /api/v1/artists/:id`: Artist metadata (including `bio`, `imagePath`, `metadataLockedFields`), albums, and tracks.
+- `GET /api/v1/artists/:id/similar?limit=<1..50>`: Finds acoustically and stylistically similar artists using 24-D embedding centroids and shared genre overlap.
+- `GET /api/v1/artists/:id/radio?limit=<1..100>`: Generates an Artist Radio queue blending the seed artist's tracks with acoustically similar catalog tracks.
+- `PATCH /api/v1/artists/:id/metadata`: Admin-only `:ro`-safe artist metadata overlay editor (`name`, `sortName`, `bio`, `lockedFields`) stored in SQLite and preserved across rescans.
+- `GET /api/v1/albums`: Paginated list of albums (optional `?artistId=`, `?genreId=`, `?libraryId=`, `?codec=flac|mp3|aac|vorbis|opus|wav`, `?q=`, `?year=`, `?releaseType=album|ep|single|live|compilation|soundtrack`, `?isCompilation=`, `?sortBy=` filters).
+- `GET /api/v1/albums/:id`: Album metadata (including `releaseType` and `metadataLockedFields`), ordered album-artist credits, and tracks ordered by disc and track number.
+- `PATCH /api/v1/albums/:id/metadata`: Admin-only `:ro`-safe album metadata overlay editor (`title`, `sortTitle`, `releaseYear`, `releaseType`, `isCompilation`, `lockedFields`) preserved across rescans.
+- `GET /api/v1/codecs?libraryId=`: Lists indexed audio codecs (`flac`, `wav`, `mp3`, `aac`, `opus`, `vorbis`) with display labels, active track counts, and album counts.
+- `GET /api/v1/tracks`: Paginated list of active tracks (optional `?albumId=`, `?artistId=`, `?genreId=`, `?libraryId=`, `?codec=flac|mp3|aac|vorbis|opus|wav`, `?q=`, `?sortBy=` filters).
+- `GET /api/v1/tracks/:id`: Track metadata (including `metadataStatus`, `metadataLockedFields`, and 64-bin `waveformPeaks`), ordered artist credits (`main`, `featured`, `composer`, `remixer`), and genres.
+- `PATCH /api/v1/tracks/:id/metadata`: Admin-only `:ro`-safe track metadata overlay editor (`title`, `albumTitle`, `artistName`, `trackNumber`, `discNumber`, `releaseYear`, `genres`, `lockedFields`) preserved across rescans.
 - `GET /api/v1/tracks/:id/features`: Extracted audio features (`bpm`, `musicalKey`, `musicalScale`, `keyStrength`, `loudnessLufs`, `dynamicRangeDb`, `danceability`, `energy`, `valence`, `acousticness`, `spectralCentroidHz`) and 24-dimensional unit `L2` embedding vector.
-- `GET /api/v1/tracks/:id/lyrics?refresh=true|false`: Resolves synchronized (`LRC`) or plain lyrics in priority order: (1) embedded audio tags (`USLT`/`SYLT`/`LYRICS`/`TXXX:LYRICS`), (2) sidecar `.lrc`, `.txt`, or `.info.json` files inside the library root with `fs.realpathSync` containment checks, and (3) external LRCLIB (`GET /api/get`) using a polite `User-Agent` and SQLite cache (`track_lyrics_cache`).
+- `POST /api/v1/tracks/features/batch`: Batch lookup of `TrackAudioFeatures` for up to 200 `trackIds` (`{ items: Record<string, TrackAudioFeatures | null> }`).
+- `GET /api/v1/tracks/:id/lyrics?refresh=true|false`: Resolves synchronized (`LRC`) or plain lyrics in strict embedded-first priority order: (1) embedded audio tags (`USLT`/`SYLT`/`LYRICS`/`TXXX:LYRICS`, pre-cached during Phase-2 enrichment), (2) sidecar `.lrc`, `.txt`, or `.info.json` files inside the library root with `fs.realpathSync` containment checks, and (3) external LRCLIB (`GET /api/get`) using a polite `User-Agent` and SQLite cache (`track_lyrics_cache`).
 - `GET /api/v1/tracks/:id/similar?limit=<1..50>`: Nearest-neighbor tracks ranked by cosine similarity on the 24-D audio embeddings with human-readable `matchReasons`.
 - `GET /api/v1/tracks/:id/radio?limit=<1..100>`: Generates a Track Radio queue starting with the seed track followed by artist-diversified nearest-neighbor tracks.
 - `GET /api/v1/albums/:id/radio?limit=<1..100>`: Generates an Album Radio queue from the album's 24-D centroid embedding with artist diversity interleaving.
-- `POST /api/v1/mix/build`: Builds a custom multi-artist / multi-album mix (`artistIds`, `albumIds`, `discoveryRatio`, `orderMode`, `limit`).
 - `GET /api/v1/genres`: Genres with active track and album counts (`id`, `name`, `trackCount`, `albumCount`).
+- `GET /api/v1/genres/:id/radio?limit=<1..100>`: Generates a Genre Radio queue ranked by acoustic centroid proximity and artist diversity.
+- `GET /api/v1/radio/decade/:decade?limit=<1..100>`: Generates a Decade Radio queue (e.g., `/api/v1/radio/decade/2020`) for tracks released in the target decade (`1800–2100`).
+- `POST /api/v1/mix/build`: Builds a custom multi-artist / multi-album mix (`artistIds`, `albumIds`, `discoveryRatio`, `orderMode`, `limit`).
+- `POST /api/v1/mix/journey`: Computes a **Sonic Journey** (`{ startTrackId, endTrackId, steps }`) interpolating intermediate tracks along the 24-D audio embedding path from start to destination.
 - `GET /api/v1/search?q=<query>&limit=<1..100>&libraryId=`: Full-text search across tracks (SQLite FTS5 `tracks_fts`), albums, and artists, optionally scoped to a single library.
 
-### Multi-User Playlists & Rule-Based Smart Playlists
+### Curated Collections (`Sammlungen`)
+
+- `GET /api/v1/collections`: Lists curated collections owned by the authenticated user plus public collections (`isPublic: true`).
+- `POST /api/v1/collections`: Creates a new curated collection (`{ name, description?, isPublic? }`).
+- `GET /api/v1/collections/:id`: Returns collection metadata and ordered items hydrated with `album`, `artist`, or `track` entities.
+- `PATCH /api/v1/collections/:id` & `DELETE /api/v1/collections/:id`: Updates or deletes a collection (owner only).
+- `POST /api/v1/collections/:id/items`: Adds an `{ entityType: 'album' | 'artist' | 'track', entityId }` item to the collection.
+- `PUT /api/v1/collections/:id/items/order`: Atomically reorders collection item IDs (`{ itemIds }`).
+- `DELETE /api/v1/collections/:id/items/:itemId`: Removes an item from a collection.
+
+### Multi-User Playlists, M3U8 Import/Export & Rule-Based Smart Playlists
 
 - `GET /api/v1/playlists`: Lists playlists owned by the authenticated user plus public playlists (`isPublic: true`).
 - `POST /api/v1/playlists`: Creates a new playlist owned by the authenticated user.
+- `POST /api/v1/playlists/import-m3u`: Parses an M3U/M3U8 file payload (`{ name, m3uContent, description?, isPublic? }`), matches relative paths, filenames, and `#EXTINF` `Artist - Title` entries against active catalog tracks, creates the playlist, and returns `{ playlist, matchedCount, unmatchedLines }`.
+- `GET /api/v1/playlists/:id/export.m3u8`: Exports an accessible playlist as a standard UTF-8 `#EXTM3U` / `#EXTINF` `.m3u8` file (`Content-Type: audio/x-mpegurl; charset=utf-8`, `Content-Disposition: attachment`).
 - `GET /api/v1/playlists/:id`: Returns playlist metadata and ordered track entries (accessible to owner or when `isPublic: true`).
 - `PATCH /api/v1/playlists/:id`: Updates `name`, `description`, or `isPublic` (owner only).
 - `DELETE /api/v1/playlists/:id`: Deletes a playlist (owner only).
@@ -117,16 +142,29 @@ Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/
 - `DELETE /api/v1/audio-presets/:id`: Deletes a user-owned custom audio preset (owner only).
 - `GET /api/v1/tracks/:id/render?preset=<id>&format=mp3|opus|aac|flac|wav&bitrate=<32..320>&intensity=<0..1>&download=1`: Renders a track through the specified built-in or user-owned custom audio effect preset using `ffmpeg` into a size-limited LRU disk cache (`RENDER_CACHE_DIR`) behind a bounded job queue (`MAX_CONCURRENT_RENDERS`, `MAX_RENDER_QUEUE_SIZE`), and serves the seekable derived file with full HTTP `Range: bytes=...` (`206 Partial Content`), `X-Sonora-Render-Cache: HIT|MISS`, and optional `Content-Disposition: attachment` headers.
 
-### Cover Art
+### Audio Streaming, Original Download & Cover Art
 
-- `GET /api/v1/cover/:id?size=128|256|512|original`: Resolves `:id` as an album ID or track ID, verifies path containment inside `COVER_CACHE_DIR` via `fs.realpathSync`, and streams the cached cover art image with `ETag` and `304 Not Modified` support.
+- `GET /api/stream/:trackId?format=raw|flac|hires|opus|mp3|aac&maxBitrate=<32..9216>&download=1`: Streams or transcodes an active track with HTTP `206 Partial Content` byte-range support, ReplayGain headers (`X-ReplayGain-*`), on-demand priority Phase-2 enrichment (`prioritizeTrack`), and optional original/derived file download (`?download=1` -> `Content-Disposition: attachment`).
+- `GET /api/v1/cover/:id?size=128|256|512|original`: Resolves `:id` as an album ID, track ID, or artist ID, verifies path containment inside `COVER_CACHE_DIR` via `fs.realpathSync`, and streams the cached cover art image with `ETag` and `304 Not Modified` support.
 
-### Admin Control (`requireAdmin`)
+### Admin Control (`requireAdmin`) & Per-User Library Permissions
+
+Catalog, search, folder, codec, discovery hub, radio, mix, smart playlist, HTTP audio stream/render, cover art (`/api/v1/cover/:id`), and OpenSubsonic (`/rest/*`) endpoints enforce each user's configured library permissions (`libraryAccessMode: 'all' | 'restricted'`), returning `403 Forbidden` (or OpenSubsonic error `50`) for entities belonging exclusively to unassigned libraries.
+
+- `GET /api/admin/users`, `GET /api/admin/users/:id/libraries`, & `PUT /api/admin/users/:id/libraries`: List users with their active `libraryAccessMode` / `allowedLibraryIds` and inspect or update per-user library restrictions (`{ mode: 'all' | 'restricted', libraryIds }` — administrator accounts always retain `'all'` access).
 
 - `GET /api/v1/admin/fs/roots`: Discovers configured media roots (`MEDIA_ROOT`, `EXTRA_MEDIA_ROOTS`), container mount candidates (`/music`, `/media`, `/mnt` and readable subdirectories), permission status (`exists`, `readable`, `errorCode` for `EACCES`/`EPERM`), audio file counts, and already connected library IDs.
 - `GET /api/v1/admin/fs/browse?root=<rootIdOrPath>&path=<subpath>`: Browses directories inside any allowed mounted root or registered library with `fs.realpathSync` containment checks and recursive audio file counts.
-- `GET /api/v1/admin/libraries`, `POST /api/v1/admin/libraries`, `PATCH /api/v1/admin/libraries/:id`, & `DELETE /api/v1/admin/libraries/:id`: List, idempotently register (with optional `autoScan`), enable/disable, and delete library root directories (cleaning up associated tracks, `tracks_fts` entries, and orphaned albums/artists/genres).
-- `POST /api/v1/admin/libraries/:id/scan`: Triggers an incremental (or `{ forceRescan: true }` full metadata/sidecar/cover re-read) library scan via `BackgroundScanManager` and logs `admin.scan_triggered` to `audit_log`.
+- `GET /api/v1/admin/libraries`, `POST /api/v1/admin/libraries`, `PATCH /api/v1/admin/libraries/:id`, & `DELETE /api/v1/admin/libraries/:id`: List (including full `rootPath`), idempotently register (with optional `autoScan`), enable/disable, and delete library root directories (cleaning up associated tracks, `tracks_fts` entries, and orphaned albums/artists/genres).
+- `POST /api/v1/admin/libraries/:id/scan`: Triggers a 2-phase incremental (or `{ forceRescan: true }` full metadata/sidecar/cover re-read preserving `metadataLockedFields`) library scan via `BackgroundScanManager` and logs `admin.scan_triggered` to `audit_log`.
 - `GET /api/v1/admin/scans` & `GET /api/v1/admin/scans/:id`: Inspect scan run history, active scan progress, live Auto-Sync watcher/schedule status (`syncStatus`), and per-file scan errors.
-- `GET /api/v1/admin/analysis/status`, `POST /api/v1/admin/analysis/start`, & `POST /api/v1/admin/analysis/pause`: Inspect, trigger/resume, and pause background audio feature & embedding analysis.
+- `GET /api/v1/admin/enrichment/status`: Returns Phase-2 background metadata & cover enrichment progress (`running`, `discoveredCount`, `enrichedCount`, `failedCount`, `totalActiveTracks`, `currentTrackId`, `currentTrackTitle`).
+- `GET /api/v1/admin/analysis/status`, `POST /api/v1/admin/analysis/start`, & `POST /api/v1/admin/analysis/pause`: Inspect, trigger/resume, and pause background audio feature, 24-D embedding & 64-bin waveform analysis.
+- `GET /api/v1/admin/webhooks`, `POST /api/v1/admin/webhooks`, `PATCH /api/v1/admin/webhooks/:id`, & `DELETE /api/v1/admin/webhooks/:id`: Manage SSRF-validated outbound HTTPS webhooks (`events`: `track.play`, `track.scrobble`, `scan.completed`) with redacted secrets (`hasSecret: true`) and HMAC-SHA256 `X-Sonora-Signature` delivery.
+- `GET /api/v1/admin/dlna/status` & `PUT /api/v1/admin/dlna/settings`: Inspect and live-configure the DLNA / UPnP `MediaServer:1` (`enabled`, `lanOnly`, `friendlyName`, `advertiseHost`, SSDP status, and indexed codec summaries).
 - `GET /api/v1/admin/settings` & `PUT /api/v1/admin/settings/:key`: Inspect and update server settings (`setup.locked` is protected from modification; sensitive keys like `ai.api_key` and keys ending in `.api_key`, `.apikey`, `.token`, `.secret`, or `.password` are redacted case-insensitively on `GET`/`PUT`; `scan.watcher_enabled` and `scan.schedule_interval_minutes` configure live `LibrarySyncService`; `ai.*` configures optional local LLM playlists).
+
+### DLNA / UPnP MediaServer:1 (`/dlna/*`)
+
+- `GET /dlna/device.xml`, `GET /dlna/scpd/{content-directory,connection-manager}.xml`, `POST /dlna/control/{content-directory,connection-manager}`: UPnP `MediaServer:1` (`DMS-1.50`) discovery, connection protocol negotiation, and `ContentDirectory:1` Browse/BrowseMetadata/Search led by `by-format` („Nach Dateityp“) for per-codec filtering (`FLAC`, `WAV`, `MP3`, `AAC`, `Opus`, `Vorbis`). Restricted to private/LAN client IPs when `DLNA_LAN_ONLY=true`.
+- `GET /dlna/stream/:trackIdOrFile` & `GET /dlna/cover/:entityId`: Seekable HTTP `206` lossless DLNA audio streaming (with `transferMode.dlna.org`, `contentFeatures.dlna.org`, and on-demand priority Phase-2 enrichment) and resized cover artwork delivery.

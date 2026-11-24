@@ -100,7 +100,7 @@ _(When binding `./data:/data` directly instead of the default named `sonora_data
 ### 4.1 Structured JSON Logs (`Pino`)
 
 - Controlled via `LOG_LEVEL` (`fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`; default `info`).
-- Sensitive headers (`authorization`, `cookie`, `x-api-key`, `set-cookie`) are automatically redacted as `"[REDACTED]"`.
+- Sensitive request and response headers (`authorization`, `cookie`, `x-api-key`, `x-sonora-session`, `set-cookie`) as well as sensitive URL query parameters (`sessionToken`, `apiKey`, `p`, `t`, `s`, `invitationToken`, `setupToken`) are automatically redacted as `"[REDACTED]"` via `redactSensitiveUrlQuery`.
 
 ### 4.2 Optional Prometheus Metrics (`GET /metrics`)
 

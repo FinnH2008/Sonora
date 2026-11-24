@@ -71,16 +71,16 @@ Dieses Dokument definiert die verbindliche Design-Sprache für **Sonora** (orien
 
 1. **Einklappbare Frosted-Glass-Sidebar links (`StudioSidebar`, `264px` / `80px` per `⌘B`)**:
    - Reicht auf Desktop (`lg+`) von ganz oben bis zur unteren Player-Leiste (`bottom-20`).
-   - Enthält oben das **Sonora**-Emblem, den schnellen **Befehlspaletten-Trigger (`⌘K`)**, die drei klaren Gruppen (_Entdecken_: Start, Suche · _Mediathek_: Alben, Künstler, Ordner, Titel, Playlists, Hörverlauf · _Live & Studio_: Party-Modus, Admin Remote, optional Admin Studio), Katalogzähler sowie eine kompakte **„Jetzt läuft“**-Live-Vorschau.
-2. **Ruhige obere Leiste (`StudioTopbar`) & kontextbezogener Mediathek-Umschalter**:
-   - Oben links Vor-/Zurück-Chevrons und animierter Breadcrumb-Pfad (mit direktem Klick zurück aus Album-/Künstlerdetails); auf Mobilgeräten kompakte Direkt-Suche; oben rechts Befehle-Kapsel (`⌘K`), Design-Umschalter und das runde **Profilmenü** (Konto & API-Schlüssel, Admin Studio, Sync, Befehlspalette `⌘K`, Tastenkürzel `?`, Abmelden).
+   - Enthält oben das **Sonora**-Emblem, den schnellen **Befehlspaletten-Trigger (`⌘K`)**, die drei klaren Gruppen (_Entdecken_: Start, Suche · _Mediathek_: Alben, Künstler, Sammlungen, Ordner, Titel, Playlists, Hörverlauf · _Live & Studio_: ein einziger vereinheitlichter **Party & Remote**-Eintrag ohne doppelte Navigationspfade sowie optional Admin Studio), Katalogzähler sowie eine kompakte **„Jetzt läuft“**-Live-Vorschau.
+2. **Ruhige obere Leiste (`StudioTopbar`), Live-Ingest-Indikator & kontextbezogener Mediathek-Umschalter**:
+   - Oben links Vor-/Zurück-Chevrons und animierter Breadcrumb-Pfad (mit direktem Klick zurück aus Album-/Künstlerdetails); während laufender 2-Phasen-Scans oder Hintergrund-Enrichments erscheint eine dezente, nicht blockierende Live-Fortschrittskapsel (`GET /api/v1/library/ingest-status`); auf Mobilgeräten kompakte Direkt-Suche; oben rechts Befehle-Kapsel (`⌘K`), Design-Umschalter und das runde **Profilmenü** (Konto & API-Schlüssel, Admin Studio, Sync, Befehlspalette `⌘K`, Tastenkürzel `?`, Abmelden).
    - Bei mehr als einer Mediathek erscheint in Katalog-/Playlist-/Verlaufsansichten die **`LibrarySwitcherBar`** (inkl. direktem Ordner-Sprung).
 3. **Globale Befehlspalette (`CommandPalette`, `⌘K` / `Strg+K`) & Tastenkürzel (`ShortcutsHelpDialog`, `?`)**:
    - Barrierefreie `role="dialog"`-Overlays mit Fokusfalle und `Escape`-Schließen, ohne darunter geöffnete Ansichten versehentlich zu schließen.
    - Die Befehlspalette durchsucht lokal und per Live-API Titel, Alben, Künstler, alle **12 Studio-Klangprofile**, Studio-Aktionen (`A/B-Bypass`, `Signalpfad`, `Dark/Light`, `Vollbild`) sowie direkt erkannte **`?party=CODE`** / **`party:CODE`**-Einladungen.
 4. **Feste Liquid-Glass Player-Leiste (`MiniPlayer`, `h-20`) & Mobile Bottom Tabs (`StudioMobileBottomTabs`)**:
-   - Schließt bündig am unteren Rand ab, unterstützt Dual-Deck-Equal-Power-Crossfade, direkte Favoriten-/Shuffle-/Repeat-/Lautstärke-Steuerung sowie Schnellzugriff auf **Signalpfad & Schlaf-Timer (`SignalPathPopover`)**, **Lyrics**, **Warteschlange**, **Audio FX** und den **Vollbild-Player**.
-   - Alle Track-Listen nutzen das einheitliche mobile und Desktop-sichere **`TrackActionSheet`** (`···`).
+   - Schließt bündig am unteren Rand ab, unterstützt Dual-Deck-Equal-Power-Crossfade, direkte Favoriten-/Shuffle-/Repeat-/Lautstärke-Steuerung, **ReplayGain-Modi (`Aus` / `Titel` / `Album`)**, **Wiedergabegeschwindigkeit (`0.5×–2.0×`)** sowie Schnellzugriff auf **Signalpfad & Schlaf-Timer (`SignalPathPopover`)**, **Lyrics**, **Warteschlange**, **Audio FX (10-Band-EQ & 12 Studio-FX)** und den **Vollbild-Player**.
+   - Alle Track-Listen nutzen das einheitliche mobile und Desktop-sichere **`TrackActionSheet`** (`···`) inkl. Original-Datei-Download (`?download=1`), PWA-Offline-Speicherung (`sonora-offline-audio-v1`), Sammlungs-Zuordnung und `:ro`-sicherem Metadaten-Overlay-Editor (`MetadataEditSheet` mit Feldsperren für Admins).
 
 ---
 
@@ -91,22 +91,24 @@ Dieses Dokument definiert die verbindliche Design-Sprache für **Sonora** (orien
     1. **Cover**: Großes, frei schwebendes Album-Cover mit Play/Pause-Skalierung und weichem Lichtschimmer.
     2. **Plattenspieler (`VinylTurntableStage`)**: Rotierender Vinyl-Teller mit Rillen, Mittel-Label-Cover und schwenkendem Tonarm passend zum Wiedergabestatus.
     3. **Live-Spektrum (`SpectrumCanvas`)**: Hi-DPI-Canvas mit 48-Band-FFT-Balken und feiner Oszilloskop-Wellenform direkt aus den Web-Audio-Analysator-Daten.
-    - Darunter: Songtitel, Künstler, Favoriten-Herz, Scrubber mit vergangener/verbleibender Zeit (`-02:14`), Transport-Steuerung und Lautstärke-Regler.
+    - Darunter: Songtitel, Künstler, Favoriten-Herz, interaktive **64-Bin Waveform Seekbar (`WaveformSeekbar`)** mit vergangener/verbleibender Zeit (`-02:14`), ReplayGain-/Geschwindigkeits-Anzeige, Transport-Steuerung und Lautstärke-Regler.
   - **Rechte Spalte (`Lyrics` · `Warteschlange` · `Audio FX`)**:
-    1. **Live-Lyrics (`LyricsPanel`)**: Große, weich scrollende Liedtext-Zeilen, optional manuell über LRCLIB nachladbar.
+    1. **Live-Lyrics (`LyricsPanel`)**: Große, weich scrollende Liedtext-Zeilen (Embedded-First vor `.lrc`-Sidecar & LRCLIB), optional manuell über LRCLIB nachladbar.
     2. **Warteschlange (`QueuePanel`)**: Kommende Titel inkl. Verschieben, Entfernen, Leeren und Crossfade-Vorschau.
-    3. **Audio FX / DSP Studio (`EffectsStudioPanel`)**: Zwei-Stufen-Oberfläche (**Einfach** mit 12 Klangprofilen, Intensität & A/B-Bypass vs. **Pro** mit interaktiver 5-Punkt-EQ-SVG-Bühne inkl. Pfeiltasten-Steuerung & `Pos1`-Reset, Parameter-Reglern und eigenen gespeicherten Presets).
+    3. **Audio FX / DSP Studio (`EffectsStudioPanel`)**: Zwei-Tab-Werkbank (**10-Band-EQ** mit `32 Hz–16 kHz`-Oktavbändern, Preamp, 10 integrierten EQ-Profilen & interaktiver SVG-Kurve vs. **Studio-FX (12)** mit 12 Klangprofilen, Intensität, A/B-Bypass, Parameter-Feinreglern, interaktiver 5-Punkt-EQ-SVG-Bühne inkl. Pfeiltasten-Steuerung & `Pos1`-Reset sowie eigenen gespeicherten Presets).
 
 ---
 
-## 6. iPhone Party-Modus (QR-Code), Admin Remote & Musik-Analyse
+## 6. Party & Remote, Discovery Hubs, Sammlungen & `:ro`-Metadaten-Editor
 
 - **Vereinheitlichtes Party- & Remote-Studio (`JamView` + `HostSessionCockpit`)**:
-  - Gemeinsame Daten- und Aktionsbasis für **Party-Modus** (QR-Code, Direkt-/Freigabe-Regeln, Gast-Kontingente, Cooldown-Timer, Wunsch-Eingang) und **Admin Remote** (Master-Transport, Scrubber, Lautstärke, DSP-Preset-Schnellwahl, Warteschlangen-Steuerung).
+  - Ein einziger Navigationspunkt **Party & Remote** bündelt den **Party-Modus** (QR-Code, Direkt-/Freigabe-Regeln, Gast-Kontingente, Cooldown-Timer, Wunsch-Eingang) und das **Admin Remote** (Master-Transport, Scrubber, Lautstärke, DSP-Preset-Schnellwahl, Warteschlangen-Steuerung) über einen direkten In-View-Umschalter.
 - **Mobile Party-Gastansicht (`/?party=<CODE>`, `PartyGuestMobileView`)**:
   - Optimiert für Smartphone-Displays ohne Anmeldepflicht (`min-h-[100dvh]`, Safe-Area-Insets, Touch-Ziele `>= 44px`, sauber isolierte Gast-Session ohne Zurück-Button für nicht angemeldete Gäste).
-- **Playlists & Hörverlauf**:
-  - **`StandardPlaylistsTab`**: Stimmungs- & Tempo-Verlauf-Sparkline (`buildPlaylistFlowProfile`) plus Camelot-Rad-gestütztes **„Harmonisch sortieren“** (`sortPlaylistEntriesHarmonically`).
+- **Discovery Hubs, Radios, Sammlungen & Sonic Journey**:
+  - **`HomeCatalogView` & `CollectionsView`**: Kuratierte **Sammlungen (`Sammlungen`)** für Alben, Künstler und Titel, Discovery-Shelves (`Neu hinzugefügt`, `Vergessene Schätze wiederentdecken`, `Stimmungs-Hubs`, `Jahrzehnte-Hubs`) sowie 1-Klick **Track-, Album-, Künstler-, Genre- & Jahrzehnt-Radios**.
+  - **`StandardPlaylistsTab`**: **M3U/M3U8-Import & -Export**, **Sonic Journey** (24-D-Klangreise zwischen Start- und Ziel-Track), Stimmungs- & Tempo-Verlauf-Sparkline (`buildPlaylistFlowProfile`) plus Camelot-Rad-gestütztes **„Harmonisch sortieren“** (`sortPlaylistEntriesHarmonically`).
+  - **`MetadataEditSheet` (`:ro`-sicherer Metadaten-Overlay-Editor)**: Admins bearbeiten Titel-, Album- (`releaseType`: Album/EP/Single/Live/Compilation/Soundtrack) und Künstler-Metadaten (`bio`, `sortName`) direkt in SQLite mit expliziten Feldsperren (`metadataLockedFields`), die bei jedem Rescan erhalten bleiben.
   - **`PlayHistoryStatsView`**: 24-Stunden-Aktivitäts-Heatmap (lokale Zeitzonen-Umrechnung), Jahresrückblick mit wählbarem Jahr, Top-Künstler/-Alben/-Genres und ListenBrainz-Scrobble-Status.
 
 ---

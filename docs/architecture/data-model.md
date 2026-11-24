@@ -2,7 +2,7 @@
 
 This document defines the relational SQLite data model for Sonora, covering multi-user authentication, role-based access control, library roots, normalized multi-artist/album-artist catalog metadata, incremental scan tracking with soft deletion, user-owned playlists, favorites, playback history, system settings, and security audit logging.
 
-> **Status**: Implemented across forward-only SQLite migrations `001`–`008` in `packages/db/migrations/` and modular repositories in `packages/db/src/repositories/`. Core tables (`roles` through `audit_log`) originated in `002_domain_schema.sql`; subsequent migrations added `track_audio_features` (`003`), `smart_playlists` & `user_track_ratings` (`004`), `track_lyrics_cache` & `scrobble_queue` (`005`), `jam_sessions` (`006`), `user_audio_presets` (`007`), and `user_track_progress`, `user_play_queues` & catalog/library indexes (`008_plex_parity.sql`).
+> **Status**: Implemented across forward-only SQLite migrations `001`–`010` in `packages/db/migrations/` and modular repositories in `packages/db/src/repositories/`. Core tables (`roles` through `audit_log`) originated in `002_domain_schema.sql`; subsequent migrations added `track_audio_features` (`003`), `smart_playlists` & `user_track_ratings` (`004`), `track_lyrics_cache` & `scrobble_queue` (`005`), `jam_sessions` (`006`), `user_audio_presets` (`007`), `user_track_progress`, `user_play_queues` & catalog/library indexes (`008_plex_parity.sql`), 2-phase ingest status (`metadata_status`, `metadata_error`), `:ro`-safe metadata overlay locks (`metadata_locked_fields_json`), 64-bin `waveform_peaks_json`, album `release_type`, artist `bio`/`image_path`, curated `collections` & `collection_items`, and SSRF-protected `webhooks` (`009_ingest_and_plex_jellyfin_parity.sql`), and per-user library access control (`users.library_access_mode` & `user_library_access` in `010_user_library_access.sql`).
 
 ---
 
@@ -10,6 +10,8 @@ This document defines the relational SQLite data model for Sonora, covering mult
 
 ```mermaid
 erDiagram
+  users ||--o{ user_library_access : "scopes"
+  libraries ||--o{ user_library_access : "grants"
   roles ||--o{ users : "assigns role"
   users ||--o{ sessions : "authenticates via"
   users ||--o{ api_keys : "owns hashed"
@@ -56,11 +58,18 @@ erDiagram
     TEXT username UK "COLLATE NOCASE"
     TEXT password_hash "Argon2id PHC string"
     TEXT role_name FK "REFERENCES roles(name)"
+    TEXT library_access_mode "all | restricted"
     INTEGER is_active "1 = active, 0 = disabled"
     INTEGER failed_login_count "rate-limit backoff counter"
     TEXT locked_until "ISO-8601 lockout timestamp"
     TEXT created_at
     TEXT updated_at
+  }
+
+  user_library_access {
+    TEXT user_id PK,FK "ON DELETE CASCADE"
+    TEXT library_id PK,FK "ON DELETE CASCADE"
+    TEXT created_at
   }
 
   sessions {
@@ -113,6 +122,9 @@ erDiagram
     TEXT normalized_name "Lowercase NFC normalized key"
     TEXT sort_name
     TEXT mbid "MusicBrainz Artist ID (nullable)"
+    TEXT bio "Optional biography / artist.nfo overlay"
+    TEXT image_path "Cached artist image path"
+    TEXT metadata_locked_fields_json "JSON array of locked overlay fields"
     TEXT created_at
     TEXT updated_at
   }
@@ -125,11 +137,13 @@ erDiagram
     TEXT album_artist_id FK "REFERENCES artists(id) ON DELETE SET NULL"
     INTEGER release_year
     INTEGER is_compilation "0 or 1"
+    TEXT release_type "album | ep | single | live | compilation | soundtrack"
     TEXT mbid "MusicBrainz Release ID (nullable)"
     TEXT mb_release_group_id "MusicBrainz Release Group ID (nullable)"
     TEXT cover_art_path "Cached cover path"
     REAL replaygain_album_gain "dB"
     REAL replaygain_album_peak
+    TEXT metadata_locked_fields_json "JSON array of locked overlay fields"
     TEXT created_at
     TEXT updated_at
   }
@@ -167,6 +181,10 @@ erDiagram
     REAL replaygain_album_peak
     TEXT raw_tags_json "JSON object of additional tags"
     TEXT cover_art_path
+    TEXT metadata_status "discovered | enriched | failed"
+    TEXT metadata_error "Nullable enrichment error message"
+    TEXT metadata_locked_fields_json "JSON array of locked overlay fields"
+    TEXT waveform_peaks_json "JSON array of 64 normalized waveform peaks"
     TEXT deleted_at "Nullable ISO-8601 for soft deletion"
     TEXT created_at
     TEXT updated_at
@@ -272,7 +290,10 @@ erDiagram
 - **`users`**:
   - `username TEXT NOT NULL UNIQUE COLLATE NOCASE`: Prevents duplicate accounts differing only by letter case.
   - `password_hash TEXT NOT NULL`: Stores the Argon2id PHC string (`$argon2id$v=19$m=19456,t=2,p=1$...`).
+  - `library_access_mode TEXT NOT NULL DEFAULT 'all' CHECK (library_access_mode IN ('all', 'restricted'))`: Controls whether a standard user can access all enabled libraries or only those explicitly mapped in `user_library_access` (`admin` accounts always retain full access).
   - `failed_login_count INTEGER NOT NULL DEFAULT 0` and `locked_until TEXT`: Persist login rate-limit and backoff state across server restarts.
+- **`user_library_access`**:
+  - Junction table `(user_id, library_id, created_at)` with `PRIMARY KEY (user_id, library_id)` and `ON DELETE CASCADE` foreign keys, indexed by `idx_user_library_access_library (library_id)`.
 - **`sessions`**:
   - Web browser sessions backed by `HttpOnly`, `SameSite=Lax`, `Secure` cookies.
   - Only `token_hash` (SHA-256 hex digest of the opaque session token) is stored.
@@ -283,7 +304,7 @@ erDiagram
   - Supports immediate revocation via `revoked_at` and tracks `last_used_at`.
   - **Indexes**: `idx_api_keys_user_id (user_id)`.
 - **`invitations`**:
-  - Supports single-use invitation links created by admins (Prompt 4). Stores `token_hash` (SHA-256), `expires_at`, and `used_at`.
+  - Supports single-use invitation links created by admins. Stores `token_hash` (SHA-256), `expires_at`, and `used_at`.
 
 ### 2.2 Libraries & Scan Runs (`libraries`, `scan_runs`)
 
@@ -293,21 +314,22 @@ erDiagram
   - Records every background scan execution against a library (`status IN ('running', 'completed', 'failed', 'cancelled')`), counters (`files_scanned`, `tracks_added`, `tracks_updated`, `tracks_moved`, `tracks_soft_deleted`, `error_count`), and `errors_json` (structured array of `{ filePath, error }` entries so broken files never abort a scan).
   - **Indexes**: `idx_scan_runs_library_started (library_id, started_at DESC)`.
 
-### 2.3 Audio Catalog, Multi-Artist & Soft Deletion (`artists`, `albums`, `album_artists`, `tracks`, `track_artists`, `genres`, `track_genres`)
+### 2.3 Audio Catalog, 2-Phase Ingest, Metadata Locks & Soft Deletion (`artists`, `albums`, `album_artists`, `tracks`, `track_artists`, `genres`, `track_genres`)
 
 - **`artists`**:
   - Deduplicated by `(normalized_name, COALESCE(mbid, ''))` so artists with a MusicBrainz ID (`mbid`) are uniquely identified even when two artists share a name, while untagged artists deduplicate cleanly by normalized name.
+  - Includes `bio`, `image_path`, and `metadata_locked_fields_json` for `:ro`-safe metadata overlay editing.
   - **Indexes**: `idx_artists_normalized_name (normalized_name)`, `idx_artists_mbid (mbid) WHERE mbid IS NOT NULL`.
 - **`albums`**:
   - Linked to primary `album_artist_id REFERENCES artists(id) ON DELETE SET NULL`, with multi-album-artist support via `album_artists (album_id, artist_id, position)`.
-  - Includes `is_compilation INTEGER NOT NULL DEFAULT 0 CHECK (is_compilation IN (0, 1))`, `mbid`, `mb_release_group_id`, `cover_art_path`, and album-level ReplayGain fields (`replaygain_album_gain`, `replaygain_album_peak`).
-  - **Indexes**: `idx_albums_album_artist_id (album_artist_id)`, `idx_albums_normalized_title (normalized_title)`, `idx_albums_mbid (mbid) WHERE mbid IS NOT NULL`.
+  - Includes `is_compilation INTEGER NOT NULL DEFAULT 0 CHECK (is_compilation IN (0, 1))`, `release_type TEXT NOT NULL DEFAULT 'album' CHECK (release_type IN ('album', 'ep', 'single', 'live', 'compilation', 'soundtrack'))`, `mbid`, `mb_release_group_id`, `cover_art_path`, album-level ReplayGain fields (`replaygain_album_gain`, `replaygain_album_peak`), and `metadata_locked_fields_json`.
+  - **Indexes**: `idx_albums_album_artist_id (album_artist_id)`, `idx_albums_normalized_title (normalized_title)`, `idx_albums_mbid (mbid) WHERE mbid IS NOT NULL`, `idx_albums_release_year (release_year DESC)`, `idx_albums_release_type (release_type)`.
 - **`tracks`**:
   - Uniquely identified on disk by `UNIQUE (library_id, file_path)`.
-  - Stores technical stream properties (`duration_ms`, `codec`, `container`, `bitrate_kbps`, `sample_rate_hz`, `channels`, `bits_per_sample`), MusicBrainz IDs (`mbid`, `mb_release_track_id`), ReplayGain values (`replaygain_track_gain`, `replaygain_track_peak`, `replaygain_album_gain`, `replaygain_album_peak`), and `raw_tags_json`.
+  - Stores technical stream properties (`duration_ms`, `codec`, `container`, `bitrate_kbps`, `sample_rate_hz`, `channels`, `bits_per_sample`), MusicBrainz IDs (`mbid`, `mb_release_track_id`), ReplayGain values (`replaygain_track_gain`, `replaygain_track_peak`, `replaygain_album_gain`, `replaygain_album_peak`), `raw_tags_json`, 2-phase ingest status (`metadata_status IN ('discovered', 'enriched', 'failed')`, `metadata_error`), `:ro`-safe locked overlay fields (`metadata_locked_fields_json`), and 64-bin normalized waveform envelopes (`waveform_peaks_json`).
   - **Change & Move Detection**: Stores `file_size_bytes`, `file_mtime_ms`, and `file_hash_sha256`. During incremental scans:
     1. If `(file_path, file_size_bytes, file_mtime_ms)` match an active row, the file is skipped immediately without hashing or tag parsing.
-    2. If `file_mtime_ms` or `file_size_bytes` changed, `file_hash_sha256` is computed and tags are re-read.
+    2. If `file_mtime_ms` or `file_size_bytes` changed, `file_hash_sha256` is computed and tags are re-read (preserving any fields listed in `metadata_locked_fields_json`).
     3. If a new path appears whose `(file_size_bytes, file_hash_sha256)` matches a missing path from the same library, the existing `tracks` row is updated in-place (`file_path` updated, `deleted_at = NULL`), preserving all playlist references, favorites, and play history!
   - **Soft Deletion (`deleted_at`)**: When a file disappears from disk, `deleted_at` is set to the current ISO-8601 timestamp rather than deleting the row. Active catalog queries filter `WHERE tracks.deleted_at IS NULL`, while historical play counts and playlists stay intact if a drive is temporarily unmounted or a file is restored later.
   - **Indexes**:
@@ -316,18 +338,24 @@ erDiagram
     - `idx_tracks_primary_artist (primary_artist_id)`
     - `idx_tracks_hash_size (library_id, file_size_bytes, file_hash_sha256)` (fast move detection)
     - `idx_tracks_active (deleted_at) WHERE deleted_at IS NULL`
+    - `idx_tracks_enrichment_pending (library_id, metadata_status, created_at ASC) WHERE deleted_at IS NULL AND metadata_status = 'discovered'`
+    - `idx_tracks_album_active (album_id) WHERE deleted_at IS NULL`
+    - `idx_tracks_artist_active (primary_artist_id) WHERE deleted_at IS NULL`
 - **`track_artists`**:
   - Junction table `(track_id, artist_id, role, position)` supporting multiple artists per track (`main`, `featured`, `composer`, `remixer`) in display order.
 - **`genres` & `track_genres`**:
   - Normalized case-insensitive genre names (`name TEXT NOT NULL UNIQUE COLLATE NOCASE`) joined via `track_genres (track_id, genre_id)`.
 - **Full-Text Search (`tracks_fts`)**:
-  - SQLite FTS5 virtual table indexing track title, artist names, album title, and genre names for instant search in Prompt 6 (`/api/v1/search`) and Prompt 7 (`/rest/search3`).
+  - SQLite FTS5 virtual table indexing track title, artist names, album title, and genre names for instant search across `/api/v1/search` and `/rest/search3` (populated immediately during Phase-1 skeleton discovery and updated on Phase-2 enrichment).
 
-### 2.4 Multi-User Playlists, Favorites & Play History (`playlists`, `playlist_tracks`, `favorites`, `play_history`)
+### 2.4 Multi-User Playlists, Curated Collections, Favorites & Play History (`playlists`, `playlist_tracks`, `collections`, `collection_items`, `favorites`, `play_history`)
 
 - **`playlists` & `playlist_tracks`**:
   - Every playlist is owned by a specific user (`owner_user_id NOT NULL REFERENCES users(id) ON DELETE CASCADE`) with an `is_public` flag.
   - `playlist_tracks` stores an explicit integer `position` (`0, 1, 2, ...`) with index `idx_playlist_tracks_order (playlist_id, position)` for deterministic ordering and reordering.
+- **`collections` & `collection_items`**:
+  - Curated boxsets/collections (`Sammlungen`) owned by `owner_user_id` with an `is_public` flag.
+  - `collection_items` supports polymorphic references (`entity_type IN ('album', 'artist', 'track')`) with true foreign keys (`album_id`, `artist_id`, `track_id`), a strict `CHECK` constraint enforcing that exactly one target column is non-null, partial `UNIQUE` indexes preventing duplicate entries per collection, and deterministic `position` ordering (`idx_collection_items_order`).
 - **`favorites`**:
   - Scoped per user (`user_id NOT NULL REFERENCES users(id) ON DELETE CASCADE`).
   - Supports starring tracks, albums, and artists (`entity_type IN ('track', 'album', 'artist')`) with explicit foreign key columns (`track_id`, `album_id`, `artist_id`) and a `CHECK` constraint enforcing that exactly one target column is non-null:
@@ -343,9 +371,10 @@ erDiagram
   - Scoped per user (`user_id NOT NULL REFERENCES users(id) ON DELETE CASCADE`) and track (`track_id NOT NULL REFERENCES tracks(id) ON DELETE CASCADE`).
   - **Indexes**: `idx_play_history_user_played (user_id, played_at DESC)`, `idx_play_history_track (track_id)`.
 
-### 2.5 System Settings & Audit Log (`settings`, `audit_log`)
+### 2.5 System Settings, Webhooks & Audit Log (`settings`, `webhooks`, `audit_log`)
 
 - **`settings`**: Key-value JSON store for instance-wide settings (e.g., transcoding defaults, setup lock state, metadata lookup flags).
+- **`webhooks`**: Outbound SSRF-validated webhook registrations (`id`, `name`, `url`, `secret`, `events_json`, `is_enabled`, `last_status_code`, `last_error`, `last_delivered_at`, `created_by_user_id`, `created_at`, `updated_at`) indexed by `idx_webhooks_enabled (is_enabled)`.
 - **`audit_log`**: Append-only security and admin action log (`actor_user_id`, `action`, `target_type`, `target_id`, `ip_address`, `metadata_json`, `created_at`) indexed by `idx_audit_log_created_at (created_at DESC)`.
 
 ---
