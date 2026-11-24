@@ -1,11 +1,18 @@
-import type { Track } from '@sonora/core';
+import type { Album, Track } from '@sonora/core';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { sonoraApi } from '../../client.js';
 import {
+  MetadataEditorModal,
+  type MetadataEditorTarget,
+} from '../../components/MetadataEditorModal.js';
+import {
   ChevronLeftIcon,
+  EditIcon,
   HeartIcon,
   PlayIcon,
+  RadioIcon,
+  ShuffleIcon,
 } from '../../components/StudioIcons.js';
 import { TrackActionSheet } from '../../components/TrackActionSheet.js';
 import {
@@ -15,12 +22,14 @@ import {
   ErrorState,
   Input,
   List,
+  SectionHeader,
   Skeleton,
   TrackRow,
   useToast,
 } from '../../design-system/components.js';
 import { resolveArtworkTintFromString } from '../../design-system/theme.js';
 import { usePlayer } from '../../player/PlayerContext.js';
+import { localizeCatalogLabel } from '../../utils/i18n.js';
 import { fetchAllPaginated } from '../../utils/pagination.js';
 import type { CatalogSharedProps } from './catalogTypes.js';
 import { useCatalogLookup } from './useCatalogLookup.js';
@@ -33,20 +42,67 @@ export function ArtistsView(
 ) {
   const player = usePlayer();
   const { pushToast } = useToast();
-  const { artists, metaByTrackId } = useCatalogLookup(props.libraryId);
+  const {
+    artists,
+    albums,
+    tracks,
+    isLoading: isCatalogLoading,
+    isError: isCatalogError,
+    error: catalogError,
+    refetch: refetchCatalog,
+    metaByTrackId,
+  } = useCatalogLookup(props.libraryId);
+
   const [artistSearch, setArtistSearch] = useState('');
+  const [debouncedArtistSearch, setDebouncedArtistSearch] = useState('');
   const [artistSortBy, setArtistSortBy] = useState<'alphabetical' | 'recent'>(
     'alphabetical',
   );
   const [actionTrack, setActionTrack] = useState<Track | null>(null);
+  const [isLaunchingRadio, setIsLaunchingRadio] = useState(false);
+  const [metadataTarget, setMetadataTarget] =
+    useState<MetadataEditorTarget | null>(null);
 
-  const trimmedArtistSearch = artistSearch.trim();
+  // Debounce artistSearch (250ms)
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedArtistSearch(artistSearch.trim());
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [artistSearch]);
+
+  // Compute per-artist album & track counts from catalog lookup
+  const countsByArtistId = useMemo(() => {
+    const map = new Map<string, { albumCount: number; trackCount: number }>();
+    for (const al of albums) {
+      if (!al.albumArtistId) continue;
+      const cur = map.get(al.albumArtistId) ?? { albumCount: 0, trackCount: 0 };
+      cur.albumCount += 1;
+      map.set(al.albumArtistId, cur);
+    }
+    for (const tr of tracks) {
+      if (!tr.primaryArtistId) continue;
+      const cur = map.get(tr.primaryArtistId) ?? {
+        albumCount: 0,
+        trackCount: 0,
+      };
+      cur.trackCount += 1;
+      map.set(tr.primaryArtistId, cur);
+    }
+    return map;
+  }, [albums, tracks]);
+
+  const isDefaultFilterState =
+    !debouncedArtistSearch && artistSortBy === 'alphabetical';
+
   const filteredArtistsQuery = useQuery({
     queryKey: [
       'catalog',
       'artists',
       props.libraryId ?? 'all',
-      { q: trimmedArtistSearch, sortBy: artistSortBy },
+      { q: debouncedArtistSearch, sortBy: artistSortBy },
     ],
     queryFn: () =>
       fetchAllPaginated((cursor) =>
@@ -54,10 +110,11 @@ export function ArtistsView(
           limit: 100,
           cursor,
           libraryId: props.libraryId,
-          q: trimmedArtistSearch || undefined,
+          q: debouncedArtistSearch || undefined,
           sortBy: artistSortBy,
         }),
       ),
+    enabled: !isDefaultFilterState,
   });
 
   const artistDetailQuery = useQuery({
@@ -68,6 +125,41 @@ export function ArtistsView(
         : Promise.resolve(null),
     enabled: Boolean(props.selectedArtistId),
   });
+
+  const similarArtistsQuery = useQuery({
+    queryKey: ['catalog', 'artist', 'similar', props.selectedArtistId],
+    queryFn: () =>
+      props.selectedArtistId
+        ? sonoraApi.getSimilarArtists(props.selectedArtistId, 8)
+        : Promise.resolve(null),
+    enabled: Boolean(props.selectedArtistId),
+  });
+
+  async function handleStartArtistRadio(artistId: string, artistName: string) {
+    setIsLaunchingRadio(true);
+    try {
+      const radio = await sonoraApi.getArtistRadio(artistId, 25);
+      const radioTracks = radio.items.map((it) => it.track);
+      if (radioTracks.length > 0) {
+        player.playTrackList(radioTracks, 0, metaByTrackId);
+        pushToast(
+          `Künstler-Radio gestartet: „${artistName}“ (${String(radioTracks.length)} Titel)`,
+          'success',
+        );
+      } else {
+        pushToast('Keine passenden Radio-Titel gefunden', 'info');
+      }
+    } catch (err) {
+      pushToast(
+        err instanceof Error
+          ? err.message
+          : 'Künstler-Radio konnte nicht gestartet werden',
+        'danger',
+      );
+    } finally {
+      setIsLaunchingRadio(false);
+    }
+  }
 
   if (props.selectedArtistId && artistDetailQuery.isLoading) {
     return (
@@ -119,8 +211,45 @@ export function ArtistsView(
   }
 
   if (props.selectedArtistId && artistDetailQuery.data) {
-    const { artist, albums, tracks } = artistDetailQuery.data;
+    const {
+      artist,
+      albums: artistAlbums,
+      tracks: artistTracks,
+    } = artistDetailQuery.data;
+    const displayName = localizeCatalogLabel(artist.name);
+    const tint = resolveArtworkTintFromString(displayName);
     const isFav = props.favoriteArtistIds.has(artist.id);
+    const similarItems = similarArtistsQuery.data?.items ?? [];
+
+    // Group discography by releaseType
+    const studioAlbums: Album[] = [];
+    const epsAndSingles: Album[] = [];
+    const liveAndCompilations: Album[] = [];
+    for (const al of artistAlbums) {
+      const rt = al.releaseType ?? (al.isCompilation ? 'compilation' : 'album');
+      if (rt === 'ep' || rt === 'single') {
+        epsAndSingles.push(al);
+      } else if (rt === 'live' || rt === 'compilation' || rt === 'soundtrack') {
+        liveAndCompilations.push(al);
+      } else {
+        studioAlbums.push(al);
+      }
+    }
+
+    const discographySections: Array<{
+      id: string;
+      title: string;
+      items: Album[];
+    }> = [
+      { id: 'albums', title: 'Alben', items: studioAlbums },
+      { id: 'eps', title: 'EPs & Singles', items: epsAndSingles },
+      {
+        id: 'live',
+        title: 'Live, Soundtracks & Compilations',
+        items: liveAndCompilations,
+      },
+    ].filter((sec) => sec.items.length > 0);
+
     return (
       <div className="space-y-8">
         <div>
@@ -134,38 +263,78 @@ export function ArtistsView(
           </button>
         </div>
 
-        {/* Artist Detail Hero */}
-        <section className="sn-hairline-b flex flex-col sm:flex-row sm:items-end justify-between gap-6 pb-6">
-          <div className="flex items-center gap-5">
+        {/* Editorial Artist Detail Hero */}
+        <section
+          className="sn-hero p-6 sm:p-8 flex flex-col sm:flex-row sm:items-end justify-between gap-6"
+          data-art-tint={tint}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center gap-5 min-w-0 flex-1">
             <Cover
-              title={artist.name}
+              title={displayName}
               subtitle="Künstler"
-              tint={resolveArtworkTintFromString(artist.name)}
+              src={sonoraApi.getCoverUrl(artist.id, '512')}
+              tint={tint}
               size="lg"
-              className="w-28 h-28 sm:w-36 sm:h-36 rounded-full shadow-2xl"
+              className="w-28 h-28 sm:w-40 sm:h-40 rounded-full shadow-2xl shrink-0"
             />
-            <div>
-              <p className="sn-eyebrow">Künstler</p>
-              <h1 className="sn-text-primary mt-1 text-3xl sm:text-5xl font-bold tracking-tight">
-                {artist.name}
+            <div className="space-y-2 min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="sn-eyebrow">Künstler</span>
+                <span className="sn-chip sn-tabular">
+                  {String(artistAlbums.length)} Alben ·{' '}
+                  {String(artistTracks.length)} Titel
+                </span>
+              </div>
+              <h1 className="sn-text-primary text-3xl sm:text-5xl font-bold tracking-tight truncate">
+                {displayName}
               </h1>
-              <p className="sn-text-muted text-sm mt-1.5">
-                {String(albums.length)} Alben · {String(tracks.length)} Titel
-              </p>
+              {artist.bio ? (
+                <p className="sn-text-secondary text-sm max-w-2xl leading-relaxed line-clamp-3">
+                  {artist.bio}
+                </p>
+              ) : null}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <Button
               variant="primary"
-              disabled={tracks.length === 0}
+              disabled={artistTracks.length === 0}
               onClick={() => {
-                player.playTrackList(tracks, 0, metaByTrackId);
+                player.playTrackList(artistTracks, 0, metaByTrackId);
               }}
             >
               <PlayIcon className="w-3.5 h-3.5 shrink-0" />
-              <span>Wiedergabe</span>
+              <span>Abspielen</span>
             </Button>
+
+            <Button
+              variant="secondary"
+              disabled={artistTracks.length === 0}
+              onClick={() => {
+                const shuffled = [...artistTracks].sort(
+                  () => Math.random() - 0.5,
+                );
+                player.playTrackList(shuffled, 0, metaByTrackId);
+              }}
+            >
+              <ShuffleIcon className="w-4 h-4 shrink-0" />
+              <span>Zufall</span>
+            </Button>
+
+            <Button
+              variant="secondary"
+              disabled={isLaunchingRadio || artistTracks.length === 0}
+              onClick={() => {
+                void handleStartArtistRadio(artist.id, displayName);
+              }}
+            >
+              <RadioIcon className="w-4 h-4 shrink-0" />
+              <span>
+                {isLaunchingRadio ? 'Starte Radio…' : 'Künstler-Radio'}
+              </span>
+            </Button>
+
             <Button
               variant="secondary"
               onClick={() => {
@@ -175,96 +344,168 @@ export function ArtistsView(
               <HeartIcon filled={isFav} className="w-4 h-4 shrink-0" />
               <span>{isFav ? 'Favorit' : 'Favorisieren'}</span>
             </Button>
-          </div>
-        </section>
 
-        {/* Albums by Artist */}
-        <section className="space-y-4">
-          <h2 className="sn-title">Alben</h2>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-6">
-            {albums.map((al) => (
-              <button
-                key={al.id}
-                type="button"
+            {props.isAdmin ? (
+              <Button
+                variant="secondary"
                 onClick={() => {
-                  props.onSelectAlbum(al.id);
+                  setMetadataTarget({ kind: 'artist', artist });
                 }}
-                className="sn-card-interactive sn-cover-card group"
               >
-                <div className="sn-cover-frame w-full">
-                  <Cover
-                    title={al.title}
-                    subtitle={artist.name}
-                    src={
-                      al.coverArtPath
-                        ? sonoraApi.getCoverUrl(al.id, '256')
-                        : null
-                    }
-                    tint={resolveArtworkTintFromString(al.title)}
-                    size="fill"
-                    className="rounded-none transition-transform duration-500 group-hover:scale-[1.03]"
-                  />
-                </div>
-                <div className="min-w-0">
-                  <p className="sn-text-primary truncate text-[14px] font-medium">
-                    {al.title}
-                  </p>
-                  <p className="sn-text-muted text-[13px]">
-                    {al.releaseYear ?? 'Album'}
-                  </p>
-                </div>
-              </button>
-            ))}
+                <EditIcon className="w-4 h-4 shrink-0" />
+                <span>Metadaten bearbeiten</span>
+              </Button>
+            ) : null}
           </div>
         </section>
 
-        <section className="space-y-3">
-          <h2 className="sn-title">Top-Titel</h2>
-          <List ariaLabel={`Titel von ${artist.name}`}>
-            {tracks.map((track, idx) => (
-              <TrackRow
-                key={track.id}
-                index={idx + 1}
-                title={track.title}
-                artist={artist.name}
-                album={metaByTrackId[track.id]?.albumTitle}
-                coverSrc={
-                  track.coverArtPath
-                    ? sonoraApi.getCoverUrl(track.id, '128')
-                    : null
-                }
-                codec={track.codec}
-                sampleRateHz={track.sampleRateHz}
-                bitsPerSample={track.bitsPerSample}
-                durationSeconds={Math.max(
-                  1,
-                  Math.round(track.durationMs / 1000),
-                )}
-                showInlineQualityBadge={false}
-                showFormatChip={false}
-                isPlaying={player.currentItem?.track.id === track.id}
-                isFavorite={props.favoriteTrackIds.has(track.id)}
-                onPlay={() => {
-                  player.playTrackList(tracks, idx, metaByTrackId);
-                }}
-                onToggleFavorite={() => {
-                  props.onToggleFavorite('track', track.id);
-                }}
-                onAddToQueue={() => {
-                  player.enqueue(track, metaByTrackId[track.id]);
-                  pushToast(`„${track.title}“ in die Warteschlange`, 'info');
-                }}
-                onOpenMenu={() => {
-                  setActionTrack(track);
-                }}
-              />
-            ))}
-          </List>
-        </section>
+        {/* Top-Titel */}
+        {artistTracks.length > 0 ? (
+          <section className="space-y-3">
+            <SectionHeader title="Top-Titel" />
+            <List ariaLabel={`Titel von ${displayName}`}>
+              {artistTracks.map((track, idx) => (
+                <TrackRow
+                  key={track.id}
+                  index={idx + 1}
+                  title={track.title}
+                  artist={displayName}
+                  album={
+                    metaByTrackId[track.id]?.albumTitle
+                      ? localizeCatalogLabel(
+                          metaByTrackId[track.id]?.albumTitle ?? '',
+                        )
+                      : undefined
+                  }
+                  coverSrc={
+                    track.coverArtPath
+                      ? sonoraApi.getCoverUrl(track.albumId ?? track.id, '128')
+                      : null
+                  }
+                  codec={track.codec}
+                  sampleRateHz={track.sampleRateHz}
+                  bitsPerSample={track.bitsPerSample}
+                  durationSeconds={Math.max(
+                    1,
+                    Math.round(track.durationMs / 1000),
+                  )}
+                  showInlineQualityBadge={false}
+                  showFormatChip={false}
+                  isPlaying={player.currentItem?.track.id === track.id}
+                  isFavorite={props.favoriteTrackIds.has(track.id)}
+                  onPlay={() => {
+                    player.playTrackList(artistTracks, idx, metaByTrackId);
+                  }}
+                  onToggleFavorite={() => {
+                    props.onToggleFavorite('track', track.id);
+                  }}
+                  onAddToQueue={() => {
+                    player.enqueue(track, metaByTrackId[track.id]);
+                  }}
+                  onOpenMenu={() => {
+                    setActionTrack(track);
+                  }}
+                />
+              ))}
+            </List>
+          </section>
+        ) : null}
+
+        {/* Discography grouped by Release Type */}
+        {discographySections.map((section) => (
+          <section key={section.id} className="space-y-4">
+            <SectionHeader title={section.title} />
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-6">
+              {section.items.map((al) => {
+                const displayAlbumTitle = localizeCatalogLabel(al.title);
+                return (
+                  <button
+                    key={al.id}
+                    type="button"
+                    onClick={() => {
+                      props.onSelectAlbum(al.id);
+                    }}
+                    className="sn-card-interactive sn-cover-card group text-left cursor-pointer"
+                  >
+                    <div className="sn-cover-frame w-full">
+                      <Cover
+                        title={displayAlbumTitle}
+                        subtitle={displayName}
+                        src={
+                          al.coverArtPath
+                            ? sonoraApi.getCoverUrl(al.id, '256')
+                            : null
+                        }
+                        tint={resolveArtworkTintFromString(displayAlbumTitle)}
+                        size="fill"
+                        className="rounded-none transition-transform duration-500 group-hover:scale-[1.03]"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="sn-text-primary truncate text-[14px] font-medium">
+                        {displayAlbumTitle}
+                      </p>
+                      <p className="sn-text-muted text-[13px] sn-tabular">
+                        {al.releaseYear ? String(al.releaseYear) : 'Album'}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        ))}
+
+        {/* Ähnliche Künstler Shelf */}
+        {similarItems.length > 0 ? (
+          <section className="space-y-4">
+            <SectionHeader
+              eyebrow="Klangverwandtschaft"
+              title="Ähnliche Künstler"
+            />
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-6">
+              {similarItems.map((item) => {
+                const simName = localizeCatalogLabel(item.artist.name);
+                return (
+                  <button
+                    key={item.artist.id}
+                    type="button"
+                    onClick={() => {
+                      props.onSelectArtist(item.artist.id);
+                    }}
+                    className="sn-card-interactive sn-cover-card sn-cover-card--round group items-center text-center cursor-pointer"
+                  >
+                    <div className="sn-cover-frame w-28 h-28 sm:w-32 sm:h-32">
+                      <Cover
+                        title={simName}
+                        subtitle="Künstler"
+                        src={sonoraApi.getCoverUrl(item.artist.id, '256')}
+                        tint={resolveArtworkTintFromString(simName)}
+                        size="fill"
+                        className="rounded-full transition-transform duration-500 group-hover:scale-105"
+                      />
+                    </div>
+                    <div className="min-w-0 max-w-full">
+                      <p className="sn-text-primary truncate text-sm font-medium group-hover:text-brand transition-colors">
+                        {simName}
+                      </p>
+                      <p className="sn-text-muted text-xs sn-tabular truncate">
+                        {item.albumCount > 0
+                          ? `${String(item.albumCount)} Alben · `
+                          : ''}
+                        {String(item.trackCount)} Titel
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        ) : null}
 
         <TrackActionSheet
           track={actionTrack}
-          artistCredit={artist.name}
+          artistCredit={displayName}
           albumTitle={
             actionTrack ? metaByTrackId[actionTrack.id]?.albumTitle : undefined
           }
@@ -272,6 +513,7 @@ export function ArtistsView(
           isFavorite={
             actionTrack ? props.favoriteTrackIds.has(actionTrack.id) : false
           }
+          isAdmin={props.isAdmin}
           metaByTrackId={metaByTrackId}
           onClose={() => {
             setActionTrack(null);
@@ -283,11 +525,42 @@ export function ArtistsView(
           onSelectAlbum={props.onSelectAlbum}
           onSelectArtist={props.onSelectArtist}
         />
+
+        <MetadataEditorModal
+          open={Boolean(metadataTarget)}
+          target={metadataTarget}
+          onClose={() => {
+            setMetadataTarget(null);
+          }}
+          onSaved={() => {
+            void artistDetailQuery.refetch();
+          }}
+        />
       </div>
     );
   }
 
-  const displayedArtists = filteredArtistsQuery.data?.items ?? artists;
+  const rawDisplayedArtists = isDefaultFilterState
+    ? artists
+    : (filteredArtistsQuery.data?.items ?? []);
+  const displayedArtists = useMemo(
+    () =>
+      rawDisplayedArtists.map((ar) => ({
+        ...ar,
+        name: localizeCatalogLabel(ar.name),
+      })),
+    [rawDisplayedArtists],
+  );
+
+  const isErrorState = isDefaultFilterState
+    ? isCatalogError
+    : filteredArtistsQuery.isError;
+  const activeError = isDefaultFilterState
+    ? catalogError
+    : filteredArtistsQuery.error;
+  const isLoadingState = isDefaultFilterState
+    ? isCatalogLoading && artists.length === 0
+    : filteredArtistsQuery.isLoading && displayedArtists.length === 0;
 
   return (
     <div className="space-y-7">
@@ -328,19 +601,21 @@ export function ArtistsView(
         </div>
       </div>
 
-      {filteredArtistsQuery.isError ? (
+      {isErrorState ? (
         <ErrorState
           title="Künstler konnten nicht geladen werden"
           message={
-            filteredArtistsQuery.error instanceof Error
-              ? filteredArtistsQuery.error.message
-              : undefined
+            activeError instanceof Error ? activeError.message : undefined
           }
           onRetry={() => {
-            void filteredArtistsQuery.refetch();
+            if (isDefaultFilterState) {
+              refetchCatalog();
+            } else {
+              void filteredArtistsQuery.refetch();
+            }
           }}
         />
-      ) : filteredArtistsQuery.isLoading && artists.length === 0 ? (
+      ) : isLoadingState ? (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-7">
           <Skeleton className="aspect-square w-full rounded-full" />
           <Skeleton className="aspect-square w-full rounded-full" />
@@ -350,21 +625,22 @@ export function ArtistsView(
       ) : displayedArtists.length === 0 ? (
         <EmptyState
           title={
-            trimmedArtistSearch
+            debouncedArtistSearch
               ? 'Keine passenden Künstler gefunden'
               : 'Noch keine Künstler in der Mediathek'
           }
           description={
-            trimmedArtistSearch
+            debouncedArtistSearch
               ? 'Passe den Suchbegriff an oder wechsle die aktive Mediathek.'
               : 'Scanne deine Mediathek oder binde im Admin Studio einen Musikordner ein.'
           }
           action={
-            trimmedArtistSearch
+            debouncedArtistSearch
               ? {
                   label: 'Filter zurücksetzen',
                   onClick: () => {
                     setArtistSearch('');
+                    setDebouncedArtistSearch('');
                   },
                 }
               : props.isAdmin && props.onOpenAdmin
@@ -377,33 +653,53 @@ export function ArtistsView(
         />
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-7">
-          {displayedArtists.map((artist, idx) => (
-            <button
-              key={artist.id}
-              type="button"
-              style={{ animationDelay: `${String(idx * 45)}ms` }}
-              onClick={() => {
-                props.onSelectArtist(artist.id);
-              }}
-              className="sn-card-enter sn-card-interactive sn-cover-card sn-cover-card--round group items-center text-center"
-            >
-              <div className="sn-cover-frame w-36 h-36 sm:w-40 sm:h-40">
-                <Cover
-                  title={artist.name}
-                  subtitle="Künstler"
-                  tint={resolveArtworkTintFromString(artist.name)}
-                  size="fill"
-                  className="rounded-full transition-transform duration-500 group-hover:scale-105"
-                />
-              </div>
-              <div className="min-w-0 max-w-full">
-                <h3 className="sn-text-primary truncate text-[14px] font-medium group-hover:text-brand transition-colors">
-                  {artist.name}
-                </h3>
-                <p className="sn-text-muted text-[12px]">Künstler</p>
-              </div>
-            </button>
-          ))}
+          {displayedArtists.map((artist, idx) => {
+            const counts = countsByArtistId.get(artist.id);
+            const subtitleParts: string[] = [];
+            if (counts && counts.albumCount > 0) {
+              subtitleParts.push(
+                `${String(counts.albumCount)} ${counts.albumCount === 1 ? 'Album' : 'Alben'}`,
+              );
+            }
+            if (counts && counts.trackCount > 0) {
+              subtitleParts.push(`${String(counts.trackCount)} Titel`);
+            }
+            const countsLabel =
+              subtitleParts.length > 0 ? subtitleParts.join(' · ') : 'Künstler';
+
+            return (
+              <button
+                key={artist.id}
+                type="button"
+                style={{ animationDelay: `${String(Math.min(idx, 8) * 30)}ms` }}
+                onClick={() => {
+                  props.onSelectArtist(artist.id);
+                }}
+                className={`sn-card-enter sn-card-interactive sn-cover-card sn-cover-card--round group items-center text-center cursor-pointer ${
+                  idx >= 8 ? 'sn-deferred-card' : ''
+                }`}
+              >
+                <div className="sn-cover-frame w-36 h-36 sm:w-40 sm:h-40">
+                  <Cover
+                    title={artist.name}
+                    subtitle="Künstler"
+                    src={sonoraApi.getCoverUrl(artist.id, '256')}
+                    tint={resolveArtworkTintFromString(artist.name)}
+                    size="fill"
+                    className="rounded-full transition-transform duration-500 group-hover:scale-105"
+                  />
+                </div>
+                <div className="min-w-0 max-w-full">
+                  <h3 className="sn-text-primary truncate text-[14px] font-medium group-hover:text-brand transition-colors">
+                    {artist.name}
+                  </h3>
+                  <p className="sn-text-muted text-[12px] sn-tabular truncate">
+                    {countsLabel}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
         </div>
       )}
     </div>

@@ -5,15 +5,16 @@ import type {
   Playlist,
   Track,
 } from '@sonora/core';
-import { useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import { sonoraApi } from '../../client.js';
-import { PlayIcon, StarIcon } from '../../components/StudioIcons.js';
+import { HeartIcon, PlayIcon } from '../../components/StudioIcons.js';
 import { TrackActionSheet } from '../../components/TrackActionSheet.js';
 import {
   Button,
   Cover,
   EmptyState,
   IconButton,
+  Input,
   List,
   TrackRow,
 } from '../../design-system/components.js';
@@ -48,6 +49,21 @@ export function FavoritesView({
   const player = usePlayer();
   const { metaByTrackId } = useCatalogLookup(libraryId);
   const [actionTrack, setActionTrack] = useState<Track | null>(null);
+  const [filterQuery, setFilterQuery] = useState('');
+  const deferredQuery = useDeferredValue(filterQuery);
+
+  const visibleTracks = useMemo(() => {
+    const q = deferredQuery.trim().toLowerCase();
+    if (!q) return tracks;
+    return tracks.filter((track) => {
+      const meta = metaByTrackId[track.id];
+      return (
+        track.title.toLowerCase().includes(q) ||
+        (meta?.artistCredit ?? '').toLowerCase().includes(q) ||
+        (meta?.albumTitle ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [tracks, deferredQuery, metaByTrackId]);
 
   return (
     <div className="space-y-8">
@@ -55,34 +71,53 @@ export function FavoritesView({
         <div>
           <h2 className="text-xl font-bold">Gespeicherte Favoriten</h2>
           <p className="sn-text-secondary text-xs">
-            Synchronisiert mit OpenSubsonic (Favoriten &amp; Sterne)
+            Synchronisiert mit OpenSubsonic-Favoriten
           </p>
         </div>
-        {tracks.length > 0 ? (
+        {visibleTracks.length > 0 ? (
           <Button
             variant="primary"
             onClick={() => {
-              player.playTrackList(tracks, 0, metaByTrackId);
+              player.playTrackList(visibleTracks, 0, metaByTrackId);
             }}
           >
             <PlayIcon className="w-4 h-4" />
-            <span>Favoriten abspielen ({String(tracks.length)})</span>
+            <span>Favoriten abspielen ({String(visibleTracks.length)})</span>
           </Button>
         ) : null}
       </div>
 
+      {tracks.length > 6 ? (
+        <div className="max-w-md">
+          <Input
+            label="Favorisierte Titel filtern"
+            type="search"
+            placeholder="Nach Titel, Künstler oder Album filtern…"
+            value={filterQuery}
+            onChange={(e) => {
+              setFilterQuery(e.target.value);
+            }}
+          />
+        </div>
+      ) : null}
+
       <section className="space-y-3">
         <h3 className="text-base font-semibold">
-          Favorisierte Titel ({String(tracks.length)})
+          Favorisierte Titel ({String(visibleTracks.length)})
         </h3>
         {tracks.length === 0 ? (
           <EmptyState
             title="Noch keine Titel favorisiert"
             description="Tippe bei einem beliebigen Titel oder im Player auf das Herzsymbol, um ihn hier zu speichern."
           />
+        ) : visibleTracks.length === 0 ? (
+          <EmptyState
+            title="Keine passenden Favoriten gefunden"
+            description="Passe den Suchbegriff an, um deine favorisierten Titel anzuzeigen."
+          />
         ) : (
           <List ariaLabel="Favorisierte Titel">
-            {tracks.map((track, idx) => (
+            {visibleTracks.map((track, idx) => (
               <TrackRow
                 key={track.id}
                 index={idx + 1}
@@ -93,7 +128,7 @@ export function FavoritesView({
                 album={metaByTrackId[track.id]?.albumTitle}
                 coverSrc={
                   track.coverArtPath
-                    ? sonoraApi.getCoverUrl(track.id, '128')
+                    ? sonoraApi.getCoverUrl(track.albumId ?? track.id, '128')
                     : null
                 }
                 tint={resolveArtworkTintFromString(track.title)}
@@ -103,8 +138,9 @@ export function FavoritesView({
                 )}
                 isPlaying={player.currentItem?.track.id === track.id}
                 isFavorite={true}
+                className={idx >= 12 ? 'sn-deferred-row' : undefined}
                 onPlay={() => {
-                  player.playTrackList(tracks, idx, metaByTrackId);
+                  player.playTrackList(visibleTracks, idx, metaByTrackId);
                 }}
                 onToggleFavorite={() => {
                   onToggleFavorite('track', track.id);
@@ -125,45 +161,57 @@ export function FavoritesView({
         {albums.length === 0 ? (
           <EmptyState
             title="Noch keine Alben favorisiert"
-            description="Markiere Alben mit einem Stern, um sie hier schnell wiederzufinden."
+            description="Tippe bei einem Album auf das Herzsymbol, um es hier schnell wiederzufinden."
           />
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {albums.map((al) => (
+          <div className="sn-grid-albums">
+            {albums.map((al, idx) => (
               <div
                 key={al.id}
-                className="sn-surface flex items-center justify-between gap-3 p-3.5"
+                className={`sn-cover-card group relative ${
+                  idx >= 12 ? 'sn-deferred-card' : ''
+                }`}
               >
                 <button
                   type="button"
                   onClick={() => {
                     onSelectAlbum(al.id);
                   }}
-                  className="sn-row-btn flex min-w-0 flex-1 items-center gap-3 text-left min-h-[44px]"
+                  className="w-full text-left cursor-pointer space-y-2.5"
                 >
-                  <Cover
-                    title={al.title}
-                    src={
-                      al.coverArtPath
-                        ? sonoraApi.getCoverUrl(al.id, '128')
-                        : null
-                    }
-                    tint={resolveArtworkTintFromString(al.title)}
-                    size="sm"
-                  />
-                  <span className="truncate font-semibold text-sm">
-                    {al.title}
-                  </span>
+                  <div className="sn-cover-card__art">
+                    <Cover
+                      title={al.title}
+                      subtitle="Album"
+                      src={
+                        al.coverArtPath
+                          ? sonoraApi.getCoverUrl(al.id, '256')
+                          : null
+                      }
+                      tint={resolveArtworkTintFromString(al.title)}
+                      size="fill"
+                    />
+                  </div>
+                  <div className="min-w-0 pr-8">
+                    <p className="truncate font-semibold text-sm">{al.title}</p>
+                    <p className="sn-text-secondary truncate text-xs">
+                      {al.releaseYear
+                        ? `Album · ${String(al.releaseYear)}`
+                        : 'Favorisiertes Album'}
+                    </p>
+                  </div>
                 </button>
-                <IconButton
-                  label={`${al.title} aus Favoriten entfernen`}
-                  active={true}
-                  onClick={() => {
-                    onToggleFavorite('album', al.id);
-                  }}
-                >
-                  <StarIcon filled className="w-4 h-4" />
-                </IconButton>
+                <div className="absolute bottom-2.5 right-2.5">
+                  <IconButton
+                    label={`${al.title} aus Favoriten entfernen`}
+                    active={true}
+                    onClick={() => {
+                      onToggleFavorite('album', al.id);
+                    }}
+                  >
+                    <HeartIcon filled className="w-4 h-4" />
+                  </IconButton>
+                </div>
               </div>
             ))}
           </div>
@@ -177,35 +225,50 @@ export function FavoritesView({
         {artists.length === 0 ? (
           <EmptyState
             title="Noch keine Künstler favorisiert"
-            description="Favorisiere deine liebsten Künstler in deren Diskografie-Ansicht."
+            description="Favorisiere deine liebsten Künstler mit dem Herzsymbol in deren Diskografie-Ansicht."
           />
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {artists.map((ar) => (
+          <div className="sn-grid-albums">
+            {artists.map((ar, idx) => (
               <div
                 key={ar.id}
-                className="sn-surface flex items-center justify-between gap-3 p-3.5"
+                className={`sn-cover-card group relative ${
+                  idx >= 12 ? 'sn-deferred-card' : ''
+                }`}
               >
                 <button
                   type="button"
                   onClick={() => {
                     onSelectArtist(ar.id);
                   }}
-                  className="sn-row-btn min-w-0 flex-1 text-left min-h-[44px] flex items-center"
+                  className="w-full text-left cursor-pointer space-y-2.5"
                 >
-                  <span className="truncate font-semibold text-sm">
-                    {ar.name}
-                  </span>
+                  <div className="sn-cover-card__art">
+                    <Cover
+                      title={ar.name}
+                      subtitle="Künstler"
+                      tint={resolveArtworkTintFromString(ar.name)}
+                      size="fill"
+                    />
+                  </div>
+                  <div className="min-w-0 pr-8">
+                    <p className="truncate font-semibold text-sm">{ar.name}</p>
+                    <p className="sn-text-secondary truncate text-xs">
+                      Favorisierter Künstler
+                    </p>
+                  </div>
                 </button>
-                <IconButton
-                  label={`${ar.name} aus Favoriten entfernen`}
-                  active={true}
-                  onClick={() => {
-                    onToggleFavorite('artist', ar.id);
-                  }}
-                >
-                  <StarIcon filled className="w-4 h-4" />
-                </IconButton>
+                <div className="absolute bottom-2.5 right-2.5">
+                  <IconButton
+                    label={`${ar.name} aus Favoriten entfernen`}
+                    active={true}
+                    onClick={() => {
+                      onToggleFavorite('artist', ar.id);
+                    }}
+                  >
+                    <HeartIcon filled className="w-4 h-4" />
+                  </IconButton>
+                </div>
               </div>
             ))}
           </div>

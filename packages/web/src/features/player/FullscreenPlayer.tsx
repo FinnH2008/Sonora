@@ -2,12 +2,12 @@ import {
   type AudioEffectPresetDefinition,
   type BuiltInAudioPresetId,
   type CustomAudioPreset,
+  type TenBandEqState,
   type TrackLyrics,
 } from '@sonora/core';
 import {
   type CSSProperties,
   type RefObject,
-  useCallback,
   useEffect,
   useRef,
   useState,
@@ -35,8 +35,6 @@ import {
 } from '../../design-system/components.js';
 import {
   type ArtworkTintPreset,
-  clampSliderValue,
-  formatDurationAccessible,
   formatDurationSeconds,
 } from '../../design-system/theme.js';
 import type {
@@ -61,6 +59,7 @@ import {
   type SleepTimerMode,
 } from './types.js';
 import { VinylTurntableStage } from './VinylTurntableStage.js';
+import { WaveformSeekbar } from './WaveformSeekbar.js';
 
 export interface FullscreenPlayerProps {
   open: boolean;
@@ -96,6 +95,13 @@ export interface FullscreenPlayerProps {
   platformCaps: PlatformAudioCapabilities;
   sampleSpectrumBars: (barCount?: number) => Float32Array;
   sampleWaveformData: (pointCount?: number) => Float32Array;
+  tenBandEq?: TenBandEqState | undefined;
+  onSetTenBandEq?:
+    | ((
+        next: TenBandEqState | ((prev: TenBandEqState) => TenBandEqState),
+      ) => void)
+    | undefined;
+  onApplyTenBandEqPreset?: ((presetId: string) => void) | undefined;
   onToggleFavoriteTrack: (trackId: string) => void;
   onTogglePlayPause: () => void;
   onNextTrack: () => void;
@@ -165,6 +171,9 @@ export function FullscreenPlayer({
   platformCaps,
   sampleSpectrumBars,
   sampleWaveformData,
+  tenBandEq,
+  onSetTenBandEq,
+  onApplyTenBandEqPreset,
   onToggleFavoriteTrack,
   onTogglePlayPause,
   onNextTrack,
@@ -198,22 +207,7 @@ export function FullscreenPlayer({
 
   const [stageViewMode, setStageViewMode] =
     useState<ArtworkStageViewMode>('cover');
-  const [draftSeekSec, setDraftSeekSec] = useState<number | null>(null);
-  const draggingSeekRef = useRef(false);
-  const displayedPosSec = draftSeekSec ?? positionSec;
-  const remainingSec = Math.max(0, durationSec - displayedPosSec);
-
-  const commitSeek = useCallback(
-    (overrideValue?: number) => {
-      const target = overrideValue ?? draftSeekSec;
-      draggingSeekRef.current = false;
-      setDraftSeekSec(null);
-      if (target !== null) {
-        onSeekToSeconds(target);
-      }
-    },
-    [draftSeekSec, onSeekToSeconds],
-  );
+  const remainingSec = Math.max(0, durationSec - positionSec);
 
   // Focus Trap, Escape Handling & Focus Restoration
   useEffect(() => {
@@ -272,10 +266,9 @@ export function FullscreenPlayer({
       ? isEffectBypassed
         ? 'Aus'
         : getLocalizedAudioPresetMeta(activePreset.presetId).shortLabel
-      : undefined;
-  const activeCustomName = activeCustomPresetId
-    ? (customPresets.find((c) => c.id === activeCustomPresetId)?.name ?? null)
-    : null;
+      : tenBandEq?.enabled
+        ? 'EQ'
+        : undefined;
   const sleepActive = sleepTimerMode !== 'off';
   const coverSrc512 = currentItem.track.coverArtPath
     ? sonoraApi.getCoverUrl(currentItem.track.id, '512')
@@ -329,7 +322,7 @@ export function FullscreenPlayer({
         />
       </div>
 
-      {/* Unified Glass Top Header with Single Navigation Control */}
+      {/* Unified Glass Top Header with Single Signal Path Pill */}
       <header className="relative z-10 flex flex-wrap items-center justify-between gap-3 px-4 sm:px-10 py-2.5 sm:h-16 shrink-0 border-b border-[var(--sn-border-subtle)]">
         <div className="flex items-center gap-2.5">
           <button
@@ -387,7 +380,7 @@ export function FullscreenPlayer({
             onChangeSheetTab(id as FullscreenStageTab);
           }}
           items={[
-            { id: 'now-playing', label: 'Cover' },
+            { id: 'now-playing', label: 'Bühne' },
             {
               id: 'lyrics',
               label: 'Lyrics',
@@ -567,66 +560,16 @@ export function FullscreenPlayer({
               </button>
             </div>
 
-            {/* Scrubber with Drag Lock + Interactive Signal Pill */}
+            {/* Interactive 64-Bin Waveform Seekbar */}
             <div className="space-y-1.5">
-              <input
-                type="range"
-                aria-label="Wiedergabeposition"
-                aria-valuetext={`${formatDurationAccessible(displayedPosSec)} von ${formatDurationAccessible(durationSec)}`}
-                min={0}
-                max={Math.max(1, durationSec)}
-                step={1}
-                value={clampSliderValue(
-                  displayedPosSec,
-                  0,
-                  Math.max(1, durationSec),
-                )}
-                onPointerDown={() => {
-                  draggingSeekRef.current = true;
-                  setDraftSeekSec(positionSec);
-                }}
-                onChange={(e) => {
-                  const nextVal = Number(e.target.value);
-                  if (draggingSeekRef.current) {
-                    setDraftSeekSec(nextVal);
-                  } else {
-                    onSeekToSeconds(nextVal);
-                  }
-                }}
-                onPointerUp={(e) => {
-                  if (draggingSeekRef.current) {
-                    commitSeek(Number(e.currentTarget.value));
-                  }
-                }}
-                onPointerCancel={() => {
-                  draggingSeekRef.current = false;
-                  setDraftSeekSec(null);
-                }}
-                onBlur={() => {
-                  if (draggingSeekRef.current) {
-                    commitSeek();
-                  }
-                }}
-                className="sn-slider"
+              <WaveformSeekbar
+                positionSec={positionSec}
+                durationSec={durationSec}
+                waveformPeaks={currentItem.track.waveformPeaks}
+                onSeekToSeconds={onSeekToSeconds}
               />
               <div className="flex items-center justify-between text-[11px] font-medium sn-tabular text-[var(--sn-text-muted)]">
-                <span>{formatDurationSeconds(displayedPosSec)}</span>
-                <button
-                  type="button"
-                  onClick={onOpenSignalPath}
-                  aria-label="Signalpfad und Audio-DNA öffnen"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] text-[10px] font-semibold uppercase tracking-wider text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] transition cursor-pointer"
-                >
-                  <span>
-                    {currentItem.track.codec.toUpperCase()}
-                    {currentItem.track.sampleRateHz
-                      ? ` · ${String(Math.round(currentItem.track.sampleRateHz / 100) / 10)} kHz`
-                      : ''}
-                    {activePreset.presetId !== 'off' && !isEffectBypassed
-                      ? ` · ${activeCustomName ?? getLocalizedAudioPresetMeta(activePreset.presetId).shortLabel}`
-                      : ''}
-                  </span>
-                </button>
+                <span>{formatDurationSeconds(positionSec)}</span>
                 <span>−{formatDurationSeconds(remainingSec)}</span>
               </div>
             </div>
@@ -757,6 +700,9 @@ export function FullscreenPlayer({
                   resolvedEffectSpec={resolvedEffectSpec}
                   platformCaps={platformCaps}
                   sampleSpectrumBars={sampleSpectrumBars}
+                  tenBandEq={tenBandEq}
+                  onSetTenBandEq={onSetTenBandEq}
+                  onApplyTenBandEqPreset={onApplyTenBandEqPreset}
                   onSelectBuiltInPreset={onSelectBuiltInPreset}
                   onSelectCustomPreset={onSelectCustomPreset}
                   onUpdatePresetParameter={onUpdatePresetParameter}

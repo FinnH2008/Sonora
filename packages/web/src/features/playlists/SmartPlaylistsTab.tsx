@@ -1105,50 +1105,12 @@ export function SmartPlaylistsTab({
                 </Button>
               </div>
 
-              {previewError ? (
-                <ErrorState
-                  title="Regelprüfung fehlgeschlagen"
-                  message={previewError}
-                  onRetry={() => {
-                    void handlePreviewSmartRules(false);
-                  }}
-                />
-              ) : isPreviewingSmart ? (
-                <Skeleton variant="row" count={4} />
-              ) : previewTracks === null ? (
-                <EmptyState
-                  title="Vorschau noch nicht geladen"
-                  description="Klicke auf „Neu auswerten“, um passende Titel aus deiner Mediathek anzuzeigen."
-                  action={{
-                    label: 'Jetzt auswerten',
-                    onClick: () => {
-                      void handlePreviewSmartRules(false);
-                    },
-                  }}
-                />
-              ) : (
-                <div className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] p-4 text-xs flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <p className="font-semibold text-sm">
-                      {String(previewTracks.length)} passende Titel gefunden
-                    </p>
-                    <p className="sn-text-secondary">
-                      Sortiert nach {translateSmartSortLabel(smartSortBy)}
-                    </p>
-                  </div>
-                  {previewTracks.length > 0 ? (
-                    <Button
-                      variant="primary"
-                      onClick={() => {
-                        player.playTrackList(previewTracks, 0, metaByTrackId);
-                      }}
-                    >
-                      <PlayIcon className="w-4 h-4" />
-                      <span>Vorschau abspielen</span>
-                    </Button>
-                  ) : null}
-                </div>
-              )}
+              <p className="sn-text-secondary text-xs">
+                Die passenden Titel deiner Regelkombination siehst du direkt in
+                der <strong>Live-Regelvorschau</strong> (rechts). Wenn die
+                Auswahl stimmt, kannst du die Smart-Playlist im nächsten Schritt
+                speichern.
+              </p>
 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Button
@@ -1330,6 +1292,14 @@ export function SmartPlaylistsTab({
 
       {/* Rechts: Live-Regelvorschau / gespeicherte Smart-Playlist */}
       <div className="space-y-5">
+        {previewError ? (
+          <div
+            role="alert"
+            className="sn-surface border border-[var(--sn-danger)] p-4 text-xs sn-text-danger"
+          >
+            {previewError}
+          </div>
+        ) : null}
         {previewTracks !== null ? (
           <div className="sn-surface space-y-4 p-5 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">

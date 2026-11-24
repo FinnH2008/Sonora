@@ -120,6 +120,7 @@ export function PartyGuestMobileView({
   const [nicknameInput, setNicknameInput] = useState('');
   const [isJoining, setIsJoining] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
   const [guestTab, setGuestTab] = useState<'add' | 'queue'>('add');
   const [isSubmittingTrackId, setIsSubmittingTrackId] = useState<string | null>(
     null,
@@ -128,17 +129,26 @@ export function PartyGuestMobileView({
   const [displayPositionMs, setDisplayPositionMs] = useState(0);
   const [showFullQueue, setShowFullQueue] = useState(false);
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery.trim());
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [searchQuery]);
+
   const guestStateQuery = useQuery({
     queryKey: [
       'party-guest',
       normalizedCode,
       identity?.guestId ?? 'anon',
-      searchQuery,
+      debouncedSearchQuery,
     ],
     queryFn: () =>
       sonoraApi.getPartyGuestState(normalizedCode, {
         ...(identity?.guestId ? { guestId: identity.guestId } : {}),
-        ...(searchQuery.trim() ? { q: searchQuery.trim() } : {}),
+        ...(debouncedSearchQuery ? { q: debouncedSearchQuery } : {}),
       }),
     refetchInterval: 2500,
     retry: false,
@@ -379,7 +389,7 @@ export function PartyGuestMobileView({
             </p>
             {onExitGuestMode ? (
               <Button variant="secondary" onClick={onExitGuestMode}>
-                Zurück zur Admin-Remote
+                Zurück zu Party &amp; Remote
               </Button>
             ) : null}
           </div>
@@ -564,7 +574,7 @@ export function PartyGuestMobileView({
                     className="rounded-lg bg-amber-500/20 border border-amber-400/30 px-2.5 py-1 font-mono text-[11px] font-bold text-amber-300"
                     data-testid="party-guest-cooldown"
                   >
-                    Timeout: {formatDurationSeconds(localCooldownSec)}
+                    Wartezeit: {formatDurationSeconds(localCooldownSec)}
                   </span>
                 ) : (
                   <span className="rounded-lg bg-white/[0.06] px-2.5 py-1 text-[11px] text-studio-muted">

@@ -1,16 +1,17 @@
 import type { BuiltInAudioPresetId } from '@sonora/core';
-import { useCallback, useRef, useState } from 'react';
 import { sonoraApi } from '../../client.js';
 import {
   HeartIcon,
-  MaximizeIcon,
   MoonIcon,
+  MusicNoteIcon,
   PauseIcon,
   PlayIcon,
+  QueueListIcon,
   RepeatIcon,
   ShuffleIcon,
   SkipBackIcon,
   SkipForwardIcon,
+  SlidersIcon,
   VolumeMutedIcon,
   VolumeOnIcon,
   WaveIcon,
@@ -23,7 +24,6 @@ import {
 } from '../../design-system/components.js';
 import {
   type ArtworkTintPreset,
-  clampSliderValue,
   formatDurationSeconds,
 } from '../../design-system/theme.js';
 import type {
@@ -32,7 +32,8 @@ import type {
   StreamFormatProfile,
 } from '../../player/queue.js';
 import { getLocalizedAudioPresetMeta } from '../../utils/i18n.js';
-import type { SleepTimerMode } from './types.js';
+import type { FullscreenStageTab, SleepTimerMode } from './types.js';
+import { WaveformSeekbar } from './WaveformSeekbar.js';
 
 export interface MiniPlayerProps {
   currentItem: QueueItem | null;
@@ -51,6 +52,7 @@ export interface MiniPlayerProps {
   sleepTimerMode: SleepTimerMode;
   sleepTimerRemainingSec: number | null;
   onOpenFullscreen: () => void;
+  onOpenFullscreenAtTab?: ((tab: FullscreenStageTab) => void) | undefined;
   onOpenSignalPath: () => void;
   onToggleFavoriteTrack: (trackId: string) => void;
   onTogglePlayPause: () => void;
@@ -80,6 +82,7 @@ export function MiniPlayer({
   sleepTimerMode,
   sleepTimerRemainingSec,
   onOpenFullscreen,
+  onOpenFullscreenAtTab,
   onOpenSignalPath,
   onToggleFavoriteTrack,
   onTogglePlayPause,
@@ -91,23 +94,6 @@ export function MiniPlayer({
   onSetVolumePercent,
   onToggleMute,
 }: MiniPlayerProps) {
-  const [draftSeekSec, setDraftSeekSec] = useState<number | null>(null);
-  const draggingSeekRef = useRef(false);
-
-  const displayedPosSec = draftSeekSec ?? positionSec;
-
-  const commitSeek = useCallback(
-    (overrideValue?: number) => {
-      const target = overrideValue ?? draftSeekSec;
-      draggingSeekRef.current = false;
-      setDraftSeekSec(null);
-      if (target !== null) {
-        onSeekToSeconds(target);
-      }
-    },
-    [draftSeekSec, onSeekToSeconds],
-  );
-
   const sleepActive = sleepTimerMode !== 'off';
   const qualityPillLabel = currentItem
     ? activePresetId !== 'off' && !isEffectBypassed
@@ -128,12 +114,38 @@ export function MiniPlayer({
     streamFormat === 'raw' &&
     Boolean(currentItem && isTrackHiRes(currentItem.track));
 
+  const mobileProgressPct =
+    durationSec > 0
+      ? Math.max(0, Math.min(100, (positionSec / durationSec) * 100))
+      : 0;
+
+  const openTab = (tab: FullscreenStageTab) => {
+    if (onOpenFullscreenAtTab) {
+      onOpenFullscreenAtTab(tab);
+    } else {
+      onOpenFullscreen();
+    }
+  };
+
   return (
     <footer
       aria-label="Kompakt-Audioplayer"
       className="sn-mini-player fixed bottom-0 left-0 right-0 min-h-20 z-50 px-3 sm:px-6 flex items-center justify-between gap-3 sm:gap-4"
       data-art-tint={artworkTint}
     >
+      {/* 2px Top-Edge Mobile Progress Hairline */}
+      {currentItem ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0 left-0 right-0 h-[2px] bg-[var(--sn-border-subtle)] sm:hidden overflow-hidden"
+        >
+          <div
+            style={{ width: `${String(mobileProgressPct)}%` }}
+            className="h-full bg-brand transition-[width] duration-150"
+          />
+        </div>
+      ) : null}
+
       {currentItem ? (
         <>
           {/* Left: Artwork & Track Identity */}
@@ -195,7 +207,7 @@ export function MiniPlayer({
             </div>
           </div>
 
-          {/* Center: Transport & Draggable Scrubber */}
+          {/* Center: Transport & Interactive Waveform Seekbar */}
           <div className="flex flex-col items-center max-w-xl shrink-0 sm:flex-1 px-0.5 sm:px-4">
             <div className="flex items-center gap-1.5 sm:gap-3 mb-0 sm:mb-1">
               <div className="hidden sm:block">
@@ -256,57 +268,24 @@ export function MiniPlayer({
 
             <div className="hidden sm:flex w-full items-center gap-2.5">
               <span className="text-[11px] font-medium sn-tabular text-[var(--sn-text-muted)] w-9 text-right">
-                {formatDurationSeconds(displayedPosSec)}
+                {formatDurationSeconds(positionSec)}
               </span>
-              <div className="relative flex-1 flex items-center">
-                <input
-                  type="range"
-                  aria-label="Wiedergabeposition"
-                  min={0}
-                  max={Math.max(1, durationSec)}
-                  step={1}
-                  value={clampSliderValue(
-                    displayedPosSec,
-                    0,
-                    Math.max(1, durationSec),
-                  )}
-                  onPointerDown={() => {
-                    draggingSeekRef.current = true;
-                    setDraftSeekSec(positionSec);
-                  }}
-                  onChange={(e) => {
-                    const nextVal = Number(e.target.value);
-                    if (draggingSeekRef.current) {
-                      setDraftSeekSec(nextVal);
-                    } else {
-                      onSeekToSeconds(nextVal);
-                    }
-                  }}
-                  onPointerUp={(e) => {
-                    if (draggingSeekRef.current) {
-                      commitSeek(Number(e.currentTarget.value));
-                    }
-                  }}
-                  onPointerCancel={() => {
-                    draggingSeekRef.current = false;
-                    setDraftSeekSec(null);
-                  }}
-                  onBlur={() => {
-                    if (draggingSeekRef.current) {
-                      commitSeek();
-                    }
-                  }}
-                  className="sn-slider"
-                />
-              </div>
+              <WaveformSeekbar
+                positionSec={positionSec}
+                durationSec={durationSec}
+                waveformPeaks={currentItem.track.waveformPeaks}
+                onSeekToSeconds={onSeekToSeconds}
+                compact
+                className="flex-1"
+              />
               <span className="text-[11px] font-medium sn-tabular text-[var(--sn-text-muted)] w-9">
                 {formatDurationSeconds(durationSec)}
               </span>
             </div>
           </div>
 
-          {/* Right: Interactive Signal Pill + Volume + Fullscreen */}
-          <div className="flex items-center justify-end gap-2 sm:gap-3 sm:w-1/4 shrink-0">
+          {/* Right: Signal Path Pill + Quick-Access Tabs (Lyrics, Warteschlange, Audio FX) + Volume */}
+          <div className="flex items-center justify-end gap-1.5 sm:gap-2 sm:w-1/4 shrink-0">
             <button
               type="button"
               onClick={onOpenSignalPath}
@@ -331,6 +310,36 @@ export function MiniPlayer({
                 </span>
               ) : null}
             </button>
+
+            <div className="hidden sm:flex items-center gap-0.5">
+              <IconButton
+                label="Lyrics öffnen"
+                onClick={() => {
+                  openTab('lyrics');
+                }}
+              >
+                <MusicNoteIcon className="w-4 h-4" />
+              </IconButton>
+
+              <IconButton
+                label="Warteschlange öffnen"
+                onClick={() => {
+                  openTab('queue');
+                }}
+              >
+                <QueueListIcon className="w-4 h-4" />
+              </IconButton>
+
+              <IconButton
+                label="Audio-Effekte & Equalizer öffnen"
+                active={activePresetId !== 'off' && !isEffectBypassed}
+                onClick={() => {
+                  openTab('effects');
+                }}
+              >
+                <SlidersIcon className="w-4 h-4" />
+              </IconButton>
+            </div>
 
             <div className="hidden lg:flex items-center gap-1.5">
               <IconButton
@@ -357,17 +366,6 @@ export function MiniPlayer({
                 className="sn-slider w-20"
               />
             </div>
-
-            <button
-              type="button"
-              aria-label="Vollbild-Player öffnen"
-              onClick={onOpenFullscreen}
-              className="sn-btn sn-btn-secondary min-h-11 min-w-11 sm:min-h-9 px-3"
-              title="Vollbild-Player öffnen"
-            >
-              <MaximizeIcon className="w-4 h-4 text-brand" />
-              <span className="hidden sm:inline text-xs">Vollbild</span>
-            </button>
           </div>
         </>
       ) : (

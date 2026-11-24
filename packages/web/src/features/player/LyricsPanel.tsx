@@ -129,12 +129,12 @@ export function LyricsPanel({
                   : Math.abs(idx - activeLyricIndex);
               const lineSec = Math.floor(line.timeMs / 1000);
               const depthClass = isActive
-                ? 'sn-lyric-active opacity-100 scale-[1.03] blur-0'
+                ? 'sn-lyric-active opacity-100 scale-[1.03]'
                 : distance === 1
-                  ? 'text-[var(--sn-text-primary)] opacity-50 blur-[0.35px] hover:opacity-95 hover:blur-0 hover:scale-[1.01]'
+                  ? 'text-[var(--sn-text-primary)] opacity-55 scale-[0.99] hover:opacity-95 hover:scale-[1.01]'
                   : distance === 2
-                    ? 'text-[var(--sn-text-primary)] opacity-35 blur-[0.8px] hover:opacity-95 hover:blur-0 hover:scale-[1.01]'
-                    : 'text-[var(--sn-text-primary)] opacity-25 blur-[1.2px] hover:opacity-95 hover:blur-0 hover:scale-[1.01]';
+                    ? 'text-[var(--sn-text-primary)] opacity-35 scale-[0.98] hover:opacity-95 hover:scale-[1.01]'
+                    : 'text-[var(--sn-text-primary)] opacity-25 scale-[0.97] hover:opacity-95 hover:scale-[1.01]';
 
               const isInstrumentalGap = !line.text.trim();
 

@@ -1,14 +1,17 @@
 import { ConfigError } from '@sonora/core';
 import { motion } from 'motion/react';
 import {
+  type AriaAttributes,
   createContext,
   type InputHTMLAttributes,
   type KeyboardEvent,
+  memo,
   type ReactNode,
   useCallback,
   useContext,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -30,7 +33,7 @@ import {
 /* ==========================================================================
    1. Button
    ========================================================================== */
-export interface ButtonProps {
+export interface ButtonProps extends AriaAttributes {
   children: ReactNode;
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger' | undefined;
   fullWidth?: boolean | undefined;
@@ -38,6 +41,7 @@ export interface ButtonProps {
   type?: 'button' | 'submit' | 'reset' | undefined;
   onClick?: (() => void) | undefined;
   ariaLabel?: string | undefined;
+  title?: string | undefined;
   className?: string | undefined;
 }
 
@@ -49,7 +53,9 @@ export function Button({
   type = 'button',
   onClick,
   ariaLabel,
+  title,
   className = '',
+  ...ariaRest
 }: ButtonProps) {
   const variantClass =
     variant === 'primary'
@@ -65,6 +71,8 @@ export function Button({
       type={type}
       disabled={disabled}
       onClick={onClick}
+      title={title}
+      {...ariaRest}
       {...(ariaLabel ? { 'aria-label': ariaLabel } : {})}
       className={`sn-btn ${variantClass} ${fullWidth ? 'w-full' : ''} ${className}`.trim()}
     >
@@ -428,7 +436,7 @@ function computeTitleHash(input: string): number {
   return Math.abs(hash);
 }
 
-export function Cover({
+export const Cover = memo(function Cover({
   title,
   subtitle,
   tint = 'amber',
@@ -505,12 +513,13 @@ export function Cover({
           alt={displayTitle}
           className="h-full w-full object-cover"
           loading="lazy"
+          decoding="async"
           onError={() => {
             setUseFallbackSvg(true);
           }}
         />
       ) : (
-        <div className="relative h-full w-full overflow-hidden">
+        <div className="sn-cover-fallback relative h-full w-full overflow-hidden">
           <svg
             viewBox="0 0 120 120"
             className="block h-full w-full"
@@ -589,7 +598,7 @@ export function Cover({
       )}
     </div>
   );
-}
+});
 
 /* ==========================================================================
    7. List & TrackRow (Apple Music Track Row with Hover Play & Clean Rhythm)
@@ -711,9 +720,10 @@ export interface TrackRowProps {
   onOpenMenu?: (() => void) | undefined;
   menuLabel?: string | undefined;
   trailingSlot?: ReactNode | undefined;
+  className?: string | undefined;
 }
 
-export function TrackRow({
+export const TrackRow = memo(function TrackRow({
   index,
   title,
   artist,
@@ -736,6 +746,7 @@ export function TrackRow({
   onOpenMenu,
   menuLabel,
   trailingSlot,
+  className = '',
 }: TrackRowProps) {
   const resolvedNum = index ?? 1;
   const resolvedQualityChip =
@@ -759,7 +770,7 @@ export function TrackRow({
         isPlaying
           ? 'bg-white/[0.08]'
           : 'hover:bg-white/[0.05] even:bg-white/[0.015]'
-      }`}
+      } ${className}`.trim()}
     >
       <div className="flex min-w-0 flex-1 items-center gap-3">
         <span className="sn-tabular w-6 shrink-0 text-center text-xs text-studio-muted">
@@ -885,7 +896,7 @@ export function TrackRow({
       </div>
     </li>
   );
-}
+});
 
 export function List({
   ariaLabel,
@@ -1032,16 +1043,70 @@ export interface ToastMessage {
   tone: ToastTone;
 }
 
-interface ToastContextValue {
+export interface ToastActionsContextValue {
   pushToast: (title: string, detailOrTone?: string) => void;
   dismissToast: (id: string) => void;
-  toasts: readonly ToastMessage[];
 }
 
-const ToastContext = createContext<ToastContextValue | null>(null);
+export const ToastActionsContext =
+  createContext<ToastActionsContextValue | null>(null);
+export const ToastStateContext = createContext<readonly ToastMessage[]>([]);
 
 function isToastTone(value: string | undefined): value is ToastTone {
   return value === 'info' || value === 'success' || value === 'danger';
+}
+
+function ToastViewport({
+  dismissToast,
+}: {
+  dismissToast: (id: string) => void;
+}) {
+  const toasts = useContext(ToastStateContext);
+
+  return (
+    <div
+      role="region"
+      aria-live="polite"
+      aria-label="Benachrichtigungen"
+      className="pointer-events-none fixed left-1/2 -translate-x-1/2 z-[90] flex w-full max-w-md flex-col gap-2 px-4"
+      style={{ top: 'calc(0.75rem + var(--sn-safe-top))' }}
+    >
+      {toasts.map((t) => (
+        <div
+          key={t.id}
+          role={t.tone === 'danger' ? 'alert' : 'status'}
+          className={`pointer-events-auto flex items-start justify-between gap-3 rounded-2xl bg-[var(--sn-bg-elevated)]/95 backdrop-blur-2xl border border-[var(--sn-border-strong)] p-3.5 shadow-2xl ${
+            t.tone === 'danger'
+              ? 'border-[var(--sn-danger)]'
+              : t.tone === 'success'
+                ? 'border-emerald-500/40'
+                : ''
+          }`}
+        >
+          <div className="min-w-0">
+            <p
+              className={`text-sm font-semibold ${
+                t.tone === 'danger' ? 'sn-text-danger' : 'sn-text-primary'
+              }`}
+            >
+              {t.title}
+            </p>
+            {t.detail && (
+              <p className="sn-text-secondary mt-0.5 text-xs">{t.detail}</p>
+            )}
+          </div>
+          <IconButton
+            label={`Benachrichtigung ${t.title} schließen`}
+            onClick={() => {
+              dismissToast(t.id);
+            }}
+          >
+            <CloseIcon className="w-3.5 h-3.5" />
+          </IconButton>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -1070,61 +1135,31 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const actionsValue = useMemo<ToastActionsContextValue>(
+    () => ({ pushToast, dismissToast }),
+    [pushToast, dismissToast],
+  );
+
   return (
-    <ToastContext.Provider value={{ pushToast, dismissToast, toasts }}>
-      {children}
-      <div
-        role="region"
-        aria-live="polite"
-        aria-label="Benachrichtigungen"
-        className="pointer-events-none fixed left-1/2 -translate-x-1/2 z-[90] flex w-full max-w-md flex-col gap-2 px-4"
-        style={{ top: 'calc(0.75rem + var(--sn-safe-top))' }}
-      >
-        {toasts.map((t) => (
-          <div
-            key={t.id}
-            role={t.tone === 'danger' ? 'alert' : 'status'}
-            className={`pointer-events-auto flex items-start justify-between gap-3 rounded-2xl bg-[var(--sn-bg-elevated)]/95 backdrop-blur-2xl border border-[var(--sn-border-strong)] p-3.5 shadow-2xl ${
-              t.tone === 'danger'
-                ? 'border-[var(--sn-danger)]'
-                : t.tone === 'success'
-                  ? 'border-emerald-500/40'
-                  : ''
-            }`}
-          >
-            <div className="min-w-0">
-              <p
-                className={`text-sm font-semibold ${
-                  t.tone === 'danger' ? 'sn-text-danger' : 'sn-text-primary'
-                }`}
-              >
-                {t.title}
-              </p>
-              {t.detail && (
-                <p className="sn-text-secondary mt-0.5 text-xs">{t.detail}</p>
-              )}
-            </div>
-            <IconButton
-              label={`Benachrichtigung ${t.title} schließen`}
-              onClick={() => {
-                dismissToast(t.id);
-              }}
-            >
-              <CloseIcon className="w-3.5 h-3.5" />
-            </IconButton>
-          </div>
-        ))}
-      </div>
-    </ToastContext.Provider>
+    <ToastActionsContext.Provider value={actionsValue}>
+      <ToastStateContext.Provider value={toasts}>
+        {children}
+        <ToastViewport dismissToast={dismissToast} />
+      </ToastStateContext.Provider>
+    </ToastActionsContext.Provider>
   );
 }
 
-export function useToast(): ToastContextValue {
-  const ctx = useContext(ToastContext);
+export function useToast(): ToastActionsContextValue {
+  const ctx = useContext(ToastActionsContext);
   if (!ctx) {
     throw new ConfigError('useToast must be used within a ToastProvider');
   }
   return ctx;
+}
+
+export function useToastState(): readonly ToastMessage[] {
+  return useContext(ToastStateContext);
 }
 
 /* ==========================================================================
@@ -1221,6 +1256,7 @@ export interface StateAction {
 export interface EmptyStateProps {
   title: string;
   description?: string | undefined;
+  icon?: ReactNode | undefined;
   action?: StateAction | undefined;
   className?: string | undefined;
 }
@@ -1228,14 +1264,20 @@ export interface EmptyStateProps {
 export function EmptyState({
   title,
   description,
+  icon,
   action,
   className,
 }: EmptyStateProps) {
   return (
     <div
       role="status"
-      className={`sn-surface flex flex-col items-center gap-2 p-8 text-center ${className ?? ''}`}
+      className={`sn-surface rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)]/80 backdrop-blur-md flex flex-col items-center gap-2.5 p-8 text-center ${className ?? ''}`.trim()}
     >
+      {icon ? (
+        <div className="mb-1 flex h-11 w-11 items-center justify-center rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-accent-soft)] text-[var(--sn-accent)]">
+          {icon}
+        </div>
+      ) : null}
       <p className="text-sm font-semibold">{title}</p>
       {description ? (
         <p className="sn-text-secondary max-w-md text-xs leading-relaxed">

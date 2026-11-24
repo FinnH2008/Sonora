@@ -1,5 +1,6 @@
 import {
   type AudioEffectPresetDefinition,
+  BUILT_IN_TEN_BAND_EQ_PRESETS,
   type BuiltInAudioPresetId,
   ConfigError,
   type CustomAudioPreset,
@@ -8,6 +9,7 @@ import {
   getBuiltInAudioPresetEntry,
   type JamDriftCorrectionResult,
   normalizeAudioPresetDefinition,
+  type TenBandEqState,
   type Track,
   type TrackLyrics,
 } from '@sonora/core';
@@ -50,8 +52,10 @@ import {
 } from '../prefs.js';
 import {
   computeEqualPowerGains,
+  DEFAULT_TEN_BAND_EQ_STATE,
   detectAudioPlatformCapabilities,
   mapInteractiveEqDragToParameters,
+  type ReplayGainMode,
   type ResolvedAudioGraphSpec,
   resolveEffectiveGraphSpec,
   resolveInteractiveEqNode,
@@ -94,6 +98,17 @@ export interface PlayerContextValue {
   isMuted: boolean;
   streamFormat: StreamFormatProfile;
   replayGainEnabled: boolean;
+  replayGainMode: ReplayGainMode;
+  setReplayGainMode: (mode: ReplayGainMode) => void;
+  replayGainPreampDb: number;
+  setReplayGainPreampDb: (db: number) => void;
+  playbackSpeed: number;
+  setPlaybackSpeed: (speed: number) => void;
+  tenBandEq: TenBandEqState;
+  setTenBandEq: (
+    next: TenBandEqState | ((prev: TenBandEqState) => TenBandEqState),
+  ) => void;
+  applyTenBandEqPreset: (presetId: string) => void;
   crossfadeSeconds: number;
   setCrossfadeSeconds: (seconds: number) => void;
   sleepTimerMode: SleepTimerMode;
@@ -126,6 +141,13 @@ export interface PlayerContextValue {
   enqueue: (
     track: Track,
     meta?: { artistCredit?: string; albumTitle?: string },
+  ) => void;
+  enqueueMany: (
+    tracks: Track[],
+    metaByTrackId?: Record<
+      string,
+      { artistCredit?: string; albumTitle?: string }
+    >,
   ) => void;
   playNext: (
     track: Track,
@@ -175,11 +197,13 @@ const PlayerContext = createContext<PlayerContextValue | null>(null);
 export interface PlayerTimeValue {
   positionSec: number;
   durationSec: number;
+  sleepTimerRemainingSec: number | null;
 }
 
 const PlayerTimeContext = createContext<PlayerTimeValue>({
   positionSec: 0,
   durationSec: 0,
+  sleepTimerRemainingSec: null,
 });
 
 /** Subscribes to the per-tick playback clock; use only in components that render progress. */
@@ -284,13 +308,50 @@ export function PlayerProvider({
   const [streamFormat, setStreamFormat] = useState<StreamFormatProfile>(
     initialPrefs.streamFormat,
   );
-  const [replayGainEnabled, setReplayGainEnabled] = useState(
+  const [replayGainEnabled, setReplayGainEnabledState] = useState(
     initialPrefs.replayGainEnabled,
+  );
+  const [replayGainMode, setReplayGainModeState] = useState<ReplayGainMode>(
+    initialPrefs.replayGainEnabled ? 'track' : 'off',
+  );
+  const [replayGainPreampDb, setReplayGainPreampDbState] = useState(0);
+  const [playbackSpeed, setPlaybackSpeedState] = useState(1.0);
+  const [tenBandEq, setTenBandEq] = useState<TenBandEqState>(
+    DEFAULT_TEN_BAND_EQ_STATE,
   );
   const [crossfadeSeconds, setCrossfadeSecondsState] = useState(() =>
     loadCrossfadeSeconds(),
   );
   const [crossfadeVersion, setCrossfadeVersion] = useState(0);
+
+  const setReplayGainEnabled = useCallback((enabled: boolean) => {
+    setReplayGainEnabledState(enabled);
+    setReplayGainModeState(enabled ? 'track' : 'off');
+  }, []);
+
+  const setReplayGainMode = useCallback((mode: ReplayGainMode) => {
+    setReplayGainModeState(mode);
+    setReplayGainEnabledState(mode !== 'off');
+  }, []);
+
+  const setReplayGainPreampDb = useCallback((db: number) => {
+    setReplayGainPreampDbState(clampNumberToRange(db, -12, 12, 0));
+  }, []);
+
+  const setPlaybackSpeed = useCallback((speed: number) => {
+    setPlaybackSpeedState(clampNumberToRange(speed, 0.5, 2.0, 1.0));
+  }, []);
+
+  const applyTenBandEqPreset = useCallback((presetId: string) => {
+    void effectsControllerRef.current?.resumeOnGesture();
+    const found = BUILT_IN_TEN_BAND_EQ_PRESETS.find((p) => p.id === presetId);
+    if (!found) return;
+    setTenBandEq({
+      enabled: found.id !== 'flat',
+      preampDb: found.preampDb,
+      bands: [...found.bands],
+    });
+  }, []);
 
   const volumePercentRef = useRef(volumePercent);
   const isMutedRef = useRef(isMuted);
@@ -330,11 +391,14 @@ export function PlayerProvider({
     setCrossfadeSecondsState(clampSliderValue(Math.round(seconds), 0, 8));
   }, []);
 
-  // Sleep Timer state
+  // Sleep Timer state (snapshot in PlayerContext, live countdown in PlayerTimeContext)
   const [sleepTimerMode, setSleepTimerMode] = useState<SleepTimerMode>('off');
   const [sleepTimerEndsAtMs, setSleepTimerEndsAtMs] = useState<number | null>(
     null,
   );
+  const [sleepTimerSnapshotSec, setSleepTimerSnapshotSec] = useState<
+    number | null
+  >(null);
   const [sleepTimerRemainingSec, setSleepTimerRemainingSec] = useState<
     number | null
   >(null);
@@ -348,6 +412,7 @@ export function PlayerProvider({
   const [isSignalPathOpen, setSignalPathOpen] = useState(false);
   const [trackLyrics, setTrackLyrics] = useState<TrackLyrics | null>(null);
   const [isLoadingLyrics, setIsLoadingLyrics] = useState(false);
+  const loadedLyricsTrackIdRef = useRef<string | null>(null);
 
   const openFullscreenAtTab = useCallback((tab: FullscreenStageTab) => {
     setSheetTab(tab);
@@ -453,10 +518,16 @@ export function PlayerProvider({
       bypass: effectiveBypass,
       masterVolume: clampSliderValue(volumePercent, 0, 100) / 100,
       muted: isMuted,
+      playbackSpeed,
+      tenBandEq,
       replayGain: {
-        enabled: replayGainEnabled,
+        enabled: replayGainEnabled && replayGainMode !== 'off',
+        mode: replayGainMode,
+        preampDb: replayGainPreampDb,
         trackGainDb: currentItem?.track.replaygainTrackGain ?? null,
         trackPeak: currentItem?.track.replaygainTrackPeak ?? null,
+        albumGainDb: currentItem?.track.replaygainAlbumGain ?? null,
+        albumPeak: currentItem?.track.replaygainAlbumPeak ?? null,
       },
     });
   }, [
@@ -465,7 +536,11 @@ export function PlayerProvider({
     effectIntensityPercent,
     effectiveBypass,
     isMuted,
+    playbackSpeed,
     replayGainEnabled,
+    replayGainMode,
+    replayGainPreampDb,
+    tenBandEq,
     volumePercent,
   ]);
 
@@ -491,10 +566,16 @@ export function PlayerProvider({
         bypass: effectiveBypass,
         masterVolume: clampSliderValue(volumePercent, 0, 100) / 100,
         muted: isMuted,
+        playbackSpeed,
+        tenBandEq,
         replayGain: {
-          enabled: replayGainEnabled,
+          enabled: replayGainEnabled && replayGainMode !== 'off',
+          mode: replayGainMode,
+          preampDb: replayGainPreampDb,
           trackGainDb: currentItem?.track.replaygainTrackGain ?? null,
           trackPeak: currentItem?.track.replaygainTrackPeak ?? null,
+          albumGainDb: currentItem?.track.replaygainAlbumGain ?? null,
+          albumPeak: currentItem?.track.replaygainAlbumPeak ?? null,
         },
       },
       [deck0Ref.current, deck1Ref.current],
@@ -508,7 +589,11 @@ export function PlayerProvider({
     getDeckElement,
     getStandbyDeckIndex,
     isMuted,
+    playbackSpeed,
     replayGainEnabled,
+    replayGainMode,
+    replayGainPreampDb,
+    tenBandEq,
     volumePercent,
   ]);
 
@@ -721,9 +806,10 @@ export function PlayerProvider({
     streamFormat,
   ]);
 
-  // Fetch synchronized/plain lyrics when current track changes
+  // Lazy-fetch synchronized/plain lyrics only when FullscreenPlayer is open or lyrics tab is active
   const loadCurrentTrackLyrics = useCallback(
     (trackId: string, refresh = false) => {
+      loadedLyricsTrackIdRef.current = trackId;
       setIsLoadingLyrics(true);
       void sonoraApi
         .getTrackLyrics(trackId, refresh)
@@ -742,12 +828,22 @@ export function PlayerProvider({
 
   useEffect(() => {
     if (!currentItem) {
+      loadedLyricsTrackIdRef.current = null;
       setTrackLyrics(null);
       setIsLoadingLyrics(false);
       return;
     }
+    if (loadedLyricsTrackIdRef.current !== currentItem.track.id) {
+      setTrackLyrics(null);
+    }
+    if (!isPlayerSheetOpen && sheetTab !== 'lyrics') {
+      return;
+    }
+    if (loadedLyricsTrackIdRef.current === currentItem.track.id) {
+      return;
+    }
     loadCurrentTrackLyrics(currentItem.track.id, false);
-  }, [currentItem, loadCurrentTrackLyrics]);
+  }, [currentItem, isPlayerSheetOpen, loadCurrentTrackLyrics, sheetTab]);
 
   // Dispatch ListenBrainz playing_now notification once per queue item when playing
   useEffect(() => {
@@ -786,6 +882,7 @@ export function PlayerProvider({
       if (option === 'off') {
         setSleepTimerMode('off');
         setSleepTimerEndsAtMs(null);
+        setSleepTimerSnapshotSec(null);
         setSleepTimerRemainingSec(null);
         pushToast('Schlaf-Timer deaktiviert', 'info');
         return;
@@ -793,14 +890,17 @@ export function PlayerProvider({
       if (option === 'end-of-track') {
         setSleepTimerMode('end-of-track');
         setSleepTimerEndsAtMs(null);
+        setSleepTimerSnapshotSec(null);
         setSleepTimerRemainingSec(null);
         pushToast('Schlaf-Timer: Stoppt nach diesem Titel', 'info');
         return;
       }
       const endsAt = Date.now() + option * 60_000;
+      const initialSec = option * 60;
       setSleepTimerMode('timed');
       setSleepTimerEndsAtMs(endsAt);
-      setSleepTimerRemainingSec(option * 60);
+      setSleepTimerSnapshotSec(initialSec);
+      setSleepTimerRemainingSec(initialSec);
       pushToast(`Schlaf-Timer: ${String(option)} Minuten`, 'info');
     },
     [pushToast],
@@ -819,6 +919,7 @@ export function PlayerProvider({
         setIsPlaying(false);
         setSleepTimerMode('off');
         setSleepTimerEndsAtMs(null);
+        setSleepTimerSnapshotSec(null);
         setSleepTimerRemainingSec(null);
         pushToast('Schlaf-Timer abgelaufen — Wiedergabe pausiert', 'info');
         return;
@@ -1101,6 +1202,37 @@ export function PlayerProvider({
         return next;
       });
       pushToast(`„${track.title}“ zur Warteschlange hinzugefügt`, 'info');
+    },
+    [pushToast],
+  );
+
+  const enqueueMany = useCallback(
+    (
+      tracks: Track[],
+      metaByTrackId?: Record<
+        string,
+        { artistCredit?: string; albumTitle?: string }
+      >,
+    ) => {
+      if (tracks.length === 0) return;
+      queueStartedByUserRef.current = true;
+      hasHydratedPlayerStateRef.current = true;
+      jamSyncActiveRef.current = false;
+      setQueue((prev) => {
+        let next = prev;
+        for (const t of tracks) {
+          next = enqueueTrack(next, t, metaByTrackId?.[t.id]);
+        }
+        if (prev.items.length === 0) {
+          void effectsControllerRef.current?.resumeOnGesture();
+          setIsPlaying(true);
+        }
+        return next;
+      });
+      pushToast(
+        `${String(tracks.length)} Titel zur Warteschlange hinzugefügt`,
+        'info',
+      );
     },
     [pushToast],
   );
@@ -1821,6 +1953,7 @@ export function PlayerProvider({
         setIsPlaying(false);
         setSleepTimerMode('off');
         setSleepTimerEndsAtMs(null);
+        setSleepTimerSnapshotSec(null);
         setSleepTimerRemainingSec(null);
         pushToast('Schlaf-Timer beendet — Wiedergabe gestoppt', 'info');
         return;
@@ -1942,10 +2075,19 @@ export function PlayerProvider({
       isMuted,
       streamFormat,
       replayGainEnabled,
+      replayGainMode,
+      setReplayGainMode,
+      replayGainPreampDb,
+      setReplayGainPreampDb,
+      playbackSpeed,
+      setPlaybackSpeed,
+      tenBandEq,
+      setTenBandEq,
+      applyTenBandEqPreset,
       crossfadeSeconds,
       setCrossfadeSeconds,
       sleepTimerMode,
-      sleepTimerRemainingSec,
+      sleepTimerRemainingSec: sleepTimerSnapshotSec,
       setSleepTimer,
       artworkTint,
       coverPalette,
@@ -1958,6 +2100,7 @@ export function PlayerProvider({
       playTrackAtPosition,
       playTrackList,
       enqueue,
+      enqueueMany,
       playNext,
       togglePlayPause,
       nextTrack,
@@ -1992,6 +2135,7 @@ export function PlayerProvider({
     [
       activeCustomPresetId,
       activePreset,
+      applyTenBandEqPreset,
       artworkTint,
       clearQueue,
       coverPalette,
@@ -2001,6 +2145,7 @@ export function PlayerProvider({
       cycleRepeat,
       effectIntensityPercent,
       enqueue,
+      enqueueMany,
       getPositionSec,
       isEffectBypassed,
       isMuted,
@@ -2010,6 +2155,7 @@ export function PlayerProvider({
       moveInQueue,
       nextTrack,
       openFullscreenAtTab,
+      playbackSpeed,
       playNext,
       playTrack,
       playTrackAtPosition,
@@ -2018,6 +2164,8 @@ export function PlayerProvider({
       queue,
       removeFromQueue,
       replayGainEnabled,
+      replayGainMode,
+      replayGainPreampDb,
       resetPresetParameters,
       resolvedEffectSpec,
       sampleSpectrumBars,
@@ -2028,12 +2176,17 @@ export function PlayerProvider({
       selectQueueIndex,
       setCrossfadeSeconds,
       setEffectIntensityPercent,
+      setPlaybackSpeed,
+      setReplayGainEnabled,
+      setReplayGainMode,
+      setReplayGainPreampDb,
       setSleepTimer,
       setVolumePercent,
       sleepTimerMode,
-      sleepTimerRemainingSec,
+      sleepTimerSnapshotSec,
       streamFormat,
       syncFromJamState,
+      tenBandEq,
       toggleEffectBypass,
       toggleMute,
       togglePlayPause,
@@ -2044,8 +2197,8 @@ export function PlayerProvider({
   );
 
   const timeValue = useMemo<PlayerTimeValue>(
-    () => ({ positionSec, durationSec }),
-    [positionSec, durationSec],
+    () => ({ positionSec, durationSec, sleepTimerRemainingSec }),
+    [positionSec, durationSec, sleepTimerRemainingSec],
   );
 
   const isCurrentStarred = currentItem
@@ -2082,6 +2235,7 @@ export function PlayerProvider({
           onOpenFullscreen={() => {
             setPlayerSheetOpen(true);
           }}
+          onOpenFullscreenAtTab={openFullscreenAtTab}
           onOpenSignalPath={() => {
             setSignalPathOpen(true);
           }}
@@ -2135,6 +2289,9 @@ export function PlayerProvider({
             platformCaps={platformCaps}
             sampleSpectrumBars={sampleSpectrumBars}
             sampleWaveformData={sampleWaveformData}
+            tenBandEq={tenBandEq}
+            onSetTenBandEq={setTenBandEq}
+            onApplyTenBandEqPreset={applyTenBandEqPreset}
             onToggleFavoriteTrack={onToggleFavoriteTrack}
             onTogglePlayPause={togglePlayPause}
             onNextTrack={nextTrack}
@@ -2175,7 +2332,16 @@ export function PlayerProvider({
           onChangeStreamFormat={setStreamFormat}
           replayGainEnabled={replayGainEnabled}
           onToggleReplayGain={() => {
-            setReplayGainEnabled((prev) => !prev);
+            setReplayGainEnabled(!replayGainEnabled);
+          }}
+          replayGainMode={replayGainMode}
+          onChangeReplayGainMode={setReplayGainMode}
+          replayGainPreampDb={replayGainPreampDb}
+          onChangeReplayGainPreampDb={setReplayGainPreampDb}
+          playbackSpeed={playbackSpeed}
+          onChangePlaybackSpeed={setPlaybackSpeed}
+          onSkipSeconds={(deltaSeconds) => {
+            seekToSeconds(getPositionSec() + deltaSeconds);
           }}
           crossfadeSeconds={crossfadeSeconds}
           onChangeCrossfadeSeconds={setCrossfadeSeconds}

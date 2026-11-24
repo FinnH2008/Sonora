@@ -164,6 +164,7 @@ export function PlaylistsView({
           <MixBuilderTab
             artists={allCatalogArtists}
             albums={allCatalogAlbums}
+            tracks={allCatalogTracks}
             playlists={playlists}
             metaByTrackId={metaByTrackId}
             favoriteTrackIds={favoriteTrackIds}

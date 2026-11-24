@@ -121,9 +121,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
   >(null);
 
   // Lobby form state
-  const [newJamName, setNewJamName] = useState(() =>
-    mode === 'remote' ? 'Studio Admin Remote' : 'Live QR-Party',
-  );
+  const [newJamName, setNewJamName] = useState('Live Party & Remote');
   const [seedWithCatalog, setSeedWithCatalog] = useState(true);
   const [isCreating, setIsCreating] = useState(false);
   const [joinCodeInput, setJoinCodeInput] = useState('');
@@ -131,16 +129,6 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
 
   useEffect(() => {
     setActiveTab(mode === 'remote' ? 'remote' : 'qr_guests');
-    setNewJamName((prev) => {
-      if (
-        prev === 'Apple Music Party & Remote' ||
-        prev === 'Live QR-Party' ||
-        prev === 'Studio Admin Remote'
-      ) {
-        return mode === 'remote' ? 'Studio Admin Remote' : 'Live QR-Party';
-      }
-      return prev;
-    });
   }, [mode]);
 
   // Active Jam studio form state
@@ -319,9 +307,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
   }, [activeSessionId, sseRetryKey, applySessionSync, pushToast, queryClient]);
 
   async function handleCreateJam(openTab?: CockpitTab) {
-    const trimmed =
-      newJamName.trim() ||
-      (isRemoteMode ? 'Studio Admin Remote' : 'Live QR-Party');
+    const trimmed = newJamName.trim() || 'Live Party & Remote';
     setIsCreating(true);
     try {
       const seed = buildInitialJamQueue({
@@ -352,12 +338,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
           'info',
         );
       }
-      pushToast(
-        isRemoteMode
-          ? `Admin Remote „${session.name}“ gestartet`
-          : `Party-Modus „${session.name}“ gestartet`,
-        'success',
-      );
+      pushToast(`Session „${session.name}“ gestartet`, 'success');
     } catch (err) {
       pushToast(
         err instanceof Error

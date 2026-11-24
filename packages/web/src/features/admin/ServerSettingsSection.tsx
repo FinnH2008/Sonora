@@ -282,7 +282,10 @@ export function ServerSettingsSection({
               }}
               className="h-4 w-4 accent-[var(--sn-accent)]"
             />
-            <span>Externe MusicBrainz-Metadatenabfrage aktivieren</span>
+            <span>
+              Online-Metadaten &amp; Cover nachladen (MusicBrainz &amp; Cover
+              Art Archive – nur bei fehlenden lokalen Tags)
+            </span>
           </label>
 
           {coreSettingsError ? (

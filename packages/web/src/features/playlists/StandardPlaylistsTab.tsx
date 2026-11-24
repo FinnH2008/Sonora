@@ -1,17 +1,27 @@
 import type { Playlist, Track, TrackAudioFeatures } from '@sonora/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, useEffect, useId, useMemo, useState } from 'react';
+import {
+  type ChangeEvent,
+  type FormEvent,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+} from 'react';
 import { sonoraApi } from '../../client.js';
 import {
   ChevronDownIcon,
   ChevronUpIcon,
   CloseIcon,
+  DownloadIcon,
   EditIcon,
+  FolderIcon,
   HeartIcon,
   MoreHorizontalIcon,
   PlayIcon,
   PlusIcon,
   SearchIcon,
+  ShuffleIcon,
   TrashIcon,
   WandIcon,
 } from '../../components/StudioIcons.js';
@@ -37,6 +47,97 @@ import {
   buildPlaylistFlowProfile,
   sortPlaylistEntriesHarmonically,
 } from './harmonic-sort.js';
+
+function PlaylistCoverCollage({
+  playlistName,
+  tracks,
+  size = 'lg',
+}: {
+  playlistName: string;
+  tracks: readonly Track[];
+  size?: 'sm' | 'lg' | undefined;
+}) {
+  const collageTracks = useMemo(() => {
+    const picked: Track[] = [];
+    const seenKeys = new Set<string>();
+    for (const track of tracks) {
+      const key = track.albumId ?? track.id;
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        picked.push(track);
+      }
+      if (picked.length === 4) break;
+    }
+    if (picked.length < 4) {
+      for (const track of tracks) {
+        if (picked.length === 4) break;
+        if (!picked.some((t) => t.id === track.id)) {
+          picked.push(track);
+        }
+      }
+    }
+    return picked;
+  }, [tracks]);
+
+  const dimClass =
+    size === 'sm'
+      ? 'h-11 w-11 rounded-xl'
+      : 'h-20 w-20 sm:h-24 sm:w-24 rounded-2xl';
+
+  if (collageTracks.length < 2) {
+    const firstTrack = collageTracks[0];
+    return (
+      <Cover
+        title={firstTrack?.title ?? playlistName}
+        subtitle="Playlist"
+        src={
+          firstTrack?.coverArtPath
+            ? sonoraApi.getCoverUrl(
+                firstTrack.albumId ?? firstTrack.id,
+                size === 'sm' ? '128' : '256',
+              )
+            : null
+        }
+        tint={resolveArtworkTintFromString(firstTrack?.title ?? playlistName)}
+        size={size === 'sm' ? 'sm' : 'lg'}
+      />
+    );
+  }
+
+  const cells = [0, 1, 2, 3].map(
+    (idx) => collageTracks[idx % collageTracks.length],
+  );
+
+  return (
+    <div
+      className={`${dimClass} sn-cover-frame grid shrink-0 grid-cols-2 grid-rows-2 gap-0.5 overflow-hidden bg-[var(--sn-bg-interactive)] p-0.5`}
+      aria-label={`2x2 Cover-Collage für ${playlistName}`}
+      data-testid="playlist-cover-collage"
+    >
+      {cells.map((track, idx) => {
+        if (!track) return null;
+        const coverId = track.albumId ?? track.id;
+        return track.coverArtPath ? (
+          <img
+            key={`${track.id}-${String(idx)}`}
+            src={sonoraApi.getCoverUrl(coverId, '128')}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            className="h-full w-full object-cover"
+          />
+        ) : (
+          <div
+            key={`${track.id}-${String(idx)}`}
+            className="sn-cover-fallback flex h-full w-full items-center justify-center bg-gradient-to-br from-[#2a1b24] to-[#141726] text-[10px] font-bold text-white/90"
+          >
+            {track.title.slice(0, 2).toUpperCase()}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 export interface StandardPlaylistsTabProps {
   currentUserId: string;
@@ -104,6 +205,18 @@ export function StandardPlaylistsTab({
   const [showPickerLimit, setShowPickerLimit] = useState(20);
   const [addingTrackId, setAddingTrackId] = useState<string | null>(null);
 
+  // M3U / M3U8 Import state
+  const [importPanelOpen, setImportPanelOpen] = useState(false);
+  const [importName, setImportName] = useState('');
+  const [importDescription, setImportDescription] = useState('');
+  const [importIsPublic, setImportIsPublic] = useState(false);
+  const [importM3uContent, setImportM3uContent] = useState('');
+  const [isImportingM3u, setIsImportingM3u] = useState(false);
+
+  // Drag-and-Drop reordering state
+  const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
+  const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
+
   // TrackActionSheet state
   const [actionTrack, setActionTrack] = useState<Track | null>(null);
 
@@ -121,6 +234,24 @@ export function StandardPlaylistsTab({
     ? activeDetail.playlist.ownerUserId === currentUserId
     : false;
 
+  const playlistTracks = useMemo(
+    () => activeDetail?.entries.map((item) => item.track) ?? [],
+    [activeDetail],
+  );
+  const allEntryIds = useMemo(
+    () => activeDetail?.entries.map((item) => item.entry.id) ?? [],
+    [activeDetail],
+  );
+  const totalDurationSec = useMemo(
+    () =>
+      Math.round(
+        (activeDetail?.entries.reduce(
+          (sum, item) => sum + item.track.durationMs,
+          0,
+        ) ?? 0) / 1000,
+      ),
+    [activeDetail],
+  );
   const playlistTrackIds = useMemo(
     () => activeDetail?.entries.map((item) => item.track.id) ?? [],
     [activeDetail],
@@ -140,19 +271,13 @@ export function StandardPlaylistsTab({
     enabled: Boolean(activeDetail && activeDetail.entries.length >= 2),
     staleTime: 60_000,
     queryFn: async () => {
+      const batchIds = uniquePlaylistTrackIds.slice(0, 200);
+      if (batchIds.length === 0) return {};
+      const res = await sonoraApi.batchGetTrackFeatures(batchIds);
       const record: Record<string, TrackAudioFeatures | undefined> = {};
-      const chunkSize = 6;
-      for (let i = 0; i < uniquePlaylistTrackIds.length; i += chunkSize) {
-        const chunk = uniquePlaylistTrackIds.slice(i, i + chunkSize);
-        const settled = await Promise.allSettled(
-          chunk.map((id) => sonoraApi.getTrackFeatures(id)),
-        );
-        for (let idx = 0; idx < chunk.length; idx += 1) {
-          const trackId = chunk[idx];
-          const res = settled[idx];
-          if (trackId && res?.status === 'fulfilled') {
-            record[trackId] = res.value.features;
-          }
+      for (const [trackId, feat] of Object.entries(res.items)) {
+        if (feat) {
+          record[trackId] = feat;
         }
       }
       return record;
@@ -410,9 +535,90 @@ export function StandardPlaylistsTab({
     }
   }
 
+  function handleShufflePlay() {
+    if (!activeDetail || activeDetail.entries.length === 0) return;
+    const shuffled = activeDetail.entries.map((e) => e.track);
+    for (let i = shuffled.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = shuffled[i];
+      const target = shuffled[j];
+      if (tmp && target) {
+        shuffled[i] = target;
+        shuffled[j] = tmp;
+      }
+    }
+    player.playTrackList(shuffled, 0, metaByTrackId);
+  }
+
+  async function handleImportM3uFileChange(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      setImportM3uContent(text);
+      if (!importName.trim()) {
+        const baseName = file.name.replace(/\.(m3u8?|txt)$/i, '').trim();
+        if (baseName) {
+          setImportName(baseName);
+        }
+      }
+    } catch {
+      pushToast('M3U-Datei konnte nicht gelesen werden', 'danger');
+    }
+  }
+
+  async function handleImportM3uSubmit(e: FormEvent) {
+    e.preventDefault();
+    const trimmedName = importName.trim();
+    const trimmedContent = importM3uContent.trim();
+    if (!trimmedName) {
+      pushToast('Playlist-Name für den Import ist erforderlich', 'danger');
+      return;
+    }
+    if (!trimmedContent) {
+      pushToast(
+        'Bitte wähle eine .m3u/.m3u8 Datei aus oder füge den Inhalt ein',
+        'danger',
+      );
+      return;
+    }
+    setIsImportingM3u(true);
+    try {
+      const imported = await sonoraApi.importM3uPlaylist({
+        name: trimmedName,
+        m3uContent: trimmedContent,
+        description: importDescription.trim() || null,
+        isPublic: importIsPublic,
+      });
+      setImportName('');
+      setImportDescription('');
+      setImportIsPublic(false);
+      setImportM3uContent('');
+      setImportPanelOpen(false);
+      await queryClient.invalidateQueries({ queryKey: ['playlists'] });
+      setSelectedPlaylistId(imported.playlist.id);
+      const unmatchedCount = imported.unmatchedLines.length;
+      pushToast(
+        unmatchedCount > 0
+          ? `Playlist „${imported.playlist.name}“ importiert (${String(imported.matchedCount)} Titel erkannt, ${String(unmatchedCount)} nicht gefunden)`
+          : `Playlist „${imported.playlist.name}“ mit ${String(imported.matchedCount)} Titeln importiert`,
+        'success',
+      );
+    } catch (err) {
+      pushToast(
+        err instanceof Error
+          ? err.message
+          : 'M3U-Playlist konnte nicht importiert werden',
+        'danger',
+      );
+    } finally {
+      setIsImportingM3u(false);
+    }
+  }
+
   return (
     <div className="grid gap-6 lg:grid-cols-[0.9fr_1.1fr]">
-      {/* Linke Spalte: Erstellen + Playlists */}
+      {/* Linke Spalte: Erstellen + M3U Import + Playlists */}
       <div className="space-y-4">
         <Disclosure
           title="Neue Playlist erstellen"
@@ -461,6 +667,82 @@ export function StandardPlaylistsTab({
           </form>
         </Disclosure>
 
+        <Disclosure
+          title="M3U / M3U8 Playlist importieren"
+          summary="Bestehende .m3u oder .m3u8 Datei abgleichen"
+          open={importPanelOpen}
+          onOpenChange={setImportPanelOpen}
+        >
+          <form
+            onSubmit={handleImportM3uSubmit}
+            className="space-y-3.5"
+            noValidate
+          >
+            <Input
+              label="Playlist-Name"
+              placeholder="z. B. Importierte Vinyl-Favoriten"
+              value={importName}
+              onChange={(e) => {
+                setImportName(e.target.value);
+              }}
+            />
+            <Input
+              label="Beschreibung (optional)"
+              placeholder="Importiert aus M3U8"
+              value={importDescription}
+              onChange={(e) => {
+                setImportDescription(e.target.value);
+              }}
+            />
+            <label className="block space-y-1.5 text-xs">
+              <span className="font-semibold sn-text-secondary">
+                M3U / M3U8 Datei auswählen
+              </span>
+              <input
+                type="file"
+                accept=".m3u,.m3u8,audio/x-mpegurl,application/vnd.apple.mpegurl"
+                onChange={(e) => {
+                  void handleImportM3uFileChange(e);
+                }}
+                className="sn-input w-full text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-[var(--sn-bg-interactive)] file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-[var(--sn-text-primary)]"
+              />
+            </label>
+            <label className="block space-y-1.5 text-xs">
+              <span className="font-semibold sn-text-secondary">
+                Oder M3U-Inhalt direkt einfügen
+              </span>
+              <textarea
+                rows={4}
+                value={importM3uContent}
+                onChange={(e) => {
+                  setImportM3uContent(e.target.value);
+                }}
+                placeholder={
+                  '#EXTM3U\n#EXTINF:215,Künstler - Titel\nAlbum/01 - Titel.flac'
+                }
+                className="sn-input w-full font-mono text-xs"
+              />
+            </label>
+            <label className="flex cursor-pointer items-center gap-2.5 text-sm">
+              <input
+                type="checkbox"
+                checked={importIsPublic}
+                onChange={(e) => {
+                  setImportIsPublic(e.target.checked);
+                }}
+                className="h-4 w-4 accent-[var(--sn-accent)]"
+              />
+              <span>Öffentlich auf diesem Server teilen</span>
+            </label>
+            <Button type="submit" variant="primary" disabled={isImportingM3u}>
+              <FolderIcon className="w-4 h-4" />
+              <span>
+                {isImportingM3u ? 'Importiere…' : 'M3U-Playlist importieren'}
+              </span>
+            </Button>
+          </form>
+        </Disclosure>
+
         <section className="sn-surface space-y-3 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-base font-semibold">
@@ -487,7 +769,7 @@ export function StandardPlaylistsTab({
           {playlists.length === 0 ? (
             <EmptyState
               title="Noch keine Playlists vorhanden"
-              description="Lege oben deine erste Standard-Playlist an oder speichere einen Mix als Playlist."
+              description="Lege oben deine erste Standard-Playlist an oder importiere eine M3U/M3U8-Datei."
             />
           ) : visiblePlaylists.length === 0 ? (
             <p className="sn-text-secondary py-4 text-center text-xs">
@@ -497,6 +779,8 @@ export function StandardPlaylistsTab({
             <ul className="space-y-2">
               {visiblePlaylists.map((pl) => {
                 const isSelected = selectedPlaylistId === pl.id;
+                const listThumbTracks =
+                  isSelected && playlistTracks.length > 0 ? playlistTracks : [];
                 return (
                   <li
                     key={pl.id}
@@ -506,14 +790,21 @@ export function StandardPlaylistsTab({
                         : 'border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)]'
                     }`}
                   >
-                    <div className="min-w-0">
-                      <p className="truncate font-semibold text-sm">
-                        {pl.name}
-                      </p>
-                      <p className="sn-text-secondary truncate text-xs">
-                        {pl.isPublic ? 'Öffentlich' : 'Privat'}
-                        {pl.description ? ` · ${pl.description}` : ''}
-                      </p>
+                    <div className="flex min-w-0 flex-1 items-center gap-3">
+                      <PlaylistCoverCollage
+                        playlistName={pl.name}
+                        tracks={listThumbTracks}
+                        size="sm"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-semibold text-sm">
+                          {pl.name}
+                        </p>
+                        <p className="sn-text-secondary truncate text-xs">
+                          {pl.isPublic ? 'Öffentlich' : 'Privat'}
+                          {pl.description ? ` · ${pl.description}` : ''}
+                        </p>
+                      </div>
                     </div>
                     <Button
                       variant={isSelected ? 'primary' : 'secondary'}
@@ -558,78 +849,91 @@ export function StandardPlaylistsTab({
         ) : (
           <div className="sn-surface space-y-5 p-5 sm:p-6">
             <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="min-w-0 flex-1">
-                <p className="sn-text-accent text-xs font-semibold uppercase tracking-widest">
-                  {activeDetail.playlist.isPublic
-                    ? 'Öffentliche Playlist'
-                    : 'Private Playlist'}
-                </p>
-                {!isEditingMeta ? (
-                  <>
-                    <div className="mt-1 flex items-center gap-2">
-                      <h3 className="text-2xl font-bold truncate">
-                        {activeDetail.playlist.name}
-                      </h3>
-                      {isOwner ? (
-                        <IconButton
-                          label="Playlist umbenennen oder Beschreibung bearbeiten"
+              <div className="flex min-w-0 flex-1 items-start gap-4">
+                <PlaylistCoverCollage
+                  playlistName={activeDetail.playlist.name}
+                  tracks={playlistTracks}
+                  size="lg"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="sn-text-accent text-xs font-semibold uppercase tracking-widest">
+                      {activeDetail.playlist.isPublic
+                        ? 'Öffentliche Playlist'
+                        : 'Private Playlist'}
+                    </p>
+                    <span className="sn-chip sn-tabular text-[11px]">
+                      {String(activeDetail.entries.length)} Titel ·{' '}
+                      {formatDurationSeconds(totalDurationSec)}
+                    </span>
+                  </div>
+                  {!isEditingMeta ? (
+                    <>
+                      <div className="mt-1 flex items-center gap-2">
+                        <h3 className="text-2xl font-bold truncate">
+                          {activeDetail.playlist.name}
+                        </h3>
+                        {isOwner ? (
+                          <IconButton
+                            label="Playlist umbenennen oder Beschreibung bearbeiten"
+                            onClick={() => {
+                              setEditName(activeDetail.playlist.name);
+                              setEditDescription(
+                                activeDetail.playlist.description ?? '',
+                              );
+                              setIsEditingMeta(true);
+                            }}
+                          >
+                            <EditIcon className="w-4 h-4" />
+                          </IconButton>
+                        ) : null}
+                      </div>
+                      {activeDetail.playlist.description ? (
+                        <p className="sn-text-secondary mt-1 text-sm">
+                          {activeDetail.playlist.description}
+                        </p>
+                      ) : null}
+                    </>
+                  ) : (
+                    <form
+                      onSubmit={handleSaveMeta}
+                      className="mt-2 space-y-3 rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] p-3.5"
+                      noValidate
+                    >
+                      <Input
+                        label="Neuer Name"
+                        value={editName}
+                        onChange={(e) => {
+                          setEditName(e.target.value);
+                        }}
+                      />
+                      <Input
+                        label="Beschreibung (optional)"
+                        value={editDescription}
+                        onChange={(e) => {
+                          setEditDescription(e.target.value);
+                        }}
+                      />
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          type="submit"
+                          variant="primary"
+                          disabled={isSavingMeta}
+                        >
+                          {isSavingMeta ? 'Speichere…' : 'Speichern'}
+                        </Button>
+                        <Button
+                          variant="secondary"
                           onClick={() => {
-                            setEditName(activeDetail.playlist.name);
-                            setEditDescription(
-                              activeDetail.playlist.description ?? '',
-                            );
-                            setIsEditingMeta(true);
+                            setIsEditingMeta(false);
                           }}
                         >
-                          <EditIcon className="w-4 h-4" />
-                        </IconButton>
-                      ) : null}
-                    </div>
-                    {activeDetail.playlist.description ? (
-                      <p className="sn-text-secondary mt-1 text-sm">
-                        {activeDetail.playlist.description}
-                      </p>
-                    ) : null}
-                  </>
-                ) : (
-                  <form
-                    onSubmit={handleSaveMeta}
-                    className="mt-2 space-y-3 rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] p-3.5"
-                    noValidate
-                  >
-                    <Input
-                      label="Neuer Name"
-                      value={editName}
-                      onChange={(e) => {
-                        setEditName(e.target.value);
-                      }}
-                    />
-                    <Input
-                      label="Beschreibung (optional)"
-                      value={editDescription}
-                      onChange={(e) => {
-                        setEditDescription(e.target.value);
-                      }}
-                    />
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        type="submit"
-                        variant="primary"
-                        disabled={isSavingMeta}
-                      >
-                        {isSavingMeta ? 'Speichere…' : 'Speichern'}
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        onClick={() => {
-                          setIsEditingMeta(false);
-                        }}
-                      >
-                        Abbrechen
-                      </Button>
-                    </div>
-                  </form>
-                )}
+                          Abbrechen
+                        </Button>
+                      </div>
+                    </form>
+                  )}
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -637,13 +941,30 @@ export function StandardPlaylistsTab({
                   variant="primary"
                   disabled={activeDetail.entries.length === 0}
                   onClick={() => {
-                    const tracks = activeDetail.entries.map((e) => e.track);
-                    player.playTrackList(tracks, 0, metaByTrackId);
+                    player.playTrackList(playlistTracks, 0, metaByTrackId);
                   }}
                 >
                   <PlayIcon className="w-4 h-4" />
                   <span>Abspielen ({String(activeDetail.entries.length)})</span>
                 </Button>
+                <Button
+                  variant="secondary"
+                  disabled={activeDetail.entries.length < 2}
+                  onClick={handleShufflePlay}
+                >
+                  <ShuffleIcon className="w-4 h-4" />
+                  <span>Zufallswiedergabe</span>
+                </Button>
+                <a
+                  href={sonoraApi.getPlaylistExportM3u8Url(
+                    activeDetail.playlist.id,
+                  )}
+                  download={`${activeDetail.playlist.name}.m3u8`}
+                  className="sn-btn sn-btn--secondary"
+                >
+                  <DownloadIcon className="w-4 h-4" />
+                  <span>M3U8 Export</span>
+                </a>
                 {isOwner ? (
                   <>
                     {activeDetail.entries.length >= 3 ? (
@@ -850,26 +1171,66 @@ export function StandardPlaylistsTab({
             ) : (
               <ul className="divide-y divide-[var(--sn-border-subtle)] rounded-xl border border-[var(--sn-border-subtle)]">
                 {activeDetail.entries.map((item, idx) => {
-                  const allEntryIds = activeDetail.entries.map(
-                    (e) => e.entry.id,
-                  );
                   const isFav = favoriteTrackIds.has(item.track.id);
                   const isCurrent =
                     player.currentItem?.track.id === item.track.id;
+                  const isDragOver = dragOverIdx === idx && draggedIdx !== idx;
                   return (
                     <li
                       key={item.entry.id}
-                      className={`flex items-center justify-between gap-2 px-3 py-2.5 ${
+                      draggable={isOwner}
+                      onDragStart={(e) => {
+                        if (!isOwner) return;
+                        setDraggedIdx(idx);
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', String(idx));
+                      }}
+                      onDragOver={(e) => {
+                        if (!isOwner || draggedIdx === null) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
+                        if (dragOverIdx !== idx) {
+                          setDragOverIdx(idx);
+                        }
+                      }}
+                      onDragLeave={() => {
+                        if (dragOverIdx === idx) {
+                          setDragOverIdx(null);
+                        }
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const fromIdx = draggedIdx;
+                        setDraggedIdx(null);
+                        setDragOverIdx(null);
+                        if (!isOwner || fromIdx === null || fromIdx === idx) {
+                          return;
+                        }
+                        void handleMoveEntry(
+                          activeDetail.playlist.id,
+                          allEntryIds,
+                          fromIdx,
+                          idx,
+                        );
+                      }}
+                      onDragEnd={() => {
+                        setDraggedIdx(null);
+                        setDragOverIdx(null);
+                      }}
+                      className={`flex items-center justify-between gap-2 px-3 py-2.5 transition-colors ${
                         isCurrent ? 'bg-[var(--sn-bg-interactive)]' : ''
+                      } ${isDragOver ? 'ring-2 ring-inset ring-[var(--sn-accent)] bg-[var(--sn-accent-soft)]' : ''} ${
+                        idx >= 12 ? 'sn-deferred-row' : ''
                       }`}
                     >
                       <button
                         type="button"
                         onClick={() => {
-                          const tracks = activeDetail.entries.map(
-                            (e) => e.track,
+                          player.playTrackList(
+                            playlistTracks,
+                            idx,
+                            metaByTrackId,
                           );
-                          player.playTrackList(tracks, idx, metaByTrackId);
                         }}
                         className="sn-row-btn flex min-w-0 flex-1 items-center gap-3 text-left"
                       >
@@ -880,7 +1241,10 @@ export function StandardPlaylistsTab({
                           title={item.track.title}
                           src={
                             item.track.coverArtPath
-                              ? sonoraApi.getCoverUrl(item.track.id, '128')
+                              ? sonoraApi.getCoverUrl(
+                                  item.track.albumId ?? item.track.id,
+                                  '128',
+                                )
                               : null
                           }
                           tint={resolveArtworkTintFromString(item.track.title)}

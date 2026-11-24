@@ -61,7 +61,7 @@ export function QueuePanel({
             type="button"
             aria-pressed={queue.shuffle}
             onClick={onToggleShuffle}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+            className={`lg:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
               queue.shuffle
                 ? 'bg-brand text-[var(--sn-accent-contrast)]'
                 : 'sn-topbar-dock text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
@@ -74,7 +74,7 @@ export function QueuePanel({
             type="button"
             aria-pressed={queue.repeat !== 'off'}
             onClick={onCycleRepeat}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+            className={`lg:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
               queue.repeat !== 'off'
                 ? 'bg-brand text-[var(--sn-accent-contrast)]'
                 : 'sn-topbar-dock text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'

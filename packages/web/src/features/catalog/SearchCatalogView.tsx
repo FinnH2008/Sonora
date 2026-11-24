@@ -1,8 +1,12 @@
-import type { Track } from '@sonora/core';
+import type { GenreSummary, Track } from '@sonora/core';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { sonoraApi } from '../../client.js';
-import { ChevronRightIcon } from '../../components/StudioIcons.js';
+import {
+  ChevronRightIcon,
+  RadioIcon,
+  SparklesIcon,
+} from '../../components/StudioIcons.js';
 import { TrackActionSheet } from '../../components/TrackActionSheet.js';
 import {
   Cover,
@@ -10,12 +14,14 @@ import {
   ErrorState,
   Input,
   List,
+  SectionHeader,
   Skeleton,
   TrackRow,
   useToast,
 } from '../../design-system/components.js';
 import { resolveArtworkTintFromString } from '../../design-system/theme.js';
 import { usePlayer } from '../../player/PlayerContext.js';
+import { localizeCatalogLabel } from '../../utils/i18n.js';
 import type { CatalogSharedProps } from './catalogTypes.js';
 import { useCatalogLookup } from './useCatalogLookup.js';
 
@@ -27,9 +33,13 @@ export function SearchCatalogView(
 ) {
   const player = usePlayer();
   const { pushToast } = useToast();
-  const { metaByTrackId } = useCatalogLookup(props.libraryId);
+  const { genres, metaByTrackId } = useCatalogLookup(props.libraryId);
   const [localQuery, setLocalQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [actionTrack, setActionTrack] = useState<Track | null>(null);
+  const [activeGenreIdLoading, setActiveGenreIdLoading] = useState<
+    string | null
+  >(null);
 
   const query = props.externalQuery ?? localQuery;
   const setQuery = (next: string) => {
@@ -37,22 +47,73 @@ export function SearchCatalogView(
     props.onExternalQueryChange?.(next);
   };
 
+  // Debounce search query (250ms)
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery(query.trim());
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [query]);
+
   const trimmed = query.trim();
+
   const searchQuery = useQuery({
-    queryKey: ['catalog', 'search', props.libraryId ?? 'all', trimmed],
-    queryFn: () => sonoraApi.search(trimmed, 30, props.libraryId),
-    enabled: trimmed.length > 0,
+    queryKey: ['catalog', 'search', props.libraryId ?? 'all', debouncedQuery],
+    queryFn: () => sonoraApi.search(debouncedQuery, 30, props.libraryId),
+    enabled: debouncedQuery.length > 0,
   });
 
+  const discoveryQuery = useQuery({
+    queryKey: ['catalog', 'discover', 'hubs', props.libraryId ?? 'all'],
+    queryFn: () => sonoraApi.getDiscoveryHubs(props.libraryId),
+    enabled: trimmed.length === 0,
+  });
+
+  async function handleLaunchGenreRadio(genre: GenreSummary) {
+    setActiveGenreIdLoading(genre.id);
+    try {
+      const res = await sonoraApi.getGenreRadio(genre.id, 25);
+      const radioTracks = res.items.map((it) => it.track);
+      if (radioTracks.length > 0) {
+        player.playTrackList(radioTracks, 0, metaByTrackId);
+        pushToast(
+          `Genre-Radio „${genre.name}“ gestartet (${String(radioTracks.length)} Titel)`,
+          'success',
+        );
+      } else {
+        setQuery(genre.name);
+      }
+    } catch {
+      setQuery(genre.name);
+    } finally {
+      setActiveGenreIdLoading(null);
+    }
+  }
+
   const results = searchQuery.data;
+  const moodHubs = discoveryQuery.data?.moodHubs ?? [];
+  const displayedGenres =
+    discoveryQuery.data?.genres && discoveryQuery.data.genres.length > 0
+      ? discoveryQuery.data.genres
+      : genres;
 
   return (
     <div className="space-y-6">
+      <div className="sn-hairline-b pb-3.5">
+        <h1 className="sn-title-lg">Suche</h1>
+        <p className="sn-text-secondary text-xs mt-0.5">
+          Durchsuche Alben, Künstler und Titel oder starte Genre- &amp;
+          Stimmungs-Stationen
+        </p>
+      </div>
+
       <div className="sn-surface p-5">
         <Input
           label="Mediathek durchsuchen"
           type="search"
-          placeholder="Alben, Künstler, Titel suchen"
+          placeholder="Alben, Künstler, Titel suchen…"
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
@@ -62,10 +123,109 @@ export function SearchCatalogView(
       </div>
 
       {trimmed.length === 0 ? (
-        <EmptyState
-          title="Mediathek durchsuchen"
-          description="Gib oben einen Suchbegriff ein (z. B. Künstler, Album oder Titel), um deine Mediathek in Echtzeit zu durchsuchen."
-        />
+        <div className="space-y-8">
+          {/* Stimmungs-Entdeckungskacheln */}
+          {moodHubs.length > 0 ? (
+            <section className="space-y-4">
+              <SectionHeader
+                eyebrow="Nach Stimmung hören"
+                title="Stimmungs-Stationen"
+              />
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {moodHubs.map((hub) => {
+                  const tint = resolveArtworkTintFromString(hub.label);
+                  return (
+                    <button
+                      key={hub.id}
+                      type="button"
+                      disabled={hub.tracks.length === 0}
+                      onClick={() => {
+                        if (hub.tracks.length > 0) {
+                          player.playTrackList(hub.tracks, 0, metaByTrackId);
+                          pushToast(
+                            `Stimmungs-Station „${hub.label}“ gestartet`,
+                            'success',
+                          );
+                        }
+                      }}
+                      data-art-tint={tint}
+                      className="sn-surface-tinted sn-card-interactive p-5 text-left flex flex-col justify-between gap-4 cursor-pointer disabled:opacity-50"
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="sn-eyebrow">Audio-DNA</span>
+                          <span className="sn-chip sn-chip--accent sn-tabular">
+                            {String(hub.trackCount)} Titel
+                          </span>
+                        </div>
+                        <h3 className="sn-text-primary text-base font-bold tracking-tight">
+                          {hub.label}
+                        </h3>
+                        <p className="sn-text-secondary text-xs leading-relaxed line-clamp-2">
+                          {hub.description}
+                        </p>
+                      </div>
+                      <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand">
+                        <SparklesIcon className="w-3.5 h-3.5" />
+                        <span>Station starten</span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          ) : null}
+
+          {/* Genre-Entdeckungskacheln */}
+          {displayedGenres.length > 0 ? (
+            <section className="space-y-4">
+              <SectionHeader
+                eyebrow="Nach Musikrichtung entdecken"
+                title="Genre-Stationen"
+              />
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+                {displayedGenres.map((genre) => {
+                  const tint = resolveArtworkTintFromString(genre.name);
+                  const isBusy = activeGenreIdLoading === genre.id;
+                  return (
+                    <button
+                      key={genre.id}
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => {
+                        void handleLaunchGenreRadio(genre);
+                      }}
+                      data-art-tint={tint}
+                      className="sn-surface-tinted sn-card-interactive p-4 rounded-2xl text-left flex flex-col justify-between gap-3 cursor-pointer disabled:opacity-50"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <RadioIcon className="w-4 h-4 text-brand shrink-0" />
+                        <span className="text-[11px] font-semibold sn-text-muted sn-tabular">
+                          {String(genre.albumCount)} Alben
+                        </span>
+                      </div>
+                      <div>
+                        <h3 className="sn-text-primary text-base font-bold tracking-tight truncate">
+                          {genre.name}
+                        </h3>
+                        <p className="sn-text-secondary text-xs sn-tabular mt-0.5">
+                          {isBusy
+                            ? 'Starte Genre-Radio…'
+                            : `${String(genre.trackCount)} Titel · Radio starten`}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          ) : (
+            <EmptyState
+              title="Mediathek durchsuchen"
+              description="Gib oben einen Suchbegriff ein (z. B. Künstler, Album oder Titel), um deine Mediathek in Echtzeit zu durchsuchen."
+            />
+          )}
+        </div>
       ) : searchQuery.isError ? (
         <ErrorState
           title="Suche fehlgeschlagen"
@@ -78,7 +238,7 @@ export function SearchCatalogView(
             void searchQuery.refetch();
           }}
         />
-      ) : searchQuery.isLoading ? (
+      ) : searchQuery.isLoading || debouncedQuery !== trimmed ? (
         <Skeleton variant="row" count={5} />
       ) : results ? (
         results.tracks.length === 0 &&
@@ -91,6 +251,7 @@ export function SearchCatalogView(
               label: 'Suche leeren',
               onClick: () => {
                 setQuery('');
+                setDebouncedQuery('');
               },
             }}
           />
@@ -109,14 +270,23 @@ export function SearchCatalogView(
                       key={track.id}
                       index={idx + 1}
                       title={track.title}
-                      artist={
+                      artist={localizeCatalogLabel(
                         metaByTrackId[track.id]?.artistCredit ??
-                        'Sonora Künstler'
+                          'Sonora Künstler',
+                      )}
+                      album={
+                        metaByTrackId[track.id]?.albumTitle
+                          ? localizeCatalogLabel(
+                              metaByTrackId[track.id]?.albumTitle ?? '',
+                            )
+                          : undefined
                       }
-                      album={metaByTrackId[track.id]?.albumTitle}
                       coverSrc={
                         track.coverArtPath
-                          ? sonoraApi.getCoverUrl(track.id, '128')
+                          ? sonoraApi.getCoverUrl(
+                              track.albumId ?? track.id,
+                              '128',
+                            )
                           : null
                       }
                       durationSeconds={Math.max(
@@ -142,10 +312,6 @@ export function SearchCatalogView(
                       }}
                       onAddToQueue={() => {
                         player.enqueue(track, metaByTrackId[track.id]);
-                        pushToast(
-                          `„${track.title}“ in die Warteschlange`,
-                          'info',
-                        );
                       }}
                       onOpenMenu={() => {
                         setActionTrack(track);
@@ -164,40 +330,43 @@ export function SearchCatalogView(
                 <p className="sn-text-muted text-xs">Keine passenden Alben.</p>
               ) : (
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {results.albums.map((al) => (
-                    <button
-                      key={al.id}
-                      type="button"
-                      onClick={() => {
-                        props.onSelectAlbum(al.id);
-                      }}
-                      className="sn-surface-interactive flex items-center justify-between gap-3 p-3.5 text-left hover:border-brand/40 transition cursor-pointer"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <Cover
-                          title={al.title}
-                          src={
-                            al.coverArtPath
-                              ? sonoraApi.getCoverUrl(al.id, '128')
-                              : null
-                          }
-                          tint={resolveArtworkTintFromString(al.title)}
-                          size="sm"
-                        />
-                        <div className="min-w-0">
-                          <p className="sn-text-primary truncate text-sm font-semibold">
-                            {al.title}
-                          </p>
-                          <p className="sn-text-muted text-xs">
-                            {al.releaseYear
-                              ? `Album · ${String(al.releaseYear)}`
-                              : 'Album'}
-                          </p>
+                  {results.albums.map((al) => {
+                    const displayTitle = localizeCatalogLabel(al.title);
+                    return (
+                      <button
+                        key={al.id}
+                        type="button"
+                        onClick={() => {
+                          props.onSelectAlbum(al.id);
+                        }}
+                        className="sn-surface-interactive flex items-center justify-between gap-3 p-3.5 text-left hover:border-brand/40 transition cursor-pointer"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <Cover
+                            title={displayTitle}
+                            src={
+                              al.coverArtPath
+                                ? sonoraApi.getCoverUrl(al.id, '128')
+                                : null
+                            }
+                            tint={resolveArtworkTintFromString(displayTitle)}
+                            size="sm"
+                          />
+                          <div className="min-w-0">
+                            <p className="sn-text-primary truncate text-sm font-semibold">
+                              {displayTitle}
+                            </p>
+                            <p className="sn-text-muted text-xs">
+                              {al.releaseYear
+                                ? `Album · ${String(al.releaseYear)}`
+                                : 'Album'}
+                            </p>
+                          </div>
                         </div>
-                      </div>
-                      <ChevronRightIcon className="w-4 h-4 shrink-0 sn-text-muted" />
-                    </button>
-                  ))}
+                        <ChevronRightIcon className="w-4 h-4 shrink-0 sn-text-muted" />
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </section>
@@ -212,33 +381,37 @@ export function SearchCatalogView(
                 </p>
               ) : (
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {results.artists.map((ar) => (
-                    <button
-                      key={ar.id}
-                      type="button"
-                      onClick={() => {
-                        props.onSelectArtist(ar.id);
-                      }}
-                      className="sn-surface-interactive flex items-center justify-between gap-3 p-3.5 text-left hover:border-brand/40 transition cursor-pointer"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <Cover
-                          title={ar.name}
-                          subtitle="Künstler"
-                          tint={resolveArtworkTintFromString(ar.name)}
-                          size="sm"
-                          className="rounded-full"
-                        />
-                        <div className="min-w-0">
-                          <p className="sn-text-primary truncate text-sm font-semibold">
-                            {ar.name}
-                          </p>
-                          <p className="sn-text-muted text-xs">Künstler</p>
+                  {results.artists.map((ar) => {
+                    const displayName = localizeCatalogLabel(ar.name);
+                    return (
+                      <button
+                        key={ar.id}
+                        type="button"
+                        onClick={() => {
+                          props.onSelectArtist(ar.id);
+                        }}
+                        className="sn-surface-interactive flex items-center justify-between gap-3 p-3.5 text-left hover:border-brand/40 transition cursor-pointer"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <Cover
+                            title={displayName}
+                            subtitle="Künstler"
+                            src={sonoraApi.getCoverUrl(ar.id, '128')}
+                            tint={resolveArtworkTintFromString(displayName)}
+                            size="sm"
+                            className="rounded-full"
+                          />
+                          <div className="min-w-0">
+                            <p className="sn-text-primary truncate text-sm font-semibold">
+                              {displayName}
+                            </p>
+                            <p className="sn-text-muted text-xs">Künstler</p>
+                          </div>
                         </div>
-                      </div>
-                      <ChevronRightIcon className="w-4 h-4 shrink-0 sn-text-muted" />
-                    </button>
-                  ))}
+                        <ChevronRightIcon className="w-4 h-4 shrink-0 sn-text-muted" />
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </section>
@@ -258,6 +431,7 @@ export function SearchCatalogView(
         isFavorite={
           actionTrack ? props.favoriteTrackIds.has(actionTrack.id) : false
         }
+        isAdmin={props.isAdmin}
         metaByTrackId={metaByTrackId}
         onClose={() => {
           setActionTrack(null);

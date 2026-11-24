@@ -1,23 +1,16 @@
-import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
-import { sonoraApi } from '../../client.js';
 import { CloseIcon, MoonIcon, WaveIcon } from '../../components/StudioIcons.js';
-import {
-  Button,
-  IconButton,
-  Skeleton,
-  Slider,
-} from '../../design-system/components.js';
+import { Button, IconButton, Slider } from '../../design-system/components.js';
 import {
   clampSliderValue,
   formatDurationSeconds,
 } from '../../design-system/theme.js';
-import type { ResolvedAudioGraphSpec } from '../../player/effects-engine.js';
+import type {
+  ReplayGainMode,
+  ResolvedAudioGraphSpec,
+} from '../../player/effects-engine.js';
 import type { QueueItem, StreamFormatProfile } from '../../player/queue.js';
-import {
-  getLocalizedAudioPresetMeta,
-  translateMusicalKeyDe,
-} from '../../utils/i18n.js';
+import { getLocalizedAudioPresetMeta } from '../../utils/i18n.js';
 import type { SleepTimerMode, SleepTimerOption } from './types.js';
 
 export interface SignalPathPopoverProps {
@@ -28,6 +21,13 @@ export interface SignalPathPopoverProps {
   onChangeStreamFormat: (format: StreamFormatProfile) => void;
   replayGainEnabled: boolean;
   onToggleReplayGain: () => void;
+  replayGainMode?: ReplayGainMode | undefined;
+  onChangeReplayGainMode?: ((mode: ReplayGainMode) => void) | undefined;
+  replayGainPreampDb?: number | undefined;
+  onChangeReplayGainPreampDb?: ((db: number) => void) | undefined;
+  playbackSpeed?: number | undefined;
+  onChangePlaybackSpeed?: ((speed: number) => void) | undefined;
+  onSkipSeconds?: ((deltaSeconds: number) => void) | undefined;
   crossfadeSeconds: number;
   onChangeCrossfadeSeconds: (seconds: number) => void;
   sleepTimerMode: SleepTimerMode;
@@ -49,6 +49,17 @@ const STREAM_TIERS: ReadonlyArray<{
   { id: 'mp3', title: 'MP3 320', sub: 'Universal' },
 ];
 
+const REPLAY_GAIN_MODES: ReadonlyArray<{
+  id: ReplayGainMode;
+  label: string;
+}> = [
+  { id: 'off', label: 'Aus' },
+  { id: 'track', label: 'Titel' },
+  { id: 'album', label: 'Album' },
+];
+
+const PLAYBACK_SPEED_PRESETS = [0.75, 0.9, 1.0, 1.15, 1.25, 1.5, 2.0] as const;
+
 const SLEEP_OPTIONS: ReadonlyArray<{
   id: SleepTimerOption;
   label: string;
@@ -69,6 +80,13 @@ export function SignalPathPopover({
   onChangeStreamFormat,
   replayGainEnabled,
   onToggleReplayGain,
+  replayGainMode: providedReplayGainMode,
+  onChangeReplayGainMode,
+  replayGainPreampDb = 0,
+  onChangeReplayGainPreampDb,
+  playbackSpeed = 1.0,
+  onChangePlaybackSpeed,
+  onSkipSeconds,
   crossfadeSeconds,
   onChangeCrossfadeSeconds,
   sleepTimerMode,
@@ -83,14 +101,8 @@ export function SignalPathPopover({
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
-  const trackId = currentItem?.track.id ?? null;
-  const featuresQuery = useQuery({
-    queryKey: ['track', 'features', trackId],
-    queryFn: () =>
-      trackId ? sonoraApi.getTrackFeatures(trackId) : Promise.resolve(null),
-    enabled: open && Boolean(trackId),
-    staleTime: 120_000,
-  });
+  const effectiveRgMode: ReplayGainMode =
+    providedReplayGainMode ?? (replayGainEnabled ? 'track' : 'off');
 
   useEffect(() => {
     if (!open || typeof window === 'undefined') return;
@@ -121,18 +133,10 @@ export function SignalPathPopover({
   if (!open) return null;
 
   const track = currentItem?.track ?? null;
-  const features = featuresQuery.data?.features ?? null;
-  const speedRatio = resolvedEffectSpec.playbackRate;
-  const liveBpm =
-    features?.bpm && features.bpm > 0
-      ? Math.round(features.bpm * speedRatio)
-      : null;
-  const keyLabel = translateMusicalKeyDe(
-    features?.musicalKey,
-    features?.musicalScale,
-  );
   const presetLabel = resolvedEffectSpec.bypassed
-    ? 'Direkt Bypass · −1,0 dBFS Limiter'
+    ? resolvedEffectSpec.tenBandEq?.enabled
+      ? '10-Band Studio-EQ · −1,0 dBFS Limiter'
+      : 'Direkt Bypass · −1,0 dBFS Limiter'
     : (activeCustomPresetName ??
       getLocalizedAudioPresetMeta(resolvedEffectSpec.presetId).name);
 
@@ -142,6 +146,11 @@ export function SignalPathPopover({
       : audioContextState === 'suspended'
         ? 'Web Audio Standby'
         : 'Native Audio-Ausgabe';
+
+  const activeGainDb =
+    effectiveRgMode === 'album'
+      ? (track?.replaygainAlbumGain ?? track?.replaygainTrackGain ?? null)
+      : (track?.replaygainTrackGain ?? track?.replaygainAlbumGain ?? null);
 
   return (
     <div
@@ -220,13 +229,18 @@ export function SignalPathPopover({
 
               <li className="flex items-center justify-between gap-3 rounded-xl border border-[var(--sn-border-subtle)] px-3 py-2 text-xs">
                 <span className="font-semibold text-[var(--sn-text-secondary)]">
-                  2. ReplayGain
+                  2. ReplayGain (
+                  {effectiveRgMode === 'album'
+                    ? 'Album'
+                    : effectiveRgMode === 'track'
+                      ? 'Titel'
+                      : 'Aus'}
+                  )
                 </span>
                 <span className="sn-tabular font-semibold text-[var(--sn-text-primary)] text-right">
-                  {replayGainEnabled
-                    ? track.replaygainTrackGain !== null &&
-                      track.replaygainTrackGain !== undefined
-                      ? `${track.replaygainTrackGain >= 0 ? '+' : ''}${track.replaygainTrackGain.toFixed(1)} dB (${resolvedEffectSpec.replayGainLinear.toFixed(2)}×)`
+                  {effectiveRgMode !== 'off'
+                    ? activeGainDb !== null && activeGainDb !== undefined
+                      ? `${activeGainDb >= 0 ? '+' : ''}${activeGainDb.toFixed(1)} dB (${resolvedEffectSpec.replayGainLinear.toFixed(2)}×)`
                       : 'Aktiv (Kein Tag im Titel)'
                     : 'Ausgeschaltet (1,00×)'}
                 </span>
@@ -256,65 +270,6 @@ export function SignalPathPopover({
                 </span>
               </li>
             </ol>
-
-            {/* Lazy Track Audio-DNA Profile */}
-            <div className="pt-1 border-t border-[var(--sn-border-subtle)] space-y-2">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--sn-text-muted)]">
-                Audio-DNA dieses Titels
-              </p>
-              {featuresQuery.isLoading ? (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  <Skeleton className="h-12 w-full" />
-                  <Skeleton className="h-12 w-full" />
-                  <Skeleton className="h-12 w-full" />
-                  <Skeleton className="h-12 w-full" />
-                </div>
-              ) : features ? (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  <div className="rounded-xl border border-[var(--sn-border-subtle)] px-2.5 py-2">
-                    <p className="text-[10px] uppercase text-[var(--sn-text-muted)]">
-                      {Math.abs(speedRatio - 1) > 0.01 ? 'Live-BPM' : 'Tempo'}
-                    </p>
-                    <p className="sn-tabular text-xs font-bold text-[var(--sn-text-primary)]">
-                      {liveBpm ? `${String(liveBpm)} BPM` : '—'}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-[var(--sn-border-subtle)] px-2.5 py-2">
-                    <p className="text-[10px] uppercase text-[var(--sn-text-muted)]">
-                      Tonart
-                    </p>
-                    <p className="sn-tabular text-xs font-bold text-[var(--sn-text-primary)]">
-                      {keyLabel ?? '—'}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-[var(--sn-border-subtle)] px-2.5 py-2">
-                    <p className="text-[10px] uppercase text-[var(--sn-text-muted)]">
-                      Lautheit
-                    </p>
-                    <p className="sn-tabular text-xs font-bold text-[var(--sn-text-primary)]">
-                      {features.loudnessLufs !== null &&
-                      features.loudnessLufs !== undefined
-                        ? `${features.loudnessLufs.toFixed(1)} LUFS`
-                        : '—'}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-[var(--sn-border-subtle)] px-2.5 py-2">
-                    <p className="text-[10px] uppercase text-[var(--sn-text-muted)]">
-                      Energie
-                    </p>
-                    <p className="sn-tabular text-xs font-bold text-[var(--sn-text-primary)]">
-                      {features.energy !== null && features.energy !== undefined
-                        ? `${String(Math.round(features.energy * 100))} %`
-                        : '—'}
-                    </p>
-                  </div>
-                </div>
-              ) : (
-                <p className="text-xs text-[var(--sn-text-muted)]">
-                  Für diesen Titel wurden noch keine Audio-Merkmale analysiert.
-                </p>
-              )}
-            </div>
           </section>
         ) : null}
 
@@ -359,23 +314,138 @@ export function SignalPathPopover({
           </div>
         </section>
 
-        {/* ReplayGain & Equal-Power Crossfade */}
+        {/* ReplayGain-Modus (Aus | Titel | Album + Pre-Amp dB) & Crossfade */}
         <section className="space-y-3 border-t border-[var(--sn-border-subtle)] pt-4">
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] px-3.5 py-2.5">
-            <div className="min-w-0">
-              <p className="text-xs font-bold text-[var(--sn-text-primary)]">
-                ReplayGain Lautstärke-Ausgleich
-              </p>
-              <p className="text-[11px] text-[var(--sn-text-muted)]">
-                Gleicht Lautstärkesprünge zwischen verschiedenen Alben aus
-              </p>
+          <div className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-[var(--sn-text-primary)]">
+                  ReplayGain-Modus
+                </p>
+                <p className="text-[11px] text-[var(--sn-text-muted)]">
+                  Lautstärke-Normalisierung nach Titel oder Album
+                </p>
+              </div>
+              <div
+                className="inline-flex rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-0.5"
+                role="group"
+                aria-label="ReplayGain-Modus"
+              >
+                {REPLAY_GAIN_MODES.map((m) => {
+                  const selected = effectiveRgMode === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => {
+                        if (onChangeReplayGainMode) {
+                          onChangeReplayGainMode(m.id);
+                        } else {
+                          onToggleReplayGain();
+                        }
+                      }}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                        selected
+                          ? 'bg-brand text-[var(--sn-accent-contrast)]'
+                          : 'text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <Button
-              variant={replayGainEnabled ? 'primary' : 'secondary'}
-              onClick={onToggleReplayGain}
-            >
-              {replayGainEnabled ? 'Aktiv' : 'Aus'}
-            </Button>
+
+            {effectiveRgMode !== 'off' && onChangeReplayGainPreampDb ? (
+              <div className="space-y-1 border-t border-[var(--sn-border-subtle)] pt-2.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-[var(--sn-text-secondary)]">
+                    ReplayGain Vorverstärkung (Pre-Amp)
+                  </span>
+                  <span className="sn-tabular font-semibold text-brand">
+                    {replayGainPreampDb > 0 ? '+' : ''}
+                    {replayGainPreampDb.toFixed(1)} dB
+                  </span>
+                </div>
+                <Slider
+                  label="ReplayGain Pre-Amp"
+                  value={replayGainPreampDb}
+                  min={-12}
+                  max={12}
+                  step={0.5}
+                  ariaValueText={`${replayGainPreampDb > 0 ? '+' : ''}${replayGainPreampDb.toFixed(1)} dB`}
+                  onChange={(val) => {
+                    onChangeReplayGainPreampDb(clampSliderValue(val, -12, 12));
+                  }}
+                />
+              </div>
+            ) : null}
+          </div>
+
+          {/* Wiedergabegeschwindigkeit (0.75×..2.0×) + −15s/+30s Skip */}
+          <div className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-bold text-[var(--sn-text-primary)]">
+                  Wiedergabegeschwindigkeit &amp; Zeitsprung
+                </p>
+                <p className="text-[11px] text-[var(--sn-text-muted)]">
+                  Tonhöhenstabiles Tempo ({playbackSpeed.toFixed(2)}×) &amp;
+                  Schnellsprung
+                </p>
+              </div>
+              {onSkipSeconds ? (
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      onSkipSeconds(-15);
+                    }}
+                  >
+                    −15s
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      onSkipSeconds(30);
+                    }}
+                  >
+                    +30s
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+
+            {onChangePlaybackSpeed ? (
+              <div
+                className="flex flex-wrap gap-1.5"
+                role="group"
+                aria-label="Wiedergabegeschwindigkeit"
+              >
+                {PLAYBACK_SPEED_PRESETS.map((spd) => {
+                  const selected = Math.abs(playbackSpeed - spd) < 0.02;
+                  return (
+                    <button
+                      key={spd}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => {
+                        onChangePlaybackSpeed(spd);
+                      }}
+                      className={`rounded-full px-3 py-1 text-xs font-semibold sn-tabular transition cursor-pointer ${
+                        selected
+                          ? 'bg-brand text-[var(--sn-accent-contrast)]'
+                          : 'border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
+                      }`}
+                    >
+                      {String(spd)}×
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
           </div>
 
           <div className="space-y-1.5 rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] px-3.5 py-3">

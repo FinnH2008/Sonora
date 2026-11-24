@@ -1,11 +1,12 @@
 import type {
   Album,
   Artist,
+  AudioCodec,
   FavoriteEntityType,
   Playlist,
   Track,
 } from '@sonora/core';
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { lazy, Suspense, useDeferredValue, useMemo, useState } from 'react';
 import { sonoraApi } from '../client.js';
 import { PlayIcon } from '../components/StudioIcons.js';
 import { TrackActionSheet } from '../components/TrackActionSheet.js';
@@ -18,7 +19,6 @@ import {
   Skeleton,
   Tabs,
   TrackRow,
-  useToast,
 } from '../design-system/components.js';
 import { usePlayer } from '../player/PlayerContext.js';
 import {
@@ -35,6 +35,24 @@ const FavoritesView = lazy(async () => ({
 type TitlesTab = 'all' | 'favorites';
 
 const PAGE_SIZE = 100;
+
+const CODEC_ORDER: readonly AudioCodec[] = [
+  'flac',
+  'wav',
+  'mp3',
+  'aac',
+  'opus',
+  'vorbis',
+];
+
+const CODEC_LABELS: Record<AudioCodec, string> = {
+  flac: 'FLAC',
+  wav: 'WAV',
+  mp3: 'MP3',
+  aac: 'AAC',
+  opus: 'Opus',
+  vorbis: 'Vorbis',
+};
 
 const SORT_OPTIONS: ReadonlyArray<{ id: TrackSortKey; label: string }> = [
   { id: 'title', label: 'Titel (A–Z)' },
@@ -83,24 +101,41 @@ export function TitlesView({
   onSelectArtist: (artistId: string) => void;
 }) {
   const player = usePlayer();
-  const { pushToast } = useToast();
   const { tracks, metaByTrackId, isLoading, isError, error, refetch } =
     useCatalogLookup(libraryId);
   const [tab, setTab] = useState<TitlesTab>('all');
   const [query, setQuery] = useState('');
+  const deferredQuery = useDeferredValue(query);
+  const [selectedCodec, setSelectedCodec] = useState<AudioCodec | 'all'>('all');
   const [sortKey, setSortKey] = useState<TrackSortKey>('title');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [actionTrack, setActionTrack] = useState<Track | null>(null);
 
-  const visibleTracks = useMemo(
-    () =>
-      sortTracks(
-        filterTracks(tracks, query, metaByTrackId),
-        sortKey,
-        metaByTrackId,
-      ),
-    [tracks, query, sortKey, metaByTrackId],
-  );
+  const availableCodecs = useMemo(() => {
+    const counts = new Map<AudioCodec, number>();
+    for (const track of tracks) {
+      counts.set(track.codec, (counts.get(track.codec) ?? 0) + 1);
+    }
+    return CODEC_ORDER.filter((codec) => (counts.get(codec) ?? 0) > 0).map(
+      (codec) => ({
+        codec,
+        label: CODEC_LABELS[codec],
+        count: counts.get(codec) ?? 0,
+      }),
+    );
+  }, [tracks]);
+
+  const visibleTracks = useMemo(() => {
+    const codecFiltered =
+      selectedCodec === 'all'
+        ? tracks
+        : tracks.filter((t) => t.codec === selectedCodec);
+    return sortTracks(
+      filterTracks(codecFiltered, deferredQuery, metaByTrackId),
+      sortKey,
+      metaByTrackId,
+    );
+  }, [tracks, selectedCodec, deferredQuery, sortKey, metaByTrackId]);
   const shown = visibleTracks.slice(0, visibleCount);
 
   return (
@@ -175,6 +210,51 @@ export function TitlesView({
             </label>
           </div>
 
+          {availableCodecs.length > 1 ? (
+            <div
+              role="group"
+              aria-label="Dateiformat-Filter"
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedCodec('all');
+                  setVisibleCount(PAGE_SIZE);
+                }}
+                aria-pressed={selectedCodec === 'all'}
+                className={`sn-chip cursor-pointer transition-colors ${
+                  selectedCodec === 'all'
+                    ? 'border-[var(--sn-accent)] bg-[var(--sn-accent)]/15 sn-text-primary font-semibold'
+                    : 'hover:border-[var(--sn-border-strong)]'
+                }`}
+              >
+                Alle Formate ({String(tracks.length)})
+              </button>
+              {availableCodecs.map((item) => {
+                const active = selectedCodec === item.codec;
+                return (
+                  <button
+                    key={item.codec}
+                    type="button"
+                    onClick={() => {
+                      setSelectedCodec(item.codec);
+                      setVisibleCount(PAGE_SIZE);
+                    }}
+                    aria-pressed={active}
+                    className={`sn-chip cursor-pointer transition-colors ${
+                      active
+                        ? 'border-[var(--sn-accent)] bg-[var(--sn-accent)]/15 sn-text-primary font-semibold'
+                        : 'hover:border-[var(--sn-border-strong)]'
+                    }`}
+                  >
+                    {item.label} ({String(item.count)})
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+
           <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="primary"
@@ -218,11 +298,12 @@ export function TitlesView({
                   : 'Passe den Suchfilter an, um weitere Titel anzuzeigen.'
               }
               action={
-                query.trim().length > 0
+                query.trim().length > 0 || selectedCodec !== 'all'
                   ? {
                       label: 'Filter zurücksetzen',
                       onClick: () => {
                         setQuery('');
+                        setSelectedCodec('all');
                       },
                     }
                   : undefined
@@ -242,7 +323,10 @@ export function TitlesView({
                       album={meta?.albumTitle}
                       coverSrc={
                         track.coverArtPath
-                          ? sonoraApi.getCoverUrl(track.id, '128')
+                          ? sonoraApi.getCoverUrl(
+                              track.albumId ?? track.id,
+                              '128',
+                            )
                           : null
                       }
                       durationSeconds={Math.max(
@@ -256,6 +340,7 @@ export function TitlesView({
                       showFormatChip={false}
                       isPlaying={player.currentItem?.track.id === track.id}
                       isFavorite={favoriteTrackIds.has(track.id)}
+                      className={idx >= 12 ? 'sn-deferred-row' : undefined}
                       onPlay={() => {
                         player.playTrackList(visibleTracks, idx, metaByTrackId);
                       }}
@@ -264,10 +349,6 @@ export function TitlesView({
                       }}
                       onAddToQueue={() => {
                         player.enqueue(track, meta);
-                        pushToast(
-                          `„${track.title}“ in die Warteschlange`,
-                          'info',
-                        );
                       }}
                       onOpenMenu={() => {
                         setActionTrack(track);

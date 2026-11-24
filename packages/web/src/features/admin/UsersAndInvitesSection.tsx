@@ -1,4 +1,9 @@
-import type { RoleName } from '@sonora/core';
+import type {
+  Library,
+  RoleName,
+  UpdateUserLibraryAccessRequest,
+  UserLibraryAccessMode,
+} from '@sonora/core';
 import { type FormEvent, useMemo, useState } from 'react';
 import type { AdminInvitationDto, PublicUserDto } from '../../client.js';
 import { CopyIcon, EyeIcon, EyeOffIcon } from '../../components/StudioIcons.js';
@@ -12,12 +17,13 @@ import {
   Skeleton,
   useToast,
 } from '../../design-system/components.js';
-import { evaluatePasswordStrength } from '../../views/AuthSetupView.js';
+import { evaluatePasswordStrength } from '../../utils/passwordStrength.js';
 import { copyTextToClipboard } from '../../utils/clipboard.js';
 import { translateInviteStatus, translateUserRole } from '../../utils/i18n.js';
 
 export interface UsersAndInvitesSectionProps {
   users: PublicUserDto[];
+  libraries: Library[];
   invitations: AdminInvitationDto[];
   isLoadingUsers: boolean;
   isErrorUsers: boolean;
@@ -38,11 +44,17 @@ export interface UsersAndInvitesSectionProps {
     username: string,
     nextActive: boolean,
   ) => Promise<void>;
+  onUpdateUserLibraries: (
+    userId: string,
+    username: string,
+    body: UpdateUserLibraryAccessRequest,
+  ) => Promise<void>;
   onCreateInvite: (roleName: RoleName) => Promise<void>;
 }
 
 export function UsersAndInvitesSection({
   users,
+  libraries,
   invitations,
   isLoadingUsers,
   isErrorUsers,
@@ -51,6 +63,7 @@ export function UsersAndInvitesSection({
   generatedInvite,
   onCreateUser,
   onToggleUserActive,
+  onUpdateUserLibraries,
   onCreateInvite,
 }: UsersAndInvitesSectionProps) {
   const { pushToast } = useToast();
@@ -64,6 +77,10 @@ export function UsersAndInvitesSection({
     null,
   );
   const [isUpdatingUser, setIsUpdatingUser] = useState(false);
+  const [editingUserId, setEditingUserId] = useState<string | null>(null);
+  const [draftMode, setDraftMode] = useState<UserLibraryAccessMode>('all');
+  const [draftLibraryIds, setDraftLibraryIds] = useState<string[]>([]);
+  const [isSavingLibraries, setIsSavingLibraries] = useState(false);
 
   const newUserPasswordStrength = useMemo(
     () => evaluatePasswordStrength(newPassword),
@@ -110,6 +127,31 @@ export function UsersAndInvitesSection({
       setLockConfirmUser(null);
     } finally {
       setIsUpdatingUser(false);
+    }
+  }
+
+  function handleOpenLibraryEditor(user: PublicUserDto) {
+    if (editingUserId === user.id) {
+      setEditingUserId(null);
+      return;
+    }
+    setEditingUserId(user.id);
+    setDraftMode(
+      user.libraryAccessMode === 'restricted' ? 'restricted' : 'all',
+    );
+    setDraftLibraryIds(user.allowedLibraryIds ?? []);
+  }
+
+  async function handleSaveUserLibraries(user: PublicUserDto) {
+    setIsSavingLibraries(true);
+    try {
+      await onUpdateUserLibraries(user.id, user.username, {
+        mode: draftMode,
+        libraryIds: draftMode === 'restricted' ? draftLibraryIds : [],
+      });
+      setEditingUserId(null);
+    } finally {
+      setIsSavingLibraries(false);
     }
   }
 
@@ -314,44 +356,180 @@ export function UsersAndInvitesSection({
           />
         ) : (
           <ul className="divide-y divide-[var(--sn-border-subtle)] rounded-xl border border-[var(--sn-border-subtle)]">
-            {users.map((u) => (
-              <li
-                key={u.id}
-                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
-              >
-                <div>
-                  <p className="text-sm font-semibold sn-text-primary">
-                    {u.username}{' '}
-                    {!u.isActive ? (
-                      <span className="sn-text-danger text-xs uppercase">
-                        (Gesperrt)
+            {users.map((u) => {
+              const isRestricted =
+                u.roleName !== 'admin' && u.libraryAccessMode === 'restricted';
+              const assignedCount = u.allowedLibraryIds?.length ?? 0;
+              const accessBadgeLabel = isRestricted
+                ? assignedCount === 0
+                  ? 'Keine Mediathek'
+                  : assignedCount === 1
+                    ? '1 Mediathek'
+                    : `${String(assignedCount)} Mediatheken`
+                : 'Alle Mediatheken';
+              const isEditing =
+                editingUserId === u.id && u.roleName !== 'admin';
+
+              return (
+                <li key={u.id} className="space-y-3 px-4 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-semibold sn-text-primary">
+                        {u.username}{' '}
+                        {!u.isActive ? (
+                          <span className="sn-text-danger text-xs uppercase">
+                            (Gesperrt)
+                          </span>
+                        ) : null}
+                      </p>
+                      <p className="sn-text-secondary text-xs">
+                        Erstellt am{' '}
+                        {new Date(u.createdAt).toLocaleDateString('de-DE')}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="sn-tabular rounded border border-[var(--sn-border-strong)] px-2.5 py-1 text-xs font-semibold">
+                        {translateUserRole(u.roleName)}
                       </span>
-                    ) : null}
-                  </p>
-                  <p className="sn-text-secondary text-xs">
-                    Erstellt am{' '}
-                    {new Date(u.createdAt).toLocaleDateString('de-DE')}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="sn-tabular rounded border border-[var(--sn-border-strong)] px-2.5 py-1 text-xs font-semibold">
-                    {translateUserRole(u.roleName)}
-                  </span>
-                  <Button
-                    variant={u.isActive ? 'ghost' : 'secondary'}
-                    onClick={() => {
-                      if (u.isActive) {
-                        setLockConfirmUser(u);
-                      } else {
-                        void onToggleUserActive(u.id, u.username, true);
-                      }
-                    }}
-                  >
-                    {u.isActive ? 'Sperren' : 'Aktivieren'}
-                  </Button>
-                </div>
-              </li>
-            ))}
+                      <span
+                        className={`sn-tabular rounded px-2.5 py-1 text-xs font-semibold ${
+                          isRestricted && assignedCount === 0
+                            ? 'border border-[var(--sn-danger)] sn-text-danger'
+                            : 'sn-surface-tinted sn-text-secondary'
+                        }`}
+                      >
+                        {accessBadgeLabel}
+                      </span>
+                      {u.roleName !== 'admin' ? (
+                        <Button
+                          variant={isEditing ? 'primary' : 'secondary'}
+                          onClick={() => {
+                            handleOpenLibraryEditor(u);
+                          }}
+                        >
+                          Mediatheken
+                        </Button>
+                      ) : null}
+                      <Button
+                        variant={u.isActive ? 'ghost' : 'secondary'}
+                        onClick={() => {
+                          if (u.isActive) {
+                            setLockConfirmUser(u);
+                          } else {
+                            void onToggleUserActive(u.id, u.username, true);
+                          }
+                        }}
+                      >
+                        {u.isActive ? 'Sperren' : 'Aktivieren'}
+                      </Button>
+                    </div>
+                  </div>
+
+                  {isEditing ? (
+                    <div className="sn-surface-tinted space-y-3 rounded-xl p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-semibold sn-text-primary">
+                          Mediathek-Zugriff für „{u.username}“
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            variant={
+                              draftMode === 'all' ? 'primary' : 'secondary'
+                            }
+                            disabled={isSavingLibraries}
+                            onClick={() => {
+                              setDraftMode('all');
+                            }}
+                          >
+                            Alle Mediatheken
+                          </Button>
+                          <Button
+                            variant={
+                              draftMode === 'restricted'
+                                ? 'primary'
+                                : 'secondary'
+                            }
+                            disabled={isSavingLibraries}
+                            onClick={() => {
+                              setDraftMode('restricted');
+                            }}
+                          >
+                            Eingeschränkte Auswahl
+                          </Button>
+                        </div>
+                      </div>
+
+                      {draftMode === 'restricted' ? (
+                        libraries.length === 0 ? (
+                          <p className="sn-text-secondary text-xs">
+                            Noch keine Mediatheken angelegt. Lege zuerst eine
+                            Mediathek unter „Mediatheken“ an.
+                          </p>
+                        ) : (
+                          <div className="grid gap-2 sm:grid-cols-2">
+                            {libraries.map((lib) => {
+                              const checked = draftLibraryIds.includes(lib.id);
+                              return (
+                                <label
+                                  key={lib.id}
+                                  className="sn-surface-interactive flex cursor-pointer items-center gap-2.5 px-3 py-2 text-xs"
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    disabled={isSavingLibraries}
+                                    onChange={(e) => {
+                                      const nextChecked = e.target.checked;
+                                      setDraftLibraryIds((prev) =>
+                                        nextChecked
+                                          ? Array.from(
+                                              new Set([...prev, lib.id]),
+                                            )
+                                          : prev.filter((id) => id !== lib.id),
+                                      );
+                                    }}
+                                    className="h-4 w-4 accent-[var(--sn-accent)]"
+                                  />
+                                  <span className="font-medium sn-text-primary">
+                                    {lib.name}
+                                    {!lib.isEnabled ? (
+                                      <span className="sn-text-muted ml-1">
+                                        (deaktiviert)
+                                      </span>
+                                    ) : null}
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        )
+                      ) : null}
+
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        <Button
+                          variant="ghost"
+                          disabled={isSavingLibraries}
+                          onClick={() => {
+                            setEditingUserId(null);
+                          }}
+                        >
+                          Abbrechen
+                        </Button>
+                        <Button
+                          variant="primary"
+                          disabled={isSavingLibraries}
+                          onClick={() => {
+                            void handleSaveUserLibraries(u);
+                          }}
+                        >
+                          {isSavingLibraries ? 'Speichere…' : 'Speichern'}
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>

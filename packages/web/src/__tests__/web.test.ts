@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BUILT_IN_TEN_BAND_EQ_PRESETS,
   DEFAULT_APP_NAME,
   MAX_JAM_QUEUE_ITEMS,
+  TEN_BAND_EQ_FREQUENCIES,
   type Track,
   type TrackAudioFeatures,
   ValidationError,
@@ -251,12 +253,12 @@ describe('@sonora/web api client, design system & playback engine', () => {
     });
     expect(resolveStudioBreadcrumb('jam')).toEqual({
       category: 'Live & Studio',
-      sectionLabel: 'Party-Modus',
+      sectionLabel: 'Party & Remote',
       detailLabel: null,
     });
     expect(resolveStudioBreadcrumb('remote')).toEqual({
       category: 'Live & Studio',
-      sectionLabel: 'Admin Remote',
+      sectionLabel: 'Party & Remote',
       detailLabel: null,
     });
 
@@ -289,11 +291,14 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(shouldShowOnboardingWizard(true, false)).toBe(true);
     expect(shouldShowOnboardingWizard(false, true)).toBe(true);
 
-    expect(resolveProfileMenuItems(false)).toEqual(['account', 'logout']);
+    expect(resolveProfileMenuItems(false)).toEqual([
+      'account',
+      'shortcuts',
+      'logout',
+    ]);
     expect(resolveProfileMenuItems(true)).toEqual([
       'account',
-      'admin',
-      'sync',
+      'shortcuts',
       'logout',
     ]);
   });
@@ -526,7 +531,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
       'jam',
     ]);
     const partyTab = tabs.find((t) => t.id === 'jam');
-    expect(partyTab?.match).toEqual(['jam', 'remote']);
+    expect(partyTab?.match).toEqual(['jam']);
   });
 
   it('localizes audio presets, parameters, scan/invite statuses, and musical keys into German', async () => {
@@ -1103,5 +1108,15 @@ describe('@sonora/web api client, design system & playback engine', () => {
       positionMs: 0,
       wasTruncated: false,
     });
+  });
+
+  it('exposes 10-band studio equalizer frequencies and built-in presets consistently', () => {
+    expect(TEN_BAND_EQ_FREQUENCIES).toHaveLength(10);
+    expect(TEN_BAND_EQ_FREQUENCIES[0]).toBe(32);
+    expect(TEN_BAND_EQ_FREQUENCIES[9]).toBe(16000);
+    expect(BUILT_IN_TEN_BAND_EQ_PRESETS.length).toBeGreaterThanOrEqual(4);
+    for (const preset of BUILT_IN_TEN_BAND_EQ_PRESETS) {
+      expect(preset.bands).toHaveLength(10);
+    }
   });
 });

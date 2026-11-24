@@ -1,11 +1,13 @@
 import type { Track } from '@sonora/core';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { sonoraApi } from '../../client.js';
 import {
-  ChevronRightIcon,
+  FolderIcon,
   PauseIcon,
   PlayIcon,
+  RadioIcon,
+  SparklesIcon,
 } from '../../components/StudioIcons.js';
 import { TrackActionSheet } from '../../components/TrackActionSheet.js';
 import {
@@ -21,17 +23,42 @@ import {
 import { resolveArtworkTintFromString } from '../../design-system/theme.js';
 import { usePlayer, usePlayerTime } from '../../player/PlayerContext.js';
 import { buildResumeEntries } from '../../resume.js';
+import { localizeCatalogLabel } from '../../utils/i18n.js';
 import {
   type CatalogSharedProps,
   sortAlbumsByCreatedAtDesc,
 } from './catalogTypes.js';
 import { useCatalogLookup } from './useCatalogLookup.js';
 
+function ResumeProgressBar({
+  isActiveTrack,
+  storedPct,
+}: {
+  isActiveTrack: boolean;
+  storedPct: number;
+}) {
+  const { positionSec, durationSec } = usePlayerTime();
+  const livePct =
+    isActiveTrack && durationSec > 0
+      ? Math.min(100, Math.round((positionSec / durationSec) * 100))
+      : null;
+  const pct = livePct ?? storedPct;
+
+  return (
+    <div className="w-full bg-[var(--sn-border-strong)] h-1 rounded-full overflow-hidden">
+      <div
+        className={`h-full rounded-full transition-all duration-500 ease-out ${
+          isActiveTrack ? 'bg-brand' : 'bg-[var(--sn-text-secondary)]'
+        }`}
+        style={{ width: `${String(pct)}%` }}
+      />
+    </div>
+  );
+}
+
 export function HomeCatalogView(props: CatalogSharedProps) {
   const { pushToast } = useToast();
-  const queryClient = useQueryClient();
   const player = usePlayer();
-  const { positionSec, durationSec } = usePlayerTime();
   const {
     albums,
     tracks,
@@ -42,72 +69,11 @@ export function HomeCatalogView(props: CatalogSharedProps) {
     artistById,
     metaByTrackId,
   } = useCatalogLookup(props.libraryId);
-  const [isScanningMountedMusic, setIsScanningMountedMusic] = useState(false);
   const [showAllTracks, setShowAllTracks] = useState(false);
   const [actionTrack, setActionTrack] = useState<Track | null>(null);
-
-  async function handleScanMountedMusic() {
-    setIsScanningMountedMusic(true);
-    try {
-      const libs = await sonoraApi.adminListLibraries();
-      let targetLibraries = libs.libraries.filter((l) => l.isEnabled);
-      if (targetLibraries.length === 0 && libs.libraries.length === 0) {
-        const discovered = await sonoraApi.adminDiscoverFsRoots();
-        const readableRoots = discovered.roots.filter(
-          (r) =>
-            r.exists &&
-            r.readable &&
-            r.audioFileCount > 0 &&
-            !r.alreadyRegisteredLibraryId,
-        );
-        if (readableRoots.length > 0) {
-          const created = [];
-          for (const root of readableRoots) {
-            const res = await sonoraApi.adminCreateLibrary({
-              name: root.label,
-              rootPath: root.path,
-              isEnabled: true,
-              autoScan: false,
-            });
-            created.push(res.library);
-          }
-          targetLibraries = created;
-        } else {
-          const fallback = await sonoraApi.adminCreateLibrary({
-            name: 'Hauptmediathek',
-            rootPath: '.',
-            isEnabled: true,
-            autoScan: false,
-          });
-          targetLibraries = [fallback.library];
-        }
-      }
-      let totalScanned = 0;
-      let totalAdded = 0;
-      for (const lib of targetLibraries) {
-        const res = await sonoraApi.adminTriggerScan(lib.id, true);
-        totalScanned += res.scanRun?.filesScanned ?? 0;
-        totalAdded += res.scanRun?.tracksAdded ?? 0;
-      }
-      await queryClient.invalidateQueries({ queryKey: ['catalog'] });
-      await queryClient.invalidateQueries({ queryKey: ['admin'] });
-      pushToast(
-        totalScanned > 0
-          ? `Musikordner gescannt (${String(totalScanned)} Dateien geprüft, +${String(totalAdded)} Titel importiert)`
-          : 'Musikordner ist noch leer – lege deine Audiodateien in /music ab oder binde weitere Volumes im Admin Studio ein',
-        totalScanned > 0 ? 'success' : 'info',
-      );
-    } catch (err) {
-      pushToast(
-        err instanceof Error
-          ? err.message
-          : 'Musikordner konnte nicht gescannt werden',
-        'danger',
-      );
-    } finally {
-      setIsScanningMountedMusic(false);
-    }
-  }
+  const [activeDecadeLoading, setActiveDecadeLoading] = useState<number | null>(
+    null,
+  );
 
   // "Weiterspielen": exact persisted track playback positions + fallback to recent history.
   const continueListeningQuery = useQuery({
@@ -117,6 +83,13 @@ export function HomeCatalogView(props: CatalogSharedProps) {
   const historyQuery = useQuery({
     queryKey: ['history', 'resume'],
     queryFn: () => sonoraApi.listHistory(30),
+  });
+
+  // Discovery Hubs: Stimmungs-Stationen, Dekaden-Zeitreise, Vergessene Schätze & Sammlungen
+  const discoveryQuery = useQuery({
+    queryKey: ['catalog', 'discover', 'hubs', props.libraryId ?? 'all'],
+    queryFn: () => sonoraApi.getDiscoveryHubs(props.libraryId),
+    enabled: tracks.length > 0 || albums.length > 0,
   });
 
   const scopedContinueItems = useMemo(() => {
@@ -153,10 +126,6 @@ export function HomeCatalogView(props: CatalogSharedProps) {
         const isPlayingNow = isActiveTrack && player.isPlaying;
         const totalMs =
           progress.durationMs > 0 ? progress.durationMs : track.durationMs;
-        const livePct =
-          isActiveTrack && durationSec > 0
-            ? Math.min(100, Math.round((positionSec / durationSec) * 100))
-            : null;
         const storedPct =
           totalMs > 0
             ? Math.min(
@@ -178,12 +147,14 @@ export function HomeCatalogView(props: CatalogSharedProps) {
         return {
           track,
           idx,
-          title: meta?.albumTitle ?? track.title,
-          subtitle: meta?.artistCredit ?? 'Sonora Künstler',
+          title: localizeCatalogLabel(meta?.albumTitle ?? track.title),
+          subtitle: localizeCatalogLabel(
+            meta?.artistCredit ?? 'Sonora Künstler',
+          ),
           tint: resolveArtworkTintFromString(meta?.albumTitle ?? track.title),
           isActiveTrack,
           isPlayingNow,
-          progressPct: livePct ?? storedPct,
+          storedPct,
           resumePositionMs: progress.positionMs,
           remainingLabel,
         };
@@ -195,31 +166,25 @@ export function HomeCatalogView(props: CatalogSharedProps) {
       const meta = metaByTrackId[track.id];
       const isActiveTrack = player.currentItem?.track.id === track.id;
       const isPlayingNow = isActiveTrack && player.isPlaying;
-      const livePct =
-        isActiveTrack && durationSec > 0
-          ? Math.min(100, Math.round((positionSec / durationSec) * 100))
-          : null;
 
       return {
         track,
         idx,
-        title: meta?.albumTitle ?? track.title,
-        subtitle: meta?.artistCredit ?? 'Sonora Künstler',
+        title: localizeCatalogLabel(meta?.albumTitle ?? track.title),
+        subtitle: localizeCatalogLabel(meta?.artistCredit ?? 'Sonora Künstler'),
         tint: resolveArtworkTintFromString(meta?.albumTitle ?? track.title),
         isActiveTrack,
         isPlayingNow,
-        progressPct: livePct ?? entry.storedProgressPct ?? 0,
+        storedPct: entry.storedProgressPct ?? 0,
         resumePositionMs: 0,
         remainingLabel: null,
       };
     });
   }, [
-    durationSec,
     hasResumeActivity,
     metaByTrackId,
     player.currentItem?.track.id,
     player.isPlaying,
-    positionSec,
     resume,
     scopedContinueItems,
   ]);
@@ -240,6 +205,66 @@ export function HomeCatalogView(props: CatalogSharedProps) {
     }
   }
 
+  async function handleStartDecadeRadio(decade: number) {
+    setActiveDecadeLoading(decade);
+    try {
+      const res = await sonoraApi.getDecadeRadio(decade, 25);
+      const radioTracks = res.items.map((it) => it.track);
+      if (radioTracks.length > 0) {
+        player.playTrackList(radioTracks, 0, metaByTrackId);
+        pushToast(
+          `Dekaden-Radio ${String(decade)}er gestartet (${String(radioTracks.length)} Titel)`,
+          'success',
+        );
+      } else {
+        pushToast(
+          `Keine Radio-Titel für die ${String(decade)}er gefunden`,
+          'info',
+        );
+      }
+    } catch (err) {
+      pushToast(
+        err instanceof Error
+          ? err.message
+          : 'Dekaden-Radio konnte nicht gestartet werden',
+        'danger',
+      );
+    } finally {
+      setActiveDecadeLoading(null);
+    }
+  }
+
+  async function handleOpenOrPlayCollection(
+    collectionId: string,
+    collectionName: string,
+  ) {
+    if (props.onOpenCollections) {
+      props.onOpenCollections(collectionId);
+      return;
+    }
+    try {
+      const detail = await sonoraApi.getCollection(collectionId);
+      const colTracks: Track[] = [];
+      for (const entry of detail.items) {
+        if (entry.track) {
+          colTracks.push(entry.track);
+        } else if (entry.album) {
+          colTracks.push(
+            ...tracks.filter((t) => t.albumId === entry.album?.id),
+          );
+        }
+      }
+      if (colTracks.length > 0) {
+        player.playTrackList(colTracks, 0, metaByTrackId);
+        pushToast(`Sammlung „${collectionName}“ gestartet`, 'success');
+      } else if (detail.items[0]?.album) {
+        props.onSelectAlbum(detail.items[0].album.id);
+      }
+    } catch {
+      // Ignore transient errors
+    }
+  }
+
   const recentAlbums = useMemo(
     () => sortAlbumsByCreatedAtDesc(albums).slice(0, 12),
     [albums],
@@ -247,11 +272,30 @@ export function HomeCatalogView(props: CatalogSharedProps) {
   const displayedTracks = showAllTracks
     ? tracks.slice(0, 24)
     : tracks.slice(0, 8);
-  const heroTrack = player.currentItem?.track ?? tracks[0] ?? null;
+
+  // Featured Spotlight Hero: showcase newest featured album/track without restarting active playback
+  const featuredAlbum = recentAlbums[0] ?? null;
+  const heroTrack = useMemo(() => {
+    if (featuredAlbum) {
+      const albumTrack = tracks.find((t) => t.albumId === featuredAlbum.id);
+      if (albumTrack) return albumTrack;
+    }
+    return tracks[0] ?? player.currentItem?.track ?? null;
+  }, [featuredAlbum, player.currentItem?.track, tracks]);
+
   const heroMeta = heroTrack ? metaByTrackId[heroTrack.id] : undefined;
   const heroTint = resolveArtworkTintFromString(
     heroMeta?.albumTitle ?? heroTrack?.title ?? 'Sonora',
   );
+  const isHeroTrackCurrent =
+    Boolean(heroTrack) && player.currentItem?.track.id === heroTrack?.id;
+  const isHeroPlaying = isHeroTrackCurrent && player.isPlaying;
+
+  const discovery = discoveryQuery.data;
+  const moodHubs = discovery?.moodHubs ?? [];
+  const decades = discovery?.decades ?? [];
+  const forgottenGems = discovery?.forgottenGems ?? [];
+  const curatedCollections = discovery?.collections ?? [];
 
   return (
     <div className="space-y-10">
@@ -281,7 +325,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
         />
       ) : null}
 
-      {/* Calm Spotlight Hero Card (No inline tech/DSP badges per design.md) */}
+      {/* Calm Spotlight Hero Card */}
       {heroTrack ? (
         <section
           className="sn-hero p-5 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-6"
@@ -289,11 +333,18 @@ export function HomeCatalogView(props: CatalogSharedProps) {
         >
           <div className="flex flex-col sm:flex-row sm:items-center gap-5 min-w-0 flex-1">
             <Cover
-              title={heroMeta?.albumTitle ?? heroTrack.title}
-              subtitle={heroMeta?.artistCredit ?? 'Sonora Künstler'}
+              title={localizeCatalogLabel(
+                heroMeta?.albumTitle ?? heroTrack.title,
+              )}
+              subtitle={localizeCatalogLabel(
+                heroMeta?.artistCredit ?? 'Sonora Künstler',
+              )}
               src={
                 heroTrack.coverArtPath
-                  ? sonoraApi.getCoverUrl(heroTrack.id, '512')
+                  ? sonoraApi.getCoverUrl(
+                      heroTrack.albumId ?? heroTrack.id,
+                      '512',
+                    )
                   : null
               }
               tint={heroTint}
@@ -301,11 +352,13 @@ export function HomeCatalogView(props: CatalogSharedProps) {
               className="w-28 h-28 sm:w-36 sm:h-36 rounded-2xl shadow-2xl shrink-0"
             />
             <div className="space-y-1.5 min-w-0">
-              <span className="sn-eyebrow">Heute für dich</span>
+              <span className="sn-eyebrow">Heute im Fokus</span>
               <h2 className="sn-title truncate">{heroTrack.title}</h2>
               <p className="sn-body truncate">
-                {heroMeta?.artistCredit ?? 'Sonora Künstler'} ·{' '}
-                {heroMeta?.albumTitle ?? 'Album'}
+                {localizeCatalogLabel(
+                  heroMeta?.artistCredit ?? 'Sonora Künstler',
+                )}{' '}
+                · {localizeCatalogLabel(heroMeta?.albumTitle ?? 'Album')}
               </p>
             </div>
           </div>
@@ -314,11 +367,25 @@ export function HomeCatalogView(props: CatalogSharedProps) {
             <Button
               variant="primary"
               onClick={() => {
-                player.playTrack(heroTrack, heroMeta);
+                if (isHeroTrackCurrent) {
+                  player.togglePlayPause();
+                } else {
+                  player.playTrack(heroTrack, heroMeta);
+                }
               }}
             >
-              <PlayIcon className="w-3.5 h-3.5 shrink-0" />
-              <span>Sofort abspielen</span>
+              {isHeroPlaying ? (
+                <PauseIcon className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <PlayIcon className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>
+                {isHeroPlaying
+                  ? 'Pausieren'
+                  : isHeroTrackCurrent
+                    ? 'Weiterspielen'
+                    : 'Sofort abspielen'}
+              </span>
             </Button>
             {heroTrack.albumId ? (
               <Button
@@ -356,27 +423,19 @@ export function HomeCatalogView(props: CatalogSharedProps) {
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             {props.isAdmin ? (
               <>
+                {props.onOpenSetup ? (
+                  <Button variant="primary" onClick={props.onOpenSetup}>
+                    Einrichtungs-Assistent starten
+                  </Button>
+                ) : null}
                 {props.onOpenAdmin ? (
                   <Button
-                    variant="secondary"
-                    onClick={() => {
-                      props.onOpenAdmin?.();
-                    }}
+                    variant={props.onOpenSetup ? 'secondary' : 'primary'}
+                    onClick={props.onOpenAdmin}
                   >
                     Volumes &amp; Ordner verwalten
                   </Button>
                 ) : null}
-                <Button
-                  variant="primary"
-                  disabled={isScanningMountedMusic}
-                  onClick={() => {
-                    void handleScanMountedMusic();
-                  }}
-                >
-                  {isScanningMountedMusic
-                    ? 'Musikordner wird gescannt…'
-                    : 'Musikordner jetzt scannen'}
-                </Button>
               </>
             ) : null}
           </div>
@@ -395,7 +454,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
         </div>
       ) : null}
 
-      {/* SECTION 1: WEITERSPIELEN (Semantic button cards without nested buttons) */}
+      {/* SECTION 1: WEITERSPIELEN */}
       {resumeCards.length > 0 ? (
         <section className="space-y-4">
           <SectionHeader title="Weiterspielen" />
@@ -420,7 +479,9 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                 <button
                   key={card.track.id}
                   type="button"
-                  style={{ animationDelay: `${String(cardIdx * 55)}ms` }}
+                  style={{
+                    animationDelay: `${String(Math.min(cardIdx, 8) * 30)}ms`,
+                  }}
                   aria-label={
                     card.isPlayingNow
                       ? `${card.track.title} pausieren`
@@ -435,7 +496,10 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                       subtitle={card.subtitle}
                       src={
                         card.track.coverArtPath
-                          ? sonoraApi.getCoverUrl(card.track.id, '512')
+                          ? sonoraApi.getCoverUrl(
+                              card.track.albumId ?? card.track.id,
+                              '512',
+                            )
                           : null
                       }
                       tint={card.tint}
@@ -448,7 +512,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                       className={
                         card.isActiveTrack
                           ? 'sn-playing-glow absolute bottom-3 right-3 w-10 h-10 rounded-full bg-brand text-white flex items-center justify-center shadow-lg transition-all duration-300'
-                          : 'sn-hover-reveal absolute bottom-3 right-3 w-10 h-10 rounded-full bg-black/60 text-white backdrop-blur-xl flex items-center justify-center opacity-0 translate-y-1.5 group-hover:opacity-100 group-hover:translate-y-0 group-focus-visible:opacity-100 group-focus-visible:translate-y-0 transition-all duration-300 shadow-lg'
+                          : 'sn-hover-reveal absolute bottom-3 right-3 w-10 h-10 rounded-full bg-black/75 text-white flex items-center justify-center opacity-0 translate-y-1.5 group-hover:opacity-100 group-hover:translate-y-0 group-focus-visible:opacity-100 group-focus-visible:translate-y-0 transition-all duration-300 shadow-lg'
                       }
                     >
                       {card.isPlayingNow ? (
@@ -459,17 +523,11 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                     </span>
                   </div>
 
-                  {/* Minimal Progress Bar */}
-                  <div className="w-full bg-[var(--sn-border-strong)] h-1 rounded-full overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all duration-500 ease-out ${
-                        card.isActiveTrack
-                          ? 'bg-brand'
-                          : 'bg-[var(--sn-text-secondary)]'
-                      }`}
-                      style={{ width: `${String(card.progressPct)}%` }}
-                    />
-                  </div>
+                  {/* Leaf Progress Bar component isolating usePlayerTime() */}
+                  <ResumeProgressBar
+                    isActiveTrack={card.isActiveTrack}
+                    storedPct={card.storedPct}
+                  />
 
                   <div className="min-w-0">
                     <h3 className="sn-text-primary font-medium text-[14px] leading-snug truncate">
@@ -487,7 +545,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
         </section>
       ) : null}
 
-      {/* SECTION 2: ZULETZT HINZUGEFÜGT (Sorted newest-first horizontal snap carousel) */}
+      {/* SECTION 2: ZULETZT HINZUGEFÜGT */}
       {recentAlbums.length > 0 ? (
         <section className="space-y-4">
           <SectionHeader
@@ -513,7 +571,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                 <div
                   key={album.id}
                   style={{
-                    animationDelay: `${String(140 + albumIdx * 40)}ms`,
+                    animationDelay: `${String(Math.min(albumIdx, 8) * 30)}ms`,
                   }}
                   className="sn-card-enter sn-card-interactive sn-cover-card group"
                 >
@@ -551,7 +609,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                         e.stopPropagation();
                         void handleQuickPlayAlbum(album.id);
                       }}
-                      className="sn-hover-reveal absolute bottom-3 right-3 z-10 w-11 h-11 rounded-full bg-black/65 hover:bg-brand text-[var(--sn-accent-contrast)] backdrop-blur-xl flex items-center justify-center shadow-lg opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transform translate-y-1.5 group-hover:translate-y-0 transition-all duration-300 cursor-pointer"
+                      className="sn-hover-reveal absolute bottom-3 right-3 z-10 w-11 h-11 rounded-full bg-black/75 hover:bg-brand text-[var(--sn-accent-contrast)] flex items-center justify-center shadow-lg opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transform translate-y-1.5 group-hover:translate-y-0 transition-all duration-300 cursor-pointer"
                     >
                       <PlayIcon className="w-4 h-4 ml-0.5" />
                     </button>
@@ -567,7 +625,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                       {album.title}
                     </h3>
                     <p className="sn-text-muted text-[13px] truncate">
-                      {albumArtist ?? 'Sonora Künstler'}
+                      {localizeCatalogLabel(albumArtist ?? 'Sonora Künstler')}
                     </p>
                   </button>
                 </div>
@@ -577,7 +635,210 @@ export function HomeCatalogView(props: CatalogSharedProps) {
         </section>
       ) : null}
 
-      {/* SECTION 3: TITEL (Unified TrackRow & TrackActionSheet) */}
+      {/* SECTION 3: STIMMUNGS-STATIONEN (Discovery Mood Hubs) */}
+      {moodHubs.length > 0 ? (
+        <section className="space-y-4">
+          <SectionHeader
+            eyebrow="Audio-DNA Kuratierung"
+            title="Stimmungs-Stationen"
+          />
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {moodHubs.map((hub) => {
+              const tint = resolveArtworkTintFromString(hub.label);
+              return (
+                <button
+                  key={hub.id}
+                  type="button"
+                  disabled={hub.tracks.length === 0}
+                  onClick={() => {
+                    if (hub.tracks.length > 0) {
+                      player.playTrackList(hub.tracks, 0, metaByTrackId);
+                      pushToast(
+                        `Stimmungs-Station „${hub.label}“ gestartet`,
+                        'success',
+                      );
+                    }
+                  }}
+                  data-art-tint={tint}
+                  className="sn-surface-tinted sn-card-interactive p-5 text-left flex flex-col justify-between gap-4 cursor-pointer disabled:opacity-50"
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="sn-eyebrow">Station</span>
+                      <span className="sn-chip sn-chip--accent sn-tabular">
+                        {String(hub.trackCount)} Titel
+                      </span>
+                    </div>
+                    <h3 className="sn-text-primary text-base font-bold tracking-tight">
+                      {hub.label}
+                    </h3>
+                    <p className="sn-text-secondary text-xs leading-relaxed line-clamp-2">
+                      {hub.description}
+                    </p>
+                  </div>
+                  <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand">
+                    <SparklesIcon className="w-3.5 h-3.5" />
+                    <span>Station abspielen</span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
+
+      {/* SECTION 4: DEKADEN-ZEITREISE */}
+      {decades.length > 0 ? (
+        <section className="space-y-4">
+          <SectionHeader eyebrow="Ära-Radio" title="Dekaden-Zeitreise" />
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
+            {decades.map((dec) => {
+              const isBusy = activeDecadeLoading === dec.decade;
+              return (
+                <button
+                  key={dec.decade}
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => {
+                    void handleStartDecadeRadio(dec.decade);
+                  }}
+                  className="sn-surface-interactive p-4 rounded-2xl text-left space-y-2 hover:border-brand/40 transition cursor-pointer disabled:opacity-50"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <RadioIcon className="w-4 h-4 text-brand" />
+                    <span className="text-[11px] font-semibold sn-text-muted sn-tabular">
+                      {String(dec.albumCount)} Alben
+                    </span>
+                  </div>
+                  <p className="text-lg font-extrabold tracking-tight sn-text-primary sn-tabular">
+                    {dec.label || `${String(dec.decade)}er`}
+                  </p>
+                  <p className="text-xs sn-text-secondary sn-tabular">
+                    {isBusy
+                      ? 'Starte Radio…'
+                      : `${String(dec.trackCount)} Titel · Radio`}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
+
+      {/* SECTION 5: VERGESSENE SCHÄTZE */}
+      {forgottenGems.length > 0 ? (
+        <section className="space-y-4">
+          <SectionHeader
+            eyebrow="Wiederentdecken"
+            title="Vergessene Schätze"
+            actionLabel="Alle abspielen"
+            onAction={() => {
+              player.playTrackList(forgottenGems, 0, metaByTrackId);
+              pushToast('Mix „Vergessene Schätze“ gestartet', 'success');
+            }}
+          />
+          <div className="sn-carousel">
+            {forgottenGems.slice(0, 12).map((gem, idx) => {
+              const meta = metaByTrackId[gem.id];
+              const tint = resolveArtworkTintFromString(
+                meta?.albumTitle ?? gem.title,
+              );
+              return (
+                <button
+                  key={gem.id}
+                  type="button"
+                  onClick={() => {
+                    player.playTrackList(forgottenGems, idx, metaByTrackId);
+                  }}
+                  className="sn-card-interactive sn-cover-card group text-left cursor-pointer"
+                >
+                  <div className="sn-cover-frame w-full bg-studio-elevated">
+                    <Cover
+                      title={gem.title}
+                      subtitle={meta?.artistCredit}
+                      src={
+                        gem.coverArtPath
+                          ? sonoraApi.getCoverUrl(gem.albumId ?? gem.id, '256')
+                          : null
+                      }
+                      tint={tint}
+                      size="fill"
+                      className="rounded-none transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="sn-hover-reveal absolute bottom-3 right-3 w-10 h-10 rounded-full bg-black/75 text-white flex items-center justify-center opacity-0 translate-y-1.5 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300 shadow-lg"
+                    >
+                      <PlayIcon className="w-4 h-4 ml-0.5" />
+                    </span>
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="sn-text-primary font-medium text-[14px] leading-snug truncate">
+                      {gem.title}
+                    </h3>
+                    <p className="sn-text-muted text-[13px] truncate">
+                      {localizeCatalogLabel(
+                        meta?.artistCredit ?? 'Sonora Künstler',
+                      )}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
+
+      {/* SECTION 6: KURATIERTE SAMMLUNGEN */}
+      {curatedCollections.length > 0 ? (
+        <section className="space-y-4">
+          <SectionHeader
+            eyebrow="Redaktionell"
+            title="Sammlungen"
+            actionLabel={
+              props.onOpenCollections ? 'Alle Sammlungen' : undefined
+            }
+            onAction={
+              props.onOpenCollections
+                ? () => {
+                    props.onOpenCollections?.();
+                  }
+                : undefined
+            }
+          />
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {curatedCollections.slice(0, 6).map((col) => (
+              <button
+                key={col.id}
+                type="button"
+                onClick={() => {
+                  void handleOpenOrPlayCollection(col.id, col.name);
+                }}
+                className="sn-surface-interactive p-4 rounded-2xl flex items-center justify-between gap-4 text-left hover:border-brand/40 transition cursor-pointer"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-brand/15 text-brand">
+                    <FolderIcon className="w-5 h-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <h3 className="sn-text-primary text-sm font-bold truncate">
+                      {col.name}
+                    </h3>
+                    <p className="sn-text-muted text-xs truncate">
+                      {col.itemCount !== undefined
+                        ? `${String(col.itemCount)} Einträge`
+                        : 'Sammlung'}
+                      {col.description ? ` · ${col.description}` : ''}
+                    </p>
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {/* SECTION 7: TITEL (Unified TrackRow & TrackActionSheet) */}
       {tracks.length > 0 ? (
         <section className="space-y-3">
           <SectionHeader
@@ -608,11 +869,17 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                   key={track.id}
                   index={idx + 1}
                   title={track.title}
-                  artist={meta?.artistCredit ?? 'Sonora Künstler'}
-                  album={meta?.albumTitle}
+                  artist={localizeCatalogLabel(
+                    meta?.artistCredit ?? 'Sonora Künstler',
+                  )}
+                  album={
+                    meta?.albumTitle
+                      ? localizeCatalogLabel(meta.albumTitle)
+                      : undefined
+                  }
                   coverSrc={
                     track.coverArtPath
-                      ? sonoraApi.getCoverUrl(track.id, '128')
+                      ? sonoraApi.getCoverUrl(track.albumId ?? track.id, '128')
                       : null
                   }
                   codec={track.codec}
@@ -634,7 +901,6 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                   }}
                   onAddToQueue={() => {
                     player.enqueue(track, meta);
-                    pushToast(`„${track.title}“ in die Warteschlange`, 'info');
                   }}
                   onOpenMenu={() => {
                     setActionTrack(track);
@@ -643,15 +909,6 @@ export function HomeCatalogView(props: CatalogSharedProps) {
               );
             })}
           </List>
-
-          {showAllTracks && tracks.length > 24 && props.onOpenTitles ? (
-            <div className="flex justify-end pt-1">
-              <Button variant="ghost" onClick={props.onOpenTitles}>
-                <span>Alle {String(tracks.length)} Titel öffnen</span>
-                <ChevronRightIcon className="w-3.5 h-3.5" />
-              </Button>
-            </div>
-          ) : null}
         </section>
       ) : null}
 
@@ -667,6 +924,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
         isFavorite={
           actionTrack ? props.favoriteTrackIds.has(actionTrack.id) : false
         }
+        isAdmin={props.isAdmin}
         metaByTrackId={metaByTrackId}
         onClose={() => {
           setActionTrack(null);

@@ -59,6 +59,10 @@ const ApiKeysAccountView = lazy(async () => ({
 const AuthSetupView = lazy(async () => ({
   default: (await import('./views/AuthSetupView.js')).AuthSetupView,
 }));
+const CollectionsView = lazy(async () => ({
+  default: (await import('./features/catalog/CollectionsView.js'))
+    .CollectionsView,
+}));
 const JamView = lazy(async () => ({
   default: (await import('./views/JamView.js')).JamView,
 }));
@@ -90,11 +94,11 @@ export type StudioNavSection =
   | 'overview'
   | 'artists'
   | 'albums'
+  | 'collections'
   | 'folders'
   | 'search'
   | 'playlists'
   | 'jam'
-  | 'remote'
   | 'favorites'
   | 'history'
   | 'account'
@@ -104,6 +108,12 @@ export interface StudioBreadcrumbInfo {
   category: string;
   sectionLabel: string;
   detailLabel: string | null;
+}
+
+export interface StudioHistoryEntry {
+  section: StudioNavSection;
+  selectedAlbumId: string | null;
+  selectedArtistId: string | null;
 }
 
 const SECTION_META: Record<
@@ -130,6 +140,11 @@ const SECTION_META: Record<
     label: 'Künstler',
     subtitle: 'Diskografien & Mitwirkende',
   },
+  collections: {
+    category: 'Mediathek',
+    label: 'Sammlungen',
+    subtitle: 'Kuratierte Alben-, Künstler- & Titel-Kollektionen',
+  },
   folders: {
     category: 'Mediathek',
     label: 'Ordner',
@@ -152,17 +167,12 @@ const SECTION_META: Record<
   },
   jam: {
     category: 'Live & Studio',
-    label: 'Party-Modus',
-    subtitle: 'QR-Code Gästeliste, Song-Wünsche & Limits',
-  },
-  remote: {
-    category: 'Live & Studio',
-    label: 'Admin Remote',
-    subtitle: 'Anlage, Lautstärke, DSP-Klang & Warteschlange steuern',
+    label: 'Party & Remote',
+    subtitle: 'QR-Code Gästeliste, Song-Wünsche & Studio-Fernbedienung',
   },
   account: {
     category: 'Konto',
-    label: 'API Keys & Konto',
+    label: 'Konto & API-Schlüssel',
     subtitle: 'Subsonic-Zugang & Sicherheit',
   },
   admin: {
@@ -173,17 +183,19 @@ const SECTION_META: Record<
 };
 
 export function resolveStudioBreadcrumb(
-  activeNav: StudioNavSection,
+  activeNav: StudioNavSection | 'remote',
   options?: {
     selectedAlbumTitle?: string | null | undefined;
     selectedArtistName?: string | null | undefined;
   },
 ): StudioBreadcrumbInfo {
-  const meta = SECTION_META[activeNav];
+  const normalizedNav: StudioNavSection =
+    activeNav === 'remote' ? 'jam' : activeNav;
+  const meta = SECTION_META[normalizedNav];
   let detailLabel: string | null = null;
-  if (activeNav === 'albums' && options?.selectedAlbumTitle) {
+  if (normalizedNav === 'albums' && options?.selectedAlbumTitle) {
     detailLabel = options.selectedAlbumTitle;
-  } else if (activeNav === 'artists' && options?.selectedArtistName) {
+  } else if (normalizedNav === 'artists' && options?.selectedArtistName) {
     detailLabel = options.selectedArtistName;
   }
   return {
@@ -212,19 +224,43 @@ export function pushNavigationHistory(
   };
 }
 
-export type ProfileMenuAction = 'account' | 'admin' | 'sync' | 'logout';
+export function pushStudioHistoryEntry(
+  history: readonly StudioHistoryEntry[],
+  currentIndex: number,
+  nextEntry: StudioHistoryEntry,
+): { history: StudioHistoryEntry[]; index: number } {
+  const safeSlice = history.slice(0, Math.max(0, currentIndex) + 1);
+  const last = safeSlice[safeSlice.length - 1];
+  if (
+    last &&
+    last.section === nextEntry.section &&
+    last.selectedAlbumId === nextEntry.selectedAlbumId &&
+    last.selectedArtistId === nextEntry.selectedArtistId
+  ) {
+    return {
+      history: [...safeSlice],
+      index: Math.max(0, safeSlice.length - 1),
+    };
+  }
+  const updated = [...safeSlice, nextEntry];
+  return {
+    history: updated,
+    index: updated.length - 1,
+  };
+}
+
+export type ProfileMenuAction = 'account' | 'shortcuts' | 'logout';
 
 export function resolveProfileMenuItems(
-  isAdmin: boolean,
+  _isAdmin?: boolean,
 ): ReadonlyArray<ProfileMenuAction> {
-  return isAdmin
-    ? ['account', 'admin', 'sync', 'logout']
-    : ['account', 'logout'];
+  return ['account', 'shortcuts', 'logout'];
 }
 
 const LIBRARY_NAV_ID_SET: ReadonlySet<StudioNavSection> = new Set([
   'albums',
   'artists',
+  'collections',
   'folders',
   'favorites',
   'playlists',
@@ -256,10 +292,17 @@ export function resolveMobileBottomTabs(): readonly MobileBottomTabConfig[] {
     {
       id: 'albums',
       label: 'Mediathek',
-      match: ['albums', 'artists', 'folders', 'favorites', 'history'],
+      match: [
+        'albums',
+        'artists',
+        'collections',
+        'folders',
+        'favorites',
+        'history',
+      ],
     },
     { id: 'playlists', label: 'Playlists', match: ['playlists'] },
-    { id: 'jam', label: 'Party', match: ['jam', 'remote'] },
+    { id: 'jam', label: 'Party', match: ['jam'] },
   ];
 }
 
@@ -435,7 +478,7 @@ function AuthenticatedStudioApp({
 
   const [activeNav, setActiveNav] = useState<StudioNavSection>(() => {
     const params = new URLSearchParams(window.location.search);
-    return params.get('remote') === '1' ? 'remote' : 'overview';
+    return params.get('remote') === '1' ? 'jam' : 'overview';
   });
   const [selectedArtistId, setSelectedArtistId] = useState<string | null>(null);
   const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(null);
@@ -642,19 +685,57 @@ function StudioShellFrame({
   useEffect(() => {
     saveUiPrefs({ isSidebarCollapsed });
   }, [isSidebarCollapsed]);
-  const [navHistory, setNavHistory] = useState<StudioNavSection[]>([
-    'overview',
+  const [navHistory, setNavHistory] = useState<StudioHistoryEntry[]>(() => [
+    {
+      section: activeNav,
+      selectedAlbumId: null,
+      selectedArtistId: null,
+    },
   ]);
   const [historyIdx, setHistoryIdx] = useState(0);
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
 
-  function navigateTo(next: StudioNavSection) {
+  const ingestStatusQuery = useQuery({
+    queryKey: ['ingest-status'],
+    queryFn: () => sonoraApi.getIngestStatus(),
+    refetchInterval: (query) => {
+      if (query.state.status === 'error') return false;
+      const data = query.state.data;
+      if (!data) return false;
+      return data.scanRunning || data.running || data.discoveredCount > 0
+        ? 2000
+        : false;
+    },
+  });
+
+  const ingestBatchSignature = ingestStatusQuery.data
+    ? `${String(ingestStatusQuery.data.scanRunning)}:${String(ingestStatusQuery.data.running)}:${String(Math.floor(ingestStatusQuery.data.enrichedCount / 25))}:${String(ingestStatusQuery.data.discoveredCount === 0)}`
+    : '';
+
+  useEffect(() => {
+    if (!ingestBatchSignature) return;
+    void queryClient.invalidateQueries({ queryKey: ['catalog'] });
+  }, [ingestBatchSignature, queryClient]);
+
+  function navigateTo(
+    next: StudioNavSection,
+    detail?: {
+      albumId?: string | null | undefined;
+      artistId?: string | null | undefined;
+    },
+  ) {
+    const nextAlbumId = next === 'albums' ? (detail?.albumId ?? null) : null;
+    const nextArtistId = next === 'artists' ? (detail?.artistId ?? null) : null;
     setActiveNav(next);
     setProfileMenuOpen(false);
-    if (next !== 'artists') setSelectedArtistId(null);
-    if (next !== 'albums') setSelectedAlbumId(null);
+    setSelectedAlbumId(nextAlbumId);
+    setSelectedArtistId(nextArtistId);
     setNavHistory((prev) => {
-      const nextState = pushNavigationHistory(prev, historyIdx, next);
+      const nextState = pushStudioHistoryEntry(prev, historyIdx, {
+        section: next,
+        selectedAlbumId: nextAlbumId,
+        selectedArtistId: nextArtistId,
+      });
       setHistoryIdx(nextState.index);
       return nextState.history;
     });
@@ -666,7 +747,9 @@ function StudioShellFrame({
       const target = navHistory[prevIdx];
       if (target) {
         setHistoryIdx(prevIdx);
-        setActiveNav(target);
+        setActiveNav(target.section);
+        setSelectedAlbumId(target.selectedAlbumId);
+        setSelectedArtistId(target.selectedArtistId);
       }
     }
   }
@@ -677,7 +760,9 @@ function StudioShellFrame({
       const target = navHistory[nextIdx];
       if (target) {
         setHistoryIdx(nextIdx);
-        setActiveNav(target);
+        setActiveNav(target.section);
+        setSelectedAlbumId(target.selectedAlbumId);
+        setSelectedArtistId(target.selectedArtistId);
       }
     }
   }
@@ -751,78 +836,56 @@ function StudioShellFrame({
   }, []);
 
   async function handleQuickSync() {
+    if (!isAdmin) return;
     setIsSyncingLibrary(true);
     try {
-      if (isAdmin) {
-        const libs = await sonoraApi.adminListLibraries();
-        let targetLibraries = libs.libraries.filter((l) => l.isEnabled);
+      const libs = await sonoraApi.adminListLibraries();
+      let targetLibraries = libs.libraries.filter((l) => l.isEnabled);
 
-        if (libs.libraries.length === 0) {
-          const discovered = await sonoraApi.adminDiscoverFsRoots();
-          const candidateRoots = discovered.roots.filter(
-            (root) =>
-              root.exists && root.readable && !root.alreadyRegisteredLibraryId,
-          );
-          const audioRoots = candidateRoots.filter(
-            (root) => root.audioFileCount > 0,
-          );
-          const toRegister =
-            audioRoots.length > 0 ? audioRoots : candidateRoots.slice(0, 1);
+      if (libs.libraries.length === 0) {
+        const discovered = await sonoraApi.adminDiscoverFsRoots();
+        const candidateRoots = discovered.roots.filter(
+          (root) =>
+            root.exists && root.readable && !root.alreadyRegisteredLibraryId,
+        );
+        const audioRoots = candidateRoots.filter(
+          (root) => root.audioFileCount > 0,
+        );
+        const toRegister =
+          audioRoots.length > 0 ? audioRoots : candidateRoots.slice(0, 1);
 
-          if (toRegister.length > 0) {
-            const created = [];
-            for (const root of toRegister) {
-              const res = await sonoraApi.adminCreateLibrary({
-                name: root.label,
-                rootPath: root.path,
-                isEnabled: true,
-              });
-              created.push(res.library);
-            }
-            targetLibraries = created;
-          } else {
-            const fallback = await sonoraApi.adminCreateLibrary({
-              name: 'Hauptmediathek',
-              rootPath: '.',
+        if (toRegister.length > 0) {
+          const created = [];
+          for (const root of toRegister) {
+            const res = await sonoraApi.adminCreateLibrary({
+              name: root.label,
+              rootPath: root.path,
               isEnabled: true,
             });
-            targetLibraries = [fallback.library];
+            created.push(res.library);
           }
-        } else if (targetLibraries.length === 0) {
-          pushToast(
-            'Alle Mediatheken sind derzeit deaktiviert – aktiviere mindestens eine im Admin Studio.',
-            'info',
-          );
-          return;
+          targetLibraries = created;
+        } else {
+          const fallback = await sonoraApi.adminCreateLibrary({
+            name: 'Hauptmediathek',
+            rootPath: '.',
+            isEnabled: true,
+          });
+          targetLibraries = [fallback.library];
         }
-
-        const shouldWaitSync = tracks.length <= 150;
-        let totalAdded = 0;
-        let totalUpdated = 0;
-        let totalScanned = 0;
-        let startedBackground = false;
-        for (const lib of targetLibraries) {
-          const res = await sonoraApi.adminTriggerScan(
-            lib.id,
-            shouldWaitSync,
-            true,
-          );
-          if (!res.scanRun) {
-            startedBackground = true;
-          }
-          totalAdded += res.scanRun?.tracksAdded ?? 0;
-          totalUpdated += res.scanRun?.tracksUpdated ?? 0;
-          totalScanned += res.scanRun?.filesScanned ?? 0;
-        }
+      } else if (targetLibraries.length === 0) {
         pushToast(
-          startedBackground
-            ? 'Hintergrund-Scan mit Metadaten- & Cover-Aktualisierung gestartet'
-            : totalScanned > 0
-              ? `Mediathek synchronisiert (${String(totalScanned)} Dateien geprüft, +${String(totalAdded)} neu${totalUpdated > 0 ? `, ${String(totalUpdated)} aktualisiert` : ''})`
-              : 'Mediathek geprüft – lege Audiodateien in /music oder mounte ein zusätzliches Volume',
-          'success',
+          'Alle Mediatheken sind derzeit deaktiviert – aktiviere mindestens eine im Admin Studio.',
+          'info',
         );
+        return;
       }
+
+      for (const lib of targetLibraries) {
+        await sonoraApi.adminTriggerScan(lib.id, false, false);
+      }
+      pushToast('Inkrementeller Hintergrund-Scan gestartet', 'success');
+      await queryClient.invalidateQueries({ queryKey: ['ingest-status'] });
       await queryClient.invalidateQueries({ queryKey: ['catalog'] });
       onRefetchHealth();
     } catch (err) {
@@ -928,6 +991,28 @@ function StudioShellFrame({
       ),
     },
     {
+      id: 'collections',
+      label: 'Sammlungen',
+      icon: (active) => (
+        <svg
+          className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
+            active ? 'text-[var(--sn-accent-contrast)] scale-105' : 'text-brand'
+          }`}
+          fill="none"
+          stroke="currentColor"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth="2"
+            d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"
+          />
+        </svg>
+      ),
+    },
+    {
       id: 'folders',
       label: 'Ordner',
       badge: libraries.length > 0 ? String(libraries.length) : undefined,
@@ -1023,7 +1108,7 @@ function StudioShellFrame({
   const studioLiveNavItems: StudioNavDescriptor[] = [
     {
       id: 'jam',
-      label: 'Party-Modus',
+      label: 'Party & Remote',
       badge: 'QR',
       isAccentBadge: true,
       icon: (active) => (
@@ -1041,28 +1126,6 @@ function StudioShellFrame({
             strokeLinejoin="round"
             strokeWidth="2"
             d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"
-          />
-        </svg>
-      ),
-    },
-    {
-      id: 'remote',
-      label: 'Admin Remote',
-      icon: (active) => (
-        <svg
-          className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active ? 'text-[var(--sn-accent-contrast)] scale-105' : 'text-brand'
-          }`}
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="2"
-            d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"
           />
         </svg>
       ),
@@ -1136,12 +1199,10 @@ function StudioShellFrame({
     playlists,
     onAddTrackToPlaylist,
     onSelectArtist: (artistId: string) => {
-      setSelectedArtistId(artistId);
-      navigateTo('artists');
+      navigateTo('artists', { artistId });
     },
     onSelectAlbum: (albumId: string) => {
-      setSelectedAlbumId(albumId);
-      navigateTo('albums');
+      navigateTo('albums', { albumId });
     },
     onOpenAlbums: () => {
       navigateTo('albums');
@@ -1159,7 +1220,6 @@ function StudioShellFrame({
       : undefined,
   };
 
-  const currentPlayingTrack = player.currentItem?.track ?? null;
   const ambientMeshStyle: CSSProperties | undefined = player.coverPalette
     .fromCanvas
     ? ({
@@ -1194,7 +1254,9 @@ function StudioShellFrame({
           setIsSidebarCollapsed((prev) => !prev);
         }}
         activeNav={activeNav}
-        onNavigate={navigateTo}
+        onNavigate={(next) => {
+          navigateTo(next);
+        }}
         onOpenCommandPalette={() => {
           setProfileMenuOpen(false);
           setCommandPaletteOpen(true);
@@ -1205,16 +1267,6 @@ function StudioShellFrame({
         tracksCount={tracks.length}
         albumsCount={albums.length}
         artistsCount={artists.length}
-        currentPlayingTrack={currentPlayingTrack}
-        isPlaying={player.isPlaying}
-        onSelectPlayingAlbum={(albumId) => {
-          setSelectedAlbumId(albumId);
-          navigateTo('albums');
-        }}
-        isSyncingLibrary={isSyncingLibrary}
-        onQuickSync={() => {
-          void handleQuickSync();
-        }}
       />
 
       <StudioTopbar
@@ -1228,13 +1280,12 @@ function StudioShellFrame({
         historyLength={navHistory.length}
         onHistoryBack={handleHistoryBack}
         onHistoryForward={handleHistoryForward}
-        onNavigate={navigateTo}
-        onClearDetailSelection={() => {
-          if (activeNav === 'albums') setSelectedAlbumId(null);
-          if (activeNav === 'artists') setSelectedArtistId(null);
+        onNavigate={(next) => {
+          navigateTo(next);
         }}
-        globalSearchQuery={globalSearchQuery}
-        onGlobalSearchChange={setGlobalSearchQuery}
+        onClearDetailSelection={() => {
+          navigateTo(activeNav);
+        }}
         onOpenCommandPalette={() => {
           setProfileMenuOpen(false);
           setCommandPaletteOpen(true);
@@ -1257,6 +1308,7 @@ function StudioShellFrame({
         onQuickSync={() => {
           void handleQuickSync();
         }}
+        ingestStatus={ingestStatusQuery.data}
         onLogout={() => {
           void sonoraApi.logout().finally(() => {
             onSignedOut();
@@ -1264,12 +1316,12 @@ function StudioShellFrame({
         }}
       />
 
-      {/* 3. MAIN APPLE MUSIC STAGE WITH SPRING VIEW TRANSITIONS */}
-      <div className="relative z-10 flex flex-1 pt-14 pb-24">
+      {/* 3. MAIN APPLE MUSIC STAGE WITH FAST VIEW TRANSITIONS */}
+      <div className="relative z-10 flex flex-1 pt-14">
         <main
           className={`${
             isSidebarCollapsed ? 'lg:ml-20' : 'lg:ml-[264px]'
-          } flex-1 px-5 sm:px-10 py-6 pb-40 lg:pb-28 max-w-[1600px] w-full transition-[margin-left] duration-300 ease-out`}
+          } sn-main-scroll flex-1 px-5 sm:px-10 py-6 max-w-[1600px] w-full transition-[margin-left] duration-300 ease-out`}
         >
           {/* Mobile library sub-navigation (only inside Mediathek sections, excluding Playlists which has its own mobile tab) */}
           {isLibraryNavActive && activeNav !== 'playlists' ? (
@@ -1296,14 +1348,10 @@ function StudioShellFrame({
             <LibrarySwitcherBar
               libraries={libraries}
               selectedLibraryId={selectedLibraryId}
-              activeNav={activeNav}
               onSelectLibrary={(nextLibraryId) => {
                 setSelectedLibraryId(nextLibraryId);
                 setSelectedAlbumId(null);
                 setSelectedArtistId(null);
-              }}
-              onOpenFolders={() => {
-                navigateTo('folders');
               }}
             />
           ) : null}
@@ -1311,11 +1359,11 @@ function StudioShellFrame({
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
               key={`${activeNav}-${selectedLibraryId ?? 'all'}-${selectedAlbumId ?? ''}-${selectedArtistId ?? ''}`}
-              initial={{ opacity: 0, y: 10 }}
+              initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
+              exit={{ opacity: 0, y: -4 }}
               transition={{
-                duration: 0.22,
+                duration: 0.12,
                 ease: [0.22, 1, 0.36, 1],
               }}
             >
@@ -1331,7 +1379,7 @@ function StudioShellFrame({
                       {...sharedCatalogProps}
                       selectedArtistId={selectedArtistId}
                       onClearSelectedArtist={() => {
-                        setSelectedArtistId(null);
+                        navigateTo('artists');
                       }}
                     />
                   ) : activeNav === 'albums' ? (
@@ -1339,9 +1387,11 @@ function StudioShellFrame({
                       {...sharedCatalogProps}
                       selectedAlbumId={selectedAlbumId}
                       onClearSelectedAlbum={() => {
-                        setSelectedAlbumId(null);
+                        navigateTo('albums');
                       }}
                     />
+                  ) : activeNav === 'collections' ? (
+                    <CollectionsView api={sonoraApi} currentUser={user} />
                   ) : activeNav === 'folders' ? (
                     <FolderBrowserView {...sharedCatalogProps} />
                   ) : activeNav === 'search' ? (
@@ -1361,9 +1411,7 @@ function StudioShellFrame({
                       }}
                     />
                   ) : activeNav === 'jam' ? (
-                    <JamView currentUser={user} mode="party" />
-                  ) : activeNav === 'remote' ? (
-                    <JamView currentUser={user} mode="remote" />
+                    <JamView currentUser={user} />
                   ) : activeNav === 'favorites' ? (
                     <TitlesView
                       libraryId={selectedLibraryId}
@@ -1375,12 +1423,10 @@ function StudioShellFrame({
                       onToggleFavorite={onToggleFavorite}
                       onAddTrackToPlaylist={onAddTrackToPlaylist}
                       onSelectAlbum={(albumId) => {
-                        setSelectedAlbumId(albumId);
-                        navigateTo('albums');
+                        navigateTo('albums', { albumId });
                       }}
                       onSelectArtist={(artistId) => {
-                        setSelectedArtistId(artistId);
-                        navigateTo('artists');
+                        navigateTo('artists', { artistId });
                       }}
                     />
                   ) : activeNav === 'history' ? (
@@ -1407,46 +1453,48 @@ function StudioShellFrame({
         bottomTabs={bottomTabs}
         allMobileNavItems={allMobileNavItems}
         activeNav={activeNav}
-        onNavigate={navigateTo}
+        onNavigate={(next) => {
+          navigateTo(next);
+        }}
       />
 
-      <CommandPalette
-        open={commandPaletteOpen}
-        onClose={() => {
-          setCommandPaletteOpen(false);
-        }}
-        brandName={brandName}
-        libraryId={selectedLibraryId}
-        isAdmin={isAdmin}
-        theme={theme}
-        localTracks={tracks}
-        localAlbums={albums}
-        localArtists={artists}
-        metaByTrackId={metaByTrackId}
-        onNavigate={(nextNav) => {
-          player.setPlayerSheetOpen(false);
-          navigateTo(nextNav);
-        }}
-        onSelectAlbum={(albumId) => {
-          player.setPlayerSheetOpen(false);
-          setSelectedAlbumId(albumId);
-          navigateTo('albums');
-        }}
-        onSelectArtist={(artistId) => {
-          player.setPlayerSheetOpen(false);
-          setSelectedArtistId(artistId);
-          navigateTo('artists');
-        }}
-        onJoinPartyCode={(code) => {
-          player.setPlayerSheetOpen(false);
-          onJoinPartyCode(code);
-        }}
-        onToggleTheme={onToggleTheme}
-        onOpenShortcutsHelp={() => {
-          setCommandPaletteOpen(false);
-          setShortcutsHelpOpen(true);
-        }}
-      />
+      {commandPaletteOpen ? (
+        <CommandPalette
+          open={commandPaletteOpen}
+          onClose={() => {
+            setCommandPaletteOpen(false);
+          }}
+          brandName={brandName}
+          libraryId={selectedLibraryId}
+          isAdmin={isAdmin}
+          theme={theme}
+          localTracks={tracks}
+          localAlbums={albums}
+          localArtists={artists}
+          metaByTrackId={metaByTrackId}
+          onNavigate={(nextNav) => {
+            player.setPlayerSheetOpen(false);
+            navigateTo(nextNav);
+          }}
+          onSelectAlbum={(albumId) => {
+            player.setPlayerSheetOpen(false);
+            navigateTo('albums', { albumId });
+          }}
+          onSelectArtist={(artistId) => {
+            player.setPlayerSheetOpen(false);
+            navigateTo('artists', { artistId });
+          }}
+          onJoinPartyCode={(code) => {
+            player.setPlayerSheetOpen(false);
+            onJoinPartyCode(code);
+          }}
+          onToggleTheme={onToggleTheme}
+          onOpenShortcutsHelp={() => {
+            setCommandPaletteOpen(false);
+            setShortcutsHelpOpen(true);
+          }}
+        />
+      ) : null}
 
       <ShortcutsHelpDialog
         open={shortcutsHelpOpen}

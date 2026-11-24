@@ -1,4 +1,4 @@
-import type { ScanRun } from '@sonora/core';
+import type { EnrichmentStatusResponse, ScanRun } from '@sonora/core';
 import { Fragment, useState } from 'react';
 import type { AdminSyncStatusDto } from '../../client.js';
 import {
@@ -12,6 +12,7 @@ import { translateScanStatus } from '../../utils/i18n.js';
 export interface ScanRunsSectionProps {
   scanRuns: ScanRun[];
   syncStatus: AdminSyncStatusDto | null;
+  enrichmentStatus?: EnrichmentStatusResponse | undefined;
   scanWatcherEnabled: boolean;
   scanScheduleIntervalMinutes: number;
   isSavingSyncSettings: boolean;
@@ -30,6 +31,7 @@ export interface ScanRunsSectionProps {
 export function ScanRunsSection({
   scanRuns,
   syncStatus,
+  enrichmentStatus,
   scanWatcherEnabled,
   scanScheduleIntervalMinutes,
   isSavingSyncSettings,
@@ -135,6 +137,60 @@ export function ScanRunsSection({
             : 'Auto-Sync-Einstellungen speichern'}
         </Button>
       </section>
+
+      {enrichmentStatus ? (
+        <section className="sn-surface space-y-3 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-base font-bold sn-text-primary">
+                Phase-2 Metadaten- &amp; Cover-Anreicherung
+              </h3>
+              <p className="sn-text-secondary text-xs">
+                Importierte Titel sind sofort abspielbar; fehlende Cover,
+                Sidecars und Wellenformen werden im Hintergrund vervollständigt.
+              </p>
+            </div>
+            <span className="sn-chip sn-tabular">
+              {enrichmentStatus.running
+                ? 'Läuft im Hintergrund'
+                : enrichmentStatus.discoveredCount > 0
+                  ? 'Warteschlange offen'
+                  : 'Vollständig angereichert'}
+            </span>
+          </div>
+          <div className="grid gap-2.5 text-xs sm:grid-cols-4">
+            <div className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] px-3 py-2">
+              <span className="sn-text-muted block">Gesamt aktiv</span>
+              <span className="sn-tabular text-sm font-bold sn-text-primary">
+                {String(enrichmentStatus.totalActiveTracks)}
+              </span>
+            </div>
+            <div className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] px-3 py-2">
+              <span className="sn-text-muted block">Angereichert</span>
+              <span className="sn-tabular text-sm font-bold sn-text-primary">
+                {String(enrichmentStatus.enrichedCount)}
+              </span>
+            </div>
+            <div className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] px-3 py-2">
+              <span className="sn-text-muted block">Offen (Phase 2)</span>
+              <span className="sn-tabular text-sm font-bold sn-text-primary">
+                {String(enrichmentStatus.discoveredCount)}
+              </span>
+            </div>
+            <div className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] px-3 py-2">
+              <span className="sn-text-muted block">Fehler</span>
+              <span className="sn-tabular text-sm font-bold sn-text-primary">
+                {String(enrichmentStatus.failedCount)}
+              </span>
+            </div>
+          </div>
+          {enrichmentStatus.currentTrackTitle ? (
+            <p className="sn-text-muted text-xs">
+              Aktueller Titel: {enrichmentStatus.currentTrackTitle}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
 
       <section className="sn-surface space-y-3 p-5">
         <h3 className="text-base font-bold sn-text-primary">

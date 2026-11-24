@@ -11,7 +11,6 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
-      '@': path.resolve(currentDir, 'src'),
       '@sonora/core': path.resolve(currentDir, '../core/src/index.ts'),
     },
   },
@@ -33,9 +32,13 @@ export default defineConfig({
     },
   },
   server: {
-    port: 3000,
+    port: 5173,
     host: '0.0.0.0',
-    hmr: process.env.DISABLE_HMR !== 'true',
-    watch: process.env.DISABLE_HMR === 'true' ? null : {},
+    proxy: {
+      '/api': 'http://127.0.0.1:3000',
+      '/rest': 'http://127.0.0.1:3000',
+      '/dlna': 'http://127.0.0.1:3000',
+      '/healthz': 'http://127.0.0.1:3000',
+    },
   },
 });

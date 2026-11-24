@@ -1,24 +1,38 @@
 import type {
+  AddCollectionItemRequest,
   AdminAnalysisStatus,
   AdminFsRootsResponse,
   AiPlaylistsStatusResponse,
   Album,
   AlbumDetailResponse,
   AlbumRadioResponse,
+  AlbumReleaseType,
   Artist,
   ArtistDetailResponse,
+  ArtistRadioResponse,
+  AudioCodec,
   AudioPresetsListResponse,
   AuditLogEntry,
+  BatchTrackFeaturesResponse,
   BuildMixRequest,
   BuildMixResponse,
   CatalogSortBy,
+  CodecsListResponse,
+  Collection,
+  CollectionDetailResponse,
   ContinueListeningItem,
+  CreateCollectionRequest,
   CreateCustomAudioPresetRequest,
   CreateJamSessionRequest,
   CreateLibraryRequest,
   CreatePlaylistRequest,
   CreateSmartPlaylistRequest,
+  CreateWebhookRequest,
   CustomAudioPreset,
+  DecadeRadioResponse,
+  DiscoveryHubsResponse,
+  DlnaStatusResponse,
+  EnrichmentStatusResponse,
   Favorite,
   FavoriteEntityType,
   FavoritesResponse,
@@ -26,7 +40,10 @@ import type {
   FsMountRoot,
   GenerateAiPlaylistRequest,
   GenerateAiPlaylistResponse,
+  GenreRadioResponse,
   GenreSummary,
+  ImportM3uPlaylistRequest,
+  ImportM3uPlaylistResponse,
   InviteJamUserRequest,
   JamControlAction,
   JamSession,
@@ -48,6 +65,7 @@ import type {
   PlaylistDetailResponse,
   PreviewSmartPlaylistResponse,
   RecordPlayRequest,
+  ReorderCollectionItemsRequest,
   ResolveJamSuggestionRequest,
   RoleName,
   SavePlaybackProgressRequest,
@@ -57,10 +75,13 @@ import type {
   ScrobbleStatusResponse,
   SearchResponse,
   Setting,
+  SimilarArtistsResponse,
   SimilarTracksResponse,
   SmartPlaylist,
   SmartPlaylistDetailResponse,
   SmartPlaylistRules,
+  SonicJourneyRequest,
+  SonicJourneyResponse,
   StatsRange,
   SuggestJamTrackRequest,
   Track,
@@ -69,24 +90,39 @@ import type {
   TrackLyricsResponse,
   TrackPlaybackProgress,
   TrackRadioResponse,
+  UpdateAlbumMetadataRequest,
+  UpdateArtistMetadataRequest,
+  UpdateCollectionRequest,
   UpdateCustomAudioPresetRequest,
+  UpdateDlnaSettingsRequest,
   UpdateLibraryRequest,
   UpdatePartyPermissionsRequest,
   UpdatePlaylistRequest,
   UpdateSmartPlaylistRequest,
+  UpdateTrackMetadataRequest,
+  UpdateUserLibraryAccessRequest,
   UpdateUserScrobbleSettingsRequest,
+  UpdateWebhookRequest,
+  UserLibraryAccessMode,
+  UserLibraryAccessResponse,
   UserPlayQueueState,
   UserRatingsResponse,
   UserTrackRating,
+  WebhookPublic,
 } from '@sonora/core';
 
 export type {
   CatalogSortBy,
+  Collection,
+  CollectionDetailResponse,
   ContinueListeningItem,
+  DiscoveryHubsResponse,
+  EnrichmentStatusResponse,
   FolderBrowseResponse,
   FsMountRoot,
   LibraryPublicSummary,
   UserPlayQueueState,
+  WebhookPublic,
 };
 
 export interface PublicUserDto {
@@ -94,6 +130,8 @@ export interface PublicUserDto {
   username: string;
   roleName: RoleName;
   isActive: boolean;
+  libraryAccessMode?: UserLibraryAccessMode | undefined;
+  allowedLibraryIds?: string[] | undefined;
   createdAt: string;
   updatedAt: string;
 }
@@ -426,6 +464,7 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       cursor?: string | undefined;
       limit?: number | undefined;
       libraryId?: string | undefined;
+      codec?: AudioCodec | undefined;
       q?: string | undefined;
       sortBy?: CatalogSortBy | undefined;
     }): Promise<PaginatedResponse<Artist>> {
@@ -433,6 +472,7 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
         cursor: params?.cursor,
         limit: params?.limit,
         libraryId: params?.libraryId,
+        codec: params?.codec,
         q: params?.q,
         sortBy: params?.sortBy,
       });
@@ -451,8 +491,10 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       artistId?: string | undefined;
       genreId?: string | undefined;
       libraryId?: string | undefined;
+      codec?: AudioCodec | undefined;
       q?: string | undefined;
       year?: number | undefined;
+      releaseType?: AlbumReleaseType | undefined;
       isCompilation?: boolean | undefined;
       sortBy?: CatalogSortBy | undefined;
     }): Promise<PaginatedResponse<Album>> {
@@ -462,8 +504,10 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
         artistId: params?.artistId,
         genreId: params?.genreId,
         libraryId: params?.libraryId,
+        codec: params?.codec,
         q: params?.q,
         year: params?.year,
+        releaseType: params?.releaseType,
         isCompilation: params?.isCompilation,
         sortBy: params?.sortBy,
       });
@@ -476,6 +520,11 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       );
     },
 
+    listCodecs(libraryId?: string): Promise<CodecsListResponse> {
+      const qs = buildQuery({ libraryId });
+      return requestJson<CodecsListResponse>(`/api/v1/codecs${qs}`);
+    },
+
     listTracks(params?: {
       cursor?: string | undefined;
       limit?: number | undefined;
@@ -483,6 +532,7 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       artistId?: string | undefined;
       genreId?: string | undefined;
       libraryId?: string | undefined;
+      codec?: AudioCodec | undefined;
       q?: string | undefined;
       sortBy?: CatalogSortBy | undefined;
     }): Promise<PaginatedResponse<Track>> {
@@ -493,6 +543,7 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
         artistId: params?.artistId,
         genreId: params?.genreId,
         libraryId: params?.libraryId,
+        codec: params?.codec,
         q: params?.q,
         sortBy: params?.sortBy,
       });
@@ -1135,6 +1186,262 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       return `${baseUrl}/api/stream/${encodeURIComponent(trackId)}${qs}`;
     },
 
+    getDownloadUrl(trackId: string): string {
+      const streamUrl = this.getStreamUrl(trackId);
+      const separator = streamUrl.includes('?') ? '&' : '?';
+      return `${streamUrl}${separator}download=1`;
+    },
+
+    async getIngestStatus(): Promise<
+      EnrichmentStatusResponse & { scanRunning: boolean }
+    > {
+      const res = await requestJson<
+        EnrichmentStatusResponse & { scanRunning?: boolean }
+      >('/api/v1/library/ingest-status');
+      return {
+        ...res,
+        scanRunning: Boolean(res.scanRunning),
+      };
+    },
+
+    getEnrichmentStatus(): Promise<EnrichmentStatusResponse> {
+      return requestJson<EnrichmentStatusResponse>(
+        '/api/v1/admin/enrichment/status',
+      );
+    },
+
+    getDiscoveryHubs(libraryId?: string): Promise<DiscoveryHubsResponse> {
+      const qs = buildQuery({ libraryId });
+      return requestJson<DiscoveryHubsResponse>(`/api/v1/discover/hubs${qs}`);
+    },
+
+    getSimilarArtists(
+      artistId: string,
+      limit = 10,
+    ): Promise<SimilarArtistsResponse> {
+      const qs = buildQuery({ limit });
+      return requestJson<SimilarArtistsResponse>(
+        `/api/v1/artists/${encodeURIComponent(artistId)}/similar${qs}`,
+      );
+    },
+
+    getArtistRadio(artistId: string, limit = 25): Promise<ArtistRadioResponse> {
+      const qs = buildQuery({ limit });
+      return requestJson<ArtistRadioResponse>(
+        `/api/v1/artists/${encodeURIComponent(artistId)}/radio${qs}`,
+      );
+    },
+
+    getGenreRadio(genreId: string, limit = 25): Promise<GenreRadioResponse> {
+      const qs = buildQuery({ limit });
+      return requestJson<GenreRadioResponse>(
+        `/api/v1/genres/${encodeURIComponent(genreId)}/radio${qs}`,
+      );
+    },
+
+    getDecadeRadio(decade: number, limit = 25): Promise<DecadeRadioResponse> {
+      const qs = buildQuery({ limit });
+      return requestJson<DecadeRadioResponse>(
+        `/api/v1/radio/decade/${encodeURIComponent(String(decade))}${qs}`,
+      );
+    },
+
+    buildSonicJourney(
+      body: SonicJourneyRequest,
+    ): Promise<SonicJourneyResponse> {
+      return requestJson<SonicJourneyResponse>('/api/v1/mix/journey', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+    },
+
+    batchGetTrackFeatures(
+      trackIds: string[],
+    ): Promise<BatchTrackFeaturesResponse> {
+      return requestJson<BatchTrackFeaturesResponse>(
+        '/api/v1/tracks/features/batch',
+        {
+          method: 'POST',
+          body: JSON.stringify({ trackIds }),
+        },
+      );
+    },
+
+    updateTrackMetadata(
+      trackId: string,
+      body: UpdateTrackMetadataRequest,
+    ): Promise<TrackDetailResponse> {
+      return requestJson<TrackDetailResponse>(
+        `/api/v1/tracks/${encodeURIComponent(trackId)}/metadata`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(body),
+        },
+      );
+    },
+
+    updateAlbumMetadata(
+      albumId: string,
+      body: UpdateAlbumMetadataRequest,
+    ): Promise<AlbumDetailResponse> {
+      return requestJson<AlbumDetailResponse>(
+        `/api/v1/albums/${encodeURIComponent(albumId)}/metadata`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(body),
+        },
+      );
+    },
+
+    updateArtistMetadata(
+      artistId: string,
+      body: UpdateArtistMetadataRequest,
+    ): Promise<{ artist: Artist }> {
+      return requestJson<{ artist: Artist }>(
+        `/api/v1/artists/${encodeURIComponent(artistId)}/metadata`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(body),
+        },
+      );
+    },
+
+    getPlaylistExportM3u8Url(playlistId: string): string {
+      const qs = buildQuery({
+        apiKey: options.apiKey,
+        sessionToken: getActiveSessionToken(),
+      });
+      return `${baseUrl}/api/v1/playlists/${encodeURIComponent(playlistId)}/export.m3u8${qs}`;
+    },
+
+    importM3uPlaylist(
+      body: ImportM3uPlaylistRequest,
+    ): Promise<ImportM3uPlaylistResponse> {
+      return requestJson<ImportM3uPlaylistResponse>(
+        '/api/v1/playlists/import-m3u',
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+        },
+      );
+    },
+
+    listCollections(): Promise<{ collections: Collection[] }> {
+      return requestJson<{ collections: Collection[] }>('/api/v1/collections');
+    },
+
+    getCollection(id: string): Promise<CollectionDetailResponse> {
+      return requestJson<CollectionDetailResponse>(
+        `/api/v1/collections/${encodeURIComponent(id)}`,
+      );
+    },
+
+    createCollection(
+      body: CreateCollectionRequest,
+    ): Promise<{ collection: Collection }> {
+      return requestJson<{ collection: Collection }>('/api/v1/collections', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+    },
+
+    updateCollection(
+      id: string,
+      body: UpdateCollectionRequest,
+    ): Promise<{ collection: Collection }> {
+      return requestJson<{ collection: Collection }>(
+        `/api/v1/collections/${encodeURIComponent(id)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(body),
+        },
+      );
+    },
+
+    deleteCollection(id: string): Promise<{ deleted: boolean }> {
+      return requestJson<{ deleted: boolean }>(
+        `/api/v1/collections/${encodeURIComponent(id)}`,
+        {
+          method: 'DELETE',
+        },
+      );
+    },
+
+    addCollectionItem(
+      id: string,
+      body: AddCollectionItemRequest,
+    ): Promise<CollectionDetailResponse> {
+      return requestJson<CollectionDetailResponse>(
+        `/api/v1/collections/${encodeURIComponent(id)}/items`,
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+        },
+      );
+    },
+
+    reorderCollectionItems(
+      id: string,
+      body: ReorderCollectionItemsRequest,
+    ): Promise<CollectionDetailResponse> {
+      return requestJson<CollectionDetailResponse>(
+        `/api/v1/collections/${encodeURIComponent(id)}/items/order`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(body),
+        },
+      );
+    },
+
+    removeCollectionItem(
+      id: string,
+      itemId: string,
+    ): Promise<CollectionDetailResponse> {
+      return requestJson<CollectionDetailResponse>(
+        `/api/v1/collections/${encodeURIComponent(id)}/items/${encodeURIComponent(itemId)}`,
+        {
+          method: 'DELETE',
+        },
+      );
+    },
+
+    listWebhooks(): Promise<{ webhooks: WebhookPublic[] }> {
+      return requestJson<{ webhooks: WebhookPublic[] }>(
+        '/api/v1/admin/webhooks',
+      );
+    },
+
+    createWebhook(
+      body: CreateWebhookRequest,
+    ): Promise<{ webhook: WebhookPublic }> {
+      return requestJson<{ webhook: WebhookPublic }>('/api/v1/admin/webhooks', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+    },
+
+    updateWebhook(
+      id: string,
+      body: UpdateWebhookRequest,
+    ): Promise<{ webhook: WebhookPublic }> {
+      return requestJson<{ webhook: WebhookPublic }>(
+        `/api/v1/admin/webhooks/${encodeURIComponent(id)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(body),
+        },
+      );
+    },
+
+    deleteWebhook(id: string): Promise<{ deleted: boolean }> {
+      return requestJson<{ deleted: boolean }>(
+        `/api/v1/admin/webhooks/${encodeURIComponent(id)}`,
+        {
+          method: 'DELETE',
+        },
+      );
+    },
+
     getTrackRenderUrl(
       trackId: string,
       params: {
@@ -1285,6 +1592,25 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       );
     },
 
+    adminGetUserLibraries(userId: string): Promise<UserLibraryAccessResponse> {
+      return requestJson<UserLibraryAccessResponse>(
+        `/api/admin/users/${encodeURIComponent(userId)}/libraries`,
+      );
+    },
+
+    adminUpdateUserLibraries(
+      userId: string,
+      body: UpdateUserLibraryAccessRequest,
+    ): Promise<UserLibraryAccessResponse> {
+      return requestJson<UserLibraryAccessResponse>(
+        `/api/admin/users/${encodeURIComponent(userId)}/libraries`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(body),
+        },
+      );
+    },
+
     adminListInvitations(): Promise<{ invitations: AdminInvitationDto[] }> {
       return requestJson<{ invitations: AdminInvitationDto[] }>(
         '/api/admin/invitations',
@@ -1353,6 +1679,19 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
           method: 'POST',
         },
       );
+    },
+
+    adminGetDlnaStatus(): Promise<DlnaStatusResponse> {
+      return requestJson<DlnaStatusResponse>('/api/v1/admin/dlna/status');
+    },
+
+    adminUpdateDlnaSettings(
+      body: UpdateDlnaSettingsRequest,
+    ): Promise<DlnaStatusResponse> {
+      return requestJson<DlnaStatusResponse>('/api/v1/admin/dlna/settings', {
+        method: 'PUT',
+        body: JSON.stringify(body),
+      });
     },
   };
 }

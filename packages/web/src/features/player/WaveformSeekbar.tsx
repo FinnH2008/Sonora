@@ -1,0 +1,227 @@
+import { useCallback, useMemo, useRef, useState } from 'react';
+import {
+  clampSliderValue,
+  formatDurationAccessible,
+  formatDurationSeconds,
+} from '../../design-system/theme.js';
+
+export interface WaveformSeekbarProps {
+  positionSec: number;
+  durationSec: number;
+  waveformPeaks?: readonly number[] | undefined;
+  onSeekToSeconds: (seconds: number) => void;
+  compact?: boolean | undefined;
+  ariaLabel?: string | undefined;
+  className?: string | undefined;
+}
+
+const TARGET_BIN_COUNT = 64;
+
+function normalizePeaksToBins(
+  peaks: readonly number[] | undefined,
+  binCount = TARGET_BIN_COUNT,
+): number[] {
+  if (!peaks || peaks.length === 0) {
+    return [];
+  }
+  const hasNonZero = peaks.some((v) => Number.isFinite(v) && v > 0.001);
+  if (!hasNonZero) {
+    return [];
+  }
+  const bins: number[] = [];
+  for (let i = 0; i < binCount; i += 1) {
+    const srcIdx = Math.min(
+      peaks.length - 1,
+      Math.floor((i / binCount) * peaks.length),
+    );
+    const raw = peaks[srcIdx] ?? 0;
+    const clamped = Number.isFinite(raw)
+      ? Math.max(0.12, Math.min(1, raw))
+      : 0.2;
+    bins.push(clamped);
+  }
+  return bins;
+}
+
+export function WaveformSeekbar({
+  positionSec,
+  durationSec,
+  waveformPeaks,
+  onSeekToSeconds,
+  compact = false,
+  ariaLabel = 'Wiedergabeposition',
+  className = '',
+}: WaveformSeekbarProps) {
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const draggingSeekRef = useRef(false);
+  const [draftSeekSec, setDraftSeekSec] = useState<number | null>(null);
+  const [hoverNorm, setHoverNorm] = useState<number | null>(null);
+
+  const safeDuration = Math.max(1, durationSec);
+  const displayedPosSec = clampSliderValue(
+    draftSeekSec ?? positionSec,
+    0,
+    safeDuration,
+  );
+  const progressRatio = Math.max(
+    0,
+    Math.min(1, displayedPosSec / safeDuration),
+  );
+
+  const bins = useMemo(
+    () => normalizePeaksToBins(waveformPeaks, TARGET_BIN_COUNT),
+    [waveformPeaks],
+  );
+
+  const commitSeek = useCallback(
+    (overrideValue?: number) => {
+      const target = overrideValue ?? draftSeekSec;
+      draggingSeekRef.current = false;
+      setDraftSeekSec(null);
+      if (target !== null) {
+        onSeekToSeconds(clampSliderValue(target, 0, safeDuration));
+      }
+    },
+    [draftSeekSec, onSeekToSeconds, safeDuration],
+  );
+
+  const updateHoverFromClientX = useCallback((clientX: number) => {
+    const el = trackRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const norm = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    setHoverNorm(norm);
+  }, []);
+
+  const hoverPreviewSec =
+    hoverNorm !== null ? Math.round(hoverNorm * safeDuration) : null;
+  const activePreviewSec =
+    draftSeekSec !== null ? Math.round(draftSeekSec) : hoverPreviewSec;
+  const activePreviewNorm = draftSeekSec !== null ? progressRatio : hoverNorm;
+
+  return (
+    <div
+      ref={trackRef}
+      onPointerMove={(e) => {
+        updateHoverFromClientX(e.clientX);
+      }}
+      onPointerLeave={() => {
+        setHoverNorm(null);
+      }}
+      className={`group relative flex w-full items-center select-none ${
+        compact ? 'h-7' : 'h-10'
+      } ${className}`.trim()}
+    >
+      {/* Hover / Drag Timestamp Preview Tooltip */}
+      {activePreviewSec !== null && activePreviewNorm !== null ? (
+        <div
+          aria-hidden="true"
+          style={{
+            left: `${String(Math.max(6, Math.min(94, activePreviewNorm * 100)))}%`,
+          }}
+          className="pointer-events-none absolute -top-7 -translate-x-1/2 z-20 rounded-md border border-[var(--sn-border-strong)] bg-[var(--sn-bg-elevated)] px-2 py-0.5 text-[10px] font-bold sn-tabular text-[var(--sn-text-primary)] shadow-lg"
+        >
+          {formatDurationSeconds(activePreviewSec)}
+        </div>
+      ) : null}
+
+      {/* Visual Waveform or Smooth Crimson Progress Track */}
+      {bins.length > 0 ? (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none flex w-full items-center justify-between gap-[2px] ${
+            compact ? 'h-5' : 'h-7'
+          }`}
+        >
+          {bins.map((amp, idx) => {
+            const binNorm = (idx + 0.5) / bins.length;
+            const isPlayed = binNorm <= progressRatio;
+            const isHovered =
+              hoverNorm !== null &&
+              binNorm <= hoverNorm &&
+              binNorm > progressRatio;
+            const heightPct = Math.round(22 + amp * 78);
+            return (
+              <span
+                key={idx}
+                style={{ height: `${String(heightPct)}%` }}
+                className={`flex-1 rounded-full transition-colors duration-150 ${
+                  isPlayed
+                    ? 'bg-brand'
+                    : isHovered
+                      ? 'bg-brand/45'
+                      : 'bg-[var(--sn-border-strong)]'
+                }`}
+              />
+            );
+          })}
+        </div>
+      ) : (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none relative w-full overflow-hidden rounded-full bg-[var(--sn-border-strong)] ${
+            compact
+              ? 'h-1.5 group-hover:h-2 transition-all'
+              : 'h-2 group-hover:h-2.5 transition-all'
+          }`}
+        >
+          {hoverNorm !== null && hoverNorm > progressRatio ? (
+            <div
+              style={{ width: `${String(Math.round(hoverNorm * 1000) / 10)}%` }}
+              className="absolute inset-y-0 left-0 bg-brand/30"
+            />
+          ) : null}
+          <div
+            style={{
+              width: `${String(Math.round(progressRatio * 1000) / 10)}%`,
+            }}
+            className="absolute inset-y-0 left-0 rounded-full bg-brand transition-[width] duration-100"
+          />
+        </div>
+      )}
+
+      {/* Native Accessible Range Input Overlay (Keyboard + Screen Reader + Pointer Drag) */}
+      <input
+        type="range"
+        aria-label={ariaLabel}
+        aria-valuemin={0}
+        aria-valuemax={safeDuration}
+        aria-valuenow={Math.round(displayedPosSec)}
+        aria-valuetext={`${formatDurationAccessible(displayedPosSec)} von ${formatDurationAccessible(safeDuration)}`}
+        min={0}
+        max={safeDuration}
+        step={1}
+        value={displayedPosSec}
+        onPointerDown={(e) => {
+          draggingSeekRef.current = true;
+          setDraftSeekSec(positionSec);
+          updateHoverFromClientX(e.clientX);
+        }}
+        onChange={(e) => {
+          const nextVal = Number(e.target.value);
+          if (draggingSeekRef.current) {
+            setDraftSeekSec(nextVal);
+          } else {
+            onSeekToSeconds(nextVal);
+          }
+        }}
+        onPointerUp={(e) => {
+          if (draggingSeekRef.current) {
+            commitSeek(Number(e.currentTarget.value));
+          }
+        }}
+        onPointerCancel={() => {
+          draggingSeekRef.current = false;
+          setDraftSeekSec(null);
+        }}
+        onBlur={() => {
+          if (draggingSeekRef.current) {
+            commitSeek();
+          }
+        }}
+        className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
+      />
+    </div>
+  );
+}

@@ -53,6 +53,7 @@
   --sn-mesh-3: #1e3a8a;
 
   /* Hairlines & Focus */
+  --sn-border: rgba(255, 255, 255, 0.07);
   --sn-border-subtle: rgba(255, 255, 255, 0.07);
   --sn-border-strong: rgba(255, 255, 255, 0.14);
   --sn-focus-ring: #fa243c;
@@ -92,6 +93,7 @@
   --sn-mesh-3: #ec4899;
 
   /* Hairlines & Focus */
+  --sn-border: rgba(0, 0, 0, 0.07);
   --sn-border-subtle: rgba(0, 0, 0, 0.07);
   --sn-border-strong: rgba(0, 0, 0, 0.14);
   --sn-focus-ring: #d70015;
@@ -131,8 +133,7 @@
     .sn-btn-primary,
     .sn-btn-danger,
     .sn-sidebar-active-pill,
-    .sn-topbar-active-pill,
-    .sn-fs-dock-btn-active
+    .sn-cover-fallback
   ) {
   --color-white: #ffffff;
 }
@@ -274,13 +275,22 @@ body {
   }
 }
 .eq-bar-1 {
-  animation: eq-play 0.72s ease-in-out infinite;
+  height: 7px;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: eq-play 0.72s ease-in-out infinite;
+  }
 }
 .eq-bar-2 {
-  animation: eq-play 0.52s ease-in-out infinite 0.14s;
+  height: 11px;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: eq-play 0.52s ease-in-out infinite 0.14s;
+  }
 }
 .eq-bar-3 {
-  animation: eq-play 0.86s ease-in-out infinite 0.28s;
+  height: 5px;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: eq-play 0.86s ease-in-out infinite 0.28s;
+  }
 }
 
 /* Subtle Hi-Res Audio Premium Pulse & Waveform Breathing */
@@ -315,18 +325,15 @@ body {
 }
 
 .sn-hires-active {
-  animation: sn-hires-pulse 2.6s ease-in-out infinite;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: sn-hires-pulse 2.6s ease-in-out infinite;
+  }
 }
 
 .sn-hires-wave {
   transform-origin: center;
-  animation: sn-hires-wave 1.8s ease-in-out infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sn-hires-active,
-  .sn-hires-wave {
-    animation: none;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: sn-hires-wave 1.8s ease-in-out infinite;
   }
 }
 
@@ -336,16 +343,38 @@ body {
   background-color: var(--sn-bg-canvas);
   color: var(--sn-text-primary);
   padding-top: var(--sn-safe-top);
-  padding-bottom: calc(5.5rem + var(--sn-safe-bottom));
+  padding-bottom: var(--sn-safe-bottom);
   transition:
     background-color var(--sn-duration-normal) var(--sn-ease-out),
     color var(--sn-duration-normal) var(--sn-ease-out);
+}
+
+.sn-main-scroll {
+  padding-bottom: calc(9rem + var(--sn-safe-bottom));
+}
+
+@media (min-width: 1024px) {
+  .sn-main-scroll {
+    padding-bottom: calc(6.5rem + var(--sn-safe-bottom));
+  }
 }
 
 .sn-apple-glass {
   background-color: var(--sn-bg-glass);
   backdrop-filter: blur(22px) saturate(180%);
   -webkit-backdrop-filter: blur(22px) saturate(180%);
+}
+
+.sn-card {
+  background-color: color-mix(in srgb, var(--sn-bg-surface) 85%, transparent);
+  border: 1px solid var(--sn-border);
+  border-radius: 1rem;
+  box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+}
+
+[data-theme='light'] .sn-card {
+  background-color: color-mix(in srgb, var(--sn-bg-elevated) 92%, transparent);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
 }
 
 .sn-surface {
@@ -837,7 +866,9 @@ select.sn-input optgroup {
 .sn-skeleton {
   background-color: rgba(255, 255, 255, 0.06);
   border-radius: var(--sn-radius-md);
-  animation: sn-pulse 1.8s ease-in-out infinite;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: sn-pulse 1.8s ease-in-out infinite;
+  }
 }
 
 /* Apple Music Motion & Dynamic Mesh Suite */
@@ -845,17 +876,6 @@ select.sn-input optgroup {
   from {
     opacity: 0;
     transform: translate3d(0, 12px, 0) scale(0.99);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-}
-
-@keyframes sn-menu-pop {
-  from {
-    opacity: 0;
-    transform: translate3d(0, -6px, 0) scale(0.96);
   }
   to {
     opacity: 1;
@@ -919,11 +939,6 @@ select.sn-input optgroup {
   transform: scale(0.98);
 }
 
-.sn-menu-enter {
-  transform-origin: top right;
-  animation: sn-menu-pop 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
 .sn-fullscreen-enter {
   animation: sn-fullscreen-in 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
@@ -946,72 +961,6 @@ select.sn-input optgroup {
 [data-theme='light'] .sn-fullscreen-panel {
   background-color: var(--sn-bg-elevated);
   box-shadow: 0 12px 36px rgba(0, 0, 0, 0.06);
-}
-
-.sn-fs-dock {
-  background-color: var(--sn-bg-canvas);
-  border: 1px solid var(--sn-border-strong);
-  border-radius: 9999px;
-  padding: 0.25rem;
-  gap: 0.375rem;
-}
-
-.sn-fs-dock-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.375rem;
-  min-height: 2.125rem;
-  padding: 0.4rem 0.9rem;
-  border-radius: 9999px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--sn-text-secondary);
-  background-color: rgba(255, 255, 255, 0.035);
-  border: 1px solid rgba(255, 255, 255, 0.05);
-  cursor: pointer;
-  transition:
-    background-color 180ms var(--sn-ease-out),
-    border-color 180ms var(--sn-ease-out),
-    color 180ms var(--sn-ease-out),
-    transform 150ms var(--sn-ease-out),
-    box-shadow 180ms var(--sn-ease-out);
-}
-
-[data-theme='light'] .sn-fs-dock-btn {
-  background-color: rgba(0, 0, 0, 0.04);
-  border-color: rgba(0, 0, 0, 0.06);
-}
-
-.sn-fs-dock-btn:hover {
-  color: var(--sn-text-primary);
-  background-color: rgba(255, 255, 255, 0.08);
-}
-
-[data-theme='light'] .sn-fs-dock-btn:hover {
-  background-color: rgba(0, 0, 0, 0.08);
-}
-
-.sn-fs-dock-btn-active {
-  background: linear-gradient(
-    135deg,
-    rgba(250, 36, 60, 0.95) 0%,
-    rgba(218, 20, 44, 0.9) 100%
-  );
-  color: #ffffff;
-  border-color: rgba(255, 255, 255, 0.22);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    0 4px 14px rgba(250, 36, 60, 0.36);
-}
-
-.sn-fs-dock-btn-active:hover {
-  color: #ffffff;
-  background: linear-gradient(
-    135deg,
-    rgba(255, 52, 74, 0.98) 0%,
-    rgba(228, 24, 48, 0.94) 100%
-  );
 }
 
 .sn-lyrics-viewport {
@@ -1072,15 +1021,21 @@ select.sn-input optgroup {
 }
 
 .sn-orb-float {
-  animation: sn-orb-drift 18s ease-in-out infinite alternate;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: sn-orb-drift 18s ease-in-out infinite alternate;
+  }
 }
 
 .sn-orb-float-slow {
-  animation: sn-orb-drift 24s ease-in-out infinite alternate-reverse;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: sn-orb-drift 24s ease-in-out infinite alternate-reverse;
+  }
 }
 
 .sn-playing-glow {
-  animation: sn-soft-breathe 3.2s ease-in-out infinite;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: sn-soft-breathe 3.2s ease-in-out infinite;
+  }
 }
 
 .sn-nav-item {
@@ -1197,29 +1152,10 @@ select.sn-input optgroup {
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
 }
 
-.sn-topbar-active-pill {
-  background: linear-gradient(
-    135deg,
-    rgba(250, 36, 60, 0.92) 0%,
-    rgba(218, 20, 44, 0.88) 100%
-  );
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    0 4px 14px rgba(250, 36, 60, 0.38);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .sn-page-enter,
   .sn-card-enter,
-  .sn-menu-enter,
-  .sn-fullscreen-enter,
-  .sn-orb-float,
-  .sn-orb-float-slow,
-  .sn-playing-glow,
-  .eq-bar-1,
-  .eq-bar-2,
-  .eq-bar-3 {
+  .sn-fullscreen-enter {
     animation: none !important;
   }
   .sn-card-interactive:hover,
@@ -1325,14 +1261,6 @@ select.sn-input optgroup {
   .sn-title-lg {
     font-size: 1.75rem;
   }
-}
-
-/* Vertical rhythm between page sections */
-.sn-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sn-space-4);
-  margin-block-end: var(--sn-space-8);
 }
 
 .sn-section-header {
@@ -1545,18 +1473,13 @@ select.sn-input optgroup {
 }
 
 .sn-vinyl-spin {
-  animation: sn-vinyl-rotate 9s linear infinite;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: sn-vinyl-rotate 9s linear infinite;
+  }
 }
 
 .sn-vinyl-spin--paused {
   animation-play-state: paused;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sn-vinyl-spin,
-  .sn-radar-spin {
-    animation: none !important;
-  }
 }
 
 .sn-lyric-active {
@@ -1570,6 +1493,26 @@ select.sn-input optgroup {
 }
 
 .sn-radar-spin {
-  animation: sn-vinyl-rotate var(--sn-orbit-duration, 8s) linear infinite;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: sn-vinyl-rotate var(--sn-orbit-duration, 8s) linear infinite;
+  }
+}
+
+/* Modern Web Guidance: Off-screen rendering deferral & layout containment */
+.sn-deferred-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 240px;
+}
+
+.sn-deferred-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 56px;
+}
+
+@supports not (content-visibility: auto) {
+  .sn-deferred-card,
+  .sn-deferred-row {
+    contain: layout style paint;
+  }
 }
 

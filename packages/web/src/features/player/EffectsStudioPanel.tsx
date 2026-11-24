@@ -1,9 +1,13 @@
 import {
   type AudioEffectPresetDefinition,
   BUILT_IN_AUDIO_PRESETS,
+  BUILT_IN_TEN_BAND_EQ_PRESETS,
   type BuiltInAudioPresetId,
+  clampNumberToRange,
   type CustomAudioPreset,
   getBuiltInAudioPresetEntry,
+  TEN_BAND_EQ_FREQUENCIES,
+  type TenBandEqState,
 } from '@sonora/core';
 import {
   type KeyboardEvent as ReactKeyboardEvent,
@@ -13,7 +17,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import { sonoraApi } from '../../client.js';
 import {
   EditIcon,
   HeadphonesIcon,
@@ -24,13 +27,13 @@ import {
 import {
   Button,
   ConfirmDialog,
-  Disclosure,
   IconButton,
   Input,
   Slider,
 } from '../../design-system/components.js';
 import {
   computeEqFrequencyResponseCurve,
+  DEFAULT_TEN_BAND_EQ_STATE,
   type PlatformAudioCapabilities,
   type ResolvedAudioGraphSpec,
   resolveInteractiveEqNode,
@@ -53,6 +56,13 @@ export interface EffectsStudioPanelProps {
   resolvedEffectSpec: ResolvedAudioGraphSpec;
   platformCaps: PlatformAudioCapabilities;
   sampleSpectrumBars: (barCount?: number) => Float32Array;
+  tenBandEq?: TenBandEqState | undefined;
+  onSetTenBandEq?:
+    | ((
+        next: TenBandEqState | ((prev: TenBandEqState) => TenBandEqState),
+      ) => void)
+    | undefined;
+  onApplyTenBandEqPreset?: ((presetId: string) => void) | undefined;
   onSelectBuiltInPreset: (presetId: BuiltInAudioPresetId) => void;
   onSelectCustomPreset: (preset: CustomAudioPreset) => void;
   onUpdatePresetParameter: (key: string, value: number) => void;
@@ -66,10 +76,14 @@ export interface EffectsStudioPanelProps {
   onDeleteCustomPreset: (preset: CustomAudioPreset) => Promise<void>;
 }
 
-const EXPORT_FORMATS = ['mp3', 'flac', 'wav', 'opus', 'aac'] as const;
+function formatEqBandFreqLabel(freqHz: number): string {
+  if (freqHz >= 1000) {
+    return `${String(freqHz / 1000)}k`;
+  }
+  return String(freqHz);
+}
 
 export function EffectsStudioPanel({
-  trackId,
   isPlaying,
   activePreset,
   activeCustomPresetId,
@@ -79,6 +93,9 @@ export function EffectsStudioPanel({
   resolvedEffectSpec,
   platformCaps,
   sampleSpectrumBars,
+  tenBandEq: externalTenBandEq,
+  onSetTenBandEq,
+  onApplyTenBandEqPreset,
   onSelectBuiltInPreset,
   onSelectCustomPreset,
   onUpdatePresetParameter,
@@ -93,6 +110,7 @@ export function EffectsStudioPanel({
 }: EffectsStudioPanelProps) {
   const eqGradientId = useId().replace(/:/g, '');
   const eqStageRef = useRef<SVGSVGElement | null>(null);
+  const spectrumCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const [isStudioOpen, setIsStudioOpen] = useState(false);
   const [eqCategory, setEqCategory] = useState<EqPresetCategory>('all');
@@ -101,8 +119,8 @@ export function EffectsStudioPanel({
     normX: number;
     normY: number;
   } | null>(null);
-  const [spectrumBars, setSpectrumBars] = useState<number[]>(() =>
-    new Array<number>(32).fill(0),
+  const [localTenBandEq, setLocalTenBandEq] = useState<TenBandEqState>(
+    DEFAULT_TEN_BAND_EQ_STATE,
   );
   const [customNameInput, setCustomNameInput] = useState('');
   const [isSavingCustom, setIsSavingCustom] = useState(false);
@@ -111,22 +129,89 @@ export function EffectsStudioPanel({
   const [presetToDelete, setPresetToDelete] =
     useState<CustomAudioPreset | null>(null);
   const [isDeletingCustom, setIsDeletingCustom] = useState(false);
-  const [renderFormat, setRenderFormat] = useState<
-    'mp3' | 'flac' | 'wav' | 'opus' | 'aac'
-  >('mp3');
 
+  const tenBandEq =
+    externalTenBandEq ?? resolvedEffectSpec.tenBandEq ?? localTenBandEq;
+
+  const updateTenBandEq = useCallback(
+    (updater: TenBandEqState | ((prev: TenBandEqState) => TenBandEqState)) => {
+      if (onSetTenBandEq) {
+        onSetTenBandEq(updater);
+      } else {
+        setLocalTenBandEq(updater);
+      }
+    },
+    [onSetTenBandEq],
+  );
+
+  const applyTenBandPreset = useCallback(
+    (presetId: string) => {
+      if (onApplyTenBandEqPreset) {
+        onApplyTenBandEqPreset(presetId);
+        return;
+      }
+      const preset = BUILT_IN_TEN_BAND_EQ_PRESETS.find(
+        (p) => p.id === presetId,
+      );
+      if (!preset) return;
+      updateTenBandEq({
+        enabled: preset.id !== 'flat',
+        preampDb: preset.preampDb,
+        bands: [...preset.bands],
+      });
+    },
+    [onApplyTenBandEqPreset, updateTenBandEq],
+  );
+
+  // Direct <canvas> ref drawing loop (zero React re-renders per frame!)
   useEffect(() => {
-    if (!isStudioOpen || !isPlaying) return;
+    if (!isStudioOpen) return;
+    const canvas = spectrumCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const width = canvas.width;
+    const height = canvas.height;
+    const barCount = 32;
+    const padX = 24;
+    const padY = 18;
+    const plotW = 372;
+    const plotH = 120;
+
+    if (!isPlaying) {
+      ctx.clearRect(0, 0, width, height);
+      return;
+    }
+
     let rafId = 0;
     let lastTick = 0;
-    const tick = (now: number) => {
-      if (now - lastTick >= 45) {
+    const drawFrame = (now: number) => {
+      if (now - lastTick >= 42) {
         lastTick = now;
-        setSpectrumBars(Array.from(sampleSpectrumBars(32)));
+        const bars = sampleSpectrumBars(barCount);
+        ctx.clearRect(0, 0, width, height);
+        ctx.fillStyle = 'rgba(250, 36, 60, 0.22)';
+        const barW = plotW / barCount;
+        for (let idx = 0; idx < barCount; idx += 1) {
+          const level = bars[idx] ?? 0;
+          const bx = padX + idx * barW + 1.5;
+          const barH = Math.max(2, Math.round(level * (plotH - 8)));
+          const by = padY + plotH - barH;
+          const w = Math.max(2, barW - 3);
+          ctx.beginPath();
+          if (typeof ctx.roundRect === 'function') {
+            ctx.roundRect(bx, by, w, barH, 2);
+          } else {
+            ctx.rect(bx, by, w, barH);
+          }
+          ctx.fill();
+        }
       }
-      rafId = window.requestAnimationFrame(tick);
+      rafId = window.requestAnimationFrame(drawFrame);
     };
-    rafId = window.requestAnimationFrame(tick);
+
+    rafId = window.requestAnimationFrame(drawFrame);
     return () => {
       window.cancelAnimationFrame(rafId);
     };
@@ -255,6 +340,11 @@ export function EffectsStudioPanel({
             <span className="rounded-full bg-brand/15 px-2.5 py-0.5 text-[11px] font-bold text-brand truncate max-w-[14rem]">
               {activeTitle}
             </span>
+            {tenBandEq.enabled ? (
+              <span className="rounded-full border border-brand/40 bg-brand/10 px-2 py-0.5 text-[10px] font-bold text-brand">
+                10-Band EQ
+              </span>
+            ) : null}
           </div>
           <p className="text-xs text-[var(--sn-text-muted)] mt-0.5">
             {localizedActiveMeta.subtitle}
@@ -271,8 +361,15 @@ export function EffectsStudioPanel({
           </Button>
           <Button
             variant="ghost"
-            disabled={activePreset.presetId === 'off' && !activeCustomPresetId}
-            onClick={onResetPresetParameters}
+            disabled={
+              activePreset.presetId === 'off' &&
+              !activeCustomPresetId &&
+              !tenBandEq.enabled
+            }
+            onClick={() => {
+              onResetPresetParameters();
+              applyTenBandPreset('flat');
+            }}
           >
             Zurücksetzen
           </Button>
@@ -453,7 +550,7 @@ export function EffectsStudioPanel({
           <span className="text-xs text-[var(--sn-text-muted)]">
             {isStudioOpen
               ? 'Weniger anzeigen'
-              : `Kurve · ${String(activeSpecs.length)} Regler · Eigene Profile`}
+              : `10-Band EQ · Kurve · ${String(activeSpecs.length)} Regler · Eigene Profile`}
           </span>
         </button>
       </div>
@@ -461,13 +558,14 @@ export function EffectsStudioPanel({
       {/* STUDIO-EQ (EXPANDED ON DEMAND) */}
       {isStudioOpen ? (
         <div className="space-y-4 border-t border-[var(--sn-border-subtle)] pt-4">
-          {/* Interactive Frequency Curve & Live FFT */}
+          {/* Interactive Frequency Curve & Live Canvas FFT */}
           <div className="sn-eq-stage p-3">
             <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-2">
               <div className="flex items-center gap-2">
                 <span
                   className={`h-2 w-2 rounded-full ${
-                    !isEffectBypassed && activePreset.presetId !== 'off'
+                    !isEffectBypassed &&
+                    (activePreset.presetId !== 'off' || tenBandEq.enabled)
                       ? 'bg-brand shadow-[0_0_8px_var(--sn-accent)]'
                       : 'bg-[var(--sn-text-muted)]'
                   }`}
@@ -481,190 +579,184 @@ export function EffectsStudioPanel({
               </span>
             </div>
 
-            <svg
-              ref={eqStageRef}
-              viewBox="0 0 420 156"
-              preserveAspectRatio="none"
-              tabIndex={0}
-              role="application"
-              aria-label={`Interaktive EQ-Frequenzkurve (${nodeInfo.xLabel} / ${nodeInfo.yLabel}) — mit Pfeiltasten oder Maus anpassen`}
-              className="w-full h-36 select-none cursor-crosshair focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-focus-ring)] rounded-lg"
-              onKeyDown={handleEqKeyDown}
-              onPointerDown={(e) => {
-                e.currentTarget.setPointerCapture(e.pointerId);
-                setIsDraggingEqNode(true);
-                applyPointer(e.clientX, e.clientY);
-              }}
-              onPointerMove={(e) => {
-                if (!isDraggingEqNode) return;
-                applyPointer(e.clientX, e.clientY);
-              }}
-              onPointerUp={(e) => {
-                if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-                  e.currentTarget.releasePointerCapture(e.pointerId);
-                }
-                setIsDraggingEqNode(false);
-                setDragPointerNorm(null);
-              }}
-              onPointerCancel={() => {
-                setIsDraggingEqNode(false);
-                setDragPointerNorm(null);
-              }}
-            >
-              <defs>
-                <linearGradient
-                  id={`snEqFillGrad-${eqGradientId}`}
-                  x1="0"
-                  y1="0"
-                  x2="0"
-                  y2="1"
-                >
-                  <stop
-                    offset="0%"
-                    stopColor="var(--sn-accent)"
-                    stopOpacity="0.34"
-                  />
-                  <stop
-                    offset="50%"
-                    stopColor="var(--sn-accent)"
-                    stopOpacity="0.06"
-                  />
-                  <stop
-                    offset="100%"
-                    stopColor="var(--sn-text-secondary)"
-                    stopOpacity="0.16"
-                  />
-                </linearGradient>
-              </defs>
-
-              <line
-                x1={padX}
-                y1={padY}
-                x2={padX + plotW}
-                y2={padY}
-                stroke="var(--sn-border-subtle)"
-                strokeDasharray="3 3"
+            <div className="relative w-full h-36">
+              <canvas
+                ref={spectrumCanvasRef}
+                width={420}
+                height={156}
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 w-full h-full rounded-lg"
               />
-              <line
-                x1={padX}
-                y1={zeroY}
-                x2={padX + plotW}
-                y2={zeroY}
-                stroke="var(--sn-border-strong)"
-              />
-              <line
-                x1={padX}
-                y1={padY + plotH}
-                x2={padX + plotW}
-                y2={padY + plotH}
-                stroke="var(--sn-border-subtle)"
-                strokeDasharray="3 3"
-              />
+              <svg
+                ref={eqStageRef}
+                viewBox="0 0 420 156"
+                preserveAspectRatio="none"
+                tabIndex={0}
+                role="application"
+                aria-label={`Interaktive EQ-Frequenzkurve (${nodeInfo.xLabel} / ${nodeInfo.yLabel}) — mit Pfeiltasten oder Maus anpassen`}
+                className="relative z-10 w-full h-full select-none cursor-crosshair focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-focus-ring)] rounded-lg"
+                onKeyDown={handleEqKeyDown}
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  setIsDraggingEqNode(true);
+                  applyPointer(e.clientX, e.clientY);
+                }}
+                onPointerMove={(e) => {
+                  if (!isDraggingEqNode) return;
+                  applyPointer(e.clientX, e.clientY);
+                }}
+                onPointerUp={(e) => {
+                  if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                  }
+                  setIsDraggingEqNode(false);
+                  setDragPointerNorm(null);
+                }}
+                onPointerCancel={() => {
+                  setIsDraggingEqNode(false);
+                  setDragPointerNorm(null);
+                }}
+              >
+                <defs>
+                  <linearGradient
+                    id={`snEqFillGrad-${eqGradientId}`}
+                    x1="0"
+                    y1="0"
+                    x2="0"
+                    y2="1"
+                  >
+                    <stop
+                      offset="0%"
+                      stopColor="var(--sn-accent)"
+                      stopOpacity="0.34"
+                    />
+                    <stop
+                      offset="50%"
+                      stopColor="var(--sn-accent)"
+                      stopOpacity="0.06"
+                    />
+                    <stop
+                      offset="100%"
+                      stopColor="var(--sn-text-secondary)"
+                      stopOpacity="0.16"
+                    />
+                  </linearGradient>
+                </defs>
 
-              {[0, 0.233, 0.566, 0.9, 1].map((nx) => {
-                const gx = Number((padX + nx * plotW).toFixed(1));
-                return (
-                  <line
-                    key={nx}
-                    x1={gx}
-                    y1={padY}
-                    x2={gx}
-                    y2={padY + plotH}
-                    stroke="var(--sn-border-subtle)"
-                  />
-                );
-              })}
+                <line
+                  x1={padX}
+                  y1={padY}
+                  x2={padX + plotW}
+                  y2={padY}
+                  stroke="var(--sn-border-subtle)"
+                  strokeDasharray="3 3"
+                />
+                <line
+                  x1={padX}
+                  y1={zeroY}
+                  x2={padX + plotW}
+                  y2={zeroY}
+                  stroke="var(--sn-border-strong)"
+                />
+                <line
+                  x1={padX}
+                  y1={padY + plotH}
+                  x2={padX + plotW}
+                  y2={padY + plotH}
+                  stroke="var(--sn-border-subtle)"
+                  strokeDasharray="3 3"
+                />
 
-              {spectrumBars.map((level, idx) => {
-                const barW = plotW / spectrumBars.length;
-                const bx = padX + idx * barW + 1.5;
-                const barH = Math.max(2, Math.round(level * (plotH - 8)));
-                const by = padY + plotH - barH;
-                return (
-                  <rect
-                    key={idx}
-                    x={bx}
-                    y={by}
-                    width={Math.max(2, barW - 3)}
-                    height={barH}
-                    rx={2}
+                {[0, 0.233, 0.566, 0.9, 1].map((nx) => {
+                  const gx = Number((padX + nx * plotW).toFixed(1));
+                  return (
+                    <line
+                      key={nx}
+                      x1={gx}
+                      y1={padY}
+                      x2={gx}
+                      y2={padY + plotH}
+                      stroke="var(--sn-border-subtle)"
+                    />
+                  );
+                })}
+
+                <path
+                  d={areaPath}
+                  fill={`url(#snEqFillGrad-${eqGradientId})`}
+                />
+                <path
+                  d={linePath}
+                  fill="none"
+                  stroke="var(--sn-accent)"
+                  strokeWidth="2.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+
+                <line
+                  x1={nodeX}
+                  y1={padY}
+                  x2={nodeX}
+                  y2={padY + plotH}
+                  stroke="var(--sn-accent)"
+                  strokeOpacity="0.32"
+                  strokeDasharray="2 2"
+                />
+                <g className="sn-eq-node">
+                  <circle
+                    cx={nodeX}
+                    cy={nodeY}
+                    r={isDraggingEqNode ? 13 : 10}
                     fill="var(--sn-accent-soft)"
                   />
-                );
-              })}
+                  <circle
+                    cx={nodeX}
+                    cy={nodeY}
+                    r={6}
+                    fill="var(--sn-accent)"
+                    stroke="var(--sn-bg-canvas)"
+                    strokeWidth="2"
+                  />
+                </g>
 
-              <path d={areaPath} fill={`url(#snEqFillGrad-${eqGradientId})`} />
-              <path
-                d={linePath}
-                fill="none"
-                stroke="var(--sn-accent)"
-                strokeWidth="2.6"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-
-              <line
-                x1={nodeX}
-                y1={padY}
-                x2={nodeX}
-                y2={padY + plotH}
-                stroke="var(--sn-accent)"
-                strokeOpacity="0.32"
-                strokeDasharray="2 2"
-              />
-              <g className="sn-eq-node">
-                <circle
-                  cx={nodeX}
-                  cy={nodeY}
-                  r={isDraggingEqNode ? 13 : 10}
-                  fill="var(--sn-accent-soft)"
-                />
-                <circle
-                  cx={nodeX}
-                  cy={nodeY}
-                  r={6}
-                  fill="var(--sn-accent)"
-                  stroke="var(--sn-bg-canvas)"
-                  strokeWidth="2"
-                />
-              </g>
-
-              <text x={padX} y={151} fill="var(--sn-text-muted)" fontSize="9">
-                20 Hz
-              </text>
-              <text
-                x={padX + plotW * 0.233 - 12}
-                y={151}
-                fill="var(--sn-text-muted)"
-                fontSize="9"
-              >
-                100 Hz
-              </text>
-              <text
-                x={padX + plotW * 0.566 - 10}
-                y={151}
-                fill="var(--sn-text-muted)"
-                fontSize="9"
-              >
-                1 kHz
-              </text>
-              <text
-                x={padX + plotW * 0.9 - 14}
-                y={151}
-                fill="var(--sn-text-muted)"
-                fontSize="9"
-              >
-                10 kHz
-              </text>
-              <text
-                x={padX + plotW - 24}
-                y={151}
-                fill="var(--sn-text-muted)"
-                fontSize="9"
-              >
-                20 kHz
-              </text>
-            </svg>
+                <text x={padX} y={151} fill="var(--sn-text-muted)" fontSize="9">
+                  20 Hz
+                </text>
+                <text
+                  x={padX + plotW * 0.233 - 12}
+                  y={151}
+                  fill="var(--sn-text-muted)"
+                  fontSize="9"
+                >
+                  100 Hz
+                </text>
+                <text
+                  x={padX + plotW * 0.566 - 10}
+                  y={151}
+                  fill="var(--sn-text-muted)"
+                  fontSize="9"
+                >
+                  1 kHz
+                </text>
+                <text
+                  x={padX + plotW * 0.9 - 14}
+                  y={151}
+                  fill="var(--sn-text-muted)"
+                  fontSize="9"
+                >
+                  10 kHz
+                </text>
+                <text
+                  x={padX + plotW - 24}
+                  y={151}
+                  fill="var(--sn-text-muted)"
+                  fontSize="9"
+                >
+                  20 kHz
+                </text>
+              </svg>
+            </div>
 
             <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-1.5 border-t border-[var(--sn-border-subtle)] pt-2.5">
               <div className="rounded-lg bg-[var(--sn-bg-surface)] px-2.5 py-1.5">
@@ -713,6 +805,149 @@ export function EffectsStudioPanel({
                     : `${String(Math.round(resolvedEffectSpec.stereoWidth * 100))}% Weite`}
                 </p>
               </div>
+            </div>
+          </div>
+
+          {/* 10-Band Equalizer (32 Hz – 16 kHz) + Pre-Amp + 10 Built-In EQ Presets */}
+          <div className="rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--sn-text-primary)]">
+                  10-Band Studio-Equalizer (32 Hz – 16 kHz)
+                </h4>
+                <p className="text-[11px] text-[var(--sn-text-muted)]">
+                  Parametrische Oktavbänder mit Vorverstärker (Pre-Amp)
+                </p>
+              </div>
+              <Button
+                variant={tenBandEq.enabled ? 'primary' : 'secondary'}
+                onClick={() => {
+                  updateTenBandEq((prev) => ({
+                    ...prev,
+                    enabled: !prev.enabled,
+                  }));
+                }}
+              >
+                {tenBandEq.enabled ? '10-Band EQ: Aktiv' : '10-Band EQ: Aus'}
+              </Button>
+            </div>
+
+            {/* 10 Built-in EQ Preset Chips */}
+            <div
+              className="flex flex-wrap gap-1.5"
+              role="group"
+              aria-label="10-Band Equalizer Vorlagen"
+            >
+              {BUILT_IN_TEN_BAND_EQ_PRESETS.map((preset) => {
+                const isSelected =
+                  (preset.id === 'flat' &&
+                    !tenBandEq.enabled &&
+                    tenBandEq.bands.every((b) => Math.abs(b) < 0.05)) ||
+                  (tenBandEq.enabled &&
+                    Math.abs(tenBandEq.preampDb - preset.preampDb) < 0.1 &&
+                    preset.bands.every(
+                      (b, idx) =>
+                        Math.abs((tenBandEq.bands[idx] ?? 0) - b) < 0.1,
+                    ));
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      applyTenBandPreset(preset.id);
+                    }}
+                    className={`rounded-full px-3 py-1 text-xs font-semibold transition cursor-pointer ${
+                      isSelected
+                        ? 'bg-brand text-[var(--sn-accent-contrast)]'
+                        : 'border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Pre-Amp Slider */}
+            <div className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] px-3.5 py-2.5 space-y-1">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-[var(--sn-text-primary)]">
+                  Vorverstärker (Pre-Amp)
+                </span>
+                <span className="sn-tabular font-semibold text-brand">
+                  {tenBandEq.preampDb > 0 ? '+' : ''}
+                  {tenBandEq.preampDb.toFixed(1)} dB
+                </span>
+              </div>
+              <Slider
+                label="Equalizer Vorverstärker (Pre-Amp)"
+                value={tenBandEq.preampDb}
+                min={-12}
+                max={12}
+                step={0.5}
+                ariaValueText={`${tenBandEq.preampDb > 0 ? '+' : ''}${tenBandEq.preampDb.toFixed(1)} dB`}
+                onChange={(val) => {
+                  updateTenBandEq((prev) => ({
+                    ...prev,
+                    enabled: true,
+                    preampDb: clampNumberToRange(val, -12, 12, 0),
+                  }));
+                }}
+              />
+            </div>
+
+            {/* 10 Vertical Band Faders */}
+            <div className="grid grid-cols-5 sm:grid-cols-10 gap-2 pt-1">
+              {TEN_BAND_EQ_FREQUENCIES.map((freqHz, bandIdx) => {
+                const bandDb = tenBandEq.bands[bandIdx] ?? 0;
+                const freqLabel = formatEqBandFreqLabel(freqHz);
+                return (
+                  <div
+                    key={freqHz}
+                    className="flex flex-col items-center gap-1.5 rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] py-2.5 px-1"
+                  >
+                    <span className="text-[10px] font-bold sn-tabular text-brand">
+                      {bandDb > 0 ? `+${bandDb.toFixed(1)}` : bandDb.toFixed(1)}
+                    </span>
+                    <div className="relative h-24 w-7 flex items-center justify-center">
+                      <input
+                        type="range"
+                        aria-label={`EQ-Band ${String(freqHz)} Hz`}
+                        aria-valuemin={-12}
+                        aria-valuemax={12}
+                        aria-valuenow={bandDb}
+                        aria-valuetext={`${String(freqHz)} Hz: ${bandDb > 0 ? '+' : ''}${bandDb.toFixed(1)} dB`}
+                        min={-12}
+                        max={12}
+                        step={0.5}
+                        value={bandDb}
+                        onChange={(e) => {
+                          const nextVal = clampNumberToRange(
+                            Number(e.target.value),
+                            -12,
+                            12,
+                            0,
+                          );
+                          updateTenBandEq((prev) => {
+                            const nextBands = [...prev.bands];
+                            nextBands[bandIdx] = nextVal;
+                            return {
+                              ...prev,
+                              enabled: true,
+                              bands: nextBands,
+                            };
+                          });
+                        }}
+                        className="sn-slider w-20 -rotate-90 cursor-pointer"
+                      />
+                    </div>
+                    <span className="text-[10px] font-semibold sn-tabular text-[var(--sn-text-muted)]">
+                      {freqLabel}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
@@ -911,56 +1146,6 @@ export function EffectsStudioPanel({
               </div>
             ) : null}
           </div>
-
-          {/* Offline Effect Render inside Collapsed Disclosure */}
-          <Disclosure
-            title="Offline-Export mit Effekt"
-            summary={`Rendert „${activeTitle}“ serverseitig (${renderFormat.toUpperCase()})`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div
-                className="flex flex-wrap items-center gap-1"
-                role="group"
-                aria-label="Export-Dateiformat"
-              >
-                {EXPORT_FORMATS.map((fmt) => {
-                  const active = renderFormat === fmt;
-                  return (
-                    <button
-                      key={fmt}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => {
-                        setRenderFormat(fmt);
-                      }}
-                      className={`rounded-lg px-2.5 py-1 text-xs font-semibold uppercase transition cursor-pointer ${
-                        active
-                          ? 'bg-brand text-[var(--sn-accent-contrast)]'
-                          : 'sn-topbar-dock text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
-                      }`}
-                    >
-                      {fmt}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <a
-                href={sonoraApi.getTrackRenderUrl(trackId, {
-                  preset: activeCustomPresetId
-                    ? `custom:${activeCustomPresetId}`
-                    : activePreset.presetId,
-                  format: renderFormat,
-                  intensity: Number((effectIntensityPercent / 100).toFixed(2)),
-                  download: true,
-                })}
-                download
-                className="sn-btn sn-btn-primary text-xs"
-              >
-                Mit Effekt herunterladen ({renderFormat.toUpperCase()})
-              </a>
-            </div>
-          </Disclosure>
         </div>
       ) : null}
 

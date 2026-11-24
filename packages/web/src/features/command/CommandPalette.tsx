@@ -286,6 +286,7 @@ export function CommandPalette({
   }, [debouncedQuery, libraryId, open]);
 
   const items = useMemo<CommandPaletteItem[]>(() => {
+    if (!open) return [];
     const trimmed = query.trim();
     const partyCode = parsePartyCodeCandidate(trimmed);
     const result: CommandPaletteItem[] = [];
@@ -343,6 +344,18 @@ export function CommandPalette({
         },
       },
       {
+        id: 'nav-collections',
+        category: 'nav',
+        categoryLabel: 'Bereich',
+        label: 'Sammlungen',
+        subtitle: 'Kuratierte Alben-, Künstler- & Titel-Kollektionen',
+        keywords: 'sammlungen collections kollektionen boxsets',
+        onSelect: () => {
+          onNavigate('collections');
+          onClose();
+        },
+      },
+      {
         id: 'nav-folders',
         category: 'nav',
         categoryLabel: 'Bereich',
@@ -394,23 +407,11 @@ export function CommandPalette({
         id: 'nav-jam',
         category: 'nav',
         categoryLabel: 'Live',
-        label: 'Party-Modus',
-        subtitle: 'QR-Gästeliste, Wünsche & Session starten',
-        keywords: 'party jam qr gäste',
+        label: 'Party & Remote',
+        subtitle: 'QR-Gästeliste, Wünsche, Session & Studio-Fernbedienung',
+        keywords: 'party jam qr gäste remote steuerung deck',
         onSelect: () => {
           onNavigate('jam');
-          onClose();
-        },
-      },
-      {
-        id: 'nav-remote',
-        category: 'nav',
-        categoryLabel: 'Live',
-        label: 'Admin Remote',
-        subtitle: 'Steuerpult für Anlage, EQ & Warteschlange',
-        keywords: 'remote steuerung deck',
-        onSelect: () => {
-          onNavigate('remote');
           onClose();
         },
       },
@@ -430,9 +431,9 @@ export function CommandPalette({
         id: 'nav-account',
         category: 'nav',
         categoryLabel: 'Konto',
-        label: 'API Keys & Konto',
+        label: 'Konto & API-Schlüssel',
         subtitle: 'Subsonic-Zugang & Sitzungssicherheit',
-        keywords: 'konto profil api subsonic',
+        keywords: 'konto profil api subsonic schlüssel',
         onSelect: () => {
           onNavigate('account');
           onClose();
@@ -666,6 +667,7 @@ export function CommandPalette({
     onSelectAlbum,
     onSelectArtist,
     onToggleTheme,
+    open,
     player,
     query,
     remoteResult,

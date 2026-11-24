@@ -19,6 +19,8 @@ export interface CatalogSharedProps {
   onOpenTitles?: (() => void) | undefined;
   onOpenFolders?: (() => void) | undefined;
   onOpenAdmin?: (() => void) | undefined;
+  onOpenSetup?: (() => void) | undefined;
+  onOpenCollections?: ((collectionId?: string) => void) | undefined;
 }
 
 export function sortAlbumsByCreatedAtDesc(albums: readonly Album[]): Album[] {

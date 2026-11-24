@@ -17,7 +17,6 @@ import {
   List,
   Skeleton,
   TrackRow,
-  useToast,
 } from '../../design-system/components.js';
 import { usePlayer } from '../../player/PlayerContext.js';
 import type { CatalogSharedProps } from './catalogTypes.js';
@@ -25,7 +24,6 @@ import { useCatalogLookup } from './useCatalogLookup.js';
 
 export function FolderBrowserView(props: CatalogSharedProps) {
   const player = usePlayer();
-  const { pushToast } = useToast();
   const [currentPath, setCurrentPath] = useState('');
   const [actionTrack, setActionTrack] = useState<Track | null>(null);
 
@@ -175,13 +173,7 @@ export function FolderBrowserView(props: CatalogSharedProps) {
                 <Button
                   variant="secondary"
                   onClick={() => {
-                    for (const track of data.tracks) {
-                      player.enqueue(track, metaByTrackId[track.id]);
-                    }
-                    pushToast(
-                      `${String(data.tracks.length)} Titel aus Ordner eingereiht`,
-                      'info',
-                    );
+                    player.enqueueMany(data.tracks, metaByTrackId);
                   }}
                 >
                   <PlusIcon className="w-3.5 h-3.5 shrink-0" />
@@ -273,10 +265,6 @@ export function FolderBrowserView(props: CatalogSharedProps) {
                     }}
                     onAddToQueue={() => {
                       player.enqueue(track, metaByTrackId[track.id]);
-                      pushToast(
-                        `„${track.title}“ in die Warteschlange`,
-                        'info',
-                      );
                     }}
                     onOpenMenu={() => {
                       setActionTrack(track);
@@ -306,6 +294,7 @@ export function FolderBrowserView(props: CatalogSharedProps) {
         isFavorite={
           actionTrack ? props.favoriteTrackIds.has(actionTrack.id) : false
         }
+        isAdmin={props.isAdmin}
         metaByTrackId={metaByTrackId}
         onClose={() => {
           setActionTrack(null);

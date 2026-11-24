@@ -6,7 +6,8 @@ import {
   type PartyPermissions,
   type Track,
 } from '@sonora/core';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { type PublicUserDto, sonoraApi } from '../../client.js';
 import {
   CheckCircleIcon,
@@ -127,6 +128,8 @@ export function HostSessionCockpit({
   const player = usePlayer();
 
   const [fullscreenQrOpen, setFullscreenQrOpen] = useState(false);
+  const qrDialogRef = useRef<HTMLDivElement | null>(null);
+  const qrPreviousFocusRef = useRef<HTMLElement | null>(null);
   const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
   const [isClosingSession, setIsClosingSession] = useState(false);
   const [hostTransferTarget, setHostTransferTarget] = useState<{
@@ -138,15 +141,48 @@ export function HostSessionCockpit({
 
   useEffect(() => {
     if (!fullscreenQrOpen) return;
+    qrPreviousFocusRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    if (qrDialogRef.current) {
+      const focusable = Array.from(
+        qrDialogRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+        ),
+      );
+      if (focusable[0]) focusable[0].focus();
+      else qrDialogRef.current.focus();
+    }
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') {
         e.preventDefault();
+        e.stopPropagation();
         setFullscreenQrOpen(false);
+        return;
+      }
+      if (e.key === 'Tab' && qrDialogRef.current) {
+        const focusable = Array.from(
+          qrDialogRef.current.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+          ),
+        );
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (!first || !last) return;
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     }
-    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
     return () => {
-      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onKeyDown, true);
+      qrPreviousFocusRef.current?.focus();
     };
   }, [fullscreenQrOpen]);
 
@@ -203,12 +239,10 @@ export function HostSessionCockpit({
           <div className="space-y-1.5 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="sn-chip sn-chip--accent uppercase">
-                {isRemoteMode
-                  ? isHost
-                    ? 'Admin Remote · Host'
-                    : 'Synchronisierte Remote'
-                  : isHost
-                    ? 'Party-Modus · Host'
+                {isHost
+                  ? 'Party & Remote · Host'
+                  : isRemoteMode
+                    ? 'Synchronisierte Remote'
                     : 'Party-Teilnehmer'}
               </span>
 
@@ -294,27 +328,8 @@ export function HostSessionCockpit({
               </Button>
             </div>
 
-            <Button
-              variant="secondary"
-              onClick={() => {
-                onOpenGuestPreview(liveSession.inviteCode);
-              }}
-            >
-              <SmartphoneIcon className="w-4 h-4 shrink-0" />
-              <span>Gast-Ansicht</span>
-            </Button>
-
             <Button variant="secondary" onClick={onBackToLobby}>
-              Lobby
-            </Button>
-
-            <Button
-              variant="secondary"
-              onClick={() => {
-                void onLeaveSession();
-              }}
-            >
-              Session verlassen
+              Zur Lobby
             </Button>
 
             {isHost ? (
@@ -326,7 +341,16 @@ export function HostSessionCockpit({
               >
                 Session beenden
               </Button>
-            ) : null}
+            ) : (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  void onLeaveSession();
+                }}
+              >
+                Session verlassen
+              </Button>
+            )}
           </div>
         </div>
 
@@ -413,56 +437,65 @@ export function HostSessionCockpit({
         </div>
       </section>
 
-      {/* Vollbild-QR-Modal */}
-      {fullscreenQrOpen ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`QR-Code für ${liveSession.name}`}
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-2xl flex items-center justify-center p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              setFullscreenQrOpen(false);
-            }
-          }}
-        >
-          <div className="sn-surface max-w-md w-full rounded-3xl p-6 text-center space-y-5 shadow-2xl">
-            <div className="space-y-1">
-              <span className="sn-eyebrow">Mit Smartphone-Kamera scannen</span>
-              <h3 className="text-2xl font-bold">{liveSession.name}</h3>
-              <p className="sn-text-secondary text-xs">
-                Kein Konto nötig · Max. {String(perms.maxTracksPerGuest)} Songs
-                pro Gast
-                {perms.cooldownSeconds > 0
-                  ? ` · ${String(perms.cooldownSeconds)}s Wartezeit`
-                  : ''}
-              </p>
-            </div>
-            <div className="flex justify-center">
-              <QrCodeSvg value={partyJoinUrl} size={260} />
-            </div>
-            <div className="sn-text-accent rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] p-3 font-mono text-lg font-bold tracking-widest">
-              Code: {liveSession.inviteCode}
-            </div>
-            <Button
-              variant="primary"
-              onClick={() => {
-                setFullscreenQrOpen(false);
+      {/* Vollbild-QR-Modal (Portaled an document.body mit Focus-Trap & Escape) */}
+      {fullscreenQrOpen
+        ? createPortal(
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={`QR-Code für ${liveSession.name}`}
+              className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-2xl flex items-center justify-center p-4"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) {
+                  setFullscreenQrOpen(false);
+                }
               }}
             >
-              Schließen
-            </Button>
-          </div>
-        </div>
-      ) : null}
+              <div
+                ref={qrDialogRef}
+                tabIndex={-1}
+                className="sn-surface max-w-md w-full rounded-3xl p-6 text-center space-y-5 shadow-2xl outline-none"
+              >
+                <div className="space-y-1">
+                  <span className="sn-eyebrow">
+                    Mit Smartphone-Kamera scannen
+                  </span>
+                  <h3 className="text-2xl font-bold">{liveSession.name}</h3>
+                  <p className="sn-text-secondary text-xs">
+                    Kein Konto nötig · Max. {String(perms.maxTracksPerGuest)}{' '}
+                    Lieder pro Gast
+                    {perms.cooldownSeconds > 0
+                      ? ` · ${String(perms.cooldownSeconds)}s Wartezeit`
+                      : ''}
+                  </p>
+                </div>
+                <div className="flex justify-center">
+                  <QrCodeSvg value={partyJoinUrl} size={260} />
+                </div>
+                <div className="sn-text-accent rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] p-3 font-mono text-lg font-bold tracking-widest">
+                  Code: {liveSession.inviteCode}
+                </div>
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    setFullscreenQrOpen(false);
+                  }}
+                >
+                  Schließen
+                </Button>
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
 
       {/* TAB 1: PULT (MASTER REMOTE + SCHNELLÜBERSICHT) */}
       {activeTab === 'remote' ? (
         <div className="grid gap-6 lg:grid-cols-12">
-          <section className="sn-surface rounded-3xl p-5 sm:p-6 space-y-5 lg:col-span-6">
+          <section className="sn-surface rounded-3xl p-5 sm:p-6 space-y-5 lg:col-span-7">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <span className="sn-eyebrow">Admin Remote</span>
+                <span className="sn-eyebrow">Studio-Regie</span>
                 <h3 className="sn-headline mt-0.5">
                   Master-Wiedergabe &amp; Live-Monitor
                 </h3>
@@ -693,154 +726,102 @@ export function HostSessionCockpit({
             ) : null}
           </section>
 
-          {/* Rechte Spalte: Offene Wünsche & Warteschlangen-Vorschau */}
-          <section className="sn-surface rounded-3xl p-5 sm:p-6 space-y-5 lg:col-span-6">
+          {/* Rechte Spalte: Kompakte Session-Übersicht & Schnellzugriff (ohne Duplikat der Warteschlange) */}
+          <section className="sn-surface rounded-3xl p-5 sm:p-6 space-y-5 lg:col-span-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <span className="sn-text-success text-[11px] font-bold uppercase tracking-wider">
-                  Studio-Steuerung
+                  Session-Status
                 </span>
                 <h3 className="sn-headline mt-0.5">
-                  Warteschlange &amp; Moderations-Vorschau
+                  Schnellübersicht &amp; Regie-Module
                 </h3>
               </div>
               <Button
-                variant="ghost"
+                variant="secondary"
                 onClick={() => {
                   onTabChange('queue');
                 }}
               >
-                Warteschlange bearbeiten
+                Warteschlange öffnen
               </Button>
             </div>
 
-            {pendingSuggestions.length > 0 ? (
-              <div className="space-y-2">
-                <h4 className="sn-text-accent text-xs font-bold uppercase tracking-wider">
-                  Offene Titel-Vorschläge ({String(pendingSuggestions.length)})
-                </h4>
-                <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                  {pendingSuggestions.map((s) => (
-                    <div
-                      key={s.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="font-bold truncate">{s.track.title}</p>
-                        <p className="sn-text-secondary text-[11px] truncate">
-                          Von {s.username}
-                          {s.note ? ` · „${s.note}“` : ''}
-                        </p>
-                      </div>
-                      {isHost ? (
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <Button
-                            variant="primary"
-                            onClick={() => {
-                              void onResolveSuggestion(s.id, 'accept', true);
-                            }}
-                          >
-                            Als Nächstes
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            ariaLabel={`Vorschlag ${s.track.title} ablehnen`}
-                            onClick={() => {
-                              void onResolveSuggestion(s.id, 'reject', false);
-                            }}
-                          >
-                            <CloseIcon className="w-4 h-4" />
-                          </Button>
-                        </div>
-                      ) : null}
-                    </div>
-                  ))}
-                </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] p-3.5 space-y-1">
+                <p className="sn-text-secondary text-[11px] font-semibold uppercase tracking-wider">
+                  Warteschlange
+                </p>
+                <p className="font-mono text-xl font-bold sn-tabular">
+                  {String(liveSession.queueTracks.length)} Titel
+                </p>
               </div>
-            ) : null}
+              <div className="rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] p-3.5 space-y-1">
+                <p className="sn-text-secondary text-[11px] font-semibold uppercase tracking-wider">
+                  Offene Vorschläge
+                </p>
+                <p className="font-mono text-xl font-bold sn-tabular">
+                  {String(pendingSuggestions.length)} Wünsche
+                </p>
+              </div>
+              <div className="rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] p-3.5 space-y-1">
+                <p className="sn-text-secondary text-[11px] font-semibold uppercase tracking-wider">
+                  Gast-Modus
+                </p>
+                <p className="text-sm font-bold truncate">
+                  {perms.queueMode === 'direct'
+                    ? 'Direkt in Warteschlange'
+                    : 'Mit Host-Freigabe'}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] p-3.5 space-y-1">
+                <p className="sn-text-secondary text-[11px] font-semibold uppercase tracking-wider">
+                  Verbundene Gäste
+                </p>
+                <p className="font-mono text-xl font-bold sn-tabular">
+                  {String(partyGuests.length)} QR ·{' '}
+                  {String(liveSession.participants.length)} Konto
+                </p>
+              </div>
+            </div>
 
-            <div className="space-y-2">
-              <h4 className="text-xs font-bold uppercase tracking-wider sn-text-secondary">
-                Aktuelle Warteschlange ({String(liveSession.queueTracks.length)}
-                )
-              </h4>
-              {liveSession.queueTracks.length === 0 ? (
-                <EmptyState
-                  title="Warteschlange ist leer"
-                  description="Wechsle auf „Warteschlange“, um Titel aus der Mediathek einzureihen."
-                />
-              ) : (
-                <div className="space-y-1.5 max-h-80 overflow-y-auto pr-1">
-                  {visibleQueueEntries.map(({ track, idx }) => {
-                    const isCurrent = idx === liveSession.currentIndex;
-                    return (
-                      <div
-                        key={`${track.id}-${String(idx)}`}
-                        className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
-                          isCurrent
-                            ? 'border-[var(--sn-accent)] bg-[var(--sn-accent-soft)]'
-                            : 'border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)]'
-                        }`}
-                      >
-                        <div className="min-w-0 flex-1 flex items-center gap-2">
-                          <span className="font-mono sn-tabular sn-text-muted min-w-[2.25rem] shrink-0">
-                            {String(idx + 1).padStart(2, '0')}
-                          </span>
-                          <span className="truncate font-semibold">
-                            {track.title}
-                          </span>
-                        </div>
-                        {isHost ? (
-                          <div className="flex items-center gap-1 shrink-0">
-                            {!isCurrent ? (
-                              <Button
-                                variant="ghost"
-                                ariaLabel={`${track.title} abspielen`}
-                                onClick={() => {
-                                  void onHostControl({
-                                    action: 'select_queue_index',
-                                    index: idx,
-                                    isPlaying: true,
-                                  });
-                                }}
-                              >
-                                <PlayIcon className="w-3.5 h-3.5 shrink-0" />
-                                <span>Abspielen</span>
-                              </Button>
-                            ) : null}
-                            <Button
-                              variant="ghost"
-                              ariaLabel={`${track.title} aus Warteschlange entfernen`}
-                              onClick={() => {
-                                void onHostControl({
-                                  action: 'remove_queue_index',
-                                  index: idx,
-                                });
-                              }}
-                            >
-                              <CloseIcon className="w-4 h-4" />
-                            </Button>
-                          </div>
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                  {liveSession.queueTracks.length > QUEUE_WINDOW_LIMIT ? (
-                    <div className="pt-1 text-center">
-                      <Button
-                        variant="ghost"
-                        onClick={() => {
-                          setShowFullQueue((prev) => !prev);
-                        }}
-                      >
-                        {showFullQueue
-                          ? 'Auf aktuellen Bereich fokussieren'
-                          : `Alle ${String(liveSession.queueTracks.length)} Titel anzeigen`}
-                      </Button>
-                    </div>
-                  ) : null}
-                </div>
-              )}
+            <div className="rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] p-4 space-y-3">
+              <p className="text-xs sn-text-secondary">
+                Verwalte die Warteschlange und offene Titel-Vorschläge zentral
+                im Tab „Warteschlange“, oder teile den Party-QR-Code mit deinen
+                Gästen.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    onTabChange('queue');
+                  }}
+                >
+                  <QueueListIcon className="w-4 h-4 shrink-0" />
+                  <span>
+                    Warteschlange ({String(liveSession.queueTracks.length)})
+                  </span>
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    onTabChange('party_rules');
+                  }}
+                >
+                  <SettingsIcon className="w-4 h-4 shrink-0" />
+                  <span>Party-Regeln</span>
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    onTabChange('qr_guests');
+                  }}
+                >
+                  <QrCodeIcon className="w-4 h-4 shrink-0" />
+                  <span>QR &amp; Gäste</span>
+                </Button>
+              </div>
             </div>
           </section>
         </div>
@@ -1153,10 +1134,10 @@ export function HostSessionCockpit({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <span className="sn-eyebrow">
-                Admin-Kontrolle für QR-Code Gäste
+                Host-Kontrolle für QR-Code Gäste
               </span>
               <h3 className="sn-headline mt-0.5">
-                Party-Regeln, Song-Limits &amp; Timeouts einstellen
+                Party-Regeln, Titel-Limits &amp; Wartezeiten einstellen
               </h3>
               <p className="sn-text-secondary text-xs">
                 Alle Änderungen gelten sofort live auf den Smartphones deiner
@@ -1225,7 +1206,7 @@ export function HostSessionCockpit({
                       : 'border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] sn-text-secondary hover:bg-[var(--sn-bg-elevated)] hover:sn-text-primary'
                   }`}
                 >
-                  Nur mit Admin-Freigabe
+                  Nur mit Host-Freigabe
                 </button>
               </div>
             </div>
@@ -1238,11 +1219,11 @@ export function HostSessionCockpit({
                     Max. Anzahl an Liedern pro Gast
                   </h4>
                   <p className="sn-text-secondary text-xs">
-                    Wie viele Songs darf jeder QR-Gast insgesamt hinzufügen?
+                    Wie viele Lieder darf jeder QR-Gast insgesamt hinzufügen?
                   </p>
                 </div>
                 <span className="sn-chip sn-chip--accent font-mono text-sm font-bold">
-                  {String(perms.maxTracksPerGuest)} Songs
+                  {String(perms.maxTracksPerGuest)} Lieder
                 </span>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -1272,12 +1253,12 @@ export function HostSessionCockpit({
               </div>
             </div>
 
-            {/* 3. Timeout / Wartezeit */}
+            {/* 3. Wartezeit zwischen Liedern */}
             <div className="rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h4 className="text-sm font-bold">
-                    Timeout / Wartezeit zwischen Liedern
+                    Wartezeit zwischen Liedern
                   </h4>
                   <p className="sn-text-secondary text-xs">
                     Verhindert Spamming: Gäste sehen einen Live-Countdown auf
@@ -1292,7 +1273,7 @@ export function HostSessionCockpit({
               </div>
               <div className="flex flex-wrap gap-2">
                 {[
-                  { sec: 0, label: 'Kein Timeout' },
+                  { sec: 0, label: 'Keine Wartezeit' },
                   { sec: 15, label: '15s' },
                   { sec: 30, label: '30s' },
                   { sec: 60, label: '1 Min.' },
@@ -1397,7 +1378,7 @@ export function HostSessionCockpit({
                     : 'border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] sn-text-muted'
                 }`}
               >
-                <span>Play / Pause erlauben</span>
+                <span>Wiedergeben / Pause erlauben</span>
                 <span
                   className={`font-mono font-bold ${
                     perms.allowGuestPlayPause
@@ -1424,7 +1405,7 @@ export function HostSessionCockpit({
                     : 'border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] sn-text-muted'
                 }`}
               >
-                <span>Titel überspringen (Skip)</span>
+                <span>Titel überspringen</span>
                 <span
                   className={`font-mono font-bold ${
                     perms.allowGuestSkip ? 'sn-text-success' : 'sn-text-muted'
@@ -1449,7 +1430,7 @@ export function HostSessionCockpit({
                     : 'border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] sn-text-muted'
                 }`}
               >
-                <span>Songs aus Queue löschen</span>
+                <span>Titel aus Warteschlange löschen</span>
                 <span
                   className={`font-mono font-bold ${
                     perms.allowGuestRemoveTrack

@@ -1,4 +1,4 @@
-import type { LibraryPublicSummary, Track } from '@sonora/core';
+import type { LibraryPublicSummary } from '@sonora/core';
 import { AnimatePresence, motion } from 'motion/react';
 import type { ReactNode, RefObject } from 'react';
 import type {
@@ -11,18 +11,10 @@ import {
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  CloseIcon,
-  FolderIcon,
   KeyboardIcon,
   RefreshIcon,
   SearchIcon,
-  SparklesIcon,
 } from '../../components/StudioIcons.js';
-import {
-  formatTrackHiResBadge,
-  HiResBadge,
-  isTrackHiRes,
-} from '../../design-system/components.js';
 import type { ThemeMode } from '../../design-system/theme.js';
 
 export interface StudioNavDescriptor {
@@ -46,11 +38,6 @@ export interface StudioSidebarProps {
   tracksCount: number;
   albumsCount: number;
   artistsCount: number;
-  currentPlayingTrack: Track | null;
-  isPlaying: boolean;
-  onSelectPlayingAlbum: (albumId: string) => void;
-  isSyncingLibrary: boolean;
-  onQuickSync: () => void;
 }
 
 export function StudioSidebar({
@@ -63,14 +50,9 @@ export function StudioSidebar({
   discoverNavItems,
   libraryNavItems,
   studioLiveNavItems,
-  tracksCount: _tracksCount,
+  tracksCount,
   albumsCount,
   artistsCount,
-  currentPlayingTrack,
-  isPlaying,
-  onSelectPlayingAlbum,
-  isSyncingLibrary,
-  onQuickSync,
 }: StudioSidebarProps) {
   function renderSidebarNavButton(item: StudioNavDescriptor) {
     const isActive = activeNav === item.id;
@@ -243,15 +225,6 @@ export function StudioSidebar({
                 />
               </svg>
             </button>
-            <button
-              type="button"
-              onClick={onOpenCommandPalette}
-              aria-label="Befehlspalette öffnen (⌘K)"
-              title="Schnellsuche & Befehle (⌘K)"
-              className="p-2 rounded-xl bg-white/[0.055] hover:bg-white/[0.09] border border-[var(--sn-border-subtle)] text-studio-muted hover:text-[var(--sn-text-primary)] transition cursor-pointer"
-            >
-              <SearchIcon className="w-4 h-4 text-brand" />
-            </button>
           </div>
         ) : (
           <div className="px-0.5">
@@ -313,90 +286,30 @@ export function StudioSidebar({
         </nav>
       </div>
 
-      <div className="pt-3 mt-3 border-t border-[var(--sn-border-subtle)]">
-        {!isCollapsed ? (
-          <div className="rounded-2xl bg-white/[0.035] border border-[var(--sn-border-subtle)] p-2.5 space-y-2">
-            {currentPlayingTrack ? (
-              <button
-                type="button"
-                onClick={() => {
-                  if (currentPlayingTrack.albumId) {
-                    onSelectPlayingAlbum(currentPlayingTrack.albumId);
-                  } else {
-                    onNavigate('overview');
-                  }
-                }}
-                className="w-full flex items-center justify-between gap-2 text-left group cursor-pointer"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] font-semibold text-brand">
-                      {isPlaying ? 'Aktiv im Stream' : 'Pausiert'}
-                    </span>
-                    {isTrackHiRes(currentPlayingTrack) ? (
-                      <HiResBadge
-                        active={isPlaying}
-                        label={formatTrackHiResBadge(currentPlayingTrack)}
-                      />
-                    ) : null}
-                  </div>
-                  <p className="text-xs font-semibold text-[var(--sn-text-primary)] truncate mt-0.5 group-hover:text-brand transition-colors">
-                    {currentPlayingTrack.title}
-                  </p>
-                </div>
-                {isPlaying ? (
-                  <div
-                    className="flex items-end gap-0.5 h-3.5 shrink-0 px-1"
-                    aria-hidden="true"
-                  >
-                    <span className="w-0.5 bg-brand rounded-full eq-bar-1" />
-                    <span className="w-0.5 bg-brand rounded-full eq-bar-2" />
-                    <span className="w-0.5 bg-brand rounded-full eq-bar-3" />
-                  </div>
-                ) : null}
-              </button>
-            ) : (
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-[11px] font-semibold text-[var(--sn-text-primary)] truncate">
-                    Studio-Katalog
-                  </p>
-                  <p className="sn-tabular text-[10px] text-studio-muted truncate">
-                    {String(albumsCount)} Alben · {String(artistsCount)}{' '}
-                    Künstler
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={isSyncingLibrary}
-                  onClick={onQuickSync}
-                  title="Mediathek synchronisieren"
-                  className="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-[var(--sn-border-subtle)] text-[11px] font-semibold text-[var(--sn-text-primary)] transition cursor-pointer disabled:opacity-50 shrink-0"
-                >
-                  {isSyncingLibrary ? 'Sync…' : 'Sync'}
-                </button>
-              </div>
-            )}
+      {!isCollapsed ? (
+        <div className="pt-3 mt-3 border-t border-[var(--sn-border-subtle)]">
+          <div className="rounded-2xl bg-white/[0.035] border border-[var(--sn-border-subtle)] p-2.5">
+            <p className="text-[11px] font-semibold text-[var(--sn-text-primary)] truncate">
+              Studio-Katalog
+            </p>
+            <p className="sn-tabular text-[10px] text-studio-muted truncate">
+              {String(albumsCount)} Alben · {String(artistsCount)} Künstler ·{' '}
+              {String(tracksCount)} Titel
+            </p>
           </div>
-        ) : (
-          <div className="flex justify-center">
-            <button
-              type="button"
-              disabled={isSyncingLibrary}
-              onClick={onQuickSync}
-              aria-label="Mediathek synchronisieren"
-              title="Mediathek synchronisieren"
-              className="p-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-[var(--sn-border-subtle)] text-studio-muted hover:text-[var(--sn-text-primary)] transition cursor-pointer disabled:opacity-50"
-            >
-              <RefreshIcon
-                className={`w-4 h-4 ${isSyncingLibrary ? 'animate-spin text-brand' : ''}`}
-              />
-            </button>
-          </div>
-        )}
-      </div>
+        </div>
+      ) : null}
     </motion.aside>
   );
+}
+
+export interface LiveIngestStatusPillInfo {
+  running: boolean;
+  scanRunning: boolean;
+  discoveredCount: number;
+  enrichedCount: number;
+  totalActiveTracks: number;
+  currentTrackTitle?: string | null | undefined;
 }
 
 export interface StudioTopbarProps {
@@ -412,8 +325,6 @@ export interface StudioTopbarProps {
   onHistoryForward: () => void;
   onNavigate: (next: StudioNavSection) => void;
   onClearDetailSelection: () => void;
-  globalSearchQuery: string;
-  onGlobalSearchChange: (value: string) => void;
   onOpenCommandPalette: () => void;
   onOpenShortcutsHelp: () => void;
   theme: ThemeMode;
@@ -424,6 +335,7 @@ export interface StudioTopbarProps {
   onCloseProfileMenu: () => void;
   isSyncingLibrary: boolean;
   onQuickSync: () => void;
+  ingestStatus?: LiveIngestStatusPillInfo | null | undefined;
   onLogout: () => void;
 }
 
@@ -440,8 +352,6 @@ export function StudioTopbar({
   onHistoryForward,
   onNavigate,
   onClearDetailSelection,
-  globalSearchQuery,
-  onGlobalSearchChange,
   onOpenCommandPalette,
   onOpenShortcutsHelp,
   theme,
@@ -452,9 +362,22 @@ export function StudioTopbar({
   onCloseProfileMenu,
   isSyncingLibrary,
   onQuickSync,
+  ingestStatus,
   onLogout,
 }: StudioTopbarProps) {
   const userInitials = user.username.slice(0, 2).toUpperCase();
+  const isIngestActive = Boolean(
+    ingestStatus &&
+    (ingestStatus.scanRunning ||
+      ingestStatus.running ||
+      ingestStatus.discoveredCount > 0),
+  );
+  const ingestTotal = ingestStatus
+    ? Math.max(
+        ingestStatus.totalActiveTracks,
+        ingestStatus.enrichedCount + ingestStatus.discoveredCount,
+      )
+    : 0;
 
   return (
     <header
@@ -480,7 +403,7 @@ export function StudioTopbar({
           </span>
         </button>
 
-        <div className="hidden sm:inline-flex items-center rounded-full bg-white/[0.045] border border-[var(--sn-border-subtle)] p-0.5 shrink-0">
+        <div className="inline-flex items-center rounded-full bg-white/[0.045] border border-[var(--sn-border-subtle)] p-0.5 shrink-0">
           <button
             type="button"
             onClick={onHistoryBack}
@@ -523,7 +446,7 @@ export function StudioTopbar({
               initial={{ opacity: 0, y: 4 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+              transition={{ duration: 0.12, ease: [0.22, 1, 0.36, 1] }}
               className="flex items-center gap-1.5 min-w-0"
             >
               {breadcrumb.detailLabel ? (
@@ -552,58 +475,64 @@ export function StudioTopbar({
         </nav>
       </div>
 
-      <div className="hidden lg:block flex-1" />
+      <div className="flex items-center gap-2 shrink-0 ml-auto">
+        {isIngestActive && ingestStatus ? (
+          <div
+            role="status"
+            aria-live="polite"
+            title={
+              ingestStatus.currentTrackTitle
+                ? `Aktuell: ${ingestStatus.currentTrackTitle}`
+                : 'Hintergrund-Synchronisierung & Metadaten-Anreicherung aktiv'
+            }
+            className="inline-flex items-center gap-1.5 rounded-full border border-brand/35 bg-brand/10 px-2.5 py-1 text-[11px] font-semibold text-brand sn-tabular"
+          >
+            <span
+              aria-hidden="true"
+              className="h-1.5 w-1.5 rounded-full bg-brand animate-pulse"
+            />
+            <span>
+              {ingestStatus.running || ingestStatus.discoveredCount > 0
+                ? `Metadaten: ${String(ingestStatus.enrichedCount)} / ${String(ingestTotal)}`
+                : 'Scan läuft…'}
+            </span>
+          </div>
+        ) : null}
 
-      <div className="flex-1 max-w-xs mx-1 sm:mx-2 lg:hidden">
-        <div className="relative flex items-center">
-          <input
-            type="text"
-            aria-label="Mobile Suche"
-            value={globalSearchQuery}
-            onChange={(e) => {
-              onGlobalSearchChange(e.target.value);
-              if (activeNav !== 'search') {
-                onNavigate('search');
-              }
-            }}
-            placeholder="Titel oder Album suchen"
-            className="w-full min-h-9 pl-3 pr-7 py-1.5 bg-white/[0.07] border border-[var(--sn-border-subtle)] rounded-xl text-xs text-[var(--sn-text-primary)] placeholder:text-[var(--sn-text-muted)] focus:outline-none focus:border-brand/50"
-          />
-          {globalSearchQuery ? (
-            <button
-              type="button"
-              aria-label="Mobile Suche leeren"
-              onClick={() => {
-                onGlobalSearchChange('');
-              }}
-              className="absolute right-1.5 p-1 text-studio-muted hover:text-[var(--sn-text-primary)]"
-            >
-              <CloseIcon className="w-3 h-3" />
-            </button>
-          ) : null}
-        </div>
-      </div>
+        {isAdmin ? (
+          <button
+            type="button"
+            disabled={isSyncingLibrary}
+            onClick={onQuickSync}
+            aria-label="Mediathek inkrementell synchronisieren"
+            title="Neue oder geänderte Audiodateien inkrementell im Hintergrund einlesen"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-[var(--sn-border-subtle)] text-xs text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] transition cursor-pointer disabled:opacity-50"
+          >
+            <RefreshIcon
+              className={`w-3.5 h-3.5 text-brand ${
+                isSyncingLibrary || isIngestActive ? 'animate-spin' : ''
+              }`}
+            />
+            <span className="hidden sm:inline text-[11px] font-medium">
+              Sync
+            </span>
+          </button>
+        ) : null}
 
-      <div
-        ref={profileMenuRef}
-        className="relative flex items-center gap-2 shrink-0 ml-auto lg:ml-0"
-      >
         <button
           type="button"
           onClick={onOpenCommandPalette}
           aria-label="Befehlspalette öffnen (⌘K)"
           title="Befehlspalette öffnen (⌘K)"
           className={`${
-            isSidebarCollapsed
-              ? 'hidden sm:inline-flex'
-              : 'hidden sm:inline-flex lg:hidden'
-          } items-center gap-2 px-2.5 py-1 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-[var(--sn-border-subtle)] text-xs text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] transition cursor-pointer`}
+            isSidebarCollapsed ? 'inline-flex' : 'inline-flex lg:hidden'
+          } items-center gap-2 px-2.5 py-1.5 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-[var(--sn-border-subtle)] text-xs text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] transition cursor-pointer`}
         >
           <SearchIcon className="w-3.5 h-3.5 text-brand" />
           <span className="hidden md:inline text-[11px] font-medium">
             Befehle
           </span>
-          <kbd className="text-[9px] font-mono text-studio-muted bg-white/[0.06] px-1 py-0.5 rounded">
+          <kbd className="hidden sm:inline text-[9px] font-mono text-studio-muted bg-white/[0.06] px-1 py-0.5 rounded">
             ⌘K
           </kbd>
         </button>
@@ -654,165 +583,116 @@ export function StudioTopbar({
           )}
         </button>
 
-        <button
-          type="button"
-          aria-label="Profilmenü & Einstellungen öffnen"
-          aria-expanded={profileMenuOpen}
-          onClick={onToggleProfileMenu}
-          title={`Profil & Einstellungen (${user.username})`}
-          className="flex items-center gap-2 pl-1 pr-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] active:scale-95 border border-[var(--sn-border-subtle)] transition-all duration-200 cursor-pointer"
-        >
-          <span className="w-6 h-6 rounded-full bg-gradient-to-tr from-brand to-[#ff6b81] text-[var(--sn-accent-contrast)] font-semibold text-[11px] flex items-center justify-center shadow-sm">
-            {userInitials}
-          </span>
-          <span className="hidden sm:inline text-xs font-medium text-[var(--sn-text-primary)]">
-            {user.username}
-          </span>
-          <ChevronDownIcon
-            className={`w-3.5 h-3.5 text-studio-muted transition-transform duration-200 ${
-              profileMenuOpen ? 'rotate-180 text-[var(--sn-text-primary)]' : ''
-            }`}
-          />
-        </button>
+        <div ref={profileMenuRef} className="relative">
+          <button
+            type="button"
+            aria-label="Profilmenü & Einstellungen öffnen"
+            aria-expanded={profileMenuOpen}
+            onClick={onToggleProfileMenu}
+            title={`Profil & Einstellungen (${user.username})`}
+            className="flex items-center gap-2 pl-1 pr-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] active:scale-95 border border-[var(--sn-border-subtle)] transition-all duration-200 cursor-pointer"
+          >
+            <span className="w-6 h-6 rounded-full bg-gradient-to-tr from-brand to-[#ff6b81] text-[var(--sn-accent-contrast)] font-semibold text-[11px] flex items-center justify-center shadow-sm">
+              {userInitials}
+            </span>
+            <span className="hidden sm:inline text-xs font-medium text-[var(--sn-text-primary)]">
+              {user.username}
+            </span>
+            <ChevronDownIcon
+              className={`w-3.5 h-3.5 text-studio-muted transition-transform duration-200 ${
+                profileMenuOpen
+                  ? 'rotate-180 text-[var(--sn-text-primary)]'
+                  : ''
+              }`}
+            />
+          </button>
 
-        <AnimatePresence>
-          {profileMenuOpen ? (
-            <motion.div
-              role="menu"
-              aria-label="Einstellungen und Profilmenü"
-              initial={{ opacity: 0, y: -8, scale: 0.96 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -6, scale: 0.96 }}
-              transition={{
-                type: 'spring',
-                stiffness: 420,
-                damping: 30,
-                mass: 0.7,
-              }}
-              className="bg-[var(--sn-bg-elevated)] backdrop-blur-2xl absolute right-0 top-11 w-60 rounded-2xl border border-[var(--sn-border-strong)] shadow-2xl p-1.5 z-50 text-[13px] origin-top-right"
-            >
-              <div className="px-3 py-2 border-b border-[var(--sn-border-subtle)] mb-1">
-                <p className="font-semibold text-[var(--sn-text-primary)] truncate">
-                  {user.username}
-                </p>
-                <p className="text-[11px] text-studio-muted truncate">
-                  {user.roleName === 'admin' ? 'Administrator' : 'Mitglied'}
-                </p>
-              </div>
-
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  onNavigate('account');
+          <AnimatePresence>
+            {profileMenuOpen ? (
+              <motion.div
+                role="menu"
+                aria-label="Einstellungen und Profilmenü"
+                initial={{ opacity: 0, y: -8, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -6, scale: 0.96 }}
+                transition={{
+                  type: 'spring',
+                  stiffness: 420,
+                  damping: 30,
+                  mass: 0.7,
                 }}
-                className="sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] hover:bg-white/[0.08] transition cursor-pointer"
+                className="bg-[var(--sn-bg-elevated)] backdrop-blur-2xl absolute right-0 top-11 w-60 rounded-2xl border border-[var(--sn-border-strong)] shadow-2xl p-1.5 z-50 text-[13px] origin-top-right"
               >
-                <span>Konto &amp; API-Schlüssel</span>
-              </button>
+                <div className="px-3 py-2 border-b border-[var(--sn-border-subtle)] mb-1">
+                  <p className="font-semibold text-[var(--sn-text-primary)] truncate">
+                    {user.username}
+                  </p>
+                  <p className="text-[11px] text-studio-muted truncate">
+                    {user.roleName === 'admin' ? 'Administrator' : 'Mitglied'}
+                  </p>
+                </div>
 
-              {isAdmin ? (
-                <>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      onNavigate('admin');
-                    }}
-                    className="sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] hover:bg-white/[0.08] transition cursor-pointer"
-                  >
-                    <span>Admin Studio</span>
-                  </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    onNavigate('account');
+                  }}
+                  className="sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] hover:bg-white/[0.08] transition cursor-pointer"
+                >
+                  <span>Konto &amp; API-Schlüssel</span>
+                </button>
 
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={isSyncingLibrary}
-                    onClick={() => {
-                      onCloseProfileMenu();
-                      onQuickSync();
-                    }}
-                    className="sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] hover:bg-white/[0.08] transition cursor-pointer disabled:opacity-50"
-                  >
-                    <span>
-                      {isSyncingLibrary
-                        ? 'Scanne Mediathek…'
-                        : 'Mediathek neu scannen'}
-                    </span>
-                    <span className="text-[11px] font-medium text-brand">
-                      Sync
-                    </span>
-                  </button>
-                </>
-              ) : null}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    onCloseProfileMenu();
+                    onToggleTheme();
+                  }}
+                  className="sm:hidden sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] hover:bg-white/[0.08] transition cursor-pointer"
+                >
+                  <span>Darstellung</span>
+                  <span className="text-[11px] text-studio-muted">
+                    {theme === 'dark' ? 'Hell' : 'Dunkel'}
+                  </span>
+                </button>
 
-              <div className="my-1 border-t border-[var(--sn-border-subtle)]" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    onCloseProfileMenu();
+                    onOpenShortcutsHelp();
+                  }}
+                  className="sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] hover:bg-white/[0.08] transition cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <KeyboardIcon className="w-3.5 h-3.5 text-brand" />
+                    <span>Tastenkürzel</span>
+                  </span>
+                  <kbd className="text-[10px] font-mono text-studio-muted">
+                    ?
+                  </kbd>
+                </button>
 
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  onCloseProfileMenu();
-                  onOpenCommandPalette();
-                }}
-                className="sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] hover:bg-white/[0.08] transition cursor-pointer"
-              >
-                <span className="flex items-center gap-2">
-                  <SparklesIcon className="w-3.5 h-3.5 text-brand" />
-                  <span>Befehlspalette</span>
-                </span>
-                <kbd className="text-[10px] font-mono text-studio-muted">
-                  ⌘K
-                </kbd>
-              </button>
+                <div className="my-1 border-t border-[var(--sn-border-subtle)]" />
 
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  onCloseProfileMenu();
-                  onOpenShortcutsHelp();
-                }}
-                className="sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] hover:bg-white/[0.08] transition cursor-pointer"
-              >
-                <span className="flex items-center gap-2">
-                  <KeyboardIcon className="w-3.5 h-3.5 text-brand" />
-                  <span>Tastenkürzel</span>
-                </span>
-                <kbd className="text-[10px] font-mono text-studio-muted">?</kbd>
-              </button>
-
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  onCloseProfileMenu();
-                  onToggleTheme();
-                }}
-                className="sm:hidden sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] hover:bg-white/[0.08] transition cursor-pointer"
-              >
-                <span>Darstellung</span>
-                <span className="text-[11px] text-studio-muted">
-                  {theme === 'dark' ? 'Hell' : 'Dunkel'}
-                </span>
-              </button>
-
-              <div className="my-1 border-t border-[var(--sn-border-subtle)]" />
-
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  onCloseProfileMenu();
-                  onLogout();
-                }}
-                className="sn-nav-item sn-text-danger w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-rose-500/10 transition cursor-pointer"
-              >
-                <span>Abmelden</span>
-              </button>
-            </motion.div>
-          ) : null}
-        </AnimatePresence>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    onCloseProfileMenu();
+                    onLogout();
+                  }}
+                  className="sn-nav-item sn-text-danger w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-rose-500/10 transition cursor-pointer"
+                >
+                  <span>Abmelden</span>
+                </button>
+              </motion.div>
+            ) : null}
+          </AnimatePresence>
+        </div>
       </div>
     </header>
   );
@@ -821,15 +701,11 @@ export function StudioTopbar({
 export function LibrarySwitcherBar({
   libraries,
   selectedLibraryId,
-  activeNav,
   onSelectLibrary,
-  onOpenFolders,
 }: {
   libraries: readonly LibraryPublicSummary[];
   selectedLibraryId: string | undefined;
-  activeNav: StudioNavSection;
   onSelectLibrary: (libraryId: string | undefined) => void;
-  onOpenFolders: () => void;
 }) {
   return (
     <div
@@ -862,7 +738,7 @@ export function LibrarySwitcherBar({
               key={lib.id}
               type="button"
               aria-pressed={isLibSelected}
-              title={lib.rootPath}
+              title={lib.name}
               onClick={() => {
                 onSelectLibrary(lib.id);
               }}
@@ -886,17 +762,6 @@ export function LibrarySwitcherBar({
           );
         })}
       </div>
-
-      {activeNav !== 'folders' ? (
-        <button
-          type="button"
-          onClick={onOpenFolders}
-          className="inline-flex items-center gap-1.5 rounded-full border border-[var(--sn-border-subtle)] bg-white/[0.04] hover:bg-white/[0.1] px-3 py-1 text-xs font-medium text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] transition cursor-pointer shrink-0"
-        >
-          <FolderIcon className="w-3.5 h-3.5 text-brand shrink-0" />
-          <span>Ordner</span>
-        </button>
-      ) : null}
     </div>
   );
 }

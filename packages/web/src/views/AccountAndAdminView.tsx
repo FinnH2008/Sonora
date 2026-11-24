@@ -1,4 +1,9 @@
-import type { RoleName } from '@sonora/core';
+import type {
+  CreateWebhookRequest,
+  RoleName,
+  UpdateDlnaSettingsRequest,
+  UpdateUserLibraryAccessRequest,
+} from '@sonora/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useState } from 'react';
 import {
@@ -21,10 +26,12 @@ import {
 import { AdminApiKeysSection } from '../features/admin/AdminApiKeysSection.js';
 import { AudioAnalysisSection } from '../features/admin/AudioAnalysisSection.js';
 import { AuditLogSection } from '../features/admin/AuditLogSection.js';
+import { DlnaSection } from '../features/admin/DlnaSection.js';
 import { ScanRunsSection } from '../features/admin/ScanRunsSection.js';
 import { ServerSettingsSection } from '../features/admin/ServerSettingsSection.js';
 import { UsersAndInvitesSection } from '../features/admin/UsersAndInvitesSection.js';
 import { VolumesAndLibrariesSection } from '../features/admin/VolumesAndLibrariesSection.js';
+import { WebhooksSection } from '../features/admin/WebhooksSection.js';
 import {
   type AdminTranscodeBitrate,
   type AdminTranscodeFormat,
@@ -127,6 +134,14 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
 
   return (
     <div className="space-y-6">
+      <div className="sn-hairline-b pb-3.5">
+        <h1 className="sn-title-lg">Konto &amp; API-Schlüssel</h1>
+        <p className="sn-text-secondary text-xs mt-0.5">
+          Profilinformationen, OpenSubsonic-Zugänge und persönliche
+          API-Schlüssel
+        </p>
+      </div>
+
       <section className="sn-surface flex flex-wrap items-center justify-between gap-4 p-6">
         <div>
           <p className="sn-text-accent text-xs font-semibold uppercase tracking-widest">
@@ -143,6 +158,94 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
             · Mitglied seit{' '}
             {new Date(user.createdAt).toLocaleDateString('de-DE')}
           </p>
+        </div>
+      </section>
+
+      <section className="sn-surface space-y-4 p-6">
+        <div>
+          <h3 className="text-lg font-bold sn-text-primary">
+            Native Apps &amp; DLNA verbinden
+          </h3>
+          <p className="sn-text-secondary mt-1 text-xs">
+            Verbinde kompatible Apps wie{' '}
+            <span className="font-semibold">Symfonium</span> (Android),{' '}
+            <span className="font-semibold">Amperfy</span> (iOS),{' '}
+            <span className="font-semibold">Feishin</span> oder{' '}
+            <span className="font-semibold">Supersonic</span> über OpenSubsonic
+            mit Benutzername + Passwort oder einem persönlichen API-Schlüssel (
+            <code className="sn-tabular">snr_key_...</code>).
+          </p>
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="sn-surface-tinted space-y-2 rounded-xl p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wider sn-text-muted">
+                OpenSubsonic-Server-URL
+              </span>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  const serverUrl =
+                    typeof window !== 'undefined' ? window.location.origin : '';
+                  void copyTextToClipboard(serverUrl).then((ok) => {
+                    pushToast(
+                      ok
+                        ? 'OpenSubsonic-Server-URL kopiert'
+                        : 'Kopieren fehlgeschlagen – URL bitte manuell kopieren',
+                      ok ? 'success' : 'danger',
+                    );
+                  });
+                }}
+              >
+                <CopyIcon className="w-3.5 h-3.5 mr-1.5" />
+                URL kopieren
+              </Button>
+            </div>
+            <code className="sn-tabular block break-all rounded bg-[var(--sn-bg-canvas)] px-2.5 py-2 text-xs font-semibold">
+              {typeof window !== 'undefined' ? window.location.origin : ''}
+            </code>
+          </div>
+
+          <div className="sn-surface-tinted space-y-2 rounded-xl p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wider sn-text-muted">
+                DLNA / UPnP Geräte-URL
+              </span>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  const origin =
+                    typeof window !== 'undefined' ? window.location.origin : '';
+                  const dlnaUrl = origin
+                    ? `${origin}/dlna/device.xml`
+                    : '/dlna/device.xml';
+                  void copyTextToClipboard(dlnaUrl).then((ok) => {
+                    pushToast(
+                      ok
+                        ? 'DLNA-Geräte-URL kopiert'
+                        : 'Kopieren fehlgeschlagen – URL bitte manuell kopieren',
+                      ok ? 'success' : 'danger',
+                    );
+                  });
+                }}
+              >
+                <CopyIcon className="w-3.5 h-3.5 mr-1.5" />
+                URL kopieren
+              </Button>
+            </div>
+            <code className="sn-tabular block break-all rounded bg-[var(--sn-bg-canvas)] px-2.5 py-2 text-xs font-semibold">
+              {typeof window !== 'undefined'
+                ? `${window.location.origin}/dlna/device.xml`
+                : '/dlna/device.xml'}
+            </code>
+            <p className="sn-text-secondary text-[11px]">
+              Hi-Fi-Receiver, Smart-TVs &amp; DLNA-Apps finden den Server im
+              Heimnetz (SSDP) und können direkt unter{' '}
+              <span className="font-semibold">„Nach Dateityp“</span> (FLAC, WAV,
+              MP3, AAC, Opus) filtern.
+            </p>
+          </div>
         </div>
       </section>
 
@@ -325,7 +428,13 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
 }
 
 export type AdminSectionTab =
-  'libraries' | 'users' | 'apikeys' | 'settings' | 'audit';
+  | 'libraries'
+  | 'users'
+  | 'apikeys'
+  | 'dlna'
+  | 'webhooks'
+  | 'settings'
+  | 'audit';
 
 type LibrariesSubTab = 'volumes' | 'scans' | 'analysis';
 
@@ -382,6 +491,7 @@ export function AdminConsoleView() {
   const [aiTimeoutMs, setAiTimeoutMs] = useState(
     DEFAULT_ADMIN_SETTINGS_FORM.aiTimeoutMs,
   );
+  const [isSavingDlna, setIsSavingDlna] = useState(false);
 
   const librariesQuery = useQuery({
     queryKey: ['admin', 'libraries'],
@@ -412,6 +522,20 @@ export function AdminConsoleView() {
     },
   });
 
+  const enrichmentQuery = useQuery({
+    queryKey: ['admin', 'enrichment'],
+    queryFn: () => sonoraApi.getEnrichmentStatus(),
+    enabled: adminTab === 'libraries' && librariesSubTab === 'scans',
+    refetchInterval: (query) => {
+      if (query.state.status === 'error') return false;
+      const data = query.state.data;
+      if (data && (data.running || data.discoveredCount > 0)) {
+        return 2000;
+      }
+      return 10_000;
+    },
+  });
+
   const scanCatalogSyncSignature = Object.values(
     scansQuery.data?.activeProgress ?? {},
   )
@@ -429,6 +553,7 @@ export function AdminConsoleView() {
   const analysisQuery = useQuery({
     queryKey: ['admin', 'analysis'],
     queryFn: () => sonoraApi.adminGetAnalysisStatus(),
+    enabled: adminTab === 'libraries' && librariesSubTab === 'analysis',
     refetchInterval: (query) => {
       if (query.state.status === 'error') return false;
       return query.state.data?.status.running ? 1500 : 5000;
@@ -438,21 +563,37 @@ export function AdminConsoleView() {
   const usersQuery = useQuery({
     queryKey: ['admin', 'users'],
     queryFn: () => sonoraApi.adminListUsers(),
+    enabled: adminTab === 'users' || adminTab === 'apikeys',
   });
 
   const invitationsQuery = useQuery({
     queryKey: ['admin', 'invitations'],
     queryFn: () => sonoraApi.adminListInvitations(),
+    enabled: adminTab === 'users',
   });
 
   const adminApiKeysQuery = useQuery({
     queryKey: ['admin', 'api-keys'],
     queryFn: () => sonoraApi.adminListAllApiKeys(),
+    enabled: adminTab === 'apikeys',
+  });
+
+  const dlnaStatusQuery = useQuery({
+    queryKey: ['admin', 'dlna'],
+    queryFn: () => sonoraApi.adminGetDlnaStatus(),
+    enabled: adminTab === 'dlna',
+  });
+
+  const webhooksQuery = useQuery({
+    queryKey: ['admin', 'webhooks'],
+    queryFn: () => sonoraApi.listWebhooks(),
+    enabled: adminTab === 'webhooks',
   });
 
   const settingsQuery = useQuery({
     queryKey: ['admin', 'settings'],
     queryFn: () => sonoraApi.adminListSettings(),
+    enabled: adminTab === 'settings' || adminTab === 'libraries',
   });
 
   useEffect(() => {
@@ -474,6 +615,7 @@ export function AdminConsoleView() {
   const auditQuery = useQuery({
     queryKey: ['admin', 'audit'],
     queryFn: () => sonoraApi.adminListAuditLog(),
+    enabled: adminTab === 'audit',
   });
 
   async function handleConnectMountRoot(root: FsMountRoot) {
@@ -712,6 +854,34 @@ export function AdminConsoleView() {
     }
   }
 
+  async function handleUpdateUserLibraries(
+    userId: string,
+    username: string,
+    body: UpdateUserLibraryAccessRequest,
+  ) {
+    try {
+      await sonoraApi.adminUpdateUserLibraries(userId, body);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['admin', 'users'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] }),
+        queryClient.invalidateQueries({ queryKey: ['catalog'] }),
+      ]);
+      pushToast(
+        body.mode === 'all'
+          ? `Mediathek-Zugriff für „${username}“ auf alle Mediatheken gesetzt`
+          : `Mediathek-Auswahl für „${username}“ gespeichert (${String(body.libraryIds?.length ?? 0)})`,
+        'success',
+      );
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Mediathek-Zugriff konnte nicht aktualisiert werden';
+      pushToast(msg, 'danger');
+      throw err;
+    }
+  }
+
   async function handleCreateInvite(roleName: RoleName) {
     try {
       const res = await sonoraApi.adminCreateInvitation({
@@ -803,6 +973,58 @@ export function AdminConsoleView() {
     pushToast(`Einstellung „${key}“ aktualisiert`, 'success');
   }
 
+  async function handleSaveDlnaSettings(input: UpdateDlnaSettingsRequest) {
+    setIsSavingDlna(true);
+    try {
+      await sonoraApi.adminUpdateDlnaSettings(input);
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'dlna'] });
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'settings'] });
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] });
+      pushToast('DLNA / UPnP-Einstellungen gespeichert', 'success');
+    } finally {
+      setIsSavingDlna(false);
+    }
+  }
+
+  async function handleCreateWebhook(input: CreateWebhookRequest) {
+    await sonoraApi.createWebhook(input);
+    await queryClient.invalidateQueries({ queryKey: ['admin', 'webhooks'] });
+    await queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] });
+    pushToast(`Webhook „${input.name}“ erstellt`, 'success');
+  }
+
+  async function handleToggleWebhookEnabled(id: string, isEnabled: boolean) {
+    try {
+      await sonoraApi.updateWebhook(id, { isEnabled });
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'webhooks'] });
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] });
+      pushToast(isEnabled ? 'Webhook aktiviert' : 'Webhook pausiert', 'info');
+    } catch (err) {
+      pushToast(
+        err instanceof Error
+          ? err.message
+          : 'Webhook-Status konnte nicht aktualisiert werden',
+        'danger',
+      );
+    }
+  }
+
+  async function handleDeleteWebhook(id: string) {
+    try {
+      await sonoraApi.deleteWebhook(id);
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'webhooks'] });
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] });
+      pushToast('Webhook gelöscht', 'info');
+    } catch (err) {
+      pushToast(
+        err instanceof Error
+          ? err.message
+          : 'Webhook konnte nicht gelöscht werden',
+        'danger',
+      );
+    }
+  }
+
   const libraries = librariesQuery.data?.libraries ?? [];
   const fsRoots = fsRootsQuery.data?.roots ?? [];
   const syncStatus = scansQuery.data?.syncStatus ?? null;
@@ -811,17 +1033,18 @@ export function AdminConsoleView() {
   const users = usersQuery.data?.users ?? [];
   const invitations = invitationsQuery.data?.invitations ?? [];
   const allApiKeys = adminApiKeysQuery.data?.apiKeys ?? [];
+  const webhooks = webhooksQuery.data?.webhooks ?? [];
   const settings = settingsQuery.data?.settings ?? [];
   const auditLog = auditQuery.data?.auditLog ?? [];
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="sn-hairline-b pb-3.5 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold sn-text-primary">Admin Studio</h2>
-          <p className="sn-text-secondary text-xs">
-            Verwalte gemountete Volumes, Mediathek-Ordner, Auto-Sync, Benutzer,
-            API-Schlüssel und Systemvorgaben.
+          <h1 className="sn-title-lg">Admin Studio</h1>
+          <p className="sn-text-secondary text-xs mt-0.5">
+            Verwalte gemountete Volumes, Mediathek-Ordner, Auto-Sync, DLNA,
+            Webhooks, Benutzer und Systemvorgaben.
           </p>
         </div>
 
@@ -840,22 +1063,34 @@ export function AdminConsoleView() {
             {
               id: 'users',
               label: 'Benutzer & Einladungen',
-              badge: String(users.length),
+              badge: usersQuery.data ? String(users.length) : undefined,
             },
             {
               id: 'apikeys',
               label: 'API-Schlüssel',
-              badge: String(allApiKeys.length),
+              badge: adminApiKeysQuery.data
+                ? String(allApiKeys.length)
+                : undefined,
+            },
+            {
+              id: 'dlna',
+              label: 'DLNA / UPnP',
+              badge: dlnaStatusQuery.data?.enabled ? 'Aktiv' : undefined,
+            },
+            {
+              id: 'webhooks',
+              label: 'Webhooks',
+              badge: webhooksQuery.data ? String(webhooks.length) : undefined,
             },
             {
               id: 'settings',
               label: 'Einstellungen',
-              badge: String(settings.length),
+              badge: settingsQuery.data ? String(settings.length) : undefined,
             },
             {
               id: 'audit',
               label: 'Audit-Log',
-              badge: String(auditLog.length),
+              badge: auditQuery.data ? String(auditLog.length) : undefined,
             },
           ]}
         />
@@ -934,6 +1169,7 @@ export function AdminConsoleView() {
             <ScanRunsSection
               scanRuns={scanRuns}
               syncStatus={syncStatus}
+              enrichmentStatus={enrichmentQuery.data}
               scanWatcherEnabled={scanWatcherEnabled}
               scanScheduleIntervalMinutes={scanScheduleIntervalMinutes}
               isSavingSyncSettings={isSavingSyncSettings}
@@ -973,6 +1209,7 @@ export function AdminConsoleView() {
       ) : adminTab === 'users' ? (
         <UsersAndInvitesSection
           users={users}
+          libraries={libraries}
           invitations={invitations}
           isLoadingUsers={usersQuery.isLoading}
           isErrorUsers={usersQuery.isError}
@@ -987,6 +1224,7 @@ export function AdminConsoleView() {
           generatedInvite={generatedInvite}
           onCreateUser={handleCreateUser}
           onToggleUserActive={handleToggleUserActive}
+          onUpdateUserLibraries={handleUpdateUserLibraries}
           onCreateInvite={handleCreateInvite}
         />
       ) : adminTab === 'apikeys' ? (
@@ -1004,6 +1242,39 @@ export function AdminConsoleView() {
             void adminApiKeysQuery.refetch();
           }}
           onRevokeKey={handleAdminRevokeApiKey}
+        />
+      ) : adminTab === 'dlna' ? (
+        <DlnaSection
+          status={dlnaStatusQuery.data}
+          isLoading={dlnaStatusQuery.isLoading}
+          isError={dlnaStatusQuery.isError}
+          errorMessage={
+            dlnaStatusQuery.error instanceof Error
+              ? dlnaStatusQuery.error.message
+              : undefined
+          }
+          isSaving={isSavingDlna}
+          onRetry={() => {
+            void dlnaStatusQuery.refetch();
+          }}
+          onSave={handleSaveDlnaSettings}
+        />
+      ) : adminTab === 'webhooks' ? (
+        <WebhooksSection
+          webhooks={webhooks}
+          isLoading={webhooksQuery.isLoading}
+          isError={webhooksQuery.isError}
+          errorMessage={
+            webhooksQuery.error instanceof Error
+              ? webhooksQuery.error.message
+              : undefined
+          }
+          onRetry={() => {
+            void webhooksQuery.refetch();
+          }}
+          onCreate={handleCreateWebhook}
+          onToggleEnabled={handleToggleWebhookEnabled}
+          onDelete={handleDeleteWebhook}
         />
       ) : adminTab === 'settings' ? (
         <ServerSettingsSection

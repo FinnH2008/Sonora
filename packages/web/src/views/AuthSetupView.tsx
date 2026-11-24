@@ -54,29 +54,16 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
+import { evaluatePasswordStrength } from '../utils/passwordStrength.js';
+
+export { evaluatePasswordStrength };
+
 export function shouldShowOnboardingWizard(
   setupRequired: boolean,
   hasCreatedAdmin: boolean,
   interactiveWizardActive = false,
 ): boolean {
   return setupRequired || hasCreatedAdmin || interactiveWizardActive;
-}
-
-export function evaluatePasswordStrength(password: string): {
-  score: number;
-  label: string;
-} {
-  if (password.length < 8) {
-    return { score: 1, label: 'Mindestens 8 Zeichen erforderlich' };
-  }
-  let score = 2;
-  if (password.length >= 12) score += 1;
-  if (/[A-Z]/.test(password) && /[a-z]/.test(password)) score += 1;
-  if (/[0-9]/.test(password) || /[^A-Za-z0-9]/.test(password)) score += 1;
-
-  if (score >= 5) return { score, label: 'Exzellente Studio-Passphrase' };
-  if (score >= 4) return { score, label: 'Hohe Passwortsicherheit' };
-  return { score, label: 'Solide (12+ Zeichen empfohlen)' };
 }
 
 const WIZARD_CHAPTERS: ReadonlyArray<{
@@ -891,7 +878,7 @@ export function AuthSetupView({
                       <p className="text-sm sn-text-secondary leading-relaxed">
                         Richte deinen persönlichen Musikserver in wenigen
                         Schritten ein — mit verlustfreiem Streaming, direkter
-                        Volume-Einbindung und dem iPhone Party-Modus per
+                        Volume-Einbindung und dem Smartphone Party-Modus per
                         QR-Code.
                       </p>
 
@@ -1177,7 +1164,8 @@ export function AuthSetupView({
                       Willkommen bei {brandName}
                     </h1>
                     <p className="text-xs sm:text-sm sn-text-muted">
-                      Verlustfreies Musik-Streaming &amp; iPhone Party-Modus.
+                      Verlustfreies Musik-Streaming &amp; Smartphone
+                      Party-Modus.
                     </p>
                   </div>
 

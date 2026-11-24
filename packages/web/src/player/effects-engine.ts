@@ -1,14 +1,37 @@
 import {
   type AudioEffectPresetDefinition,
+  BUILT_IN_TEN_BAND_EQ_PRESETS,
   type BuiltInAudioPresetId,
+  type BuiltInTenBandEqPreset,
   clampNumberToRange,
   normalizeAudioPresetDefinition,
+  TEN_BAND_EQ_FREQUENCIES,
+  type TenBandEqState,
 } from '@sonora/core';
+
+export {
+  BUILT_IN_TEN_BAND_EQ_PRESETS,
+  type BuiltInTenBandEqPreset,
+  TEN_BAND_EQ_FREQUENCIES,
+  type TenBandEqState,
+};
+
+export type ReplayGainMode = 'off' | 'track' | 'album';
+
+export const DEFAULT_TEN_BAND_EQ_STATE: TenBandEqState = {
+  enabled: false,
+  preampDb: 0,
+  bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+};
 
 export interface ReplayGainMetadata {
   enabled: boolean;
+  mode?: ReplayGainMode | undefined;
+  preampDb?: number | undefined;
   trackGainDb: number | null;
   trackPeak: number | null;
+  albumGainDb?: number | null | undefined;
+  albumPeak?: number | null | undefined;
 }
 
 export interface EffectsEngineOptions {
@@ -17,6 +40,8 @@ export interface EffectsEngineOptions {
   masterVolume?: number; // 0..1 (default 1)
   muted?: boolean;
   replayGain?: ReplayGainMetadata;
+  tenBandEq?: TenBandEqState | undefined;
+  playbackSpeed?: number | undefined;
 }
 
 export interface ResolvedAudioGraphSpec {
@@ -56,6 +81,7 @@ export interface ResolvedAudioGraphSpec {
   compressorEnabled: boolean;
   compressorThresholdDb: number;
   compressorRatio: number;
+  tenBandEq: TenBandEqState;
   makeupLinearGain: number;
   replayGainLinear: number;
   outputGainLinear: number;
@@ -137,14 +163,36 @@ export function computeEqualPowerGains(progress01: number): {
 }
 
 /**
- * Computes ReplayGain linear multiplier safely bounded by track peak.
+ * Computes ReplayGain linear multiplier safely bounded by track/album peak.
  */
 export function computeReplayGainLinear(rg?: ReplayGainMetadata): number {
-  if (!rg || !rg.enabled || rg.trackGainDb === null) {
+  if (!rg) {
     return 1;
   }
-  const linear = 10 ** (rg.trackGainDb / 20);
-  const peak = rg.trackPeak ?? 1;
+  const effectiveMode: ReplayGainMode =
+    rg.mode ?? (rg.enabled ? 'track' : 'off');
+  if (effectiveMode === 'off' || !rg.enabled) {
+    return 1;
+  }
+
+  const gainDb =
+    effectiveMode === 'album'
+      ? (rg.albumGainDb ?? rg.trackGainDb ?? null)
+      : (rg.trackGainDb ?? rg.albumGainDb ?? null);
+  const peak =
+    effectiveMode === 'album'
+      ? (rg.albumPeak ?? rg.trackPeak ?? 1)
+      : (rg.trackPeak ?? rg.albumPeak ?? 1);
+  const preampDb = clampNumberToRange(rg.preampDb ?? 0, -12, 12, 0);
+
+  if (gainDb === null) {
+    if (Math.abs(preampDb) < 0.01) {
+      return 1;
+    }
+    return clampNumberToRange(10 ** (preampDb / 20), 0.1, 2.5, 1);
+  }
+
+  const linear = 10 ** ((gainDb + preampDb) / 20);
   const peakSafe = peak > 0 ? Math.min(linear, 1 / peak) : linear;
   return clampNumberToRange(peakSafe, 0.1, 2.5, 1);
 }
@@ -340,7 +388,42 @@ export function resolveEffectiveGraphSpec(
     }
   }
 
-  const makeupDb = bypassed ? 0 : def.makeupGainDb * effIntensity;
+  if (
+    !options.bypass &&
+    options.playbackSpeed !== undefined &&
+    Number.isFinite(options.playbackSpeed) &&
+    Math.abs(options.playbackSpeed - 1) > 0.001
+  ) {
+    const clampedSpeed = clampNumberToRange(
+      options.playbackSpeed,
+      0.5,
+      2.0,
+      1.0,
+    );
+    if (
+      def.presetId === 'off' ||
+      (def.presetId !== 'slowed-reverb' &&
+        def.presetId !== 'nightcore' &&
+        def.presetId !== 'vaporwave' &&
+        def.presetId !== 'manual-speed-pitch')
+    ) {
+      playbackRate = clampedSpeed;
+      preservesPitch = true;
+    }
+  }
+
+  const rawEq = options.tenBandEq;
+  const tenBandEq: TenBandEqState = {
+    enabled: Boolean(rawEq?.enabled) && !options.bypass,
+    preampDb: clampNumberToRange(rawEq?.preampDb ?? 0, -12, 12, 0),
+    bands: TEN_BAND_EQ_FREQUENCIES.map((_, idx) =>
+      clampNumberToRange(rawEq?.bands[idx] ?? 0, -12, 12, 0),
+    ),
+  };
+
+  const eqPreampDb = tenBandEq.enabled ? tenBandEq.preampDb : 0;
+  const makeupDb =
+    (bypassed ? 0 : def.makeupGainDb * effIntensity) + eqPreampDb;
   const makeupLinearGain = 10 ** (makeupDb / 20);
   const replayGainLinear = computeReplayGainLinear(options.replayGain);
   const masterLinear = options.muted
@@ -395,6 +478,7 @@ export function resolveEffectiveGraphSpec(
       -18,
     ),
     compressorRatio: clampNumberToRange(compressorRatio, 1, 12, 1),
+    tenBandEq,
     makeupLinearGain,
     replayGainLinear,
     outputGainLinear,
@@ -473,6 +557,20 @@ export function computeEqFrequencyResponseCurve(
           -0.5 * (Math.log10(freqHz / 2400) / 0.55) ** 2,
         );
         gainDb += spec.reverbWetMix * 2.4 * hallBell;
+      }
+    }
+
+    // 7. 10-Band Parametric Studio Equalizer overlay (32 Hz – 16 kHz)
+    if (spec.tenBandEq?.enabled) {
+      gainDb += spec.tenBandEq.preampDb * 0.35;
+      for (let b = 0; b < TEN_BAND_EQ_FREQUENCIES.length; b += 1) {
+        const centerHz = TEN_BAND_EQ_FREQUENCIES[b] ?? 1000;
+        const bandGain = spec.tenBandEq.bands[b] ?? 0;
+        if (Math.abs(bandGain) > 0.02) {
+          const octaveDist = Math.log2(freqHz / centerHz);
+          const bell = Math.exp(-0.5 * (octaveDist / 0.52) ** 2);
+          gainDb += bandGain * bell;
+        }
       }
     }
 
@@ -1298,6 +1396,7 @@ export class WebAudioEffectsController {
   private crackleSource: AudioBufferSourceNode | null = null;
   private crackleGain: GainNode | null = null;
   private bitcrusherWorklet: AudioWorkletNode | null = null;
+  private tenBandFilters: BiquadFilterNode[] = [];
   private masterGainNode: GainNode | null = null;
   private limiterNode: DynamicsCompressorNode | null = null;
   private analyserNode: AnalyserNode | null = null;
@@ -1502,6 +1601,29 @@ export class WebAudioEffectsController {
     const masterGainNode = ctx.createGain();
     masterGainNode.gain.value = 1;
 
+    // 10-Band EQ BiquadFilter chain (32 Hz – 16 kHz)
+    const tenBandFilters: BiquadFilterNode[] = TEN_BAND_EQ_FREQUENCIES.map(
+      (freqHz) => {
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'peaking';
+        filter.frequency.value = freqHz;
+        if (filter.Q) {
+          filter.Q.value = 1.414;
+        }
+        filter.gain.value = 0;
+        return filter;
+      },
+    );
+    const eqInputNode = tenBandFilters[0] ?? masterGainNode;
+    for (let i = 0; i < tenBandFilters.length; i += 1) {
+      const currentFilter = tenBandFilters[i];
+      const nextTarget = tenBandFilters[i + 1] ?? masterGainNode;
+      if (currentFilter) {
+        currentFilter.connect(nextTarget);
+      }
+    }
+    this.tenBandFilters = tenBandFilters;
+
     // Final Brickwall Limiter at the end of every chain
     const limiterNode = ctx.createDynamicsCompressor();
     limiterNode.threshold.value = -1.0;
@@ -1512,7 +1634,7 @@ export class WebAudioEffectsController {
 
     // Wire Dry Bypass branch
     inputBus.connect(dryBypassGain);
-    dryBypassGain.connect(masterGainNode);
+    dryBypassGain.connect(eqInputNode);
 
     // Wire Wet Effect Chain
     inputBus.connect(highpassFilter);
@@ -1612,7 +1734,7 @@ export class WebAudioEffectsController {
     reverbMerge.connect(compressorNode);
     crackleGain.connect(compressorNode);
     compressorNode.connect(wetEffectGain);
-    wetEffectGain.connect(masterGainNode);
+    wetEffectGain.connect(eqInputNode);
 
     // Master -> Brickwall Limiter -> Analyser (512 FFT) -> Destination
     masterGainNode.connect(limiterNode);
@@ -2008,6 +2130,15 @@ export class WebAudioEffectsController {
         now,
         tc,
       );
+    }
+
+    for (let i = 0; i < this.tenBandFilters.length; i += 1) {
+      const filter = this.tenBandFilters[i];
+      if (!filter) continue;
+      const targetBandDb = spec.tenBandEq.enabled
+        ? (spec.tenBandEq.bands[i] ?? 0)
+        : 0;
+      filter.gain.setTargetAtTime(targetBandDb, now, tc);
     }
 
     if (this.masterGainNode) {

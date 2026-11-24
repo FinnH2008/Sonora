@@ -7,7 +7,6 @@ import {
   EyeIcon,
   EyeOffIcon,
   MoreHorizontalIcon,
-  PlayIcon,
   PlusIcon,
   RefreshIcon,
 } from '../../components/StudioIcons.js';
@@ -66,6 +65,7 @@ export function PlayHistoryView({
   const historyQuery = useQuery({
     queryKey: ['history'],
     queryFn: () => sonoraApi.listHistory(50),
+    enabled: subTab === 'history',
   });
 
   const statsQuery = useQuery({
@@ -75,11 +75,13 @@ export function PlayHistoryView({
         range: statsRange,
         year: reviewYear,
       }),
+    enabled: subTab === 'stats',
   });
 
   const scrobbleQuery = useQuery({
     queryKey: ['scrobbling', 'status'],
     queryFn: () => sonoraApi.getScrobbleStatus(),
+    enabled: subTab === 'scrobbling',
   });
 
   const playlistsQuery = useQuery({
@@ -730,17 +732,6 @@ export function PlayHistoryView({
                               </div>
                             </button>
                             <div className="flex shrink-0 items-center gap-1">
-                              <IconButton
-                                label={`${tr.track.title} abspielen`}
-                                onClick={() => {
-                                  player.playTrack(
-                                    catalogTrack,
-                                    metaByTrackId[catalogTrack.id],
-                                  );
-                                }}
-                              >
-                                <PlayIcon className="w-4 h-4" />
-                              </IconButton>
                               <IconButton
                                 label={`Optionen für ${tr.track.title}`}
                                 onClick={() => {
