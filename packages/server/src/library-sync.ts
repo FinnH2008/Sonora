@@ -13,6 +13,7 @@ import {
 import type { SonoraRepositories } from '@sonora/db';
 import {
   type BackgroundAnalysisManager,
+  type BackgroundEnrichmentManager,
   type BackgroundScanManager,
   SUPPORTED_AUDIO_EXTENSIONS,
 } from '@sonora/scanner';
@@ -47,6 +48,12 @@ export interface DirectoryAccessStatus {
   readable: boolean;
   errorCode: string | null;
   canonicalPath: string | null;
+}
+
+function yieldEventLoop(): Promise<void> {
+  return new Promise((resolve) => {
+    setImmediate(resolve);
+  });
 }
 
 export function assertAllowedMediaDirectoryPath(targetPath: string): void {
@@ -123,6 +130,66 @@ export function checkDirectoryAccess(dirPath: string): DirectoryAccessStatus {
   try {
     const dir = fs.opendirSync(dirPath);
     dir.closeSync();
+    return {
+      exists: true,
+      readable: true,
+      errorCode: null,
+      canonicalPath,
+    };
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | undefined)?.code ?? 'EACCES';
+    return {
+      exists: true,
+      readable: false,
+      errorCode: code,
+      canonicalPath,
+    };
+  }
+}
+
+async function checkDirectoryAccessAsync(
+  dirPath: string,
+): Promise<DirectoryAccessStatus> {
+  let stat: fs.Stats;
+  try {
+    stat = await fs.promises.stat(dirPath);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | undefined)?.code ?? 'ENOENT';
+    if (code === 'EACCES' || code === 'EPERM') {
+      return {
+        exists: true,
+        readable: false,
+        errorCode: code,
+        canonicalPath: null,
+      };
+    }
+    return {
+      exists: false,
+      readable: false,
+      errorCode: code,
+      canonicalPath: null,
+    };
+  }
+
+  if (!stat.isDirectory()) {
+    return {
+      exists: true,
+      readable: false,
+      errorCode: 'ENOTDIR',
+      canonicalPath: null,
+    };
+  }
+
+  let canonicalPath: string;
+  try {
+    canonicalPath = await fs.promises.realpath(dirPath);
+  } catch {
+    canonicalPath = path.resolve(dirPath);
+  }
+
+  try {
+    const dir = await fs.promises.opendir(dirPath);
+    await dir.close();
     return {
       exists: true,
       readable: true,
@@ -246,6 +313,120 @@ export function countAudioFilesDetails(
   return { directAudioFileCount, audioFileCount };
 }
 
+export async function countAudioFilesDetailsAsync(
+  dirPath: string,
+  maxDepth = 6,
+  maxCount = 5000,
+  maxDirs = 600,
+): Promise<{ directAudioFileCount: number; audioFileCount: number }> {
+  let rootReal: string;
+  try {
+    rootReal = await fs.promises.realpath(dirPath);
+  } catch {
+    return { directAudioFileCount: 0, audioFileCount: 0 };
+  }
+  if (isForbiddenSystemPath(rootReal)) {
+    return { directAudioFileCount: 0, audioFileCount: 0 };
+  }
+
+  const isContainedAllowedRealPath = (targetReal: string): boolean => {
+    if (isForbiddenSystemPath(targetReal)) {
+      return false;
+    }
+    const rel = path.relative(rootReal, targetReal);
+    return (
+      rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)
+    );
+  };
+
+  let directAudioFileCount = 0;
+  let audioFileCount = 0;
+  let visitedDirsCount = 0;
+  let processedEntries = 0;
+  const visitedRealDirs = new Set<string>();
+  const stack: Array<{ dir: string; depth: number }> = [
+    { dir: dirPath, depth: 0 },
+  ];
+
+  while (
+    stack.length > 0 &&
+    audioFileCount < maxCount &&
+    visitedDirsCount < maxDirs
+  ) {
+    const current = stack.pop();
+    if (!current || current.depth > maxDepth) {
+      continue;
+    }
+
+    let realDir: string;
+    try {
+      realDir = await fs.promises.realpath(current.dir);
+    } catch {
+      continue;
+    }
+    if (!isContainedAllowedRealPath(realDir) || visitedRealDirs.has(realDir)) {
+      continue;
+    }
+    visitedRealDirs.add(realDir);
+    visitedDirsCount += 1;
+
+    let entries: fs.Dirent[];
+    try {
+      entries = await fs.promises.readdir(realDir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+
+    for (const entry of entries) {
+      if (audioFileCount >= maxCount) {
+        break;
+      }
+      processedEntries += 1;
+      if (processedEntries % 64 === 0) {
+        await yieldEventLoop();
+      }
+      if (entry.name.startsWith('.')) {
+        continue;
+      }
+      const entryPath = path.join(realDir, entry.name);
+      if (entry.isFile()) {
+        const ext = path.extname(entry.name).toLowerCase();
+        if (SUPPORTED_AUDIO_EXTENSIONS.has(ext)) {
+          audioFileCount += 1;
+          if (current.depth === 0) {
+            directAudioFileCount += 1;
+          }
+        }
+      } else if (entry.isDirectory() && current.depth < maxDepth) {
+        stack.push({ dir: entryPath, depth: current.depth + 1 });
+      } else if (entry.isSymbolicLink()) {
+        try {
+          const targetReal = await fs.promises.realpath(entryPath);
+          if (!isContainedAllowedRealPath(targetReal)) {
+            continue;
+          }
+          const stat = await fs.promises.stat(targetReal);
+          if (stat.isFile()) {
+            const ext = path.extname(entry.name).toLowerCase();
+            if (SUPPORTED_AUDIO_EXTENSIONS.has(ext)) {
+              audioFileCount += 1;
+              if (current.depth === 0) {
+                directAudioFileCount += 1;
+              }
+            }
+          } else if (stat.isDirectory() && current.depth < maxDepth) {
+            stack.push({ dir: targetReal, depth: current.depth + 1 });
+          }
+        } catch {
+          // Ignore broken symlink
+        }
+      }
+    }
+  }
+
+  return { directAudioFileCount, audioFileCount };
+}
+
 export function countAudioFilesRecursive(
   dirPath: string,
   maxDepth = 5,
@@ -253,6 +434,20 @@ export function countAudioFilesRecursive(
 ): number {
   return countAudioFilesDetails(dirPath, maxDepth, maxCount, 1000)
     .audioFileCount;
+}
+
+export async function countAudioFilesRecursiveAsync(
+  dirPath: string,
+  maxDepth = 5,
+  maxCount = 10000,
+): Promise<number> {
+  const details = await countAudioFilesDetailsAsync(
+    dirPath,
+    maxDepth,
+    maxCount,
+    1000,
+  );
+  return details.audioFileCount;
 }
 
 export function discoverAudioMountCandidates(
@@ -377,7 +572,6 @@ export function discoverAudioMountCandidates(
             if (!childStat.isDirectory()) {
               continue;
             }
-            // Surface distinct mountpoints or volume subdirectories under /media and /mnt directly
             if (childStat.dev !== parentStat.dev || child.name.length > 0) {
               addCandidate({
                 rawPath: childPath,
@@ -387,8 +581,154 @@ export function discoverAudioMountCandidates(
               });
             }
           } catch {
-            // Surface unreadable mounted volume so admin sees permission error
             addCandidate({
+              rawPath: childPath,
+              label: `Mount (${childPath})`,
+              source: 'system_mount',
+              alwaysInclude: true,
+            });
+          }
+        }
+      } catch {
+        // Ignore directory listing errors
+      }
+    }
+  }
+
+  return roots;
+}
+
+export async function discoverAudioMountCandidatesAsync(
+  config: EnvConfig,
+  existingLibraries: readonly Library[],
+): Promise<FsMountRoot[]> {
+  const roots: FsMountRoot[] = [];
+  const seenKeys = new Set<string>();
+  const registeredByPath = new Map<string, string>();
+
+  for (const lib of existingLibraries) {
+    registeredByPath.set(path.resolve(lib.rootPath), lib.id);
+    try {
+      registeredByPath.set(await fs.promises.realpath(lib.rootPath), lib.id);
+    } catch {
+      // Ignore missing lib path on disk
+    }
+  }
+
+  const addCandidate = async (params: {
+    id?: string;
+    rawPath: string;
+    label: string;
+    source: FsMountRoot['source'];
+    alwaysInclude: boolean;
+  }): Promise<void> => {
+    const resolvedPath = path.resolve(params.rawPath);
+    if (isForbiddenSystemPath(resolvedPath)) {
+      return;
+    }
+
+    const access = await checkDirectoryAccessAsync(resolvedPath);
+    const keyPath = access.canonicalPath ?? resolvedPath;
+    if (isForbiddenSystemPath(keyPath) || seenKeys.has(keyPath)) {
+      return;
+    }
+
+    const counts = access.readable
+      ? await countAudioFilesDetailsAsync(keyPath)
+      : { directAudioFileCount: 0, audioFileCount: 0 };
+    const alreadyRegisteredLibraryId =
+      registeredByPath.get(keyPath) ??
+      registeredByPath.get(resolvedPath) ??
+      null;
+
+    if (
+      !params.alwaysInclude &&
+      (!access.exists ||
+        (access.readable &&
+          counts.audioFileCount === 0 &&
+          alreadyRegisteredLibraryId === null))
+    ) {
+      return;
+    }
+
+    seenKeys.add(keyPath);
+    const id =
+      params.id ?? `${params.source}_${sha256Hex(keyPath).slice(0, 12)}`;
+
+    roots.push({
+      id,
+      label: params.label,
+      path: keyPath,
+      source: params.source,
+      exists: access.exists,
+      readable: access.readable,
+      errorCode: access.errorCode,
+      directAudioFileCount: counts.directAudioFileCount,
+      audioFileCount: counts.audioFileCount,
+      alreadyRegisteredLibraryId,
+    });
+  };
+
+  await addCandidate({
+    id: 'media_root',
+    rawPath: config.MEDIA_ROOT,
+    label: 'Haupt-Medienpfad (MEDIA_ROOT)',
+    source: 'media_root',
+    alwaysInclude: true,
+  });
+
+  for (const extraRoot of parseExtraMediaRoots(config.EXTRA_MEDIA_ROOTS)) {
+    const resolvedExtra = path.resolve(extraRoot);
+    await addCandidate({
+      rawPath: resolvedExtra,
+      label: path.basename(resolvedExtra) || resolvedExtra,
+      source: 'extra_media_root',
+      alwaysInclude: true,
+    });
+  }
+
+  for (const sysRoot of SYSTEM_MOUNT_CANDIDATES) {
+    const parentAccess = await checkDirectoryAccessAsync(sysRoot);
+    if (!parentAccess.exists) {
+      continue;
+    }
+
+    await addCandidate({
+      rawPath: sysRoot,
+      label: `Volume (${sysRoot})`,
+      source: 'system_mount',
+      alwaysInclude: false,
+    });
+
+    if ((sysRoot === '/media' || sysRoot === '/mnt') && parentAccess.readable) {
+      try {
+        const parentStat = await fs.promises.stat(sysRoot);
+        const children = await fs.promises.readdir(sysRoot, {
+          withFileTypes: true,
+        });
+        for (const child of children) {
+          if (child.name.startsWith('.')) {
+            continue;
+          }
+          if (!child.isDirectory() && !child.isSymbolicLink()) {
+            continue;
+          }
+          const childPath = path.join(sysRoot, child.name);
+          try {
+            const childStat = await fs.promises.stat(childPath);
+            if (!childStat.isDirectory()) {
+              continue;
+            }
+            if (childStat.dev !== parentStat.dev || child.name.length > 0) {
+              await addCandidate({
+                rawPath: childPath,
+                label: `Mount (${childPath})`,
+                source: 'system_mount',
+                alwaysInclude: true,
+              });
+            }
+          } catch {
+            await addCandidate({
               rawPath: childPath,
               label: `Mount (${childPath})`,
               source: 'system_mount',
@@ -455,8 +795,10 @@ export interface LibrarySyncServiceOptions {
   config: EnvConfig;
   repos: SonoraRepositories;
   scanManager: BackgroundScanManager;
-  analysisManager?: BackgroundAnalysisManager;
-  logger?: Pick<FastifyBaseLogger, 'info' | 'warn' | 'debug' | 'error'>;
+  enrichmentManager?: BackgroundEnrichmentManager | undefined;
+  analysisManager?: BackgroundAnalysisManager | undefined;
+  logger?:
+    Pick<FastifyBaseLogger, 'info' | 'warn' | 'debug' | 'error'> | undefined;
 }
 
 export class LibrarySyncService {
@@ -465,7 +807,10 @@ export class LibrarySyncService {
     string,
     ReturnType<typeof setTimeout>
   >();
+  private readonly dirtyLibraries = new Set<string>();
+  private readonly activeSyncLibraries = new Set<string>();
   private scheduleTimer: ReturnType<typeof setInterval> | null = null;
+  private refreshGeneration = 0;
   private closed = false;
 
   constructor(private readonly options: LibrarySyncServiceOptions) {}
@@ -534,13 +879,22 @@ export class LibrarySyncService {
     if (this.closed) {
       return;
     }
+    this.refreshGeneration += 1;
+    const currentGeneration = this.refreshGeneration;
     this.teardownWatchersAndTimers();
 
     const enabledLibraries =
       this.options.repos.libraries.listEnabledLibraries();
     if (this.isWatcherEnabled()) {
       for (const library of enabledLibraries) {
-        this.attachWatchersForLibrary(library);
+        void this.attachWatchersForLibrary(library, currentGeneration).catch(
+          (err: unknown) => {
+            this.options.logger?.warn(
+              { err, libraryId: library.id },
+              'Failed to attach filesystem watchers for library',
+            );
+          },
+        );
       }
     }
 
@@ -560,6 +914,7 @@ export class LibrarySyncService {
 
   public close(): void {
     this.closed = true;
+    this.refreshGeneration += 1;
     this.teardownWatchersAndTimers();
   }
 
@@ -572,6 +927,7 @@ export class LibrarySyncService {
       clearTimeout(timer);
     }
     this.debounceTimers.clear();
+    this.dirtyLibraries.clear();
 
     for (const list of this.watchers.values()) {
       for (const watcher of list) {
@@ -589,6 +945,13 @@ export class LibrarySyncService {
     if (this.closed) {
       return;
     }
+    if (
+      this.activeSyncLibraries.has(libraryId) ||
+      this.options.scanManager.isScanning(libraryId)
+    ) {
+      this.dirtyLibraries.add(libraryId);
+    }
+
     const existing = this.debounceTimers.get(libraryId);
     if (existing) {
       clearTimeout(existing);
@@ -613,33 +976,69 @@ export class LibrarySyncService {
     if (this.closed) {
       return;
     }
+    if (this.activeSyncLibraries.has(libraryId)) {
+      this.dirtyLibraries.add(libraryId);
+      return;
+    }
+
+    this.activeSyncLibraries.add(libraryId);
     try {
-      const run = await this.options.scanManager.triggerScan(libraryId);
-      if (
-        !this.closed &&
-        this.options.analysisManager?.isEnabled() &&
-        (run.tracksAdded > 0 ||
-          run.tracksUpdated > 0 ||
-          this.options.repos.audioFeatures.getCounts().pendingTracks > 0)
-      ) {
-        void this.options.analysisManager.start().catch((err: unknown) => {
-          this.options.logger?.warn(
-            { err, libraryId },
-            'Post-sync background audio analysis failed',
-          );
-        });
-      }
+      do {
+        this.dirtyLibraries.delete(libraryId);
+        if (this.closed) {
+          break;
+        }
+
+        const run = await this.options.scanManager.triggerScan(libraryId);
+        if (this.closed) {
+          break;
+        }
+
+        let enrichedCount = 0;
+        if (this.options.enrichmentManager && run.status === 'completed') {
+          enrichedCount =
+            await this.options.enrichmentManager.enrichLibraryPending(
+              libraryId,
+            );
+        }
+
+        if (
+          !this.closed &&
+          this.options.analysisManager?.isEnabled() &&
+          (run.tracksAdded > 0 ||
+            run.tracksUpdated > 0 ||
+            enrichedCount > 0 ||
+            this.options.repos.audioFeatures.getCounts().pendingTracks > 0)
+        ) {
+          void this.options.analysisManager.start().catch((err: unknown) => {
+            this.options.logger?.warn(
+              { err, libraryId },
+              'Post-sync background audio analysis failed',
+            );
+          });
+        }
+      } while (!this.closed && this.dirtyLibraries.has(libraryId));
     } catch (err) {
       this.options.logger?.warn(
         { err, libraryId },
         'Automatic library sync scan failed',
       );
+    } finally {
+      this.activeSyncLibraries.delete(libraryId);
     }
   }
 
-  private attachWatchersForLibrary(library: Library): void {
-    const access = checkDirectoryAccess(library.rootPath);
-    if (!access.exists || !access.readable) {
+  private async attachWatchersForLibrary(
+    library: Library,
+    generation: number,
+  ): Promise<void> {
+    const access = await checkDirectoryAccessAsync(library.rootPath);
+    if (
+      !access.exists ||
+      !access.readable ||
+      this.closed ||
+      generation !== this.refreshGeneration
+    ) {
       return;
     }
 
@@ -649,10 +1048,25 @@ export class LibrarySyncService {
     ];
     const visited = new Set<string>();
 
+    const closeOpenedWatchers = (): void => {
+      for (const w of libraryWatchers) {
+        try {
+          w.close();
+        } catch {
+          // Ignore close error
+        }
+      }
+    };
+
     while (
       queue.length > 0 &&
       libraryWatchers.length < MAX_WATCHED_DIRS_PER_LIBRARY
     ) {
+      if (this.closed || generation !== this.refreshGeneration) {
+        closeOpenedWatchers();
+        return;
+      }
+
       const current = queue.shift();
       if (!current) {
         break;
@@ -660,9 +1074,13 @@ export class LibrarySyncService {
 
       let realDir: string;
       try {
-        realDir = fs.realpathSync(current.dir);
+        realDir = await fs.promises.realpath(current.dir);
       } catch {
         continue;
+      }
+      if (this.closed || generation !== this.refreshGeneration) {
+        closeOpenedWatchers();
+        return;
       }
       if (visited.has(realDir)) {
         continue;
@@ -706,7 +1124,9 @@ export class LibrarySyncService {
 
       if (current.depth < MAX_WATCH_DEPTH) {
         try {
-          const entries = fs.readdirSync(realDir, { withFileTypes: true });
+          const entries = await fs.promises.readdir(realDir, {
+            withFileTypes: true,
+          });
           for (const entry of entries) {
             if (entry.name.startsWith('.')) {
               continue;
@@ -722,6 +1142,29 @@ export class LibrarySyncService {
           // Ignore unreadable subdirectories
         }
       }
+
+      if (libraryWatchers.length % 32 === 0) {
+        await yieldEventLoop();
+      }
+    }
+
+    if (
+      libraryWatchers.length >= MAX_WATCHED_DIRS_PER_LIBRARY &&
+      queue.length > 0
+    ) {
+      this.options.logger?.warn(
+        {
+          libraryId: library.id,
+          maxWatchedDirs: MAX_WATCHED_DIRS_PER_LIBRARY,
+          remainingDirectories: queue.length,
+        },
+        'Directory watcher limit (>512 directories) reached for library; deeper subdirectories will sync on scheduled scans',
+      );
+    }
+
+    if (this.closed || generation !== this.refreshGeneration) {
+      closeOpenedWatchers();
+      return;
     }
 
     if (libraryWatchers.length > 0) {

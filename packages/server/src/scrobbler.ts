@@ -1,3 +1,4 @@
+import type { FastifyBaseLogger } from 'fastify';
 import {
   type EnvConfig,
   type ScrobbleFlushResponse,
@@ -6,6 +7,7 @@ import {
 import type { SonoraRepositories } from '@sonora/db';
 import { buildPoliteUserAgent } from './lyrics.js';
 import { validateAndResolveExternalUrl } from './url-guard.js';
+import type { WebhookDispatcher } from './webhooks.js';
 
 export interface ListenBrainzTrackMetadata {
   artist_name: string;
@@ -197,13 +199,22 @@ export function enqueueListenBrainzScrobbleIfEnabled(options: {
   return true;
 }
 
+const inFlightScrobbleJobIds = new Set<string>();
+
 export async function flushScrobbleQueue(options: {
   userId?: string;
   ignoreBackoffDelay?: boolean;
   config: EnvConfig;
   repos: SonoraRepositories;
+  webhookDispatcher?: WebhookDispatcher | undefined;
 }): Promise<ScrobbleFlushResponse> {
-  const { userId, ignoreBackoffDelay = false, config, repos } = options;
+  const {
+    userId,
+    ignoreBackoffDelay = false,
+    config,
+    repos,
+    webhookDispatcher,
+  } = options;
 
   const dueJobs = repos.scrobbling.listDuePendingJobs(
     userId,
@@ -215,27 +226,33 @@ export async function flushScrobbleQueue(options: {
   let failed = 0;
 
   for (const job of dueJobs) {
-    processed += 1;
-    const { settings, rawToken } = repos.scrobbling.getSettingsWithSecret(
-      job.userId,
-      config.LISTENBRAINZ_BASE_URL,
-    );
-
-    if (!settings.listenbrainzEnabled || !rawToken) {
-      const nextIso = new Date(Date.now() + 60_000).toISOString();
-      repos.scrobbling.markJobRetryOrFailed(
-        job.id,
-        'ListenBrainz scrobbling is disabled or token is missing',
-        nextIso,
-      );
-      failed += 1;
+    if (inFlightScrobbleJobIds.has(job.id)) {
       continue;
     }
+    inFlightScrobbleJobIds.add(job.id);
+    processed += 1;
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
+    timer.unref();
 
     try {
+      const { settings, rawToken } = repos.scrobbling.getSettingsWithSecret(
+        job.userId,
+        config.LISTENBRAINZ_BASE_URL,
+      );
+
+      if (!settings.listenbrainzEnabled || !rawToken) {
+        const nextIso = new Date(Date.now() + 60_000).toISOString();
+        repos.scrobbling.markJobRetryOrFailed(
+          job.id,
+          'ListenBrainz scrobbling is disabled or token is missing',
+          nextIso,
+        );
+        failed += 1;
+        continue;
+      }
+
       const safeBaseUrl = await validateAndResolveExternalUrl(
         settings.listenbrainzBaseUrl,
         {
@@ -286,6 +303,13 @@ export async function flushScrobbleQueue(options: {
         });
         sent += 1;
 
+        webhookDispatcher?.dispatch('track.scrobble', {
+          userId: job.userId,
+          trackId: job.trackId,
+          listenedAtSec: job.listenedAtSec,
+          trackMetadata: job.payload,
+        });
+
         // Respect ListenBrainz rate limit headers when remaining quota reaches 0
         if (
           rateLimitRemainingHeader === '0' &&
@@ -294,7 +318,11 @@ export async function flushScrobbleQueue(options: {
           config.NODE_ENV !== 'test'
         ) {
           await new Promise<void>((resolve) => {
-            setTimeout(resolve, Math.min(resetInSec * 1000, 5000));
+            const rlTimer = setTimeout(
+              resolve,
+              Math.min(resetInSec * 1000, 5000),
+            );
+            rlTimer.unref();
           });
         }
       } else {
@@ -330,6 +358,7 @@ export async function flushScrobbleQueue(options: {
       failed += 1;
     } finally {
       clearTimeout(timer);
+      inFlightScrobbleJobIds.delete(job.id);
     }
   }
 
@@ -355,5 +384,46 @@ export async function flushScrobbleQueue(options: {
     sent,
     failed,
     status,
+  };
+}
+
+export function startScrobbleBackgroundRetries(options: {
+  config: EnvConfig;
+  repos: SonoraRepositories;
+  webhookDispatcher?: WebhookDispatcher | undefined;
+  logger?: Pick<FastifyBaseLogger, 'warn'> | undefined;
+  intervalMs?: number | undefined;
+}): () => void {
+  const intervalMs = Math.max(5_000, options.intervalMs ?? 60_000);
+  let closed = false;
+  let running = false;
+
+  const timer = setInterval(() => {
+    if (closed || running) {
+      return;
+    }
+    running = true;
+    void flushScrobbleQueue({
+      config: options.config,
+      repos: options.repos,
+      webhookDispatcher: options.webhookDispatcher,
+    })
+      .catch((err: unknown) => {
+        if (!closed) {
+          options.logger?.warn(
+            { err },
+            'Background scrobble retry tick failed',
+          );
+        }
+      })
+      .finally(() => {
+        running = false;
+      });
+  }, intervalMs);
+  timer.unref();
+
+  return () => {
+    closed = true;
+    clearInterval(timer);
   };
 }

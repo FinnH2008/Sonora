@@ -7,10 +7,21 @@ export {
   translatePromptWithLocalLlm,
 } from './ai-playlists.js';
 export {
-  paginateSortedItems,
   type RegisterApiV1RoutesOptions,
   registerApiV1Routes,
+  resolveCoverVariantPath,
 } from './api-v1.js';
+export {
+  type DlnaServerController,
+  type RegisterDlnaOptions,
+  registerDlnaRoutes,
+} from './dlna.js';
+export {
+  type CoverSizeVariant,
+  resolveEntityCoverArtFilename,
+  type ServeCoverArtReplyOptions,
+  serveCoverArtReply,
+} from './cover-http.js';
 export {
   type BuildServerOptions,
   buildServer,
@@ -69,17 +80,30 @@ export {
   flushScrobbleQueue,
   getUserScrobbleStatus,
   type ListenBrainzTrackMetadata,
+  startScrobbleBackgroundRetries,
   submitListenBrainzPlayingNow,
 } from './scrobbler.js';
 export {
   applyReplayGainHeaders,
+  buildAttachmentContentDisposition,
   type ByteRange,
   parseHttpByteRange,
   type RegisterStreamRoutesOptions,
   registerStreamRoutes,
   resolveAudioContentType,
+  serveSeekableAudioFile,
+  serveSeekableAudioFileAsync,
+  serveTrackEffectRender,
+  type ServeTrackEffectRenderParams,
+  serveTrackStream,
+  type ServeTrackStreamParams,
   verifySafeLibraryFilePath,
 } from './stream.js';
+export {
+  createWebhookDispatcher,
+  type WebhookDispatcher,
+  type WebhookDispatcherOptions,
+} from './webhooks.js';
 export {
   ALLOWED_TRANSCODE_BITRATES,
   AsyncSemaphore,

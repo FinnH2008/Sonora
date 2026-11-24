@@ -1,24 +1,33 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { z } from 'zod';
 import {
   AlbumsListQuerySchema,
   ArtistsListQuerySchema,
+  BatchTrackFeaturesRequestSchema,
   buildOpenApiV1Spec,
   decodePaginationCursor,
   encodePaginationCursor,
   FolderBrowseQuerySchema,
+  ForbiddenError,
   GenresListQuerySchema,
   NotFoundError,
   type PaginatedResponse,
   SearchQuerySchema,
   SimilarTracksQuerySchema,
+  type TrackAudioFeatures,
   TrackLyricsQuerySchema,
   TracksListQuerySchema,
+  UpdateAlbumMetadataRequestSchema,
+  UpdateArtistMetadataRequestSchema,
+  UpdateTrackMetadataRequestSchema,
   ValidationError,
 } from '@sonora/core';
+import { serveCoverArtReply } from '../cover-http.js';
 import { resolveTrackLyrics } from '../lyrics.js';
-import { type ApiV1RouteContext, resolveCoverVariantPath } from './shared.js';
+import {
+  type ApiV1RouteContext,
+  assertTrackLibraryAccess,
+  resolveAllowedLibraries,
+} from './shared.js';
 
 function parseSqlOffsetCursor(cursor: string | undefined): number {
   if (!cursor) {
@@ -59,10 +68,30 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
     app,
     config,
     repos,
+    authenticateRequest,
     requireAuth,
+    requireAdmin,
+    scanManager,
+    enrichmentManager,
     analysisManager,
     ensureCatalogAnalyzedIfIdle,
   } = ctx;
+
+  const inFlightTrackAnalyses = new Map<string, Promise<TrackAudioFeatures>>();
+
+  async function analyzeTrackDeduped(
+    trackId: string,
+  ): Promise<TrackAudioFeatures> {
+    const existing = inFlightTrackAnalyses.get(trackId);
+    if (existing) {
+      return existing;
+    }
+    const promise = analysisManager.analyzeTrackById(trackId).finally(() => {
+      inFlightTrackAnalyses.delete(trackId);
+    });
+    inFlightTrackAnalyses.set(trackId, promise);
+    return promise;
+  }
 
   // Public OpenAPI 3.1.0 Specification
   app.get('/api/v1/openapi.json', async (_request, reply) => {
@@ -74,9 +103,28 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
   app.get(
     '/api/v1/libraries',
     { preHandler: requireAuth },
-    async (_request, reply) => {
-      const libraries = repos.libraries.listPublicLibrarySummaries();
+    async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
+      const libraries =
+        repos.libraries.listPublicLibrarySummaries(allowedLibraryIds);
       return reply.status(200).send({ libraries });
+    },
+  );
+
+  app.get(
+    '/api/v1/library/ingest-status',
+    { preHandler: requireAuth },
+    async (_request, reply) => {
+      const enrichmentStatus =
+        enrichmentManager?.getStatus() ?? repos.catalog.getEnrichmentStats();
+      const scanRunning = repos.libraries
+        .listLibraries()
+        .some((lib) => scanManager.isScanning(lib.id));
+      return reply.status(200).send({
+        ...enrichmentStatus,
+        scanRunning,
+      });
     },
   );
 
@@ -84,6 +132,7 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
     '/api/v1/folders',
     { preHandler: requireAuth },
     async (request, reply) => {
+      const authCtx = authenticateRequest(request);
       const parsed = FolderBrowseQuerySchema.safeParse(request.query ?? {});
       if (!parsed.success) {
         throw new ValidationError(
@@ -91,9 +140,15 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
         );
       }
 
+      const allowedLibraryIds = resolveAllowedLibraries(
+        repos,
+        authCtx.user,
+        parsed.data.libraryId,
+      );
       const result = repos.catalog.browseFolder({
         libraryId: parsed.data.libraryId,
         path: parsed.data.path,
+        allowedLibraryIds,
       });
       return reply.status(200).send(result);
     },
@@ -104,6 +159,7 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
     '/api/v1/artists',
     { preHandler: requireAuth },
     async (request, reply) => {
+      const authCtx = authenticateRequest(request);
       const parsed = ArtistsListQuerySchema.safeParse(request.query ?? {});
       if (!parsed.success) {
         throw new ValidationError(
@@ -111,10 +167,17 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
         );
       }
 
+      const allowedLibraryIds = resolveAllowedLibraries(
+        repos,
+        authCtx.user,
+        parsed.data.libraryId,
+      );
       const offset = parseSqlOffsetCursor(parsed.data.cursor);
       const limit = parsed.data.limit;
       const rows = repos.catalog.listArtists({
         libraryId: parsed.data.libraryId,
+        allowedLibraryIds,
+        codec: parsed.data.codec,
         q: parsed.data.q,
         sortBy: parsed.data.sortBy,
         limit: limit + 1,
@@ -131,12 +194,31 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
     '/api/v1/artists/:id',
     { preHandler: requireAuth },
     async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const artist = repos.catalog.getArtistById(request.params.id);
       if (!repos.catalog.hasActiveEnabledTracksForArtist(artist.id)) {
         throw new NotFoundError(`Artist ${artist.id} not found`);
       }
-      const albums = repos.catalog.listAlbumsForArtist(artist.id);
-      const tracks = repos.catalog.listTracksForArtist(artist.id);
+      if (
+        allowedLibraryIds !== null &&
+        !repos.catalog.hasActiveEnabledTracksForArtist(
+          artist.id,
+          allowedLibraryIds,
+        )
+      ) {
+        throw new ForbiddenError('Access to requested library is forbidden');
+      }
+      const albums = repos.catalog.listAlbumsForArtist(
+        artist.id,
+        undefined,
+        allowedLibraryIds,
+      );
+      const tracks = repos.catalog.listTracksForArtist(
+        artist.id,
+        undefined,
+        allowedLibraryIds,
+      );
 
       return reply.status(200).send({
         artist,
@@ -146,11 +228,98 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
     },
   );
 
+  const SimilarArtistsQuerySchema = z.object({
+    limit: z.coerce.number().int().min(1).max(50).optional().default(12),
+  });
+
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/artists/:id/similar',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
+      const parsedQuery = SimilarArtistsQuerySchema.safeParse(
+        request.query ?? {},
+      );
+      if (!parsedQuery.success) {
+        throw new ValidationError(
+          parsedQuery.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      const artist = repos.catalog.getArtistById(request.params.id);
+      if (!repos.catalog.hasActiveEnabledTracksForArtist(artist.id)) {
+        throw new NotFoundError(`Artist ${artist.id} not found`);
+      }
+      if (
+        allowedLibraryIds !== null &&
+        !repos.catalog.hasActiveEnabledTracksForArtist(
+          artist.id,
+          allowedLibraryIds,
+        )
+      ) {
+        throw new ForbiddenError('Access to requested library is forbidden');
+      }
+
+      ensureCatalogAnalyzedIfIdle();
+
+      const similar = repos.radio.findSimilarArtists(
+        artist.id,
+        parsedQuery.data.limit,
+      );
+      if (allowedLibraryIds === null) {
+        return reply.status(200).send(similar);
+      }
+      return reply.status(200).send({
+        ...similar,
+        items: similar.items.filter((item) =>
+          repos.catalog.hasActiveEnabledTracksForArtist(
+            item.artist.id,
+            allowedLibraryIds,
+          ),
+        ),
+      });
+    },
+  );
+
+  app.patch<{ Params: { id: string } }>(
+    '/api/v1/artists/:id/metadata',
+    { preHandler: requireAdmin },
+    async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const parsed = UpdateArtistMetadataRequestSchema.safeParse(
+        request.body ?? {},
+      );
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      const artist = repos.catalog.updateArtistMetadata(
+        request.params.id,
+        parsed.data,
+      );
+
+      repos.auditLog.append({
+        actorUserId: authCtx.user.id,
+        action: 'admin.artist_metadata_updated',
+        targetType: 'artist',
+        targetId: artist.id,
+        ipAddress: request.ip,
+        metadata: { updatedFields: Object.keys(parsed.data) },
+      });
+
+      return reply.status(200).send({ artist });
+    },
+  );
+
   // Catalog: Albums (SQL-filtered & sorted)
   app.get(
     '/api/v1/albums',
     { preHandler: requireAuth },
     async (request, reply) => {
+      const authCtx = authenticateRequest(request);
       const parsed = AlbumsListQuerySchema.safeParse(request.query ?? {});
       if (!parsed.success) {
         throw new ValidationError(
@@ -158,14 +327,22 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
         );
       }
 
+      const allowedLibraryIds = resolveAllowedLibraries(
+        repos,
+        authCtx.user,
+        parsed.data.libraryId,
+      );
       const offset = parseSqlOffsetCursor(parsed.data.cursor);
       const limit = parsed.data.limit;
       const rows = repos.catalog.listAlbums({
         artistId: parsed.data.artistId,
         genreId: parsed.data.genreId,
         libraryId: parsed.data.libraryId,
+        allowedLibraryIds,
+        codec: parsed.data.codec,
         q: parsed.data.q,
         year: parsed.data.year,
+        releaseType: parsed.data.releaseType,
         isCompilation: parsed.data.isCompilation,
         sortBy: parsed.data.sortBy,
         limit: limit + 1,
@@ -182,6 +359,8 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
     '/api/v1/albums/:id',
     { preHandler: requireAuth },
     async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const album = repos.catalog.getAlbumById(request.params.id);
       if (
         repos.catalog.hasAnyTracksForAlbum(album.id) &&
@@ -189,8 +368,21 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
       ) {
         throw new NotFoundError(`Album ${album.id} not found`);
       }
+      if (
+        allowedLibraryIds !== null &&
+        !repos.catalog.hasActiveEnabledTracksForAlbum(
+          album.id,
+          allowedLibraryIds,
+        )
+      ) {
+        throw new ForbiddenError('Access to requested library is forbidden');
+      }
       const artists = repos.catalog.getAlbumArtists(album.id);
-      const tracks = repos.catalog.listTracksForAlbum(album.id);
+      const tracks = repos.catalog.listTracksForAlbum(
+        album.id,
+        undefined,
+        allowedLibraryIds,
+      );
 
       return reply.status(200).send({
         album,
@@ -200,11 +392,73 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
     },
   );
 
+  app.patch<{ Params: { id: string } }>(
+    '/api/v1/albums/:id/metadata',
+    { preHandler: requireAdmin },
+    async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const parsed = UpdateAlbumMetadataRequestSchema.safeParse(
+        request.body ?? {},
+      );
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      const detail = repos.catalog.updateAlbumMetadata(
+        request.params.id,
+        parsed.data,
+      );
+
+      repos.auditLog.append({
+        actorUserId: authCtx.user.id,
+        action: 'admin.album_metadata_updated',
+        targetType: 'album',
+        targetId: detail.album.id,
+        ipAddress: request.ip,
+        metadata: { updatedFields: Object.keys(parsed.data) },
+      });
+
+      return reply.status(200).send(detail);
+    },
+  );
+
+  // Catalog: Available Audio File Formats / Codecs
+  const CodecsListQuerySchema = z.object({
+    libraryId: z.string().trim().min(1).optional(),
+  });
+  app.get(
+    '/api/v1/codecs',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const parsed = CodecsListQuerySchema.safeParse(request.query ?? {});
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      const allowedLibraryIds = resolveAllowedLibraries(
+        repos,
+        authCtx.user,
+        parsed.data.libraryId,
+      );
+      const codecs = repos.catalog.listCodecSummaries(
+        parsed.data.libraryId,
+        allowedLibraryIds,
+      );
+      return reply.status(200).send({ codecs });
+    },
+  );
+
   // Catalog: Tracks (SQL-filtered & sorted)
   app.get(
     '/api/v1/tracks',
     { preHandler: requireAuth },
     async (request, reply) => {
+      const authCtx = authenticateRequest(request);
       const parsed = TracksListQuerySchema.safeParse(request.query ?? {});
       if (!parsed.success) {
         throw new ValidationError(
@@ -212,6 +466,11 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
         );
       }
 
+      const allowedLibraryIds = resolveAllowedLibraries(
+        repos,
+        authCtx.user,
+        parsed.data.libraryId,
+      );
       const offset = parseSqlOffsetCursor(parsed.data.cursor);
       const limit = parsed.data.limit;
       const rows = repos.catalog.listActiveTracks({
@@ -219,6 +478,8 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
         artistId: parsed.data.artistId,
         genreId: parsed.data.genreId,
         libraryId: parsed.data.libraryId,
+        allowedLibraryIds,
+        codec: parsed.data.codec,
         q: parsed.data.q,
         sortBy: parsed.data.sortBy,
         limit: limit + 1,
@@ -235,7 +496,10 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
     '/api/v1/tracks/:id',
     { preHandler: requireAuth },
     async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const track = repos.catalog.getActiveEnabledTrackById(request.params.id);
+      assertTrackLibraryAccess(allowedLibraryIds, track.libraryId);
       const artists = repos.catalog.getTrackArtists(track.id);
       const genres = repos.catalog.getTrackGenres(track.id);
 
@@ -247,12 +511,90 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
     },
   );
 
+  app.patch<{ Params: { id: string } }>(
+    '/api/v1/tracks/:id/metadata',
+    { preHandler: requireAdmin },
+    async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const parsed = UpdateTrackMetadataRequestSchema.safeParse(
+        request.body ?? {},
+      );
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      const detail = repos.catalog.updateTrackMetadata(
+        request.params.id,
+        parsed.data,
+      );
+
+      repos.auditLog.append({
+        actorUserId: authCtx.user.id,
+        action: 'admin.track_metadata_updated',
+        targetType: 'track',
+        targetId: detail.track.id,
+        ipAddress: request.ip,
+        metadata: { updatedFields: Object.keys(parsed.data) },
+      });
+
+      return reply.status(200).send(detail);
+    },
+  );
+
+  app.post(
+    '/api/v1/tracks/features/batch',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
+      const parsed = BatchTrackFeaturesRequestSchema.safeParse(
+        request.body ?? {},
+      );
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      if (allowedLibraryIds === null) {
+        const items = repos.audioFeatures.getFeaturesByTrackIds(
+          parsed.data.trackIds,
+        );
+        return reply.status(200).send({ items });
+      }
+
+      const tracksById = repos.catalog.getActiveEnabledTracksByIds(
+        parsed.data.trackIds,
+      );
+      const allowedTrackIds = parsed.data.trackIds.filter((trackId) => {
+        const track = tracksById.get(trackId);
+        return (
+          track !== undefined && allowedLibraryIds.includes(track.libraryId)
+        );
+      });
+      const rawItems =
+        allowedTrackIds.length > 0
+          ? repos.audioFeatures.getFeaturesByTrackIds(allowedTrackIds)
+          : {};
+      const items: Record<string, TrackAudioFeatures | null> = {};
+      for (const trackId of parsed.data.trackIds) {
+        items[trackId] = rawItems[trackId] ?? null;
+      }
+      return reply.status(200).send({ items });
+    },
+  );
+
   // Catalog: Track Audio Features & Nearest-Neighbor Similarity
   app.get<{ Params: { id: string } }>(
     '/api/v1/tracks/:id/features',
     { preHandler: requireAuth },
     async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const track = repos.catalog.getActiveEnabledTrackById(request.params.id);
+      assertTrackLibraryAccess(allowedLibraryIds, track.libraryId);
 
       let features = repos.audioFeatures.getByTrackId(track.id);
       if (
@@ -261,7 +603,7 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
           features.fileHashSha256 !== track.fileHashSha256) &&
         analysisManager.isEnabled()
       ) {
-        features = await analysisManager.analyzeTrackById(track.id);
+        features = await analyzeTrackDeduped(track.id);
       }
 
       if (!features) {
@@ -281,6 +623,8 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
     '/api/v1/tracks/:id/similar',
     { preHandler: requireAuth },
     async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const parsedQuery = SimilarTracksQuerySchema.safeParse(
         request.query ?? {},
       );
@@ -291,6 +635,7 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
       }
 
       const track = repos.catalog.getActiveEnabledTrackById(request.params.id);
+      assertTrackLibraryAccess(allowedLibraryIds, track.libraryId);
 
       let seedFeatures = repos.audioFeatures.getByTrackId(track.id);
       if (
@@ -299,7 +644,7 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
           seedFeatures.fileHashSha256 !== track.fileHashSha256) &&
         analysisManager.isEnabled()
       ) {
-        seedFeatures = await analysisManager.analyzeTrackById(track.id);
+        seedFeatures = await analyzeTrackDeduped(track.id);
       }
 
       if (!seedFeatures || seedFeatures.status !== 'completed') {
@@ -315,7 +660,15 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
         parsedQuery.data.limit,
       );
 
-      return reply.status(200).send(similarResult);
+      if (allowedLibraryIds === null) {
+        return reply.status(200).send(similarResult);
+      }
+      return reply.status(200).send({
+        ...similarResult,
+        items: similarResult.items.filter((item) =>
+          allowedLibraryIds.includes(item.track.libraryId),
+        ),
+      });
     },
   );
 
@@ -324,12 +677,15 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
     '/api/v1/tracks/:id/lyrics',
     { preHandler: requireAuth },
     async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const parsedQuery = TrackLyricsQuerySchema.safeParse(request.query ?? {});
       if (!parsedQuery.success) {
         throw new ValidationError('Invalid lyrics query parameters');
       }
 
       const track = repos.catalog.getActiveEnabledTrackById(request.params.id);
+      assertTrackLibraryAccess(allowedLibraryIds, track.libraryId);
       const lyrics = await resolveTrackLyrics({
         trackId: track.id,
         refresh: Boolean(parsedQuery.data.refresh),
@@ -346,6 +702,7 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
     '/api/v1/genres',
     { preHandler: requireAuth },
     async (request, reply) => {
+      const authCtx = authenticateRequest(request);
       const parsed = GenresListQuerySchema.safeParse(request.query ?? {});
       if (!parsed.success) {
         throw new ValidationError(
@@ -353,7 +710,15 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
         );
       }
 
-      const genres = repos.catalog.listGenresWithCounts(parsed.data.libraryId);
+      const allowedLibraryIds = resolveAllowedLibraries(
+        repos,
+        authCtx.user,
+        parsed.data.libraryId,
+      );
+      const genres = repos.catalog.listGenresWithCounts(
+        parsed.data.libraryId,
+        allowedLibraryIds,
+      );
       return reply.status(200).send({ genres });
     },
   );
@@ -363,6 +728,7 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
     '/api/v1/search',
     { preHandler: requireAuth },
     async (request, reply) => {
+      const authCtx = authenticateRequest(request);
       const parsed = SearchQuerySchema.safeParse(request.query ?? {});
       if (!parsed.success) {
         throw new ValidationError(
@@ -371,9 +737,29 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
       }
 
       const { q, limit, libraryId } = parsed.data;
-      const tracks = repos.catalog.searchTracks(q, limit, libraryId);
-      const albums = repos.catalog.searchAlbums(q, limit, libraryId);
-      const artists = repos.catalog.searchArtists(q, limit, libraryId);
+      const allowedLibraryIds = resolveAllowedLibraries(
+        repos,
+        authCtx.user,
+        libraryId,
+      );
+      const tracks = repos.catalog.searchTracks(
+        q,
+        limit,
+        libraryId,
+        allowedLibraryIds,
+      );
+      const albums = repos.catalog.searchAlbums(
+        q,
+        limit,
+        libraryId,
+        allowedLibraryIds,
+      );
+      const artists = repos.catalog.searchArtists(
+        q,
+        limit,
+        libraryId,
+        allowedLibraryIds,
+      );
 
       return reply.status(200).send({
         query: q,
@@ -384,7 +770,7 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
     },
   );
 
-  // Cover Art Serving (album ID or track ID, with size variants and path-traversal guard)
+  // Cover Art Serving (album, track, or artist ID with size variants and path-traversal guard)
   const CoverQuerySchema = z.object({
     size: z.enum(['128', '256', '512', 'original']).optional().default('512'),
     apiKey: z.string().optional(),
@@ -394,59 +780,22 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
     '/api/v1/cover/:id',
     { preHandler: requireAuth },
     async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const parsedQuery = CoverQuerySchema.safeParse(request.query ?? {});
       if (!parsedQuery.success) {
         throw new ValidationError('Invalid cover art size parameter');
       }
 
-      const entityId = request.params.id;
-      let coverArtFilename: string | null;
-
-      try {
-        const album = repos.catalog.getAlbumById(entityId);
-        if (
-          repos.catalog.hasAnyTracksForAlbum(album.id) &&
-          !repos.catalog.hasActiveEnabledTracksForAlbum(album.id)
-        ) {
-          throw new NotFoundError(`Album ${album.id} not found`);
-        }
-        coverArtFilename = album.coverArtPath;
-      } catch {
-        try {
-          const track = repos.catalog.getActiveEnabledTrackById(entityId);
-          coverArtFilename = track.coverArtPath;
-          if (!coverArtFilename && track.albumId) {
-            const album = repos.catalog.getAlbumById(track.albumId);
-            coverArtFilename = album.coverArtPath;
-          }
-        } catch {
-          throw new NotFoundError(`Cover art for ${entityId} not found`);
-        }
-      }
-
-      if (!coverArtFilename) {
-        throw new NotFoundError(`No cover art available for ${entityId}`);
-      }
-
-      const { filePath, contentType } = resolveCoverVariantPath(
-        config.COVER_CACHE_DIR,
-        coverArtFilename,
-        parsedQuery.data.size,
-      );
-
-      const stat = fs.statSync(filePath);
-      const etag = `"cov-${path.basename(filePath)}-${String(stat.size)}"`;
-
-      if (request.headers['if-none-match'] === etag) {
-        return reply.status(304).send();
-      }
-
-      reply.header('Content-Type', contentType);
-      reply.header('Content-Length', String(stat.size));
-      reply.header('ETag', etag);
-      reply.header('Cache-Control', 'private, max-age=86400');
-
-      return reply.status(200).send(fs.createReadStream(filePath));
+      return serveCoverArtReply({
+        request,
+        reply,
+        repos,
+        coverCacheDir: config.COVER_CACHE_DIR,
+        entityId: request.params.id,
+        size: parsedQuery.data.size,
+        allowedLibraryIds,
+      });
     },
   );
 }

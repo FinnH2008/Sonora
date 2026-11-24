@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type { ServerResponse } from 'node:http';
 import {
+  computeAuthoritativeJamPositionMs,
   ForbiddenError,
   type JamControlAction,
   type JamEventPayload,
@@ -11,6 +12,7 @@ import {
   type PartyGuestActionRequest,
   type PartyGuestEntry,
   type PartyGuestStateResponse,
+  type PartyPermissions,
   type UpdatePartyPermissionsRequest,
 } from '@sonora/core';
 import type { SonoraRepositories } from '@sonora/db';
@@ -20,6 +22,7 @@ export interface JamClientConnection {
   sessionId: string;
   userId: string;
   send: (payload: JamEventPayload) => void;
+  sendSerialized?: ((serialized: string) => void) | undefined;
   close: () => void;
 }
 
@@ -41,12 +44,46 @@ export class JamSessionManager {
     string,
     Map<string, JamClientConnection>
   >();
+  private readonly partyGuestAccessByCode = new Map<string, boolean>();
+  private readonly terminalRevisionBySession = new Map<string, number>();
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
   public constructor(options: JamSessionManagerOptions) {
     this.repos = options.repos;
     this.syncIntervalMs = options.syncIntervalMs ?? 2500;
     this.nowFn = options.nowFn ?? (() => Date.now());
+  }
+
+  private recordPartyPermissions(
+    inviteCode: string,
+    permissions?: PartyPermissions | undefined,
+  ): void {
+    const normalized = inviteCode.trim().toUpperCase();
+    if (!normalized) return;
+    const allowed =
+      (permissions?.partyModeEnabled ?? true) &&
+      (permissions?.guestAccessEnabled ?? true);
+    this.partyGuestAccessByCode.set(normalized, allowed);
+  }
+
+  public isPartyGuestAccessAllowed(inviteCode: string): boolean {
+    const normalized = inviteCode.trim().toUpperCase();
+    if (!normalized) return false;
+    const cached = this.partyGuestAccessByCode.get(normalized);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const session = this.repos.jams.getSessionByInviteCode(normalized, {
+      nowMs: this.nowFn(),
+    });
+    if (!session) {
+      return false;
+    }
+    const allowed =
+      (session.partyPermissions?.partyModeEnabled ?? true) &&
+      (session.partyPermissions?.guestAccessEnabled ?? true);
+    this.partyGuestAccessByCode.set(normalized, allowed);
+    return allowed;
   }
 
   public startHeartbeat(): void {
@@ -101,10 +138,12 @@ export class JamSessionManager {
     positionMs?: number | undefined;
     partyPermissions?: UpdatePartyPermissionsRequest | undefined;
   }): JamSession {
-    return this.repos.jams.createSession({
+    const session = this.repos.jams.createSession({
       ...input,
       nowMs: this.nowFn(),
     });
+    this.recordPartyPermissions(session.inviteCode, session.partyPermissions);
+    return session;
   }
 
   public getAuthorizedSession(sessionId: string, userId: string): JamSession {
@@ -196,6 +235,7 @@ export class JamSessionManager {
     });
 
     if (result.status === 'closed' || !result.session) {
+      this.terminalRevisionBySession.delete(params.sessionId);
       this.closeSessionConnections(params.sessionId, 'all_participants_left');
       return {
         status: 'closed',
@@ -272,6 +312,7 @@ export class JamSessionManager {
       connectedUserIds: this.getConnectedUserIds(params.sessionId),
       nowMs: this.nowFn(),
     });
+    this.terminalRevisionBySession.delete(params.sessionId);
 
     this.broadcastToSession(params.sessionId, {
       type: 'jam:state',
@@ -336,6 +377,7 @@ export class JamSessionManager {
     actorUserId: string;
   }): void {
     this.repos.jams.closeSession(params);
+    this.terminalRevisionBySession.delete(params.sessionId);
     this.closeSessionConnections(params.sessionId, 'host_closed');
   }
 
@@ -351,6 +393,7 @@ export class JamSessionManager {
       connectedUserIds: this.getConnectedUserIds(params.sessionId),
       nowMs: this.nowFn(),
     });
+    this.recordPartyPermissions(session.inviteCode, session.partyPermissions);
     this.broadcastToSession(params.sessionId, {
       type: 'jam:state',
       session,
@@ -520,15 +563,82 @@ export class JamSessionManager {
       'X-Accel-Buffering': 'no',
     });
 
+    const MAX_BACKPRESSURE_DROPS = 5;
+    let cleanedUp = false;
+    let awaitingDrain = false;
+    let droppedCount = 0;
+
+    const onDrain = (): void => {
+      awaitingDrain = false;
+      droppedCount = 0;
+    };
+
+    const cleanup = (): void => {
+      if (cleanedUp) return;
+      cleanedUp = true;
+
+      rawResponse.removeListener('drain', onDrain);
+
+      const map = this.connectionsBySession.get(sessionId);
+      if (map) {
+        map.delete(connectionId);
+        if (map.size === 0) {
+          this.connectionsBySession.delete(sessionId);
+        }
+      }
+
+      const currentSession = this.repos.jams.getSessionById(sessionId, {
+        connectedUserIds: this.getConnectedUserIds(sessionId),
+        nowMs: this.nowFn(),
+      });
+      if (currentSession && currentSession.status === 'active') {
+        this.broadcastToSession(sessionId, {
+          type: 'jam:participants',
+          sessionId,
+          hostUserId: currentSession.hostUserId,
+          hostUsername: currentSession.hostUsername,
+          participants: currentSession.participants,
+        });
+      }
+    };
+
+    const writeSerialized = (serialized: string): void => {
+      if (cleanedUp || rawResponse.writableEnded || rawResponse.destroyed) {
+        cleanup();
+        return;
+      }
+      if (awaitingDrain) {
+        droppedCount += 1;
+        if (droppedCount >= MAX_BACKPRESSURE_DROPS) {
+          cleanup();
+          if (!rawResponse.destroyed) {
+            rawResponse.destroy();
+          }
+        }
+        return;
+      }
+      try {
+        const ok = rawResponse.write(serialized);
+        if (!ok) {
+          awaitingDrain = true;
+          rawResponse.once('drain', onDrain);
+        }
+      } catch {
+        cleanup();
+        if (!rawResponse.destroyed) {
+          rawResponse.destroy();
+        }
+      }
+    };
+
     const clientConn: JamClientConnection = {
       connectionId,
       sessionId,
       userId,
       send: (payload: JamEventPayload) => {
-        if (!rawResponse.writableEnded && !rawResponse.destroyed) {
-          rawResponse.write(formatJamSseEvent(payload));
-        }
+        writeSerialized(formatJamSseEvent(payload));
       },
+      sendSerialized: writeSerialized,
       close: () => {
         if (!rawResponse.writableEnded && !rawResponse.destroyed) {
           rawResponse.end();
@@ -568,34 +678,6 @@ export class JamSessionManager {
       );
     }
 
-    let cleanedUp = false;
-    const cleanup = (): void => {
-      if (cleanedUp) return;
-      cleanedUp = true;
-
-      const map = this.connectionsBySession.get(sessionId);
-      if (map) {
-        map.delete(connectionId);
-        if (map.size === 0) {
-          this.connectionsBySession.delete(sessionId);
-        }
-      }
-
-      const currentSession = this.repos.jams.getSessionById(sessionId, {
-        connectedUserIds: this.getConnectedUserIds(sessionId),
-        nowMs: this.nowFn(),
-      });
-      if (currentSession && currentSession.status === 'active') {
-        this.broadcastToSession(sessionId, {
-          type: 'jam:participants',
-          sessionId,
-          hostUserId: currentSession.hostUserId,
-          hostUsername: currentSession.hostUsername,
-          participants: currentSession.participants,
-        });
-      }
-    };
-
     rawResponse.on('close', cleanup);
     rawResponse.on('error', cleanup);
     return cleanup;
@@ -605,53 +687,75 @@ export class JamSessionManager {
     const nowMs = this.nowFn();
     for (const [sessionId, conns] of this.connectionsBySession.entries()) {
       if (conns.size === 0) continue;
-      const connectedUsers = this.getConnectedUserIds(sessionId);
-      let session = this.repos.jams.getSessionById(sessionId, {
-        connectedUserIds: connectedUsers,
-        nowMs,
-      });
-      if (!session || session.status !== 'active') {
+      const snapshot = this.repos.jams.getSessionSyncSnapshot(sessionId);
+      if (!snapshot || snapshot.status !== 'active') {
+        this.terminalRevisionBySession.delete(sessionId);
         this.closeSessionConnections(sessionId, 'session_inactive');
         continue;
       }
 
-      // Auto-advance if current track finished playing and there is a next track
+      const currentPositionMs = computeAuthoritativeJamPositionMs(
+        {
+          isPlaying: snapshot.isPlaying,
+          basePositionMs: snapshot.basePositionMs,
+          anchorServerTimeMs: snapshot.anchorServerTimeMs,
+          playbackRate: snapshot.playbackRate,
+          trackDurationMs: snapshot.currentTrackDurationMs,
+        },
+        nowMs,
+      );
+
+      // Auto-advance only when the current track reaches completion
       if (
-        session.isPlaying &&
-        session.currentTrack &&
-        session.currentTrack.durationMs > 0 &&
-        session.currentPositionMs >= session.currentTrack.durationMs
+        snapshot.isPlaying &&
+        snapshot.currentTrackId !== null &&
+        snapshot.currentTrackDurationMs !== null &&
+        snapshot.currentTrackDurationMs > 0 &&
+        currentPositionMs >= snapshot.currentTrackDurationMs &&
+        this.terminalRevisionBySession.get(sessionId) !== snapshot.revision
       ) {
-        if (session.currentIndex + 1 < session.queueTrackIds.length) {
-          session = this.repos.jams.applyControlAction({
+        const connectedUsers = this.getConnectedUserIds(sessionId);
+        const fullSession = this.repos.jams.getSessionById(sessionId, {
+          connectedUserIds: connectedUsers,
+          nowMs,
+        });
+        if (!fullSession || fullSession.status !== 'active') {
+          this.terminalRevisionBySession.delete(sessionId);
+          this.closeSessionConnections(sessionId, 'session_inactive');
+          continue;
+        }
+        if (fullSession.currentIndex + 1 < fullSession.queueTrackIds.length) {
+          const advanced = this.repos.jams.applyControlAction({
             sessionId,
-            actorUserId: session.hostUserId,
+            actorUserId: fullSession.hostUserId,
             control: { action: 'next' },
             connectedUserIds: connectedUsers,
             nowMs,
           });
+          this.terminalRevisionBySession.delete(sessionId);
           this.broadcastToSession(sessionId, {
             type: 'jam:state',
-            session,
+            session: advanced,
             actorUserId: null,
             reason: 'auto_advance',
           });
           continue;
         }
+        this.terminalRevisionBySession.set(sessionId, snapshot.revision);
       }
 
       this.broadcastToSession(sessionId, {
         type: 'jam:sync',
-        sessionId: session.id,
-        revision: session.revision,
-        currentTrackId: session.currentTrackId,
-        currentIndex: session.currentIndex,
-        isPlaying: session.isPlaying,
-        basePositionMs: session.basePositionMs,
-        anchorServerTimeMs: session.anchorServerTimeMs,
-        currentPositionMs: session.currentPositionMs,
-        serverTimeMs: session.serverTimeMs,
-        playbackRate: session.playbackRate,
+        sessionId: snapshot.id,
+        revision: snapshot.revision,
+        currentTrackId: snapshot.currentTrackId,
+        currentIndex: snapshot.currentIndex,
+        isPlaying: snapshot.isPlaying,
+        basePositionMs: snapshot.basePositionMs,
+        anchorServerTimeMs: snapshot.anchorServerTimeMs,
+        currentPositionMs,
+        serverTimeMs: nowMs,
+        playbackRate: snapshot.playbackRate,
       });
     }
   }
@@ -662,19 +766,24 @@ export class JamSessionManager {
     excludeConnectionId?: string,
   ): void {
     const conns = this.connectionsBySession.get(sessionId);
-    if (!conns) return;
-    for (const [connId, conn] of conns.entries()) {
+    if (!conns || conns.size === 0) return;
+    const serialized = formatJamSseEvent(payload);
+    for (const [connId, conn] of [...conns.entries()]) {
       if (excludeConnectionId && connId === excludeConnectionId) {
         continue;
       }
-      conn.send(payload);
+      if (conn.sendSerialized) {
+        conn.sendSerialized(serialized);
+      } else {
+        conn.send(payload);
+      }
     }
   }
 
   public disconnectUserConnections(sessionId: string, userId: string): void {
     const conns = this.connectionsBySession.get(sessionId);
     if (!conns) return;
-    for (const [connId, conn] of conns.entries()) {
+    for (const [connId, conn] of [...conns.entries()]) {
       if (conn.userId === userId) {
         conns.delete(connId);
         conn.close();
@@ -693,8 +802,13 @@ export class JamSessionManager {
       sessionId,
       reason,
     };
-    for (const conn of conns.values()) {
-      conn.send(closedPayload);
+    const serialized = formatJamSseEvent(closedPayload);
+    for (const conn of [...conns.values()]) {
+      if (conn.sendSerialized) {
+        conn.sendSerialized(serialized);
+      } else {
+        conn.send(closedPayload);
+      }
       conn.close();
     }
     this.connectionsBySession.delete(sessionId);
@@ -702,6 +816,8 @@ export class JamSessionManager {
 
   public shutdown(): void {
     this.stopHeartbeat();
+    this.terminalRevisionBySession.clear();
+    this.partyGuestAccessByCode.clear();
     for (const [sessionId, conns] of this.connectionsBySession.entries()) {
       for (const conn of conns.values()) {
         conn.close();

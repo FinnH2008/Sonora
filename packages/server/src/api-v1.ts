@@ -1,41 +1,86 @@
 import type { FastifyInstance } from 'fastify';
 import {
   BackgroundAnalysisManager,
+  BackgroundEnrichmentManager,
   BackgroundScanManager,
 } from '@sonora/scanner';
 import { registerAdminRoutes } from './api-v1/admin-routes.js';
 import { registerCatalogAndCoverRoutes } from './api-v1/catalog-routes.js';
+import { registerCollectionsRoutes } from './api-v1/collections-routes.js';
 import { registerJamAndPartyRoutes } from './api-v1/jam-routes.js';
 import { registerPlaylistsAndDiscoveryRoutes } from './api-v1/playlists-routes.js';
 import {
   type ApiV1RouteContext,
-  paginateSortedItems,
   type RegisterApiV1RoutesOptions,
   resolveCoverVariantPath,
 } from './api-v1/shared.js';
 import { registerUserMediaRoutes } from './api-v1/user-media-routes.js';
 import { JamSessionManager } from './jam.js';
+import { validateAndResolveExternalUrl } from './url-guard.js';
+import { createWebhookDispatcher, type WebhookDispatcher } from './webhooks.js';
 
-export {
-  paginateSortedItems,
-  type RegisterApiV1RoutesOptions,
-  resolveCoverVariantPath,
-};
+export { type RegisterApiV1RoutesOptions, resolveCoverVariantPath };
 
 export function registerApiV1Routes(
   app: FastifyInstance,
   options: RegisterApiV1RoutesOptions,
 ): {
   scanManager: BackgroundScanManager;
+  enrichmentManager: BackgroundEnrichmentManager | undefined;
   analysisManager: BackgroundAnalysisManager;
   jamManager: JamSessionManager;
 } {
   const { config, repos, authenticateRequest, requireAuth, requireAdmin } =
     options;
 
+  const ownsWebhookDispatcher =
+    options.webhookDispatcher === undefined && options.db !== undefined;
+  const webhookDispatcher: WebhookDispatcher =
+    options.webhookDispatcher ??
+    (options.db !== undefined
+      ? createWebhookDispatcher({ db: options.db, logger: app.log })
+      : {
+          dispatch: () => undefined,
+          validateTargetUrl: (rawUrl: string) =>
+            validateAndResolveExternalUrl(rawUrl, { label: 'Webhook URL' }),
+          close: async () => undefined,
+        });
+
+  const analysisManagerRef: { current?: BackgroundAnalysisManager } = {};
+
+  const enrichmentManager =
+    options.enrichmentManager ??
+    (options.db !== undefined
+      ? new BackgroundEnrichmentManager({
+          db: options.db,
+          coverCacheDir: config.COVER_CACHE_DIR,
+          onLibraryEnriched: () => {
+            const activeAnalyzer = analysisManagerRef.current;
+            if (
+              activeAnalyzer?.isEnabled() &&
+              repos.audioFeatures.getCounts().pendingTracks > 0
+            ) {
+              void activeAnalyzer.start().catch((err: unknown) => {
+                app.log.warn(
+                  { err },
+                  'Post-enrichment background audio analysis failed',
+                );
+              });
+            }
+          },
+          logger: app.log,
+        })
+      : undefined);
+
   const scanManager =
     options.scanManager ??
-    new BackgroundScanManager(repos, config.COVER_CACHE_DIR);
+    new BackgroundScanManager(repos, {
+      coverCacheDir: config.COVER_CACHE_DIR,
+      ...(enrichmentManager !== undefined ? { enrichmentManager } : {}),
+      onScanCompleted: (run) => {
+        webhookDispatcher.dispatch('scan.completed', { scanRun: run });
+      },
+    });
 
   const analysisManager =
     options.analysisManager ??
@@ -44,6 +89,7 @@ export function registerApiV1Routes(
       throttleMs: config.AUDIO_ANALYSIS_THROTTLE_MS,
       essentiaBinaryPath: config.ESSENTIA_BINARY_PATH,
     });
+  analysisManagerRef.current = analysisManager;
 
   const jamManager = options.jamManager ?? new JamSessionManager({ repos });
   jamManager.startHeartbeat();
@@ -57,6 +103,8 @@ export function registerApiV1Routes(
     await Promise.allSettled([
       analysisManager.shutdown(),
       scanManager.shutdown(),
+      ...(enrichmentManager !== undefined ? [enrichmentManager.close()] : []),
+      ...(ownsWebhookDispatcher ? [webhookDispatcher.close()] : []),
     ]);
   });
 
@@ -81,15 +129,21 @@ export function registerApiV1Routes(
     requireAuth,
     requireAdmin,
     scanManager,
+    ...(enrichmentManager !== undefined ? { enrichmentManager } : {}),
     analysisManager,
     jamManager,
     ...(options.librarySync !== undefined
       ? { librarySync: options.librarySync }
       : {}),
+    webhookDispatcher,
+    ...(options.dlnaController !== undefined
+      ? { dlnaController: options.dlnaController }
+      : {}),
     ensureCatalogAnalyzedIfIdle,
   };
 
   registerCatalogAndCoverRoutes(ctx);
+  registerCollectionsRoutes(ctx);
   registerPlaylistsAndDiscoveryRoutes(ctx);
   registerUserMediaRoutes(ctx);
   registerJamAndPartyRoutes(ctx);
@@ -97,6 +151,7 @@ export function registerApiV1Routes(
 
   return {
     scanManager,
+    enrichmentManager,
     analysisManager,
     jamManager,
   };

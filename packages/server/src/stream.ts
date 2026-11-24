@@ -13,11 +13,13 @@ import {
   ValidationError,
 } from '@sonora/core';
 import type { SonoraRepositories } from '@sonora/db';
+import type { BackgroundEnrichmentManager } from '@sonora/scanner';
 import type { AuthContext } from './auth.js';
 import {
   BoundedRenderQueue,
   EffectRenderCache,
   EffectRenderManager,
+  type RenderTrackFormat,
 } from './effect-render.js';
 import {
   AsyncSemaphore,
@@ -28,6 +30,24 @@ import {
   TranscodeCache,
   type TranscodeFormat,
 } from './transcode.js';
+
+export function buildAttachmentContentDisposition(rawFilename: string): string {
+  const cleaned = Array.from(rawFilename, (ch) => {
+    const code = ch.charCodeAt(0);
+    return code < 32 || code === 127 ? ' ' : ch;
+  })
+    .join('')
+    .trim();
+  const safeName = cleaned.length > 0 ? cleaned : 'download';
+  const asciiFallback = safeName
+    .replace(/["\\]/g, '_')
+    .replace(/[^\x20-\x7e]/g, '_');
+  const encoded = encodeURIComponent(safeName).replace(
+    /['()*!]/g,
+    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encoded}`;
+}
 
 export interface ByteRange {
   start: number;
@@ -138,29 +158,15 @@ export function resolveAudioContentType(
   }
 }
 
-/**
- * Serves an audio file with HTTP Range (206), conditional caching (304),
- * and HEAD support.
- */
-export function serveSeekableAudioFile(
+function sendSeekableFileWithStat(
   request: FastifyRequest,
   reply: FastifyReply,
   filePath: string,
+  stat: fs.Stats,
   contentType: string,
   etagValue: string,
   mtimeMs: number,
-  onMissing?: () => never,
 ): FastifyReply {
-  let stat: fs.Stats;
-  try {
-    stat = fs.statSync(filePath);
-  } catch {
-    if (onMissing) {
-      onMissing();
-    }
-    throw new NotFoundError('Audio file is missing on disk');
-  }
-
   const totalSize = stat.size;
   const lastModifiedDate = new Date(Math.floor(mtimeMs));
   const lastModifiedHttp = lastModifiedDate.toUTCString();
@@ -221,6 +227,70 @@ export function serveSeekableAudioFile(
 
   const sliceStream = fs.createReadStream(filePath, { start, end });
   return reply.status(206).send(sliceStream);
+}
+
+/**
+ * Serves an audio file with HTTP Range (206), conditional caching (304),
+ * and HEAD support.
+ */
+export function serveSeekableAudioFile(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  filePath: string,
+  contentType: string,
+  etagValue: string,
+  mtimeMs: number,
+  onMissing?: () => never,
+): FastifyReply {
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(filePath);
+  } catch {
+    if (onMissing) {
+      onMissing();
+    }
+    throw new NotFoundError('Audio file is missing on disk');
+  }
+
+  return sendSeekableFileWithStat(
+    request,
+    reply,
+    filePath,
+    stat,
+    contentType,
+    etagValue,
+    mtimeMs,
+  );
+}
+
+export async function serveSeekableAudioFileAsync(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  filePath: string,
+  contentType: string,
+  etagValue: string,
+  mtimeMs: number,
+  onMissing?: () => never,
+): Promise<FastifyReply> {
+  let stat: fs.Stats;
+  try {
+    stat = await fs.promises.stat(filePath);
+  } catch {
+    if (onMissing) {
+      onMissing();
+    }
+    throw new NotFoundError('Audio file is missing on disk');
+  }
+
+  return sendSeekableFileWithStat(
+    request,
+    reply,
+    filePath,
+    stat,
+    contentType,
+    etagValue,
+    mtimeMs,
+  );
 }
 
 export function verifySafeLibraryFilePath(
@@ -295,8 +365,329 @@ const StreamQuerySchema = z.object({
     .optional()
     .default('raw'),
   maxBitrate: z.coerce.number().int().min(32).max(9216).optional(),
+  download: z
+    .enum(['true', 'false', '1', '0', ''])
+    .optional()
+    .transform((val) => val === 'true' || val === '1'),
   apiKey: z.string().optional(),
 });
+
+function triggerPriorityEnrichment(
+  enrichmentManager: BackgroundEnrichmentManager | undefined,
+  track: Track,
+): void {
+  if (!enrichmentManager || track.metadataStatus !== 'discovered') {
+    return;
+  }
+  try {
+    void Promise.resolve(enrichmentManager.prioritizeTrack(track.id)).catch(
+      () => {
+        // Best-effort priority metadata enrichment
+      },
+    );
+  } catch {
+    // Best-effort priority metadata enrichment
+  }
+}
+
+export interface ServeTrackStreamParams {
+  request: FastifyRequest;
+  reply: FastifyReply;
+  track: Track;
+  safeFilePath: string;
+  requestedFormat: string;
+  maxBitrate?: number | undefined;
+  download?: boolean | undefined;
+  transcodeCache: TranscodeCache;
+  transcodeSemaphore: AsyncSemaphore;
+  ffmpegBinary?: string | undefined;
+  activeLiveTranscodes: Set<LiveTranscodeHandle>;
+  enrichmentManager?: BackgroundEnrichmentManager | undefined;
+  onFileMissing?: (() => never) | undefined;
+}
+
+export async function serveTrackStream(
+  params: ServeTrackStreamParams,
+): Promise<FastifyReply> {
+  const {
+    request,
+    reply,
+    track,
+    safeFilePath,
+    requestedFormat,
+    maxBitrate,
+    download = false,
+    transcodeCache,
+    transcodeSemaphore,
+    ffmpegBinary = 'ffmpeg',
+    activeLiveTranscodes,
+    enrichmentManager,
+    onFileMissing,
+  } = params;
+
+  if (request.method !== 'HEAD') {
+    triggerPriorityEnrichment(enrichmentManager, track);
+  }
+
+  applyReplayGainHeaders(reply, track);
+
+  const normalizedBitrate =
+    maxBitrate !== undefined && maxBitrate > 0 ? maxBitrate : undefined;
+  const hasLossyBitrateCap =
+    normalizedBitrate !== undefined && normalizedBitrate < 1411;
+  const isSourceLossless = track.codec === 'flac' || track.codec === 'wav';
+  const isDirectPassThrough =
+    requestedFormat === 'flac' ||
+    requestedFormat === 'hires' ||
+    (requestedFormat === 'raw' && !hasLossyBitrateCap) ||
+    (normalizedBitrate !== undefined && normalizedBitrate >= 1411);
+
+  if (isDirectPassThrough) {
+    const contentType = resolveAudioContentType(track.codec, safeFilePath);
+    const etag = `"${track.fileHashSha256}-${String(track.fileSizeBytes)}"`;
+    reply.header(
+      'X-Sonora-Stream-Quality',
+      isSourceLossless ? 'Hi-Res-Lossless' : 'Direct-Play',
+    );
+    if (download) {
+      reply.header(
+        'Content-Disposition',
+        buildAttachmentContentDisposition(path.basename(safeFilePath)),
+      );
+    }
+    return serveSeekableAudioFileAsync(
+      request,
+      reply,
+      safeFilePath,
+      contentType,
+      etag,
+      track.fileMtimeMs,
+      onFileMissing,
+    );
+  }
+
+  const transcodeFormat: TranscodeFormat =
+    requestedFormat === 'opus' ||
+    requestedFormat === 'aac' ||
+    requestedFormat === 'mp3'
+      ? requestedFormat
+      : 'mp3';
+  const bitrateKbps = normalizeTranscodeBitrate(
+    transcodeFormat,
+    normalizedBitrate,
+  );
+  const profile = TRANSCODE_PROFILES[transcodeFormat];
+  const cacheKey = transcodeCache.computeKey(
+    track.fileHashSha256,
+    transcodeFormat,
+    bitrateKbps,
+  );
+
+  if (download) {
+    const baseName =
+      path.basename(safeFilePath, path.extname(safeFilePath)) || 'track';
+    reply.header(
+      'Content-Disposition',
+      buildAttachmentContentDisposition(`${baseName}.${profile.extension}`),
+    );
+  }
+
+  const cachedHit = transcodeCache.get(cacheKey);
+  if (cachedHit) {
+    reply.header('X-Sonora-Transcode-Cache', 'HIT');
+    reply.header('X-Sonora-Transcode-Bitrate', String(bitrateKbps));
+    const etag = `"tc-${cacheKey}-${String(cachedHit.sizeBytes)}"`;
+    return serveSeekableAudioFileAsync(
+      request,
+      reply,
+      cachedHit.filePath,
+      profile.contentType,
+      etag,
+      cachedHit.mtimeMs,
+      onFileMissing,
+    );
+  }
+
+  reply.header('X-Sonora-Transcode-Cache', 'MISS');
+  reply.header('X-Sonora-Transcode-Bitrate', String(bitrateKbps));
+  reply.header('Content-Type', profile.contentType);
+  reply.header('Cache-Control', 'no-store');
+
+  if (request.method === 'HEAD') {
+    return reply.status(200).send();
+  }
+
+  const abortController = new AbortController();
+  const onDisconnect = (): void => {
+    abortController.abort();
+  };
+  request.raw.once('aborted', onDisconnect);
+  reply.raw.once('close', onDisconnect);
+
+  let liveHandle: LiveTranscodeHandle;
+  try {
+    liveHandle = await startLiveTranscode({
+      inputPath: safeFilePath,
+      fileSha256: track.fileHashSha256,
+      format: transcodeFormat,
+      bitrateKbps,
+      semaphore: transcodeSemaphore,
+      cache: transcodeCache,
+      ffmpegBinary,
+      signal: abortController.signal,
+    });
+  } catch (err) {
+    request.raw.removeListener('aborted', onDisconnect);
+    reply.raw.removeListener('close', onDisconnect);
+    throw err;
+  }
+
+  activeLiveTranscodes.add(liveHandle);
+  liveHandle.stream.once('close', () => {
+    activeLiveTranscodes.delete(liveHandle);
+    request.raw.removeListener('aborted', onDisconnect);
+    reply.raw.removeListener('close', onDisconnect);
+  });
+
+  return reply.status(200).send(liveHandle.stream);
+}
+
+export interface ServeTrackEffectRenderParams {
+  request: FastifyRequest;
+  reply: FastifyReply;
+  track: Track;
+  safeFilePath: string;
+  userId: string;
+  presetParam: string;
+  format: RenderTrackFormat;
+  bitrate?: number | undefined;
+  intensity?: number | undefined;
+  download?: boolean | undefined;
+  effectRenderManager: EffectRenderManager;
+  enrichmentManager?: BackgroundEnrichmentManager | undefined;
+  onFileMissing?: (() => never) | undefined;
+}
+
+export async function serveTrackEffectRender(
+  params: ServeTrackEffectRenderParams,
+): Promise<FastifyReply> {
+  const {
+    request,
+    reply,
+    track,
+    safeFilePath,
+    userId,
+    presetParam,
+    format,
+    bitrate,
+    intensity = 1,
+    download = false,
+    effectRenderManager,
+    enrichmentManager,
+    onFileMissing,
+  } = params;
+
+  if (request.method === 'HEAD') {
+    const probed = effectRenderManager.probeCachedRender({
+      track,
+      userId,
+      presetParam,
+      format,
+      requestedBitrateKbps: bitrate,
+      intensity,
+    });
+
+    const adjustedDurationSec =
+      track.durationMs /
+      1000 /
+      Math.max(0.25, probed.filterPlan.effectivePlaybackRate);
+    reply.header('X-Sonora-Duration-Seconds', adjustedDurationSec.toFixed(3));
+    reply.header('X-Sonora-Render-Cache', probed.cacheStatus);
+    reply.header('X-Sonora-Render-Preset', probed.resolvedPreset.presetKey);
+    reply.header('X-Sonora-Render-Format', probed.extension);
+    reply.header(
+      'X-Sonora-Effective-Rate',
+      probed.filterPlan.effectivePlaybackRate.toFixed(3),
+    );
+    if (probed.bitrateKbps !== null) {
+      reply.header('X-Sonora-Render-Bitrate', String(probed.bitrateKbps));
+    }
+    if (download) {
+      reply.header(
+        'Content-Disposition',
+        buildAttachmentContentDisposition(probed.downloadFilename),
+      );
+    }
+
+    if (probed.hit) {
+      const etag = `"fx-${probed.cacheKey}-${String(probed.hit.sizeBytes)}"`;
+      return serveSeekableAudioFileAsync(
+        request,
+        reply,
+        probed.hit.filePath,
+        probed.contentType,
+        etag,
+        probed.hit.mtimeMs,
+        onFileMissing,
+      );
+    }
+
+    reply.header('Content-Type', probed.contentType);
+    reply.header('Cache-Control', 'no-store');
+    return reply.status(200).send();
+  }
+
+  triggerPriorityEnrichment(enrichmentManager, track);
+
+  const rendered = await effectRenderManager.renderTrack({
+    track,
+    safeInputPath: safeFilePath,
+    userId,
+    presetParam,
+    format,
+    requestedBitrateKbps: bitrate,
+    intensity,
+  });
+
+  if (rendered.ephemeral) {
+    reply.raw.once('close', () => {
+      effectRenderManager.releaseEphemeralFile(rendered);
+    });
+  }
+
+  const adjustedDurationSec =
+    track.durationMs /
+    1000 /
+    Math.max(0.25, rendered.filterPlan.effectivePlaybackRate);
+  reply.header('X-Sonora-Duration-Seconds', adjustedDurationSec.toFixed(3));
+  reply.header('X-Sonora-Render-Cache', rendered.cacheStatus);
+  reply.header('X-Sonora-Render-Preset', rendered.resolvedPreset.presetKey);
+  reply.header('X-Sonora-Render-Format', rendered.extension);
+  reply.header(
+    'X-Sonora-Effective-Rate',
+    rendered.filterPlan.effectivePlaybackRate.toFixed(3),
+  );
+  if (rendered.bitrateKbps !== null) {
+    reply.header('X-Sonora-Render-Bitrate', String(rendered.bitrateKbps));
+  }
+  if (download) {
+    reply.header(
+      'Content-Disposition',
+      buildAttachmentContentDisposition(rendered.downloadFilename),
+    );
+  }
+
+  const etag = `"fx-${rendered.cacheKey}-${String(rendered.sizeBytes)}"`;
+  return serveSeekableAudioFileAsync(
+    request,
+    reply,
+    rendered.filePath,
+    rendered.contentType,
+    etag,
+    rendered.mtimeMs,
+    onFileMissing,
+  );
+}
 
 export interface RegisterStreamRoutesOptions {
   config: EnvConfig;
@@ -308,6 +699,8 @@ export interface RegisterStreamRoutesOptions {
   effectRenderCache?: EffectRenderCache;
   effectRenderQueue?: BoundedRenderQueue;
   effectRenderManager?: EffectRenderManager;
+  enrichmentManager?: BackgroundEnrichmentManager;
+  activeLiveTranscodes?: Set<LiveTranscodeHandle>;
   ffmpegBinary?: string;
 }
 
@@ -318,12 +711,14 @@ export function registerStreamRoutes(
   transcodeCache: TranscodeCache;
   transcodeSemaphore: AsyncSemaphore;
   effectRenderManager: EffectRenderManager;
+  activeLiveTranscodes: Set<LiveTranscodeHandle>;
 } {
   const {
     config,
     repos,
     requireAuth,
     authenticateRequest,
+    enrichmentManager,
     ffmpegBinary = 'ffmpeg',
   } = options;
 
@@ -358,7 +753,8 @@ export function registerStreamRoutes(
       ffmpegBinary,
     });
 
-  const activeLiveTranscodes = new Set<LiveTranscodeHandle>();
+  const activeLiveTranscodes =
+    options.activeLiveTranscodes ?? new Set<LiveTranscodeHandle>();
 
   app.addHook('preClose', async () => {
     for (const handle of activeLiveTranscodes) {
@@ -379,121 +775,39 @@ export function registerStreamRoutes(
       );
     }
 
+    const authUser = authenticateRequest
+      ? authenticateRequest(request).user
+      : null;
+
     const track = repos.catalog.getActiveEnabledTrackById(
       request.params.trackId,
     );
-
+    if (authUser) {
+      const allowed = repos.users.getEffectiveAllowedLibraryIds(authUser);
+      if (allowed !== null && !allowed.includes(track.libraryId)) {
+        throw new ForbiddenError('Access to track library is forbidden');
+      }
+    }
     const library = repos.libraries.getLibraryById(track.libraryId);
     const safeFilePath = verifySafeLibraryFilePath(
       track.filePath,
       library.rootPath,
     );
 
-    applyReplayGainHeaders(reply, track);
-
-    const requestedFormat = parsedQuery.data.format;
-    const requestedBitrate = parsedQuery.data.maxBitrate;
-    const hasLossyBitrateCap =
-      requestedBitrate !== undefined && requestedBitrate < 1411;
-    const isSourceLossless = track.codec === 'flac' || track.codec === 'wav';
-    const isDirectPassThrough =
-      requestedFormat === 'flac' ||
-      requestedFormat === 'hires' ||
-      (requestedFormat === 'raw' && !hasLossyBitrateCap) ||
-      (requestedBitrate !== undefined && requestedBitrate >= 1411);
-
-    if (isDirectPassThrough) {
-      const contentType = resolveAudioContentType(track.codec, safeFilePath);
-      const etag = `"${track.fileHashSha256}-${String(track.fileSizeBytes)}"`;
-      reply.header(
-        'X-Sonora-Stream-Quality',
-        isSourceLossless ? 'Hi-Res-Lossless' : 'Direct-Play',
-      );
-      return serveSeekableAudioFile(
-        request,
-        reply,
-        safeFilePath,
-        contentType,
-        etag,
-        track.fileMtimeMs,
-      );
-    }
-
-    const transcodeFormat: TranscodeFormat =
-      requestedFormat === 'opus' ||
-      requestedFormat === 'aac' ||
-      requestedFormat === 'mp3'
-        ? requestedFormat
-        : 'mp3';
-    const bitrateKbps = normalizeTranscodeBitrate(
-      transcodeFormat,
-      parsedQuery.data.maxBitrate,
-    );
-    const profile = TRANSCODE_PROFILES[transcodeFormat];
-    const cacheKey = transcodeCache.computeKey(
-      track.fileHashSha256,
-      transcodeFormat,
-      bitrateKbps,
-    );
-
-    // Check on-disk LRU transcode cache first
-    const cachedHit = transcodeCache.get(cacheKey);
-    if (cachedHit) {
-      reply.header('X-Sonora-Transcode-Cache', 'HIT');
-      reply.header('X-Sonora-Transcode-Bitrate', String(bitrateKbps));
-      const etag = `"tc-${cacheKey}-${String(cachedHit.sizeBytes)}"`;
-      return serveSeekableAudioFile(
-        request,
-        reply,
-        cachedHit.filePath,
-        profile.contentType,
-        etag,
-        cachedHit.mtimeMs,
-      );
-    }
-
-    reply.header('X-Sonora-Transcode-Cache', 'MISS');
-    reply.header('X-Sonora-Transcode-Bitrate', String(bitrateKbps));
-    reply.header('Content-Type', profile.contentType);
-    reply.header('Cache-Control', 'no-store');
-
-    if (request.method === 'HEAD') {
-      return reply.status(200).send();
-    }
-
-    const abortController = new AbortController();
-    const onDisconnect = (): void => {
-      abortController.abort();
-    };
-    request.raw.once('aborted', onDisconnect);
-    reply.raw.once('close', onDisconnect);
-
-    let liveHandle: LiveTranscodeHandle;
-    try {
-      liveHandle = await startLiveTranscode({
-        inputPath: safeFilePath,
-        fileSha256: track.fileHashSha256,
-        format: transcodeFormat,
-        bitrateKbps,
-        semaphore: transcodeSemaphore,
-        cache: transcodeCache,
-        ffmpegBinary,
-        signal: abortController.signal,
-      });
-    } catch (err) {
-      request.raw.removeListener('aborted', onDisconnect);
-      reply.raw.removeListener('close', onDisconnect);
-      throw err;
-    }
-
-    activeLiveTranscodes.add(liveHandle);
-    liveHandle.stream.once('close', () => {
-      activeLiveTranscodes.delete(liveHandle);
-      request.raw.removeListener('aborted', onDisconnect);
-      reply.raw.removeListener('close', onDisconnect);
+    return serveTrackStream({
+      request,
+      reply,
+      track,
+      safeFilePath,
+      requestedFormat: parsedQuery.data.format,
+      maxBitrate: parsedQuery.data.maxBitrate,
+      download: parsedQuery.data.download,
+      transcodeCache,
+      transcodeSemaphore,
+      ffmpegBinary,
+      activeLiveTranscodes,
+      enrichmentManager,
     });
-
-    return reply.status(200).send(liveHandle.stream);
   }
 
   async function handleRenderTrackRequest(
@@ -513,109 +827,32 @@ export function registerStreamRoutes(
     const userId = authUser?.id ?? 'anonymous';
 
     const track = repos.catalog.getActiveEnabledTrackById(request.params.id);
-
+    if (authUser) {
+      const allowed = repos.users.getEffectiveAllowedLibraryIds(authUser);
+      if (allowed !== null && !allowed.includes(track.libraryId)) {
+        throw new ForbiddenError('Access to track library is forbidden');
+      }
+    }
     const library = repos.libraries.getLibraryById(track.libraryId);
     const safeFilePath = verifySafeLibraryFilePath(
       track.filePath,
       library.rootPath,
     );
 
-    if (request.method === 'HEAD') {
-      const probed = effectRenderManager.probeCachedRender({
-        track,
-        userId,
-        presetParam: parsedQuery.data.preset,
-        format: parsedQuery.data.format,
-        requestedBitrateKbps: parsedQuery.data.bitrate,
-        intensity: parsedQuery.data.intensity,
-      });
-
-      const adjustedDurationSec =
-        track.durationMs /
-        1000 /
-        Math.max(0.25, probed.filterPlan.effectivePlaybackRate);
-      reply.header('X-Sonora-Duration-Seconds', adjustedDurationSec.toFixed(3));
-      reply.header('X-Sonora-Render-Cache', probed.cacheStatus);
-      reply.header('X-Sonora-Render-Preset', probed.resolvedPreset.presetKey);
-      reply.header('X-Sonora-Render-Format', probed.extension);
-      reply.header(
-        'X-Sonora-Effective-Rate',
-        probed.filterPlan.effectivePlaybackRate.toFixed(3),
-      );
-      if (probed.bitrateKbps !== null) {
-        reply.header('X-Sonora-Render-Bitrate', String(probed.bitrateKbps));
-      }
-      if (parsedQuery.data.download) {
-        reply.header(
-          'Content-Disposition',
-          `attachment; filename="${probed.downloadFilename}"`,
-        );
-      }
-
-      if (probed.hit) {
-        const etag = `"fx-${probed.cacheKey}-${String(probed.hit.sizeBytes)}"`;
-        return serveSeekableAudioFile(
-          request,
-          reply,
-          probed.hit.filePath,
-          probed.contentType,
-          etag,
-          probed.hit.mtimeMs,
-        );
-      }
-
-      reply.header('Content-Type', probed.contentType);
-      reply.header('Cache-Control', 'no-store');
-      return reply.status(200).send();
-    }
-
-    const rendered = await effectRenderManager.renderTrack({
+    return serveTrackEffectRender({
+      request,
+      reply,
       track,
-      safeInputPath: safeFilePath,
+      safeFilePath,
       userId,
       presetParam: parsedQuery.data.preset,
       format: parsedQuery.data.format,
-      requestedBitrateKbps: parsedQuery.data.bitrate,
+      bitrate: parsedQuery.data.bitrate,
       intensity: parsedQuery.data.intensity,
+      download: parsedQuery.data.download,
+      effectRenderManager,
+      enrichmentManager,
     });
-
-    if (rendered.ephemeral) {
-      reply.raw.once('close', () => {
-        effectRenderManager.releaseEphemeralFile(rendered);
-      });
-    }
-
-    const adjustedDurationSec =
-      track.durationMs /
-      1000 /
-      Math.max(0.25, rendered.filterPlan.effectivePlaybackRate);
-    reply.header('X-Sonora-Duration-Seconds', adjustedDurationSec.toFixed(3));
-    reply.header('X-Sonora-Render-Cache', rendered.cacheStatus);
-    reply.header('X-Sonora-Render-Preset', rendered.resolvedPreset.presetKey);
-    reply.header('X-Sonora-Render-Format', rendered.extension);
-    reply.header(
-      'X-Sonora-Effective-Rate',
-      rendered.filterPlan.effectivePlaybackRate.toFixed(3),
-    );
-    if (rendered.bitrateKbps !== null) {
-      reply.header('X-Sonora-Render-Bitrate', String(rendered.bitrateKbps));
-    }
-    if (parsedQuery.data.download) {
-      reply.header(
-        'Content-Disposition',
-        `attachment; filename="${rendered.downloadFilename}"`,
-      );
-    }
-
-    const etag = `"fx-${rendered.cacheKey}-${String(rendered.sizeBytes)}"`;
-    return serveSeekableAudioFile(
-      request,
-      reply,
-      rendered.filePath,
-      rendered.contentType,
-      etag,
-      rendered.mtimeMs,
-    );
   }
 
   app.get<{ Params: { trackId: string } }>(
@@ -646,5 +883,6 @@ export function registerStreamRoutes(
     transcodeCache,
     transcodeSemaphore,
     effectRenderManager,
+    activeLiveTranscodes,
   };
 }

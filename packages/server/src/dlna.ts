@@ -1,0 +1,2672 @@
+import crypto from 'node:crypto';
+import dgram from 'node:dgram';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import type {
+  FastifyBaseLogger,
+  FastifyInstance,
+  FastifyReply,
+  FastifyRequest,
+} from 'fastify';
+import {
+  type Album,
+  type Artist,
+  type AudioCodec,
+  AudioCodecSchema,
+  DEFAULT_APP_NAME,
+  type DlnaStatusResponse,
+  type EnvConfig,
+  ForbiddenError,
+  isPrivateOrReservedIpAddress,
+  NotFoundError,
+  type Track,
+  type UpdateDlnaSettingsRequest,
+  ValidationError,
+} from '@sonora/core';
+import type { SonoraRepositories } from '@sonora/db';
+import type { BackgroundEnrichmentManager } from '@sonora/scanner';
+import { serveCoverArtReply } from './cover-http.js';
+import {
+  resolveAudioContentType,
+  serveTrackStream,
+  verifySafeLibraryFilePath,
+} from './stream.js';
+import type {
+  AsyncSemaphore,
+  LiveTranscodeHandle,
+  TranscodeCache,
+} from './transcode.js';
+
+const SSDP_MULTICAST_ADDR = '239.255.255.250';
+const SSDP_NOTIFY_INTERVAL_MS = 60_000;
+const DLNA_ORG_FLAGS = '01700000000000000000000000000000';
+
+const SETTING_DLNA_UDN = 'dlna.udn';
+const SETTING_DLNA_ENABLED = 'dlna.enabled';
+const SETTING_DLNA_LAN_ONLY = 'dlna.lan_only';
+const SETTING_DLNA_FRIENDLY_NAME = 'dlna.friendly_name';
+const SETTING_DLNA_ADVERTISE_HOST = 'dlna.advertise_host';
+
+const KNOWN_STREAM_EXTENSIONS = [
+  '.flac',
+  '.wav',
+  '.mp3',
+  '.m4a',
+  '.aac',
+  '.ogg',
+  '.opus',
+  '.aiff',
+  '.aif',
+  '.wv',
+  '.alac',
+] as const;
+
+const KNOWN_COVER_EXTENSIONS = ['.jpg', '.jpeg', '.webp', '.png'] as const;
+
+const CODEC_STREAM_EXTENSION: Record<AudioCodec, string> = {
+  flac: '.flac',
+  wav: '.wav',
+  mp3: '.mp3',
+  aac: '.m4a',
+  vorbis: '.ogg',
+  opus: '.opus',
+};
+
+const CODEC_DLNA_LABELS: Record<AudioCodec, string> = {
+  flac: 'FLAC',
+  wav: 'WAV',
+  mp3: 'MP3',
+  aac: 'AAC / ALAC',
+  vorbis: 'Ogg Vorbis',
+  opus: 'Opus',
+};
+
+const PROTOCOL_INFO_SOURCE_LIST = [
+  'http-get:*:audio/flac:*',
+  'http-get:*:audio/x-flac:*',
+  'http-get:*:audio/wav:*',
+  'http-get:*:audio/x-wav:*',
+  'http-get:*:audio/L16:*',
+  'http-get:*:audio/mpeg:DLNA.ORG_PN=MP3',
+  'http-get:*:audio/mp4:DLNA.ORG_PN=AAC_ISO',
+  'http-get:*:audio/aac:DLNA.ORG_PN=AAC_ADTS',
+  'http-get:*:audio/ogg:*',
+  'http-get:*:audio/opus:*',
+  'http-get:*:image/jpeg:DLNA.ORG_PN=JPEG_MED',
+  'http-get:*:image/webp:*',
+  'http-get:*:image/png:DLNA.ORG_PN=PNG_LRG',
+].join(',');
+
+export interface DlnaServerController {
+  start(): Promise<void>;
+  stop(): Promise<void>;
+  getStatus(requestOrigin?: string): DlnaStatusResponse;
+  updateSettings(
+    input: UpdateDlnaSettingsRequest,
+    actorUserId?: string | null,
+  ): Promise<DlnaStatusResponse>;
+  isEnabled(): boolean;
+}
+
+export interface RegisterDlnaOptions {
+  config: EnvConfig;
+  repos: SonoraRepositories;
+  transcodeCache: TranscodeCache;
+  transcodeSemaphore: AsyncSemaphore;
+  ffmpegBinary?: string | undefined;
+  activeLiveTranscodes: Set<LiveTranscodeHandle>;
+  enrichmentManager?: BackgroundEnrichmentManager | undefined;
+  logger?: FastifyBaseLogger | undefined;
+}
+
+interface EffectiveDlnaSettings {
+  enabled: boolean;
+  lanOnly: boolean;
+  friendlyName: string;
+  advertiseHost: string;
+}
+
+interface DidlBrowseResult {
+  containersXml: string[];
+  itemsXml: string[];
+  numberReturned: number;
+  totalMatches: number;
+}
+
+function escapeXml(value: string): string {
+  // Strip XML 1.0 illegal control characters while preserving tab/CR/LF
+  const sanitized = value.replace(
+    // eslint-disable-next-line no-control-regex
+    /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,
+    '',
+  );
+  return sanitized
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function decodeXmlEntities(value: string): string {
+  return value
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_match, dec: string) => {
+      const code = Number.parseInt(dec, 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&#x([0-9a-fA-F]+);/g, (_match, hex: string) => {
+      const code = Number.parseInt(hex, 16);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&amp;/g, '&');
+}
+
+function cleanIpAddress(rawIp: string): string {
+  let clean = rawIp.trim();
+  if (clean.startsWith('[') && clean.endsWith(']')) {
+    clean = clean.slice(1, -1);
+  }
+  const zoneIdx = clean.indexOf('%');
+  if (zoneIdx !== -1) {
+    clean = clean.slice(0, zoneIdx);
+  }
+  if (clean.toLowerCase().startsWith('::ffff:')) {
+    clean = clean.slice(7);
+  }
+  return clean;
+}
+
+function isAllowedLanClientIp(rawIp: string): boolean {
+  const clean = cleanIpAddress(rawIp);
+  if (!clean) {
+    return false;
+  }
+  if (clean === '127.0.0.1' || clean === '::1' || clean === 'localhost') {
+    return true;
+  }
+  if (net.isIP(clean) === 0) {
+    return false;
+  }
+  return isPrivateOrReservedIpAddress(clean);
+}
+
+function detectPrimaryLanIpv4(): string {
+  const interfaces = os.networkInterfaces();
+  const candidates: string[] = [];
+  for (const entries of Object.values(interfaces)) {
+    if (!entries) {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.internal && entry.family === 'IPv4' && entry.address) {
+        candidates.push(entry.address);
+      }
+    }
+  }
+  const privateCandidate = candidates.find((ip) =>
+    isPrivateOrReservedIpAddress(ip),
+  );
+  return privateCandidate ?? candidates[0] ?? '127.0.0.1';
+}
+
+function stripKnownExtension(
+  rawValue: string,
+  extensions: readonly string[],
+): string {
+  const lower = rawValue.toLowerCase();
+  for (const ext of extensions) {
+    if (lower.endsWith(ext) && rawValue.length > ext.length) {
+      return rawValue.slice(0, rawValue.length - ext.length);
+    }
+  }
+  return rawValue;
+}
+
+function resolveContentFeaturesValue(codec: AudioCodec): string {
+  const pnPrefix =
+    codec === 'mp3'
+      ? 'DLNA.ORG_PN=MP3;'
+      : codec === 'aac'
+        ? 'DLNA.ORG_PN=AAC_ISO;'
+        : '';
+  return `${pnPrefix}DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=${DLNA_ORG_FLAGS}`;
+}
+
+function resolveDidlProtocolInfo(codec: AudioCodec, mimeType: string): string {
+  return `http-get:*:${mimeType}:${resolveContentFeaturesValue(codec)}`;
+}
+
+function formatDlnaDuration(durationMs: number): string {
+  const totalSeconds = Math.max(0, Math.floor(durationMs / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const ms = Math.max(0, Math.floor(durationMs % 1000));
+  return `${String(hours)}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(ms).padStart(3, '0')}`;
+}
+
+function extractSoapTagValue(xmlBody: string, tagName: string): string | null {
+  const regex = new RegExp(
+    `<(?:[a-zA-Z0-9_-]+:)?${tagName}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/(?:[a-zA-Z0-9_-]+:)?${tagName}>`,
+    'i',
+  );
+  const match = regex.exec(xmlBody);
+  if (!match || match[1] === undefined) {
+    return null;
+  }
+  return decodeXmlEntities(match[1].trim());
+}
+
+function extractSoapAction(
+  headerValue: string | string[] | undefined,
+  xmlBody: string,
+): string {
+  const rawHeader = Array.isArray(headerValue) ? headerValue[0] : headerValue;
+  if (rawHeader) {
+    const cleaned = rawHeader.replace(/["']/g, '').trim();
+    const hashIdx = cleaned.lastIndexOf('#');
+    if (hashIdx !== -1 && hashIdx + 1 < cleaned.length) {
+      return cleaned.slice(hashIdx + 1);
+    }
+    if (cleaned.length > 0) {
+      return cleaned;
+    }
+  }
+
+  const bodyMatch =
+    /<(?:[a-zA-Z0-9_-]+:)?Body(?:\s[^>]*)?>\s*<(?:[a-zA-Z0-9_-]+:)?([a-zA-Z0-9_]+)/i.exec(
+      xmlBody,
+    );
+  return bodyMatch?.[1] ?? '';
+}
+
+function wrapSoapEnvelope(
+  serviceType: string,
+  actionName: string,
+  innerXml: string,
+): string {
+  return [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">',
+    '  <s:Body>',
+    `    <u:${actionName}Response xmlns:u="${escapeXml(serviceType)}">`,
+    innerXml,
+    `    </u:${actionName}Response>`,
+    '  </s:Body>',
+    '</s:Envelope>',
+  ].join('\n');
+}
+
+function wrapSoapFault(
+  faultCode: string,
+  faultString: string,
+  upnpCode = 401,
+): string {
+  return [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">',
+    '  <s:Body>',
+    '    <s:Fault>',
+    `      <faultcode>${escapeXml(faultCode)}</faultcode>`,
+    `      <faultstring>${escapeXml(faultString)}</faultstring>`,
+    '      <detail>',
+    '        <UPnPError xmlns="urn:schemas-upnp-org:control-1-0">',
+    `          <errorCode>${String(upnpCode)}</errorCode>`,
+    `          <errorDescription>${escapeXml(faultString)}</errorDescription>`,
+    '        </UPnPError>',
+    '      </detail>',
+    '    </s:Fault>',
+    '  </s:Body>',
+    '</s:Envelope>',
+  ].join('\n');
+}
+
+function wrapDidlLite(containersXml: string[], itemsXml: string[]): string {
+  return [
+    '<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" xmlns:dlna="urn:schemas-dlna-org:metadata-1-0/">',
+    ...containersXml,
+    ...itemsXml,
+    '</DIDL-Lite>',
+  ].join('');
+}
+
+function mapMimeOrTokenToCodec(rawToken: string): AudioCodec | undefined {
+  const token = rawToken.trim().toLowerCase();
+  if (!token) {
+    return undefined;
+  }
+  if (token.includes('flac')) return 'flac';
+  if (token.includes('wav') || token.includes('l16')) return 'wav';
+  if (token.includes('mp3') || token.includes('mpeg')) return 'mp3';
+  if (token.includes('opus')) return 'opus';
+  if (token.includes('vorbis') || token === 'audio/ogg' || token === 'ogg') {
+    return 'vorbis';
+  }
+  if (
+    token.includes('aac') ||
+    token.includes('mp4') ||
+    token.includes('m4a') ||
+    token.includes('alac')
+  ) {
+    return 'aac';
+  }
+  return undefined;
+}
+
+function parseSearchCriteria(
+  searchCriteria: string,
+  containerCodec?: AudioCodec,
+): { codec?: AudioCodec | undefined; q?: string | undefined } {
+  const trimmed = searchCriteria.trim();
+  if (!trimmed || trimmed === '*') {
+    return {
+      ...(containerCodec !== undefined ? { codec: containerCodec } : {}),
+    };
+  }
+
+  let detectedCodec: AudioCodec | undefined = containerCodec;
+
+  const protocolRegex =
+    /(?:res@protocolInfo|upnp:mimeType|sonora:codec)\s+(?:contains|=)\s+["']([^"']+)["']/gi;
+  let protoMatch: RegExpExecArray | null;
+  while ((protoMatch = protocolRegex.exec(trimmed)) !== null) {
+    const val = protoMatch[1];
+    if (val) {
+      const mapped = mapMimeOrTokenToCodec(val);
+      if (mapped !== undefined) {
+        detectedCodec = mapped;
+        break;
+      }
+    }
+  }
+
+  const terms: string[] = [];
+  const textClauseRegex =
+    /(?:dc:title|upnp:artist|upnp:album|upnp:genre)\s+(?:contains|=|derivedfrom)\s+["']([^"']+)["']/gi;
+  let textMatch: RegExpExecArray | null;
+  while ((textMatch = textClauseRegex.exec(trimmed)) !== null) {
+    const candidate = textMatch[1]?.trim();
+    if (candidate && candidate !== '*' && !candidate.startsWith('object.')) {
+      terms.push(candidate);
+    }
+  }
+
+  // Fallback for plain text queries if client passed non-standard SearchCriteria
+  if (terms.length === 0 && !detectedCodec && !trimmed.includes('upnp:class')) {
+    const quoted = /["']([^"']+)["']/.exec(trimmed);
+    const fallbackTerm = (quoted?.[1] ?? trimmed).trim();
+    if (fallbackTerm && fallbackTerm !== '*') {
+      terms.push(fallbackTerm);
+    }
+  }
+
+  const q = terms.length > 0 ? Array.from(new Set(terms)).join(' ') : undefined;
+  return {
+    ...(detectedCodec !== undefined ? { codec: detectedCodec } : {}),
+    ...(q !== undefined ? { q } : {}),
+  };
+}
+
+function readOptionalSetting(repos: SonoraRepositories, key: string): unknown {
+  try {
+    return repos.settings.getSetting(key).value;
+  } catch (err) {
+    if (err instanceof NotFoundError) {
+      return undefined;
+    }
+    throw err;
+  }
+}
+
+function buildContentDirectoryScpdXml(): string {
+  return [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<scpd xmlns="urn:schemas-upnp-org:service-1-0">',
+    '  <specVersion><major>1</major><minor>0</minor></specVersion>',
+    '  <actionList>',
+    '    <action>',
+    '      <name>Browse</name>',
+    '      <argumentList>',
+    '        <argument><name>ObjectID</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_ObjectID</relatedStateVariable></argument>',
+    '        <argument><name>BrowseFlag</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_BrowseFlag</relatedStateVariable></argument>',
+    '        <argument><name>Filter</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_Filter</relatedStateVariable></argument>',
+    '        <argument><name>StartingIndex</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_Index</relatedStateVariable></argument>',
+    '        <argument><name>RequestedCount</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_Count</relatedStateVariable></argument>',
+    '        <argument><name>SortCriteria</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_SortCriteria</relatedStateVariable></argument>',
+    '        <argument><name>Result</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_Result</relatedStateVariable></argument>',
+    '        <argument><name>NumberReturned</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_Count</relatedStateVariable></argument>',
+    '        <argument><name>TotalMatches</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_Count</relatedStateVariable></argument>',
+    '        <argument><name>UpdateID</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_UpdateID</relatedStateVariable></argument>',
+    '      </argumentList>',
+    '    </action>',
+    '    <action>',
+    '      <name>Search</name>',
+    '      <argumentList>',
+    '        <argument><name>ContainerID</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_ObjectID</relatedStateVariable></argument>',
+    '        <argument><name>SearchCriteria</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_SearchCriteria</relatedStateVariable></argument>',
+    '        <argument><name>Filter</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_Filter</relatedStateVariable></argument>',
+    '        <argument><name>StartingIndex</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_Index</relatedStateVariable></argument>',
+    '        <argument><name>RequestedCount</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_Count</relatedStateVariable></argument>',
+    '        <argument><name>SortCriteria</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_SortCriteria</relatedStateVariable></argument>',
+    '        <argument><name>Result</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_Result</relatedStateVariable></argument>',
+    '        <argument><name>NumberReturned</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_Count</relatedStateVariable></argument>',
+    '        <argument><name>TotalMatches</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_Count</relatedStateVariable></argument>',
+    '        <argument><name>UpdateID</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_UpdateID</relatedStateVariable></argument>',
+    '      </argumentList>',
+    '    </action>',
+    '    <action><name>GetSearchCapabilities</name><argumentList><argument><name>SearchCaps</name><direction>out</direction><relatedStateVariable>SearchCapabilities</relatedStateVariable></argument></argumentList></action>',
+    '    <action><name>GetSortCapabilities</name><argumentList><argument><name>SortCaps</name><direction>out</direction><relatedStateVariable>SortCapabilities</relatedStateVariable></argument></argumentList></action>',
+    '    <action><name>GetSystemUpdateID</name><argumentList><argument><name>Id</name><direction>out</direction><relatedStateVariable>SystemUpdateID</relatedStateVariable></argument></argumentList></action>',
+    '  </actionList>',
+    '  <serviceStateTable>',
+    '    <stateVariable sendEvents="no"><name>SearchCapabilities</name><dataType>string</dataType></stateVariable>',
+    '    <stateVariable sendEvents="no"><name>SortCapabilities</name><dataType>string</dataType></stateVariable>',
+    '    <stateVariable sendEvents="yes"><name>SystemUpdateID</name><dataType>ui4</dataType></stateVariable>',
+    '    <stateVariable sendEvents="no"><name>A_ARG_TYPE_ObjectID</name><dataType>string</dataType></stateVariable>',
+    '    <stateVariable sendEvents="no"><name>A_ARG_TYPE_Result</name><dataType>string</dataType></stateVariable>',
+    '    <stateVariable sendEvents="no"><name>A_ARG_TYPE_SearchCriteria</name><dataType>string</dataType></stateVariable>',
+    '    <stateVariable sendEvents="no"><name>A_ARG_TYPE_BrowseFlag</name><dataType>string</dataType><allowedValueList><allowedValue>BrowseMetadata</allowedValue><allowedValue>BrowseDirectChildren</allowedValue></allowedValueList></stateVariable>',
+    '    <stateVariable sendEvents="no"><name>A_ARG_TYPE_Filter</name><dataType>string</dataType></stateVariable>',
+    '    <stateVariable sendEvents="no"><name>A_ARG_TYPE_SortCriteria</name><dataType>string</dataType></stateVariable>',
+    '    <stateVariable sendEvents="no"><name>A_ARG_TYPE_Index</name><dataType>ui4</dataType></stateVariable>',
+    '    <stateVariable sendEvents="no"><name>A_ARG_TYPE_Count</name><dataType>ui4</dataType></stateVariable>',
+    '    <stateVariable sendEvents="no"><name>A_ARG_TYPE_UpdateID</name><dataType>ui4</dataType></stateVariable>',
+    '  </serviceStateTable>',
+    '</scpd>',
+  ].join('\n');
+}
+
+function buildConnectionManagerScpdXml(): string {
+  return [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<scpd xmlns="urn:schemas-upnp-org:service-1-0">',
+    '  <specVersion><major>1</major><minor>0</minor></specVersion>',
+    '  <actionList>',
+    '    <action>',
+    '      <name>GetProtocolInfo</name>',
+    '      <argumentList>',
+    '        <argument><name>Source</name><direction>out</direction><relatedStateVariable>SourceProtocolInfo</relatedStateVariable></argument>',
+    '        <argument><name>Sink</name><direction>out</direction><relatedStateVariable>SinkProtocolInfo</relatedStateVariable></argument>',
+    '      </argumentList>',
+    '    </action>',
+    '    <action>',
+    '      <name>GetCurrentConnectionIDs</name>',
+    '      <argumentList>',
+    '        <argument><name>ConnectionIDs</name><direction>out</direction><relatedStateVariable>CurrentConnectionIDs</relatedStateVariable></argument>',
+    '      </argumentList>',
+    '    </action>',
+    '    <action>',
+    '      <name>GetCurrentConnectionInfo</name>',
+    '      <argumentList>',
+    '        <argument><name>ConnectionID</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_ConnectionID</relatedStateVariable></argument>',
+    '        <argument><name>RcsID</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_RcsID</relatedStateVariable></argument>',
+    '        <argument><name>AVTransportID</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_AVTransportID</relatedStateVariable></argument>',
+    '        <argument><name>ProtocolInfo</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_ProtocolInfo</relatedStateVariable></argument>',
+    '        <argument><name>PeerConnectionManager</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_ConnectionManager</relatedStateVariable></argument>',
+    '        <argument><name>PeerConnectionID</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_ConnectionID</relatedStateVariable></argument>',
+    '        <argument><name>Direction</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_Direction</relatedStateVariable></argument>',
+    '        <argument><name>Status</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_ConnectionStatus</relatedStateVariable></argument>',
+    '      </argumentList>',
+    '    </action>',
+    '  </actionList>',
+    '  <serviceStateTable>',
+    '    <stateVariable sendEvents="yes"><name>SourceProtocolInfo</name><dataType>string</dataType></stateVariable>',
+    '    <stateVariable sendEvents="yes"><name>SinkProtocolInfo</name><dataType>string</dataType></stateVariable>',
+    '    <stateVariable sendEvents="yes"><name>CurrentConnectionIDs</name><dataType>string</dataType></stateVariable>',
+    '    <stateVariable sendEvents="no"><name>A_ARG_TYPE_ConnectionStatus</name><dataType>string</dataType><allowedValueList><allowedValue>OK</allowedValue><allowedValue>ContentFormatMismatch</allowedValue><allowedValue>InsufficientBandwidth</allowedValue><allowedValue>UnreliableChannel</allowedValue><allowedValue>Unknown</allowedValue></allowedValueList></stateVariable>',
+    '    <stateVariable sendEvents="no"><name>A_ARG_TYPE_ConnectionManager</name><dataType>string</dataType></stateVariable>',
+    '    <stateVariable sendEvents="no"><name>A_ARG_TYPE_Direction</name><dataType>string</dataType><allowedValueList><allowedValue>Output</allowedValue><allowedValue>Input</allowedValue></allowedValueList></stateVariable>',
+    '    <stateVariable sendEvents="no"><name>A_ARG_TYPE_ProtocolInfo</name><dataType>string</dataType></stateVariable>',
+    '    <stateVariable sendEvents="no"><name>A_ARG_TYPE_ConnectionID</name><dataType>i4</dataType></stateVariable>',
+    '    <stateVariable sendEvents="no"><name>A_ARG_TYPE_AVTransportID</name><dataType>i4</dataType></stateVariable>',
+    '    <stateVariable sendEvents="no"><name>A_ARG_TYPE_RcsID</name><dataType>i4</dataType></stateVariable>',
+    '  </serviceStateTable>',
+    '</scpd>',
+  ].join('\n');
+}
+
+export function registerDlnaRoutes(
+  app: FastifyInstance,
+  options: RegisterDlnaOptions,
+): DlnaServerController {
+  const {
+    config,
+    repos,
+    transcodeCache,
+    transcodeSemaphore,
+    ffmpegBinary,
+    activeLiveTranscodes,
+    enrichmentManager,
+    logger,
+  } = options;
+
+  let ssdpSocket: dgram.Socket | null = null;
+  let notifyTimer: ReturnType<typeof setInterval> | null = null;
+  let ssdpActive = false;
+  let ssdpError: string | null = null;
+  let activePort = config.PORT;
+
+  function getOrCreateUdn(): string {
+    const existing = readOptionalSetting(repos, SETTING_DLNA_UDN);
+    if (typeof existing === 'string' && existing.startsWith('uuid:')) {
+      return existing;
+    }
+    const created = `uuid:${crypto.randomUUID()}`;
+    repos.settings.setSetting(SETTING_DLNA_UDN, created, null);
+    return created;
+  }
+
+  function getEffectiveSettings(): EffectiveDlnaSettings {
+    const storedEnabled = readOptionalSetting(repos, SETTING_DLNA_ENABLED);
+    const storedLanOnly = readOptionalSetting(repos, SETTING_DLNA_LAN_ONLY);
+    const storedFriendlyName = readOptionalSetting(
+      repos,
+      SETTING_DLNA_FRIENDLY_NAME,
+    );
+    const storedAdvertiseHost = readOptionalSetting(
+      repos,
+      SETTING_DLNA_ADVERTISE_HOST,
+    );
+
+    const enabled =
+      typeof storedEnabled === 'boolean' ? storedEnabled : config.DLNA_ENABLED;
+    const lanOnly =
+      typeof storedLanOnly === 'boolean' ? storedLanOnly : config.DLNA_LAN_ONLY;
+    const defaultFriendly =
+      config.DLNA_FRIENDLY_NAME.trim() ||
+      config.APP_NAME.trim() ||
+      DEFAULT_APP_NAME;
+    const friendlyName =
+      typeof storedFriendlyName === 'string' &&
+      storedFriendlyName.trim().length > 0
+        ? storedFriendlyName.trim()
+        : defaultFriendly;
+    const advertiseHost =
+      typeof storedAdvertiseHost === 'string'
+        ? storedAdvertiseHost.trim()
+        : config.DLNA_ADVERTISE_HOST.trim();
+
+    return {
+      enabled,
+      lanOnly,
+      friendlyName,
+      advertiseHost,
+    };
+  }
+
+  function resolveBaseUrl(requestOrigin?: string): string {
+    const settings = getEffectiveSettings();
+    const port = activePort > 0 ? activePort : config.PORT;
+
+    if (settings.advertiseHost.length > 0) {
+      const host = settings.advertiseHost.replace(/\/+$/, '');
+      if (/^https?:\/\//i.test(host)) {
+        return host;
+      }
+      if (host.includes(':')) {
+        return `http://${host}`;
+      }
+      return `http://${host}:${String(port)}`;
+    }
+
+    if (requestOrigin && /^https?:\/\/[^/\s"'<>]+$/i.test(requestOrigin)) {
+      return requestOrigin.replace(/\/+$/, '');
+    }
+
+    return `http://${detectPrimaryLanIpv4()}:${String(port)}`;
+  }
+
+  function resolveRequestOrigin(request: FastifyRequest): string {
+    const rawHost = request.headers.host;
+    if (
+      typeof rawHost === 'string' &&
+      rawHost.length > 0 &&
+      /^[a-zA-Z0-9._:\-[\]]+$/.test(rawHost)
+    ) {
+      const proto = request.protocol === 'https' ? 'https' : 'http';
+      return `${proto}://${rawHost}`;
+    }
+    return resolveBaseUrl();
+  }
+
+  function assertDlnaRequestAllowed(
+    request: FastifyRequest,
+  ): EffectiveDlnaSettings {
+    const settings = getEffectiveSettings();
+    if (!settings.enabled) {
+      throw new NotFoundError('DLNA MediaServer is disabled');
+    }
+    if (settings.lanOnly && !isAllowedLanClientIp(request.ip)) {
+      throw new ForbiddenError('DLNA MediaServer is restricted to LAN clients');
+    }
+    return settings;
+  }
+
+  function renderContainerXml(params: {
+    id: string;
+    parentId: string;
+    title: string;
+    upnpClass: string;
+    childCount?: number | undefined;
+    searchable?: boolean | undefined;
+    albumArtUri?: string | undefined;
+    artist?: string | undefined;
+  }): string {
+    const attrs = [
+      `id="${escapeXml(params.id)}"`,
+      `parentID="${escapeXml(params.parentId)}"`,
+      'restricted="1"',
+      `searchable="${params.searchable === false ? '0' : '1'}"`,
+    ];
+    if (params.childCount !== undefined) {
+      attrs.push(`childCount="${String(Math.max(0, params.childCount))}"`);
+    }
+    const parts: string[] = [
+      `<container ${attrs.join(' ')}>`,
+      `<dc:title>${escapeXml(params.title)}</dc:title>`,
+      `<upnp:class>${escapeXml(params.upnpClass)}</upnp:class>`,
+    ];
+    if (params.artist) {
+      parts.push(`<upnp:artist>${escapeXml(params.artist)}</upnp:artist>`);
+    }
+    if (params.albumArtUri) {
+      parts.push(
+        `<upnp:albumArtURI>${escapeXml(params.albumArtUri)}</upnp:albumArtURI>`,
+      );
+    }
+    parts.push('</container>');
+    return parts.join('');
+  }
+
+  function renderTrackItemsXml(
+    tracks: readonly Track[],
+    parentId: string,
+    baseUrl: string,
+  ): string[] {
+    if (tracks.length === 0) {
+      return [];
+    }
+
+    const trackIds = tracks.map((t) => t.id);
+    const albumIds = Array.from(
+      new Set(
+        tracks
+          .map((t) => t.albumId)
+          .filter(
+            (id): id is string => typeof id === 'string' && id.length > 0,
+          ),
+      ),
+    );
+    const primaryArtistIds = Array.from(
+      new Set(
+        tracks
+          .map((t) => t.primaryArtistId)
+          .filter(
+            (id): id is string => typeof id === 'string' && id.length > 0,
+          ),
+      ),
+    );
+
+    const albumsById: Map<string, Album> =
+      albumIds.length > 0 ? repos.catalog.getAlbumsByIds(albumIds) : new Map();
+    const artistsById: Map<string, Artist> =
+      primaryArtistIds.length > 0
+        ? repos.catalog.getArtistsByIds(primaryArtistIds)
+        : new Map();
+    const creditsByTrack = repos.catalog.getTrackArtistsBatch(trackIds);
+    const genresByTrack = repos.catalog.getTrackGenresBatch(trackIds);
+
+    return tracks.map((track) => {
+      const album = track.albumId ? albumsById.get(track.albumId) : undefined;
+      const credits = creditsByTrack.get(track.id);
+      const primaryArtistName =
+        (track.primaryArtistId
+          ? artistsById.get(track.primaryArtistId)?.name
+          : undefined) ??
+        credits?.[0]?.artistName ??
+        'Unbekannter Künstler';
+      const genres = genresByTrack.get(track.id) ?? [];
+
+      const mimeType = resolveAudioContentType(track.codec, track.filePath);
+      const protocolInfo = resolveDidlProtocolInfo(track.codec, mimeType);
+      const streamExt = CODEC_STREAM_EXTENSION[track.codec] ?? '.bin';
+      const streamUrl = `${baseUrl}/dlna/stream/${encodeURIComponent(track.id)}${streamExt}`;
+      const coverEntityId = album?.id ?? track.id;
+      const hasCover = Boolean(album?.coverArtPath ?? track.coverArtPath);
+      const coverUrl = hasCover
+        ? `${baseUrl}/dlna/cover/${encodeURIComponent(coverEntityId)}.jpg`
+        : undefined;
+
+      const resAttrs = [
+        `protocolInfo="${escapeXml(protocolInfo)}"`,
+        `size="${String(track.fileSizeBytes)}"`,
+        `duration="${escapeXml(formatDlnaDuration(track.durationMs))}"`,
+      ];
+      if (track.bitrateKbps !== null && track.bitrateKbps > 0) {
+        resAttrs.push(
+          `bitrate="${String(Math.round((track.bitrateKbps * 1000) / 8))}"`,
+        );
+      }
+      if (track.sampleRateHz !== null && track.sampleRateHz > 0) {
+        resAttrs.push(`sampleFrequency="${String(track.sampleRateHz)}"`);
+      }
+      if (track.channels !== null && track.channels > 0) {
+        resAttrs.push(`nrAudioChannels="${String(track.channels)}"`);
+      }
+      if (track.bitsPerSample !== null && track.bitsPerSample > 0) {
+        resAttrs.push(`bitsPerSample="${String(track.bitsPerSample)}"`);
+      }
+
+      const parts: string[] = [
+        `<item id="${escapeXml(`track:${track.id}`)}" parentID="${escapeXml(parentId)}" restricted="1">`,
+        `<dc:title>${escapeXml(track.title)}</dc:title>`,
+        `<upnp:class>object.item.audioItem.musicTrack</upnp:class>`,
+        `<upnp:artist>${escapeXml(primaryArtistName)}</upnp:artist>`,
+        `<dc:creator>${escapeXml(primaryArtistName)}</dc:creator>`,
+      ];
+      if (album) {
+        parts.push(`<upnp:album>${escapeXml(album.title)}</upnp:album>`);
+      }
+      if (track.trackNumber !== null && track.trackNumber > 0) {
+        parts.push(
+          `<upnp:originalTrackNumber>${String(track.trackNumber)}</upnp:originalTrackNumber>`,
+        );
+      }
+      if (genres[0]) {
+        parts.push(`<upnp:genre>${escapeXml(genres[0].name)}</upnp:genre>`);
+      }
+      if (coverUrl) {
+        parts.push(
+          `<upnp:albumArtURI>${escapeXml(coverUrl)}</upnp:albumArtURI>`,
+        );
+      }
+      parts.push(`<res ${resAttrs.join(' ')}>${escapeXml(streamUrl)}</res>`);
+      parts.push('</item>');
+      return parts.join('');
+    });
+  }
+
+  function renderAlbumContainer(
+    album: Album,
+    containerId: string,
+    parentId: string,
+    childCount: number,
+    artistName: string | undefined,
+    baseUrl: string,
+  ): string {
+    return renderContainerXml({
+      id: containerId,
+      parentId,
+      title: album.title,
+      upnpClass: 'object.container.album.musicAlbum',
+      childCount,
+      artist: artistName,
+      albumArtUri: album.coverArtPath
+        ? `${baseUrl}/dlna/cover/${encodeURIComponent(album.id)}.jpg`
+        : undefined,
+    });
+  }
+
+  function resolveCodecFilterFromObjectId(
+    objectId: string,
+  ): AudioCodec | undefined {
+    if (!objectId.startsWith('format:')) {
+      return undefined;
+    }
+    const parts = objectId.split(':');
+    const parsed = AudioCodecSchema.safeParse(parts[1]);
+    return parsed.success ? parsed.data : undefined;
+  }
+
+  function browseRootChildren(offset: number, limit: number): DidlBrowseResult {
+    const codecCount = repos.catalog.listCodecSummaries().length;
+    const totalTracks = repos.catalog.countActiveTracks();
+    const totalAlbums = repos.catalog.countAlbums();
+    const totalArtists = repos.catalog.countArtists();
+    const totalGenres = repos.catalog.listGenresWithCounts().length;
+    const totalFolders = repos.catalog.browseFolder({}).libraries.length;
+    const totalPlaylists = repos.playlists.listAccessibleForUser('').length;
+    const totalCollections = repos.collections.listAccessible('').length;
+
+    const allContainers = [
+      renderContainerXml({
+        id: 'by-format',
+        parentId: '0',
+        title: 'Nach Dateityp',
+        upnpClass: 'object.container.storageFolder',
+        childCount: codecCount,
+      }),
+      renderContainerXml({
+        id: 'all-tracks',
+        parentId: '0',
+        title: 'Alle Titel',
+        upnpClass: 'object.container.playlistContainer',
+        childCount: totalTracks,
+      }),
+      renderContainerXml({
+        id: 'albums',
+        parentId: '0',
+        title: 'Alben',
+        upnpClass: 'object.container.storageFolder',
+        childCount: totalAlbums,
+      }),
+      renderContainerXml({
+        id: 'artists',
+        parentId: '0',
+        title: 'Künstler',
+        upnpClass: 'object.container.storageFolder',
+        childCount: totalArtists,
+      }),
+      renderContainerXml({
+        id: 'genres',
+        parentId: '0',
+        title: 'Genres',
+        upnpClass: 'object.container.storageFolder',
+        childCount: totalGenres,
+      }),
+      renderContainerXml({
+        id: 'folders',
+        parentId: '0',
+        title: 'Ordner',
+        upnpClass: 'object.container.storageFolder',
+        childCount: totalFolders,
+      }),
+      renderContainerXml({
+        id: 'playlists',
+        parentId: '0',
+        title: 'Playlists',
+        upnpClass: 'object.container.storageFolder',
+        childCount: totalPlaylists,
+      }),
+      renderContainerXml({
+        id: 'collections',
+        parentId: '0',
+        title: 'Sammlungen',
+        upnpClass: 'object.container.storageFolder',
+        childCount: totalCollections,
+      }),
+      renderContainerXml({
+        id: 'recent',
+        parentId: '0',
+        title: 'Zuletzt hinzugefügt',
+        upnpClass: 'object.container.playlistContainer',
+        childCount: totalTracks,
+      }),
+    ];
+
+    const sliced = allContainers.slice(offset, offset + limit);
+    return {
+      containersXml: sliced,
+      itemsXml: [],
+      numberReturned: sliced.length,
+      totalMatches: allContainers.length,
+    };
+  }
+
+  function browseMetadata(
+    objectId: string,
+    baseUrl: string,
+    friendlyName: string,
+  ): DidlBrowseResult {
+    if (objectId === '0') {
+      return {
+        containersXml: [
+          renderContainerXml({
+            id: '0',
+            parentId: '-1',
+            title: friendlyName,
+            upnpClass: 'object.container.storageFolder',
+            childCount: 9,
+          }),
+        ],
+        itemsXml: [],
+        numberReturned: 1,
+        totalMatches: 1,
+      };
+    }
+
+    if (objectId === 'by-format') {
+      return {
+        containersXml: [
+          renderContainerXml({
+            id: 'by-format',
+            parentId: '0',
+            title: 'Nach Dateityp',
+            upnpClass: 'object.container.storageFolder',
+            childCount: repos.catalog.listCodecSummaries().length,
+          }),
+        ],
+        itemsXml: [],
+        numberReturned: 1,
+        totalMatches: 1,
+      };
+    }
+
+    if (objectId === 'all-tracks' || objectId === 'recent') {
+      return {
+        containersXml: [
+          renderContainerXml({
+            id: objectId,
+            parentId: '0',
+            title: objectId === 'recent' ? 'Zuletzt hinzugefügt' : 'Alle Titel',
+            upnpClass: 'object.container.playlistContainer',
+            childCount: repos.catalog.countActiveTracks(),
+          }),
+        ],
+        itemsXml: [],
+        numberReturned: 1,
+        totalMatches: 1,
+      };
+    }
+
+    if (objectId === 'albums') {
+      return {
+        containersXml: [
+          renderContainerXml({
+            id: 'albums',
+            parentId: '0',
+            title: 'Alben',
+            upnpClass: 'object.container.storageFolder',
+            childCount: repos.catalog.countAlbums(),
+          }),
+        ],
+        itemsXml: [],
+        numberReturned: 1,
+        totalMatches: 1,
+      };
+    }
+
+    if (objectId === 'artists') {
+      return {
+        containersXml: [
+          renderContainerXml({
+            id: 'artists',
+            parentId: '0',
+            title: 'Künstler',
+            upnpClass: 'object.container.storageFolder',
+            childCount: repos.catalog.countArtists(),
+          }),
+        ],
+        itemsXml: [],
+        numberReturned: 1,
+        totalMatches: 1,
+      };
+    }
+
+    if (objectId === 'genres') {
+      return {
+        containersXml: [
+          renderContainerXml({
+            id: 'genres',
+            parentId: '0',
+            title: 'Genres',
+            upnpClass: 'object.container.storageFolder',
+            childCount: repos.catalog.listGenresWithCounts().length,
+          }),
+        ],
+        itemsXml: [],
+        numberReturned: 1,
+        totalMatches: 1,
+      };
+    }
+
+    if (objectId === 'folders') {
+      return {
+        containersXml: [
+          renderContainerXml({
+            id: 'folders',
+            parentId: '0',
+            title: 'Ordner',
+            upnpClass: 'object.container.storageFolder',
+            childCount: repos.catalog.browseFolder({}).libraries.length,
+          }),
+        ],
+        itemsXml: [],
+        numberReturned: 1,
+        totalMatches: 1,
+      };
+    }
+
+    if (objectId === 'playlists') {
+      return {
+        containersXml: [
+          renderContainerXml({
+            id: 'playlists',
+            parentId: '0',
+            title: 'Playlists',
+            upnpClass: 'object.container.storageFolder',
+            childCount: repos.playlists.listAccessibleForUser('').length,
+          }),
+        ],
+        itemsXml: [],
+        numberReturned: 1,
+        totalMatches: 1,
+      };
+    }
+
+    if (objectId === 'collections') {
+      return {
+        containersXml: [
+          renderContainerXml({
+            id: 'collections',
+            parentId: '0',
+            title: 'Sammlungen',
+            upnpClass: 'object.container.storageFolder',
+            childCount: repos.collections.listAccessible('').length,
+          }),
+        ],
+        itemsXml: [],
+        numberReturned: 1,
+        totalMatches: 1,
+      };
+    }
+
+    if (objectId.startsWith('format:')) {
+      const parts = objectId.split(':');
+      const parsedCodec = AudioCodecSchema.safeParse(parts[1]);
+      if (!parsedCodec.success) {
+        throw new NotFoundError(`Unknown DLNA format container ${objectId}`);
+      }
+      const codec = parsedCodec.data;
+      const label = CODEC_DLNA_LABELS[codec] ?? codec.toUpperCase();
+
+      if (parts.length === 2) {
+        const count = repos.catalog.countActiveTracks({ codec });
+        return {
+          containersXml: [
+            renderContainerXml({
+              id: objectId,
+              parentId: 'by-format',
+              title: `${label} (${String(count)} Titel)`,
+              upnpClass: 'object.container.storageFolder',
+              childCount: 3,
+            }),
+          ],
+          itemsXml: [],
+          numberReturned: 1,
+          totalMatches: 1,
+        };
+      }
+
+      if (parts.length === 3 && parts[2] === 'tracks') {
+        return {
+          containersXml: [
+            renderContainerXml({
+              id: objectId,
+              parentId: `format:${codec}`,
+              title: `Alle ${label}-Titel`,
+              upnpClass: 'object.container.playlistContainer',
+              childCount: repos.catalog.countActiveTracks({ codec }),
+            }),
+          ],
+          itemsXml: [],
+          numberReturned: 1,
+          totalMatches: 1,
+        };
+      }
+
+      if (parts.length === 3 && parts[2] === 'albums') {
+        return {
+          containersXml: [
+            renderContainerXml({
+              id: objectId,
+              parentId: `format:${codec}`,
+              title: `${label}-Alben`,
+              upnpClass: 'object.container.storageFolder',
+              childCount: repos.catalog.countAlbums({ codec }),
+            }),
+          ],
+          itemsXml: [],
+          numberReturned: 1,
+          totalMatches: 1,
+        };
+      }
+
+      if (parts.length === 3 && parts[2] === 'artists') {
+        return {
+          containersXml: [
+            renderContainerXml({
+              id: objectId,
+              parentId: `format:${codec}`,
+              title: `${label}-Künstler`,
+              upnpClass: 'object.container.storageFolder',
+              childCount: repos.catalog.countArtists({ codec }),
+            }),
+          ],
+          itemsXml: [],
+          numberReturned: 1,
+          totalMatches: 1,
+        };
+      }
+
+      if (parts.length === 4 && parts[2] === 'album' && parts[3]) {
+        const album = repos.catalog.getAlbumById(parts[3]);
+        const artistName = album.albumArtistId
+          ? repos.catalog
+              .getArtistsByIds([album.albumArtistId])
+              .get(album.albumArtistId)?.name
+          : undefined;
+        return {
+          containersXml: [
+            renderAlbumContainer(
+              album,
+              objectId,
+              `format:${codec}:albums`,
+              repos.catalog.countActiveTracks({ codec, albumId: album.id }),
+              artistName,
+              baseUrl,
+            ),
+          ],
+          itemsXml: [],
+          numberReturned: 1,
+          totalMatches: 1,
+        };
+      }
+
+      if (parts.length === 4 && parts[2] === 'artist' && parts[3]) {
+        const artist = repos.catalog.getArtistById(parts[3]);
+        return {
+          containersXml: [
+            renderContainerXml({
+              id: objectId,
+              parentId: `format:${codec}:artists`,
+              title: artist.name,
+              upnpClass: 'object.container.person.musicArtist',
+              childCount: repos.catalog.countActiveTracks({
+                codec,
+                artistId: artist.id,
+              }),
+            }),
+          ],
+          itemsXml: [],
+          numberReturned: 1,
+          totalMatches: 1,
+        };
+      }
+    }
+
+    if (objectId.startsWith('album:')) {
+      const albumId = objectId.slice('album:'.length);
+      const album = repos.catalog.getAlbumById(albumId);
+      const artistName = album.albumArtistId
+        ? repos.catalog
+            .getArtistsByIds([album.albumArtistId])
+            .get(album.albumArtistId)?.name
+        : undefined;
+      return {
+        containersXml: [
+          renderAlbumContainer(
+            album,
+            objectId,
+            'albums',
+            repos.catalog.listTracksForAlbum(album.id).length,
+            artistName,
+            baseUrl,
+          ),
+        ],
+        itemsXml: [],
+        numberReturned: 1,
+        totalMatches: 1,
+      };
+    }
+
+    if (objectId.startsWith('artist:')) {
+      const artistId = objectId.slice('artist:'.length);
+      const artist = repos.catalog.getArtistById(artistId);
+      const albums = repos.catalog.listAlbumsForArtist(artist.id);
+      return {
+        containersXml: [
+          renderContainerXml({
+            id: objectId,
+            parentId: 'artists',
+            title: artist.name,
+            upnpClass: 'object.container.person.musicArtist',
+            childCount: albums.length,
+          }),
+        ],
+        itemsXml: [],
+        numberReturned: 1,
+        totalMatches: 1,
+      };
+    }
+
+    if (objectId.startsWith('genre:')) {
+      const genreId = objectId.slice('genre:'.length);
+      const genre = repos.catalog
+        .listGenresWithCounts()
+        .find((g) => g.id === genreId);
+      if (!genre) {
+        throw new NotFoundError(`Genre ${genreId} not found`);
+      }
+      return {
+        containersXml: [
+          renderContainerXml({
+            id: objectId,
+            parentId: 'genres',
+            title: genre.name,
+            upnpClass: 'object.container.genre.musicGenre',
+            childCount: genre.trackCount,
+          }),
+        ],
+        itemsXml: [],
+        numberReturned: 1,
+        totalMatches: 1,
+      };
+    }
+
+    if (objectId.startsWith('folder:')) {
+      const rest = objectId.slice('folder:'.length);
+      const sep = rest.indexOf(':');
+      const libraryId = sep === -1 ? rest : rest.slice(0, sep);
+      const encodedPath = sep === -1 ? '' : rest.slice(sep + 1);
+      const relPath = encodedPath
+        ? Buffer.from(encodedPath, 'base64url').toString('utf8')
+        : '';
+      const browseData = repos.catalog.browseFolder({
+        libraryId,
+        path: relPath,
+      });
+      const title =
+        relPath === ''
+          ? (browseData.selectedLibrary?.name ?? libraryId)
+          : path.posix.basename(relPath);
+      const parentId =
+        relPath === ''
+          ? 'folders'
+          : browseData.parentPath
+            ? `folder:${libraryId}:${Buffer.from(browseData.parentPath, 'utf8').toString('base64url')}`
+            : `folder:${libraryId}`;
+      return {
+        containersXml: [
+          renderContainerXml({
+            id: objectId,
+            parentId,
+            title,
+            upnpClass: 'object.container.storageFolder',
+            childCount:
+              browseData.directories.length + browseData.tracks.length,
+          }),
+        ],
+        itemsXml: [],
+        numberReturned: 1,
+        totalMatches: 1,
+      };
+    }
+
+    if (objectId.startsWith('playlist:')) {
+      const playlistId = objectId.slice('playlist:'.length);
+      const playlist = repos.playlists.getPlaylistById(playlistId);
+      if (!playlist.isPublic) {
+        throw new NotFoundError(`Playlist ${playlistId} not found`);
+      }
+      const entries = repos.playlists.listEntries(playlistId);
+      return {
+        containersXml: [
+          renderContainerXml({
+            id: objectId,
+            parentId: 'playlists',
+            title: playlist.name,
+            upnpClass: 'object.container.playlistContainer',
+            childCount: entries.length,
+          }),
+        ],
+        itemsXml: [],
+        numberReturned: 1,
+        totalMatches: 1,
+      };
+    }
+
+    if (objectId.startsWith('collection:')) {
+      const collectionId = objectId.slice('collection:'.length);
+      const detail = repos.collections.getDetailById(collectionId, '');
+      return {
+        containersXml: [
+          renderContainerXml({
+            id: objectId,
+            parentId: 'collections',
+            title: detail.collection.name,
+            upnpClass: 'object.container.storageFolder',
+            childCount: detail.items.length,
+          }),
+        ],
+        itemsXml: [],
+        numberReturned: 1,
+        totalMatches: 1,
+      };
+    }
+
+    if (objectId.startsWith('track:')) {
+      const trackId = objectId.slice('track:'.length);
+      const track = repos.catalog.getActiveEnabledTrackById(trackId);
+      const itemsXml = renderTrackItemsXml(
+        [track],
+        track.albumId ? `album:${track.albumId}` : 'all-tracks',
+        baseUrl,
+      );
+      return {
+        containersXml: [],
+        itemsXml,
+        numberReturned: itemsXml.length,
+        totalMatches: itemsXml.length,
+      };
+    }
+
+    throw new NotFoundError(`Unknown DLNA objectId ${objectId}`);
+  }
+
+  function browseDirectChildren(
+    objectId: string,
+    offset: number,
+    limit: number,
+    baseUrl: string,
+  ): DidlBrowseResult {
+    if (objectId === '0') {
+      return browseRootChildren(offset, limit);
+    }
+
+    if (objectId === 'by-format') {
+      const summaries = repos.catalog.listCodecSummaries();
+      const sliced = summaries.slice(offset, offset + limit);
+      const containersXml = sliced.map((summary) =>
+        renderContainerXml({
+          id: `format:${summary.codec}`,
+          parentId: 'by-format',
+          title: `${summary.label} (${String(summary.trackCount)} Titel)`,
+          upnpClass: 'object.container.storageFolder',
+          childCount: 3,
+        }),
+      );
+      return {
+        containersXml,
+        itemsXml: [],
+        numberReturned: containersXml.length,
+        totalMatches: summaries.length,
+      };
+    }
+
+    if (objectId.startsWith('format:')) {
+      const parts = objectId.split(':');
+      const parsedCodec = AudioCodecSchema.safeParse(parts[1]);
+      if (!parsedCodec.success) {
+        throw new NotFoundError(`Unknown DLNA codec container ${objectId}`);
+      }
+      const codec = parsedCodec.data;
+      const label = CODEC_DLNA_LABELS[codec] ?? codec.toUpperCase();
+
+      if (parts.length === 2) {
+        const subContainers = [
+          renderContainerXml({
+            id: `format:${codec}:tracks`,
+            parentId: objectId,
+            title: `Alle ${label}-Titel`,
+            upnpClass: 'object.container.playlistContainer',
+            childCount: repos.catalog.countActiveTracks({ codec }),
+          }),
+          renderContainerXml({
+            id: `format:${codec}:albums`,
+            parentId: objectId,
+            title: `${label}-Alben`,
+            upnpClass: 'object.container.storageFolder',
+            childCount: repos.catalog.countAlbums({ codec }),
+          }),
+          renderContainerXml({
+            id: `format:${codec}:artists`,
+            parentId: objectId,
+            title: `${label}-Künstler`,
+            upnpClass: 'object.container.storageFolder',
+            childCount: repos.catalog.countArtists({ codec }),
+          }),
+        ];
+        const sliced = subContainers.slice(offset, offset + limit);
+        return {
+          containersXml: sliced,
+          itemsXml: [],
+          numberReturned: sliced.length,
+          totalMatches: subContainers.length,
+        };
+      }
+
+      if (parts.length === 3 && parts[2] === 'tracks') {
+        const totalMatches = repos.catalog.countActiveTracks({ codec });
+        const tracks =
+          limit > 0
+            ? repos.catalog.listActiveTracks({
+                codec,
+                sortBy: 'alphabetical',
+                limit,
+                offset,
+              })
+            : [];
+        const itemsXml = renderTrackItemsXml(tracks, objectId, baseUrl);
+        return {
+          containersXml: [],
+          itemsXml,
+          numberReturned: itemsXml.length,
+          totalMatches,
+        };
+      }
+
+      if (parts.length === 3 && parts[2] === 'albums') {
+        const totalMatches = repos.catalog.countAlbums({ codec });
+        const albums =
+          limit > 0
+            ? repos.catalog.listAlbums({
+                codec,
+                sortBy: 'alphabetical',
+                limit,
+                offset,
+              })
+            : [];
+        const artistIds = Array.from(
+          new Set(
+            albums
+              .map((a) => a.albumArtistId)
+              .filter(
+                (id): id is string => typeof id === 'string' && id.length > 0,
+              ),
+          ),
+        );
+        const artistsById = repos.catalog.getArtistsByIds(artistIds);
+        const containersXml = albums.map((album) =>
+          renderAlbumContainer(
+            album,
+            `format:${codec}:album:${album.id}`,
+            objectId,
+            repos.catalog.countActiveTracks({ codec, albumId: album.id }),
+            album.albumArtistId
+              ? artistsById.get(album.albumArtistId)?.name
+              : undefined,
+            baseUrl,
+          ),
+        );
+        return {
+          containersXml,
+          itemsXml: [],
+          numberReturned: containersXml.length,
+          totalMatches,
+        };
+      }
+
+      if (parts.length === 3 && parts[2] === 'artists') {
+        const totalMatches = repos.catalog.countArtists({ codec });
+        const artists =
+          limit > 0
+            ? repos.catalog.listArtists({
+                codec,
+                sortBy: 'alphabetical',
+                limit,
+                offset,
+              })
+            : [];
+        const containersXml = artists.map((artist) =>
+          renderContainerXml({
+            id: `format:${codec}:artist:${artist.id}`,
+            parentId: objectId,
+            title: artist.name,
+            upnpClass: 'object.container.person.musicArtist',
+            childCount: repos.catalog.countActiveTracks({
+              codec,
+              artistId: artist.id,
+            }),
+          }),
+        );
+        return {
+          containersXml,
+          itemsXml: [],
+          numberReturned: containersXml.length,
+          totalMatches,
+        };
+      }
+
+      if (parts.length === 4 && parts[2] === 'album' && parts[3]) {
+        const albumId = parts[3];
+        repos.catalog.getAlbumById(albumId);
+        const totalMatches = repos.catalog.countActiveTracks({
+          codec,
+          albumId,
+        });
+        const tracks =
+          limit > 0
+            ? repos.catalog.listActiveTracks({
+                codec,
+                albumId,
+                sortBy: 'default',
+                limit,
+                offset,
+              })
+            : [];
+        const itemsXml = renderTrackItemsXml(tracks, objectId, baseUrl);
+        return {
+          containersXml: [],
+          itemsXml,
+          numberReturned: itemsXml.length,
+          totalMatches,
+        };
+      }
+
+      if (parts.length === 4 && parts[2] === 'artist' && parts[3]) {
+        const artistId = parts[3];
+        repos.catalog.getArtistById(artistId);
+        const totalMatches = repos.catalog.countActiveTracks({
+          codec,
+          artistId,
+        });
+        const tracks =
+          limit > 0
+            ? repos.catalog.listActiveTracks({
+                codec,
+                artistId,
+                sortBy: 'alphabetical',
+                limit,
+                offset,
+              })
+            : [];
+        const itemsXml = renderTrackItemsXml(tracks, objectId, baseUrl);
+        return {
+          containersXml: [],
+          itemsXml,
+          numberReturned: itemsXml.length,
+          totalMatches,
+        };
+      }
+    }
+
+    if (objectId === 'all-tracks' || objectId === 'recent') {
+      const totalMatches = repos.catalog.countActiveTracks();
+      const tracks =
+        limit > 0
+          ? repos.catalog.listActiveTracks({
+              sortBy: objectId === 'recent' ? 'recent' : 'alphabetical',
+              limit,
+              offset,
+            })
+          : [];
+      const itemsXml = renderTrackItemsXml(tracks, objectId, baseUrl);
+      return {
+        containersXml: [],
+        itemsXml,
+        numberReturned: itemsXml.length,
+        totalMatches,
+      };
+    }
+
+    if (objectId === 'albums') {
+      const totalMatches = repos.catalog.countAlbums();
+      const albums =
+        limit > 0
+          ? repos.catalog.listAlbums({
+              sortBy: 'alphabetical',
+              limit,
+              offset,
+            })
+          : [];
+      const artistIds = Array.from(
+        new Set(
+          albums
+            .map((a) => a.albumArtistId)
+            .filter(
+              (id): id is string => typeof id === 'string' && id.length > 0,
+            ),
+        ),
+      );
+      const artistsById = repos.catalog.getArtistsByIds(artistIds);
+      const albumCounts = repos.catalog.getAlbumDurationMap(
+        albums.map((a) => a.id),
+      );
+      const containersXml = albums.map((album) =>
+        renderAlbumContainer(
+          album,
+          `album:${album.id}`,
+          'albums',
+          albumCounts[album.id]?.trackCount ?? 0,
+          album.albumArtistId
+            ? artistsById.get(album.albumArtistId)?.name
+            : undefined,
+          baseUrl,
+        ),
+      );
+      return {
+        containersXml,
+        itemsXml: [],
+        numberReturned: containersXml.length,
+        totalMatches,
+      };
+    }
+
+    if (objectId.startsWith('album:')) {
+      const albumId = objectId.slice('album:'.length);
+      repos.catalog.getAlbumById(albumId);
+      const allTracks = repos.catalog.listTracksForAlbum(albumId);
+      const sliced = allTracks.slice(offset, offset + limit);
+      const itemsXml = renderTrackItemsXml(sliced, objectId, baseUrl);
+      return {
+        containersXml: [],
+        itemsXml,
+        numberReturned: itemsXml.length,
+        totalMatches: allTracks.length,
+      };
+    }
+
+    if (objectId === 'artists') {
+      const totalMatches = repos.catalog.countArtists();
+      const artists =
+        limit > 0
+          ? repos.catalog.listArtists({
+              sortBy: 'alphabetical',
+              limit,
+              offset,
+            })
+          : [];
+      const containersXml = artists.map((artist) =>
+        renderContainerXml({
+          id: `artist:${artist.id}`,
+          parentId: 'artists',
+          title: artist.name,
+          upnpClass: 'object.container.person.musicArtist',
+          childCount: repos.catalog.countAlbums({ artistId: artist.id }),
+        }),
+      );
+      return {
+        containersXml,
+        itemsXml: [],
+        numberReturned: containersXml.length,
+        totalMatches,
+      };
+    }
+
+    if (objectId.startsWith('artist:')) {
+      const artistId = objectId.slice('artist:'.length);
+      const artist = repos.catalog.getArtistById(artistId);
+      const albums = repos.catalog.listAlbumsForArtist(artistId);
+      const albumCounts = repos.catalog.getAlbumDurationMap(
+        albums.map((a) => a.id),
+      );
+      const orphanTracks = repos.catalog
+        .listTracksForArtist(artistId)
+        .filter((t) => t.albumId === null);
+
+      const totalMatches = albums.length + orphanTracks.length;
+      const windowEnd = offset + limit;
+      const containersXml: string[] = [];
+      const itemsXml: string[] = [];
+
+      if (offset < albums.length) {
+        const albumSlice = albums.slice(
+          offset,
+          Math.min(albums.length, windowEnd),
+        );
+        for (const album of albumSlice) {
+          containersXml.push(
+            renderAlbumContainer(
+              album,
+              `album:${album.id}`,
+              objectId,
+              albumCounts[album.id]?.trackCount ?? 0,
+              artist.name,
+              baseUrl,
+            ),
+          );
+        }
+      }
+
+      if (windowEnd > albums.length && orphanTracks.length > 0) {
+        const trackStart = Math.max(0, offset - albums.length);
+        const trackCount = Math.max(
+          0,
+          windowEnd - Math.max(offset, albums.length),
+        );
+        const trackSlice = orphanTracks.slice(
+          trackStart,
+          trackStart + trackCount,
+        );
+        itemsXml.push(...renderTrackItemsXml(trackSlice, objectId, baseUrl));
+      }
+
+      return {
+        containersXml,
+        itemsXml,
+        numberReturned: containersXml.length + itemsXml.length,
+        totalMatches,
+      };
+    }
+
+    if (objectId === 'genres') {
+      const genres = repos.catalog.listGenresWithCounts();
+      const sliced = genres.slice(offset, offset + limit);
+      const containersXml = sliced.map((genre) =>
+        renderContainerXml({
+          id: `genre:${genre.id}`,
+          parentId: 'genres',
+          title: genre.name,
+          upnpClass: 'object.container.genre.musicGenre',
+          childCount: genre.trackCount,
+        }),
+      );
+      return {
+        containersXml,
+        itemsXml: [],
+        numberReturned: containersXml.length,
+        totalMatches: genres.length,
+      };
+    }
+
+    if (objectId.startsWith('genre:')) {
+      const genreId = objectId.slice('genre:'.length);
+      const totalMatches = repos.catalog.countActiveTracks({ genreId });
+      const tracks =
+        limit > 0
+          ? repos.catalog.listActiveTracks({
+              genreId,
+              sortBy: 'alphabetical',
+              limit,
+              offset,
+            })
+          : [];
+      const itemsXml = renderTrackItemsXml(tracks, objectId, baseUrl);
+      return {
+        containersXml: [],
+        itemsXml,
+        numberReturned: itemsXml.length,
+        totalMatches,
+      };
+    }
+
+    if (objectId === 'folders') {
+      const libraries = repos.catalog.browseFolder({}).libraries;
+      const sliced = libraries.slice(offset, offset + limit);
+      const containersXml = sliced.map((lib) =>
+        renderContainerXml({
+          id: `folder:${lib.id}`,
+          parentId: 'folders',
+          title: lib.name,
+          upnpClass: 'object.container.storageFolder',
+          childCount: lib.trackCount,
+        }),
+      );
+      return {
+        containersXml,
+        itemsXml: [],
+        numberReturned: containersXml.length,
+        totalMatches: libraries.length,
+      };
+    }
+
+    if (objectId.startsWith('folder:')) {
+      const rest = objectId.slice('folder:'.length);
+      const sep = rest.indexOf(':');
+      const libraryId = sep === -1 ? rest : rest.slice(0, sep);
+      const encodedPath = sep === -1 ? '' : rest.slice(sep + 1);
+      const relPath = encodedPath
+        ? Buffer.from(encodedPath, 'base64url').toString('utf8')
+        : '';
+      const browseData = repos.catalog.browseFolder({
+        libraryId,
+        path: relPath,
+      });
+
+      const dirs = browseData.directories;
+      const tracks = browseData.tracks;
+      const totalMatches = dirs.length + tracks.length;
+      const windowEnd = offset + limit;
+      const containersXml: string[] = [];
+      const itemsXml: string[] = [];
+
+      if (offset < dirs.length) {
+        for (const dir of dirs.slice(
+          offset,
+          Math.min(dirs.length, windowEnd),
+        )) {
+          const encodedChild = Buffer.from(dir.relativePath, 'utf8').toString(
+            'base64url',
+          );
+          containersXml.push(
+            renderContainerXml({
+              id: `folder:${libraryId}:${encodedChild}`,
+              parentId: objectId,
+              title: dir.name,
+              upnpClass: 'object.container.storageFolder',
+              childCount: dir.trackCount + dir.subdirectoryCount,
+            }),
+          );
+        }
+      }
+
+      if (windowEnd > dirs.length && tracks.length > 0) {
+        const trackStart = Math.max(0, offset - dirs.length);
+        const trackCount = Math.max(
+          0,
+          windowEnd - Math.max(offset, dirs.length),
+        );
+        const slicedTracks = tracks.slice(trackStart, trackStart + trackCount);
+        itemsXml.push(...renderTrackItemsXml(slicedTracks, objectId, baseUrl));
+      }
+
+      return {
+        containersXml,
+        itemsXml,
+        numberReturned: containersXml.length + itemsXml.length,
+        totalMatches,
+      };
+    }
+
+    if (objectId === 'playlists') {
+      const playlists = repos.playlists.listAccessibleForUser('');
+      const sliced = playlists.slice(offset, offset + limit);
+      const containersXml = sliced.map((pl) =>
+        renderContainerXml({
+          id: `playlist:${pl.id}`,
+          parentId: 'playlists',
+          title: pl.name,
+          upnpClass: 'object.container.playlistContainer',
+          childCount: repos.playlists.listEntries(pl.id).length,
+        }),
+      );
+      return {
+        containersXml,
+        itemsXml: [],
+        numberReturned: containersXml.length,
+        totalMatches: playlists.length,
+      };
+    }
+
+    if (objectId.startsWith('playlist:')) {
+      const playlistId = objectId.slice('playlist:'.length);
+      const playlist = repos.playlists.getPlaylistById(playlistId);
+      if (!playlist.isPublic) {
+        throw new NotFoundError(`Playlist ${playlistId} not found`);
+      }
+      const entries = repos.playlists.listEntries(playlistId);
+      const pageEntries = entries.slice(offset, offset + limit);
+      const tracksById = repos.catalog.getActiveEnabledTracksByIds(
+        pageEntries.map((e) => e.trackId),
+      );
+      const orderedTracks = pageEntries
+        .map((e) => tracksById.get(e.trackId))
+        .filter((t): t is Track => t !== undefined);
+      const itemsXml = renderTrackItemsXml(orderedTracks, objectId, baseUrl);
+      return {
+        containersXml: [],
+        itemsXml,
+        numberReturned: itemsXml.length,
+        totalMatches: entries.length,
+      };
+    }
+
+    if (objectId === 'collections') {
+      const collections = repos.collections.listAccessible('');
+      const sliced = collections.slice(offset, offset + limit);
+      const containersXml = sliced.map((col) =>
+        renderContainerXml({
+          id: `collection:${col.id}`,
+          parentId: 'collections',
+          title: col.name,
+          upnpClass: 'object.container.storageFolder',
+          childCount: col.itemCount,
+        }),
+      );
+      return {
+        containersXml,
+        itemsXml: [],
+        numberReturned: containersXml.length,
+        totalMatches: collections.length,
+      };
+    }
+
+    if (objectId.startsWith('collection:')) {
+      const collectionId = objectId.slice('collection:'.length);
+      const detail = repos.collections.getDetailById(collectionId, '');
+      const sliced = detail.items.slice(offset, offset + limit);
+      const containersXml: string[] = [];
+      const pageTracks: Track[] = [];
+
+      for (const entry of sliced) {
+        if (entry.album) {
+          containersXml.push(
+            renderAlbumContainer(
+              entry.album,
+              `album:${entry.album.id}`,
+              objectId,
+              repos.catalog.listTracksForAlbum(entry.album.id).length,
+              undefined,
+              baseUrl,
+            ),
+          );
+        } else if (entry.artist) {
+          containersXml.push(
+            renderContainerXml({
+              id: `artist:${entry.artist.id}`,
+              parentId: objectId,
+              title: entry.artist.name,
+              upnpClass: 'object.container.person.musicArtist',
+              childCount: repos.catalog.countAlbums({
+                artistId: entry.artist.id,
+              }),
+            }),
+          );
+        } else if (entry.track) {
+          pageTracks.push(entry.track);
+        }
+      }
+
+      const itemsXml = renderTrackItemsXml(pageTracks, objectId, baseUrl);
+      return {
+        containersXml,
+        itemsXml,
+        numberReturned: containersXml.length + itemsXml.length,
+        totalMatches: detail.items.length,
+      };
+    }
+
+    throw new NotFoundError(`Unknown DLNA container ${objectId}`);
+  }
+
+  function sendSsdpPacket(
+    message: string,
+    targetAddress: string,
+    targetPort: number,
+  ): void {
+    if (!ssdpSocket) {
+      return;
+    }
+    const payload = Buffer.from(message, 'utf8');
+    ssdpSocket.send(
+      payload,
+      0,
+      payload.length,
+      targetPort,
+      targetAddress,
+      () => {
+        // Ignore transient UDP socket send errors during shutdown/interface changes
+      },
+    );
+  }
+
+  function buildLocationUrl(): string {
+    const port = activePort > 0 ? activePort : config.PORT;
+    const settings = getEffectiveSettings();
+    if (settings.advertiseHost.length > 0) {
+      return `${resolveBaseUrl()}/dlna/device.xml`;
+    }
+    return `http://${detectPrimaryLanIpv4()}:${String(port)}/dlna/device.xml`;
+  }
+
+  function buildNotifyTargets(udn: string): Array<{ nt: string; usn: string }> {
+    return [
+      { nt: 'upnp:rootdevice', usn: `${udn}::upnp:rootdevice` },
+      { nt: udn, usn: udn },
+      {
+        nt: 'urn:schemas-upnp-org:device:MediaServer:1',
+        usn: `${udn}::urn:schemas-upnp-org:device:MediaServer:1`,
+      },
+      {
+        nt: 'urn:schemas-upnp-org:service:ContentDirectory:1',
+        usn: `${udn}::urn:schemas-upnp-org:service:ContentDirectory:1`,
+      },
+      {
+        nt: 'urn:schemas-upnp-org:service:ConnectionManager:1',
+        usn: `${udn}::urn:schemas-upnp-org:service:ConnectionManager:1`,
+      },
+    ];
+  }
+
+  function broadcastSsdpNotify(subtype: 'ssdp:alive' | 'ssdp:byebye'): void {
+    if (!ssdpSocket) {
+      return;
+    }
+    const ssdpPort = config.DLNA_SSDP_PORT;
+    if (ssdpPort <= 0) {
+      return;
+    }
+    const udn = getOrCreateUdn();
+    const location = buildLocationUrl();
+    const targets = buildNotifyTargets(udn);
+    for (const target of targets) {
+      const lines = [
+        'NOTIFY * HTTP/1.1',
+        `HOST: ${SSDP_MULTICAST_ADDR}:${String(ssdpPort)}`,
+        ...(subtype === 'ssdp:alive'
+          ? ['CACHE-CONTROL: max-age=1800', `LOCATION: ${location}`]
+          : []),
+        `NT: ${target.nt}`,
+        `NTS: ${subtype}`,
+        'SERVER: Sonora/1.0 UPnP/1.0 DLNADOC/1.50',
+        `USN: ${target.usn}`,
+        '',
+        '',
+      ];
+      sendSsdpPacket(lines.join('\r\n'), SSDP_MULTICAST_ADDR, ssdpPort);
+    }
+  }
+
+  function handleSsdpSearch(message: string, rinfo: dgram.RemoteInfo): void {
+    if (!ssdpSocket || !message.startsWith('M-SEARCH')) {
+      return;
+    }
+    const settings = getEffectiveSettings();
+    if (!settings.enabled) {
+      return;
+    }
+    if (settings.lanOnly && !isAllowedLanClientIp(rinfo.address)) {
+      return;
+    }
+    const stMatch = /^ST:\s*(.+)$/im.exec(message);
+    const st = stMatch?.[1]?.trim();
+    if (!st) {
+      return;
+    }
+
+    const udn = getOrCreateUdn();
+    const location = buildLocationUrl();
+    const targets = buildNotifyTargets(udn);
+    const matchingTargets =
+      st === 'ssdp:all'
+        ? targets
+        : targets.filter((t) => t.nt.toLowerCase() === st.toLowerCase());
+
+    if (matchingTargets.length === 0) {
+      return;
+    }
+
+    const nowDate = new Date().toUTCString();
+    for (const target of matchingTargets) {
+      const responseLines = [
+        'HTTP/1.1 200 OK',
+        'CACHE-CONTROL: max-age=1800',
+        `DATE: ${nowDate}`,
+        'EXT:',
+        `LOCATION: ${location}`,
+        'SERVER: Sonora/1.0 UPnP/1.0 DLNADOC/1.50',
+        `ST: ${target.nt}`,
+        `USN: ${target.usn}`,
+        '',
+        '',
+      ];
+      sendSsdpPacket(responseLines.join('\r\n'), rinfo.address, rinfo.port);
+    }
+  }
+
+  async function stopSsdp(): Promise<void> {
+    if (notifyTimer) {
+      clearInterval(notifyTimer);
+      notifyTimer = null;
+    }
+    const currentSocket = ssdpSocket;
+    if (!currentSocket) {
+      ssdpActive = false;
+      return;
+    }
+
+    try {
+      broadcastSsdpNotify('ssdp:byebye');
+    } catch {
+      // Best-effort byebye notification
+    }
+
+    ssdpSocket = null;
+    ssdpActive = false;
+
+    await new Promise<void>((resolve) => {
+      try {
+        currentSocket.close(() => {
+          resolve();
+        });
+      } catch {
+        resolve();
+      }
+    });
+  }
+
+  async function startSsdp(): Promise<void> {
+    await stopSsdp();
+    ssdpError = null;
+
+    const settings = getEffectiveSettings();
+    if (
+      !settings.enabled ||
+      config.DLNA_SSDP_PORT === 0 ||
+      process.env.NODE_ENV === 'test'
+    ) {
+      return;
+    }
+
+    const addressInfo = app.server.address();
+    if (
+      addressInfo &&
+      typeof addressInfo !== 'string' &&
+      addressInfo.port > 0
+    ) {
+      activePort = addressInfo.port;
+    }
+
+    await new Promise<void>((resolve) => {
+      const socket = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+      let settled = false;
+
+      const finish = () => {
+        if (!settled) {
+          settled = true;
+          resolve();
+        }
+      };
+
+      socket.on('error', (err) => {
+        ssdpActive = false;
+        ssdpError = err.message;
+        logger?.warn(
+          { err, port: config.DLNA_SSDP_PORT },
+          'DLNA SSDP UDP listener failed (HTTP DLNA routes remain active)',
+        );
+        if (ssdpSocket === socket) {
+          ssdpSocket = null;
+        }
+        try {
+          socket.close();
+        } catch {
+          // Ignore close failures
+        }
+        finish();
+      });
+
+      socket.on('message', (msg, rinfo) => {
+        handleSsdpSearch(msg.toString('utf8'), rinfo);
+      });
+
+      socket.bind(config.DLNA_SSDP_PORT, () => {
+        try {
+          socket.setBroadcast(true);
+          socket.setMulticastTTL(4);
+          socket.addMembership(SSDP_MULTICAST_ADDR);
+          ssdpSocket = socket;
+          ssdpActive = true;
+          ssdpError = null;
+          broadcastSsdpNotify('ssdp:alive');
+          notifyTimer = setInterval(() => {
+            broadcastSsdpNotify('ssdp:alive');
+          }, SSDP_NOTIFY_INTERVAL_MS);
+          notifyTimer.unref();
+        } catch (err) {
+          ssdpActive = false;
+          ssdpError = err instanceof Error ? err.message : String(err);
+          logger?.warn(
+            { err },
+            'DLNA SSDP multicast join failed (HTTP DLNA routes remain active)',
+          );
+          try {
+            socket.close();
+          } catch {
+            // Ignore close failures
+          }
+          ssdpSocket = null;
+        }
+        finish();
+      });
+    });
+  }
+
+  // Register HTTP/SOAP routes in an isolated Fastify plugin so XML parsing stays local to /dlna/*
+  void app.register(async (dlnaScope) => {
+    const parseXmlBody = (
+      _req: FastifyRequest,
+      body: string,
+      done: (err: Error | null, value?: unknown) => void,
+    ) => {
+      done(null, body);
+    };
+    dlnaScope.addContentTypeParser(
+      ['text/xml', 'application/xml'],
+      { parseAs: 'string', bodyLimit: 1024 * 256 },
+      parseXmlBody,
+    );
+
+    const handleDeviceXml = async (
+      request: FastifyRequest,
+      reply: FastifyReply,
+    ) => {
+      const settings = assertDlnaRequestAllowed(request);
+      const udn = getOrCreateUdn();
+      const origin = resolveRequestOrigin(request);
+      const baseUrl = resolveBaseUrl(origin);
+
+      const xml = [
+        '<?xml version="1.0" encoding="utf-8"?>',
+        '<root xmlns="urn:schemas-upnp-org:device-1-0" xmlns:dlna="urn:schemas-dlna-org:device-1-0">',
+        '  <specVersion><major>1</major><minor>0</minor></specVersion>',
+        '  <device>',
+        '    <deviceType>urn:schemas-upnp-org:device:MediaServer:1</deviceType>',
+        `    <friendlyName>${escapeXml(settings.friendlyName)}</friendlyName>`,
+        '    <manufacturer>Sonora</manufacturer>',
+        '    <manufacturerURL>https://github.com/sonora-audio/sonora</manufacturerURL>',
+        '    <modelDescription>Sonora Lossless Music &amp; Audio MediaServer</modelDescription>',
+        '    <modelName>Sonora MediaServer</modelName>',
+        '    <modelNumber>1.0</modelNumber>',
+        `    <serialNumber>${escapeXml(udn.replace('uuid:', ''))}</serialNumber>`,
+        `    <UDN>${escapeXml(udn)}</UDN>`,
+        '    <dlna:X_DLNADOC xmlns:dlna="urn:schemas-dlna-org:device-1-0">DMS-1.50</dlna:X_DLNADOC>',
+        `    <presentationURL>${escapeXml(baseUrl)}/</presentationURL>`,
+        '    <serviceList>',
+        '      <service>',
+        '        <serviceType>urn:schemas-upnp-org:service:ContentDirectory:1</serviceType>',
+        '        <serviceId>urn:upnp-org:serviceId:ContentDirectory</serviceId>',
+        '        <SCPDURL>/dlna/scpd/content-directory.xml</SCPDURL>',
+        '        <controlURL>/dlna/control/content-directory</controlURL>',
+        '        <eventSubURL>/dlna/event/content-directory</eventSubURL>',
+        '      </service>',
+        '      <service>',
+        '        <serviceType>urn:schemas-upnp-org:service:ConnectionManager:1</serviceType>',
+        '        <serviceId>urn:upnp-org:serviceId:ConnectionManager</serviceId>',
+        '        <SCPDURL>/dlna/scpd/connection-manager.xml</SCPDURL>',
+        '        <controlURL>/dlna/control/connection-manager</controlURL>',
+        '        <eventSubURL>/dlna/event/connection-manager</eventSubURL>',
+        '      </service>',
+        '    </serviceList>',
+        '  </device>',
+        '</root>',
+      ].join('\n');
+
+      reply.header('Content-Type', 'text/xml; charset=utf-8');
+      reply.header('Cache-Control', 'no-cache');
+      if (request.method === 'HEAD') {
+        return reply.status(200).send();
+      }
+      return reply.status(200).send(xml);
+    };
+
+    dlnaScope.get('/dlna/device.xml', handleDeviceXml);
+
+    dlnaScope.get(
+      '/dlna/scpd/content-directory.xml',
+      async (request, reply) => {
+        assertDlnaRequestAllowed(request);
+        reply.header('Content-Type', 'text/xml; charset=utf-8');
+        return reply.status(200).send(buildContentDirectoryScpdXml());
+      },
+    );
+
+    dlnaScope.get(
+      '/dlna/scpd/connection-manager.xml',
+      async (request, reply) => {
+        assertDlnaRequestAllowed(request);
+        reply.header('Content-Type', 'text/xml; charset=utf-8');
+        return reply.status(200).send(buildConnectionManagerScpdXml());
+      },
+    );
+
+    dlnaScope.post(
+      '/dlna/control/connection-manager',
+      async (request, reply) => {
+        assertDlnaRequestAllowed(request);
+        const xmlBody = typeof request.body === 'string' ? request.body : '';
+        const action = extractSoapAction(request.headers.soapaction, xmlBody);
+        const serviceType = 'urn:schemas-upnp-org:service:ConnectionManager:1';
+
+        reply.header('Content-Type', 'text/xml; charset=utf-8');
+
+        if (action === 'GetProtocolInfo') {
+          return reply
+            .status(200)
+            .send(
+              wrapSoapEnvelope(
+                serviceType,
+                'GetProtocolInfo',
+                `      <Source>${escapeXml(PROTOCOL_INFO_SOURCE_LIST)}</Source>\n      <Sink></Sink>`,
+              ),
+            );
+        }
+
+        if (action === 'GetCurrentConnectionIDs') {
+          return reply
+            .status(200)
+            .send(
+              wrapSoapEnvelope(
+                serviceType,
+                'GetCurrentConnectionIDs',
+                '      <ConnectionIDs>0</ConnectionIDs>',
+              ),
+            );
+        }
+
+        if (action === 'GetCurrentConnectionInfo') {
+          return reply
+            .status(200)
+            .send(
+              wrapSoapEnvelope(
+                serviceType,
+                'GetCurrentConnectionInfo',
+                [
+                  '      <RcsID>-1</RcsID>',
+                  '      <AVTransportID>-1</AVTransportID>',
+                  '      <ProtocolInfo></ProtocolInfo>',
+                  '      <PeerConnectionManager></PeerConnectionManager>',
+                  '      <PeerConnectionID>-1</PeerConnectionID>',
+                  '      <Direction>Output</Direction>',
+                  '      <Status>OK</Status>',
+                ].join('\n'),
+              ),
+            );
+        }
+
+        return reply
+          .status(500)
+          .send(
+            wrapSoapFault(
+              's:Client',
+              `Unsupported ConnectionManager action: ${action}`,
+              401,
+            ),
+          );
+      },
+    );
+
+    dlnaScope.post(
+      '/dlna/control/content-directory',
+      async (request, reply) => {
+        const settings = assertDlnaRequestAllowed(request);
+        const xmlBody = typeof request.body === 'string' ? request.body : '';
+        const action = extractSoapAction(request.headers.soapaction, xmlBody);
+        const serviceType = 'urn:schemas-upnp-org:service:ContentDirectory:1';
+        const baseUrl = resolveBaseUrl(resolveRequestOrigin(request));
+
+        reply.header('Content-Type', 'text/xml; charset=utf-8');
+
+        if (action === 'GetSearchCapabilities') {
+          return reply
+            .status(200)
+            .send(
+              wrapSoapEnvelope(
+                serviceType,
+                'GetSearchCapabilities',
+                '      <SearchCaps>dc:title,upnp:artist,upnp:album,upnp:genre,res@protocolInfo</SearchCaps>',
+              ),
+            );
+        }
+
+        if (action === 'GetSortCapabilities') {
+          return reply
+            .status(200)
+            .send(
+              wrapSoapEnvelope(
+                serviceType,
+                'GetSortCapabilities',
+                '      <SortCaps>dc:title,upnp:artist,upnp:album,upnp:originalTrackNumber</SortCaps>',
+              ),
+            );
+        }
+
+        if (action === 'GetSystemUpdateID') {
+          return reply
+            .status(200)
+            .send(
+              wrapSoapEnvelope(
+                serviceType,
+                'GetSystemUpdateID',
+                '      <Id>1</Id>',
+              ),
+            );
+        }
+
+        if (action === 'Browse') {
+          const objectId = extractSoapTagValue(xmlBody, 'ObjectID') ?? '0';
+          const browseFlag =
+            extractSoapTagValue(xmlBody, 'BrowseFlag') ??
+            'BrowseDirectChildren';
+          const rawStart = Number.parseInt(
+            extractSoapTagValue(xmlBody, 'StartingIndex') ?? '0',
+            10,
+          );
+          const rawCount = Number.parseInt(
+            extractSoapTagValue(xmlBody, 'RequestedCount') ?? '100',
+            10,
+          );
+          const offset =
+            Number.isFinite(rawStart) && rawStart >= 0 ? rawStart : 0;
+          const requestedLimit =
+            Number.isFinite(rawCount) && rawCount > 0 ? rawCount : 500;
+          const limit = Math.min(500, requestedLimit);
+
+          try {
+            const result =
+              browseFlag === 'BrowseMetadata'
+                ? browseMetadata(objectId, baseUrl, settings.friendlyName)
+                : browseDirectChildren(objectId, offset, limit, baseUrl);
+            const didlXml = wrapDidlLite(result.containersXml, result.itemsXml);
+            return reply
+              .status(200)
+              .send(
+                wrapSoapEnvelope(
+                  serviceType,
+                  'Browse',
+                  [
+                    `      <Result>${escapeXml(didlXml)}</Result>`,
+                    `      <NumberReturned>${String(result.numberReturned)}</NumberReturned>`,
+                    `      <TotalMatches>${String(result.totalMatches)}</TotalMatches>`,
+                    '      <UpdateID>1</UpdateID>',
+                  ].join('\n'),
+                ),
+              );
+          } catch (err) {
+            if (err instanceof NotFoundError || err instanceof ForbiddenError) {
+              return reply
+                .status(500)
+                .send(wrapSoapFault('s:Client', err.message, 701));
+            }
+            throw err;
+          }
+        }
+
+        if (action === 'Search') {
+          const containerId =
+            extractSoapTagValue(xmlBody, 'ContainerID') ?? '0';
+          const searchCriteria =
+            extractSoapTagValue(xmlBody, 'SearchCriteria') ?? '*';
+          const rawStart = Number.parseInt(
+            extractSoapTagValue(xmlBody, 'StartingIndex') ?? '0',
+            10,
+          );
+          const rawCount = Number.parseInt(
+            extractSoapTagValue(xmlBody, 'RequestedCount') ?? '100',
+            10,
+          );
+          const offset =
+            Number.isFinite(rawStart) && rawStart >= 0 ? rawStart : 0;
+          const limit = Math.min(
+            500,
+            Number.isFinite(rawCount) && rawCount > 0 ? rawCount : 100,
+          );
+
+          const containerCodec = resolveCodecFilterFromObjectId(containerId);
+          const parsedSearch = parseSearchCriteria(
+            searchCriteria,
+            containerCodec,
+          );
+          const filterOpts = {
+            ...(parsedSearch.codec !== undefined
+              ? { codec: parsedSearch.codec }
+              : {}),
+            ...(parsedSearch.q !== undefined ? { q: parsedSearch.q } : {}),
+          };
+
+          const totalMatches = repos.catalog.countActiveTracks(filterOpts);
+          const tracks = repos.catalog.listActiveTracks({
+            ...filterOpts,
+            sortBy: 'alphabetical',
+            limit,
+            offset,
+          });
+          const itemsXml = renderTrackItemsXml(
+            tracks,
+            containerId || '0',
+            baseUrl,
+          );
+          const didlXml = wrapDidlLite([], itemsXml);
+
+          return reply
+            .status(200)
+            .send(
+              wrapSoapEnvelope(
+                serviceType,
+                'Search',
+                [
+                  `      <Result>${escapeXml(didlXml)}</Result>`,
+                  `      <NumberReturned>${String(itemsXml.length)}</NumberReturned>`,
+                  `      <TotalMatches>${String(totalMatches)}</TotalMatches>`,
+                  '      <UpdateID>1</UpdateID>',
+                ].join('\n'),
+              ),
+            );
+        }
+
+        return reply
+          .status(500)
+          .send(
+            wrapSoapFault(
+              's:Client',
+              `Unsupported ContentDirectory action: ${action}`,
+              401,
+            ),
+          );
+      },
+    );
+
+    const handleDlnaStream = async (
+      request: FastifyRequest<{
+        Params: { trackIdOrFile: string };
+        Querystring: { format?: string; download?: string };
+      }>,
+      reply: FastifyReply,
+    ) => {
+      assertDlnaRequestAllowed(request);
+      const trackId = stripKnownExtension(
+        request.params.trackIdOrFile,
+        KNOWN_STREAM_EXTENSIONS,
+      );
+      if (!trackId) {
+        throw new ValidationError('Track ID is required');
+      }
+
+      const track = repos.catalog.getActiveEnabledTrackById(trackId);
+      const library = repos.libraries.getLibraryById(track.libraryId);
+      const safeFilePath = verifySafeLibraryFilePath(
+        track.filePath,
+        library.rootPath,
+      );
+
+      reply.header('transferMode.dlna.org', 'Streaming');
+      reply.header(
+        'contentFeatures.dlna.org',
+        resolveContentFeaturesValue(track.codec),
+      );
+      reply.header('Accept-Ranges', 'bytes');
+
+      const requestedFormat =
+        typeof request.query?.format === 'string' && request.query.format
+          ? request.query.format
+          : 'raw';
+      const download =
+        request.query?.download === '1' || request.query?.download === 'true';
+
+      return serveTrackStream({
+        request,
+        reply,
+        track,
+        safeFilePath,
+        requestedFormat,
+        download,
+        transcodeCache,
+        transcodeSemaphore,
+        ffmpegBinary,
+        activeLiveTranscodes,
+        enrichmentManager,
+      });
+    };
+
+    dlnaScope.get('/dlna/stream/:trackIdOrFile', handleDlnaStream);
+
+    const handleDlnaCover = async (
+      request: FastifyRequest<{ Params: { entityId: string } }>,
+      reply: FastifyReply,
+    ) => {
+      assertDlnaRequestAllowed(request);
+      const entityId = stripKnownExtension(
+        request.params.entityId,
+        KNOWN_COVER_EXTENSIONS,
+      );
+      if (!entityId) {
+        throw new ValidationError('Cover entity ID is required');
+      }
+
+      return serveCoverArtReply({
+        request,
+        reply,
+        repos,
+        coverCacheDir: config.COVER_CACHE_DIR,
+        entityId,
+        size: '512',
+      });
+    };
+
+    dlnaScope.get('/dlna/cover/:entityId', handleDlnaCover);
+  });
+
+  return {
+    start: startSsdp,
+    stop: stopSsdp,
+    isEnabled(): boolean {
+      return getEffectiveSettings().enabled;
+    },
+    getStatus(requestOrigin?: string): DlnaStatusResponse {
+      const settings = getEffectiveSettings();
+      const udn = getOrCreateUdn();
+      const baseUrl = resolveBaseUrl(requestOrigin);
+      return {
+        enabled: settings.enabled,
+        lanOnly: settings.lanOnly,
+        friendlyName: settings.friendlyName,
+        udn,
+        deviceDescriptionUrl: `${baseUrl}/dlna/device.xml`,
+        ssdpActive,
+        ssdpError,
+        advertiseHost: settings.advertiseHost,
+        codecSummaries: repos.catalog.listCodecSummaries(),
+      };
+    },
+    async updateSettings(
+      input: UpdateDlnaSettingsRequest,
+      actorUserId?: string | null,
+    ): Promise<DlnaStatusResponse> {
+      const actor = actorUserId ?? null;
+      if (input.enabled !== undefined) {
+        repos.settings.setSetting(SETTING_DLNA_ENABLED, input.enabled, actor);
+      }
+      if (input.lanOnly !== undefined) {
+        repos.settings.setSetting(SETTING_DLNA_LAN_ONLY, input.lanOnly, actor);
+      }
+      if (input.friendlyName !== undefined) {
+        repos.settings.setSetting(
+          SETTING_DLNA_FRIENDLY_NAME,
+          input.friendlyName.trim(),
+          actor,
+        );
+      }
+      if (input.advertiseHost !== undefined) {
+        repos.settings.setSetting(
+          SETTING_DLNA_ADVERTISE_HOST,
+          input.advertiseHost.trim(),
+          actor,
+        );
+      }
+
+      if (getEffectiveSettings().enabled) {
+        await startSsdp();
+      } else {
+        await stopSsdp();
+      }
+
+      return this.getStatus();
+    },
+  };
+}

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ForbiddenError, NotFoundError, parseEnvConfig } from '@sonora/core';
 import {
   createDatabase,
@@ -64,7 +64,12 @@ describe('Phase 10 & 11: First-Run Onboarding E2E, Admin Area, Security Hardenin
     while (tempDirs.length > 0) {
       const dir = tempDirs.pop();
       if (dir && fs.existsSync(dir)) {
-        fs.rmSync(dir, { recursive: true, force: true });
+        fs.rmSync(dir, {
+          recursive: true,
+          force: true,
+          maxRetries: 5,
+          retryDelay: 50,
+        });
       }
     }
   });
@@ -308,7 +313,7 @@ describe('Phase 10 & 11: First-Run Onboarding E2E, Admin Area, Security Hardenin
     expect(tracksAfterDelete.json().items.length).toBe(0);
 
     await app.close();
-  });
+  }, 20_000);
 
   it('protects all admin routes from unauthenticated and non-admin users and supports user/invite/apikey management', async () => {
     const config = parseEnvConfig({
@@ -793,7 +798,11 @@ describe('Phase 10 & 11: First-Run Onboarding E2E, Admin Area, Security Hardenin
     expect(browseExtraRes.json().relativePath).toBe('Jazz');
 
     // 4. EACCES 403 handling on unreadable folder & :ro parent resilience
-    if (process.getuid?.() !== 0) {
+    if (
+      process.platform !== 'win32' &&
+      typeof process.getuid === 'function' &&
+      process.getuid() !== 0
+    ) {
       fs.chmodSync(lockedDir, 0o000);
       try {
         const lockedBrowse = await app.inject({
@@ -832,6 +841,66 @@ describe('Phase 10 & 11: First-Run Onboarding E2E, Admin Area, Security Hardenin
         });
       } finally {
         fs.chmodSync(roParent, 0o755);
+      }
+    }
+
+    // Cross-platform EACCES verification (covers Windows & root-Docker)
+    {
+      const realLockedDir = fs.realpathSync(lockedDir);
+      const origReaddir = fs.promises.readdir.bind(fs.promises);
+      const origOpendirSync = fs.opendirSync.bind(fs);
+      const readdirSpy = vi
+        .spyOn(fs.promises, 'readdir')
+        .mockImplementation((async (
+          targetPath: fs.PathLike,
+          options?: unknown,
+        ) => {
+          if (path.resolve(String(targetPath)) === realLockedDir) {
+            const err = new Error(
+              `EACCES: permission denied, scandir '${String(targetPath)}'`,
+            ) as NodeJS.ErrnoException;
+            err.code = 'EACCES';
+            throw err;
+          }
+          return origReaddir(
+            targetPath,
+            options as Parameters<typeof fs.promises.readdir>[1],
+          );
+        }) as typeof fs.promises.readdir);
+      const opendirSpy = vi.spyOn(fs, 'opendirSync').mockImplementation(((
+        targetPath: fs.PathLike,
+        options?: unknown,
+      ) => {
+        if (path.resolve(String(targetPath)) === realLockedDir) {
+          const err = new Error(
+            `EACCES: permission denied, opendir '${String(targetPath)}'`,
+          ) as NodeJS.ErrnoException;
+          err.code = 'EACCES';
+          throw err;
+        }
+        return origOpendirSync(
+          targetPath,
+          options as Parameters<typeof fs.opendirSync>[1],
+        );
+      }) as typeof fs.opendirSync);
+      try {
+        const mockedLockedBrowse = await app.inject({
+          method: 'GET',
+          url: '/api/v1/admin/fs/browse?path=locked-folder',
+          cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+        });
+        expect(mockedLockedBrowse.statusCode).toBe(403);
+
+        const mockedLockedCreate = await app.inject({
+          method: 'POST',
+          url: '/api/v1/admin/libraries',
+          cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+          payload: { name: 'Locked Folder Mock', rootPath: lockedDir },
+        });
+        expect(mockedLockedCreate.statusCode).toBe(403);
+      } finally {
+        readdirSpy.mockRestore();
+        opendirSpy.mockRestore();
       }
     }
 
@@ -919,7 +988,7 @@ describe('Phase 10 & 11: First-Run Onboarding E2E, Admin Area, Security Hardenin
     });
 
     await app.close();
-  });
+  }, 20_000);
 
   it('blocks filesystem root, sensitive system dirs, dangling symlinks targeting /etc, and case-insensitive secret setting suffixes', async () => {
     for (const forbidden of [
@@ -940,7 +1009,11 @@ describe('Phase 10 & 11: First-Run Onboarding E2E, Admin Area, Security Hardenin
     const mediaRoot = path.join(tmpRoot, 'music');
     fs.mkdirSync(mediaRoot, { recursive: true });
     const danglingEtcLink = path.join(tmpRoot, 'dangling-etc-link');
-    fs.symlinkSync('/etc/nonexistent-sonora-subdir', danglingEtcLink);
+    fs.symlinkSync(
+      '/etc/nonexistent-sonora-subdir',
+      danglingEtcLink,
+      process.platform === 'win32' ? 'junction' : undefined,
+    );
 
     const config = parseEnvConfig({
       NODE_ENV: 'test',

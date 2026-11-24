@@ -29,7 +29,14 @@ import {
 import type { ApiV1RouteContext } from './shared.js';
 
 export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
-  const { app, config, repos, authenticateRequest, requireAuth } = ctx;
+  const {
+    app,
+    config,
+    repos,
+    authenticateRequest,
+    requireAuth,
+    webhookDispatcher,
+  } = ctx;
 
   // Per-User Track Ratings (1..5 stars, or null to clear)
   app.get(
@@ -250,6 +257,16 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
         clientName: parsed.data.clientName ?? null,
       });
 
+      webhookDispatcher.dispatch('track.play', {
+        userId: authCtx.user.id,
+        trackId: track.id,
+        title: track.title,
+        completed: entry.completed,
+        positionMs: entry.positionMs,
+        playedAt: entry.playedAt,
+        clientName: entry.clientName,
+      });
+
       const enqueued = enqueueListenBrainzScrobbleIfEnabled({
         userId: authCtx.user.id,
         trackId: track.id,
@@ -259,11 +276,17 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
         repos,
       });
       if (enqueued) {
-        // Attempt background delivery; failures stay in scrobble_queue for retry
-        await flushScrobbleQueue({
+        // Trigger non-blocking background delivery; failures stay in scrobble_queue for retry
+        void flushScrobbleQueue({
           userId: authCtx.user.id,
           config,
           repos,
+          webhookDispatcher,
+        }).catch((err: unknown) => {
+          request.log.warn(
+            { err, userId: authCtx.user.id },
+            'Background ListenBrainz scrobble flush failed',
+          );
         });
       }
 
@@ -469,6 +492,7 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
         ignoreBackoffDelay: true,
         config,
         repos,
+        webhookDispatcher,
       });
       return reply.status(200).send(result);
     },

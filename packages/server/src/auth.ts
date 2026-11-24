@@ -9,7 +9,9 @@ import {
   RateLimitError,
   RoleNameSchema,
   type Session,
+  UpdateUserLibraryAccessRequestSchema,
   type User,
+  type UserLibraryAccessMode,
   ValidationError,
 } from '@sonora/core';
 import type { SonoraRepositories, SqliteDatabase } from '@sonora/db';
@@ -34,6 +36,8 @@ export interface PublicUser {
   username: string;
   roleName: 'admin' | 'user';
   isActive: boolean;
+  libraryAccessMode: UserLibraryAccessMode;
+  allowedLibraryIds?: string[] | undefined;
   createdAt: string;
   updatedAt: string;
 }
@@ -48,12 +52,18 @@ export interface PublicApiKey {
   createdAt: string;
 }
 
-export function toPublicUser(user: User): PublicUser {
+export function toPublicUser(
+  user: User,
+  allowedLibraryIds?: string[],
+): PublicUser {
   return {
     id: user.id,
     username: user.username,
     roleName: user.roleName,
     isActive: user.isActive,
+    libraryAccessMode:
+      user.roleName === 'admin' ? 'all' : user.libraryAccessMode,
+    ...(allowedLibraryIds !== undefined ? { allowedLibraryIds } : {}),
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
   };
@@ -131,6 +141,11 @@ export function registerAuthAndSetupRoutes(
   options: RegisterAuthRoutesOptions,
 ): {
   authenticateRequest: (request: FastifyRequest) => AuthContext;
+  authenticateApiKey: (
+    rawApiKey: string,
+    ipAddress: string,
+  ) => { user: User; apiKey: ApiKey };
+  extractBearerOrHeaderApiKey: (request: FastifyRequest) => string | null;
   requireAuth: (request: FastifyRequest) => Promise<void>;
   requireAdmin: (request: FastifyRequest) => Promise<void>;
   checkAuthRateLimit: (ip: string) => void;
@@ -329,6 +344,57 @@ export function registerAuthAndSetupRoutes(
   }
 
   const requestAuthMap = new WeakMap<FastifyRequest, AuthContext>();
+  const API_KEY_TOUCH_TTL_MS = 60_000;
+  const MAX_TRACKED_TOUCHED_KEYS = 10_000;
+  const apiKeyLastTouchedMs = new Map<string, number>();
+
+  function touchApiKeyThrottled(apiKeyId: string): void {
+    const nowMs = Date.now();
+    const lastTouched = apiKeyLastTouchedMs.get(apiKeyId);
+    if (
+      lastTouched !== undefined &&
+      nowMs - lastTouched < API_KEY_TOUCH_TTL_MS
+    ) {
+      return;
+    }
+    if (
+      apiKeyLastTouchedMs.size >= MAX_TRACKED_TOUCHED_KEYS &&
+      !apiKeyLastTouchedMs.has(apiKeyId)
+    ) {
+      for (const [keyId, ts] of apiKeyLastTouchedMs.entries()) {
+        if (nowMs - ts >= API_KEY_TOUCH_TTL_MS) {
+          apiKeyLastTouchedMs.delete(keyId);
+        }
+      }
+      if (apiKeyLastTouchedMs.size >= MAX_TRACKED_TOUCHED_KEYS) {
+        const oldestKey = apiKeyLastTouchedMs.keys().next().value;
+        if (oldestKey !== undefined) {
+          apiKeyLastTouchedMs.delete(oldestKey);
+        }
+      }
+    }
+    apiKeyLastTouchedMs.set(apiKeyId, nowMs);
+    repos.apiKeys.touchApiKey(apiKeyId);
+  }
+
+  function authenticateApiKey(
+    rawApiKey: string,
+    ipAddress: string,
+  ): { user: User; apiKey: ApiKey } {
+    assertAuthRateLimitAllowed(ipAddress);
+    const keyHash = sha256Hex(rawApiKey);
+    const apiKey = repos.apiKeys.findActiveByKeyHash(keyHash);
+    if (!apiKey) {
+      recordAuthRateLimitFailure(ipAddress);
+      throw new AuthError('Invalid or revoked API key');
+    }
+    const user = repos.users.getUserById(apiKey.userId);
+    if (!user.isActive) {
+      throw new ForbiddenError('User account is disabled');
+    }
+    touchApiKeyThrottled(apiKey.id);
+    return { user, apiKey };
+  }
 
   function authenticateRequest(request: FastifyRequest): AuthContext {
     const cached = requestAuthMap.get(request);
@@ -369,26 +435,22 @@ export function registerAuthAndSetupRoutes(
     // 2. Check API key (Bearer or X-API-Key)
     const rawApiKey = extractBearerOrHeaderApiKey(request);
     if (rawApiKey) {
-      assertAuthRateLimitAllowed(request.ip);
-      const keyHash = sha256Hex(rawApiKey);
-      const apiKey = repos.apiKeys.findActiveByKeyHash(keyHash);
-      if (apiKey) {
-        const user = repos.users.getUserById(apiKey.userId);
-        if (user.isActive) {
-          repos.apiKeys.touchApiKey(apiKey.id);
-          const refreshedKey =
-            repos.apiKeys.findActiveByKeyHash(keyHash) ?? apiKey;
-          const ctx: AuthContext = {
-            user,
-            authMethod: 'api_key',
-            apiKey: refreshedKey,
-          };
-          requestAuthMap.set(request, ctx);
-          return ctx;
+      try {
+        const { user, apiKey } = authenticateApiKey(rawApiKey, request.ip);
+        const ctx: AuthContext = {
+          user,
+          authMethod: 'api_key',
+          apiKey,
+        };
+        requestAuthMap.set(request, ctx);
+        return ctx;
+      } catch (err) {
+        if (err instanceof ForbiddenError) {
+          recordAuthRateLimitFailure(request.ip);
+          throw new AuthError('Invalid or revoked API key');
         }
+        throw err;
       }
-      recordAuthRateLimitFailure(request.ip);
-      throw new AuthError('Invalid or revoked API key');
     }
 
     throw new AuthError('Valid session cookie or API key required');
@@ -733,6 +795,7 @@ export function registerAuthAndSetupRoutes(
       const ctx = authenticateRequest(request);
       const keyId = request.params.id;
       repos.apiKeys.revokeApiKey(keyId, ctx.user.id);
+      apiKeyLastTouchedMs.delete(keyId);
 
       repos.auditLog.append({
         actorUserId: ctx.user.id,
@@ -751,7 +814,17 @@ export function registerAuthAndSetupRoutes(
     '/api/admin/users',
     { preHandler: requireAdmin },
     async (_request, reply) => {
-      const users = repos.users.listUsers().map(toPublicUser);
+      const accessMap = repos.users.listAllLibraryAccessMap();
+      const users = repos.users
+        .listUsers()
+        .map((u) =>
+          toPublicUser(
+            u,
+            u.roleName === 'admin' || u.libraryAccessMode !== 'restricted'
+              ? undefined
+              : (accessMap.get(u.id) ?? []),
+          ),
+        );
       return reply.status(200).send({ users });
     },
   );
@@ -872,6 +945,51 @@ export function registerAuthAndSetupRoutes(
     },
   );
 
+  app.get<{ Params: { id: string } }>(
+    '/api/admin/users/:id/libraries',
+    { preHandler: requireAdmin },
+    async (request, reply) => {
+      const access = repos.users.getLibraryAccess(request.params.id);
+      return reply.status(200).send(access);
+    },
+  );
+
+  app.put<{ Params: { id: string } }>(
+    '/api/admin/users/:id/libraries',
+    { preHandler: requireAdmin },
+    async (request, reply) => {
+      const ctx = authenticateRequest(request);
+      const parsed = UpdateUserLibraryAccessRequestSchema.safeParse(
+        request.body ?? {},
+      );
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      const access = repos.users.setLibraryAccess(
+        request.params.id,
+        parsed.data.mode,
+        parsed.data.libraryIds,
+      );
+
+      repos.auditLog.append({
+        actorUserId: ctx.user.id,
+        action: 'admin.user_library_access_updated',
+        targetType: 'user',
+        targetId: access.userId,
+        ipAddress: request.ip,
+        metadata: {
+          mode: access.mode,
+          libraryIds: access.libraryIds,
+        },
+      });
+
+      return reply.status(200).send(access);
+    },
+  );
+
   app.get(
     '/api/admin/invitations',
     { preHandler: requireAdmin },
@@ -971,6 +1089,7 @@ export function registerAuthAndSetupRoutes(
       const ctx = authenticateRequest(request);
       const keyId = request.params.id;
       repos.apiKeys.revokeApiKeyAsAdmin(keyId);
+      apiKeyLastTouchedMs.delete(keyId);
 
       repos.auditLog.append({
         actorUserId: ctx.user.id,
@@ -995,6 +1114,8 @@ export function registerAuthAndSetupRoutes(
 
   return {
     authenticateRequest,
+    authenticateApiKey,
+    extractBearerOrHeaderApiKey,
     requireAuth,
     requireAdmin,
     checkAuthRateLimit: checkIpRateLimit,

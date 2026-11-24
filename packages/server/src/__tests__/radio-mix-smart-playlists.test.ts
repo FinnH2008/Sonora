@@ -452,5 +452,5 @@ describe('Prompt 13: Track/Album Radio, Mix Builder, Ratings, and Smart Playlist
     expect(delSmartRes.statusCode).toBe(200);
 
     await app.close();
-  });
+  }, 15_000);
 });

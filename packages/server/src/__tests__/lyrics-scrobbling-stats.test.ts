@@ -18,7 +18,7 @@ import {
   type SqliteDatabase,
 } from '@sonora/db';
 import { scanLibrary, writeSyntheticAudioFile } from '@sonora/scanner';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildPoliteUserAgent,
   buildServer,
@@ -433,7 +433,9 @@ describe('Prompt 15: Synchronized Lyrics (LRC), ListenBrainz Scrobbling & Listen
         },
       });
       expect(hist1Res.statusCode).toBe(201);
-      expect(listenbrainzRequests.length).toBe(1);
+      await vi.waitFor(() => {
+        expect(listenbrainzRequests.length).toBe(1);
+      });
       expect(listenbrainzRequests[0]?.authorization).toBe(
         'Token lb-secret-user-token-1234',
       );
@@ -442,16 +444,19 @@ describe('Prompt 15: Synchronized Lyrics (LRC), ListenBrainz Scrobbling & Listen
       );
 
       // Check scrobble status: item is pending with 1 attempt and error message
-      const statusPendingRes = await app.inject({
-        method: 'GET',
-        url: '/api/v1/scrobbling/status',
-        headers: { cookie: cookieHeader },
+      let statusPending!: ScrobbleStatusResponse;
+      await vi.waitFor(async () => {
+        const statusPendingRes = await app.inject({
+          method: 'GET',
+          url: '/api/v1/scrobbling/status',
+          headers: { cookie: cookieHeader },
+        });
+        expect(statusPendingRes.statusCode).toBe(200);
+        statusPending = statusPendingRes.json() as ScrobbleStatusResponse;
+        expect(statusPending.recentQueue[0]?.attemptCount).toBe(1);
       });
-      expect(statusPendingRes.statusCode).toBe(200);
-      const statusPending = statusPendingRes.json() as ScrobbleStatusResponse;
       expect(statusPending.counts.pending).toBe(1);
       expect(statusPending.counts.sent).toBe(0);
-      expect(statusPending.recentQueue[0]?.attemptCount).toBe(1);
       expect(statusPending.recentQueue[0]?.status).toBe('pending');
 
       // Now recover the mock ListenBrainz server and flush the retry queue

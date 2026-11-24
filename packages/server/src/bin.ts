@@ -4,13 +4,16 @@ import { parseEnvConfig } from '@sonora/core';
 import { createDatabase, createRepositories, runMigrations } from '@sonora/db';
 import {
   BackgroundAnalysisManager,
+  BackgroundEnrichmentManager,
   BackgroundScanManager,
 } from '@sonora/scanner';
+import { triggerLibraryScanPipeline } from './api-v1/shared.js';
 import { buildServer } from './app.js';
 import {
-  discoverAudioMountCandidates,
+  discoverAudioMountCandidatesAsync,
   LibrarySyncService,
 } from './library-sync.js';
+import { createWebhookDispatcher } from './webhooks.js';
 
 async function main(): Promise<void> {
   const config = parseEnvConfig(process.env);
@@ -20,7 +23,18 @@ async function main(): Promise<void> {
   const abortedScanRuns = repos.scanRuns.markRunningAsAborted(
     'Interrupted by previous server shutdown',
   );
-  const scanManager = new BackgroundScanManager(repos, config.COVER_CACHE_DIR);
+  const webhookDispatcher = createWebhookDispatcher({ db });
+  const enrichmentManager = new BackgroundEnrichmentManager({
+    db,
+    coverCacheDir: config.COVER_CACHE_DIR,
+  });
+  const scanManager = new BackgroundScanManager(repos, {
+    coverCacheDir: config.COVER_CACHE_DIR,
+    enrichmentManager,
+    onScanCompleted: (run) => {
+      webhookDispatcher.dispatch('scan.completed', { scanRun: run });
+    },
+  });
   const analysisManager = new BackgroundAnalysisManager(repos, {
     enabled: config.AUDIO_ANALYSIS_ENABLED,
     throttleMs: config.AUDIO_ANALYSIS_THROTTLE_MS,
@@ -31,6 +45,7 @@ async function main(): Promise<void> {
     config,
     repos,
     scanManager,
+    enrichmentManager,
     analysisManager,
   });
 
@@ -38,8 +53,10 @@ async function main(): Promise<void> {
     config,
     db,
     scanManager,
+    enrichmentManager,
     analysisManager,
     librarySync,
+    webhookDispatcher,
   });
 
   if (appliedMigrations.length > 0) {
@@ -103,7 +120,7 @@ async function main(): Promise<void> {
     repos.users.countAdmins() > 0 &&
     repos.libraries.listLibraries().length === 0
   ) {
-    const candidates = discoverAudioMountCandidates(config, []);
+    const candidates = await discoverAudioMountCandidatesAsync(config, []);
     const unreadable = candidates.filter((c) => c.exists && !c.readable);
     for (const bad of unreadable) {
       app.log.warn(
@@ -136,16 +153,14 @@ async function main(): Promise<void> {
         'Auto-registered mounted audio volume and starting initial background scan',
       );
       startedBackgroundScan = true;
-      void scanManager.triggerScan(library.id).finally(() => {
-        if (
-          !shuttingDown &&
-          analysisManager.isEnabled() &&
-          repos.audioFeatures.getCounts().pendingTracks > 0
-        ) {
-          void analysisManager.start().catch((err: unknown) => {
-            app.log.warn({ err }, 'Post-scan background audio analysis failed');
-          });
-        }
+      void triggerLibraryScanPipeline({
+        libraryId: library.id,
+        repos,
+        scanManager,
+        enrichmentManager,
+        analysisManager,
+        isShuttingDown: () => shuttingDown,
+        logger: app.log,
       });
     }
   }
@@ -171,6 +186,10 @@ async function main(): Promise<void> {
       exitCode = 1;
       app.log.error({ err }, 'Error during graceful shutdown');
     } finally {
+      await Promise.allSettled([
+        enrichmentManager.close(),
+        webhookDispatcher.close(),
+      ]);
       try {
         db.close();
       } catch (dbErr) {
@@ -196,14 +215,18 @@ async function main(): Promise<void> {
 
   librarySync.start();
 
-  if (
-    !startedBackgroundScan &&
-    analysisManager.isEnabled() &&
-    repos.audioFeatures.getCounts().pendingTracks > 0
-  ) {
-    void analysisManager.start().catch((err: unknown) => {
-      app.log.warn({ err }, 'Startup background audio analysis failed');
-    });
+  if (!startedBackgroundScan) {
+    if (enrichmentManager.getStatus().discoveredCount > 0) {
+      enrichmentManager.start();
+    }
+    if (
+      analysisManager.isEnabled() &&
+      repos.audioFeatures.getCounts().pendingTracks > 0
+    ) {
+      void analysisManager.start().catch((err: unknown) => {
+        app.log.warn({ err }, 'Startup background audio analysis failed');
+      });
+    }
   }
 }
 

@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import {
   AddPlaylistTrackRequestSchema,
   BuildMixRequestSchema,
@@ -5,6 +6,7 @@ import {
   CreateSmartPlaylistRequestSchema,
   ForbiddenError,
   GenerateAiPlaylistRequestSchema,
+  ImportM3uPlaylistRequestSchema,
   NotFoundError,
   type Playlist,
   type PlaylistDetailEntry,
@@ -12,6 +14,7 @@ import {
   RadioQuerySchema,
   ReorderPlaylistTracksRequestSchema,
   type SmartPlaylist,
+  SonicJourneyRequestSchema,
   UpdatePlaylistRequestSchema,
   UpdateSmartPlaylistRequestSchema,
   ValidationError,
@@ -20,7 +23,12 @@ import {
   getAiPlaylistsStatus,
   translatePromptWithLocalLlm,
 } from '../ai-playlists.js';
-import type { ApiV1RouteContext } from './shared.js';
+import { buildAttachmentContentDisposition } from '../stream.js';
+import {
+  type ApiV1RouteContext,
+  assertTrackLibraryAccess,
+  resolveAllowedLibraries,
+} from './shared.js';
 
 export function registerPlaylistsAndDiscoveryRoutes(
   ctx: ApiV1RouteContext,
@@ -39,6 +47,8 @@ export function registerPlaylistsAndDiscoveryRoutes(
     '/api/v1/tracks/:id/radio',
     { preHandler: requireAuth },
     async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const parsedQuery = RadioQuerySchema.safeParse(request.query ?? {});
       if (!parsedQuery.success) {
         throw new ValidationError(
@@ -47,6 +57,7 @@ export function registerPlaylistsAndDiscoveryRoutes(
       }
 
       const track = repos.catalog.getActiveEnabledTrackById(request.params.id);
+      assertTrackLibraryAccess(allowedLibraryIds, track.libraryId);
 
       ensureCatalogAnalyzedIfIdle();
 
@@ -54,7 +65,15 @@ export function registerPlaylistsAndDiscoveryRoutes(
         track.id,
         parsedQuery.data.limit,
       );
-      return reply.status(200).send(radioQueue);
+      if (allowedLibraryIds === null) {
+        return reply.status(200).send(radioQueue);
+      }
+      return reply.status(200).send({
+        ...radioQueue,
+        items: radioQueue.items.filter((item) =>
+          allowedLibraryIds.includes(item.track.libraryId),
+        ),
+      });
     },
   );
 
@@ -62,6 +81,8 @@ export function registerPlaylistsAndDiscoveryRoutes(
     '/api/v1/albums/:id/radio',
     { preHandler: requireAuth },
     async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const parsedQuery = RadioQuerySchema.safeParse(request.query ?? {});
       if (!parsedQuery.success) {
         throw new ValidationError(
@@ -76,6 +97,15 @@ export function registerPlaylistsAndDiscoveryRoutes(
       ) {
         throw new NotFoundError(`Album ${album.id} not found`);
       }
+      if (
+        allowedLibraryIds !== null &&
+        !repos.catalog.hasActiveEnabledTracksForAlbum(
+          album.id,
+          allowedLibraryIds,
+        )
+      ) {
+        throw new ForbiddenError('Access to requested library is forbidden');
+      }
 
       ensureCatalogAnalyzedIfIdle();
 
@@ -83,7 +113,15 @@ export function registerPlaylistsAndDiscoveryRoutes(
         album.id,
         parsedQuery.data.limit,
       );
-      return reply.status(200).send(radioQueue);
+      if (allowedLibraryIds === null) {
+        return reply.status(200).send(radioQueue);
+      }
+      return reply.status(200).send({
+        ...radioQueue,
+        items: radioQueue.items.filter((item) =>
+          allowedLibraryIds.includes(item.track.libraryId),
+        ),
+      });
     },
   );
 
@@ -91,6 +129,8 @@ export function registerPlaylistsAndDiscoveryRoutes(
     '/api/v1/mix/build',
     { preHandler: requireAuth },
     async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const parsed = BuildMixRequestSchema.safeParse(request.body ?? {});
       if (!parsed.success) {
         throw new ValidationError(
@@ -98,10 +138,265 @@ export function registerPlaylistsAndDiscoveryRoutes(
         );
       }
 
+      if (allowedLibraryIds !== null) {
+        for (const albumId of parsed.data.albumIds) {
+          if (
+            !repos.catalog.hasActiveEnabledTracksForAlbum(
+              albumId,
+              allowedLibraryIds,
+            )
+          ) {
+            throw new ForbiddenError(
+              'Access to requested library is forbidden',
+            );
+          }
+        }
+        for (const artistId of parsed.data.artistIds) {
+          if (
+            !repos.catalog.hasActiveEnabledTracksForArtist(
+              artistId,
+              allowedLibraryIds,
+            )
+          ) {
+            throw new ForbiddenError(
+              'Access to requested library is forbidden',
+            );
+          }
+        }
+      }
+
       ensureCatalogAnalyzedIfIdle();
 
       const mixResult = repos.radio.buildMix(parsed.data);
-      return reply.status(200).send(mixResult);
+      if (allowedLibraryIds === null) {
+        return reply.status(200).send(mixResult);
+      }
+      return reply.status(200).send({
+        ...mixResult,
+        items: mixResult.items.filter((item) =>
+          allowedLibraryIds.includes(item.track.libraryId),
+        ),
+      });
+    },
+  );
+
+  app.post(
+    '/api/v1/mix/journey',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
+      const parsed = SonicJourneyRequestSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      const startTrack = repos.catalog.getActiveEnabledTrackById(
+        parsed.data.startTrackId,
+      );
+      const endTrack = repos.catalog.getActiveEnabledTrackById(
+        parsed.data.endTrackId,
+      );
+      assertTrackLibraryAccess(allowedLibraryIds, startTrack.libraryId);
+      assertTrackLibraryAccess(allowedLibraryIds, endTrack.libraryId);
+
+      ensureCatalogAnalyzedIfIdle();
+
+      const journey = repos.radio.buildSonicJourney(
+        parsed.data.startTrackId,
+        parsed.data.endTrackId,
+        parsed.data.steps,
+      );
+      if (allowedLibraryIds === null) {
+        return reply.status(200).send(journey);
+      }
+      return reply.status(200).send({
+        ...journey,
+        items: journey.items.filter((item) =>
+          allowedLibraryIds.includes(item.track.libraryId),
+        ),
+      });
+    },
+  );
+
+  const DiscoveryHubsQuerySchema = z.object({
+    libraryId: z.string().trim().min(1).optional(),
+  });
+
+  app.get(
+    '/api/v1/discover/hubs',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const parsedQuery = DiscoveryHubsQuerySchema.safeParse(
+        request.query ?? {},
+      );
+      if (!parsedQuery.success) {
+        throw new ValidationError(
+          parsedQuery.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      const allowedLibraryIds = resolveAllowedLibraries(
+        repos,
+        authCtx.user,
+        parsedQuery.data.libraryId,
+      );
+      ensureCatalogAnalyzedIfIdle();
+
+      const hubs = repos.radio.getDiscoveryHubs(
+        authCtx.user.id,
+        parsedQuery.data.libraryId,
+      );
+      if (allowedLibraryIds === null) {
+        return reply.status(200).send(hubs);
+      }
+      return reply.status(200).send({
+        ...hubs,
+        recentlyAddedAlbums: hubs.recentlyAddedAlbums.filter((album) =>
+          repos.catalog.hasActiveEnabledTracksForAlbum(
+            album.id,
+            allowedLibraryIds,
+          ),
+        ),
+        mostPlayedTracks: hubs.mostPlayedTracks.filter((track) =>
+          allowedLibraryIds.includes(track.libraryId),
+        ),
+        forgottenGems: hubs.forgottenGems.filter((track) =>
+          allowedLibraryIds.includes(track.libraryId),
+        ),
+        moodHubs: hubs.moodHubs
+          .map((moodHub) => {
+            const filteredTracks = moodHub.tracks.filter((track) =>
+              allowedLibraryIds.includes(track.libraryId),
+            );
+            return {
+              ...moodHub,
+              trackCount: filteredTracks.length,
+              tracks: filteredTracks,
+            };
+          })
+          .filter((moodHub) => moodHub.trackCount > 0),
+        genres: repos.catalog.listGenresWithCounts(
+          parsedQuery.data.libraryId,
+          allowedLibraryIds,
+        ),
+      });
+    },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/artists/:id/radio',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
+      const parsedQuery = RadioQuerySchema.safeParse(request.query ?? {});
+      if (!parsedQuery.success) {
+        throw new ValidationError(
+          parsedQuery.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      if (
+        allowedLibraryIds !== null &&
+        !repos.catalog.hasActiveEnabledTracksForArtist(
+          request.params.id,
+          allowedLibraryIds,
+        )
+      ) {
+        throw new ForbiddenError('Access to requested library is forbidden');
+      }
+
+      ensureCatalogAnalyzedIfIdle();
+
+      const radioQueue = repos.radio.buildArtistRadio(
+        request.params.id,
+        parsedQuery.data.limit,
+      );
+      if (allowedLibraryIds === null) {
+        return reply.status(200).send(radioQueue);
+      }
+      return reply.status(200).send({
+        ...radioQueue,
+        items: radioQueue.items.filter((item) =>
+          allowedLibraryIds.includes(item.track.libraryId),
+        ),
+      });
+    },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/genres/:id/radio',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
+      const parsedQuery = RadioQuerySchema.safeParse(request.query ?? {});
+      if (!parsedQuery.success) {
+        throw new ValidationError(
+          parsedQuery.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      ensureCatalogAnalyzedIfIdle();
+
+      const radioQueue = repos.radio.buildGenreRadio(
+        request.params.id,
+        parsedQuery.data.limit,
+      );
+      if (allowedLibraryIds === null) {
+        return reply.status(200).send(radioQueue);
+      }
+      return reply.status(200).send({
+        ...radioQueue,
+        items: radioQueue.items.filter((item) =>
+          allowedLibraryIds.includes(item.track.libraryId),
+        ),
+      });
+    },
+  );
+
+  const DecadeParamSchema = z.object({
+    decade: z.coerce.number().int().min(1800).max(2100),
+  });
+
+  app.get<{ Params: { decade: string } }>(
+    '/api/v1/radio/decade/:decade',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
+      const parsedParams = DecadeParamSchema.safeParse(request.params);
+      if (!parsedParams.success) {
+        throw new ValidationError(
+          parsedParams.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+      const parsedQuery = RadioQuerySchema.safeParse(request.query ?? {});
+      if (!parsedQuery.success) {
+        throw new ValidationError(
+          parsedQuery.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      ensureCatalogAnalyzedIfIdle();
+
+      const radioQueue = repos.radio.buildDecadeRadio(
+        parsedParams.data.decade,
+        parsedQuery.data.limit,
+      );
+      if (allowedLibraryIds === null) {
+        return reply.status(200).send(radioQueue);
+      }
+      return reply.status(200).send({
+        ...radioQueue,
+        items: radioQueue.items.filter((item) =>
+          allowedLibraryIds.includes(item.track.libraryId),
+        ),
+      });
     },
   );
 
@@ -123,6 +418,7 @@ export function registerPlaylistsAndDiscoveryRoutes(
     { preHandler: requireAuth },
     async (request, reply) => {
       const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const parsed = PreviewSmartPlaylistRequestSchema.safeParse(
         request.body ?? {},
       );
@@ -134,10 +430,14 @@ export function registerPlaylistsAndDiscoveryRoutes(
 
       ensureCatalogAnalyzedIfIdle();
 
-      const tracks = repos.smartPlaylists.evaluateRules(
+      const rawTracks = repos.smartPlaylists.evaluateRules(
         authCtx.user.id,
         parsed.data.rules,
       );
+      const tracks =
+        allowedLibraryIds === null
+          ? rawTracks
+          : rawTracks.filter((t) => allowedLibraryIds.includes(t.libraryId));
       return reply.status(200).send({ tracks });
     },
   );
@@ -147,6 +447,7 @@ export function registerPlaylistsAndDiscoveryRoutes(
     { preHandler: requireAuth },
     async (request, reply) => {
       const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const parsed = CreateSmartPlaylistRequestSchema.safeParse(
         request.body ?? {},
       );
@@ -166,10 +467,14 @@ export function registerPlaylistsAndDiscoveryRoutes(
         rules: parsed.data.rules,
       });
 
-      const tracks = repos.smartPlaylists.evaluateRules(
+      const rawTracks = repos.smartPlaylists.evaluateRules(
         authCtx.user.id,
         smartPlaylist.rules,
       );
+      const tracks =
+        allowedLibraryIds === null
+          ? rawTracks
+          : rawTracks.filter((t) => allowedLibraryIds.includes(t.libraryId));
 
       return reply.status(201).send({
         smartPlaylist,
@@ -183,6 +488,7 @@ export function registerPlaylistsAndDiscoveryRoutes(
     { preHandler: requireAuth },
     async (request, reply) => {
       const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const smartPlaylist = repos.smartPlaylists.getSmartPlaylistById(
         request.params.id,
       );
@@ -195,10 +501,14 @@ export function registerPlaylistsAndDiscoveryRoutes(
 
       ensureCatalogAnalyzedIfIdle();
 
-      const tracks = repos.smartPlaylists.evaluateRules(
+      const rawTracks = repos.smartPlaylists.evaluateRules(
         authCtx.user.id,
         smartPlaylist.rules,
       );
+      const tracks =
+        allowedLibraryIds === null
+          ? rawTracks
+          : rawTracks.filter((t) => allowedLibraryIds.includes(t.libraryId));
       return reply.status(200).send({
         smartPlaylist,
         tracks,
@@ -211,6 +521,7 @@ export function registerPlaylistsAndDiscoveryRoutes(
     { preHandler: requireAuth },
     async (request, reply) => {
       const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const existing = repos.smartPlaylists.getSmartPlaylistById(
         request.params.id,
       );
@@ -231,10 +542,14 @@ export function registerPlaylistsAndDiscoveryRoutes(
         existing.id,
         parsed.data,
       );
-      const tracks = repos.smartPlaylists.evaluateRules(
+      const rawTracks = repos.smartPlaylists.evaluateRules(
         authCtx.user.id,
         smartPlaylist.rules,
       );
+      const tracks =
+        allowedLibraryIds === null
+          ? rawTracks
+          : rawTracks.filter((t) => allowedLibraryIds.includes(t.libraryId));
 
       return reply.status(200).send({
         smartPlaylist,
@@ -275,6 +590,7 @@ export function registerPlaylistsAndDiscoveryRoutes(
     { preHandler: requireAuth },
     async (request, reply) => {
       const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const parsed = GenerateAiPlaylistRequestSchema.safeParse(
         request.body ?? {},
       );
@@ -295,7 +611,7 @@ export function registerPlaylistsAndDiscoveryRoutes(
           repos,
         });
 
-      const tracks =
+      const rawTracks =
         translation.strategy.kind === 'smart_rules'
           ? repos.smartPlaylists.evaluateRules(
               authCtx.user.id,
@@ -305,6 +621,10 @@ export function registerPlaylistsAndDiscoveryRoutes(
               authCtx.user.id,
               translation.strategy.query,
             );
+      const tracks =
+        allowedLibraryIds === null
+          ? rawTracks
+          : rawTracks.filter((t) => allowedLibraryIds.includes(t.libraryId));
 
       let savedPlaylist: Playlist | null = null;
       let savedSmartPlaylist: SmartPlaylist | null = null;
@@ -326,8 +646,11 @@ export function registerPlaylistsAndDiscoveryRoutes(
             description: translation.explanation,
             isPublic: parsed.data.isPublic,
           });
-          for (const track of tracks) {
-            repos.playlists.addTrack(savedPlaylist.id, track.id);
+          if (tracks.length > 0) {
+            repos.playlists.addTracksBatch(
+              savedPlaylist.id,
+              tracks.map((track) => track.id),
+            );
           }
         }
       } else if (parsed.data.saveAs === 'playlist') {
@@ -337,8 +660,11 @@ export function registerPlaylistsAndDiscoveryRoutes(
           description: translation.explanation,
           isPublic: parsed.data.isPublic,
         });
-        for (const track of tracks) {
-          repos.playlists.addTrack(savedPlaylist.id, track.id);
+        if (tracks.length > 0) {
+          repos.playlists.addTracksBatch(
+            savedPlaylist.id,
+            tracks.map((track) => track.id),
+          );
         }
       }
 
@@ -355,6 +681,7 @@ export function registerPlaylistsAndDiscoveryRoutes(
   // Playlists (multi-user ownership + public sharing)
   function buildPlaylistDetailEntries(
     playlistId: string,
+    allowedLibraryIds: readonly string[] | null,
   ): PlaylistDetailEntry[] {
     const rawEntries = repos.playlists.listEntries(playlistId);
     const tracksById = repos.catalog.getActiveEnabledTracksByIds(
@@ -363,7 +690,11 @@ export function registerPlaylistsAndDiscoveryRoutes(
     const detailed: PlaylistDetailEntry[] = [];
     for (const entry of rawEntries) {
       const track = tracksById.get(entry.trackId);
-      if (track) {
+      if (
+        track &&
+        (allowedLibraryIds === null ||
+          allowedLibraryIds.includes(track.libraryId))
+      ) {
         detailed.push({ entry, track });
       }
     }
@@ -403,17 +734,146 @@ export function registerPlaylistsAndDiscoveryRoutes(
     },
   );
 
-  app.get<{ Params: { id: string } }>(
-    '/api/v1/playlists/:id',
+  app.post(
+    '/api/v1/playlists/import-m3u',
     { preHandler: requireAuth },
     async (request, reply) => {
       const authCtx = authenticateRequest(request);
+      const parsed = ImportM3uPlaylistRequestSchema.safeParse(
+        request.body ?? {},
+      );
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      const lines = parsed.data.m3uContent.split(/\r?\n/);
+      let pendingExtInfDisplay: string | null = null;
+      const matchedTrackIds: string[] = [];
+      const unmatchedLines: string[] = [];
+
+      for (const rawLine of lines) {
+        const trimmed = rawLine.trim();
+        if (!trimmed) {
+          continue;
+        }
+        if (trimmed.startsWith('#')) {
+          if (trimmed.toUpperCase().startsWith('#EXTINF:')) {
+            const commaIdx = trimmed.indexOf(',');
+            if (commaIdx !== -1) {
+              const display = trimmed.slice(commaIdx + 1).trim();
+              pendingExtInfDisplay = display.length > 0 ? display : null;
+            }
+          }
+          continue;
+        }
+
+        let matched = repos.playlists.resolveTrackByM3uLine(trimmed);
+        if (!matched && pendingExtInfDisplay) {
+          matched = repos.playlists.resolveTrackByM3uLine(pendingExtInfDisplay);
+        }
+        pendingExtInfDisplay = null;
+
+        if (matched) {
+          matchedTrackIds.push(matched.id);
+        } else {
+          unmatchedLines.push(trimmed);
+        }
+      }
+
+      const playlist = repos.playlists.createPlaylist({
+        ownerUserId: authCtx.user.id,
+        name: parsed.data.name,
+        description: parsed.data.description ?? null,
+        isPublic: parsed.data.isPublic,
+      });
+
+      if (matchedTrackIds.length > 0) {
+        repos.playlists.addTracksBatch(playlist.id, matchedTrackIds);
+      }
+
+      const refreshedPlaylist = repos.playlists.getPlaylistById(playlist.id);
+      return reply.status(201).send({
+        playlist: refreshedPlaylist,
+        matchedCount: matchedTrackIds.length,
+        unmatchedLines,
+      });
+    },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/playlists/:id/export.m3u8',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const playlist = repos.playlists.getPlaylistById(request.params.id);
       if (playlist.ownerUserId !== authCtx.user.id && !playlist.isPublic) {
         throw new ForbiddenError('This playlist is private');
       }
 
-      const entries = buildPlaylistDetailEntries(playlist.id);
+      const entries = buildPlaylistDetailEntries(
+        playlist.id,
+        allowedLibraryIds,
+      );
+      const trackIds = entries.map((e) => e.track.id);
+      const creditsByTrack = repos.catalog.getTrackArtistsBatch(trackIds);
+      const primaryArtistIds = entries
+        .map((e) => e.track.primaryArtistId)
+        .filter((id): id is string => id !== null);
+      const artistsById = repos.catalog.getArtistsByIds(primaryArtistIds);
+
+      const m3uLines: string[] = ['#EXTM3U'];
+      for (const { track } of entries) {
+        const seconds = Math.max(0, Math.round(track.durationMs / 1000));
+        const credits = creditsByTrack.get(track.id) ?? [];
+        const rawArtist =
+          credits.length > 0
+            ? credits.map((c) => c.artistName).join(', ')
+            : track.primaryArtistId
+              ? (artistsById.get(track.primaryArtistId)?.name ??
+                'Unknown Artist')
+              : 'Unknown Artist';
+        const safeArtist = rawArtist.replace(/[\r\n]/g, ' ').trim();
+        const safeTitle = track.title.replace(/[\r\n]/g, ' ').trim();
+        const safePath = track.filePath.replace(/[\r\n]/g, '');
+
+        m3uLines.push(
+          `#EXTINF:${String(seconds)},${safeArtist} - ${safeTitle}`,
+        );
+        m3uLines.push(safePath);
+      }
+
+      const safeFilenameBase = playlist.name
+        .replace(/[\\/:*?"<>|\r\n]+/g, '_')
+        .trim();
+      const exportFilename = `${safeFilenameBase || 'playlist'}.m3u8`;
+
+      reply.header('Content-Type', 'audio/x-mpegurl; charset=utf-8');
+      reply.header(
+        'Content-Disposition',
+        buildAttachmentContentDisposition(exportFilename),
+      );
+      return reply.status(200).send(`${m3uLines.join('\n')}\n`);
+    },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/playlists/:id',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
+      const playlist = repos.playlists.getPlaylistById(request.params.id);
+      if (playlist.ownerUserId !== authCtx.user.id && !playlist.isPublic) {
+        throw new ForbiddenError('This playlist is private');
+      }
+
+      const entries = buildPlaylistDetailEntries(
+        playlist.id,
+        allowedLibraryIds,
+      );
       return reply.status(200).send({
         playlist,
         entries,
@@ -463,6 +923,7 @@ export function registerPlaylistsAndDiscoveryRoutes(
     { preHandler: requireAuth },
     async (request, reply) => {
       const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const playlist = repos.playlists.getPlaylistById(request.params.id);
       if (playlist.ownerUserId !== authCtx.user.id) {
         throw new ForbiddenError('Only the playlist owner can add tracks');
@@ -480,6 +941,7 @@ export function registerPlaylistsAndDiscoveryRoutes(
       const track = repos.catalog.getActiveEnabledTrackById(
         parsed.data.trackId,
       );
+      assertTrackLibraryAccess(allowedLibraryIds, track.libraryId);
 
       const entry = repos.playlists.addTrack(playlist.id, track.id);
       return reply.status(201).send({ entry, track });
@@ -491,6 +953,7 @@ export function registerPlaylistsAndDiscoveryRoutes(
     { preHandler: requireAuth },
     async (request, reply) => {
       const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const playlist = repos.playlists.getPlaylistById(request.params.id);
       if (playlist.ownerUserId !== authCtx.user.id) {
         throw new ForbiddenError('Only the playlist owner can reorder tracks');
@@ -507,7 +970,10 @@ export function registerPlaylistsAndDiscoveryRoutes(
 
       repos.playlists.reorderEntries(playlist.id, parsed.data.entryIds);
       const refreshedPlaylist = repos.playlists.getPlaylistById(playlist.id);
-      const entries = buildPlaylistDetailEntries(playlist.id);
+      const entries = buildPlaylistDetailEntries(
+        playlist.id,
+        allowedLibraryIds,
+      );
 
       return reply.status(200).send({
         playlist: refreshedPlaylist,

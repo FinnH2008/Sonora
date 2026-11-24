@@ -54,7 +54,12 @@ describe('OpenSubsonic API adapter (/rest/*)', () => {
 
   afterEach(() => {
     db.close();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    fs.rmSync(tmpDir, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 50,
+    });
   });
 
   it('supports OpenSubsonic apiKey, enc:<hex> password, formPost, XML/JSON, and rejects legacy t+s with code 41', async () => {

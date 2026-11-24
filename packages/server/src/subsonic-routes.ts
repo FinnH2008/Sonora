@@ -1,10 +1,10 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
 import querystring from 'node:querystring';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   type Album,
+  type ApiKey,
   type Artist,
   AuthError,
   type EnvConfig,
@@ -18,7 +18,11 @@ import {
   ValidationError,
 } from '@sonora/core';
 import type { SonoraRepositories } from '@sonora/db';
-import type { BackgroundScanManager } from '@sonora/scanner';
+import type {
+  BackgroundAnalysisManager,
+  BackgroundEnrichmentManager,
+  BackgroundScanManager,
+} from '@sonora/scanner';
 import {
   decodeSubsonicPassword,
   groupArtistsByIndex,
@@ -40,9 +44,13 @@ import {
   type SubsonicErrorCode,
   SubsonicProtocolError,
 } from '@sonora/subsonic';
-import { resolveCoverVariantPath } from './api-v1.js';
+import { triggerLibraryScanPipeline } from './api-v1/shared.js';
 import type { AuthContext } from './auth.js';
-import { sha256Hex, verifyPasswordArgon2id } from './crypto.js';
+import { type CoverSizeVariant, serveCoverArtReply } from './cover-http.js';
+import {
+  type EffectRenderManager,
+  type RenderTrackFormat,
+} from './effect-render.js';
 import { resolveTrackLyrics } from './lyrics.js';
 import {
   enqueueListenBrainzScrobbleIfEnabled,
@@ -50,24 +58,19 @@ import {
   submitListenBrainzPlayingNow,
 } from './scrobbler.js';
 import {
-  applyReplayGainHeaders,
+  buildAttachmentContentDisposition,
   resolveAudioContentType,
-  serveSeekableAudioFile,
+  serveSeekableAudioFileAsync,
+  serveTrackEffectRender,
+  serveTrackStream,
   verifySafeLibraryFilePath,
 } from './stream.js';
 import {
   type AsyncSemaphore,
   type LiveTranscodeHandle,
-  normalizeTranscodeBitrate,
-  startLiveTranscode,
-  TRANSCODE_PROFILES,
   type TranscodeCache,
-  type TranscodeFormat,
 } from './transcode.js';
-import {
-  type EffectRenderManager,
-  type RenderTrackFormat,
-} from './effect-render.js';
+import type { WebhookDispatcher } from './webhooks.js';
 
 type SubsonicParamsDict = Record<string, unknown>;
 
@@ -235,18 +238,26 @@ export interface RegisterSubsonicRoutesOptions {
   config: EnvConfig;
   repos: SonoraRepositories;
   authenticateRequest: (request: FastifyRequest) => AuthContext;
+  authenticateApiKey: (
+    rawApiKey: string,
+    ipAddress: string,
+  ) => { user: User; apiKey: ApiKey };
   checkAuthRateLimit?: (ip: string) => void;
   assertAuthRateLimitAllowed?: (ip: string) => void;
   recordAuthRateLimitFailure?: (ip: string) => void;
-  verifyPasswordWithLockout?: (
+  verifyPasswordWithLockout: (
     user: User,
     candidatePassword: string,
     ipAddress: string,
   ) => User;
   transcodeCache: TranscodeCache;
   transcodeSemaphore: AsyncSemaphore;
+  activeLiveTranscodes?: Set<LiveTranscodeHandle>;
   effectRenderManager?: EffectRenderManager;
   scanManager?: BackgroundScanManager;
+  enrichmentManager?: BackgroundEnrichmentManager;
+  analysisManager?: BackgroundAnalysisManager;
+  webhookDispatcher?: WebhookDispatcher;
   ffmpegBinary?: string;
 }
 
@@ -257,6 +268,7 @@ export function registerSubsonicRoutes(
   const {
     config,
     repos,
+    authenticateApiKey,
     checkAuthRateLimit,
     assertAuthRateLimitAllowed,
     recordAuthRateLimitFailure,
@@ -265,17 +277,23 @@ export function registerSubsonicRoutes(
     transcodeSemaphore,
     effectRenderManager,
     scanManager,
+    enrichmentManager,
+    analysisManager,
+    webhookDispatcher,
     ffmpegBinary = 'ffmpeg',
   } = options;
 
-  const activeLiveTranscodes = new Set<LiveTranscodeHandle>();
+  const activeLiveTranscodes =
+    options.activeLiveTranscodes ?? new Set<LiveTranscodeHandle>();
 
-  app.addHook('preClose', async () => {
-    for (const handle of activeLiveTranscodes) {
-      handle.abort();
-    }
-    activeLiveTranscodes.clear();
-  });
+  if (!options.activeLiveTranscodes) {
+    app.addHook('preClose', async () => {
+      for (const handle of activeLiveTranscodes) {
+        handle.abort();
+      }
+      activeLiveTranscodes.clear();
+    });
+  }
 
   if (!app.hasContentTypeParser('application/x-www-form-urlencoded')) {
     app.addContentTypeParser(
@@ -340,19 +358,17 @@ export function registerSubsonicRoutes(
     const apiKeyParam =
       getParamString(params, 'apiKey')?.trim() || bearerApiKey || headerApiKey;
     if (apiKeyParam) {
-      assertSubsonicRateLimit(request.ip);
-      const keyHash = sha256Hex(apiKeyParam);
-      const apiKeyRecord = repos.apiKeys.findActiveByKeyHash(keyHash);
-      if (!apiKeyRecord) {
-        recordAuthRateLimitFailure?.(request.ip);
-        throw new SubsonicProtocolError(40, 'Invalid or revoked API key');
+      try {
+        return authenticateApiKey(apiKeyParam, request.ip).user;
+      } catch (err) {
+        if (err instanceof RateLimitError || err instanceof ForbiddenError) {
+          throw new SubsonicProtocolError(50, err.message);
+        }
+        if (err instanceof AuthError) {
+          throw new SubsonicProtocolError(40, err.message);
+        }
+        throw err;
       }
-      const user = repos.users.getUserById(apiKeyRecord.userId);
-      if (!user.isActive) {
-        throw new SubsonicProtocolError(50, 'User account is disabled');
-      }
-      repos.apiKeys.touchApiKey(apiKeyRecord.id);
-      return user;
     }
 
     // 3. Check `u` + `p` (`enc:<hex>` or plain password verified against Argon2id)
@@ -368,39 +384,21 @@ export function registerSubsonicRoutes(
         throw new SubsonicProtocolError(40, 'Wrong username or password');
       }
 
-      if (verifyPasswordWithLockout) {
-        try {
-          return verifyPasswordWithLockout(user, decodedPassword, request.ip);
-        } catch (err) {
-          if (err instanceof RateLimitError) {
-            throw new SubsonicProtocolError(
-              50,
-              'Account is temporarily locked due to failed login attempts',
-            );
-          }
-          if (err instanceof AuthError) {
-            recordAuthRateLimitFailure?.(request.ip);
-            throw new SubsonicProtocolError(40, 'Wrong username or password');
-          }
-          throw err;
+      try {
+        return verifyPasswordWithLockout(user, decodedPassword, request.ip);
+      } catch (err) {
+        if (err instanceof RateLimitError) {
+          throw new SubsonicProtocolError(
+            50,
+            'Account is temporarily locked due to failed login attempts',
+          );
         }
+        if (err instanceof AuthError) {
+          recordAuthRateLimitFailure?.(request.ip);
+          throw new SubsonicProtocolError(40, 'Wrong username or password');
+        }
+        throw err;
       }
-
-      if (
-        user.lockedUntil !== null &&
-        new Date(user.lockedUntil).getTime() > Date.now()
-      ) {
-        throw new SubsonicProtocolError(
-          50,
-          'Account is temporarily locked due to failed login attempts',
-        );
-      }
-      const valid = verifyPasswordArgon2id(decodedPassword, user.passwordHash);
-      if (!valid) {
-        recordAuthRateLimitFailure?.(request.ip);
-        throw new SubsonicProtocolError(40, 'Wrong username or password');
-      }
-      return user;
     }
 
     throw new SubsonicProtocolError(
@@ -411,6 +409,7 @@ export function registerSubsonicRoutes(
 
   function resolveOptionalMusicFolderId(
     params: SubsonicParamsDict,
+    allowedLibraryIds?: readonly string[] | null,
   ): string | undefined {
     const raw = getParamString(params, 'musicFolderId')?.trim();
     if (!raw) {
@@ -421,6 +420,14 @@ export function registerSubsonicRoutes(
       if (!lib.isEnabled) {
         throw new SubsonicProtocolError(70, 'Music folder not found');
       }
+      if (allowedLibraryIds !== null && allowedLibraryIds !== undefined) {
+        if (!allowedLibraryIds.includes(lib.id)) {
+          throw new SubsonicProtocolError(
+            50,
+            'User is not authorized for this library',
+          );
+        }
+      }
       return lib.id;
     } catch (err) {
       if (err instanceof SubsonicProtocolError) {
@@ -430,18 +437,62 @@ export function registerSubsonicRoutes(
     }
   }
 
-  function assertAlbumVisible(album: Album): void {
+  function assertTrackLibraryAllowed(
+    track: Track,
+    allowedLibraryIds: readonly string[] | null,
+  ): void {
+    if (
+      allowedLibraryIds !== null &&
+      !allowedLibraryIds.includes(track.libraryId)
+    ) {
+      throw new SubsonicProtocolError(
+        50,
+        'User is not authorized for this library',
+      );
+    }
+  }
+
+  function assertAlbumVisible(
+    album: Album,
+    allowedLibraryIds?: readonly string[] | null,
+  ): void {
     if (
       repos.catalog.hasAnyTracksForAlbum(album.id) &&
       !repos.catalog.hasActiveEnabledTracksForAlbum(album.id)
     ) {
       throw new SubsonicProtocolError(70, 'Album not found');
     }
+    if (
+      allowedLibraryIds !== undefined &&
+      allowedLibraryIds !== null &&
+      !repos.catalog.hasActiveEnabledTracksForAlbum(album.id, allowedLibraryIds)
+    ) {
+      throw new SubsonicProtocolError(
+        50,
+        'User is not authorized for this library',
+      );
+    }
   }
 
-  function assertArtistVisible(artistId: string): void {
+  function assertArtistVisible(
+    artistId: string,
+    allowedLibraryIds?: readonly string[] | null,
+  ): void {
     if (!repos.catalog.hasActiveEnabledTracksForArtist(artistId)) {
       throw new SubsonicProtocolError(70, 'Artist not found');
+    }
+    if (
+      allowedLibraryIds !== undefined &&
+      allowedLibraryIds !== null &&
+      !repos.catalog.hasActiveEnabledTracksForArtist(
+        artistId,
+        allowedLibraryIds,
+      )
+    ) {
+      throw new SubsonicProtocolError(
+        50,
+        'User is not authorized for this library',
+      );
     }
   }
 
@@ -525,44 +576,113 @@ export function registerSubsonicRoutes(
     trackStars?: Map<string, string>,
     includeSongs = false,
     libraryId?: string,
+    allowedLibraryIds?: readonly string[] | null,
   ): SubsonicAlbumID3[] {
     if (albums.length === 0) {
       return [];
     }
 
     const albumIds = albums.map((a) => a.id);
-    const tracksByAlbum = repos.catalog.listActiveTracksForAlbumsBatch(
-      albumIds,
-      libraryId,
-    );
     const albumCreditsByAlbum = repos.catalog.getAlbumArtistsBatch(albumIds);
+    const allowedSet =
+      allowedLibraryIds !== undefined && allowedLibraryIds !== null
+        ? new Set(allowedLibraryIds)
+        : null;
 
     const fallbackArtistIds: string[] = [];
-    const firstTrackIds: string[] = [];
-    const allAlbumTracks: Track[] = [];
-
     for (const album of albums) {
       const credits = albumCreditsByAlbum.get(album.id);
       if ((!credits || credits.length === 0) && album.albumArtistId) {
         fallbackArtistIds.push(album.albumArtistId);
       }
-      const albumTracks = tracksByAlbum.get(album.id) ?? [];
-      const firstTrack = albumTracks[0];
-      if (firstTrack) {
-        firstTrackIds.push(firstTrack.id);
-      }
-      if (includeSongs) {
-        allAlbumTracks.push(...albumTracks);
-      }
     }
 
     const fallbackArtistsById =
       repos.catalog.getArtistsByIds(fallbackArtistIds);
+
+    if (!includeSongs && allowedSet === null) {
+      const durationMap = repos.catalog.getAlbumDurationMap(
+        albumIds,
+        libraryId,
+      );
+
+      return albums.map((album) => {
+        const summary = durationMap[album.id] ?? {
+          trackCount: 0,
+          durationMs: 0,
+        };
+        const albumCredits = albumCreditsByAlbum.get(album.id) ?? [];
+        let artistName =
+          albumCredits.length > 0
+            ? albumCredits.map((c) => c.artistName).join(', ')
+            : undefined;
+        if (!artistName && album.albumArtistId) {
+          artistName = fallbackArtistsById.get(album.albumArtistId)?.name;
+        }
+
+        return mapAlbumToSubsonic(album, {
+          artistName,
+          songCount: summary.trackCount,
+          durationSeconds: Math.round(summary.durationMs / 1000),
+          starredAt: albumStars.get(album.id),
+        });
+      });
+    }
+
+    const tracksByAlbum = repos.catalog.listActiveTracksForAlbumsBatch(
+      albumIds,
+      libraryId,
+    );
+
+    if (!includeSongs) {
+      return albums.map((album) => {
+        const rawTracks = tracksByAlbum.get(album.id) ?? [];
+        const albumTracks = allowedSet
+          ? rawTracks.filter((t) => allowedSet.has(t.libraryId))
+          : rawTracks;
+        const durationSeconds = Math.round(
+          albumTracks.reduce((sum, t) => sum + t.durationMs, 0) / 1000,
+        );
+        const albumCredits = albumCreditsByAlbum.get(album.id) ?? [];
+        let artistName =
+          albumCredits.length > 0
+            ? albumCredits.map((c) => c.artistName).join(', ')
+            : undefined;
+        if (!artistName && album.albumArtistId) {
+          artistName = fallbackArtistsById.get(album.albumArtistId)?.name;
+        }
+
+        return mapAlbumToSubsonic(album, {
+          artistName,
+          songCount: albumTracks.length,
+          durationSeconds,
+          starredAt: albumStars.get(album.id),
+        });
+      });
+    }
+
+    const firstTrackIds: string[] = [];
+    const allAlbumTracks: Track[] = [];
+    const filteredTracksByAlbum = new Map<string, Track[]>();
+
+    for (const album of albums) {
+      const rawTracks = tracksByAlbum.get(album.id) ?? [];
+      const albumTracks = allowedSet
+        ? rawTracks.filter((t) => allowedSet.has(t.libraryId))
+        : rawTracks;
+      filteredTracksByAlbum.set(album.id, albumTracks);
+      const firstTrack = albumTracks[0];
+      if (firstTrack) {
+        firstTrackIds.push(firstTrack.id);
+      }
+      allAlbumTracks.push(...albumTracks);
+    }
+
     const firstTrackGenresById =
       repos.catalog.getTrackGenresBatch(firstTrackIds);
 
     let enrichedSongsByTrackId: Map<string, SubsonicChild> | undefined;
-    if (includeSongs && trackStars && allAlbumTracks.length > 0) {
+    if (trackStars && allAlbumTracks.length > 0) {
       const enrichedChildren = enrichTracksBatch(allAlbumTracks, trackStars);
       enrichedSongsByTrackId = new Map<string, SubsonicChild>();
       for (const child of enrichedChildren) {
@@ -571,7 +691,7 @@ export function registerSubsonicRoutes(
     }
 
     return albums.map((album) => {
-      const albumTracks = tracksByAlbum.get(album.id) ?? [];
+      const albumTracks = filteredTracksByAlbum.get(album.id) ?? [];
       const durationSeconds = Math.round(
         albumTracks.reduce((sum, t) => sum + t.durationMs, 0) / 1000,
       );
@@ -590,12 +710,11 @@ export function registerSubsonicRoutes(
         ? firstTrackGenresById.get(firstTrack.id)?.[0]?.name
         : undefined;
 
-      const songs =
-        includeSongs && enrichedSongsByTrackId
-          ? albumTracks
-              .map((t) => enrichedSongsByTrackId.get(t.id))
-              .filter((c): c is SubsonicChild => c !== undefined)
-          : undefined;
+      const songs = enrichedSongsByTrackId
+        ? albumTracks
+            .map((t) => enrichedSongsByTrackId.get(t.id))
+            .filter((c): c is SubsonicChild => c !== undefined)
+        : undefined;
 
       return mapAlbumToSubsonic(album, {
         artistName,
@@ -612,9 +731,27 @@ export function registerSubsonicRoutes(
     artists: readonly Artist[],
     artistStars: Map<string, string>,
     libraryId?: string,
+    allowedLibraryIds?: readonly string[] | null,
   ): SubsonicArtistID3[] {
     if (artists.length === 0) {
       return [];
+    }
+    if (allowedLibraryIds !== undefined && allowedLibraryIds !== null) {
+      return artists.map((artist) => {
+        const artistAlbums = repos.catalog.listAlbumsForArtist(
+          artist.id,
+          libraryId,
+          allowedLibraryIds,
+        );
+        const firstCoverAlbum = artistAlbums.find(
+          (a) => a.coverArtPath !== null,
+        );
+        return mapArtistToSubsonic(artist, {
+          albumCount: artistAlbums.length,
+          starredAt: artistStars.get(artist.id),
+          coverArtId: artist.imagePath ? artist.id : firstCoverAlbum?.id,
+        });
+      });
     }
     const summaries = repos.catalog.getArtistAlbumSummaryBatch(
       artists.map((a) => a.id),
@@ -626,7 +763,7 @@ export function registerSubsonicRoutes(
       return mapArtistToSubsonic(artist, {
         albumCount: summary?.albumCount ?? 0,
         starredAt: artistStars.get(artist.id),
-        coverArtId: summary?.coverArtId,
+        coverArtId: artist.imagePath ? artist.id : summary?.coverArtId,
       });
     });
   }
@@ -637,63 +774,28 @@ export function registerSubsonicRoutes(
     userId: string,
     albumStars: Map<string, string>,
     musicFolderId: string | undefined,
+    offset: number,
+    size: number,
+    allowedLibraryIds?: readonly string[] | null,
   ): Album[] {
-    let albums = repos.catalog.listAlbums(
-      musicFolderId ? { libraryId: musicFolderId } : undefined,
-    );
-
     if (listType === 'alphabeticalByName') {
-      return [...albums].sort((a, b) =>
-        (a.sortTitle ?? a.normalizedTitle).localeCompare(
-          b.sortTitle ?? b.normalizedTitle,
-        ),
-      );
-    }
-
-    if (listType === 'alphabeticalByArtist') {
-      const artistIds = albums
-        .map((a) => a.albumArtistId)
-        .filter((id): id is string => id !== null);
-      const artistsById = repos.catalog.getArtistsByIds(artistIds);
-      return [...albums].sort((a, b) => {
-        const artistA = a.albumArtistId
-          ? (artistsById.get(a.albumArtistId)?.name ?? '')
-          : '';
-        const artistB = b.albumArtistId
-          ? (artistsById.get(b.albumArtistId)?.name ?? '')
-          : '';
-        const cmp = artistA.localeCompare(artistB);
-        return cmp !== 0
-          ? cmp
-          : a.normalizedTitle.localeCompare(b.normalizedTitle);
+      return repos.catalog.listAlbums({
+        libraryId: musicFolderId,
+        allowedLibraryIds,
+        sortBy: 'alphabetical',
+        limit: size,
+        offset,
       });
     }
 
     if (listType === 'newest') {
-      return [...albums].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    }
-
-    if (listType === 'starred') {
-      return albums.filter((a) => albumStars.has(a.id));
-    }
-
-    if (listType === 'byYear') {
-      const fromYear = getParamInt(params, 'fromYear', 0);
-      const toYear = getParamInt(params, 'toYear', 9999);
-      const minYear = Math.min(fromYear, toYear);
-      const maxYear = Math.max(fromYear, toYear);
-      return albums
-        .filter(
-          (a) =>
-            a.releaseYear !== null &&
-            a.releaseYear >= minYear &&
-            a.releaseYear <= maxYear,
-        )
-        .sort((a, b) =>
-          fromYear <= toYear
-            ? (a.releaseYear ?? 0) - (b.releaseYear ?? 0)
-            : (b.releaseYear ?? 0) - (a.releaseYear ?? 0),
-        );
+      return repos.catalog.listAlbums({
+        libraryId: musicFolderId,
+        allowedLibraryIds,
+        sortBy: 'recent',
+        limit: size,
+        offset,
+      });
     }
 
     if (listType === 'byGenre') {
@@ -701,7 +803,42 @@ export function registerSubsonicRoutes(
       return repos.catalog.listAlbums({
         genreId: targetGenre,
         libraryId: musicFolderId,
+        allowedLibraryIds,
+        sortBy: 'alphabetical',
+        limit: size,
+        offset,
       });
+    }
+
+    if (listType === 'starred') {
+      const starredIds = Array.from(albumStars.keys());
+      if (starredIds.length === 0) {
+        return [];
+      }
+      const albumsById = repos.catalog.getAlbumsByIds(starredIds);
+      const visible: Album[] = [];
+      for (const id of starredIds) {
+        const album = albumsById.get(id);
+        if (!album) continue;
+        if (
+          repos.catalog.hasAnyTracksForAlbum(album.id) &&
+          !repos.catalog.hasActiveEnabledTracksForAlbum(album.id)
+        ) {
+          continue;
+        }
+        if (
+          allowedLibraryIds !== undefined &&
+          allowedLibraryIds !== null &&
+          !repos.catalog.hasActiveEnabledTracksForAlbum(
+            album.id,
+            allowedLibraryIds,
+          )
+        ) {
+          continue;
+        }
+        visible.push(album);
+      }
+      return visible.slice(offset, offset + size);
     }
 
     if (listType === 'recent' || listType === 'frequent') {
@@ -713,6 +850,16 @@ export function registerSubsonicRoutes(
       for (const entry of history) {
         const track = tracksById.get(entry.trackId);
         if (!track || !track.albumId) {
+          continue;
+        }
+        if (musicFolderId && track.libraryId !== musicFolderId) {
+          continue;
+        }
+        if (
+          allowedLibraryIds !== undefined &&
+          allowedLibraryIds !== null &&
+          !allowedLibraryIds.includes(track.libraryId)
+        ) {
           continue;
         }
         if (listType === 'recent') {
@@ -728,22 +875,97 @@ export function registerSubsonicRoutes(
           );
         }
       }
-      albums = albums
-        .filter((a) => albumScores.has(a.id))
-        .sort(
-          (a, b) => (albumScores.get(b.id) ?? 0) - (albumScores.get(a.id) ?? 0),
-        );
-      return albums;
+      const sortedAlbumIds = Array.from(albumScores.entries())
+        .sort((a, b) => b[1] - a[1])
+        .map(([albumId]) => albumId)
+        .slice(offset, offset + size);
+      const albumsById = repos.catalog.getAlbumsByIds(sortedAlbumIds);
+      return sortedAlbumIds
+        .map((id) => albumsById.get(id))
+        .filter((a): a is Album => a !== undefined);
+    }
+
+    if (listType === 'byYear') {
+      const fromYear = getParamInt(params, 'fromYear', 0);
+      const toYear = getParamInt(params, 'toYear', 9999);
+      if (fromYear === toYear) {
+        return repos.catalog.listAlbums({
+          libraryId: musicFolderId,
+          allowedLibraryIds,
+          year: fromYear,
+          sortBy: 'alphabetical',
+          limit: size,
+          offset,
+        });
+      }
+      const minYear = Math.min(fromYear, toYear);
+      const maxYear = Math.max(fromYear, toYear);
+      const albums = repos.catalog.listAlbums({
+        ...(musicFolderId ? { libraryId: musicFolderId } : {}),
+        ...(allowedLibraryIds !== undefined ? { allowedLibraryIds } : {}),
+      });
+      return albums
+        .filter(
+          (a) =>
+            a.releaseYear !== null &&
+            a.releaseYear >= minYear &&
+            a.releaseYear <= maxYear,
+        )
+        .sort((a, b) =>
+          fromYear <= toYear
+            ? (a.releaseYear ?? 0) - (b.releaseYear ?? 0)
+            : (b.releaseYear ?? 0) - (a.releaseYear ?? 0),
+        )
+        .slice(offset, offset + size);
+    }
+
+    const albums = repos.catalog.listAlbums({
+      ...(musicFolderId ? { libraryId: musicFolderId } : {}),
+      ...(allowedLibraryIds !== undefined ? { allowedLibraryIds } : {}),
+    });
+
+    if (listType === 'alphabeticalByArtist') {
+      const artistIds = albums
+        .map((a) => a.albumArtistId)
+        .filter((id): id is string => id !== null);
+      const artistsById = repos.catalog.getArtistsByIds(artistIds);
+      return [...albums]
+        .sort((a, b) => {
+          const artistA = a.albumArtistId
+            ? (artistsById.get(a.albumArtistId)?.name ?? '')
+            : '';
+          const artistB = b.albumArtistId
+            ? (artistsById.get(b.albumArtistId)?.name ?? '')
+            : '';
+          const cmp = artistA.localeCompare(artistB);
+          return cmp !== 0
+            ? cmp
+            : a.normalizedTitle.localeCompare(b.normalizedTitle);
+        })
+        .slice(offset, offset + size);
     }
 
     if (listType === 'random') {
-      return shuffleFisherYates(albums);
+      return shuffleFisherYates(albums).slice(offset, offset + size);
     }
 
     throw new SubsonicProtocolError(
       10,
       `Unsupported album list type '${listType}'`,
     );
+  }
+
+  function resolveActiveTrackIdsOrdered(trackIds: readonly string[]): string[] {
+    if (trackIds.length === 0) {
+      return [];
+    }
+    const tracksById = repos.catalog.getActiveEnabledTracksByIds(trackIds);
+    for (const trackId of trackIds) {
+      if (!tracksById.has(trackId)) {
+        throw new NotFoundError(`Track ${trackId} not found`);
+      }
+    }
+    return [...trackIds];
   }
 
   function sendSubsonicSuccess(
@@ -767,27 +989,6 @@ export function registerSubsonicRoutes(
     return reply.status(200).send(payload.body);
   }
 
-  function serveSubsonicSeekableFile(
-    request: FastifyRequest,
-    reply: FastifyReply,
-    filePath: string,
-    contentType: string,
-    etagValue: string,
-    mtimeMs: number,
-  ): FastifyReply {
-    return serveSeekableAudioFile(
-      request,
-      reply,
-      filePath,
-      contentType,
-      etagValue,
-      mtimeMs,
-      () => {
-        throw new SubsonicProtocolError(70, 'Audio file is missing on disk');
-      },
-    );
-  }
-
   async function handleSubsonicEndpoint(
     request: FastifyRequest<{ Params: { rawMethod: string } }>,
     reply: FastifyReply,
@@ -809,6 +1010,7 @@ export function registerSubsonicRoutes(
 
     try {
       const user = authenticateSubsonic(request, params);
+      const allowedLibraryIds = repos.users.getEffectiveAllowedLibraryIds(user);
 
       switch (method) {
         case 'ping': {
@@ -844,7 +1046,13 @@ export function registerSubsonicRoutes(
         }
 
         case 'getMusicFolders': {
-          const libraries = repos.libraries.listEnabledLibraries();
+          const libraries = repos.libraries
+            .listEnabledLibraries()
+            .filter(
+              (lib) =>
+                allowedLibraryIds === null ||
+                allowedLibraryIds.includes(lib.id),
+            );
           return sendSubsonicSuccess(
             reply,
             {
@@ -860,15 +1068,20 @@ export function registerSubsonicRoutes(
         }
 
         case 'getIndexes': {
-          const musicFolderId = resolveOptionalMusicFolderId(params);
-          const { artistStars } = buildFavoriteMaps(user.id);
-          const artists = repos.catalog.listArtists(
-            musicFolderId ? { libraryId: musicFolderId } : undefined,
+          const musicFolderId = resolveOptionalMusicFolderId(
+            params,
+            allowedLibraryIds,
           );
+          const { artistStars } = buildFavoriteMaps(user.id);
+          const artists = repos.catalog.listArtists({
+            ...(musicFolderId ? { libraryId: musicFolderId } : {}),
+            ...(allowedLibraryIds !== null ? { allowedLibraryIds } : {}),
+          });
           const mapped = enrichArtistsBatch(
             artists,
             artistStars,
             musicFolderId,
+            allowedLibraryIds,
           );
           const indexGroups = groupArtistsByIndex(mapped);
 
@@ -892,9 +1105,19 @@ export function registerSubsonicRoutes(
           // 1. Subfolder cursor (`dir:<libraryId>:<base64url>`)
           const decodedSubdir = decodeSubsonicDirId(rawDirId);
           if (decodedSubdir) {
+            if (
+              allowedLibraryIds !== null &&
+              !allowedLibraryIds.includes(decodedSubdir.libraryId)
+            ) {
+              throw new SubsonicProtocolError(
+                50,
+                'User is not authorized for this library',
+              );
+            }
             const browse = repos.catalog.browseFolder({
               libraryId: decodedSubdir.libraryId,
               path: decodedSubdir.relativePath,
+              allowedLibraryIds,
             });
             const parentId =
               browse.parentPath === null
@@ -941,9 +1164,19 @@ export function registerSubsonicRoutes(
           const enabledLibs = repos.libraries.listEnabledLibraries();
           const matchingLib = enabledLibs.find((lib) => lib.id === rawDirId);
           if (matchingLib) {
+            if (
+              allowedLibraryIds !== null &&
+              !allowedLibraryIds.includes(matchingLib.id)
+            ) {
+              throw new SubsonicProtocolError(
+                50,
+                'User is not authorized for this library',
+              );
+            }
             const browse = repos.catalog.browseFolder({
               libraryId: matchingLib.id,
               path: '',
+              allowedLibraryIds,
             });
             const dirEntries: SubsonicDirectoryFolder[] =
               browse.directories.map((dir) => ({
@@ -971,9 +1204,20 @@ export function registerSubsonicRoutes(
           // 3. Artist directory -> album folders
           try {
             const artist = repos.catalog.getArtistById(entityId);
-            assertArtistVisible(artist.id);
-            const artistAlbums = repos.catalog.listAlbumsForArtist(artist.id);
-            const mappedAlbums = enrichAlbumsBatch(artistAlbums, albumStars);
+            assertArtistVisible(artist.id, allowedLibraryIds);
+            const artistAlbums = repos.catalog.listAlbumsForArtist(
+              artist.id,
+              undefined,
+              allowedLibraryIds,
+            );
+            const mappedAlbums = enrichAlbumsBatch(
+              artistAlbums,
+              albumStars,
+              undefined,
+              false,
+              undefined,
+              allowedLibraryIds,
+            );
             const childDirs: SubsonicDirectoryFolder[] = mappedAlbums.map(
               (al) => ({
                 id: al.id,
@@ -1008,8 +1252,12 @@ export function registerSubsonicRoutes(
           // 4. Album directory -> tracks
           try {
             const album = repos.catalog.getAlbumById(entityId);
-            assertAlbumVisible(album);
-            const tracks = repos.catalog.listTracksForAlbum(album.id);
+            assertAlbumVisible(album, allowedLibraryIds);
+            const tracks = repos.catalog.listTracksForAlbum(
+              album.id,
+              undefined,
+              allowedLibraryIds,
+            );
             const childTracks = enrichTracksBatch(tracks, trackStars);
             return sendSubsonicSuccess(
               reply,
@@ -1025,21 +1273,32 @@ export function registerSubsonicRoutes(
               },
               envelopeOptions,
             );
-          } catch {
+          } catch (err) {
+            if (
+              err instanceof SubsonicProtocolError &&
+              err.subsonicCode === 50
+            ) {
+              throw err;
+            }
             throw new SubsonicProtocolError(70, 'Directory not found');
           }
         }
 
         case 'getArtists': {
-          const musicFolderId = resolveOptionalMusicFolderId(params);
-          const { artistStars } = buildFavoriteMaps(user.id);
-          const allArtists = repos.catalog.listArtists(
-            musicFolderId ? { libraryId: musicFolderId } : undefined,
+          const musicFolderId = resolveOptionalMusicFolderId(
+            params,
+            allowedLibraryIds,
           );
+          const { artistStars } = buildFavoriteMaps(user.id);
+          const allArtists = repos.catalog.listArtists({
+            ...(musicFolderId ? { libraryId: musicFolderId } : {}),
+            ...(allowedLibraryIds !== null ? { allowedLibraryIds } : {}),
+          });
           const mapped = enrichArtistsBatch(
             allArtists,
             artistStars,
             musicFolderId,
+            allowedLibraryIds,
           );
           const indexGroups = groupArtistsByIndex(mapped);
 
@@ -1060,13 +1319,26 @@ export function registerSubsonicRoutes(
             getRequiredParamString(params, 'id'),
           );
           const artist = repos.catalog.getArtistById(artistId);
-          assertArtistVisible(artist.id);
+          assertArtistVisible(artist.id, allowedLibraryIds);
 
           const { artistStars, albumStars } = buildFavoriteMaps(user.id);
-          const artistDto = enrichArtistsBatch([artist], artistStars)[0];
+          const artistDto = enrichArtistsBatch(
+            [artist],
+            artistStars,
+            undefined,
+            allowedLibraryIds,
+          )[0];
           const albums = enrichAlbumsBatch(
-            repos.catalog.listAlbumsForArtist(artist.id),
+            repos.catalog.listAlbumsForArtist(
+              artist.id,
+              undefined,
+              allowedLibraryIds,
+            ),
             albumStars,
+            undefined,
+            false,
+            undefined,
+            allowedLibraryIds,
           );
 
           return sendSubsonicSuccess(
@@ -1086,7 +1358,7 @@ export function registerSubsonicRoutes(
             getRequiredParamString(params, 'id'),
           );
           const album = repos.catalog.getAlbumById(albumId);
-          assertAlbumVisible(album);
+          assertAlbumVisible(album, allowedLibraryIds);
 
           const { albumStars, trackStars } = buildFavoriteMaps(user.id);
           const albumDto = enrichAlbumsBatch(
@@ -1094,6 +1366,8 @@ export function registerSubsonicRoutes(
             albumStars,
             trackStars,
             true,
+            undefined,
+            allowedLibraryIds,
           )[0];
 
           return sendSubsonicSuccess(
@@ -1110,6 +1384,7 @@ export function registerSubsonicRoutes(
             getRequiredParamString(params, 'id'),
           );
           const track = repos.catalog.getActiveEnabledTrackById(trackId);
+          assertTrackLibraryAllowed(track, allowedLibraryIds);
           const { trackStars } = buildFavoriteMaps(user.id);
           const songDto = enrichTracksBatch([track], trackStars)[0];
 
@@ -1123,7 +1398,10 @@ export function registerSubsonicRoutes(
         }
 
         case 'getGenres': {
-          const genres = repos.catalog.listGenresWithCounts();
+          const genres = repos.catalog.listGenresWithCounts(
+            undefined,
+            allowedLibraryIds,
+          );
           const mappedGenres = genres.map((g) => ({
             ...(format === 'xml' ? { _value: g.name } : { value: g.name }),
             songCount: g.trackCount,
@@ -1157,10 +1435,14 @@ export function registerSubsonicRoutes(
             toYearRaw !== undefined && toYearRaw.trim() !== ''
               ? getParamInt(params, 'toYear', 9999)
               : undefined;
-          const musicFolderId = resolveOptionalMusicFolderId(params);
+          const musicFolderId = resolveOptionalMusicFolderId(
+            params,
+            allowedLibraryIds,
+          );
 
           const tracks = repos.catalog.listRandomTracks({
             libraryId: musicFolderId,
+            allowedLibraryIds,
             genre,
             fromYear,
             toYear,
@@ -1185,11 +1467,15 @@ export function registerSubsonicRoutes(
             500,
           );
           const offset = Math.max(getParamInt(params, 'offset', 0), 0);
-          const musicFolderId = resolveOptionalMusicFolderId(params);
+          const musicFolderId = resolveOptionalMusicFolderId(
+            params,
+            allowedLibraryIds,
+          );
 
           const tracks = repos.catalog.listActiveTracks({
             genreId: genre,
             libraryId: musicFolderId,
+            allowedLibraryIds,
             limit: count,
             offset,
           });
@@ -1213,23 +1499,30 @@ export function registerSubsonicRoutes(
             500,
           );
           const offset = Math.max(getParamInt(params, 'offset', 0), 0);
-          const musicFolderId = resolveOptionalMusicFolderId(params);
+          const musicFolderId = resolveOptionalMusicFolderId(
+            params,
+            allowedLibraryIds,
+          );
 
           const { albumStars } = buildFavoriteMaps(user.id);
-          const sortedAlbums = buildAlbumListSorted(
+          const pageAlbums = buildAlbumListSorted(
             listType,
             params,
             user.id,
             albumStars,
             musicFolderId,
+            offset,
+            size,
+            allowedLibraryIds,
           );
 
           const sliced = enrichAlbumsBatch(
-            sortedAlbums.slice(offset, offset + size),
+            pageAlbums,
             albumStars,
             undefined,
             false,
             musicFolderId,
+            allowedLibraryIds,
           );
 
           if (method === 'getAlbumList') {
@@ -1285,7 +1578,10 @@ export function registerSubsonicRoutes(
             500,
           );
           const songOffset = Math.max(getParamInt(params, 'songOffset', 0), 0);
-          const musicFolderId = resolveOptionalMusicFolderId(params);
+          const musicFolderId = resolveOptionalMusicFolderId(
+            params,
+            allowedLibraryIds,
+          );
 
           const { artistStars, albumStars, trackStars } = buildFavoriteMaps(
             user.id,
@@ -1297,6 +1593,7 @@ export function registerSubsonicRoutes(
               : rawQuery === ''
                 ? repos.catalog.listArtists({
                     libraryId: musicFolderId,
+                    allowedLibraryIds,
                     limit: artistCount,
                     offset: artistOffset,
                   })
@@ -1305,6 +1602,7 @@ export function registerSubsonicRoutes(
                       rawQuery,
                       artistOffset + artistCount,
                       musicFolderId,
+                      allowedLibraryIds,
                     )
                     .slice(artistOffset, artistOffset + artistCount);
 
@@ -1314,6 +1612,7 @@ export function registerSubsonicRoutes(
               : rawQuery === ''
                 ? repos.catalog.listAlbums({
                     libraryId: musicFolderId,
+                    allowedLibraryIds,
                     limit: albumCount,
                     offset: albumOffset,
                   })
@@ -1322,6 +1621,7 @@ export function registerSubsonicRoutes(
                       rawQuery,
                       albumOffset + albumCount,
                       musicFolderId,
+                      allowedLibraryIds,
                     )
                     .slice(albumOffset, albumOffset + albumCount);
 
@@ -1331,6 +1631,7 @@ export function registerSubsonicRoutes(
               : rawQuery === ''
                 ? repos.catalog.listActiveTracks({
                     libraryId: musicFolderId,
+                    allowedLibraryIds,
                     limit: songCount,
                     offset: songOffset,
                   })
@@ -1339,6 +1640,7 @@ export function registerSubsonicRoutes(
                       rawQuery,
                       songOffset + songCount,
                       musicFolderId,
+                      allowedLibraryIds,
                     )
                     .slice(songOffset, songOffset + songCount);
 
@@ -1347,6 +1649,7 @@ export function registerSubsonicRoutes(
               matchedArtists,
               artistStars,
               musicFolderId,
+              allowedLibraryIds,
             ),
             album: enrichAlbumsBatch(
               matchedAlbums,
@@ -1354,6 +1657,7 @@ export function registerSubsonicRoutes(
               undefined,
               false,
               musicFolderId,
+              allowedLibraryIds,
             ),
             song: enrichTracksBatch(matchedSongs, trackStars),
           };
@@ -1490,8 +1794,11 @@ export function registerSubsonicRoutes(
               repos.playlists.updatePlaylist(existing.id, { name });
             }
             const currentEntries = repos.playlists.listEntries(existing.id);
-            for (const entry of currentEntries) {
-              repos.playlists.removeEntry(existing.id, entry.id);
+            if (currentEntries.length > 0) {
+              repos.playlists.removeEntriesBatch(
+                existing.id,
+                currentEntries.map((entry) => entry.id),
+              );
             }
             playlistId = existing.id;
           } else {
@@ -1509,9 +1816,11 @@ export function registerSubsonicRoutes(
             playlistId = created.id;
           }
 
-          for (const trackId of songIds) {
-            const track = repos.catalog.getActiveEnabledTrackById(trackId);
-            repos.playlists.addTrack(playlistId, track.id);
+          if (songIds.length > 0) {
+            repos.playlists.addTracksBatch(
+              playlistId,
+              resolveActiveTrackIdsOrdered(songIds),
+            );
           }
 
           const updatedPlaylist = repos.playlists.getPlaylistById(playlistId);
@@ -1571,25 +1880,26 @@ export function registerSubsonicRoutes(
 
           const removeIndices = getParamStringArray(params, 'songIndexToRemove')
             .map((idx) => Number(idx))
-            .filter((idx) => Number.isInteger(idx) && idx >= 0)
-            .sort((a, b) => b - a);
+            .filter((idx) => Number.isInteger(idx) && idx >= 0);
 
           if (removeIndices.length > 0) {
             const currentEntries = repos.playlists.listEntries(playlist.id);
-            for (const removeIdx of removeIndices) {
-              const target = currentEntries[removeIdx];
-              if (target) {
-                repos.playlists.removeEntry(playlist.id, target.id);
-              }
+            const entryIdsToRemove = removeIndices
+              .map((removeIdx) => currentEntries[removeIdx]?.id)
+              .filter((id): id is string => id !== undefined);
+            if (entryIdsToRemove.length > 0) {
+              repos.playlists.removeEntriesBatch(playlist.id, entryIdsToRemove);
             }
           }
 
           const songsToAdd = getParamStringArray(params, 'songIdToAdd').map(
             stripEntityPrefix,
           );
-          for (const trackId of songsToAdd) {
-            const track = repos.catalog.getActiveEnabledTrackById(trackId);
-            repos.playlists.addTrack(playlist.id, track.id);
+          if (songsToAdd.length > 0) {
+            repos.playlists.addTracksBatch(
+              playlist.id,
+              resolveActiveTrackIdsOrdered(songsToAdd),
+            );
           }
 
           return sendSubsonicSuccess(reply, {}, envelopeOptions);
@@ -1711,7 +2021,10 @@ export function registerSubsonicRoutes(
             .filter(
               (a): a is Artist =>
                 a !== undefined &&
-                repos.catalog.hasActiveEnabledTracksForArtist(a.id),
+                repos.catalog.hasActiveEnabledTracksForArtist(
+                  a.id,
+                  allowedLibraryIds,
+                ),
             );
 
           const albumsMap = repos.catalog.getAlbumsByIds(
@@ -1723,7 +2036,12 @@ export function registerSubsonicRoutes(
               (al): al is Album =>
                 al !== undefined &&
                 (!repos.catalog.hasAnyTracksForAlbum(al.id) ||
-                  repos.catalog.hasActiveEnabledTracksForAlbum(al.id)),
+                  repos.catalog.hasActiveEnabledTracksForAlbum(al.id)) &&
+                (allowedLibraryIds === null ||
+                  repos.catalog.hasActiveEnabledTracksForAlbum(
+                    al.id,
+                    allowedLibraryIds,
+                  )),
             );
 
           const tracksMap = repos.catalog.getActiveEnabledTracksByIds(
@@ -1731,11 +2049,28 @@ export function registerSubsonicRoutes(
           );
           const visibleTracks = Array.from(trackStars.keys())
             .map((id) => tracksMap.get(id))
-            .filter((t): t is Track => t !== undefined);
+            .filter(
+              (t): t is Track =>
+                t !== undefined &&
+                (allowedLibraryIds === null ||
+                  allowedLibraryIds.includes(t.libraryId)),
+            );
 
           const starredPayload = {
-            artist: enrichArtistsBatch(visibleArtists, artistStars),
-            album: enrichAlbumsBatch(visibleAlbums, albumStars),
+            artist: enrichArtistsBatch(
+              visibleArtists,
+              artistStars,
+              undefined,
+              allowedLibraryIds,
+            ),
+            album: enrichAlbumsBatch(
+              visibleAlbums,
+              albumStars,
+              undefined,
+              false,
+              undefined,
+              allowedLibraryIds,
+            ),
             song: enrichTracksBatch(visibleTracks, trackStars),
           };
 
@@ -1752,6 +2087,8 @@ export function registerSubsonicRoutes(
           const trackId = stripEntityPrefix(
             getRequiredParamString(params, 'id'),
           );
+          const track = repos.catalog.getActiveEnabledTrackById(trackId);
+          assertTrackLibraryAllowed(track, allowedLibraryIds);
           const rating = getParamInt(params, 'rating', -1);
           if (rating < 0 || rating > 5) {
             throw new SubsonicProtocolError(
@@ -1781,11 +2118,21 @@ export function registerSubsonicRoutes(
           let anyEnqueued = false;
           for (const trackId of ids) {
             const track = repos.catalog.getActiveEnabledTrackById(trackId);
+            assertTrackLibraryAllowed(track, allowedLibraryIds);
             const entry = repos.playHistory.recordPlay({
               userId: user.id,
               trackId: track.id,
               completed: submission,
               positionMs: submission ? track.durationMs : 0,
+              clientName,
+            });
+            webhookDispatcher?.dispatch('track.play', {
+              userId: user.id,
+              trackId: track.id,
+              title: track.title,
+              completed: submission,
+              positionMs: entry.positionMs,
+              playedAt: entry.playedAt,
               clientName,
             });
             if (submission) {
@@ -1802,19 +2149,30 @@ export function registerSubsonicRoutes(
                 anyEnqueued = true;
               }
             } else {
-              await submitListenBrainzPlayingNow({
+              void submitListenBrainzPlayingNow({
                 userId: user.id,
                 trackId: track.id,
                 config,
                 repos,
+              }).catch((err: unknown) => {
+                request.log.warn(
+                  { err, trackId: track.id },
+                  'OpenSubsonic playing_now notification failed',
+                );
               });
             }
           }
           if (anyEnqueued) {
-            await flushScrobbleQueue({
+            void flushScrobbleQueue({
               userId: user.id,
               config,
               repos,
+              webhookDispatcher,
+            }).catch((err: unknown) => {
+              request.log.warn(
+                { err, userId: user.id },
+                'OpenSubsonic background scrobble flush failed',
+              );
             });
           }
 
@@ -1831,12 +2189,18 @@ export function registerSubsonicRoutes(
             return sendSubsonicSuccess(reply, { lyrics: {} }, envelopeOptions);
           }
 
-          const ftsCandidates = repos.catalog.searchTracks(searchTerm, 10);
+          const ftsCandidates = repos.catalog.searchTracks(
+            searchTerm,
+            10,
+            undefined,
+            allowedLibraryIds,
+          );
           const candidates =
             ftsCandidates.length > 0
               ? ftsCandidates
               : repos.catalog.listActiveTracks({
                   q: titleQuery || artistQuery,
+                  allowedLibraryIds,
                   limit: 10,
                 });
 
@@ -1904,6 +2268,7 @@ export function registerSubsonicRoutes(
             getRequiredParamString(params, 'id'),
           );
           const track = repos.catalog.getActiveEnabledTrackById(trackId);
+          assertTrackLibraryAllowed(track, allowedLibraryIds);
           const artistName = track.primaryArtistId
             ? repos.catalog.getArtistById(track.primaryArtistId).name
             : 'Unknown Artist';
@@ -1946,19 +2311,31 @@ export function registerSubsonicRoutes(
             50,
           );
           const artist = repos.catalog.getArtistById(artistId);
-          assertArtistVisible(artist.id);
+          assertArtistVisible(artist.id, allowedLibraryIds);
 
           const { artistStars } = buildFavoriteMaps(user.id);
-          const relatedArtists = repos.catalog.listRelatedArtistsByGenre(
-            artist.id,
-            count,
+          const relatedArtists = repos.catalog
+            .listRelatedArtistsByGenre(artist.id, count)
+            .filter(
+              (a) =>
+                allowedLibraryIds === null ||
+                repos.catalog.hasActiveEnabledTracksForArtist(
+                  a.id,
+                  allowedLibraryIds,
+                ),
+            );
+          const similarDtos = enrichArtistsBatch(
+            relatedArtists,
+            artistStars,
+            undefined,
+            allowedLibraryIds,
           );
-          const similarDtos = enrichArtistsBatch(relatedArtists, artistStars);
 
           return sendSubsonicSuccess(
             reply,
             {
               artistInfo2: {
+                ...(artist.bio ? { biography: artist.bio } : {}),
                 ...(artist.mbid ? { musicBrainzId: artist.mbid } : {}),
                 similarArtist: similarDtos,
               },
@@ -1973,7 +2350,7 @@ export function registerSubsonicRoutes(
             getRequiredParamString(params, 'id'),
           );
           const album = repos.catalog.getAlbumById(albumId);
-          assertAlbumVisible(album);
+          assertAlbumVisible(album, allowedLibraryIds);
 
           return sendSubsonicSuccess(
             reply,
@@ -2004,12 +2381,23 @@ export function registerSubsonicRoutes(
           let fallbackArtistId: string | null = null;
           try {
             seedTrack = repos.catalog.getActiveEnabledTrackById(entityId);
+            assertTrackLibraryAllowed(seedTrack, allowedLibraryIds);
             fallbackArtistId = seedTrack.primaryArtistId;
-          } catch {
+          } catch (err) {
+            if (
+              err instanceof SubsonicProtocolError &&
+              err.subsonicCode === 50
+            ) {
+              throw err;
+            }
             const artist = repos.catalog.getArtistById(entityId);
-            assertArtistVisible(artist.id);
+            assertArtistVisible(artist.id, allowedLibraryIds);
             fallbackArtistId = artist.id;
-            const artistTracks = repos.catalog.listTracksForArtist(artist.id);
+            const artistTracks = repos.catalog.listTracksForArtist(
+              artist.id,
+              undefined,
+              allowedLibraryIds,
+            );
             seedTrack = artistTracks[0] ?? null;
           }
 
@@ -2020,7 +2408,13 @@ export function registerSubsonicRoutes(
                 seedTrack.id,
                 count,
               );
-              similarTracks = res.items.map((item) => item.track);
+              similarTracks = res.items
+                .map((item) => item.track)
+                .filter(
+                  (t) =>
+                    allowedLibraryIds === null ||
+                    allowedLibraryIds.includes(t.libraryId),
+                );
             } catch {
               similarTracks = [];
             }
@@ -2035,14 +2429,21 @@ export function registerSubsonicRoutes(
               const fallbackTracks = firstGenre
                 ? repos.catalog.listActiveTracks({
                     genreId: firstGenre,
+                    allowedLibraryIds,
                     limit: count,
                   })
                 : fallbackArtistId
-                  ? repos.catalog.listTopTracksForArtist(
-                      fallbackArtistId,
-                      count,
-                    )
-                  : repos.catalog.listRandomTracks({ limit: count });
+                  ? repos.catalog
+                      .listTopTracksForArtist(fallbackArtistId, count)
+                      .filter(
+                        (t) =>
+                          allowedLibraryIds === null ||
+                          allowedLibraryIds.includes(t.libraryId),
+                      )
+                  : repos.catalog.listRandomTracks({
+                      allowedLibraryIds,
+                      limit: count,
+                    });
 
               for (const cand of fallbackTracks) {
                 if (!existingIds.has(cand.id)) {
@@ -2075,7 +2476,12 @@ export function registerSubsonicRoutes(
             Math.max(getParamInt(params, 'count', 50), 1),
             100,
           );
-          const matches = repos.catalog.searchArtists(artistName, 10);
+          const matches = repos.catalog.searchArtists(
+            artistName,
+            10,
+            undefined,
+            allowedLibraryIds,
+          );
           const lower = artistName.trim().toLowerCase();
           const matchedArtist =
             matches.find((a) => a.name.toLowerCase() === lower) ?? matches[0];
@@ -2087,10 +2493,13 @@ export function registerSubsonicRoutes(
             );
           }
 
-          const tracks = repos.catalog.listTopTracksForArtist(
-            matchedArtist.id,
-            count,
-          );
+          const tracks = repos.catalog
+            .listTopTracksForArtist(matchedArtist.id, count)
+            .filter(
+              (t) =>
+                allowedLibraryIds === null ||
+                allowedLibraryIds.includes(t.libraryId),
+            );
           const { trackStars } = buildFavoriteMaps(user.id);
           return sendSubsonicSuccess(
             reply,
@@ -2160,7 +2569,15 @@ export function registerSubsonicRoutes(
           }
           const enabledLibs = repos.libraries.listEnabledLibraries();
           for (const lib of enabledLibs) {
-            void scanManager.triggerScan(lib.id, user.id).catch((err) => {
+            void triggerLibraryScanPipeline({
+              libraryId: lib.id,
+              triggeredByUserId: user.id,
+              repos,
+              scanManager,
+              enrichmentManager,
+              analysisManager,
+              logger: request.log,
+            }).catch((err: unknown) => {
               request.log.warn(
                 { err, libraryId: lib.id },
                 'OpenSubsonic startScan background scan failed',
@@ -2170,7 +2587,7 @@ export function registerSubsonicRoutes(
           const scanning = enabledLibs.some((lib) =>
             scanManager.isScanning(lib.id),
           );
-          const count = repos.stats.getServerMetricsSummary().activeTracksCount;
+          const count = repos.stats.countActiveTracks();
           return sendSubsonicSuccess(
             reply,
             { scanStatus: { scanning, count } },
@@ -2183,7 +2600,7 @@ export function registerSubsonicRoutes(
           const scanning = scanManager
             ? enabledLibs.some((lib) => scanManager.isScanning(lib.id))
             : false;
-          let count = repos.stats.getServerMetricsSummary().activeTracksCount;
+          let count = repos.stats.countActiveTracks();
           if (scanning && scanManager) {
             let activeScanned = 0;
             for (const lib of enabledLibs) {
@@ -2229,6 +2646,7 @@ export function registerSubsonicRoutes(
             getRequiredParamString(params, 'id'),
           );
           const track = repos.catalog.getActiveEnabledTrackById(trackId);
+          assertTrackLibraryAllowed(track, allowedLibraryIds);
           const library = repos.libraries.getLibraryById(track.libraryId);
           if (!library.isEnabled) {
             throw new SubsonicProtocolError(70, 'Track not found');
@@ -2237,8 +2655,6 @@ export function registerSubsonicRoutes(
             track.filePath,
             library.rootPath,
           );
-
-          applyReplayGainHeaders(reply, track);
 
           const rawFormatParam = (
             getParamString(params, 'format') ?? 'raw'
@@ -2257,6 +2673,13 @@ export function registerSubsonicRoutes(
           );
           const requestedPreset =
             explicitPreset || formatPresetMatch?.[1] || undefined;
+
+          const onFileMissing = (): never => {
+            throw new SubsonicProtocolError(
+              70,
+              'Audio file is missing on disk',
+            );
+          };
 
           if (requestedPreset && effectRenderManager) {
             const renderFormat: RenderTrackFormat =
@@ -2279,178 +2702,39 @@ export function registerSubsonicRoutes(
               }
             }
 
-            if (request.method === 'HEAD') {
-              const probed = effectRenderManager.probeCachedRender({
-                track,
-                userId: user.id,
-                presetParam: requestedPreset,
-                format: renderFormat,
-                requestedBitrateKbps:
-                  maxBitRate !== undefined && maxBitRate > 0
-                    ? maxBitRate
-                    : undefined,
-                intensity,
-              });
-              reply.header('X-Sonora-Render-Cache', probed.cacheStatus);
-              reply.header(
-                'X-Sonora-Render-Preset',
-                probed.resolvedPreset.presetKey,
-              );
-              reply.header('X-Sonora-Render-Format', probed.extension);
-              if (probed.hit) {
-                const etag = `"fx-${probed.cacheKey}-${String(probed.hit.sizeBytes)}"`;
-                return serveSubsonicSeekableFile(
-                  request,
-                  reply,
-                  probed.hit.filePath,
-                  probed.contentType,
-                  etag,
-                  probed.hit.mtimeMs,
-                );
-              }
-              reply.header('Content-Type', probed.contentType);
-              reply.header('Cache-Control', 'no-store');
-              return reply.status(200).send();
-            }
-
-            const rendered = await effectRenderManager.renderTrack({
+            return await serveTrackEffectRender({
+              request,
+              reply,
               track,
-              safeInputPath: safeFilePath,
+              safeFilePath,
               userId: user.id,
               presetParam: requestedPreset,
               format: renderFormat,
-              requestedBitrateKbps:
+              bitrate:
                 maxBitRate !== undefined && maxBitRate > 0
                   ? maxBitRate
                   : undefined,
               intensity,
+              effectRenderManager,
+              enrichmentManager,
+              onFileMissing,
             });
-
-            if (rendered.ephemeral) {
-              reply.raw.once('close', () => {
-                effectRenderManager.releaseEphemeralFile(rendered);
-              });
-            }
-
-            reply.header('X-Sonora-Render-Cache', rendered.cacheStatus);
-            reply.header(
-              'X-Sonora-Render-Preset',
-              rendered.resolvedPreset.presetKey,
-            );
-            reply.header('X-Sonora-Render-Format', rendered.extension);
-            const etag = `"fx-${rendered.cacheKey}-${String(rendered.sizeBytes)}"`;
-            return serveSubsonicSeekableFile(
-              request,
-              reply,
-              rendered.filePath,
-              rendered.contentType,
-              etag,
-              rendered.mtimeMs,
-            );
           }
 
-          const hasLossyBitrateCap =
-            maxBitRate !== undefined && maxBitRate > 0 && maxBitRate < 1411;
-          const isSourceLossless =
-            track.codec === 'flac' || track.codec === 'wav';
-          const isDirectPassThrough =
-            rawFormat === 'flac' ||
-            rawFormat === 'hires' ||
-            (rawFormat === 'raw' && !hasLossyBitrateCap) ||
-            (maxBitRate !== undefined && maxBitRate >= 1411);
-
-          if (isDirectPassThrough) {
-            const contentType = resolveAudioContentType(
-              track.codec,
-              safeFilePath,
-            );
-            const etag = `"${track.fileHashSha256}-${String(track.fileSizeBytes)}"`;
-            reply.header(
-              'X-Sonora-Stream-Quality',
-              isSourceLossless ? 'Hi-Res-Lossless' : 'Direct-Play',
-            );
-            return serveSubsonicSeekableFile(
-              request,
-              reply,
-              safeFilePath,
-              contentType,
-              etag,
-              track.fileMtimeMs,
-            );
-          }
-
-          const transcodeFormat: TranscodeFormat =
-            rawFormat === 'opus' || rawFormat === 'mp3' || rawFormat === 'aac'
-              ? rawFormat
-              : 'mp3';
-          const bitrateKbps = normalizeTranscodeBitrate(
-            transcodeFormat,
-            maxBitRate !== undefined && maxBitRate > 0 ? maxBitRate : undefined,
-          );
-          const profile = TRANSCODE_PROFILES[transcodeFormat];
-          const cacheKey = transcodeCache.computeKey(
-            track.fileHashSha256,
-            transcodeFormat,
-            bitrateKbps,
-          );
-
-          const cachedHit = transcodeCache.get(cacheKey);
-          if (cachedHit) {
-            reply.header('X-Sonora-Transcode-Cache', 'HIT');
-            reply.header('X-Sonora-Transcode-Bitrate', String(bitrateKbps));
-            const etag = `"tc-${cacheKey}-${String(cachedHit.sizeBytes)}"`;
-            return serveSubsonicSeekableFile(
-              request,
-              reply,
-              cachedHit.filePath,
-              profile.contentType,
-              etag,
-              cachedHit.mtimeMs,
-            );
-          }
-
-          reply.header('X-Sonora-Transcode-Cache', 'MISS');
-          reply.header('X-Sonora-Transcode-Bitrate', String(bitrateKbps));
-          reply.header('Content-Type', profile.contentType);
-          reply.header('Cache-Control', 'no-store');
-
-          if (request.method === 'HEAD') {
-            return reply.status(200).send();
-          }
-
-          const abortController = new AbortController();
-          const onDisconnect = (): void => {
-            abortController.abort();
-          };
-          request.raw.once('aborted', onDisconnect);
-          reply.raw.once('close', onDisconnect);
-
-          let liveHandle: LiveTranscodeHandle;
-          try {
-            liveHandle = await startLiveTranscode({
-              inputPath: safeFilePath,
-              fileSha256: track.fileHashSha256,
-              format: transcodeFormat,
-              bitrateKbps,
-              semaphore: transcodeSemaphore,
-              cache: transcodeCache,
-              ffmpegBinary,
-              signal: abortController.signal,
-            });
-          } catch (err) {
-            request.raw.removeListener('aborted', onDisconnect);
-            reply.raw.removeListener('close', onDisconnect);
-            throw err;
-          }
-
-          activeLiveTranscodes.add(liveHandle);
-          liveHandle.stream.once('close', () => {
-            activeLiveTranscodes.delete(liveHandle);
-            request.raw.removeListener('aborted', onDisconnect);
-            reply.raw.removeListener('close', onDisconnect);
+          return await serveTrackStream({
+            request,
+            reply,
+            track,
+            safeFilePath,
+            requestedFormat: rawFormat,
+            maxBitrate: maxBitRate,
+            transcodeCache,
+            transcodeSemaphore,
+            ffmpegBinary,
+            activeLiveTranscodes,
+            enrichmentManager,
+            onFileMissing,
           });
-
-          return reply.status(200).send(liveHandle.stream);
         }
 
         case 'download': {
@@ -2458,6 +2742,7 @@ export function registerSubsonicRoutes(
             getRequiredParamString(params, 'id'),
           );
           const track = repos.catalog.getActiveEnabledTrackById(trackId);
+          assertTrackLibraryAllowed(track, allowedLibraryIds);
           const library = repos.libraries.getLibraryById(track.libraryId);
           if (!library.isEnabled) {
             throw new SubsonicProtocolError(70, 'Track not found');
@@ -2466,6 +2751,13 @@ export function registerSubsonicRoutes(
             track.filePath,
             library.rootPath,
           );
+
+          const onFileMissing = (): never => {
+            throw new SubsonicProtocolError(
+              70,
+              'Audio file is missing on disk',
+            );
+          };
 
           const requestedPreset = getParamString(params, 'preset')?.trim();
           if (requestedPreset && effectRenderManager) {
@@ -2486,99 +2778,46 @@ export function registerSubsonicRoutes(
               32,
               9216,
             );
-            if (request.method === 'HEAD') {
-              const probed = effectRenderManager.probeCachedRender({
-                track,
-                userId: user.id,
-                presetParam: requestedPreset,
-                format: renderFormat,
-                requestedBitrateKbps: bitrate,
-              });
-              reply.header('X-Sonora-Render-Cache', probed.cacheStatus);
-              reply.header(
-                'X-Sonora-Render-Preset',
-                probed.resolvedPreset.presetKey,
-              );
-              reply.header(
-                'Content-Disposition',
-                `attachment; filename="${probed.downloadFilename}"`,
-              );
-              if (probed.hit) {
-                const etag = `"fx-${probed.cacheKey}-${String(probed.hit.sizeBytes)}"`;
-                return serveSubsonicSeekableFile(
-                  request,
-                  reply,
-                  probed.hit.filePath,
-                  probed.contentType,
-                  etag,
-                  probed.hit.mtimeMs,
-                );
-              }
-              reply.header('Content-Type', probed.contentType);
-              reply.header('Cache-Control', 'no-store');
-              return reply.status(200).send();
-            }
-
-            const rendered = await effectRenderManager.renderTrack({
+            return await serveTrackEffectRender({
+              request,
+              reply,
               track,
-              safeInputPath: safeFilePath,
+              safeFilePath,
               userId: user.id,
               presetParam: requestedPreset,
               format: renderFormat,
-              requestedBitrateKbps: bitrate,
+              bitrate,
+              download: true,
+              effectRenderManager,
+              enrichmentManager,
+              onFileMissing,
             });
-            if (rendered.ephemeral) {
-              reply.raw.once('close', () => {
-                effectRenderManager.releaseEphemeralFile(rendered);
-              });
-            }
-            reply.header('X-Sonora-Render-Cache', rendered.cacheStatus);
-            reply.header(
-              'X-Sonora-Render-Preset',
-              rendered.resolvedPreset.presetKey,
-            );
-            reply.header(
-              'Content-Disposition',
-              `attachment; filename="${rendered.downloadFilename}"`,
-            );
-            const etag = `"fx-${rendered.cacheKey}-${String(rendered.sizeBytes)}"`;
-            return serveSubsonicSeekableFile(
-              request,
-              reply,
-              rendered.filePath,
-              rendered.contentType,
-              etag,
-              rendered.mtimeMs,
-            );
           }
 
           const contentType = resolveAudioContentType(
             track.codec,
             safeFilePath,
           );
-          const downloadFilename = path
-            .basename(safeFilePath)
-            .replace(/["\r\n]/g, '_');
-
           reply.header(
             'Content-Disposition',
-            `attachment; filename="${downloadFilename}"`,
+            buildAttachmentContentDisposition(path.basename(safeFilePath)),
           );
           const etag = `"${track.fileHashSha256}-${String(track.fileSizeBytes)}"`;
-          return serveSubsonicSeekableFile(
+          return await serveSeekableAudioFileAsync(
             request,
             reply,
             safeFilePath,
             contentType,
             etag,
             track.fileMtimeMs,
+            onFileMissing,
           );
         }
 
         case 'getCoverArt': {
           const rawId = stripEntityPrefix(getRequiredParamString(params, 'id'));
           const requestedSize = getParamInt(params, 'size', 512);
-          const sizeBucket: '128' | '256' | '512' | 'original' =
+          const sizeBucket: CoverSizeVariant =
             requestedSize <= 128
               ? '128'
               : requestedSize <= 256
@@ -2587,55 +2826,15 @@ export function registerSubsonicRoutes(
                   ? '512'
                   : 'original';
 
-          let coverArtFilename: string | null = null;
-          try {
-            const album = repos.catalog.getAlbumById(rawId);
-            assertAlbumVisible(album);
-            coverArtFilename = album.coverArtPath;
-          } catch {
-            try {
-              const track = repos.catalog.getActiveEnabledTrackById(rawId);
-              coverArtFilename = track.coverArtPath;
-              if (!coverArtFilename && track.albumId) {
-                const album = repos.catalog.getAlbumById(track.albumId);
-                coverArtFilename = album.coverArtPath;
-              }
-            } catch {
-              try {
-                const artistAlbums = repos.catalog.listAlbumsForArtist(rawId);
-                coverArtFilename =
-                  artistAlbums.find((a) => a.coverArtPath !== null)
-                    ?.coverArtPath ?? null;
-              } catch {
-                throw new SubsonicProtocolError(70, 'Cover art not found');
-              }
-            }
-          }
-
-          if (!coverArtFilename) {
-            throw new SubsonicProtocolError(70, 'Cover art not found');
-          }
-
-          const { filePath, contentType } = resolveCoverVariantPath(
-            config.COVER_CACHE_DIR,
-            coverArtFilename,
-            sizeBucket,
-          );
-          let stat: fs.Stats;
-          try {
-            stat = fs.statSync(filePath);
-          } catch {
-            throw new SubsonicProtocolError(70, 'Cover art not found');
-          }
-          reply.header('Content-Type', contentType);
-          reply.header('Content-Length', String(stat.size));
-          reply.header('Cache-Control', 'private, max-age=86400');
-
-          if (request.method === 'HEAD') {
-            return reply.status(200).send();
-          }
-
-          return reply.status(200).send(fs.createReadStream(filePath));
+          return await serveCoverArtReply({
+            request,
+            reply,
+            repos,
+            coverCacheDir: config.COVER_CACHE_DIR,
+            entityId: rawId,
+            size: sizeBucket,
+            allowedLibraryIds,
+          });
         }
 
         default: {

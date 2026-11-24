@@ -27,6 +27,78 @@ const LrclibResponseSchema = z.object({
   syncedLyrics: z.string().nullable().optional(),
 });
 
+const LRCLIB_SETTINGS_CACHE_TTL_MS = 30_000;
+
+interface CachedLrclibSettings {
+  expiresAtMs: number;
+  lrclibEnabled: boolean;
+  lrclibBaseUrl: string;
+}
+
+const lrclibSettingsCache = new WeakMap<
+  SonoraRepositories,
+  CachedLrclibSettings
+>();
+
+function resolveLrclibSettings(
+  repos: SonoraRepositories,
+  config: EnvConfig,
+  bypassCache: boolean,
+): { lrclibEnabled: boolean; lrclibBaseUrl: string } {
+  const now = Date.now();
+  if (!bypassCache) {
+    const cached = lrclibSettingsCache.get(repos);
+    if (cached && cached.expiresAtMs > now) {
+      return {
+        lrclibEnabled: cached.lrclibEnabled,
+        lrclibBaseUrl: cached.lrclibBaseUrl,
+      };
+    }
+  }
+
+  let lrclibEnabledSetting: unknown;
+  try {
+    lrclibEnabledSetting = repos.settings.getSetting(
+      'lyrics.lrclib_enabled',
+    ).value;
+  } catch {
+    lrclibEnabledSetting = undefined;
+  }
+
+  const lrclibEnabled =
+    typeof lrclibEnabledSetting === 'boolean'
+      ? lrclibEnabledSetting
+      : lrclibEnabledSetting === 'true'
+        ? true
+        : lrclibEnabledSetting === 'false'
+          ? false
+          : config.LRCLIB_ENABLED;
+
+  let lrclibBaseUrlSetting: unknown;
+  try {
+    lrclibBaseUrlSetting = repos.settings.getSetting(
+      'lyrics.lrclib_base_url',
+    ).value;
+  } catch {
+    lrclibBaseUrlSetting = undefined;
+  }
+
+  const lrclibBaseUrl = (
+    typeof lrclibBaseUrlSetting === 'string' &&
+    lrclibBaseUrlSetting.trim().length > 0
+      ? lrclibBaseUrlSetting.trim()
+      : config.LRCLIB_BASE_URL
+  ).replace(/\/+$/, '');
+
+  lrclibSettingsCache.set(repos, {
+    expiresAtMs: now + LRCLIB_SETTINGS_CACHE_TTL_MS,
+    lrclibEnabled,
+    lrclibBaseUrl,
+  });
+
+  return { lrclibEnabled, lrclibBaseUrl };
+}
+
 export function buildPoliteUserAgent(
   appName: string = DEFAULT_APP_NAME,
 ): string {
@@ -141,7 +213,15 @@ async function waitForLrclibRateLimit(minIntervalMs: number): Promise<void> {
 function extractEmbeddedLyricsFromRawTags(
   rawTags: Record<string, unknown>,
 ): string | null {
-  const candidateKeys = ['lyrics', 'LYRICS', 'unsyncedlyrics', 'USLT', 'SYLT'];
+  const candidateKeys = [
+    'lyrics',
+    'LYRICS',
+    'unsyncedlyrics',
+    'UNSYNCEDLYRICS',
+    'USLT',
+    'SYLT',
+    'TXXX:LYRICS',
+  ];
   for (const key of candidateKeys) {
     const val = rawTags[key];
     if (typeof val === 'string' && val.trim().length > 0) {
@@ -225,12 +305,28 @@ export async function resolveTrackLyrics(
   const { trackId, refresh = false, config, repos } = options;
   const track = repos.catalog.getTrackById(trackId);
 
+  // Skeleton tracks from Phase 1 have not been enriched yet: return empty without caching negative hits or hitting LRCLIB
+  if (track.metadataStatus === 'discovered') {
+    return {
+      trackId,
+      source: 'none',
+      isSynced: false,
+      instrumental: false,
+      rawLyrics: null,
+      lines: [],
+      fetchedAt: new Date().toISOString(),
+    };
+  }
+
+  const rawSidecarTag =
+    typeof track.rawTags.sidecarLyrics === 'string' &&
+    track.rawTags.sidecarLyrics.trim().length > 0
+      ? track.rawTags.sidecarLyrics.trim()
+      : null;
+
   if (!refresh) {
     const cached = repos.lyrics.getCached(trackId);
-    const hasRawSidecarLyrics =
-      typeof track.rawTags.sidecarLyrics === 'string' &&
-      track.rawTags.sidecarLyrics.trim().length > 0;
-    if (cached && !(cached.source === 'none' && hasRawSidecarLyrics)) {
+    if (cached && !(cached.source === 'none' && rawSidecarTag !== null)) {
       return cached;
     }
   }
@@ -249,55 +345,41 @@ export async function resolveTrackLyrics(
     });
   }
 
-  // Tier 2: Sidecar .lrc, .txt, or .info.json lyrics next to the audio file inside library root
-  try {
-    const library = repos.libraries.getLibraryById(track.libraryId);
-    const rawSidecarTag = track.rawTags.sidecarLyrics;
-    const diskSidecarText = await readSidecarLyricsFile(
-      library.rootPath,
-      track.filePath,
-    );
-    const sidecarText =
-      diskSidecarText ??
-      (typeof rawSidecarTag === 'string' && rawSidecarTag.trim().length > 0
-        ? rawSidecarTag.trim()
-        : null);
-    if (sidecarText) {
-      const parsed = parseLrcContent(sidecarText);
-      return repos.lyrics.upsertCache({
-        trackId,
-        source: 'sidecar',
-        isSynced: parsed.isSynced,
-        instrumental: false,
-        rawLyrics: sidecarText,
-        lines: parsed.lines,
-      });
+  // Tier 2: Check rawTags.sidecarLyrics first without touching disk; read disk only when missing or refresh === true
+  let sidecarText: string | null;
+  if (rawSidecarTag && !refresh) {
+    sidecarText = rawSidecarTag;
+  } else {
+    try {
+      const library = repos.libraries.getLibraryById(track.libraryId);
+      const diskSidecarText = await readSidecarLyricsFile(
+        library.rootPath,
+        track.filePath,
+      );
+      sidecarText = diskSidecarText ?? rawSidecarTag;
+    } catch {
+      sidecarText = rawSidecarTag;
     }
-  } catch {
-    // Proceed to Tier 3 if library lookup or sidecar check fails
+  }
+
+  if (sidecarText) {
+    const parsed = parseLrcContent(sidecarText);
+    return repos.lyrics.upsertCache({
+      trackId,
+      source: 'sidecar',
+      isSynced: parsed.isSynced,
+      instrumental: false,
+      rawLyrics: sidecarText,
+      lines: parsed.lines,
+    });
   }
 
   // Tier 3: External LRCLIB lookup (if enabled)
-  const settingsMap = new Map(
-    repos.settings.listSettings().map((s) => [s.key, s.value]),
+  const { lrclibEnabled, lrclibBaseUrl } = resolveLrclibSettings(
+    repos,
+    config,
+    refresh,
   );
-  const lrclibEnabledSetting = settingsMap.get('lyrics.lrclib_enabled');
-  const lrclibEnabled =
-    typeof lrclibEnabledSetting === 'boolean'
-      ? lrclibEnabledSetting
-      : lrclibEnabledSetting === 'true'
-        ? true
-        : lrclibEnabledSetting === 'false'
-          ? false
-          : config.LRCLIB_ENABLED;
-
-  const lrclibBaseUrlSetting = settingsMap.get('lyrics.lrclib_base_url');
-  const lrclibBaseUrl = (
-    typeof lrclibBaseUrlSetting === 'string' &&
-    lrclibBaseUrlSetting.trim().length > 0
-      ? lrclibBaseUrlSetting.trim()
-      : config.LRCLIB_BASE_URL
-  ).replace(/\/+$/, '');
 
   if (lrclibEnabled) {
     let safeBaseUrl: string;

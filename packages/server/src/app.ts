@@ -17,15 +17,19 @@ import {
   createRepositories,
   type SqliteDatabase,
 } from '@sonora/db';
-import type {
+import {
   BackgroundAnalysisManager,
+  BackgroundEnrichmentManager,
   BackgroundScanManager,
 } from '@sonora/scanner';
 import { registerApiV1Routes } from './api-v1.js';
 import { registerAuthAndSetupRoutes } from './auth.js';
 import { type Argon2idParams, generateSetupToken } from './crypto.js';
+import { type DlnaServerController, registerDlnaRoutes } from './dlna.js';
+import { startScrobbleBackgroundRetries } from './scrobbler.js';
 import { registerStreamRoutes } from './stream.js';
 import { registerSubsonicRoutes } from './subsonic-routes.js';
+import { createWebhookDispatcher, type WebhookDispatcher } from './webhooks.js';
 import type {
   BoundedRenderQueue,
   EffectRenderCache,
@@ -47,8 +51,10 @@ export interface BuildServerOptions {
   effectRenderManager?: EffectRenderManager;
   ffmpegBinary?: string;
   scanManager?: BackgroundScanManager;
+  enrichmentManager?: BackgroundEnrichmentManager;
   analysisManager?: BackgroundAnalysisManager;
   librarySync?: LibrarySyncService;
+  webhookDispatcher?: WebhookDispatcher;
 }
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
@@ -212,6 +218,7 @@ export async function buildServer(
   }
   const {
     authenticateRequest,
+    authenticateApiKey,
     requireAuth,
     requireAdmin,
     assertAuthRateLimitAllowed,
@@ -219,11 +226,59 @@ export async function buildServer(
     verifyPasswordWithLockout,
   } = registerAuthAndSetupRoutes(app, authOptions);
 
+  const webhookDispatcher =
+    options.webhookDispatcher ??
+    createWebhookDispatcher({ db, logger: app.log });
+
+  const analysisManagerRef: { current?: BackgroundAnalysisManager } = {};
+
+  const enrichmentManager =
+    options.enrichmentManager ??
+    new BackgroundEnrichmentManager({
+      db,
+      coverCacheDir: config.COVER_CACHE_DIR,
+      onLibraryEnriched: () => {
+        const activeAnalyzer = analysisManagerRef.current;
+        if (
+          activeAnalyzer?.isEnabled() &&
+          repos.audioFeatures.getCounts().pendingTracks > 0
+        ) {
+          void activeAnalyzer.start().catch((err: unknown) => {
+            app.log.warn(
+              { err },
+              'Post-enrichment background audio analysis failed',
+            );
+          });
+        }
+      },
+      logger: app.log,
+    });
+
+  const scanManager =
+    options.scanManager ??
+    new BackgroundScanManager(repos, {
+      coverCacheDir: config.COVER_CACHE_DIR,
+      enrichmentManager,
+      onScanCompleted: (run) => {
+        webhookDispatcher.dispatch('scan.completed', { scanRun: run });
+      },
+    });
+
+  const analysisManager =
+    options.analysisManager ??
+    new BackgroundAnalysisManager(repos, {
+      enabled: config.AUDIO_ANALYSIS_ENABLED,
+      throttleMs: config.AUDIO_ANALYSIS_THROTTLE_MS,
+      essentiaBinaryPath: config.ESSENTIA_BINARY_PATH,
+    });
+  analysisManagerRef.current = analysisManager;
+
   const streamOptions: Parameters<typeof registerStreamRoutes>[1] = {
     config,
     repos,
     requireAuth,
     authenticateRequest,
+    enrichmentManager,
   };
   if (options.transcodeCache !== undefined) {
     streamOptions.transcodeCache = options.transcodeCache;
@@ -243,42 +298,83 @@ export async function buildServer(
   if (options.ffmpegBinary !== undefined) {
     streamOptions.ffmpegBinary = options.ffmpegBinary;
   }
-  const { transcodeCache, transcodeSemaphore, effectRenderManager } =
-    registerStreamRoutes(app, streamOptions);
+  const {
+    transcodeCache,
+    transcodeSemaphore,
+    effectRenderManager,
+    activeLiveTranscodes,
+  } = registerStreamRoutes(app, streamOptions);
+
+  const dlnaOptions: Parameters<typeof registerDlnaRoutes>[1] = {
+    config,
+    repos,
+    transcodeCache,
+    transcodeSemaphore,
+    activeLiveTranscodes,
+    enrichmentManager,
+    logger: app.log,
+  };
+  if (options.ffmpegBinary !== undefined) {
+    dlnaOptions.ffmpegBinary = options.ffmpegBinary;
+  }
+  const dlnaController: DlnaServerController = registerDlnaRoutes(
+    app,
+    dlnaOptions,
+  );
 
   const apiV1Options: Parameters<typeof registerApiV1Routes>[1] = {
     config,
+    db,
     repos,
     authenticateRequest,
     requireAuth,
     requireAdmin,
+    scanManager,
+    enrichmentManager,
+    analysisManager,
+    webhookDispatcher,
+    dlnaController,
   };
-  if (options.scanManager !== undefined) {
-    apiV1Options.scanManager = options.scanManager;
-  }
-  if (options.analysisManager !== undefined) {
-    apiV1Options.analysisManager = options.analysisManager;
-  }
   if (options.librarySync !== undefined) {
     apiV1Options.librarySync = options.librarySync;
-    const syncRef = options.librarySync;
-    app.addHook('preClose', async () => {
-      syncRef.close();
-    });
   }
-  const { scanManager } = registerApiV1Routes(app, apiV1Options);
+  registerApiV1Routes(app, apiV1Options);
+
+  const stopScrobbleRetries = startScrobbleBackgroundRetries({
+    config,
+    repos,
+    webhookDispatcher,
+    logger: app.log,
+  });
+
+  app.addHook('onListen', async () => {
+    await dlnaController.start();
+  });
+
+  app.addHook('onClose', async () => {
+    stopScrobbleRetries();
+    await Promise.allSettled([
+      dlnaController.stop(),
+      webhookDispatcher.close(),
+    ]);
+  });
 
   const subsonicOptions: Parameters<typeof registerSubsonicRoutes>[1] = {
     config,
     repos,
     authenticateRequest,
+    authenticateApiKey,
     assertAuthRateLimitAllowed,
     recordAuthRateLimitFailure,
     verifyPasswordWithLockout,
     transcodeCache,
     transcodeSemaphore,
+    activeLiveTranscodes,
     effectRenderManager,
     scanManager,
+    enrichmentManager,
+    analysisManager,
+    webhookDispatcher,
   };
   if (options.ffmpegBinary !== undefined) {
     subsonicOptions.ffmpegBinary = options.ffmpegBinary;
@@ -355,6 +451,7 @@ export async function buildServer(
         request.method === 'GET' &&
         !request.url.startsWith('/api/') &&
         !request.url.startsWith('/rest/') &&
+        !request.url.startsWith('/dlna/') &&
         !request.url.startsWith('/healthz') &&
         !request.url.startsWith('/metrics')
       ) {

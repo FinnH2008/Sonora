@@ -58,7 +58,12 @@ describe('@sonora/server REST API v1 & OpenAPI 3.1', () => {
     while (tempDirs.length > 0) {
       const dir = tempDirs.pop();
       if (dir && fs.existsSync(dir)) {
-        fs.rmSync(dir, { recursive: true, force: true });
+        fs.rmSync(dir, {
+          recursive: true,
+          force: true,
+          maxRetries: 10,
+          retryDelay: 100,
+        });
       }
     }
   });
@@ -140,6 +145,7 @@ describe('@sonora/server REST API v1 & OpenAPI 3.1', () => {
       DATABASE_PATH: ':memory:',
       COVER_CACHE_DIR: coverCacheDir,
       TRANSCODE_CACHE_DIR: transcodeCacheDir,
+      AUDIO_ANALYSIS_ENABLED: 'false',
     });
     activeDb = createDatabase(':memory:');
     runMigrations(activeDb);
@@ -322,6 +328,7 @@ describe('@sonora/server REST API v1 & OpenAPI 3.1', () => {
       DATABASE_PATH: ':memory:',
       COVER_CACHE_DIR: makeTempDir('sonora-v1-users-cov-'),
       TRANSCODE_CACHE_DIR: makeTempDir('sonora-v1-users-tc-'),
+      AUDIO_ANALYSIS_ENABLED: 'false',
     });
     activeDb = createDatabase(':memory:');
     runMigrations(activeDb);
@@ -552,6 +559,7 @@ describe('@sonora/server REST API v1 & OpenAPI 3.1', () => {
       DATABASE_PATH: ':memory:',
       COVER_CACHE_DIR: makeTempDir('sonora-plex-cov-'),
       TRANSCODE_CACHE_DIR: makeTempDir('sonora-plex-tc-'),
+      AUDIO_ANALYSIS_ENABLED: 'false',
     });
     activeDb = createDatabase(':memory:');
     runMigrations(activeDb);

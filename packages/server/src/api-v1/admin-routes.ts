@@ -3,22 +3,29 @@ import path from 'node:path';
 import { z } from 'zod';
 import {
   CreateLibraryRequestSchema,
+  CreateWebhookRequestSchema,
   ForbiddenError,
+  type FsMountRoot,
   NotFoundError,
   type Setting,
+  UpdateDlnaSettingsRequestSchema,
   UpdateLibraryRequestSchema,
+  UpdateWebhookRequestSchema,
   ValidationError,
 } from '@sonora/core';
 import { type ScanProgressSnapshot } from '@sonora/scanner';
 import {
   assertAllowedMediaDirectoryPath,
   checkDirectoryAccess,
-  countAudioFilesRecursive,
-  discoverAudioMountCandidates,
+  countAudioFilesRecursiveAsync,
+  discoverAudioMountCandidatesAsync,
   resolveBrowseRootPath,
   validatePositiveIntSetting,
 } from '../library-sync.js';
-import type { ApiV1RouteContext } from './shared.js';
+import {
+  type ApiV1RouteContext,
+  triggerLibraryScanPipeline,
+} from './shared.js';
 
 function resolveInsideBrowseRoot(
   browseRootConfig: string,
@@ -189,9 +196,19 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
     authenticateRequest,
     requireAdmin,
     scanManager,
+    enrichmentManager,
     analysisManager,
     librarySync,
+    webhookDispatcher,
+    dlnaController,
   } = ctx;
+
+  const FS_ROOTS_CACHE_TTL_MS = 5_000;
+  let cachedFsRoots: {
+    librariesKey: string;
+    expiresAtMs: number;
+    roots: FsMountRoot[];
+  } | null = null;
 
   // Admin: Mounted Volume Discovery & Safe Folder Browser
   app.get(
@@ -199,7 +216,27 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
     { preHandler: requireAdmin },
     async (_request, reply) => {
       const existingLibraries = repos.libraries.listLibraries();
-      const roots = discoverAudioMountCandidates(config, existingLibraries);
+      const librariesKey = existingLibraries
+        .map((lib) => `${lib.id}:${lib.rootPath}:${lib.updatedAt}`)
+        .join('|');
+      const nowMs = Date.now();
+      if (
+        cachedFsRoots &&
+        cachedFsRoots.librariesKey === librariesKey &&
+        nowMs < cachedFsRoots.expiresAtMs
+      ) {
+        return reply.status(200).send({ roots: cachedFsRoots.roots });
+      }
+
+      const roots = await discoverAudioMountCandidatesAsync(
+        config,
+        existingLibraries,
+      );
+      cachedFsRoots = {
+        librariesKey,
+        expiresAtMs: nowMs + FS_ROOTS_CACHE_TTL_MS,
+        roots,
+      };
       return reply.status(200).send({ roots });
     },
   );
@@ -241,7 +278,9 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
 
       let entries: fs.Dirent[];
       try {
-        entries = fs.readdirSync(realTarget, { withFileTypes: true });
+        entries = await fs.promises.readdir(realTarget, {
+          withFileTypes: true,
+        });
       } catch (err) {
         const code = (err as NodeJS.ErrnoException | undefined)?.code;
         if (code === 'EACCES' || code === 'EPERM') {
@@ -268,7 +307,7 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
         }
         const childCandidate = path.join(realTarget, entry.name);
         try {
-          const childStat = fs.statSync(childCandidate);
+          const childStat = await fs.promises.stat(childCandidate);
           if (!childStat.isDirectory()) {
             continue;
           }
@@ -287,7 +326,11 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
             name: entry.name,
             fullPath: childReal,
             relativePath: normalizedChildRel,
-            audioFileCount: countAudioFilesRecursive(childReal, 2, 1000),
+            audioFileCount: await countAudioFilesRecursiveAsync(
+              childReal,
+              2,
+              1000,
+            ),
           });
         } catch {
           // Skip unreadable or broken symlink entries
@@ -302,7 +345,11 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
         currentPath: realTarget,
         relativePath,
         parentRelativePath,
-        audioFileCount: countAudioFilesRecursive(realTarget),
+        audioFileCount: await countAudioFilesRecursiveAsync(
+          realTarget,
+          5,
+          10000,
+        ),
         directories,
       });
     },
@@ -380,16 +427,23 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
                 isEnabled: parsed.data.isEnabled,
               })
             : existingByPath;
+        cachedFsRoots = null;
         librarySync?.refresh();
         if (parsed.data.autoScan === true && library.isEnabled) {
-          void scanManager
-            .triggerScan(library.id, authCtx.user.id)
-            .catch((err: unknown) => {
-              request.log.warn(
-                { err, libraryId: library.id },
-                'Auto-scan after library registration failed',
-              );
-            });
+          void triggerLibraryScanPipeline({
+            libraryId: library.id,
+            triggeredByUserId: authCtx.user.id,
+            repos,
+            scanManager,
+            enrichmentManager,
+            analysisManager,
+            logger: request.log,
+          }).catch((err: unknown) => {
+            request.log.warn(
+              { err, libraryId: library.id },
+              'Auto-scan after library registration failed',
+            );
+          });
         }
         return reply.status(201).send({ library });
       }
@@ -414,17 +468,24 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
         metadata: { name: library.name, rootPath: library.rootPath },
       });
 
+      cachedFsRoots = null;
       librarySync?.refresh();
 
       if (parsed.data.autoScan === true && library.isEnabled) {
-        void scanManager
-          .triggerScan(library.id, authCtx.user.id)
-          .catch((err: unknown) => {
-            request.log.warn(
-              { err, libraryId: library.id },
-              'Auto-scan after library creation failed',
-            );
-          });
+        void triggerLibraryScanPipeline({
+          libraryId: library.id,
+          triggeredByUserId: authCtx.user.id,
+          repos,
+          scanManager,
+          enrichmentManager,
+          analysisManager,
+          logger: request.log,
+        }).catch((err: unknown) => {
+          request.log.warn(
+            { err, libraryId: library.id },
+            'Auto-scan after library creation failed',
+          );
+        });
       }
 
       return reply.status(201).send({ library });
@@ -450,6 +511,7 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
           : {}),
       });
 
+      cachedFsRoots = null;
       librarySync?.refresh();
 
       repos.auditLog.append({
@@ -472,6 +534,7 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
       const authCtx = authenticateRequest(request);
       const removed = repos.libraries.deleteLibrary(request.params.id);
 
+      cachedFsRoots = null;
       librarySync?.refresh();
 
       repos.auditLog.append({
@@ -515,8 +578,16 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
         },
       });
 
-      const scanPromise = scanManager.triggerScan(library.id, authCtx.user.id, {
+      const scanPromise = triggerLibraryScanPipeline({
+        libraryId: library.id,
+        triggeredByUserId: authCtx.user.id,
         forceRescan: parsed.data.forceRescan,
+        waitForCompletion: parsed.data.waitForCompletion,
+        repos,
+        scanManager,
+        enrichmentManager,
+        analysisManager,
+        logger: request.log,
       });
       if (parsed.data.waitForCompletion) {
         const completedRun = await scanPromise;
@@ -748,6 +819,199 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
       return reply.status(200).send({
         status: analysisManager.getStatus(),
       });
+    },
+  );
+
+  // Admin: Background Phase-2 Metadata & Cover Enrichment Status
+  app.get(
+    '/api/v1/admin/enrichment/status',
+    { preHandler: requireAdmin },
+    async (_request, reply) => {
+      return reply
+        .status(200)
+        .send(
+          enrichmentManager?.getStatus() ?? repos.catalog.getEnrichmentStats(),
+        );
+    },
+  );
+
+  // Admin: SSRF-Protected Outbound Webhooks
+  app.get(
+    '/api/v1/admin/webhooks',
+    { preHandler: requireAdmin },
+    async (_request, reply) => {
+      const webhooks = repos.webhooks.listAll();
+      return reply.status(200).send({ webhooks });
+    },
+  );
+
+  app.post(
+    '/api/v1/admin/webhooks',
+    { preHandler: requireAdmin },
+    async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const parsed = CreateWebhookRequestSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      const safeUrl = await webhookDispatcher.validateTargetUrl(
+        parsed.data.url,
+      );
+      const webhook = repos.webhooks.create({
+        name: parsed.data.name,
+        url: safeUrl,
+        secret: parsed.data.secret ?? null,
+        events: parsed.data.events,
+        isEnabled: parsed.data.isEnabled,
+        createdByUserId: authCtx.user.id,
+      });
+
+      repos.auditLog.append({
+        actorUserId: authCtx.user.id,
+        action: 'admin.webhook_created',
+        targetType: 'webhook',
+        targetId: webhook.id,
+        ipAddress: request.ip,
+        metadata: { name: webhook.name, events: webhook.events },
+      });
+
+      return reply.status(201).send({ webhook });
+    },
+  );
+
+  app.patch<{ Params: { id: string } }>(
+    '/api/v1/admin/webhooks/:id',
+    { preHandler: requireAdmin },
+    async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const parsed = UpdateWebhookRequestSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      const safeUrl =
+        parsed.data.url !== undefined
+          ? await webhookDispatcher.validateTargetUrl(parsed.data.url)
+          : undefined;
+
+      const webhook = repos.webhooks.update(request.params.id, {
+        ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
+        ...(safeUrl !== undefined ? { url: safeUrl } : {}),
+        ...(parsed.data.secret !== undefined
+          ? { secret: parsed.data.secret }
+          : {}),
+        ...(parsed.data.events !== undefined
+          ? { events: parsed.data.events }
+          : {}),
+        ...(parsed.data.isEnabled !== undefined
+          ? { isEnabled: parsed.data.isEnabled }
+          : {}),
+      });
+
+      repos.auditLog.append({
+        actorUserId: authCtx.user.id,
+        action: 'admin.webhook_updated',
+        targetType: 'webhook',
+        targetId: webhook.id,
+        ipAddress: request.ip,
+        metadata: {
+          name: webhook.name,
+          isEnabled: webhook.isEnabled,
+          events: webhook.events,
+        },
+      });
+
+      return reply.status(200).send({ webhook });
+    },
+  );
+
+  app.delete<{ Params: { id: string } }>(
+    '/api/v1/admin/webhooks/:id',
+    { preHandler: requireAdmin },
+    async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      repos.webhooks.delete(request.params.id);
+
+      repos.auditLog.append({
+        actorUserId: authCtx.user.id,
+        action: 'admin.webhook_deleted',
+        targetType: 'webhook',
+        targetId: request.params.id,
+        ipAddress: request.ip,
+      });
+
+      return reply.status(200).send({ deleted: true, status: 'deleted' });
+    },
+  );
+
+  // Admin: DLNA / UPnP MediaServer Status & Live Settings
+  app.get(
+    '/api/v1/admin/dlna/status',
+    { preHandler: requireAdmin },
+    async (request, reply) => {
+      if (!dlnaController) {
+        throw new NotFoundError('DLNA MediaServer is not initialized');
+      }
+      const rawHost = request.headers.host;
+      const origin =
+        typeof rawHost === 'string' &&
+        rawHost.length > 0 &&
+        /^[a-zA-Z0-9._:\-[\]]+$/.test(rawHost)
+          ? `${request.protocol}://${rawHost}`
+          : undefined;
+      return reply.status(200).send(dlnaController.getStatus(origin));
+    },
+  );
+
+  app.put(
+    '/api/v1/admin/dlna/settings',
+    { preHandler: requireAdmin },
+    async (request, reply) => {
+      if (!dlnaController) {
+        throw new NotFoundError('DLNA MediaServer is not initialized');
+      }
+      const authCtx = authenticateRequest(request);
+      const parsed = UpdateDlnaSettingsRequestSchema.safeParse(
+        request.body ?? {},
+      );
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+
+      const updated = await dlnaController.updateSettings(
+        parsed.data,
+        authCtx.user.id,
+      );
+
+      repos.auditLog.append({
+        actorUserId: authCtx.user.id,
+        action: 'admin.dlna_settings_updated',
+        targetType: 'dlna',
+        targetId: updated.udn,
+        ipAddress: request.ip,
+        metadata: {
+          enabled: updated.enabled,
+          lanOnly: updated.lanOnly,
+          friendlyName: updated.friendlyName,
+          advertiseHost: updated.advertiseHost,
+        },
+      });
+
+      const rawHost = request.headers.host;
+      const origin =
+        typeof rawHost === 'string' &&
+        rawHost.length > 0 &&
+        /^[a-zA-Z0-9._:\-[\]]+$/.test(rawHost)
+          ? `${request.protocol}://${rawHost}`
+          : undefined;
+      return reply.status(200).send(dlnaController.getStatus(origin));
     },
   );
 }

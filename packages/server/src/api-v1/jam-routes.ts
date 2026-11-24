@@ -1,8 +1,7 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { z } from 'zod';
 import {
   CreateJamSessionRequestSchema,
+  ForbiddenError,
   InviteJamUserRequestSchema,
   JamControlActionSchema,
   JoinJamByCodeRequestSchema,
@@ -17,8 +16,9 @@ import {
   UpdatePartyPermissionsRequestSchema,
   ValidationError,
 } from '@sonora/core';
+import { serveCoverArtReply } from '../cover-http.js';
 import { SlidingWindowRateLimiter } from '../rate-limit.js';
-import { type ApiV1RouteContext, resolveCoverVariantPath } from './shared.js';
+import type { ApiV1RouteContext } from './shared.js';
 
 export function registerJamAndPartyRoutes(ctx: ApiV1RouteContext): void {
   const { app, config, repos, authenticateRequest, requireAuth, jamManager } =
@@ -427,59 +427,26 @@ export function registerJamAndPartyRoutes(ctx: ApiV1RouteContext): void {
         throw new ValidationError('Invalid cover art size parameter');
       }
 
-      // Verifies invite code refers to an active party session with guest access enabled
-      jamManager.getPartyGuestState({
-        inviteCode: request.params.inviteCode,
+      if (!repos.jams.hasActiveSessionByInviteCode(request.params.inviteCode)) {
+        throw new NotFoundError(
+          'Keine aktive Party-Session mit diesem Code gefunden.',
+        );
+      }
+      if (!jamManager.isPartyGuestAccessAllowed(request.params.inviteCode)) {
+        throw new ForbiddenError(
+          'Der Gast-Zugang für diese Party-Session wurde vom Admin deaktiviert.',
+        );
+      }
+
+      return serveCoverArtReply({
+        request,
+        reply,
+        repos,
+        coverCacheDir: config.COVER_CACHE_DIR,
+        entityId: request.params.id,
+        size: parsedQuery.data.size,
+        cacheControl: 'private, max-age=3600',
       });
-
-      const entityId = request.params.id;
-      let coverArtFilename: string | null;
-
-      try {
-        const album = repos.catalog.getAlbumById(entityId);
-        if (
-          repos.catalog.hasAnyTracksForAlbum(album.id) &&
-          !repos.catalog.hasActiveEnabledTracksForAlbum(album.id)
-        ) {
-          throw new NotFoundError(`Album ${album.id} not found`);
-        }
-        coverArtFilename = album.coverArtPath;
-      } catch {
-        try {
-          const track = repos.catalog.getActiveEnabledTrackById(entityId);
-          coverArtFilename = track.coverArtPath;
-          if (!coverArtFilename && track.albumId) {
-            const album = repos.catalog.getAlbumById(track.albumId);
-            coverArtFilename = album.coverArtPath;
-          }
-        } catch {
-          throw new NotFoundError(`Cover art for ${entityId} not found`);
-        }
-      }
-
-      if (!coverArtFilename) {
-        throw new NotFoundError(`No cover art available for ${entityId}`);
-      }
-
-      const { filePath, contentType } = resolveCoverVariantPath(
-        config.COVER_CACHE_DIR,
-        coverArtFilename,
-        parsedQuery.data.size,
-      );
-
-      const stat = fs.statSync(filePath);
-      const etag = `"cov-${path.basename(filePath)}-${String(stat.size)}"`;
-
-      if (request.headers['if-none-match'] === etag) {
-        return reply.status(304).send();
-      }
-
-      reply.header('Content-Type', contentType);
-      reply.header('Content-Length', String(stat.size));
-      reply.header('ETag', etag);
-      reply.header('Cache-Control', 'private, max-age=3600');
-
-      return reply.status(200).send(fs.createReadStream(filePath));
     },
   );
 }
