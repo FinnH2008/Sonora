@@ -13,7 +13,12 @@ import {
   ValidationError,
 } from '@sonora/core';
 import type { SonoraRepositories } from '@sonora/db';
-import { resolveRealMediaPath } from './scanner.js';
+import { resolveRealMediaPath } from './metadata-utils.js';
+
+export interface AudioFeatureTagHints {
+  bpm?: number | string | null | undefined;
+  initialKey?: string | null | undefined;
+}
 
 export interface ExtractedAudioFeatures {
   analyzerBackend: 'sonora-dsp-v1' | 'essentia-cli';
@@ -29,6 +34,187 @@ export interface ExtractedAudioFeatures {
   acousticness: number;
   spectralCentroidHz: number;
   embedding: number[];
+  waveformPeaks: number[];
+}
+
+const MAX_HANN_WINDOW_LEN = 4096;
+const HANN_WINDOW_4096 = new Float32Array(MAX_HANN_WINDOW_LEN);
+for (let i = 0; i < MAX_HANN_WINDOW_LEN; i += 1) {
+  HANN_WINDOW_4096[i] =
+    0.5 * (1 - Math.cos((2 * Math.PI * i) / (MAX_HANN_WINDOW_LEN - 1)));
+}
+const HANN_WINDOW_CACHE = new Map<number, Float32Array>([
+  [MAX_HANN_WINDOW_LEN, HANN_WINDOW_4096],
+]);
+
+function getHannWindow(length: number): Float32Array {
+  const cached = HANN_WINDOW_CACHE.get(length);
+  if (cached) {
+    return cached;
+  }
+  const win = new Float32Array(length);
+  const denom = Math.max(1, length - 1);
+  for (let i = 0; i < length; i += 1) {
+    win[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / denom));
+  }
+  if (HANN_WINDOW_CACHE.size < 16) {
+    HANN_WINDOW_CACHE.set(length, win);
+  }
+  return win;
+}
+
+const WAVEFORM_BIN_COUNT = 64;
+
+const CAMELOT_MAP: Record<string, { key: MusicalKey; scale: MusicalScale }> = {
+  '1A': { key: 'G#', scale: 'minor' },
+  '2A': { key: 'D#', scale: 'minor' },
+  '3A': { key: 'A#', scale: 'minor' },
+  '4A': { key: 'F', scale: 'minor' },
+  '5A': { key: 'C', scale: 'minor' },
+  '6A': { key: 'G', scale: 'minor' },
+  '7A': { key: 'D', scale: 'minor' },
+  '8A': { key: 'A', scale: 'minor' },
+  '9A': { key: 'E', scale: 'minor' },
+  '10A': { key: 'B', scale: 'minor' },
+  '11A': { key: 'F#', scale: 'minor' },
+  '12A': { key: 'C#', scale: 'minor' },
+  '1B': { key: 'B', scale: 'major' },
+  '2B': { key: 'F#', scale: 'major' },
+  '3B': { key: 'C#', scale: 'major' },
+  '4B': { key: 'G#', scale: 'major' },
+  '5B': { key: 'D#', scale: 'major' },
+  '6B': { key: 'A#', scale: 'major' },
+  '7B': { key: 'F', scale: 'major' },
+  '8B': { key: 'C', scale: 'major' },
+  '9B': { key: 'G', scale: 'major' },
+  '10B': { key: 'D', scale: 'major' },
+  '11B': { key: 'A', scale: 'major' },
+  '12B': { key: 'E', scale: 'major' },
+};
+
+const FLAT_TO_SHARP: Record<string, MusicalKey> = {
+  DB: 'C#',
+  EB: 'D#',
+  FB: 'E',
+  GB: 'F#',
+  AB: 'G#',
+  BB: 'A#',
+  CB: 'B',
+};
+
+function parseValidBpmHint(
+  raw: number | string | null | undefined,
+): number | null {
+  if (raw === null || raw === undefined) {
+    return null;
+  }
+  const num = typeof raw === 'number' ? raw : Number.parseFloat(raw);
+  if (!Number.isFinite(num) || num < 20 || num > 300) {
+    return null;
+  }
+  return Number(num.toFixed(1));
+}
+
+function parseMusicalKeyHint(
+  raw: string | null | undefined,
+): { key: MusicalKey; scale: MusicalScale } | null {
+  if (!raw || typeof raw !== 'string') {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  const camelot = CAMELOT_MAP[trimmed.toUpperCase()];
+  if (camelot) {
+    return camelot;
+  }
+
+  const match =
+    /^([A-Ga-g])\s*([#b♯♭]?)\s*(?:[-_\s]*(m|min|minor|maj|major))?$/i.exec(
+      trimmed,
+    );
+  if (!match?.[1]) {
+    return null;
+  }
+
+  const letter = match[1].toUpperCase();
+  const accidentalRaw = match[2] ?? '';
+  const accidental =
+    accidentalRaw === '♯'
+      ? '#'
+      : accidentalRaw === '♭' || accidentalRaw.toLowerCase() === 'b'
+        ? 'b'
+        : accidentalRaw;
+
+  let normalizedNote: string;
+  if (accidental === 'b') {
+    const mapped = FLAT_TO_SHARP[`${letter}B`];
+    if (!mapped) return null;
+    normalizedNote = mapped;
+  } else {
+    normalizedNote = `${letter}${accidental}`;
+  }
+
+  const parsedKey = MusicalKeySchema.safeParse(normalizedNote);
+  if (!parsedKey.success) {
+    return null;
+  }
+
+  const modeRaw = (match[3] ?? '').toLowerCase();
+  const scale: MusicalScale =
+    modeRaw === 'm' || modeRaw === 'min' || modeRaw === 'minor'
+      ? 'minor'
+      : 'major';
+
+  return { key: parsedKey.data, scale };
+}
+
+function computeWaveformPeaks(samples: Float32Array): number[] {
+  const n = samples.length;
+  if (n === 0) {
+    return new Array<number>(WAVEFORM_BIN_COUNT).fill(0);
+  }
+
+  const rawBins = new Float64Array(WAVEFORM_BIN_COUNT);
+  let maxBinVal = 0;
+
+  for (let b = 0; b < WAVEFORM_BIN_COUNT; b += 1) {
+    const start = Math.min(n - 1, Math.floor((b * n) / WAVEFORM_BIN_COUNT));
+    const end = Math.min(
+      n,
+      Math.max(start + 1, Math.floor(((b + 1) * n) / WAVEFORM_BIN_COUNT)),
+    );
+    let binPeak = 0;
+    let binSumSq = 0;
+    const count = end - start;
+    for (let i = start; i < end; i += 1) {
+      const s = samples[i] ?? 0;
+      const abs = s < 0 ? -s : s;
+      if (abs > binPeak) {
+        binPeak = abs;
+      }
+      binSumSq += s * s;
+    }
+    const binRms = Math.sqrt(binSumSq / Math.max(1, count));
+    const envelope = 0.55 * binPeak + 0.45 * binRms;
+    rawBins[b] = envelope;
+    if (envelope > maxBinVal) {
+      maxBinVal = envelope;
+    }
+  }
+
+  if (maxBinVal <= 1e-9) {
+    return new Array<number>(WAVEFORM_BIN_COUNT).fill(0);
+  }
+
+  const peaks: number[] = new Array<number>(WAVEFORM_BIN_COUNT);
+  for (let b = 0; b < WAVEFORM_BIN_COUNT; b += 1) {
+    const normalized = Math.max(0, Math.min(1, (rawBins[b] ?? 0) / maxBinVal));
+    peaks[b] = Number(normalized.toFixed(3));
+  }
+  return peaks;
 }
 
 const PITCH_CLASSES: readonly MusicalKey[] = [
@@ -106,6 +292,7 @@ function goertzelMagnitude(
   length: number,
   targetFreqHz: number,
   sampleRateHz: number,
+  hannWindow: Float32Array,
 ): number {
   const omega = (2 * Math.PI * targetFreqHz) / sampleRateHz;
   const coeff = 2 * Math.cos(omega);
@@ -113,10 +300,7 @@ function goertzelMagnitude(
   let s2 = 0;
   const end = Math.min(samples.length, start + length);
   for (let i = start; i < end; i++) {
-    // Apply Hann window weight
-    const w =
-      0.5 *
-      (1 - Math.cos((2 * Math.PI * (i - start)) / Math.max(1, length - 1)));
+    const w = hannWindow[i - start] ?? 0;
     const s0 = (samples[i] ?? 0) * w + coeff * s1 - s2;
     s2 = s1;
     s1 = s0;
@@ -131,15 +315,18 @@ function goertzelMagnitude(
 export function extractAudioFeaturesFromPcm(
   samples: Float32Array,
   sampleRateHz: number,
+  hints?: AudioFeatureTagHints,
 ): ExtractedAudioFeatures {
+  const hintBpm = parseValidBpmHint(hints?.bpm);
+  const hintKey = parseMusicalKeyHint(hints?.initialKey);
   const n = samples.length;
   if (n === 0 || sampleRateHz <= 0) {
     return {
       analyzerBackend: 'sonora-dsp-v1',
-      bpm: 120,
-      musicalKey: 'C',
-      musicalScale: 'major',
-      keyStrength: 0.5,
+      bpm: hintBpm ?? 120,
+      musicalKey: hintKey?.key ?? 'C',
+      musicalScale: hintKey?.scale ?? 'major',
+      keyStrength: hintKey ? 0.75 : 0.5,
       loudnessLufs: -24,
       dynamicRangeDb: 6,
       danceability: 0.5,
@@ -148,8 +335,11 @@ export function extractAudioFeaturesFromPcm(
       acousticness: 0.5,
       spectralCentroidHz: 1000,
       embedding: l2Normalize(new Array<number>(24).fill(1)),
+      waveformPeaks: new Array<number>(WAVEFORM_BIN_COUNT).fill(0),
     };
   }
+
+  const waveformPeaks = computeWaveformPeaks(samples);
 
   // 1. Loudness (gated RMS LUFS approximation), Peak, Dynamic Range, Zero-Crossing Rate
   let sumSq = 0;
@@ -243,8 +433,9 @@ export function extractAudioFeaturesFromPcm(
   const chroma = new Array<number>(12).fill(0);
   const windowLen = Math.min(
     n,
-    Math.min(4096, Math.max(512, Math.floor(n / 2))),
+    Math.min(MAX_HANN_WINDOW_LEN, Math.max(512, Math.floor(n / 2))),
   );
+  const hannWindow = getHannWindow(windowLen);
   const numSlices = Math.min(8, Math.max(1, Math.floor(n / windowLen)));
 
   for (let slice = 0; slice < numSlices; slice++) {
@@ -265,6 +456,7 @@ export function extractAudioFeaturesFromPcm(
               windowLen,
               freq,
               sampleRateHz,
+              hannWindow,
             );
         }
       }
@@ -297,20 +489,24 @@ export function extractAudioFeaturesFromPcm(
     }
   }
 
-  const keyStrength = clamp01((bestKeyCorr + 1) / 2);
+  const rawKeyStrength = clamp01((bestKeyCorr + 1) / 2);
+  const resolvedBpm = hintBpm ?? bestBpm;
+  const resolvedKey = hintKey?.key ?? bestKey;
+  const resolvedScale = hintKey?.scale ?? bestScale;
+  const keyStrength = hintKey ? Math.max(rawKeyStrength, 0.75) : rawKeyStrength;
 
   // 4. 6 Octave Sub-Band Energies (65 Hz, 130 Hz, 260 Hz, 520 Hz, 1040 Hz, 2080 Hz)
   const bandFreqs = [65, 130, 260, 520, 1040, 2080];
   const bandEnergies = bandFreqs.map((freq) =>
     freq < sampleRateHz * 0.45
-      ? goertzelMagnitude(samples, 0, windowLen, freq, sampleRateHz)
+      ? goertzelMagnitude(samples, 0, windowLen, freq, sampleRateHz, hannWindow)
       : 0,
   );
   const normBands = l2Normalize(bandEnergies);
 
   // 5. Mood & Danceability Descriptors in [0, 1]
   const pulseClarity = clamp01(bestCorr * 1.6);
-  const tempoSweetSpot = clamp01(1 - Math.abs(bestBpm - 122) / 95);
+  const tempoSweetSpot = clamp01(1 - Math.abs(resolvedBpm - 122) / 95);
   const danceability = clamp01(0.65 * pulseClarity + 0.35 * tempoSweetSpot);
 
   const loudnessNorm = clamp01((loudnessLufs + 45) / 42);
@@ -319,8 +515,8 @@ export function extractAudioFeaturesFromPcm(
   );
   const energy = clamp01(0.7 * loudnessNorm + 0.3 * highBandRatio);
 
-  const scaleValence = bestScale === 'major' ? 0.72 : 0.32;
-  const tempoValence = clamp01((bestBpm - 60) / 130);
+  const scaleValence = resolvedScale === 'major' ? 0.72 : 0.32;
+  const tempoValence = clamp01((resolvedBpm - 60) / 130);
   const valence = clamp01(
     0.55 * scaleValence + 0.3 * tempoValence + 0.15 * highBandRatio,
   );
@@ -336,7 +532,7 @@ export function extractAudioFeaturesFromPcm(
   const rawEmbedding: number[] = [
     ...normChroma,
     ...normBands,
-    clamp01((bestBpm - 50) / 150),
+    clamp01((resolvedBpm - 50) / 150),
     loudnessNorm,
     danceability,
     energy,
@@ -347,9 +543,9 @@ export function extractAudioFeaturesFromPcm(
 
   return {
     analyzerBackend: 'sonora-dsp-v1',
-    bpm: bestBpm,
-    musicalKey: bestKey,
-    musicalScale: bestScale,
+    bpm: resolvedBpm,
+    musicalKey: resolvedKey,
+    musicalScale: resolvedScale,
     keyStrength,
     loudnessLufs,
     dynamicRangeDb,
@@ -359,6 +555,7 @@ export function extractAudioFeaturesFromPcm(
     acousticness,
     spectralCentroidHz: estimatedCentroidHz,
     embedding,
+    waveformPeaks,
   };
 }
 
@@ -517,6 +714,7 @@ export async function decodeAndExtractAudioFeatures(
   options: {
     essentiaBinaryPath?: string;
     maxDurationSeconds?: number;
+    hints?: AudioFeatureTagHints;
     signal?: AbortSignal;
     onChildSpawn?: (child: ChildProcess) => void;
   } = {},
@@ -568,11 +766,15 @@ export async function decodeAndExtractAudioFeatures(
           };
         };
 
-        const bpm = Number(rawJson.rhythm?.bpm ?? 120);
+        const hintBpm = parseValidBpmHint(options.hints?.bpm);
+        const hintKey = parseMusicalKeyHint(options.hints?.initialKey);
+        const bpm = hintBpm ?? Number(rawJson.rhythm?.bpm ?? 120);
         const parsedKey = MusicalKeySchema.safeParse(rawJson.tonal?.key_key);
-        const musicalKey: MusicalKey = parsedKey.success ? parsedKey.data : 'C';
+        const musicalKey: MusicalKey =
+          hintKey?.key ?? (parsedKey.success ? parsedKey.data : 'C');
         const musicalScale: MusicalScale =
-          rawJson.tonal?.key_scale === 'minor' ? 'minor' : 'major';
+          hintKey?.scale ??
+          (rawJson.tonal?.key_scale === 'minor' ? 'minor' : 'major');
         const keyStrength = clamp01(rawJson.tonal?.key_strength ?? 0.7);
         const loudnessLufs = Number(
           (rawJson.lowlevel?.loudness_ebu128?.integrated ?? -18).toFixed(2),
@@ -619,6 +821,9 @@ export async function decodeAndExtractAudioFeatures(
           acousticness,
           spectralCentroidHz,
           embedding,
+          waveformPeaks: new Array<number>(WAVEFORM_BIN_COUNT).fill(
+            Number(clamp01(energy).toFixed(3)),
+          ),
         };
       } finally {
         if (fs.existsSync(tmpJsonPath)) {
@@ -669,7 +874,11 @@ export async function decodeAndExtractAudioFeatures(
     floatSamples[i] = pcmBuffer.readInt16LE(i * 2) / 32768;
   }
 
-  return extractAudioFeaturesFromPcm(floatSamples, targetSampleRate);
+  return extractAudioFeaturesFromPcm(
+    floatSamples,
+    targetSampleRate,
+    options.hints,
+  );
 }
 
 /**
@@ -681,6 +890,7 @@ export async function analyzeAudioFileInWorkerProcess(
   filePath: string,
   options: {
     essentiaBinaryPath?: string;
+    hints?: AudioFeatureTagHints;
     useSubprocess?: boolean;
     signal?: AbortSignal;
     onChildSpawn?: (child: ChildProcess) => void;
@@ -697,6 +907,7 @@ export async function analyzeAudioFileInWorkerProcess(
       stdinPayload: JSON.stringify({
         filePath,
         essentiaBinaryPath: options.essentiaBinaryPath ?? '',
+        ...(options.hints ? { hints: options.hints } : {}),
       }),
       maxStdoutBytes: MAX_ANALYSIS_TEXT_BYTES,
       ...(options.signal ? { signal: options.signal } : {}),
@@ -726,6 +937,7 @@ export async function analyzeAudioFileInWorkerProcess(
     ...(options.essentiaBinaryPath !== undefined
       ? { essentiaBinaryPath: options.essentiaBinaryPath }
       : {}),
+    ...(options.hints !== undefined ? { hints: options.hints } : {}),
     ...(options.signal ? { signal: options.signal } : {}),
     ...(options.onChildSpawn ? { onChildSpawn: options.onChildSpawn } : {}),
   });
@@ -742,6 +954,7 @@ export interface BackgroundAnalysisManagerOptions {
   enabled?: boolean;
   throttleMs?: number;
   essentiaBinaryPath?: string;
+  concurrency?: number;
 }
 
 export class BackgroundAnalysisManager {
@@ -751,6 +964,7 @@ export class BackgroundAnalysisManager {
   private runningPromise: Promise<number> | null = null;
   private abortController: AbortController | null = null;
   private throttleMs: number;
+  private readonly concurrency: number;
   private readonly essentiaBinaryPath: string;
   private readonly activeChildren = new Set<ChildProcess>();
 
@@ -760,6 +974,10 @@ export class BackgroundAnalysisManager {
   ) {
     this.enabled = options.enabled ?? true;
     this.throttleMs = options.throttleMs ?? 50;
+    this.concurrency = Math.max(
+      1,
+      Math.min(4, Math.round(options.concurrency ?? 2)),
+    );
     this.essentiaBinaryPath = options.essentiaBinaryPath ?? '';
   }
 
@@ -839,8 +1057,21 @@ export class BackgroundAnalysisManager {
     const fullFilePath = resolveRealMediaPath(library.rootPath, track.filePath);
 
     try {
+      const rawBpm = track.rawTags.bpm;
+      const rawKey = track.rawTags.initialKey;
+      const hints: AudioFeatureTagHints | undefined =
+        rawBpm !== undefined || rawKey !== undefined
+          ? {
+              ...(typeof rawBpm === 'number' || typeof rawBpm === 'string'
+                ? { bpm: rawBpm }
+                : {}),
+              ...(typeof rawKey === 'string' ? { initialKey: rawKey } : {}),
+            }
+          : undefined;
+
       const extracted = await analyzeAudioFileInWorkerProcess(fullFilePath, {
         essentiaBinaryPath: this.essentiaBinaryPath,
+        ...(hints ? { hints } : {}),
         ...(options.signal ? { signal: options.signal } : {}),
         onChildSpawn: (child) => {
           this.activeChildren.add(child);
@@ -851,6 +1082,13 @@ export class BackgroundAnalysisManager {
           child.once('error', cleanupChild);
         },
       });
+
+      if (extracted.waveformPeaks && extracted.waveformPeaks.length > 0) {
+        this.repos.catalog.updateTrackWaveformPeaks(
+          track.id,
+          extracted.waveformPeaks,
+        );
+      }
 
       return this.repos.audioFeatures.upsertFeatures({
         trackId: track.id,
@@ -923,22 +1161,33 @@ export class BackgroundAnalysisManager {
         break;
       }
 
-      for (const track of pendingBatch) {
-        if (this.paused || signal.aborted) {
-          break;
-        }
-        try {
-          await this.analyzeTrackById(track.id, { signal });
-          processedCount += 1;
-        } catch {
-          if (this.paused || signal.aborted) {
-            break;
+      let cursor = 0;
+      const workerCount = Math.min(this.concurrency, pendingBatch.length);
+      const worker = async (): Promise<void> => {
+        while (!this.paused && !signal.aborted) {
+          const idx = cursor;
+          cursor += 1;
+          const track = pendingBatch[idx];
+          if (!track) {
+            return;
+          }
+
+          try {
+            await this.analyzeTrackById(track.id, { signal });
+            processedCount += 1;
+          } catch {
+            if (this.paused || signal.aborted) {
+              return;
+            }
+          }
+
+          if (!this.paused && !signal.aborted && this.throttleMs > 0) {
+            await sleepMs(this.throttleMs);
           }
         }
-        if (!this.paused && !signal.aborted && this.throttleMs > 0) {
-          await sleepMs(this.throttleMs);
-        }
-      }
+      };
+
+      await Promise.all(Array.from({ length: workerCount }, () => worker()));
     }
 
     return processedCount;

@@ -1,8 +1,12 @@
-import { decodeAndExtractAudioFeatures } from './analyzer.js';
+import {
+  type AudioFeatureTagHints,
+  decodeAndExtractAudioFeatures,
+} from './analyzer.js';
 
 interface WorkerInputPayload {
   filePath: string;
   essentiaBinaryPath?: string;
+  hints?: AudioFeatureTagHints;
 }
 
 async function main(): Promise<void> {
@@ -21,12 +25,12 @@ async function main(): Promise<void> {
 
   try {
     const payload = JSON.parse(rawInput) as WorkerInputPayload;
-    const features = await decodeAndExtractAudioFeatures(
-      payload.filePath,
-      payload.essentiaBinaryPath
+    const features = await decodeAndExtractAudioFeatures(payload.filePath, {
+      ...(payload.essentiaBinaryPath
         ? { essentiaBinaryPath: payload.essentiaBinaryPath }
-        : {},
-    );
+        : {}),
+      ...(payload.hints ? { hints: payload.hints } : {}),
+    });
     process.stdout.write(JSON.stringify({ ok: true, features }));
   } catch (err) {
     process.stdout.write(

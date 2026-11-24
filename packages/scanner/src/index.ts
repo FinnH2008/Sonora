@@ -1,12 +1,28 @@
 export {
   analyzeAudioFileInWorkerProcess,
+  type AudioFeatureTagHints,
   BackgroundAnalysisManager,
   type BackgroundAnalysisManagerOptions,
   decodeAndExtractAudioFeatures,
   extractAudioFeaturesFromPcm,
   type ExtractedAudioFeatures,
 } from './analyzer.js';
-export { extractAndCacheCoverArt } from './cover.js';
+export { cacheCoverImageBytes, extractAndCacheCoverArt } from './cover.js';
+export {
+  BackgroundEnrichmentManager,
+  type BackgroundEnrichmentManagerOptions,
+  enrichPendingTracksInline,
+  type EnrichmentStatusSnapshot,
+} from './enrichment.js';
+export {
+  createOnlineMetadataClient,
+  type LookupArtistBioParams,
+  type LookupReleaseMetadataParams,
+  type OnlineCoverArtResult,
+  type OnlineMetadataClient,
+  type OnlineMetadataClientOptions,
+  type OnlineReleaseLookupResult,
+} from './online-metadata.js';
 export {
   createSyntheticPngBuffer,
   createSyntheticWavBuffer,
@@ -15,12 +31,15 @@ export {
 } from './fixtures.js';
 export {
   BackgroundScanManager,
+  type BackgroundScanManagerOptions,
   type DiscoveredAudioFile,
   resolveRealMediaPath,
   resolveSafeMediaPath,
   scanLibrary,
   type ScanLibraryOptions,
   type ScanProgressSnapshot,
+  streamLibraryAudioFiles,
+  type StreamLibraryAudioFilesOptions,
   SUPPORTED_AUDIO_EXTENSIONS,
   walkLibraryAudioFiles,
 } from './scanner.js';

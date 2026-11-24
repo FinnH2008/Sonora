@@ -6,6 +6,7 @@ import { createDatabase, createRepositories, runMigrations } from '@sonora/db';
 import {
   BackgroundAnalysisManager,
   decodeAndExtractAudioFeatures,
+  extractAudioFeaturesFromPcm,
 } from '../analyzer.js';
 import { writeSyntheticAudioFile } from '../fixtures.js';
 import { resolveRealMediaPath } from '../scanner.js';
@@ -105,6 +106,99 @@ describe('Audio Feature & Embedding Extractor (Prompt 12)', () => {
     );
     expect(simTwin).toBeGreaterThan(0.95);
     expect(simTwin).toBeGreaterThan(simContrast);
+
+    // Verify 64-bin normalized waveformPeaks
+    expect(cMajorFeatures.waveformPeaks).toHaveLength(64);
+    for (const peak of cMajorFeatures.waveformPeaks) {
+      expect(Number.isFinite(peak)).toBe(true);
+      expect(peak).toBeGreaterThanOrEqual(0);
+      expect(peak).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('respects valid embedded bpm/initialKey hints and persists 64-bin waveformPeaks via concurrent workers', async () => {
+    const sampleRate = 8000;
+    const samples = new Float32Array(sampleRate * 2);
+    for (let i = 0; i < samples.length; i += 1) {
+      samples[i] = 0.4 * Math.sin((2 * Math.PI * 440 * i) / sampleRate);
+    }
+
+    const withHints = extractAudioFeaturesFromPcm(samples, sampleRate, {
+      bpm: 128,
+      initialKey: 'F#m',
+    });
+    expect(withHints.bpm).toBe(128);
+    expect(withHints.musicalKey).toBe('F#');
+    expect(withHints.musicalScale).toBe('minor');
+    expect(withHints.embedding).toHaveLength(24);
+    expect(withHints.waveformPeaks).toHaveLength(64);
+
+    // Invalid hints must fall back to DSP detection
+    const invalidHints = extractAudioFeaturesFromPcm(samples, sampleRate, {
+      bpm: 9999,
+      initialKey: 'INVALID_KEY',
+    });
+    expect(invalidHints.bpm).toBeGreaterThanOrEqual(60);
+    expect(invalidHints.bpm).toBeLessThanOrEqual(190);
+    expect(invalidHints.waveformPeaks).toHaveLength(64);
+
+    // Concurrent background analysis persistence of waveformPeaks & embedded rawTags hints
+    const db = createDatabase(':memory:');
+    runMigrations(db);
+    const repos = createRepositories(db);
+    const mediaRoot = path.join(tempDir, 'media-concurrent');
+    fs.mkdirSync(mediaRoot, { recursive: true });
+    const lib = repos.libraries.createLibrary({
+      name: 'Concurrent Analysis',
+      rootPath: mediaRoot,
+    });
+
+    const f1 = path.join(mediaRoot, 't1.wav');
+    const f2 = path.join(mediaRoot, 't2.wav');
+    writeSyntheticAudioFile(f1, { durationMs: 1000, title: 'T1' });
+    writeSyntheticAudioFile(f2, { durationMs: 1000, title: 'T2' });
+
+    const t1 = repos.catalog.upsertTrack({
+      libraryId: lib.id,
+      title: 'T1',
+      durationMs: 1000,
+      filePath: 't1.wav',
+      fileSizeBytes: fs.statSync(f1).size,
+      fileMtimeMs: Math.trunc(fs.statSync(f1).mtimeMs),
+      fileHashSha256: 'hash_t1',
+      codec: 'wav',
+      container: 'WAV',
+      rawTags: { bpm: 174, initialKey: '8A' },
+    });
+    const t2 = repos.catalog.upsertTrack({
+      libraryId: lib.id,
+      title: 'T2',
+      durationMs: 1000,
+      filePath: 't2.wav',
+      fileSizeBytes: fs.statSync(f2).size,
+      fileMtimeMs: Math.trunc(fs.statSync(f2).mtimeMs),
+      fileHashSha256: 'hash_t2',
+      codec: 'wav',
+      container: 'WAV',
+    });
+
+    const manager = new BackgroundAnalysisManager(repos, {
+      throttleMs: 0,
+      concurrency: 2,
+    });
+    const processed = await manager.start();
+    expect(processed).toBe(2);
+
+    const feat1 = repos.audioFeatures.getByTrackId(t1.id);
+    expect(feat1?.bpm).toBe(174);
+    expect(feat1?.musicalKey).toBe('A');
+    expect(feat1?.musicalScale).toBe('minor');
+
+    expect(repos.catalog.getTrackById(t1.id).waveformPeaks).toHaveLength(64);
+    expect(repos.catalog.getTrackById(t2.id).waveformPeaks).toHaveLength(64);
+
+    await manager.shutdown();
+    db.close();
   });
 
   it('skips previously failed unchanged files on subsequent start() calls and shuts down cleanly', async () => {

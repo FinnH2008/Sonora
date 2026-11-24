@@ -11,11 +11,14 @@ import {
   type SqliteDatabase,
 } from '@sonora/db';
 import {
+  BackgroundEnrichmentManager,
   BackgroundScanManager,
   createSyntheticPngBuffer,
+  extractAndCacheCoverArt,
   resolveRealMediaPath,
   resolveSafeMediaPath,
   scanLibrary,
+  streamLibraryAudioFiles,
   writeSyntheticAudioFile,
 } from '../index.js';
 
@@ -291,7 +294,9 @@ describe('@sonora/scanner', () => {
     );
 
     const manager = new BackgroundScanManager(repos, coverCacheDir);
-    const scanRun = await manager.triggerScan(library.id);
+    const scanRun = await manager.triggerScan(library.id, null, {
+      waitForCompletion: true,
+    });
 
     expect(scanRun.status).toBe('completed');
     expect(scanRun.tracksAdded).toBe(1);
@@ -579,5 +584,238 @@ FILE "01_track_one.wav" WAVE
     expect(repos.catalog.listArtists().map((a) => a.name)).toContain(
       'Bristol Collective',
     );
+  });
+
+  it('streams audio files in batches and deduplicates folder cover art and generated hashes', async () => {
+    const albumDir = path.join(mediaRoot, 'Streamer', 'Batch EP');
+    fs.mkdirSync(albumDir, { recursive: true });
+    for (let i = 1; i <= 5; i += 1) {
+      writeSyntheticAudioFile(
+        path.join(albumDir, `0${String(i)} - Track.wav`),
+        {
+          title: `Track ${String(i)}`,
+          artists: ['Streamer'],
+          album: 'Batch EP',
+        },
+      );
+    }
+    fs.writeFileSync(path.join(albumDir, 'notes.txt'), 'non-audio-file');
+    fs.writeFileSync(
+      path.join(albumDir, 'cover.png'),
+      createSyntheticPngBuffer(),
+    );
+
+    const batches: number[] = [];
+    const discoveredPaths: string[] = [];
+    for await (const batch of streamLibraryAudioFiles(mediaRoot, {
+      batchSize: 2,
+    })) {
+      batches.push(batch.length);
+      for (const file of batch) {
+        discoveredPaths.push(file.relativePath);
+      }
+    }
+    expect(batches).toEqual([2, 2, 1]);
+    expect(discoveredPaths).toHaveLength(5);
+
+    const folderCoverCache = new Map<string, string | null>();
+    const generatedHashes = new Set<string>();
+    const firstCover = await extractAndCacheCoverArt({
+      mediaRoot,
+      trackRelativeDir: 'Streamer/Batch EP',
+      trackBasename: '01 - Track',
+      embeddedPictures: undefined,
+      coverCacheDir,
+      folderCoverCache,
+      generatedHashes,
+    });
+    expect(firstCover).not.toBeNull();
+    expect(folderCoverCache.get('Streamer/Batch EP')).toBe(firstCover);
+    expect(generatedHashes.size).toBe(1);
+
+    // Second call hits folderCoverCache & generatedHashes without re-reading disk
+    const secondCover = await extractAndCacheCoverArt({
+      mediaRoot,
+      trackRelativeDir: 'Streamer/Batch EP',
+      trackBasename: '02 - Track',
+      embeddedPictures: undefined,
+      coverCacheDir,
+      folderCoverCache,
+      generatedHashes,
+    });
+    expect(secondCover).toBe(firstCover);
+
+    // Negative cache hit
+    const missingCover = await extractAndCacheCoverArt({
+      mediaRoot,
+      trackRelativeDir: 'Streamer',
+      embeddedPictures: undefined,
+      coverCacheDir,
+      folderCoverCache,
+      generatedHashes,
+    });
+    expect(missingCover).toBeNull();
+    expect(folderCoverCache.has('Streamer')).toBe(true);
+    expect(folderCoverCache.get('Streamer')).toBeNull();
+  });
+
+  it('executes 2-phase ingest, background enrichment, artist sidecars, lyrics pre-caching, prioritization, and metadata locks', async () => {
+    const library = repos.libraries.createLibrary({
+      name: 'Two-Phase Library',
+      rootPath: mediaRoot,
+    });
+
+    const artistDir = path.join(mediaRoot, 'Floating Points');
+    const epDir = path.join(artistDir, 'Cascade (EP)');
+    fs.mkdirSync(epDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(artistDir, 'artist.nfo'),
+      `<artist>
+  <name>Floating Points</name>
+  <biography><![CDATA[Electronic composer Sam Shepherd.]]></biography>
+</artist>`,
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(artistDir, 'artist.png'),
+      createSyntheticPngBuffer(),
+    );
+
+    const track1Path = path.join(epDir, '01 - Del Oro.wav');
+    writeSyntheticAudioFile(track1Path, {
+      title: 'Del Oro',
+      artists: ['Floating Points'],
+      albumArtist: 'Floating Points',
+      album: 'Cascade (EP)',
+      trackNumber: 1,
+      year: 2024,
+      genres: ['Electronic'],
+      lyrics: '[00:01.00] Cascading waves',
+    });
+
+    const track2Path = path.join(epDir, '02 - Fast Forward.wav');
+    writeSyntheticAudioFile(track2Path, {
+      title: 'Fast Forward',
+      artists: ['Floating Points'],
+      albumArtist: 'Floating Points',
+      album: 'Cascade (EP)',
+      trackNumber: 2,
+      year: 2024,
+      genres: ['Electronic'],
+    });
+    fs.writeFileSync(
+      path.join(epDir, '02 - Fast Forward.lrc'),
+      '[00:02.00] Sidecar line',
+      'utf8',
+    );
+
+    const corruptPath = path.join(epDir, '99 - Broken.mp3');
+    fs.writeFileSync(corruptPath, Buffer.from('not-audio', 'utf8'));
+
+    const batchEvents: Array<{ libraryId: string; count: number }> = [];
+    const libraryEnrichedIds: string[] = [];
+    const completedScans: string[] = [];
+
+    const enrichmentManager = new BackgroundEnrichmentManager({
+      db,
+      coverCacheDir,
+      concurrency: 2,
+      onBatchCompleted: (libId, count) => {
+        batchEvents.push({ libraryId: libId, count });
+      },
+      onLibraryEnriched: (libId) => {
+        libraryEnrichedIds.push(libId);
+      },
+    });
+
+    const scanManager = new BackgroundScanManager(repos, {
+      coverCacheDir,
+      enrichmentManager,
+      onScanCompleted: (run) => {
+        completedScans.push(run.id);
+      },
+    });
+
+    // Phase 1 only (async scan without waitForCompletion)
+    const phase1Run = await scanManager.triggerScan(library.id);
+    expect(phase1Run.status).toBe('completed');
+    expect(phase1Run.tracksAdded).toBe(3);
+    expect(completedScans).toEqual([phase1Run.id]);
+
+    // Pause immediately to inspect Phase-1 skeleton state
+    enrichmentManager.pause();
+    const afterPhase1 = repos.catalog.listActiveTracks();
+    expect(afterPhase1).toHaveLength(3);
+
+    const t1Skeleton = afterPhase1.find((t) =>
+      t.filePath.endsWith('01 - Del Oro.wav'),
+    );
+    const t2Skeleton = afterPhase1.find((t) =>
+      t.filePath.endsWith('02 - Fast Forward.wav'),
+    );
+    expect(t1Skeleton?.metadataStatus).toBe('discovered');
+    expect(t1Skeleton?.durationMs).toBe(0);
+    expect(t1Skeleton?.fileHashSha256.startsWith('pending:')).toBe(true);
+
+    // Lock t2 title before enrichment to verify locked field preservation
+    if (t2Skeleton) {
+      repos.catalog.updateTrackMetadata(t2Skeleton.id, {
+        title: 'Locked Fast Forward',
+      });
+    }
+
+    // Prioritize t1 explicitly (should unpause and enrich)
+    if (t1Skeleton) {
+      enrichmentManager.prioritizeTrack(t1Skeleton.id);
+    }
+
+    // Wait for background enrichment to drain
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      const snap = enrichmentManager.getStatus();
+      if (!snap.running && snap.discoveredCount === 0) {
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    }
+
+    const finalStats = enrichmentManager.getStatus();
+    expect(finalStats.discoveredCount).toBe(0);
+    expect(finalStats.enrichedCount).toBe(2);
+    expect(finalStats.failedCount).toBe(1);
+    expect(batchEvents.length).toBeGreaterThanOrEqual(1);
+    expect(libraryEnrichedIds).toContain(library.id);
+
+    if (t1Skeleton && t2Skeleton) {
+      const enrichedT1 = repos.catalog.getTrackById(t1Skeleton.id);
+      const enrichedT2 = repos.catalog.getTrackById(t2Skeleton.id);
+      expect(enrichedT1.metadataStatus).toBe('enriched');
+      expect(enrichedT1.durationMs).toBeGreaterThan(0);
+      expect(enrichedT1.fileHashSha256.startsWith('pending:')).toBe(false);
+
+      // Locked title preserved while duration and hash were enriched
+      expect(enrichedT2.metadataStatus).toBe('enriched');
+      expect(enrichedT2.title).toBe('Locked Fast Forward');
+
+      // Pre-populated lyrics cache for both embedded and sidecar tracks
+      expect(repos.lyrics.getCached(enrichedT1.id)?.source).toBe('embedded');
+      expect(repos.lyrics.getCached(enrichedT2.id)?.source).toBe('sidecar');
+
+      // Artist bio + image from artist.nfo / artist.png
+      if (enrichedT1.primaryArtistId) {
+        const artist = repos.catalog.getArtistById(enrichedT1.primaryArtistId);
+        expect(artist.bio).toBe('Electronic composer Sam Shepherd.');
+        expect(artist.imagePath).not.toBeNull();
+      }
+
+      // Album releaseType derived as 'ep'
+      if (enrichedT1.albumId) {
+        const album = repos.catalog.getAlbumById(enrichedT1.albumId);
+        expect(album.releaseType).toBe('ep');
+      }
+    }
+
+    await enrichmentManager.close();
+    await scanManager.shutdown();
   });
 });

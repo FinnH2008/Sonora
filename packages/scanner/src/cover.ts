@@ -3,7 +3,12 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { type IPicture } from 'music-metadata';
-import { resolveRealMediaPath } from './scanner.js';
+import { ValidationError } from '@sonora/core';
+import {
+  type FolderEntryIndex,
+  getCachedFolderEntries,
+  readSafeBinaryFile,
+} from './metadata-utils.js';
 
 const COVER_STEM_RANK: ReadonlyArray<string> = [
   'cover',
@@ -22,6 +27,57 @@ const COVER_EXT_RANK: Record<string, number> = {
   '.webp': 3,
 };
 const FFMPEG_RESIZE_TIMEOUT_MS = 45_000;
+const MAX_CONCURRENT_COVER_RESIZES = 2;
+
+class AsyncConcurrencyQueue {
+  private active = 0;
+  private readonly waiters: Array<() => void> = [];
+
+  constructor(private readonly maxConcurrent: number) {}
+
+  async run<T>(task: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    if (signal?.aborted) {
+      throw new ValidationError('Cover art processing aborted');
+    }
+    if (this.active >= this.maxConcurrent) {
+      await new Promise<void>((resolve, reject) => {
+        const onAbort = () => {
+          const idx = this.waiters.indexOf(wake);
+          if (idx !== -1) {
+            this.waiters.splice(idx, 1);
+          }
+          reject(new ValidationError('Cover art processing aborted'));
+        };
+        const wake = () => {
+          if (signal) {
+            signal.removeEventListener('abort', onAbort);
+          }
+          resolve();
+        };
+        if (signal) {
+          signal.addEventListener('abort', onAbort, { once: true });
+        }
+        this.waiters.push(wake);
+      });
+    }
+
+    this.active += 1;
+    try {
+      return await task();
+    } finally {
+      this.active -= 1;
+      const next = this.waiters.shift();
+      if (next) {
+        next();
+      }
+    }
+  }
+}
+
+const coverFfmpegQueue = new AsyncConcurrencyQueue(
+  MAX_CONCURRENT_COVER_RESIZES,
+);
+const inFlightCoverJobs = new Map<string, Promise<string | null>>();
 
 function extensionForMime(mimeType: string): string {
   const lower = mimeType.toLowerCase();
@@ -30,50 +86,74 @@ function extensionForMime(mimeType: string): string {
   return '.jpg';
 }
 
-function resizeCoverWithFfmpeg(
-  sourcePath: string,
-  targetPath: string,
-  sizePx: number,
+async function fileExistsAsync(targetPath: string): Promise<boolean> {
+  try {
+    await fs.promises.access(targetPath, fs.constants.F_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function runFfmpegCoverCommand(
+  args: string[],
+  checkOutputs: string[],
+  signal?: AbortSignal,
 ): Promise<boolean> {
+  if (signal?.aborted) {
+    return Promise.resolve(false);
+  }
+
   return new Promise((resolve) => {
-    const child = spawn(
-      'ffmpeg',
-      [
-        '-y',
-        '-loglevel',
-        'error',
-        '-i',
-        sourcePath,
-        '-vf',
-        `scale=${String(sizePx)}:${String(sizePx)}:force_original_aspect_ratio=decrease`,
-        '-frames:v',
-        '1',
-        targetPath,
-      ],
-      {
-        shell: false,
-        stdio: 'ignore',
-      },
-    );
+    const child = spawn('ffmpeg', args, {
+      shell: false,
+      stdio: 'ignore',
+    });
 
     let settled = false;
-    const finish = (ok: boolean): void => {
-      if (settled) return;
-      settled = true;
+    let forceKillTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const cleanup = () => {
       clearTimeout(timer);
-      resolve(ok);
+      if (forceKillTimer) {
+        clearTimeout(forceKillTimer);
+        forceKillTimer = undefined;
+      }
+      if (signal) {
+        signal.removeEventListener('abort', onAbort);
+      }
     };
 
-    const timer = setTimeout(() => {
+    const killChild = () => {
       if (!child.killed) {
         child.kill('SIGTERM');
-        const forceTimer = setTimeout(() => {
+        forceKillTimer = setTimeout(() => {
           if (child.exitCode === null && child.signalCode === null) {
             child.kill('SIGKILL');
           }
         }, 1000);
-        forceTimer.unref();
+        forceKillTimer.unref();
       }
+    };
+
+    const finish = (ok: boolean): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(ok);
+    };
+
+    const onAbort = () => {
+      killChild();
+      finish(false);
+    };
+
+    if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+
+    const timer = setTimeout(() => {
+      killChild();
       finish(false);
     }, FFMPEG_RESIZE_TIMEOUT_MS);
     timer.unref();
@@ -82,141 +162,413 @@ function resizeCoverWithFfmpeg(
       finish(false);
     });
     child.on('close', (code) => {
-      finish(code === 0 && fs.existsSync(targetPath));
+      if (code !== 0 || signal?.aborted) {
+        finish(false);
+        return;
+      }
+      void Promise.all(checkOutputs.map((p) => fileExistsAsync(p))).then(
+        (existsList) => {
+          finish(existsList.every(Boolean));
+        },
+        () => {
+          finish(false);
+        },
+      );
     });
   });
 }
 
-async function findFallbackCoverInDirs(
+function resizeCoverDualWithFfmpeg(
+  sourcePath: string,
+  thumb256Path: string,
+  thumb512Path: string,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  return runFfmpegCoverCommand(
+    [
+      '-y',
+      '-loglevel',
+      'error',
+      '-i',
+      sourcePath,
+      '-filter_complex',
+      '[0:v]split=2[s256][s512];[s256]scale=256:256:force_original_aspect_ratio=decrease[o256];[s512]scale=512:512:force_original_aspect_ratio=decrease[o512]',
+      '-map',
+      '[o256]',
+      '-frames:v',
+      '1',
+      thumb256Path,
+      '-map',
+      '[o512]',
+      '-frames:v',
+      '1',
+      thumb512Path,
+    ],
+    [thumb256Path, thumb512Path],
+    signal,
+  );
+}
+
+function resizeCoverSingleWithFfmpeg(
+  sourcePath: string,
+  targetPath: string,
+  sizePx: number,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  return runFfmpegCoverCommand(
+    [
+      '-y',
+      '-loglevel',
+      'error',
+      '-i',
+      sourcePath,
+      '-vf',
+      `scale=${String(sizePx)}:${String(sizePx)}:force_original_aspect_ratio=decrease`,
+      '-frames:v',
+      '1',
+      targetPath,
+    ],
+    [targetPath],
+    signal,
+  );
+}
+
+export async function cacheCoverImageBytes(options: {
+  imageBytes: Uint8Array;
+  ext: string;
+  coverCacheDir: string;
+  generatedHashes?: Set<string> | undefined;
+  signal?: AbortSignal | undefined;
+}): Promise<string | null> {
+  const { imageBytes, ext, coverCacheDir, generatedHashes, signal } = options;
+
+  if (!imageBytes || imageBytes.byteLength === 0 || signal?.aborted) {
+    return null;
+  }
+
+  const hash = crypto.createHash('sha256').update(imageBytes).digest('hex');
+  const originalFilename = `${hash}-orig${ext}`;
+
+  if (generatedHashes?.has(hash)) {
+    return originalFilename;
+  }
+
+  const jobKey = `${coverCacheDir}\0${hash}`;
+  const existingJob = inFlightCoverJobs.get(jobKey);
+  if (existingJob) {
+    const result = await existingJob;
+    if (result && !signal?.aborted) {
+      generatedHashes?.add(hash);
+    }
+    return result;
+  }
+
+  const jobPromise = (async (): Promise<string | null> => {
+    if (signal?.aborted) {
+      return null;
+    }
+
+    await fs.promises.mkdir(coverCacheDir, { recursive: true });
+
+    const originalPath = path.join(coverCacheDir, originalFilename);
+    const thumb256Path = path.join(coverCacheDir, `${hash}-256.jpg`);
+    const thumb512Path = path.join(coverCacheDir, `${hash}-512.jpg`);
+
+    if (!(await fileExistsAsync(originalPath))) {
+      await fs.promises.writeFile(originalPath, imageBytes);
+    }
+
+    const [has256, has512] = await Promise.all([
+      fileExistsAsync(thumb256Path),
+      fileExistsAsync(thumb512Path),
+    ]);
+
+    if (!has256 || !has512) {
+      await coverFfmpegQueue.run(async () => {
+        if (signal?.aborted) {
+          return;
+        }
+        const [recheck256, recheck512] = await Promise.all([
+          fileExistsAsync(thumb256Path),
+          fileExistsAsync(thumb512Path),
+        ]);
+        let ok256 = recheck256;
+        let ok512 = recheck512;
+
+        if (!ok256 && !ok512) {
+          const dualOk = await resizeCoverDualWithFfmpeg(
+            originalPath,
+            thumb256Path,
+            thumb512Path,
+            signal,
+          );
+          if (dualOk) {
+            ok256 = true;
+            ok512 = true;
+          }
+        }
+
+        if (!ok256 && !signal?.aborted) {
+          const resized256 = await resizeCoverSingleWithFfmpeg(
+            originalPath,
+            thumb256Path,
+            256,
+            signal,
+          );
+          if (
+            !resized256 &&
+            !signal?.aborted &&
+            imageBytes.byteLength <= 1024 * 1024
+          ) {
+            await fs.promises.copyFile(originalPath, thumb256Path);
+          }
+        }
+
+        if (!ok512 && !signal?.aborted) {
+          const resized512 = await resizeCoverSingleWithFfmpeg(
+            originalPath,
+            thumb512Path,
+            512,
+            signal,
+          );
+          if (
+            !resized512 &&
+            !signal?.aborted &&
+            imageBytes.byteLength <= 1024 * 1024
+          ) {
+            await fs.promises.copyFile(originalPath, thumb512Path);
+          }
+        }
+      }, signal);
+    }
+
+    if (!signal?.aborted) {
+      generatedHashes?.add(hash);
+    }
+    return originalFilename;
+  })().finally(() => {
+    inFlightCoverJobs.delete(jobKey);
+  });
+
+  inFlightCoverJobs.set(jobKey, jobPromise);
+  return jobPromise;
+}
+
+interface CoverCandidate {
+  name: string;
+  relDir: string;
+  stemRank: number;
+  extRank: number;
+  ext: string;
+}
+
+function collectCoverCandidatesFromIndex(
+  relDir: string,
+  dirIdx: number,
+  folderIndex: FolderEntryIndex,
+  normalizedTrackStem: string,
+): CoverCandidate[] {
+  const candidates: CoverCandidate[] = [];
+  const folderStem = path.posix.basename(relDir).trim().toLowerCase();
+
+  for (const actualName of folderIndex.lowerToActual.values()) {
+    const rawExt = path.extname(actualName).toLowerCase();
+    const extRank = COVER_EXT_RANK[rawExt];
+    if (extRank === undefined) {
+      continue;
+    }
+    const stem = path
+      .basename(actualName, path.extname(actualName))
+      .trim()
+      .toLowerCase();
+    if (!stem) {
+      continue;
+    }
+
+    let stemRank = -1;
+    if (
+      dirIdx === 0 &&
+      normalizedTrackStem.length > 0 &&
+      stem === normalizedTrackStem
+    ) {
+      stemRank = 0;
+    } else {
+      const exactIdx = COVER_STEM_RANK.indexOf(stem);
+      if (exactIdx !== -1) {
+        stemRank = exactIdx + 1;
+      } else if (folderStem.length > 0 && stem === folderStem) {
+        stemRank = 20;
+      } else if (
+        stem.startsWith('cover') ||
+        stem.startsWith('folder') ||
+        stem.startsWith('front') ||
+        stem.startsWith('albumart') ||
+        stem.startsWith('artwork')
+      ) {
+        stemRank = stem.includes('small') ? 35 : 25;
+      } else if (
+        relDir !== '' &&
+        !stem.startsWith('back') &&
+        !stem.startsWith('inlay') &&
+        !stem.startsWith('booklet') &&
+        stem !== 'artist'
+      ) {
+        // Any image file inside a dedicated album subfolder (excluding artist portrait)
+        stemRank = 50;
+      }
+    }
+
+    if (stemRank === -1) {
+      continue;
+    }
+
+    candidates.push({
+      name: actualName,
+      relDir,
+      stemRank,
+      extRank,
+      ext: rawExt === '.jpeg' ? '.jpg' : rawExt,
+    });
+  }
+
+  candidates.sort((a, b) => {
+    if (a.stemRank !== b.stemRank) return a.stemRank - b.stemRank;
+    if (a.extRank !== b.extRank) return a.extRank - b.extRank;
+    return a.name.localeCompare(b.name);
+  });
+
+  return candidates;
+}
+
+async function findTrackSpecificCover(
   mediaRoot: string,
-  trackRelativeDir: string,
-  trackBasename?: string,
+  cleanRel: string,
+  trackBasename: string | undefined,
+  folderEntriesCache: Map<string, FolderEntryIndex>,
 ): Promise<{ bytes: Uint8Array; ext: string } | null> {
-  const normalizedRel = trackRelativeDir
-    .replace(/\\/g, '/')
-    .replace(/\/+$/, '');
-  const cleanRel = normalizedRel === '.' ? '' : normalizedRel;
+  const normalizedStem = trackBasename?.trim().toLowerCase() ?? '';
+  if (!normalizedStem) {
+    return null;
+  }
+
+  const folderIndex = await getCachedFolderEntries(
+    mediaRoot,
+    cleanRel,
+    folderEntriesCache,
+  );
+  for (const rawExt of ['.jpg', '.jpeg', '.png', '.webp']) {
+    const actualName = folderIndex.lowerToActual.get(
+      `${normalizedStem}${rawExt}`,
+    );
+    if (!actualName) continue;
+    const candidateRel =
+      cleanRel === '' ? actualName : path.posix.join(cleanRel, actualName);
+    const bytes = await readSafeBinaryFile(mediaRoot, candidateRel);
+    if (bytes) {
+      return {
+        bytes,
+        ext: rawExt === '.jpeg' ? '.jpg' : rawExt,
+      };
+    }
+  }
+  return null;
+}
+
+async function resolveFolderCoverCached(options: {
+  mediaRoot: string;
+  cleanRel: string;
+  trackBasename?: string | undefined;
+  coverCacheDir: string;
+  folderCoverCache?: Map<string, string | null> | undefined;
+  folderEntriesCache: Map<string, FolderEntryIndex>;
+  generatedHashes?: Set<string> | undefined;
+  signal?: AbortSignal | undefined;
+}): Promise<string | null> {
+  const {
+    mediaRoot,
+    cleanRel,
+    trackBasename,
+    coverCacheDir,
+    folderCoverCache,
+    folderEntriesCache,
+    generatedHashes,
+    signal,
+  } = options;
+
+  // Check per-track image file in O(1) via cached folder entry map
+  if (trackBasename) {
+    const trackCover = await findTrackSpecificCover(
+      mediaRoot,
+      cleanRel,
+      trackBasename,
+      folderEntriesCache,
+    );
+    if (trackCover) {
+      return cacheCoverImageBytes({
+        imageBytes: trackCover.bytes,
+        ext: trackCover.ext,
+        coverCacheDir,
+        generatedHashes,
+        signal,
+      });
+    }
+  }
+
+  // Check cached folder-level cover discovery (including negative null hits)
+  if (folderCoverCache?.has(cleanRel)) {
+    return folderCoverCache.get(cleanRel) ?? null;
+  }
+
   const candidateDirs: string[] = [cleanRel];
   if (cleanRel !== '') {
     const parent = path.posix.dirname(cleanRel);
     candidateDirs.push(parent === '.' ? '' : parent);
   }
 
-  const normalizedTrackStem = trackBasename?.trim().toLowerCase() ?? '';
-
+  let resolvedCover: string | null = null;
   for (let dirIdx = 0; dirIdx < candidateDirs.length; dirIdx += 1) {
     const relDir = candidateDirs[dirIdx] ?? '';
-    let realDir: string;
-    try {
-      realDir = resolveRealMediaPath(mediaRoot, relDir === '' ? '.' : relDir);
-    } catch {
+    const folderIndex = await getCachedFolderEntries(
+      mediaRoot,
+      relDir,
+      folderEntriesCache,
+    );
+    if (folderIndex.lowerSet.size === 0) {
       continue;
     }
 
-    let entries: fs.Dirent[];
-    try {
-      entries = await fs.promises.readdir(realDir, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-
-    const candidates: Array<{
-      name: string;
-      stemRank: number;
-      extRank: number;
-      ext: string;
-    }> = [];
-
-    const folderStem = path.posix.basename(relDir).trim().toLowerCase();
-
-    for (const entry of entries) {
-      if (!entry.isFile() && !entry.isSymbolicLink()) {
-        continue;
-      }
-      const rawExt = path.extname(entry.name).toLowerCase();
-      const extRank = COVER_EXT_RANK[rawExt];
-      if (extRank === undefined) {
-        continue;
-      }
-      const stem = path
-        .basename(entry.name, path.extname(entry.name))
-        .trim()
-        .toLowerCase();
-      if (!stem) {
-        continue;
-      }
-
-      let stemRank = -1;
-      if (
-        dirIdx === 0 &&
-        normalizedTrackStem.length > 0 &&
-        stem === normalizedTrackStem
-      ) {
-        stemRank = 0;
-      } else {
-        const exactIdx = COVER_STEM_RANK.indexOf(stem);
-        if (exactIdx !== -1) {
-          stemRank = exactIdx + 1;
-        } else if (folderStem.length > 0 && stem === folderStem) {
-          stemRank = 20;
-        } else if (
-          stem.startsWith('cover') ||
-          stem.startsWith('folder') ||
-          stem.startsWith('front') ||
-          stem.startsWith('albumart') ||
-          stem.startsWith('artwork')
-        ) {
-          stemRank = stem.includes('small') ? 35 : 25;
-        } else if (
-          relDir !== '' &&
-          !stem.startsWith('back') &&
-          !stem.startsWith('inlay') &&
-          !stem.startsWith('booklet')
-        ) {
-          // Any image file inside a dedicated album/artist subfolder
-          stemRank = 50;
-        }
-      }
-
-      if (stemRank === -1) {
-        continue;
-      }
-
-      candidates.push({
-        name: entry.name,
-        stemRank,
-        extRank,
-        ext: rawExt === '.jpeg' ? '.jpg' : rawExt,
-      });
-    }
-
-    candidates.sort((a, b) => {
-      if (a.stemRank !== b.stemRank) return a.stemRank - b.stemRank;
-      if (a.extRank !== b.extRank) return a.extRank - b.extRank;
-      return a.name.localeCompare(b.name);
-    });
-
+    const candidates = collectCoverCandidatesFromIndex(
+      relDir,
+      dirIdx,
+      folderIndex,
+      '',
+    );
     for (const candidate of candidates) {
       const candidateRel =
         relDir === ''
           ? candidate.name
           : path.posix.join(relDir, candidate.name);
-      try {
-        const safeFull = resolveRealMediaPath(mediaRoot, candidateRel);
-        const stat = await fs.promises.stat(safeFull);
-        if (stat.isFile() && stat.size > 0 && stat.size <= 25 * 1024 * 1024) {
-          const bytes = await fs.promises.readFile(safeFull);
-          if (bytes.byteLength > 0) {
-            return { bytes, ext: candidate.ext };
-          }
+      const bytes = await readSafeBinaryFile(mediaRoot, candidateRel);
+      if (bytes) {
+        resolvedCover = await cacheCoverImageBytes({
+          imageBytes: bytes,
+          ext: candidate.ext,
+          coverCacheDir,
+          generatedHashes,
+          signal,
+        });
+        if (resolvedCover) {
+          break;
         }
-      } catch {
-        // Ignore escaping symlink or unreadable fallback cover candidate
       }
+    }
+    if (resolvedCover) {
+      break;
     }
   }
 
-  return null;
+  folderCoverCache?.set(cleanRel, resolvedCover);
+  return resolvedCover;
 }
 
 export async function extractAndCacheCoverArt(options: {
@@ -226,6 +578,10 @@ export async function extractAndCacheCoverArt(options: {
   embeddedPictures: IPicture[] | undefined;
   coverCacheDir: string;
   preferEmbeddedArt?: boolean | undefined;
+  folderCoverCache?: Map<string, string | null> | undefined;
+  folderEntriesCache?: Map<string, FolderEntryIndex> | undefined;
+  generatedHashes?: Set<string> | undefined;
+  signal?: AbortSignal | undefined;
 }): Promise<string | null> {
   const {
     mediaRoot,
@@ -234,71 +590,63 @@ export async function extractAndCacheCoverArt(options: {
     embeddedPictures,
     coverCacheDir,
     preferEmbeddedArt = true,
+    folderCoverCache,
+    folderEntriesCache = new Map<string, FolderEntryIndex>(),
+    generatedHashes,
+    signal,
   } = options;
 
-  let imageBytes: Uint8Array | null = null;
-  let ext = '.jpg';
-
+  const normalizedRel = trackRelativeDir
+    .replace(/\\/g, '/')
+    .replace(/\/+$/, '');
+  const cleanRel = normalizedRel === '.' ? '' : normalizedRel;
   const firstEmbedded = embeddedPictures?.[0];
+
   if (preferEmbeddedArt) {
     if (firstEmbedded && firstEmbedded.data.byteLength > 0) {
-      imageBytes = firstEmbedded.data;
-      ext = extensionForMime(firstEmbedded.format);
-    } else {
-      const fallback = await findFallbackCoverInDirs(
-        mediaRoot,
-        trackRelativeDir,
-        trackBasename,
-      );
-      if (fallback) {
-        imageBytes = fallback.bytes;
-        ext = fallback.ext;
-      }
+      return cacheCoverImageBytes({
+        imageBytes: firstEmbedded.data,
+        ext: extensionForMime(firstEmbedded.format),
+        coverCacheDir,
+        generatedHashes,
+        signal,
+      });
     }
-  } else {
-    const fallback = await findFallbackCoverInDirs(
+    return resolveFolderCoverCached({
       mediaRoot,
-      trackRelativeDir,
+      cleanRel,
       trackBasename,
-    );
-    if (fallback) {
-      imageBytes = fallback.bytes;
-      ext = fallback.ext;
-    } else if (firstEmbedded && firstEmbedded.data.byteLength > 0) {
-      imageBytes = firstEmbedded.data;
-      ext = extensionForMime(firstEmbedded.format);
-    }
+      coverCacheDir,
+      folderCoverCache,
+      folderEntriesCache,
+      generatedHashes,
+      signal,
+    });
   }
 
-  if (!imageBytes || imageBytes.byteLength === 0) {
-    return null;
+  const folderCover = await resolveFolderCoverCached({
+    mediaRoot,
+    cleanRel,
+    trackBasename,
+    coverCacheDir,
+    folderCoverCache,
+    folderEntriesCache,
+    generatedHashes,
+    signal,
+  });
+  if (folderCover) {
+    return folderCover;
   }
 
-  await fs.promises.mkdir(coverCacheDir, { recursive: true });
-  const hash = crypto.createHash('sha256').update(imageBytes).digest('hex');
-
-  const originalFilename = `${hash}-orig${ext}`;
-  const originalPath = path.join(coverCacheDir, originalFilename);
-  const thumb256Path = path.join(coverCacheDir, `${hash}-256.jpg`);
-  const thumb512Path = path.join(coverCacheDir, `${hash}-512.jpg`);
-
-  if (!fs.existsSync(originalPath)) {
-    await fs.promises.writeFile(originalPath, imageBytes);
+  if (firstEmbedded && firstEmbedded.data.byteLength > 0) {
+    return cacheCoverImageBytes({
+      imageBytes: firstEmbedded.data,
+      ext: extensionForMime(firstEmbedded.format),
+      coverCacheDir,
+      generatedHashes,
+      signal,
+    });
   }
 
-  if (!fs.existsSync(thumb256Path)) {
-    const ok256 = await resizeCoverWithFfmpeg(originalPath, thumb256Path, 256);
-    if (!ok256 && imageBytes.byteLength <= 1024 * 1024) {
-      await fs.promises.copyFile(originalPath, thumb256Path);
-    }
-  }
-
-  if (!fs.existsSync(thumb512Path)) {
-    const ok512 = await resizeCoverWithFfmpeg(originalPath, thumb512Path, 512);
-    if (!ok512 && imageBytes.byteLength <= 1024 * 1024) {
-      await fs.promises.copyFile(originalPath, thumb512Path);
-    }
-  }
-
-  return originalFilename;
+  return null;
 }
