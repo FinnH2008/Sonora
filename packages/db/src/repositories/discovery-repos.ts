@@ -2,37 +2,51 @@ import {
   type AiRankedLibraryQuery,
   AiRankedLibraryQuerySchema,
   type AlbumRadioResponse,
+  type ArtistRadioResponse,
   type BuildMixItem,
   type BuildMixRequest,
   BuildMixRequestSchema,
   type BuildMixResponse,
+  type Collection,
   DatabaseError,
+  type DecadeRadioResponse,
+  type DiscoveryDecadeHub,
+  type DiscoveryHubsResponse,
+  type DiscoveryMoodHub,
+  type Genre,
+  type GenreRadioResponse,
   type MusicalKey,
   type MusicalScale,
   NotFoundError,
   type RadioTrackItem,
+  type SimilarArtistItem,
+  type SimilarArtistsResponse,
   type SimilarTrackItem,
   type SmartPlaylist,
   type SmartPlaylistCondition,
   type SmartPlaylistNumericOperator,
   type SmartPlaylistRules,
   SmartPlaylistRulesSchema,
+  type SonicJourneyResponse,
   type Track,
   type TrackAudioFeatures,
   type TrackRadioResponse,
   type UserTrackRating,
   ValidationError,
 } from '@sonora/core';
-import type { SqliteDatabase } from '../index.js';
+import { createStatementCache, type SqliteDatabase } from '../index.js';
 import type { createCatalogAndPlaylistRepositories } from './catalog-playlist-repos.js';
 
 type CatalogRepo = ReturnType<
   typeof createCatalogAndPlaylistRepositories
 >['catalog'];
 import {
+  type CollectionRow,
   escapeSqlLike,
   nowIso,
   generateId,
+  mapCollectionRow,
+  parseEmbeddingJson,
   type TrackRow,
   type TrackAudioFeaturesRow,
   mapTrackRow,
@@ -44,6 +58,7 @@ export function createDiscoveryRepositories(
   db: SqliteDatabase,
   catalog: CatalogRepo,
 ) {
+  const stmtCache = createStatementCache(db);
   function computeCosineSimilarity(a: number[], b: number[]): number {
     const len = Math.min(a.length, b.length);
     if (len === 0) {
@@ -208,7 +223,7 @@ export function createDiscoveryRepositories(
     },
 
     getByTrackId(trackId: string): TrackAudioFeatures | null {
-      const row = db
+      const row = stmtCache
         .prepare<[string], TrackAudioFeaturesRow>(
           'SELECT * FROM track_audio_features WHERE track_id = ?',
         )
@@ -240,8 +255,25 @@ export function createDiscoveryRepositories(
       return result;
     },
 
+    getFeaturesByTrackIds(
+      trackIds: readonly string[],
+    ): Record<string, TrackAudioFeatures | null> {
+      const result: Record<string, TrackAudioFeatures | null> = {};
+      if (trackIds.length === 0) {
+        return result;
+      }
+      for (const trackId of trackIds) {
+        result[trackId] = null;
+      }
+      const fetched = this.getByTrackIds(trackIds);
+      for (const [trackId, features] of fetched) {
+        result[trackId] = features;
+      }
+      return result;
+    },
+
     listTracksNeedingAnalysis(limit = 500): Track[] {
-      const rows = db
+      const rows = stmtCache
         .prepare<[number], TrackRow>(
           `SELECT t.*
            FROM tracks t
@@ -249,9 +281,10 @@ export function createDiscoveryRepositories(
            LEFT JOIN track_audio_features taf ON taf.track_id = t.id
            WHERE t.deleted_at IS NULL
              AND l.is_enabled = 1
+             AND t.metadata_status = 'enriched'
              AND (
                taf.track_id IS NULL
-               OR taf.status IN ('pending', 'processing')
+               OR taf.status IN ('pending', 'running')
                OR taf.file_hash_sha256 != t.file_hash_sha256
              )
            ORDER BY t.created_at ASC
@@ -267,7 +300,7 @@ export function createDiscoveryRepositories(
       pendingTracks: number;
       failedTracks: number;
     } {
-      const totalRow = db
+      const totalRow = stmtCache
         .prepare<[], { cnt: number }>(
           `SELECT COUNT(*) AS cnt
            FROM tracks t
@@ -276,7 +309,7 @@ export function createDiscoveryRepositories(
              AND l.is_enabled = 1`,
         )
         .get();
-      const analyzedRow = db
+      const analyzedRow = stmtCache
         .prepare<[], { cnt: number }>(
           `SELECT COUNT(*) AS cnt
            FROM tracks t
@@ -288,7 +321,7 @@ export function createDiscoveryRepositories(
              AND taf.file_hash_sha256 = t.file_hash_sha256`,
         )
         .get();
-      const failedRow = db
+      const failedRow = stmtCache
         .prepare<[], { cnt: number }>(
           `SELECT COUNT(*) AS cnt
            FROM tracks t
@@ -333,7 +366,7 @@ export function createDiscoveryRepositories(
         );
       }
 
-      const candidateRows = db
+      const candidateRows = stmtCache
         .prepare<[string], TrackAudioFeaturesRow>(
           `SELECT taf.*
            FROM track_audio_features taf
@@ -346,42 +379,37 @@ export function createDiscoveryRepositories(
         )
         .all(seedTrackId);
 
-      const candidateTracks = catalog.getActiveEnabledTracksByIds(
-        candidateRows.map((r) => r.track_id),
-      );
-      const scored: SimilarTrackItem[] = [];
+      const scored: Array<{
+        row: TrackAudioFeaturesRow;
+        embedding: number[];
+        similarityScore: number;
+        matchReasons: string[];
+      }> = [];
 
       for (const row of candidateRows) {
-        const candidateFeatures = mapTrackAudioFeaturesRow(row);
-        const candidateTrack = candidateTracks.get(candidateFeatures.trackId);
-        if (!candidateTrack) {
-          continue;
-        }
-
+        const candidateEmbedding = parseEmbeddingJson(row.embedding_json);
         const embedSim = computeCosineSimilarity(
           seedFeatures.embedding,
-          candidateFeatures.embedding,
+          candidateEmbedding,
         );
 
         const reasons: string[] = [];
         let bonus = 0;
 
         // Tempo proximity check
-        if (seedFeatures.bpm !== null && candidateFeatures.bpm !== null) {
-          const bpmDiff = Math.abs(seedFeatures.bpm - candidateFeatures.bpm);
+        if (seedFeatures.bpm !== null && row.bpm !== null) {
+          const bpmDiff = Math.abs(seedFeatures.bpm - row.bpm);
           const halfOrDoubleDiff = Math.min(
-            Math.abs(seedFeatures.bpm * 2 - candidateFeatures.bpm),
-            Math.abs(seedFeatures.bpm - candidateFeatures.bpm * 2),
+            Math.abs(seedFeatures.bpm * 2 - row.bpm),
+            Math.abs(seedFeatures.bpm - row.bpm * 2),
           );
           if (bpmDiff <= 8) {
             bonus += 0.06;
-            reasons.push(
-              `Matching tempo (${String(Math.round(candidateFeatures.bpm))} BPM)`,
-            );
+            reasons.push(`Matching tempo (${String(Math.round(row.bpm))} BPM)`);
           } else if (halfOrDoubleDiff <= 8) {
             bonus += 0.03;
             reasons.push(
-              `Half/double tempo harmonic (${String(Math.round(candidateFeatures.bpm))} BPM)`,
+              `Half/double tempo harmonic (${String(Math.round(row.bpm))} BPM)`,
             );
           }
         }
@@ -390,8 +418,8 @@ export function createDiscoveryRepositories(
         const keyCheck = areKeysHarmonicallyCompatible(
           seedFeatures.musicalKey,
           seedFeatures.musicalScale,
-          candidateFeatures.musicalKey,
-          candidateFeatures.musicalScale,
+          row.musical_key,
+          row.musical_scale,
         );
         if (keyCheck.compatible && keyCheck.reason) {
           bonus += 0.05;
@@ -401,15 +429,13 @@ export function createDiscoveryRepositories(
         // Energy & Danceability proximity check
         if (
           seedFeatures.energy !== null &&
-          candidateFeatures.energy !== null &&
+          row.energy !== null &&
           seedFeatures.danceability !== null &&
-          candidateFeatures.danceability !== null
+          row.danceability !== null
         ) {
           const moodDist =
-            Math.abs(seedFeatures.energy - candidateFeatures.energy) +
-            Math.abs(
-              seedFeatures.danceability - candidateFeatures.danceability,
-            );
+            Math.abs(seedFeatures.energy - row.energy) +
+            Math.abs(seedFeatures.danceability - row.danceability);
           if (moodDist <= 0.25) {
             bonus += 0.04;
             reasons.push('Close energy & danceability profile');
@@ -425,19 +451,57 @@ export function createDiscoveryRepositories(
         );
 
         scored.push({
-          track: candidateTrack,
-          features: candidateFeatures,
+          row,
+          embedding: candidateEmbedding,
           similarityScore,
           matchReasons: reasons,
         });
       }
 
       scored.sort((a, b) => b.similarityScore - a.similarityScore);
+      const topK = scored.slice(0, Math.max(1, limit));
+      const candidateTracks = catalog.getActiveEnabledTracksByIds(
+        topK.map((entry) => entry.row.track_id),
+      );
+
+      const items: SimilarTrackItem[] = [];
+      for (const entry of topK) {
+        const candidateTrack = candidateTracks.get(entry.row.track_id);
+        if (!candidateTrack) {
+          continue;
+        }
+        items.push({
+          track: candidateTrack,
+          features: {
+            trackId: entry.row.track_id,
+            fileHashSha256: entry.row.file_hash_sha256,
+            status: entry.row.status,
+            analyzerBackend: entry.row.analyzer_backend,
+            bpm: entry.row.bpm,
+            musicalKey: entry.row.musical_key,
+            musicalScale: entry.row.musical_scale,
+            keyStrength: entry.row.key_strength,
+            loudnessLufs: entry.row.loudness_lufs,
+            dynamicRangeDb: entry.row.dynamic_range_db,
+            danceability: entry.row.danceability,
+            energy: entry.row.energy,
+            valence: entry.row.valence,
+            acousticness: entry.row.acousticness,
+            spectralCentroidHz: entry.row.spectral_centroid_hz,
+            embedding: entry.embedding,
+            errorMessage: entry.row.error_message,
+            analyzedAt: entry.row.analyzed_at,
+            updatedAt: entry.row.updated_at,
+          },
+          similarityScore: entry.similarityScore,
+          matchReasons: entry.matchReasons,
+        });
+      }
 
       return {
         seedTrack,
         seedFeatures,
-        items: scored.slice(0, Math.max(1, limit)),
+        items,
       };
     },
   };
@@ -872,13 +936,13 @@ export function createDiscoveryRepositories(
     },
   };
 
-  function interleaveRadioItemsByArtist(
-    candidates: RadioTrackItem[],
+  function interleaveByArtistId<T extends { primaryArtistId: string | null }>(
+    candidates: T[],
     maxItems: number,
     initialArtistId: string | null,
-  ): RadioTrackItem[] {
+  ): T[] {
     const remaining = [...candidates];
-    const result: RadioTrackItem[] = [];
+    const result: T[] = [];
     let lastArtistId = initialArtistId;
 
     while (remaining.length > 0 && result.length < maxItems) {
@@ -886,7 +950,7 @@ export function createDiscoveryRepositories(
       let pickIdx = 0;
       const windowSize = Math.min(remaining.length, 4);
       for (let i = 0; i < windowSize; i++) {
-        const candidateArtist = remaining[i]?.track.primaryArtistId ?? null;
+        const candidateArtist = remaining[i]?.primaryArtistId ?? null;
         if (!lastArtistId || candidateArtist !== lastArtistId) {
           pickIdx = i;
           break;
@@ -895,11 +959,26 @@ export function createDiscoveryRepositories(
       const [picked] = remaining.splice(pickIdx, 1);
       if (picked) {
         result.push(picked);
-        lastArtistId = picked.track.primaryArtistId;
+        lastArtistId = picked.primaryArtistId;
       }
     }
 
     return result;
+  }
+
+  function interleaveRadioItemsByArtist(
+    candidates: RadioTrackItem[],
+    maxItems: number,
+    initialArtistId: string | null,
+  ): RadioTrackItem[] {
+    return interleaveByArtistId(
+      candidates.map((item) => ({
+        item,
+        primaryArtistId: item.track.primaryArtistId,
+      })),
+      maxItems,
+      initialArtistId,
+    ).map((entry) => entry.item);
   }
 
   function computeAverageEmbedding(vectors: number[][]): number[] {
@@ -994,23 +1073,16 @@ export function createDiscoveryRepositories(
       }
       const clampedLimit = Math.max(1, Math.min(100, limit));
       const albumTracks = catalog.listTracksForAlbum(seedAlbumId);
-
-      const candidateMap = new Map<string, Track>();
+      const albumTrackById = new Map<string, Track>();
       for (const t of albumTracks) {
-        candidateMap.set(t.id, t);
+        albumTrackById.set(t.id, t);
       }
-      for (const t of catalog.listActiveTracks({ limit: 500 })) {
-        if (!candidateMap.has(t.id)) {
-          candidateMap.set(t.id, t);
-        }
-      }
-      const candidatePool = Array.from(candidateMap.values());
-      const featuresByTrackId = audioFeatures.getByTrackIds(
-        candidatePool.map((t) => t.id),
-      );
 
+      const albumFeaturesMap = audioFeatures.getByTrackIds(
+        albumTracks.map((t) => t.id),
+      );
       const albumFeatureRows = albumTracks
-        .map((t) => featuresByTrackId.get(t.id))
+        .map((t) => albumFeaturesMap.get(t.id))
         .filter(
           (f): f is TrackAudioFeatures =>
             f !== undefined &&
@@ -1021,7 +1093,6 @@ export function createDiscoveryRepositories(
       const centroid = computeAverageEmbedding(
         albumFeatureRows.map((f) => f.embedding),
       );
-
       const avgBpm =
         albumFeatureRows.length > 0
           ? albumFeatureRows.reduce((acc, f) => acc + (f.bpm ?? 110), 0) /
@@ -1030,38 +1101,155 @@ export function createDiscoveryRepositories(
       const dominantKey = albumFeatureRows[0]?.musicalKey ?? null;
       const dominantScale = albumFeatureRows[0]?.musicalScale ?? null;
 
-      const albumTrackIds = new Set(albumTracks.map((t) => t.id));
+      interface LightweightAlbumRadioCandidate {
+        trackId: string;
+        primaryArtistId: string | null;
+        isFromSeedAlbum: boolean;
+        bpm: number | null;
+        musicalKey: MusicalKey | null;
+        musicalScale: MusicalScale | null;
+        embedding: number[];
+        hasFeatures: boolean;
+      }
 
-      const scored: RadioTrackItem[] = [];
-      for (const candidate of candidatePool) {
-        const feat = featuresByTrackId.get(candidate.id);
-        const isFromSeedAlbum = albumTrackIds.has(candidate.id);
+      const candidates: LightweightAlbumRadioCandidate[] = [];
+      const seenIds = new Set<string>();
+
+      for (const t of albumTracks) {
+        const feat = albumFeaturesMap.get(t.id);
+        seenIds.add(t.id);
+        candidates.push({
+          trackId: t.id,
+          primaryArtistId: t.primaryArtistId,
+          isFromSeedAlbum: true,
+          bpm: feat?.bpm ?? null,
+          musicalKey: feat?.musicalKey ?? null,
+          musicalScale: feat?.musicalScale ?? null,
+          embedding: feat?.embedding ?? [],
+          hasFeatures: Boolean(feat && feat.status === 'completed'),
+        });
+      }
+
+      const analyzedExternalRows = stmtCache
+        .prepare<
+          [string],
+          {
+            track_id: string;
+            primary_artist_id: string | null;
+            bpm: number | null;
+            musical_key: MusicalKey | null;
+            musical_scale: MusicalScale | null;
+            embedding_json: string;
+          }
+        >(
+          `SELECT
+             taf.track_id,
+             t.primary_artist_id,
+             taf.bpm,
+             taf.musical_key,
+             taf.musical_scale,
+             taf.embedding_json
+           FROM track_audio_features taf
+           JOIN tracks t ON t.id = taf.track_id
+           JOIN libraries l ON l.id = t.library_id
+           WHERE taf.status = 'completed'
+             AND t.deleted_at IS NULL
+             AND l.is_enabled = 1
+             AND (t.album_id IS NULL OR t.album_id != ?)
+           ORDER BY taf.updated_at DESC
+           LIMIT 500`,
+        )
+        .all(seedAlbumId);
+
+      for (const row of analyzedExternalRows) {
+        if (seenIds.has(row.track_id)) continue;
+        seenIds.add(row.track_id);
+        candidates.push({
+          trackId: row.track_id,
+          primaryArtistId: row.primary_artist_id,
+          isFromSeedAlbum: false,
+          bpm: row.bpm,
+          musicalKey: row.musical_key,
+          musicalScale: row.musical_scale,
+          embedding: parseEmbeddingJson(row.embedding_json),
+          hasFeatures: true,
+        });
+      }
+
+      if (candidates.length < clampedLimit * 2) {
+        const supplementLimit = Math.max(clampedLimit * 2, 100);
+        const fallbackRows = stmtCache
+          .prepare<
+            [string, number],
+            { id: string; primary_artist_id: string | null }
+          >(
+            `SELECT t.id, t.primary_artist_id
+             FROM tracks t
+             JOIN libraries l ON l.id = t.library_id
+             WHERE t.deleted_at IS NULL
+               AND l.is_enabled = 1
+               AND (t.album_id IS NULL OR t.album_id != ?)
+             ORDER BY t.created_at DESC
+             LIMIT ?`,
+          )
+          .all(seedAlbumId, supplementLimit);
+        for (const row of fallbackRows) {
+          if (seenIds.has(row.id)) continue;
+          seenIds.add(row.id);
+          candidates.push({
+            trackId: row.id,
+            primaryArtistId: row.primary_artist_id,
+            isFromSeedAlbum: false,
+            bpm: null,
+            musicalKey: null,
+            musicalScale: null,
+            embedding: [],
+            hasFeatures: false,
+          });
+        }
+      }
+
+      const scored: Array<{
+        trackId: string;
+        primaryArtistId: string | null;
+        similarityScore: number;
+        matchReasons: string[];
+      }> = [];
+
+      for (const candidate of candidates) {
         const reasons: string[] = [];
-        let score = isFromSeedAlbum ? 0.82 : 0.65;
+        let score = candidate.isFromSeedAlbum ? 0.82 : 0.65;
 
-        if (feat && feat.status === 'completed' && centroid.length > 0) {
-          const embedSim = computeCosineSimilarity(centroid, feat.embedding);
-          let bonus = isFromSeedAlbum ? 0.04 : 0.06; // Slight discovery boost for matching external tracks
+        if (
+          candidate.hasFeatures &&
+          centroid.length > 0 &&
+          candidate.embedding.length > 0
+        ) {
+          const embedSim = computeCosineSimilarity(
+            centroid,
+            candidate.embedding,
+          );
+          let bonus = candidate.isFromSeedAlbum ? 0.04 : 0.06;
 
-          if (avgBpm !== null && feat.bpm !== null) {
-            if (Math.abs(avgBpm - feat.bpm) <= 10) {
+          if (avgBpm !== null && candidate.bpm !== null) {
+            if (Math.abs(avgBpm - candidate.bpm) <= 10) {
               bonus += 0.05;
               reasons.push(
-                `Matches album tempo (~${String(Math.round(feat.bpm))} BPM)`,
+                `Matches album tempo (~${String(Math.round(candidate.bpm))} BPM)`,
               );
             }
           }
           const keyCheck = areKeysHarmonicallyCompatible(
             dominantKey,
             dominantScale,
-            feat.musicalKey,
-            feat.musicalScale,
+            candidate.musicalKey,
+            candidate.musicalScale,
           );
           if (keyCheck.compatible && keyCheck.reason) {
             bonus += 0.04;
             reasons.push(keyCheck.reason);
           }
-          if (isFromSeedAlbum) {
+          if (candidate.isFromSeedAlbum) {
             reasons.unshift(`From seed album "${seedAlbum.title}"`);
           } else if (reasons.length === 0) {
             reasons.push(`Matches "${seedAlbum.title}" acoustic centroid`);
@@ -1070,29 +1258,44 @@ export function createDiscoveryRepositories(
           score = Number(Math.min(1, embedSim * 0.85 + bonus).toFixed(4));
         } else {
           reasons.push(
-            isFromSeedAlbum
+            candidate.isFromSeedAlbum
               ? `From seed album "${seedAlbum.title}"`
-              : `Album radio companion`,
+              : 'Album radio companion',
           );
         }
 
         scored.push({
-          track: candidate,
+          trackId: candidate.trackId,
+          primaryArtistId: candidate.primaryArtistId,
           similarityScore: score,
           matchReasons: reasons,
         });
       }
 
       scored.sort((a, b) => b.similarityScore - a.similarityScore);
-      const interleaved = interleaveRadioItemsByArtist(
-        scored,
-        clampedLimit,
-        null,
-      );
+      const interleaved = interleaveByArtistId(scored, clampedLimit, null);
+
+      const missingIds = interleaved
+        .map((it) => it.trackId)
+        .filter((id) => !albumTrackById.has(id));
+      const externalTrackById = catalog.getActiveEnabledTracksByIds(missingIds);
+
+      const items: RadioTrackItem[] = [];
+      for (const entry of interleaved) {
+        const track =
+          albumTrackById.get(entry.trackId) ??
+          externalTrackById.get(entry.trackId);
+        if (!track) continue;
+        items.push({
+          track,
+          similarityScore: entry.similarityScore,
+          matchReasons: entry.matchReasons,
+        });
+      }
 
       return {
         seedAlbum,
-        items: interleaved,
+        items,
       };
     },
 
@@ -1111,24 +1314,41 @@ export function createDiscoveryRepositories(
       }
 
       const seedTracks = Array.from(seedTrackMap.values());
-      const nonSeedTracks = catalog
-        .listActiveTracks({ limit: 500 })
-        .filter((t) => !seedTrackMap.has(t.id));
-      const allTracks = [...seedTracks, ...nonSeedTracks];
-
-      const rawFeatures = audioFeatures.getByTrackIds(
-        allTracks.map((t) => t.id),
-      );
-      const featureByTrackId = new Map<string, TrackAudioFeatures>();
-      for (const [trackId, feat] of rawFeatures) {
-        if (feat.status === 'completed') {
-          featureByTrackId.set(trackId, feat);
-        }
-      }
-
       const targetTotal = Math.max(1, Math.min(100, req.limit));
+
+      const nonSeedCandidateRows = stmtCache
+        .prepare<
+          [number],
+          {
+            track_id: string;
+            musical_key: MusicalKey | null;
+            musical_scale: MusicalScale | null;
+            danceability: number | null;
+            energy: number | null;
+            embedding_json: string | null;
+          }
+        >(
+          `SELECT
+             t.id AS track_id,
+             taf.musical_key,
+             taf.musical_scale,
+             taf.danceability,
+             taf.energy,
+             taf.embedding_json
+           FROM tracks t
+           JOIN libraries l ON l.id = t.library_id
+           LEFT JOIN track_audio_features taf
+             ON taf.track_id = t.id AND taf.status = 'completed'
+           WHERE t.deleted_at IS NULL
+             AND l.is_enabled = 1
+           ORDER BY CASE WHEN taf.track_id IS NOT NULL THEN 0 ELSE 1 END ASC, t.created_at DESC
+           LIMIT ?`,
+        )
+        .all(500 + seedTracks.length)
+        .filter((r) => !seedTrackMap.has(r.track_id));
+
       const targetDiscoveryCount = Math.min(
-        nonSeedTracks.length,
+        nonSeedCandidateRows.length,
         Math.round(targetTotal * req.discoveryRatio),
       );
       const targetSeedCount = Math.max(
@@ -1141,32 +1361,73 @@ export function createDiscoveryRepositories(
         Math.max(targetSeedCount, Math.min(seedTracks.length, targetTotal)),
       );
 
+      const seedFeaturesMap = audioFeatures.getByTrackIds(
+        selectedSeeds.map((t) => t.id),
+      );
+
+      interface MixFeatureMeta {
+        musicalKey: MusicalKey | null;
+        musicalScale: MusicalScale | null;
+        danceability: number | null;
+        energy: number | null;
+        embedding: number[];
+      }
+
+      const featureMetaByTrackId = new Map<string, MixFeatureMeta>();
+      for (const [trackId, feat] of seedFeaturesMap) {
+        if (feat.status === 'completed') {
+          featureMetaByTrackId.set(trackId, {
+            musicalKey: feat.musicalKey,
+            musicalScale: feat.musicalScale,
+            danceability: feat.danceability,
+            energy: feat.energy,
+            embedding: feat.embedding,
+          });
+        }
+      }
+
       const seedEmbeddings = selectedSeeds
-        .map((t) => featureByTrackId.get(t.id)?.embedding)
+        .map((t) => featureMetaByTrackId.get(t.id)?.embedding)
         .filter((e): e is number[] => Array.isArray(e) && e.length > 0);
       const centroid = computeAverageEmbedding(seedEmbeddings);
 
       const scoredDiscovery: Array<{
-        track: Track;
+        trackId: string;
         score: number;
         reason: string;
+        meta: MixFeatureMeta | null;
       }> = [];
 
-      if (targetDiscoveryCount > 0 && nonSeedTracks.length > 0) {
-        for (const candidate of nonSeedTracks) {
-          const feat = featureByTrackId.get(candidate.id);
-          if (feat && centroid.length > 0) {
-            const sim = computeCosineSimilarity(centroid, feat.embedding);
+      if (targetDiscoveryCount > 0 && nonSeedCandidateRows.length > 0) {
+        for (const candidate of nonSeedCandidateRows) {
+          const embedding = candidate.embedding_json
+            ? parseEmbeddingJson(candidate.embedding_json)
+            : [];
+          const hasFeat = candidate.embedding_json !== null;
+          const meta: MixFeatureMeta | null = hasFeat
+            ? {
+                musicalKey: candidate.musical_key,
+                musicalScale: candidate.musical_scale,
+                danceability: candidate.danceability,
+                energy: candidate.energy,
+                embedding,
+              }
+            : null;
+
+          if (meta && centroid.length > 0 && embedding.length > 0) {
+            const sim = computeCosineSimilarity(centroid, embedding);
             scoredDiscovery.push({
-              track: candidate,
+              trackId: candidate.track_id,
               score: sim,
               reason: `Discovery match (${String(Math.round(sim * 100))}% similarity to mix profile)`,
+              meta,
             });
           } else {
             scoredDiscovery.push({
-              track: candidate,
+              trackId: candidate.track_id,
               score: 0.5,
               reason: 'Discovery catalog blend',
+              meta,
             });
           }
         }
@@ -1174,19 +1435,36 @@ export function createDiscoveryRepositories(
       }
 
       const pickedDiscovery = scoredDiscovery.slice(0, targetDiscoveryCount);
+      const discoveryTracksById = catalog.getActiveEnabledTracksByIds(
+        pickedDiscovery.map((d) => d.trackId),
+      );
+      for (const d of pickedDiscovery) {
+        if (d.meta) {
+          featureMetaByTrackId.set(d.trackId, d.meta);
+        }
+      }
+
+      const hydratedDiscoveryItems: BuildMixItem[] = [];
+      for (const d of pickedDiscovery) {
+        const track = discoveryTracksById.get(d.trackId);
+        if (track) {
+          hydratedDiscoveryItems.push({
+            track,
+            source: 'discovery',
+            reason: d.reason,
+          });
+        }
+      }
+
       const combinedPool: BuildMixItem[] = [
         ...selectedSeeds
-          .slice(0, targetTotal - pickedDiscovery.length)
+          .slice(0, targetTotal - hydratedDiscoveryItems.length)
           .map((track): BuildMixItem => ({
             track,
             source: 'seed',
             reason: 'Selected artist/album seed',
           })),
-        ...pickedDiscovery.map((d): BuildMixItem => ({
-          track: d.track,
-          source: 'discovery',
-          reason: d.reason,
-        })),
+        ...hydratedDiscoveryItems,
       ];
 
       if (combinedPool.length <= 1) {
@@ -1199,8 +1477,8 @@ export function createDiscoveryRepositories(
 
       if (req.orderMode === 'high_energy') {
         combinedPool.sort((a, b) => {
-          const fa = featureByTrackId.get(a.track.id);
-          const fb = featureByTrackId.get(b.track.id);
+          const fa = featureMetaByTrackId.get(a.track.id);
+          const fb = featureMetaByTrackId.get(b.track.id);
           const scoreA = (fa?.energy ?? 0.5) + (fa?.danceability ?? 0.5);
           const scoreB = (fb?.energy ?? 0.5) + (fb?.danceability ?? 0.5);
           return scoreB - scoreA;
@@ -1251,7 +1529,7 @@ export function createDiscoveryRepositories(
       while (remaining.length > 0 && ordered.length < targetTotal) {
         const current = ordered[ordered.length - 1];
         const currentFeat = current
-          ? featureByTrackId.get(current.track.id)
+          ? featureMetaByTrackId.get(current.track.id)
           : undefined;
         let bestIdx = 0;
         let bestTransitionScore = -1;
@@ -1259,7 +1537,7 @@ export function createDiscoveryRepositories(
         for (let i = 0; i < remaining.length; i++) {
           const cand = remaining[i];
           if (!cand) continue;
-          const candFeat = featureByTrackId.get(cand.track.id);
+          const candFeat = featureMetaByTrackId.get(cand.track.id);
           let score = 0.5;
           if (currentFeat && candFeat) {
             score = computeCosineSimilarity(
@@ -1294,9 +1572,9 @@ export function createDiscoveryRepositories(
           if (ordered.length > 0) {
             const prev = ordered[ordered.length - 1];
             const prevFeat = prev
-              ? featureByTrackId.get(prev.track.id)
+              ? featureMetaByTrackId.get(prev.track.id)
               : undefined;
-            const pickedFeat = featureByTrackId.get(picked.track.id);
+            const pickedFeat = featureMetaByTrackId.get(picked.track.id);
             if (prevFeat && pickedFeat) {
               const keyCompat = areKeysHarmonicallyCompatible(
                 prevFeat.musicalKey,
@@ -1317,6 +1595,912 @@ export function createDiscoveryRepositories(
         orderMode: req.orderMode,
         discoveryRatio: req.discoveryRatio,
         items: ordered,
+      };
+    },
+
+    findSimilarArtists(artistId: string, limit = 10): SimilarArtistsResponse {
+      const seedArtist = catalog.getArtistById(artistId);
+      if (!catalog.hasActiveEnabledTracksForArtist(artistId)) {
+        throw new NotFoundError(`Artist ${artistId} not found`);
+      }
+      const clampedLimit = Math.max(1, Math.min(50, limit));
+
+      const embeddingRows = stmtCache
+        .prepare<
+          [],
+          { artist_id: string; track_id: string; embedding_json: string }
+        >(
+          `SELECT DISTINCT rel.artist_id, rel.track_id, taf.embedding_json
+           FROM (
+             SELECT t.primary_artist_id AS artist_id, t.id AS track_id
+             FROM tracks t
+             JOIN libraries l ON l.id = t.library_id
+             WHERE t.deleted_at IS NULL
+               AND l.is_enabled = 1
+               AND t.primary_artist_id IS NOT NULL
+             UNION
+             SELECT ta.artist_id AS artist_id, t.id AS track_id
+             FROM track_artists ta
+             JOIN tracks t ON t.id = ta.track_id
+             JOIN libraries l ON l.id = t.library_id
+             WHERE t.deleted_at IS NULL
+               AND l.is_enabled = 1
+           ) rel
+           JOIN track_audio_features taf
+             ON taf.track_id = rel.track_id AND taf.status = 'completed'`,
+        )
+        .all();
+
+      const vectorsByArtist = new Map<string, number[][]>();
+      for (const row of embeddingRows) {
+        const vec = parseEmbeddingJson(row.embedding_json);
+        if (vec.length === 0) continue;
+        const list = vectorsByArtist.get(row.artist_id) ?? [];
+        list.push(vec);
+        vectorsByArtist.set(row.artist_id, list);
+      }
+
+      const centroidByArtist = new Map<string, number[]>();
+      for (const [aid, vectors] of vectorsByArtist) {
+        const avg = computeAverageEmbedding(vectors);
+        if (avg.length > 0) {
+          centroidByArtist.set(aid, avg);
+        }
+      }
+
+      const genreRows = stmtCache
+        .prepare<[], { artist_id: string; genre_name: string }>(
+          `SELECT DISTINCT rel.artist_id, g.name AS genre_name
+           FROM (
+             SELECT t.primary_artist_id AS artist_id, t.id AS track_id
+             FROM tracks t
+             JOIN libraries l ON l.id = t.library_id
+             WHERE t.deleted_at IS NULL
+               AND l.is_enabled = 1
+               AND t.primary_artist_id IS NOT NULL
+             UNION
+             SELECT ta.artist_id AS artist_id, t.id AS track_id
+             FROM track_artists ta
+             JOIN tracks t ON t.id = ta.track_id
+             JOIN libraries l ON l.id = t.library_id
+             WHERE t.deleted_at IS NULL
+               AND l.is_enabled = 1
+           ) rel
+           JOIN track_genres tg ON tg.track_id = rel.track_id
+           JOIN genres g ON g.id = tg.genre_id`,
+        )
+        .all();
+
+      const genresByArtist = new Map<string, Map<string, string>>();
+      for (const row of genreRows) {
+        let gMap = genresByArtist.get(row.artist_id);
+        if (!gMap) {
+          gMap = new Map<string, string>();
+          genresByArtist.set(row.artist_id, gMap);
+        }
+        gMap.set(row.genre_name.toLowerCase(), row.genre_name);
+      }
+
+      const seedCentroid = centroidByArtist.get(artistId) ?? [];
+      const seedGenres =
+        genresByArtist.get(artistId) ?? new Map<string, string>();
+
+      const candidateArtistIds = new Set<string>();
+      for (const aid of centroidByArtist.keys()) {
+        if (aid !== artistId) candidateArtistIds.add(aid);
+      }
+      for (const aid of genresByArtist.keys()) {
+        if (aid !== artistId) candidateArtistIds.add(aid);
+      }
+
+      const scored: Array<{
+        artistId: string;
+        similarityScore: number;
+        sharedGenres: string[];
+      }> = [];
+
+      for (const candId of candidateArtistIds) {
+        const candCentroid = centroidByArtist.get(candId) ?? [];
+        const candGenres =
+          genresByArtist.get(candId) ?? new Map<string, string>();
+
+        const sharedGenres: string[] = [];
+        for (const [lower, displayName] of seedGenres) {
+          if (candGenres.has(lower)) {
+            sharedGenres.push(displayName);
+          }
+        }
+
+        const hasBothEmbeddings =
+          seedCentroid.length > 0 && candCentroid.length > 0;
+        const embedSim = hasBothEmbeddings
+          ? computeCosineSimilarity(seedCentroid, candCentroid)
+          : 0;
+
+        const unionSize = new Set([...seedGenres.keys(), ...candGenres.keys()])
+          .size;
+        const genreSim = unionSize > 0 ? sharedGenres.length / unionSize : 0;
+
+        if (!hasBothEmbeddings && sharedGenres.length === 0) {
+          continue;
+        }
+
+        const rawScore = hasBothEmbeddings
+          ? seedGenres.size > 0
+            ? embedSim * 0.85 + genreSim * 0.15
+            : embedSim
+          : 0.35 + genreSim * 0.55;
+
+        scored.push({
+          artistId: candId,
+          similarityScore: Number(Math.min(1, rawScore).toFixed(4)),
+          sharedGenres: sharedGenres.sort((a, b) => a.localeCompare(b)),
+        });
+      }
+
+      scored.sort(
+        (a, b) =>
+          b.similarityScore - a.similarityScore ||
+          b.sharedGenres.length - a.sharedGenres.length ||
+          a.artistId.localeCompare(b.artistId),
+      );
+
+      const topK = scored.slice(0, clampedLimit);
+      const topIds = topK.map((s) => s.artistId);
+      const artistsById = catalog.getArtistsByIds(topIds);
+      const countsMap = catalog.getArtistCountsMap(topIds);
+
+      const items: SimilarArtistItem[] = [];
+      for (const entry of topK) {
+        const artist = artistsById.get(entry.artistId);
+        if (!artist) continue;
+        const counts = countsMap[entry.artistId] ?? {
+          albumCount: 0,
+          trackCount: 0,
+        };
+        items.push({
+          artist,
+          similarityScore: entry.similarityScore,
+          sharedGenres: entry.sharedGenres,
+          albumCount: counts.albumCount,
+          trackCount: counts.trackCount,
+        });
+      }
+
+      return {
+        seedArtist,
+        items,
+      };
+    },
+
+    buildArtistRadio(artistId: string, limit = 25): ArtistRadioResponse {
+      const seedArtist = catalog.getArtistById(artistId);
+      if (!catalog.hasActiveEnabledTracksForArtist(artistId)) {
+        throw new NotFoundError(`Artist ${artistId} not found`);
+      }
+      const clampedLimit = Math.max(1, Math.min(100, limit));
+
+      const artistTracks = catalog.listTracksForArtist(artistId);
+      const artistTrackById = new Map<string, Track>();
+      for (const t of artistTracks) {
+        artistTrackById.set(t.id, t);
+      }
+
+      const artistFeaturesMap = audioFeatures.getByTrackIds(
+        artistTracks.map((t) => t.id),
+      );
+      const centroid = computeAverageEmbedding(
+        artistTracks
+          .map((t) => artistFeaturesMap.get(t.id))
+          .filter(
+            (f): f is TrackAudioFeatures =>
+              f !== undefined &&
+              f.status === 'completed' &&
+              f.embedding.length > 0,
+          )
+          .map((f) => f.embedding),
+      );
+
+      const candidateRows = stmtCache
+        .prepare<
+          [],
+          {
+            track_id: string;
+            primary_artist_id: string | null;
+            embedding_json: string | null;
+          }
+        >(
+          `SELECT
+             t.id AS track_id,
+             t.primary_artist_id,
+             taf.embedding_json
+           FROM tracks t
+           JOIN libraries l ON l.id = t.library_id
+           LEFT JOIN track_audio_features taf
+             ON taf.track_id = t.id AND taf.status = 'completed'
+           WHERE t.deleted_at IS NULL
+             AND l.is_enabled = 1
+           ORDER BY CASE WHEN taf.track_id IS NOT NULL THEN 0 ELSE 1 END ASC, t.created_at DESC
+           LIMIT 500`,
+        )
+        .all();
+
+      const seenIds = new Set<string>();
+      const scored: Array<{
+        trackId: string;
+        primaryArtistId: string | null;
+        similarityScore: number;
+        matchReasons: string[];
+      }> = [];
+
+      for (const t of artistTracks) {
+        seenIds.add(t.id);
+        const feat = artistFeaturesMap.get(t.id);
+        let score = 0.88;
+        if (
+          feat &&
+          feat.status === 'completed' &&
+          centroid.length > 0 &&
+          feat.embedding.length > 0
+        ) {
+          const sim = computeCosineSimilarity(centroid, feat.embedding);
+          score = Number(Math.min(1, sim * 0.8 + 0.16).toFixed(4));
+        }
+        scored.push({
+          trackId: t.id,
+          primaryArtistId: t.primaryArtistId,
+          similarityScore: score,
+          matchReasons: [`Track by ${seedArtist.name}`],
+        });
+      }
+
+      for (const row of candidateRows) {
+        if (seenIds.has(row.track_id)) continue;
+        seenIds.add(row.track_id);
+        const embedding = row.embedding_json
+          ? parseEmbeddingJson(row.embedding_json)
+          : [];
+        if (centroid.length > 0 && embedding.length > 0) {
+          const sim = computeCosineSimilarity(centroid, embedding);
+          scored.push({
+            trackId: row.track_id,
+            primaryArtistId: row.primary_artist_id,
+            similarityScore: Number(Math.min(1, sim * 0.88).toFixed(4)),
+            matchReasons: [`Similar acoustic profile to ${seedArtist.name}`],
+          });
+        } else {
+          scored.push({
+            trackId: row.track_id,
+            primaryArtistId: row.primary_artist_id,
+            similarityScore: 0.55,
+            matchReasons: ['Artist radio catalog blend'],
+          });
+        }
+      }
+
+      scored.sort((a, b) => b.similarityScore - a.similarityScore);
+      const interleaved = interleaveByArtistId(scored, clampedLimit, null);
+
+      const missingIds = interleaved
+        .map((it) => it.trackId)
+        .filter((id) => !artistTrackById.has(id));
+      const externalTracksById =
+        catalog.getActiveEnabledTracksByIds(missingIds);
+
+      const items: RadioTrackItem[] = [];
+      for (const entry of interleaved) {
+        const track =
+          artistTrackById.get(entry.trackId) ??
+          externalTracksById.get(entry.trackId);
+        if (!track) continue;
+        items.push({
+          track,
+          similarityScore: entry.similarityScore,
+          matchReasons: entry.matchReasons,
+        });
+      }
+
+      return {
+        seedArtist,
+        items,
+      };
+    },
+
+    buildGenreRadio(genreId: string, limit = 25): GenreRadioResponse {
+      const seedGenre = stmtCache
+        .prepare<[string, string], Genre>(
+          'SELECT id, name FROM genres WHERE id = ? OR LOWER(name) = LOWER(?) LIMIT 1',
+        )
+        .get(genreId, genreId);
+      if (!seedGenre) {
+        throw new NotFoundError(`Genre ${genreId} not found`);
+      }
+
+      const clampedLimit = Math.max(1, Math.min(100, limit));
+      const candidateRows = stmtCache
+        .prepare<
+          [string],
+          {
+            track_id: string;
+            primary_artist_id: string | null;
+            embedding_json: string | null;
+          }
+        >(
+          `SELECT
+             t.id AS track_id,
+             t.primary_artist_id,
+             taf.embedding_json
+           FROM track_genres tg
+           JOIN tracks t ON t.id = tg.track_id
+           JOIN libraries l ON l.id = t.library_id
+           LEFT JOIN track_audio_features taf
+             ON taf.track_id = t.id AND taf.status = 'completed'
+           WHERE tg.genre_id = ?
+             AND t.deleted_at IS NULL
+             AND l.is_enabled = 1
+           ORDER BY t.created_at DESC
+           LIMIT 500`,
+        )
+        .all(seedGenre.id);
+
+      const embeddings: number[][] = [];
+      const parsedRows = candidateRows.map((row) => {
+        const embedding = row.embedding_json
+          ? parseEmbeddingJson(row.embedding_json)
+          : [];
+        if (embedding.length > 0) {
+          embeddings.push(embedding);
+        }
+        return {
+          trackId: row.track_id,
+          primaryArtistId: row.primary_artist_id,
+          embedding,
+        };
+      });
+
+      const centroid = computeAverageEmbedding(embeddings);
+      const scored = parsedRows.map((row) => {
+        const score =
+          centroid.length > 0 && row.embedding.length > 0
+            ? Number(
+                Math.min(
+                  1,
+                  computeCosineSimilarity(centroid, row.embedding) * 0.85 +
+                    0.12,
+                ).toFixed(4),
+              )
+            : 0.78;
+        return {
+          trackId: row.trackId,
+          primaryArtistId: row.primaryArtistId,
+          similarityScore: score,
+          matchReasons: [`Genre: ${seedGenre.name}`],
+        };
+      });
+
+      scored.sort((a, b) => b.similarityScore - a.similarityScore);
+      const interleaved = interleaveByArtistId(scored, clampedLimit, null);
+      const tracksById = catalog.getActiveEnabledTracksByIds(
+        interleaved.map((it) => it.trackId),
+      );
+
+      const items: RadioTrackItem[] = [];
+      for (const entry of interleaved) {
+        const track = tracksById.get(entry.trackId);
+        if (!track) continue;
+        items.push({
+          track,
+          similarityScore: entry.similarityScore,
+          matchReasons: entry.matchReasons,
+        });
+      }
+
+      return {
+        seedGenre,
+        items,
+      };
+    },
+
+    buildDecadeRadio(decade: number, limit = 25): DecadeRadioResponse {
+      if (!Number.isFinite(decade)) {
+        throw new ValidationError('Invalid decade');
+      }
+      const normalizedDecade = Math.floor(decade / 10) * 10;
+      if (normalizedDecade < 1800 || normalizedDecade > 2100) {
+        throw new ValidationError('Decade must be between 1800 and 2100');
+      }
+      const startYear = normalizedDecade;
+      const endYear = normalizedDecade + 9;
+      const clampedLimit = Math.max(1, Math.min(100, limit));
+
+      const candidateRows = stmtCache
+        .prepare<
+          [number, number],
+          {
+            track_id: string;
+            primary_artist_id: string | null;
+            release_year: number;
+            embedding_json: string | null;
+          }
+        >(
+          `SELECT
+             t.id AS track_id,
+             t.primary_artist_id,
+             al.release_year,
+             taf.embedding_json
+           FROM tracks t
+           JOIN libraries l ON l.id = t.library_id
+           JOIN albums al ON al.id = t.album_id
+           LEFT JOIN track_audio_features taf
+             ON taf.track_id = t.id AND taf.status = 'completed'
+           WHERE t.deleted_at IS NULL
+             AND l.is_enabled = 1
+             AND al.release_year BETWEEN ? AND ?
+           ORDER BY al.release_year ASC, t.created_at DESC
+           LIMIT 500`,
+        )
+        .all(startYear, endYear);
+
+      const embeddings: number[][] = [];
+      const parsedRows = candidateRows.map((row) => {
+        const embedding = row.embedding_json
+          ? parseEmbeddingJson(row.embedding_json)
+          : [];
+        if (embedding.length > 0) {
+          embeddings.push(embedding);
+        }
+        return {
+          trackId: row.track_id,
+          primaryArtistId: row.primary_artist_id,
+          releaseYear: row.release_year,
+          embedding,
+        };
+      });
+
+      const centroid = computeAverageEmbedding(embeddings);
+      const scored = parsedRows.map((row) => {
+        const score =
+          centroid.length > 0 && row.embedding.length > 0
+            ? Number(
+                Math.min(
+                  1,
+                  computeCosineSimilarity(centroid, row.embedding) * 0.85 +
+                    0.12,
+                ).toFixed(4),
+              )
+            : 0.8;
+        return {
+          trackId: row.trackId,
+          primaryArtistId: row.primaryArtistId,
+          similarityScore: score,
+          matchReasons: [
+            `From the ${String(normalizedDecade)}s (${String(row.releaseYear)})`,
+          ],
+        };
+      });
+
+      scored.sort((a, b) => b.similarityScore - a.similarityScore);
+      const interleaved = interleaveByArtistId(scored, clampedLimit, null);
+      const tracksById = catalog.getActiveEnabledTracksByIds(
+        interleaved.map((it) => it.trackId),
+      );
+
+      const items: RadioTrackItem[] = [];
+      for (const entry of interleaved) {
+        const track = tracksById.get(entry.trackId);
+        if (!track) continue;
+        items.push({
+          track,
+          similarityScore: entry.similarityScore,
+          matchReasons: entry.matchReasons,
+        });
+      }
+
+      return {
+        decade: normalizedDecade,
+        items,
+      };
+    },
+
+    buildSonicJourney(
+      startTrackId: string,
+      endTrackId: string,
+      steps = 10,
+    ): SonicJourneyResponse {
+      const startTrack = catalog.getActiveEnabledTrackById(startTrackId);
+      const endTrack = catalog.getActiveEnabledTrackById(endTrackId);
+      const clampedSteps = Math.max(2, Math.min(30, Math.round(steps)));
+
+      if (startTrack.id === endTrack.id) {
+        return {
+          startTrack,
+          endTrack,
+          items: [
+            {
+              track: startTrack,
+              similarityScore: 1,
+              matchReasons: ['Journey start & destination'],
+            },
+          ],
+        };
+      }
+
+      const startFeat = audioFeatures.getByTrackId(startTrack.id);
+      const endFeat = audioFeatures.getByTrackId(endTrack.id);
+      const hasAnalyzedEndpoints =
+        startFeat?.status === 'completed' &&
+        endFeat?.status === 'completed' &&
+        startFeat.embedding.length > 0 &&
+        endFeat.embedding.length > 0 &&
+        startFeat.embedding.length === endFeat.embedding.length;
+
+      const intermediateCount = clampedSteps - 2;
+      const intermediatePicked: Array<{
+        trackId: string;
+        similarityScore: number;
+        matchReasons: string[];
+      }> = [];
+
+      if (hasAnalyzedEndpoints && intermediateCount > 0) {
+        const candidateRows = stmtCache
+          .prepare<
+            [string, string],
+            { track_id: string; embedding_json: string }
+          >(
+            `SELECT taf.track_id, taf.embedding_json
+             FROM track_audio_features taf
+             JOIN tracks t ON t.id = taf.track_id
+             JOIN libraries l ON l.id = t.library_id
+             WHERE taf.status = 'completed'
+               AND t.deleted_at IS NULL
+               AND l.is_enabled = 1
+               AND taf.track_id != ?
+               AND taf.track_id != ?`,
+          )
+          .all(startTrack.id, endTrack.id);
+
+        const candidates = candidateRows
+          .map((r) => ({
+            trackId: r.track_id,
+            embedding: parseEmbeddingJson(r.embedding_json),
+          }))
+          .filter((c) => c.embedding.length === startFeat.embedding.length);
+
+        const visited = new Set<string>([startTrack.id, endTrack.id]);
+        const dim = startFeat.embedding.length;
+
+        for (let step = 1; step <= intermediateCount; step += 1) {
+          const alpha = step / (clampedSteps - 1);
+          const rawTarget = new Array<number>(dim);
+          let normSq = 0;
+          for (let d = 0; d < dim; d += 1) {
+            const val =
+              (1 - alpha) * (startFeat.embedding[d] ?? 0) +
+              alpha * (endFeat.embedding[d] ?? 0);
+            rawTarget[d] = val;
+            normSq += val * val;
+          }
+          const norm = Math.sqrt(normSq);
+          const targetVec =
+            norm > 1e-12 ? rawTarget.map((v) => v / norm) : rawTarget;
+
+          let bestCand: { trackId: string; score: number } | null = null;
+          for (const cand of candidates) {
+            if (visited.has(cand.trackId)) continue;
+            const score = computeCosineSimilarity(targetVec, cand.embedding);
+            if (!bestCand || score > bestCand.score) {
+              bestCand = { trackId: cand.trackId, score };
+            }
+          }
+
+          if (!bestCand) break;
+          visited.add(bestCand.trackId);
+          intermediatePicked.push({
+            trackId: bestCand.trackId,
+            similarityScore: Number(bestCand.score.toFixed(4)),
+            matchReasons: [
+              `Sonic bridge (${String(Math.round(alpha * 100))}% toward destination)`,
+            ],
+          });
+        }
+      } else if (intermediateCount > 0) {
+        const fallbackRows = stmtCache
+          .prepare<[string, string, string, string, number], { id: string }>(
+            `SELECT t.id
+             FROM tracks t
+             JOIN libraries l ON l.id = t.library_id
+             WHERE t.deleted_at IS NULL
+               AND l.is_enabled = 1
+               AND t.id != ?
+               AND t.id != ?
+             ORDER BY CASE
+               WHEN t.primary_artist_id IN (?, ?) THEN 0
+               ELSE 1
+             END ASC, t.created_at DESC
+             LIMIT ?`,
+          )
+          .all(
+            startTrack.id,
+            endTrack.id,
+            startTrack.primaryArtistId ?? '',
+            endTrack.primaryArtistId ?? '',
+            intermediateCount,
+          );
+
+        fallbackRows.forEach((row, idx) => {
+          const alpha = (idx + 1) / (fallbackRows.length + 1);
+          intermediatePicked.push({
+            trackId: row.id,
+            similarityScore: Number(
+              (0.7 - Math.abs(0.5 - alpha) * 0.2).toFixed(4),
+            ),
+            matchReasons: ['Catalog sonic journey fallback'],
+          });
+        });
+      }
+
+      const intermediateTracksById = catalog.getActiveEnabledTracksByIds(
+        intermediatePicked.map((p) => p.trackId),
+      );
+
+      const items: RadioTrackItem[] = [
+        {
+          track: startTrack,
+          similarityScore: 1,
+          matchReasons: ['Journey start'],
+        },
+      ];
+      for (const picked of intermediatePicked) {
+        const track = intermediateTracksById.get(picked.trackId);
+        if (track) {
+          items.push({
+            track,
+            similarityScore: picked.similarityScore,
+            matchReasons: picked.matchReasons,
+          });
+        }
+      }
+      items.push({
+        track: endTrack,
+        similarityScore: 1,
+        matchReasons: ['Journey destination'],
+      });
+
+      return {
+        startTrack,
+        endTrack,
+        items,
+      };
+    },
+
+    getDiscoveryHubs(
+      userId: string,
+      libraryId?: string,
+    ): DiscoveryHubsResponse {
+      const recentlyAddedAlbums = catalog.listAlbums({
+        libraryId,
+        sortBy: 'recent',
+        limit: 12,
+      });
+
+      const libFilter = libraryId ? ' AND t.library_id = ?' : '';
+      const mostPlayedParams: string[] = [userId];
+      if (libraryId) {
+        mostPlayedParams.push(libraryId);
+      }
+      const mostPlayedRows = db
+        .prepare<string[], TrackRow>(
+          `SELECT t.*
+           FROM play_history ph
+           JOIN tracks t ON t.id = ph.track_id
+           JOIN libraries l ON l.id = t.library_id
+           WHERE ph.user_id = ?
+             AND t.deleted_at IS NULL
+             AND l.is_enabled = 1${libFilter}
+           GROUP BY t.id
+           ORDER BY COUNT(*) DESC, MAX(ph.played_at) DESC
+           LIMIT 12`,
+        )
+        .all(...mostPlayedParams);
+      const mostPlayedTracks = mostPlayedRows.map(mapTrackRow);
+
+      const staleThresholdIso = new Date(
+        Date.now() - 14 * 86_400_000,
+      ).toISOString();
+      const forgottenParams: string[] = [userId, staleThresholdIso];
+      if (libraryId) {
+        forgottenParams.push(libraryId);
+      }
+      const forgottenRows = db
+        .prepare<string[], TrackRow>(
+          `SELECT t.*
+           FROM play_history ph
+           JOIN tracks t ON t.id = ph.track_id
+           JOIN libraries l ON l.id = t.library_id
+           WHERE ph.user_id = ?
+             AND t.deleted_at IS NULL
+             AND l.is_enabled = 1${libFilter}
+           GROUP BY t.id
+           HAVING MAX(ph.played_at) < ?
+           ORDER BY MAX(ph.played_at) ASC, COUNT(*) DESC
+           LIMIT 12`,
+        )
+        .all(...forgottenParams);
+
+      const forgottenGems = forgottenRows.map(mapTrackRow);
+      if (forgottenGems.length < 12) {
+        const excludeIds = new Set<string>([
+          ...mostPlayedTracks.map((t) => t.id),
+          ...forgottenGems.map((t) => t.id),
+        ]);
+        const unplayedParams: string[] = [userId];
+        if (libraryId) {
+          unplayedParams.push(libraryId);
+        }
+        const unplayedRows = db
+          .prepare<string[], TrackRow>(
+            `SELECT t.*
+             FROM tracks t
+             JOIN libraries l ON l.id = t.library_id
+             WHERE t.deleted_at IS NULL
+               AND l.is_enabled = 1${libFilter}
+               AND NOT EXISTS (
+                 SELECT 1 FROM play_history ph
+                 WHERE ph.user_id = ? AND ph.track_id = t.id
+               )
+             ORDER BY t.created_at ASC
+             LIMIT 24`,
+          )
+          .all(...unplayedParams);
+        for (const row of unplayedRows) {
+          if (forgottenGems.length >= 12) break;
+          if (!excludeIds.has(row.id)) {
+            excludeIds.add(row.id);
+            forgottenGems.push(mapTrackRow(row));
+          }
+        }
+      }
+
+      const moodDefinitions: Array<{
+        id: string;
+        label: string;
+        description: string;
+        whereSql: string;
+        orderSql: string;
+      }> = [
+        {
+          id: 'energetic',
+          label: 'Energiegeladen & Tanzbar',
+          description: 'Hohe Energie und treibender Rhythmus',
+          whereSql: 'taf.energy >= 0.68 AND taf.danceability >= 0.58',
+          orderSql: '(taf.energy + taf.danceability) DESC',
+        },
+        {
+          id: 'chill',
+          label: 'Ruhig & Entspannt',
+          description: 'Sanfte Akustik und niedrige Intensität',
+          whereSql: 'taf.energy <= 0.45',
+          orderSql: 'taf.energy ASC',
+        },
+        {
+          id: 'upbeat',
+          label: 'Positiv & Hell',
+          description: 'Fröhliche Stimmung und hohe Valenz',
+          whereSql: 'taf.valence >= 0.65',
+          orderSql: 'taf.valence DESC',
+        },
+        {
+          id: 'melancholic',
+          label: 'Tiefgründig & Melancholisch',
+          description: 'Ruhige, nachdenkliche Klangfarben',
+          whereSql: 'taf.valence <= 0.35',
+          orderSql: 'taf.valence ASC',
+        },
+      ];
+
+      const moodHubs: DiscoveryMoodHub[] = [];
+      for (const mood of moodDefinitions) {
+        const moodParams: string[] = [];
+        if (libraryId) {
+          moodParams.push(libraryId);
+        }
+        const countRow = db
+          .prepare<string[], { cnt: number }>(
+            `SELECT COUNT(*) AS cnt
+             FROM tracks t
+             JOIN libraries l ON l.id = t.library_id
+             JOIN track_audio_features taf ON taf.track_id = t.id
+             WHERE t.deleted_at IS NULL
+               AND l.is_enabled = 1
+               AND taf.status = 'completed'
+               AND ${mood.whereSql}${libFilter}`,
+          )
+          .get(...moodParams);
+        const trackCount = countRow?.cnt ?? 0;
+        if (trackCount === 0) continue;
+
+        const moodTrackRows = db
+          .prepare<string[], TrackRow>(
+            `SELECT t.*
+             FROM tracks t
+             JOIN libraries l ON l.id = t.library_id
+             JOIN track_audio_features taf ON taf.track_id = t.id
+             WHERE t.deleted_at IS NULL
+               AND l.is_enabled = 1
+               AND taf.status = 'completed'
+               AND ${mood.whereSql}${libFilter}
+             ORDER BY ${mood.orderSql}
+             LIMIT 10`,
+          )
+          .all(...moodParams);
+
+        moodHubs.push({
+          id: mood.id,
+          label: mood.label,
+          description: mood.description,
+          trackCount,
+          tracks: moodTrackRows.map(mapTrackRow),
+        });
+      }
+
+      const decadeParams: string[] = [];
+      if (libraryId) {
+        decadeParams.push(libraryId);
+      }
+      const decadeRows = db
+        .prepare<
+          string[],
+          { decade: number; album_count: number; track_count: number }
+        >(
+          `SELECT
+             (CAST(al.release_year / 10 AS INTEGER) * 10) AS decade,
+             COUNT(DISTINCT al.id) AS album_count,
+             COUNT(DISTINCT t.id) AS track_count
+           FROM tracks t
+           JOIN libraries l ON l.id = t.library_id
+           JOIN albums al ON al.id = t.album_id
+           WHERE t.deleted_at IS NULL
+             AND l.is_enabled = 1
+             AND al.release_year IS NOT NULL
+             AND al.release_year >= 1800
+             AND al.release_year <= 2100${libFilter}
+           GROUP BY decade
+           ORDER BY decade DESC`,
+        )
+        .all(...decadeParams);
+
+      const decades: DiscoveryDecadeHub[] = decadeRows.map((r) => ({
+        decade: r.decade,
+        label: `${String(r.decade)}s`,
+        albumCount: r.album_count,
+        trackCount: r.track_count,
+      }));
+
+      const genres = catalog.listGenresWithCounts(libraryId);
+
+      const collectionRows = stmtCache
+        .prepare<[string], CollectionRow>(
+          `SELECT
+             c.*,
+             COUNT(ci.id) AS item_count
+           FROM collections c
+           LEFT JOIN collection_items ci ON ci.collection_id = c.id
+           WHERE c.owner_user_id = ? OR c.is_public = 1
+           GROUP BY c.id
+           ORDER BY c.updated_at DESC, c.created_at DESC
+           LIMIT 20`,
+        )
+        .all(userId);
+      const collections: Collection[] = collectionRows.map(mapCollectionRow);
+
+      return {
+        recentlyAddedAlbums,
+        mostPlayedTracks,
+        forgottenGems,
+        moodHubs,
+        decades,
+        genres,
+        collections,
       };
     },
   };
@@ -1499,7 +2683,9 @@ export function createDiscoveryRepositories(
 
       const sql = `
         SELECT
-          t.*,
+          t.id,
+          t.title,
+          t.created_at,
           al.title AS join_album_title,
           al.release_year AS join_release_year,
           ar.name AS join_artist_name,
@@ -1530,7 +2716,10 @@ export function createDiscoveryRepositories(
         WHERE ${hardWhereClauses.join(' AND ')}
       `;
 
-      type CandidateJoinedRow = TrackRow & {
+      interface CandidateJoinedRow {
+        id: string;
+        title: string;
+        created_at: string;
         join_album_title: string | null;
         join_release_year: number | null;
         join_artist_name: string | null;
@@ -1542,7 +2731,7 @@ export function createDiscoveryRepositories(
         join_danceability: number | null;
         join_valence: number | null;
         join_acousticness: number | null;
-      };
+      }
 
       const candidateRows = db
         .prepare(sql)
@@ -1554,8 +2743,8 @@ export function createDiscoveryRepositories(
 
       // Preload genres and artist credits per track using parameterized queries
       const genreByTrack = new Map<string, string[]>();
-      const allTrackGenres = db
-        .prepare(
+      const allTrackGenres = stmtCache
+        .prepare<[], { track_id: string; name: string }>(
           `SELECT tg.track_id, g.name
            FROM track_genres tg
            INNER JOIN genres g ON g.id = tg.genre_id
@@ -1563,7 +2752,7 @@ export function createDiscoveryRepositories(
            INNER JOIN libraries l ON l.id = t.library_id
            WHERE t.deleted_at IS NULL AND l.is_enabled = 1`,
         )
-        .all() as Array<{ track_id: string; name: string }>;
+        .all();
       for (const row of allTrackGenres) {
         const list = genreByTrack.get(row.track_id) ?? [];
         list.push(row.name.toLowerCase());
@@ -1571,8 +2760,8 @@ export function createDiscoveryRepositories(
       }
 
       const artistsByTrack = new Map<string, string[]>();
-      const allTrackArtists = db
-        .prepare(
+      const allTrackArtists = stmtCache
+        .prepare<[], { track_id: string; name: string }>(
           `SELECT ta.track_id, ar.name
            FROM track_artists ta
            INNER JOIN artists ar ON ar.id = ta.artist_id
@@ -1580,7 +2769,7 @@ export function createDiscoveryRepositories(
            INNER JOIN libraries l ON l.id = t.library_id
            WHERE t.deleted_at IS NULL AND l.is_enabled = 1`,
         )
-        .all() as Array<{ track_id: string; name: string }>;
+        .all();
       for (const row of allTrackArtists) {
         const list = artistsByTrack.get(row.track_id) ?? [];
         list.push(row.name.toLowerCase());
@@ -1595,16 +2784,14 @@ export function createDiscoveryRepositories(
 
       interface ScoredCandidate {
         row: CandidateJoinedRow;
-        track: Track;
         textScore: number;
         acousticScore: number;
         totalScore: number;
       }
 
       const scored: ScoredCandidate[] = candidateRows.map((row) => {
-        const track = mapTrackRow(row);
         const trackGenres = genreByTrack.get(row.id) ?? [];
-        const trackArtists = artistsByTrack.get(row.id) ?? [];
+        const trackArtists = [...(artistsByTrack.get(row.id) ?? [])];
         if (row.join_artist_name) {
           trackArtists.push(row.join_artist_name.toLowerCase());
         }
@@ -1705,7 +2892,6 @@ export function createDiscoveryRepositories(
 
         return {
           row,
-          track,
           textScore,
           acousticScore: normalizedAcoustic,
           totalScore: textScore + normalizedAcoustic * 2.0 + userAffinityBoost,
@@ -1741,14 +2927,25 @@ export function createDiscoveryRepositories(
               (b.row.join_release_year ?? 0) - (a.row.join_release_year ?? 0)
             );
           case 'title_asc':
-            return a.track.title.localeCompare(b.track.title);
+            return a.row.title.localeCompare(b.row.title);
           case 'recently_added':
           default:
-            return b.track.createdAt.localeCompare(a.track.createdAt);
+            return b.row.created_at.localeCompare(a.row.created_at);
         }
       });
 
-      return finalPool.slice(0, query.limit).map((item) => item.track);
+      const topWinnerIds = finalPool
+        .slice(0, query.limit)
+        .map((item) => item.row.id);
+      const hydratedById = catalog.getActiveEnabledTracksByIds(topWinnerIds);
+      const result: Track[] = [];
+      for (const id of topWinnerIds) {
+        const track = hydratedById.get(id);
+        if (track) {
+          result.push(track);
+        }
+      }
+      return result;
     },
   };
   return {

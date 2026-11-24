@@ -763,3 +763,95 @@ export const AudioPresetsListResponseSchema = z.object({
 export type AudioPresetsListResponse = z.infer<
   typeof AudioPresetsListResponseSchema
 >;
+
+export const TEN_BAND_EQ_FREQUENCIES = [
+  32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000,
+] as const;
+
+export const TenBandEqStateSchema = z.object({
+  enabled: z.boolean(),
+  preampDb: z.number().min(-12).max(12),
+  bands: z.array(z.number().min(-12).max(12)).length(10),
+});
+export type TenBandEqState = z.infer<typeof TenBandEqStateSchema>;
+
+export interface BuiltInTenBandEqPreset {
+  id: string;
+  label: string;
+  preampDb: number;
+  bands: readonly [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+}
+
+export const BUILT_IN_TEN_BAND_EQ_PRESETS: readonly BuiltInTenBandEqPreset[] = [
+  {
+    id: 'flat',
+    label: 'Neutral (Flat)',
+    preampDb: 0,
+    bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  },
+  {
+    id: 'studio-reference',
+    label: 'Studio-Referenz',
+    preampDb: -0.5,
+    bands: [1, 0.5, 0, -0.5, 0, 0.5, 1, 1.5, 1, 0.5],
+  },
+  {
+    id: 'bass-punch',
+    label: 'Bass-Fundament',
+    preampDb: -2,
+    bands: [5.5, 4.5, 3, 1.5, 0, -0.5, 0, 1, 1.5, 1],
+  },
+  {
+    id: 'vocal-clarity',
+    label: 'Stimmen-Klarheit',
+    preampDb: -1,
+    bands: [-2, -1.5, -0.5, 1, 2.5, 3.5, 3, 2, 0.5, 0],
+  },
+  {
+    id: 'late-night',
+    label: 'Nacht-Modus',
+    preampDb: -1,
+    bands: [3, 2.5, 1, 0, -1, -1, 0, 1.5, 2.5, 2],
+  },
+  {
+    id: 'acoustic',
+    label: 'Akustik & Warm',
+    preampDb: -1,
+    bands: [2.5, 2, 1.5, 0.5, 1, 1.5, 2, 2.5, 2, 1.5],
+  },
+  {
+    id: 'electronic',
+    label: 'Electronic / Club',
+    preampDb: -2,
+    bands: [4.5, 4, 1.5, 0, -1.5, 1, 1.5, 2.5, 4, 4.5],
+  },
+  {
+    id: 'rock',
+    label: 'Rock & Gitarre',
+    preampDb: -1.5,
+    bands: [3.5, 2.5, -1, -2, -1, 1.5, 3, 3.5, 3, 2.5],
+  },
+  {
+    id: 'classical',
+    label: 'Klassik & Orchester',
+    preampDb: -0.5,
+    bands: [2, 1.5, 0.5, 0, -0.5, 0, 1, 2, 2.5, 3],
+  },
+  {
+    id: 'jazz',
+    label: 'Jazz & Lounge',
+    preampDb: -1,
+    bands: [2.5, 2, 1, 1.5, -1, -1, 0, 1.5, 2.5, 3],
+  },
+];

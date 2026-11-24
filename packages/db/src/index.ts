@@ -6,6 +6,32 @@ import { DatabaseError, ValidationError } from '@sonora/core';
 
 export type SqliteDatabase = Database.Database;
 
+export interface StatementCache {
+  prepare<
+    BindParams extends unknown[] | Record<string, unknown> = unknown[],
+    Result = unknown,
+  >(
+    sql: string,
+  ): Database.Statement<BindParams, Result>;
+}
+
+export function createStatementCache(db: SqliteDatabase): StatementCache {
+  const cache = new Map<string, Database.Statement>();
+  return {
+    prepare<
+      BindParams extends unknown[] | Record<string, unknown> = unknown[],
+      Result = unknown,
+    >(sql: string): Database.Statement<BindParams, Result> {
+      let stmt = cache.get(sql);
+      if (!stmt) {
+        stmt = db.prepare(sql);
+        cache.set(sql, stmt);
+      }
+      return stmt as Database.Statement<BindParams, Result>;
+    },
+  };
+}
+
 export interface MigrationRecord {
   id: number;
   name: string;
@@ -45,6 +71,12 @@ export function createDatabase(dbPath: string): SqliteDatabase {
     db.pragma('journal_mode = WAL');
     db.pragma('busy_timeout = 5000');
     db.pragma('foreign_keys = ON');
+    db.pragma('synchronous = NORMAL');
+    db.pragma('temp_store = MEMORY');
+    db.pragma('cache_size = -32000');
+    if (validatedPath !== ':memory:') {
+      db.pragma('mmap_size = 134217728');
+    }
     return db;
   } catch (err) {
     throw new DatabaseError('Failed to open SQLite database', { cause: err });
@@ -141,17 +173,30 @@ export function checkDatabaseHealth(db: SqliteDatabase): boolean {
 }
 
 export {
+  type AddCollectionItemInput,
   type AlbumArtistCreditInput,
   type AlbumListFilterOptions,
   type AppendAuditLogInput,
   type ArtistListFilterOptions,
+  type CollectionItemRow,
+  type CollectionRow,
   type CreateApiKeyInput,
+  type CreateCollectionInput,
   type CreateInvitationInput,
   type CreateLibraryInput,
   type CreatePlaylistInput,
+  createRepositories,
   type CreateSessionInput,
   type CreateUserInput,
-  createRepositories,
+  type CreateWebhookInput,
+  type EnrichTrackArtistCreditInput,
+  type EnrichTrackMetadataInput,
+  mapCollectionItemRow,
+  mapCollectionRow,
+  mapWebhookRow,
+  parseEmbeddingJson,
+  parseJsonObject,
+  parseStringArrayJson,
   type RecordPlayInput,
   type ServerMetricsSummary,
   type SonoraRepositories,
@@ -159,9 +204,17 @@ export {
   type StartScanRunInput,
   type TrackArtistCreditInput,
   type TrackListFilterOptions,
+  type TrackScanIndexEntry,
+  type UpdateAlbumMetadataInput,
+  type UpdateArtistMetadataInput,
+  type UpdateCollectionInput,
   type UpdateScanRunStatsInput,
+  type UpdateTrackMetadataInput,
+  type UpdateWebhookInput,
   type UpsertAlbumInput,
   type UpsertArtistInput,
+  type UpsertSkeletonTrackInput,
   type UpsertTrackAudioFeaturesInput,
   type UpsertTrackInput,
+  type WebhookRow,
 } from './repositories.js';

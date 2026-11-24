@@ -3,8 +3,15 @@ import { MAX_JAM_QUEUE_ITEMS } from './constants.js';
 import {
   AiPlaylistTranslationSchema,
   AlbumArtistCreditSchema,
+  AlbumReleaseTypeSchema,
   AlbumSchema,
   ArtistSchema,
+  AudioCodecSchema,
+  CodecSummarySchema,
+  CollectionEntityTypeSchema,
+  CollectionItemSchema,
+  CollectionSchema,
+  EnrichmentStatusSchema,
   FavoriteEntityTypeSchema,
   FavoriteSchema,
   GenreSchema,
@@ -12,13 +19,13 @@ import {
   JamRoleSchema,
   JamSessionSchema,
   JamSuggestionSchema,
-  LibrarySchema,
   PartyGuestEntrySchema,
   PartyPermissionsSchema,
   PartyQueueModeSchema,
   PlayHistoryEntrySchema,
   PlaylistSchema,
   PlaylistTrackEntrySchema,
+  PublicLibrarySummarySchema,
   ScrobbleQueueItemSchema,
   SmartPlaylistRulesSchema,
   SmartPlaylistSchema,
@@ -27,8 +34,12 @@ import {
   TrackAudioFeaturesSchema,
   TrackLyricsSchema,
   TrackSchema,
+  type UserLibraryAccessMode,
+  UserLibraryAccessModeSchema,
   UserScrobbleSettingsSchema,
   UserTrackRatingSchema,
+  WebhookEventTypeSchema,
+  WebhookSchema,
 } from './domain.js';
 import { ValidationError } from './errors.js';
 
@@ -85,6 +96,7 @@ export type CatalogSortBy = z.infer<typeof CatalogSortBySchema>;
 export const ArtistsListQuerySchema = CursorPaginationQuerySchema.extend({
   libraryId: z.string().trim().min(1).optional(),
   q: z.string().trim().max(200).optional(),
+  codec: AudioCodecSchema.optional(),
   sortBy: CatalogSortBySchema.optional().default('alphabetical'),
 });
 export type ArtistsListQuery = z.infer<typeof ArtistsListQuerySchema>;
@@ -95,6 +107,8 @@ export const AlbumsListQuerySchema = CursorPaginationQuerySchema.extend({
   libraryId: z.string().trim().min(1).optional(),
   q: z.string().trim().max(200).optional(),
   year: z.coerce.number().int().min(1800).max(2100).optional(),
+  releaseType: AlbumReleaseTypeSchema.optional(),
+  codec: AudioCodecSchema.optional(),
   isCompilation: z
     .enum(['true', 'false', '1', '0'])
     .optional()
@@ -111,6 +125,7 @@ export const TracksListQuerySchema = CursorPaginationQuerySchema.extend({
   genreId: z.string().trim().min(1).optional(),
   libraryId: z.string().trim().min(1).optional(),
   q: z.string().trim().max(200).optional(),
+  codec: AudioCodecSchema.optional(),
   sortBy: CatalogSortBySchema.optional().default('default'),
 });
 export type TracksListQuery = z.infer<typeof TracksListQuerySchema>;
@@ -261,10 +276,7 @@ export const UpdateLibraryRequestSchema = z
   );
 export type UpdateLibraryRequest = z.infer<typeof UpdateLibraryRequestSchema>;
 
-export const LibraryPublicSummarySchema = LibrarySchema.extend({
-  trackCount: z.number().int().nonnegative(),
-  albumCount: z.number().int().nonnegative(),
-});
+export const LibraryPublicSummarySchema = PublicLibrarySummarySchema;
 export type LibraryPublicSummary = z.infer<typeof LibraryPublicSummarySchema>;
 
 export const FsMountRootSchema = z.object({
@@ -946,3 +958,270 @@ export const RenderTrackQuerySchema = z.object({
   apiKey: z.string().optional(),
 });
 export type RenderTrackQuery = z.infer<typeof RenderTrackQuerySchema>;
+
+export const CreateCollectionRequestSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  description: z.string().trim().max(1000).nullable().optional(),
+  isPublic: z.boolean().optional().default(true),
+});
+export type CreateCollectionRequest = z.infer<
+  typeof CreateCollectionRequestSchema
+>;
+
+export const UpdateCollectionRequestSchema = z.object({
+  name: z.string().trim().min(1).max(120).optional(),
+  description: z.string().trim().max(1000).nullable().optional(),
+  isPublic: z.boolean().optional(),
+});
+export type UpdateCollectionRequest = z.infer<
+  typeof UpdateCollectionRequestSchema
+>;
+
+export const AddCollectionItemRequestSchema = z.object({
+  entityType: CollectionEntityTypeSchema,
+  entityId: z.string().trim().min(1),
+});
+export type AddCollectionItemRequest = z.infer<
+  typeof AddCollectionItemRequestSchema
+>;
+
+export const ReorderCollectionItemsRequestSchema = z.object({
+  itemIds: z.array(z.string().min(1)),
+});
+export type ReorderCollectionItemsRequest = z.infer<
+  typeof ReorderCollectionItemsRequestSchema
+>;
+
+export const CollectionDetailItemSchema = z.object({
+  item: CollectionItemSchema,
+  album: AlbumSchema.nullable().optional(),
+  artist: ArtistSchema.nullable().optional(),
+  track: TrackSchema.nullable().optional(),
+});
+export type CollectionDetailItem = z.infer<typeof CollectionDetailItemSchema>;
+
+export const CollectionDetailResponseSchema = z.object({
+  collection: CollectionSchema,
+  items: z.array(CollectionDetailItemSchema),
+});
+export type CollectionDetailResponse = z.infer<
+  typeof CollectionDetailResponseSchema
+>;
+
+export const UpdateTrackMetadataRequestSchema = z.object({
+  title: z.string().trim().min(1).max(300).optional(),
+  albumTitle: z.string().trim().min(1).max(300).optional(),
+  artistName: z.string().trim().min(1).max(300).optional(),
+  trackNumber: z.number().int().min(1).max(9999).nullable().optional(),
+  discNumber: z.number().int().min(1).max(999).optional(),
+  releaseYear: z.number().int().min(1800).max(2100).nullable().optional(),
+  genres: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
+  lockedFields: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
+});
+export type UpdateTrackMetadataRequest = z.infer<
+  typeof UpdateTrackMetadataRequestSchema
+>;
+
+export const UpdateAlbumMetadataRequestSchema = z.object({
+  title: z.string().trim().min(1).max(300).optional(),
+  sortTitle: z.string().trim().max(300).nullable().optional(),
+  releaseYear: z.number().int().min(1800).max(2100).nullable().optional(),
+  releaseType: AlbumReleaseTypeSchema.optional(),
+  isCompilation: z.boolean().optional(),
+  lockedFields: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
+});
+export type UpdateAlbumMetadataRequest = z.infer<
+  typeof UpdateAlbumMetadataRequestSchema
+>;
+
+export const UpdateArtistMetadataRequestSchema = z.object({
+  name: z.string().trim().min(1).max(300).optional(),
+  sortName: z.string().trim().max(300).nullable().optional(),
+  bio: z.string().trim().max(4000).nullable().optional(),
+  lockedFields: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
+});
+export type UpdateArtistMetadataRequest = z.infer<
+  typeof UpdateArtistMetadataRequestSchema
+>;
+
+export const SimilarArtistItemSchema = z.object({
+  artist: ArtistSchema,
+  similarityScore: z.number().min(0).max(1),
+  sharedGenres: z.array(z.string()),
+  albumCount: z.number().int().nonnegative(),
+  trackCount: z.number().int().nonnegative(),
+});
+export type SimilarArtistItem = z.infer<typeof SimilarArtistItemSchema>;
+
+export const SimilarArtistsResponseSchema = z.object({
+  seedArtist: ArtistSchema,
+  items: z.array(SimilarArtistItemSchema),
+});
+export type SimilarArtistsResponse = z.infer<
+  typeof SimilarArtistsResponseSchema
+>;
+
+export const ArtistRadioResponseSchema = z.object({
+  seedArtist: ArtistSchema,
+  items: z.array(RadioTrackItemSchema),
+});
+export type ArtistRadioResponse = z.infer<typeof ArtistRadioResponseSchema>;
+
+export const GenreRadioResponseSchema = z.object({
+  seedGenre: GenreSchema,
+  items: z.array(RadioTrackItemSchema),
+});
+export type GenreRadioResponse = z.infer<typeof GenreRadioResponseSchema>;
+
+export const DecadeRadioResponseSchema = z.object({
+  decade: z.number().int().min(1800).max(2100),
+  items: z.array(RadioTrackItemSchema),
+});
+export type DecadeRadioResponse = z.infer<typeof DecadeRadioResponseSchema>;
+
+export const SonicJourneyRequestSchema = z.object({
+  startTrackId: z.string().trim().min(1),
+  endTrackId: z.string().trim().min(1),
+  steps: z.number().int().min(3).max(30).optional().default(10),
+});
+export type SonicJourneyRequest = z.infer<typeof SonicJourneyRequestSchema>;
+
+export const SonicJourneyResponseSchema = z.object({
+  startTrack: TrackSchema,
+  endTrack: TrackSchema,
+  items: z.array(RadioTrackItemSchema),
+});
+export type SonicJourneyResponse = z.infer<typeof SonicJourneyResponseSchema>;
+
+export const DiscoveryMoodHubSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  description: z.string(),
+  trackCount: z.number().int().nonnegative(),
+  tracks: z.array(TrackSchema),
+});
+export type DiscoveryMoodHub = z.infer<typeof DiscoveryMoodHubSchema>;
+
+export const DiscoveryDecadeHubSchema = z.object({
+  decade: z.number().int(),
+  label: z.string(),
+  albumCount: z.number().int().nonnegative(),
+  trackCount: z.number().int().nonnegative(),
+});
+export type DiscoveryDecadeHub = z.infer<typeof DiscoveryDecadeHubSchema>;
+
+export const DiscoveryHubsResponseSchema = z.object({
+  recentlyAddedAlbums: z.array(AlbumSchema),
+  mostPlayedTracks: z.array(TrackSchema),
+  forgottenGems: z.array(TrackSchema),
+  moodHubs: z.array(DiscoveryMoodHubSchema),
+  decades: z.array(DiscoveryDecadeHubSchema),
+  genres: z.array(GenreSummarySchema),
+  collections: z.array(CollectionSchema),
+});
+export type DiscoveryHubsResponse = z.infer<typeof DiscoveryHubsResponseSchema>;
+
+export const BatchTrackFeaturesRequestSchema = z.object({
+  trackIds: z.array(z.string().trim().min(1)).min(1).max(200),
+});
+export type BatchTrackFeaturesRequest = z.infer<
+  typeof BatchTrackFeaturesRequestSchema
+>;
+
+export const BatchTrackFeaturesResponseSchema = z.object({
+  items: z.record(z.string(), TrackAudioFeaturesSchema.nullable()),
+});
+export type BatchTrackFeaturesResponse = z.infer<
+  typeof BatchTrackFeaturesResponseSchema
+>;
+
+export const ImportM3uPlaylistRequestSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  m3uContent: z.string().min(1).max(1_000_000),
+  description: z.string().trim().max(500).nullable().optional(),
+  isPublic: z.boolean().optional().default(false),
+});
+export type ImportM3uPlaylistRequest = z.infer<
+  typeof ImportM3uPlaylistRequestSchema
+>;
+
+export const ImportM3uPlaylistResponseSchema = z.object({
+  playlist: PlaylistSchema,
+  matchedCount: z.number().int().nonnegative(),
+  unmatchedLines: z.array(z.string()),
+});
+export type ImportM3uPlaylistResponse = z.infer<
+  typeof ImportM3uPlaylistResponseSchema
+>;
+
+export const CreateWebhookRequestSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  url: z.string().trim().url().max(1000),
+  secret: z.string().trim().max(256).nullable().optional(),
+  events: z.array(WebhookEventTypeSchema).min(1).max(10),
+  isEnabled: z.boolean().optional().default(true),
+});
+export type CreateWebhookRequest = z.infer<typeof CreateWebhookRequestSchema>;
+
+export const UpdateWebhookRequestSchema = z.object({
+  name: z.string().trim().min(1).max(120).optional(),
+  url: z.string().trim().url().max(1000).optional(),
+  secret: z.string().trim().max(256).nullable().optional(),
+  events: z.array(WebhookEventTypeSchema).min(1).max(10).optional(),
+  isEnabled: z.boolean().optional(),
+});
+export type UpdateWebhookRequest = z.infer<typeof UpdateWebhookRequestSchema>;
+
+export const WebhookPublicSchema = WebhookSchema;
+export type WebhookPublic = z.infer<typeof WebhookPublicSchema>;
+
+export const EnrichmentStatusResponseSchema = EnrichmentStatusSchema;
+export type EnrichmentStatusResponse = z.infer<
+  typeof EnrichmentStatusResponseSchema
+>;
+
+export const CodecsListResponseSchema = z.object({
+  codecs: z.array(CodecSummarySchema),
+});
+export type CodecsListResponse = z.infer<typeof CodecsListResponseSchema>;
+
+export const DlnaStatusResponseSchema = z.object({
+  enabled: z.boolean(),
+  lanOnly: z.boolean(),
+  friendlyName: z.string(),
+  udn: z.string(),
+  deviceDescriptionUrl: z.string(),
+  ssdpActive: z.boolean(),
+  ssdpError: z.string().nullable(),
+  advertiseHost: z.string(),
+  codecSummaries: z.array(CodecSummarySchema),
+});
+export type DlnaStatusResponse = z.infer<typeof DlnaStatusResponseSchema>;
+
+export const UpdateDlnaSettingsRequestSchema = z.object({
+  enabled: z.boolean().optional(),
+  lanOnly: z.boolean().optional(),
+  friendlyName: z.string().trim().min(1).max(80).optional(),
+  advertiseHost: z.string().trim().max(255).optional(),
+});
+export type UpdateDlnaSettingsRequest = z.infer<
+  typeof UpdateDlnaSettingsRequestSchema
+>;
+
+export const UpdateUserLibraryAccessRequestSchema = z.object({
+  mode: UserLibraryAccessModeSchema,
+  libraryIds: z.array(z.string().min(1)).max(200).optional().default([]),
+});
+export type UpdateUserLibraryAccessRequest = z.infer<
+  typeof UpdateUserLibraryAccessRequestSchema
+>;
+
+export const UserLibraryAccessResponseSchema = z.object({
+  userId: z.string().min(1),
+  mode: UserLibraryAccessModeSchema,
+  libraryIds: z.array(z.string().min(1)),
+});
+export type UserLibraryAccessResponse = z.infer<
+  typeof UserLibraryAccessResponseSchema
+>;
+export type { UserLibraryAccessMode };

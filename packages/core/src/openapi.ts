@@ -1,4 +1,4 @@
-import { DEFAULT_APP_NAME } from './constants.js';
+import { DEFAULT_APP_NAME, MAX_JAM_QUEUE_ITEMS } from './constants.js';
 
 export interface OpenApiSpec {
   openapi: '3.1.0';
@@ -22,6 +22,11 @@ export interface OpenApiSpec {
 const SORT_BY_SCHEMA = {
   type: 'string',
   enum: ['default', 'alphabetical', 'recent', 'year', 'most_played', 'quality'],
+} as const;
+
+const CODEC_FILTER_SCHEMA = {
+  type: 'string',
+  enum: ['flac', 'mp3', 'aac', 'vorbis', 'opus', 'wav'],
 } as const;
 
 export function buildOpenApiV1Spec(
@@ -81,7 +86,6 @@ export function buildOpenApiV1Spec(
           required: [
             'id',
             'name',
-            'rootPath',
             'isEnabled',
             'trackCount',
             'albumCount',
@@ -91,7 +95,6 @@ export function buildOpenApiV1Spec(
           properties: {
             id: { type: 'string' },
             name: { type: 'string' },
-            rootPath: { type: 'string' },
             isEnabled: { type: 'boolean' },
             lastScannedAt: { type: ['string', 'null'], format: 'date-time' },
             trackCount: { type: 'integer' },
@@ -137,6 +140,12 @@ export function buildOpenApiV1Spec(
             normalizedName: { type: 'string' },
             sortName: { type: ['string', 'null'] },
             mbid: { type: ['string', 'null'] },
+            bio: { type: ['string', 'null'] },
+            imagePath: { type: ['string', 'null'] },
+            metadataLockedFields: {
+              type: 'array',
+              items: { type: 'string' },
+            },
             createdAt: { type: 'string', format: 'date-time' },
             updatedAt: { type: 'string', format: 'date-time' },
           },
@@ -159,11 +168,26 @@ export function buildOpenApiV1Spec(
             albumArtistId: { type: ['string', 'null'] },
             releaseYear: { type: ['integer', 'null'] },
             isCompilation: { type: 'boolean' },
+            releaseType: {
+              type: 'string',
+              enum: [
+                'album',
+                'ep',
+                'single',
+                'live',
+                'compilation',
+                'soundtrack',
+              ],
+            },
             mbid: { type: ['string', 'null'] },
             mbReleaseGroupId: { type: ['string', 'null'] },
             coverArtPath: { type: ['string', 'null'] },
             replaygainAlbumGain: { type: ['number', 'null'] },
             replaygainAlbumPeak: { type: ['number', 'null'] },
+            metadataLockedFields: {
+              type: 'array',
+              items: { type: 'string' },
+            },
             createdAt: { type: 'string', format: 'date-time' },
             updatedAt: { type: 'string', format: 'date-time' },
           },
@@ -214,6 +238,19 @@ export function buildOpenApiV1Spec(
             replaygainAlbumGain: { type: ['number', 'null'] },
             replaygainAlbumPeak: { type: ['number', 'null'] },
             coverArtPath: { type: ['string', 'null'] },
+            metadataStatus: {
+              type: 'string',
+              enum: ['discovered', 'enriched', 'failed'],
+            },
+            metadataError: { type: ['string', 'null'] },
+            metadataLockedFields: {
+              type: 'array',
+              items: { type: 'string' },
+            },
+            waveformPeaks: {
+              type: 'array',
+              items: { type: 'number' },
+            },
             deletedAt: { type: ['string', 'null'] },
             createdAt: { type: 'string', format: 'date-time' },
             updatedAt: { type: 'string', format: 'date-time' },
@@ -247,6 +284,80 @@ export function buildOpenApiV1Spec(
             name: { type: 'string' },
             trackCount: { type: 'integer' },
             albumCount: { type: 'integer' },
+          },
+        },
+        Collection: {
+          type: 'object',
+          required: [
+            'id',
+            'ownerUserId',
+            'name',
+            'isPublic',
+            'createdAt',
+            'updatedAt',
+          ],
+          properties: {
+            id: { type: 'string' },
+            ownerUserId: { type: 'string' },
+            name: { type: 'string' },
+            description: { type: ['string', 'null'] },
+            coverArtPath: { type: ['string', 'null'] },
+            isPublic: { type: 'boolean' },
+            itemCount: { type: 'integer' },
+            createdAt: { type: 'string', format: 'date-time' },
+            updatedAt: { type: 'string', format: 'date-time' },
+          },
+        },
+        WebhookPublic: {
+          type: 'object',
+          required: [
+            'id',
+            'name',
+            'url',
+            'hasSecret',
+            'events',
+            'isEnabled',
+            'createdAt',
+            'updatedAt',
+          ],
+          properties: {
+            id: { type: 'string' },
+            name: { type: 'string' },
+            url: { type: 'string' },
+            hasSecret: { type: 'boolean' },
+            events: {
+              type: 'array',
+              items: {
+                type: 'string',
+                enum: ['track.play', 'track.scrobble', 'scan.completed'],
+              },
+            },
+            isEnabled: { type: 'boolean' },
+            lastStatusCode: { type: ['integer', 'null'] },
+            lastError: { type: ['string', 'null'] },
+            lastDeliveredAt: { type: ['string', 'null'], format: 'date-time' },
+            createdByUserId: { type: ['string', 'null'] },
+            createdAt: { type: 'string', format: 'date-time' },
+            updatedAt: { type: 'string', format: 'date-time' },
+          },
+        },
+        EnrichmentStatus: {
+          type: 'object',
+          required: [
+            'running',
+            'discoveredCount',
+            'enrichedCount',
+            'failedCount',
+            'totalActiveTracks',
+          ],
+          properties: {
+            running: { type: 'boolean' },
+            discoveredCount: { type: 'integer' },
+            enrichedCount: { type: 'integer' },
+            failedCount: { type: 'integer' },
+            totalActiveTracks: { type: 'integer' },
+            currentTrackId: { type: ['string', 'null'] },
+            currentTrackTitle: { type: ['string', 'null'] },
           },
         },
       },
@@ -311,6 +422,7 @@ export function buildOpenApiV1Spec(
             },
             { name: 'libraryId', in: 'query', schema: { type: 'string' } },
             { name: 'q', in: 'query', schema: { type: 'string' } },
+            { name: 'codec', in: 'query', schema: CODEC_FILTER_SCHEMA },
             {
               name: 'sortBy',
               in: 'query',
@@ -337,6 +449,82 @@ export function buildOpenApiV1Spec(
           ],
           responses: {
             '200': { description: 'Artist detail' },
+            '404': { description: 'Artist not found' },
+          },
+        },
+      },
+      '/api/v1/artists/{id}/metadata': {
+        patch: {
+          operationId: 'updateArtistMetadata',
+          summary:
+            'Update artist metadata overlay and field locks without modifying media files (admin only)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'Updated artist metadata' },
+            '403': { description: 'Admin access required' },
+            '404': { description: 'Artist not found' },
+          },
+        },
+      },
+      '/api/v1/artists/{id}/similar': {
+        get: {
+          operationId: 'getSimilarArtists',
+          summary:
+            'Find sonically similar artists using aggregated 24-D audio embeddings',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+            {
+              name: 'limit',
+              in: 'query',
+              schema: { type: 'integer', minimum: 1, maximum: 50, default: 12 },
+            },
+          ],
+          responses: {
+            '200': { description: 'Similar artists' },
+            '404': { description: 'Artist not found' },
+          },
+        },
+      },
+      '/api/v1/artists/{id}/radio': {
+        get: {
+          operationId: 'getArtistRadio',
+          summary:
+            'Generate an Artist Radio track queue mixing artist tracks and similar artists',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+            {
+              name: 'limit',
+              in: 'query',
+              schema: {
+                type: 'integer',
+                minimum: 1,
+                maximum: 100,
+                default: 25,
+              },
+            },
+          ],
+          responses: {
+            '200': { description: 'Artist radio queue' },
             '404': { description: 'Artist not found' },
           },
         },
@@ -368,6 +556,22 @@ export function buildOpenApiV1Spec(
               in: 'query',
               schema: { type: 'integer', minimum: 1800, maximum: 2100 },
             },
+            {
+              name: 'releaseType',
+              in: 'query',
+              schema: {
+                type: 'string',
+                enum: [
+                  'album',
+                  'ep',
+                  'single',
+                  'live',
+                  'compilation',
+                  'soundtrack',
+                ],
+              },
+            },
+            { name: 'codec', in: 'query', schema: CODEC_FILTER_SCHEMA },
             { name: 'isCompilation', in: 'query', schema: { type: 'boolean' } },
             {
               name: 'sortBy',
@@ -395,6 +599,27 @@ export function buildOpenApiV1Spec(
           ],
           responses: {
             '200': { description: 'Album detail' },
+            '404': { description: 'Album not found' },
+          },
+        },
+      },
+      '/api/v1/albums/{id}/metadata': {
+        patch: {
+          operationId: 'updateAlbumMetadata',
+          summary:
+            'Update album metadata overlay and field locks without modifying media files (admin only)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'Updated album metadata' },
+            '403': { description: 'Admin access required' },
             '404': { description: 'Album not found' },
           },
         },
@@ -452,6 +677,7 @@ export function buildOpenApiV1Spec(
             { name: 'artistId', in: 'query', schema: { type: 'string' } },
             { name: 'genreId', in: 'query', schema: { type: 'string' } },
             { name: 'q', in: 'query', schema: { type: 'string' } },
+            { name: 'codec', in: 'query', schema: CODEC_FILTER_SCHEMA },
             {
               name: 'sortBy',
               in: 'query',
@@ -558,6 +784,37 @@ export function buildOpenApiV1Spec(
           ],
           responses: {
             '200': { description: 'Track radio queue' },
+            '404': { description: 'Track not found' },
+          },
+        },
+      },
+      '/api/v1/tracks/features/batch': {
+        post: {
+          operationId: 'batchGetTrackFeatures',
+          summary: 'Batch-load audio features for up to 200 track IDs',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          responses: {
+            '200': { description: 'Map of trackId to audio features' },
+          },
+        },
+      },
+      '/api/v1/tracks/{id}/metadata': {
+        patch: {
+          operationId: 'updateTrackMetadata',
+          summary:
+            'Update track metadata overlay and field locks without modifying media files (admin only)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'Updated track metadata' },
+            '403': { description: 'Admin access required' },
             '404': { description: 'Track not found' },
           },
         },
@@ -690,6 +947,43 @@ export function buildOpenApiV1Spec(
           },
         },
       },
+      '/api/v1/mix/journey': {
+        post: {
+          operationId: 'buildSonicJourney',
+          summary:
+            'Build a smooth 24-D Sonic Journey path interpolating from a start track to an end track',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          responses: {
+            '200': { description: 'Sonic Journey track sequence' },
+            '404': { description: 'Start or end track not found' },
+          },
+        },
+      },
+      '/api/v1/discover/hubs': {
+        get: {
+          operationId: 'getDiscoveryHubs',
+          summary:
+            'Get curated Plex/Jellyfin discovery hubs (recently added, most played, forgotten gems, mood stations, decades, genres, collections)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            { name: 'libraryId', in: 'query', schema: { type: 'string' } },
+          ],
+          responses: {
+            '200': { description: 'Discovery hubs payload' },
+          },
+        },
+      },
+      '/api/v1/library/ingest-status': {
+        get: {
+          operationId: 'getPublicIngestStatus',
+          summary:
+            'Get non-sensitive Phase-1/Phase-2 library import and enrichment progress counts',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          responses: {
+            '200': { description: 'Ingest and enrichment status snapshot' },
+          },
+        },
+      },
       '/api/v1/genres': {
         get: {
           operationId: 'listGenres',
@@ -700,6 +994,63 @@ export function buildOpenApiV1Spec(
           ],
           responses: {
             '200': { description: 'Genre list' },
+          },
+        },
+      },
+      '/api/v1/genres/{id}/radio': {
+        get: {
+          operationId: 'getGenreRadio',
+          summary: 'Generate an Instant Mix radio queue for a genre',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+            {
+              name: 'limit',
+              in: 'query',
+              schema: {
+                type: 'integer',
+                minimum: 1,
+                maximum: 100,
+                default: 25,
+              },
+            },
+          ],
+          responses: {
+            '200': { description: 'Genre radio queue' },
+            '404': { description: 'Genre not found' },
+          },
+        },
+      },
+      '/api/v1/radio/decade/{decade}': {
+        get: {
+          operationId: 'getDecadeRadio',
+          summary: 'Generate a Decade Radio queue (e.g. 1980, 1990, 2000)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'decade',
+              in: 'path',
+              required: true,
+              schema: { type: 'integer', minimum: 1800, maximum: 2100 },
+            },
+            {
+              name: 'limit',
+              in: 'query',
+              schema: {
+                type: 'integer',
+                minimum: 1,
+                maximum: 100,
+                default: 25,
+              },
+            },
+          ],
+          responses: {
+            '200': { description: 'Decade radio queue' },
           },
         },
       },
@@ -747,6 +1098,167 @@ export function buildOpenApiV1Spec(
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
           responses: {
             '201': { description: 'Created playlist' },
+          },
+        },
+      },
+      '/api/v1/playlists/import-m3u': {
+        post: {
+          operationId: 'importM3uPlaylist',
+          summary:
+            'Import an M3U or M3U8 playlist by matching relative paths, filenames, or EXTINF titles against the catalog',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          responses: {
+            '201': { description: 'Imported playlist with match summary' },
+          },
+        },
+      },
+      '/api/v1/playlists/{id}/export.m3u8': {
+        get: {
+          operationId: 'exportPlaylistM3u8',
+          summary: 'Export a playlist in UTF-8 #EXTM3U format',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'M3U8 playlist text' },
+            '403': { description: 'Forbidden private playlist' },
+            '404': { description: 'Playlist not found' },
+          },
+        },
+      },
+      '/api/v1/collections': {
+        get: {
+          operationId: 'listCollections',
+          summary: 'List user-owned and public curated collections',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          responses: {
+            '200': { description: 'Collections list' },
+          },
+        },
+        post: {
+          operationId: 'createCollection',
+          summary: 'Create a new curated collection',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          responses: {
+            '201': { description: 'Created collection' },
+          },
+        },
+      },
+      '/api/v1/collections/{id}': {
+        get: {
+          operationId: 'getCollectionById',
+          summary: 'Get collection detail and ordered albums/artists/tracks',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'Collection detail' },
+            '403': { description: 'Forbidden private collection' },
+            '404': { description: 'Collection not found' },
+          },
+        },
+        patch: {
+          operationId: 'updateCollection',
+          summary: 'Update collection metadata (owner only)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'Updated collection' },
+          },
+        },
+        delete: {
+          operationId: 'deleteCollection',
+          summary: 'Delete collection (owner only)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'Deleted status' },
+          },
+        },
+      },
+      '/api/v1/collections/{id}/items': {
+        post: {
+          operationId: 'addCollectionItem',
+          summary: 'Add an album, artist, or track to a collection',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '201': { description: 'Added collection item' },
+          },
+        },
+      },
+      '/api/v1/collections/{id}/items/order': {
+        put: {
+          operationId: 'reorderCollectionItems',
+          summary: 'Atomically reorder collection items (owner only)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'Reordered collection detail' },
+          },
+        },
+      },
+      '/api/v1/collections/{id}/items/{itemId}': {
+        delete: {
+          operationId: 'removeCollectionItem',
+          summary: 'Remove an item from a collection (owner only)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+            {
+              name: 'itemId',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'Removed status' },
           },
         },
       },
@@ -1179,6 +1691,28 @@ export function buildOpenApiV1Spec(
           summary:
             'Create a new shared listening session (Jam) with the authenticated user as host',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['name'],
+                  properties: {
+                    name: { type: 'string', minLength: 1, maxLength: 120 },
+                    initialTrackIds: {
+                      type: 'array',
+                      items: { type: 'string' },
+                      maxItems: MAX_JAM_QUEUE_ITEMS,
+                    },
+                    currentTrackId: { type: ['string', 'null'] },
+                    isPlaying: { type: 'boolean' },
+                    positionMs: { type: 'integer', minimum: 0 },
+                  },
+                },
+              },
+            },
+          },
           responses: {
             '201': { description: 'Created Jam session' },
           },
@@ -1329,6 +1863,39 @@ export function buildOpenApiV1Spec(
               schema: { type: 'string' },
             },
           ],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['action'],
+                  properties: {
+                    action: {
+                      type: 'string',
+                      enum: [
+                        'play',
+                        'pause',
+                        'seek',
+                        'next',
+                        'previous',
+                        'select_queue_index',
+                        'set_queue',
+                        'append_queue',
+                        'remove_queue_index',
+                        'move_queue_item',
+                      ],
+                    },
+                    trackIds: {
+                      type: 'array',
+                      items: { type: 'string' },
+                      maxItems: MAX_JAM_QUEUE_ITEMS,
+                    },
+                  },
+                },
+              },
+            },
+          },
           responses: {
             '200': { description: 'Updated authoritative Jam session state' },
             '403': { description: 'Only the host can control Jam playback' },
@@ -1761,8 +2328,169 @@ export function buildOpenApiV1Spec(
               schema: { type: 'string' },
             },
           ],
+          requestBody: {
+            required: false,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    waitForCompletion: { type: 'boolean', default: false },
+                    forceRescan: { type: 'boolean', default: false },
+                  },
+                },
+              },
+            },
+          },
           responses: {
-            '202': { description: 'Scan started or completed' },
+            '200': { description: 'Scan completed synchronously' },
+            '202': { description: 'Scan started in background' },
+          },
+        },
+      },
+      '/api/v1/admin/enrichment/status': {
+        get: {
+          operationId: 'adminGetEnrichmentStatus',
+          summary:
+            'Get background Phase-2 metadata and cover enrichment status (admin only)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          responses: {
+            '200': { description: 'Enrichment status' },
+          },
+        },
+      },
+      '/api/v1/admin/dlna/status': {
+        get: {
+          operationId: 'adminGetDlnaStatus',
+          summary:
+            'Get DLNA/UPnP MediaServer status, LAN settings, and available codec filters (admin only)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          responses: {
+            '200': { description: 'DLNA server status' },
+          },
+        },
+      },
+      '/api/v1/admin/dlna/settings': {
+        put: {
+          operationId: 'adminUpdateDlnaSettings',
+          summary:
+            'Update live DLNA/UPnP MediaServer settings and SSDP/LAN access controls (admin only)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          responses: {
+            '200': { description: 'Updated DLNA server status' },
+          },
+        },
+      },
+      '/api/v1/codecs': {
+        get: {
+          operationId: 'listCatalogCodecs',
+          summary:
+            'List audio file formats/codecs present in enabled libraries with track and album counts',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            { name: 'libraryId', in: 'query', schema: { type: 'string' } },
+          ],
+          responses: {
+            '200': { description: 'Available codecs and counts' },
+          },
+        },
+      },
+      '/dlna/device.xml': {
+        get: {
+          operationId: 'getDlnaDeviceDescription',
+          summary:
+            'UPnP MediaServer:1 device description XML (LAN-restricted by default when DLNA is enabled)',
+          responses: {
+            '200': { description: 'UPnP XML device description' },
+            '403': { description: 'Restricted to LAN clients' },
+            '404': { description: 'DLNA server is disabled' },
+          },
+        },
+      },
+      '/api/admin/users/{id}/libraries': {
+        get: {
+          operationId: 'adminGetUserLibraries',
+          summary: 'Inspect per-user library access permissions (admin only)',
+          security: [{ sessionCookie: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'User library access policy' },
+          },
+        },
+        put: {
+          operationId: 'adminUpdateUserLibraries',
+          summary:
+            'Assign all or restricted library permissions to a non-admin user (admin only)',
+          security: [{ sessionCookie: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'Updated user library access policy' },
+          },
+        },
+      },
+      '/api/v1/admin/webhooks': {
+        get: {
+          operationId: 'adminListWebhooks',
+          summary: 'List configured outbound webhooks (admin only)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          responses: {
+            '200': { description: 'Webhooks list' },
+          },
+        },
+        post: {
+          operationId: 'adminCreateWebhook',
+          summary: 'Create an SSRF-validated outbound webhook (admin only)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          responses: {
+            '201': { description: 'Created webhook' },
+          },
+        },
+      },
+      '/api/v1/admin/webhooks/{id}': {
+        patch: {
+          operationId: 'adminUpdateWebhook',
+          summary: 'Update an outbound webhook (admin only)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'Updated webhook' },
+          },
+        },
+        delete: {
+          operationId: 'adminDeleteWebhook',
+          summary: 'Delete an outbound webhook (admin only)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'Deleted status' },
           },
         },
       },
@@ -1888,6 +2616,11 @@ export function buildOpenApiV1Spec(
                 minimum: 32,
                 maximum: 9216,
               },
+            },
+            {
+              name: 'download',
+              in: 'query',
+              schema: { type: 'boolean', default: false },
             },
             {
               name: 'apiKey',

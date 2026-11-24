@@ -12,9 +12,10 @@ import {
   type Session,
   type Setting,
   type User,
+  type UserLibraryAccessMode,
   ValidationError,
 } from '@sonora/core';
-import type { SqliteDatabase } from '../index.js';
+import { createStatementCache, type SqliteDatabase } from '../index.js';
 import {
   nowIso,
   generateId,
@@ -46,9 +47,10 @@ import {
 } from './shared.js';
 
 export function createAuthAndAdminRepositories(db: SqliteDatabase) {
+  const stmtCache = createStatementCache(db);
   const roles = {
     listRoles(): Role[] {
-      const rows = db
+      const rows = stmtCache
         .prepare<[], RoleRow>(
           'SELECT name, description, created_at FROM roles ORDER BY name ASC',
         )
@@ -66,18 +68,20 @@ export function createAuthAndAdminRepositories(db: SqliteDatabase) {
       const id = input.id ?? generateId();
       const now = nowIso();
       try {
-        db.prepare(
-          `INSERT INTO users (id, username, password_hash, role_name, is_active, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        ).run(
-          id,
-          input.username.trim(),
-          input.passwordHash,
-          input.roleName,
-          input.isActive === false ? 0 : 1,
-          now,
-          now,
-        );
+        stmtCache
+          .prepare<[string, string, string, string, number, string, string]>(
+            `INSERT INTO users (id, username, password_hash, role_name, is_active, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .run(
+            id,
+            input.username.trim(),
+            input.passwordHash,
+            input.roleName,
+            input.isActive === false ? 0 : 1,
+            now,
+            now,
+          );
       } catch (err) {
         throw new DatabaseError('Failed to create user', { cause: err });
       }
@@ -85,7 +89,7 @@ export function createAuthAndAdminRepositories(db: SqliteDatabase) {
     },
 
     getUserById(id: string): User {
-      const row = db
+      const row = stmtCache
         .prepare<[string], UserRow>('SELECT * FROM users WHERE id = ?')
         .get(id);
       if (!row) {
@@ -95,21 +99,21 @@ export function createAuthAndAdminRepositories(db: SqliteDatabase) {
     },
 
     findUserByUsername(username: string): User | null {
-      const row = db
+      const row = stmtCache
         .prepare<[string], UserRow>('SELECT * FROM users WHERE username = ?')
         .get(username.trim());
       return row ? mapUserRow(row) : null;
     },
 
     listUsers(): User[] {
-      const rows = db
+      const rows = stmtCache
         .prepare<[], UserRow>('SELECT * FROM users ORDER BY created_at ASC')
         .all();
       return rows.map(mapUserRow);
     },
 
     countAdmins(): number {
-      const row = db
+      const row = stmtCache
         .prepare<[], { cnt: number }>(
           "SELECT COUNT(*) AS cnt FROM users WHERE role_name = 'admin' AND is_active = 1",
         )
@@ -119,38 +123,167 @@ export function createAuthAndAdminRepositories(db: SqliteDatabase) {
 
     recordFailedLogin(userId: string, lockedUntil: string | null): User {
       const now = nowIso();
-      db.prepare(
-        `UPDATE users
-         SET failed_login_count = failed_login_count + 1,
-             locked_until = ?,
-             updated_at = ?
-         WHERE id = ?`,
-      ).run(lockedUntil, now, userId);
+      stmtCache
+        .prepare<[string | null, string, string]>(
+          `UPDATE users
+           SET failed_login_count = failed_login_count + 1,
+               locked_until = ?,
+               updated_at = ?
+           WHERE id = ?`,
+        )
+        .run(lockedUntil, now, userId);
       return this.getUserById(userId);
     },
 
     resetFailedLogins(userId: string): User {
       const now = nowIso();
-      db.prepare(
-        `UPDATE users
-         SET failed_login_count = 0,
-             locked_until = NULL,
-             updated_at = ?
-         WHERE id = ?`,
-      ).run(now, userId);
+      stmtCache
+        .prepare<[string, string]>(
+          `UPDATE users
+           SET failed_login_count = 0,
+               locked_until = NULL,
+               updated_at = ?
+           WHERE id = ?`,
+        )
+        .run(now, userId);
       return this.getUserById(userId);
     },
 
     deleteUser(userId: string): void {
-      db.prepare('DELETE FROM users WHERE id = ?').run(userId);
+      stmtCache.prepare<[string]>('DELETE FROM users WHERE id = ?').run(userId);
     },
 
     setUserActive(userId: string, isActive: boolean): User {
       const now = nowIso();
-      db.prepare(
-        'UPDATE users SET is_active = ?, updated_at = ? WHERE id = ?',
-      ).run(isActive ? 1 : 0, now, userId);
+      stmtCache
+        .prepare<[number, string, string]>(
+          'UPDATE users SET is_active = ?, updated_at = ? WHERE id = ?',
+        )
+        .run(isActive ? 1 : 0, now, userId);
       return this.getUserById(userId);
+    },
+
+    getLibraryAccess(userId: string): {
+      userId: string;
+      mode: UserLibraryAccessMode;
+      libraryIds: string[];
+    } {
+      const user = this.getUserById(userId);
+      const mode: UserLibraryAccessMode =
+        user.roleName === 'admin' ? 'all' : user.libraryAccessMode;
+      if (mode !== 'restricted') {
+        return { userId: user.id, mode: 'all', libraryIds: [] };
+      }
+      const rows = stmtCache
+        .prepare<[string], { library_id: string }>(
+          'SELECT library_id FROM user_library_access WHERE user_id = ? ORDER BY created_at ASC',
+        )
+        .all(user.id);
+      return {
+        userId: user.id,
+        mode: 'restricted',
+        libraryIds: rows.map((r) => r.library_id),
+      };
+    },
+
+    setLibraryAccess(
+      userId: string,
+      mode: UserLibraryAccessMode,
+      libraryIds: readonly string[],
+    ): {
+      userId: string;
+      mode: UserLibraryAccessMode;
+      libraryIds: string[];
+    } {
+      const target = this.getUserById(userId);
+      if (target.roleName === 'admin' && mode === 'restricted') {
+        throw new ValidationError(
+          'Administrator accounts always have access to all libraries',
+        );
+      }
+
+      const uniqueLibIds = Array.from(
+        new Set(libraryIds.map((id) => id.trim()).filter(Boolean)),
+      );
+      if (mode === 'restricted' && uniqueLibIds.length > 0) {
+        const placeholders = uniqueLibIds.map(() => '?').join(', ');
+        const foundRows = db
+          .prepare<string[], { id: string }>(
+            `SELECT id FROM libraries WHERE id IN (${placeholders})`,
+          )
+          .all(...uniqueLibIds);
+        if (foundRows.length !== uniqueLibIds.length) {
+          throw new ValidationError(
+            'One or more selected libraries do not exist',
+          );
+        }
+      }
+
+      const now = nowIso();
+      const tx = db.transaction(() => {
+        stmtCache
+          .prepare<[UserLibraryAccessMode, string, string]>(
+            'UPDATE users SET library_access_mode = ?, updated_at = ? WHERE id = ?',
+          )
+          .run(mode, now, target.id);
+        stmtCache
+          .prepare<[string]>(
+            'DELETE FROM user_library_access WHERE user_id = ?',
+          )
+          .run(target.id);
+        if (mode === 'restricted' && uniqueLibIds.length > 0) {
+          const insertStmt = stmtCache.prepare<[string, string, string]>(
+            `INSERT INTO user_library_access (user_id, library_id, created_at)
+             VALUES (?, ?, ?)`,
+          );
+          for (const libId of uniqueLibIds) {
+            insertStmt.run(target.id, libId, now);
+          }
+        }
+      });
+      tx();
+
+      return this.getLibraryAccess(target.id);
+    },
+
+    listAllLibraryAccessMap(): Map<string, string[]> {
+      const map = new Map<string, string[]>();
+      const rows = stmtCache
+        .prepare<[], { user_id: string; library_id: string }>(
+          'SELECT user_id, library_id FROM user_library_access ORDER BY created_at ASC',
+        )
+        .all();
+      for (const row of rows) {
+        const list = map.get(row.user_id);
+        if (list) {
+          list.push(row.library_id);
+        } else {
+          map.set(row.user_id, [row.library_id]);
+        }
+      }
+      return map;
+    },
+
+    getEffectiveAllowedLibraryIds(
+      user: Pick<User, 'id' | 'roleName' | 'libraryAccessMode'>,
+    ): string[] | null {
+      if (
+        user.roleName === 'admin' ||
+        user.libraryAccessMode !== 'restricted'
+      ) {
+        return null;
+      }
+      const rows = stmtCache
+        .prepare<[string], { library_id: string }>(
+          `SELECT ula.library_id
+           FROM user_library_access ula
+           JOIN libraries l ON l.id = ula.library_id
+           WHERE ula.user_id = ?
+             AND l.is_enabled = 1
+           ORDER BY l.created_at ASC`,
+        )
+        .all(user.id);
+      return rows.map((r) => r.library_id);
     },
   };
 
@@ -159,23 +292,36 @@ export function createAuthAndAdminRepositories(db: SqliteDatabase) {
       const id = input.id ?? generateId();
       const now = nowIso();
       try {
-        db.prepare(
-          `INSERT INTO sessions (id, user_id, token_hash, ip_address, user_agent, expires_at, last_used_at, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).run(
-          id,
-          input.userId,
-          input.tokenHash,
-          input.ipAddress ?? null,
-          input.userAgent ?? null,
-          input.expiresAt,
-          now,
-          now,
-        );
+        stmtCache
+          .prepare<
+            [
+              string,
+              string,
+              string,
+              string | null,
+              string | null,
+              string,
+              string,
+              string,
+            ]
+          >(
+            `INSERT INTO sessions (id, user_id, token_hash, ip_address, user_agent, expires_at, last_used_at, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .run(
+            id,
+            input.userId,
+            input.tokenHash,
+            input.ipAddress ?? null,
+            input.userAgent ?? null,
+            input.expiresAt,
+            now,
+            now,
+          );
       } catch (err) {
         throw new DatabaseError('Failed to create session', { cause: err });
       }
-      const row = db
+      const row = stmtCache
         .prepare<[string], SessionRow>('SELECT * FROM sessions WHERE id = ?')
         .get(id);
       if (!row) {
@@ -185,7 +331,7 @@ export function createAuthAndAdminRepositories(db: SqliteDatabase) {
     },
 
     findActiveByTokenHash(tokenHash: string, now = nowIso()): Session | null {
-      const row = db
+      const row = stmtCache
         .prepare<[string, string], SessionRow>(
           `SELECT * FROM sessions
            WHERE token_hash = ?
@@ -197,10 +343,11 @@ export function createAuthAndAdminRepositories(db: SqliteDatabase) {
     },
 
     revokeSession(sessionId: string): void {
-      db.prepare('UPDATE sessions SET revoked_at = ? WHERE id = ?').run(
-        nowIso(),
-        sessionId,
-      );
+      stmtCache
+        .prepare<[string, string]>(
+          'UPDATE sessions SET revoked_at = ? WHERE id = ?',
+        )
+        .run(nowIso(), sessionId);
     },
   };
 
@@ -209,21 +356,23 @@ export function createAuthAndAdminRepositories(db: SqliteDatabase) {
       const id = input.id ?? generateId();
       const now = nowIso();
       try {
-        db.prepare(
-          `INSERT INTO api_keys (id, user_id, label, key_prefix, key_hash, created_at)
-           VALUES (?, ?, ?, ?, ?, ?)`,
-        ).run(
-          id,
-          input.userId,
-          input.label,
-          input.keyPrefix,
-          input.keyHash,
-          now,
-        );
+        stmtCache
+          .prepare<[string, string, string, string, string, string]>(
+            `INSERT INTO api_keys (id, user_id, label, key_prefix, key_hash, created_at)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+          )
+          .run(
+            id,
+            input.userId,
+            input.label,
+            input.keyPrefix,
+            input.keyHash,
+            now,
+          );
       } catch (err) {
         throw new DatabaseError('Failed to create API key', { cause: err });
       }
-      const row = db
+      const row = stmtCache
         .prepare<[string], ApiKeyRow>('SELECT * FROM api_keys WHERE id = ?')
         .get(id);
       if (!row) {
@@ -233,7 +382,7 @@ export function createAuthAndAdminRepositories(db: SqliteDatabase) {
     },
 
     findActiveByKeyHash(keyHash: string): ApiKey | null {
-      const row = db
+      const row = stmtCache
         .prepare<[string], ApiKeyRow>(
           'SELECT * FROM api_keys WHERE key_hash = ? AND revoked_at IS NULL',
         )
@@ -242,10 +391,11 @@ export function createAuthAndAdminRepositories(db: SqliteDatabase) {
     },
 
     touchApiKey(apiKeyId: string): void {
-      db.prepare('UPDATE api_keys SET last_used_at = ? WHERE id = ?').run(
-        nowIso(),
-        apiKeyId,
-      );
+      stmtCache
+        .prepare<[string, string]>(
+          'UPDATE api_keys SET last_used_at = ? WHERE id = ?',
+        )
+        .run(nowIso(), apiKeyId);
     },
 
     revokeApiKey(apiKeyId: string, userId: string): void {
@@ -395,7 +545,7 @@ export function createAuthAndAdminRepositories(db: SqliteDatabase) {
     },
 
     getLibraryById(id: string): Library {
-      const row = db
+      const row = stmtCache
         .prepare<[string], LibraryRow>('SELECT * FROM libraries WHERE id = ?')
         .get(id);
       if (!row) {
@@ -405,7 +555,7 @@ export function createAuthAndAdminRepositories(db: SqliteDatabase) {
     },
 
     listLibraries(): Library[] {
-      const rows = db
+      const rows = stmtCache
         .prepare<[], LibraryRow>(
           'SELECT * FROM libraries ORDER BY created_at ASC',
         )
@@ -414,7 +564,7 @@ export function createAuthAndAdminRepositories(db: SqliteDatabase) {
     },
 
     listEnabledLibraries(): Library[] {
-      const rows = db
+      const rows = stmtCache
         .prepare<[], LibraryRow>(
           'SELECT * FROM libraries WHERE is_enabled = 1 ORDER BY created_at ASC',
         )
@@ -422,24 +572,59 @@ export function createAuthAndAdminRepositories(db: SqliteDatabase) {
       return rows.map(mapLibraryRow);
     },
 
-    listPublicLibrarySummaries(): LibraryPublicSummary[] {
+    listPublicLibrarySummaries(
+      allowedLibraryIds?: readonly string[] | null,
+    ): LibraryPublicSummary[] {
+      if (allowedLibraryIds && allowedLibraryIds.length === 0) {
+        return [];
+      }
+      const params: string[] = [];
+      let allowedSql = '';
+      if (allowedLibraryIds && allowedLibraryIds.length > 0) {
+        const placeholders = allowedLibraryIds.map(() => '?').join(', ');
+        allowedSql = ` AND l.id IN (${placeholders})`;
+        params.push(...allowedLibraryIds);
+      }
+
       const rows = db
-        .prepare<[], LibraryRow & { track_count: number; album_count: number }>(
+        .prepare<
+          string[],
+          {
+            id: string;
+            name: string;
+            is_enabled: number;
+            last_scanned_at: string | null;
+            created_at: string;
+            updated_at: string;
+            track_count: number;
+            album_count: number;
+          }
+        >(
           `SELECT
-             l.*,
+             l.id,
+             l.name,
+             l.is_enabled,
+             l.last_scanned_at,
+             l.created_at,
+             l.updated_at,
              COUNT(DISTINCT t.id) AS track_count,
              COUNT(DISTINCT t.album_id) AS album_count
            FROM libraries l
            LEFT JOIN tracks t
              ON t.library_id = l.id
             AND t.deleted_at IS NULL
-           WHERE l.is_enabled = 1
+           WHERE l.is_enabled = 1${allowedSql}
            GROUP BY l.id
            ORDER BY l.created_at ASC`,
         )
-        .all();
+        .all(...params);
       return rows.map((row) => ({
-        ...mapLibraryRow(row),
+        id: row.id,
+        name: row.name,
+        isEnabled: row.is_enabled === 1,
+        lastScannedAt: row.last_scanned_at,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
         trackCount: row.track_count,
         albumCount: row.album_count,
       }));

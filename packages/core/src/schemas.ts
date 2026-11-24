@@ -94,6 +94,11 @@ export const EnvConfigSchema = z.object({
   MAX_RENDER_QUEUE_SIZE: z.coerce.number().int().min(1).max(256).default(16),
   RENDER_CACHE_DIR: z.string().trim().min(1).default('./data/render-cache'),
   RENDER_CACHE_MAX_BYTES: z.coerce.number().int().min(0).default(536_870_912),
+  DLNA_ENABLED: BooleanEnvFlagSchema,
+  DLNA_LAN_ONLY: BooleanDefaultTrueEnvFlagSchema,
+  DLNA_FRIENDLY_NAME: z.string().trim().max(80).optional().default(''),
+  DLNA_ADVERTISE_HOST: z.string().trim().max(255).optional().default(''),
+  DLNA_SSDP_PORT: z.coerce.number().int().min(0).max(65535).default(1900),
 });
 
 export type EnvConfig = z.infer<typeof EnvConfigSchema>;

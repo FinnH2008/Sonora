@@ -26,7 +26,7 @@ import {
   type YearInReviewStat,
 } from '@sonora/core';
 import { z } from 'zod';
-import type { SqliteDatabase } from '../index.js';
+import { createStatementCache, type SqliteDatabase } from '../index.js';
 import {
   nowIso,
   generateId,
@@ -38,6 +38,7 @@ import {
 } from './shared.js';
 
 export function createMediaAndStatsRepositories(db: SqliteDatabase) {
+  const stmtCache = createStatementCache(db);
   interface TrackLyricsCacheRow {
     track_id: string;
     source: LyricsSource;
@@ -74,7 +75,7 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
 
   const lyrics = {
     getCached(trackId: string): TrackLyrics | null {
-      const row = db
+      const row = stmtCache
         .prepare<[string], TrackLyricsCacheRow>(
           'SELECT * FROM track_lyrics_cache WHERE track_id = ?',
         )
@@ -156,6 +157,26 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
     album_title: string | null;
   }
 
+  function mapScrobbleQueueJoinedRow(
+    row: ScrobbleQueueJoinedRow,
+  ): ScrobbleQueueItem {
+    return {
+      id: row.id,
+      userId: row.user_id,
+      trackId: row.track_id,
+      trackTitle: row.track_title ?? 'Unknown Track',
+      artistName: row.artist_name ?? 'Unknown Artist',
+      albumTitle: row.album_title ?? 'Unknown Album',
+      listenedAtSec: row.listened_at_sec,
+      status: row.status,
+      attemptCount: row.attempt_count,
+      nextAttemptAt: row.next_attempt_at,
+      lastError: row.last_error,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
   const scrobbling = {
     getSettingsWithSecret(
       userId: string,
@@ -164,7 +185,7 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
       settings: UserScrobbleSettings;
       rawToken: string | null;
     } {
-      const row = db
+      const row = stmtCache
         .prepare<[string], UserScrobbleSettingsRow>(
           'SELECT * FROM user_scrobble_settings WHERE user_id = ?',
         )
@@ -276,6 +297,24 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
       ).run(nextLastScrobbledAt, nextLastError, now, userId);
     },
 
+    getQueueItemById(id: string): ScrobbleQueueItem | null {
+      const row = stmtCache
+        .prepare<[string], ScrobbleQueueJoinedRow>(
+          `SELECT
+             sq.*,
+             t.title AS track_title,
+             ar.name AS artist_name,
+             al.title AS album_title
+           FROM scrobble_queue sq
+           LEFT JOIN tracks t ON t.id = sq.track_id
+           LEFT JOIN artists ar ON ar.id = t.primary_artist_id
+           LEFT JOIN albums al ON al.id = t.album_id
+           WHERE sq.id = ?`,
+        )
+        .get(id);
+      return row ? mapScrobbleQueueJoinedRow(row) : null;
+    },
+
     enqueueScrobble(input: {
       userId: string;
       trackId: string;
@@ -284,24 +323,27 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
     }): ScrobbleQueueItem {
       const id = crypto.randomUUID();
       const now = nowIso();
-      db.prepare(
-        `INSERT INTO scrobble_queue (
-           id, user_id, track_id, listened_at_sec, payload_json,
-           status, attempt_count, next_attempt_at, last_error, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, 'pending', 0, ?, NULL, ?, ?)`,
-      ).run(
-        id,
-        input.userId,
-        input.trackId,
-        Math.max(0, Math.floor(input.listenedAtSec)),
-        JSON.stringify(input.payload),
-        now,
-        now,
-        now,
-      );
+      stmtCache
+        .prepare<
+          [string, string, string, number, string, string, string, string]
+        >(
+          `INSERT INTO scrobble_queue (
+             id, user_id, track_id, listened_at_sec, payload_json,
+             status, attempt_count, next_attempt_at, last_error, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, 'pending', 0, ?, NULL, ?, ?)`,
+        )
+        .run(
+          id,
+          input.userId,
+          input.trackId,
+          Math.max(0, Math.floor(input.listenedAtSec)),
+          JSON.stringify(input.payload),
+          now,
+          now,
+          now,
+        );
 
-      const list = this.listRecentForUser(input.userId, 50);
-      const created = list.find((item) => item.id === id);
+      const created = this.getQueueItemById(id);
       if (!created) {
         throw new DatabaseError(`Failed to load queued scrobble ${id}`);
       }
@@ -448,7 +490,7 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
     },
 
     listRecentForUser(userId: string, limit = 25): ScrobbleQueueItem[] {
-      const rows = db
+      const rows = stmtCache
         .prepare<[string, number], ScrobbleQueueJoinedRow>(
           `SELECT
              sq.*,
@@ -465,21 +507,7 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
         )
         .all(userId, limit);
 
-      return rows.map((row) => ({
-        id: row.id,
-        userId: row.user_id,
-        trackId: row.track_id,
-        trackTitle: row.track_title ?? 'Unknown Track',
-        artistName: row.artist_name ?? 'Unknown Artist',
-        albumTitle: row.album_title ?? 'Unknown Album',
-        listenedAtSec: row.listened_at_sec,
-        status: row.status,
-        attemptCount: row.attempt_count,
-        nextAttemptAt: row.next_attempt_at,
-        lastError: row.last_error,
-        createdAt: row.created_at,
-        updatedAt: row.updated_at,
-      }));
+      return rows.map(mapScrobbleQueueJoinedRow);
     },
   };
 
@@ -719,11 +747,12 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
               .filter((y) => Number.isInteger(y) && y >= 1970 && y <= 2100)
           : [currentYear];
       const selectedYear = options?.year ?? availableYears[0] ?? currentYear;
-      const yearPrefix = `${String(selectedYear)}-`;
+      const yearStartIso = `${String(selectedYear)}-01-01T00:00:00.000Z`;
+      const yearEndIso = `${String(selectedYear + 1)}-01-01T00:00:00.000Z`;
 
-      const yrOverview = db
+      const yrOverview = stmtCache
         .prepare<
-          [string, string],
+          [string, string, string],
           {
             total_plays: number;
             total_listen_ms: number;
@@ -744,13 +773,14 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
            WHERE ph.user_id = ?
              AND t.deleted_at IS NULL
              AND l.is_enabled = 1
-             AND substr(ph.played_at, 1, 5) = ?`,
+             AND ph.played_at >= ?
+             AND ph.played_at < ?`,
         )
-        .get(userId, yearPrefix);
+        .get(userId, yearStartIso, yearEndIso);
 
-      const yrTopArtistRow = db
+      const yrTopArtistRow = stmtCache
         .prepare<
-          [string, string],
+          [string, string, string],
           ArtistRow & {
             play_count: number;
             total_listen_ms: number;
@@ -769,16 +799,17 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
            WHERE ph.user_id = ?
              AND t.deleted_at IS NULL
              AND l.is_enabled = 1
-             AND substr(ph.played_at, 1, 5) = ?
+             AND ph.played_at >= ?
+             AND ph.played_at < ?
            GROUP BY ar.id
            ORDER BY play_count DESC, total_listen_ms DESC
            LIMIT 1`,
         )
-        .get(userId, yearPrefix);
+        .get(userId, yearStartIso, yearEndIso);
 
-      const yrTopTrackRow = db
+      const yrTopTrackRow = stmtCache
         .prepare<
-          [string, string],
+          [string, string, string],
           TrackRow & {
             artist_name: string;
             album_title: string;
@@ -802,15 +833,16 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
            WHERE ph.user_id = ?
              AND t.deleted_at IS NULL
              AND l.is_enabled = 1
-             AND substr(ph.played_at, 1, 5) = ?
+             AND ph.played_at >= ?
+             AND ph.played_at < ?
            GROUP BY t.id
            ORDER BY play_count DESC, total_listen_ms DESC
            LIMIT 1`,
         )
-        .get(userId, yearPrefix);
+        .get(userId, yearStartIso, yearEndIso);
 
-      const yrTopGenreRow = db
-        .prepare<[string, string], { genre_name: string; cnt: number }>(
+      const yrTopGenreRow = stmtCache
+        .prepare<[string, string, string], { genre_name: string; cnt: number }>(
           `SELECT g.name AS genre_name, COUNT(*) AS cnt
            FROM play_history ph
            INNER JOIN tracks t ON t.id = ph.track_id
@@ -820,15 +852,16 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
            WHERE ph.user_id = ?
              AND t.deleted_at IS NULL
              AND l.is_enabled = 1
-             AND substr(ph.played_at, 1, 5) = ?
+             AND ph.played_at >= ?
+             AND ph.played_at < ?
            GROUP BY g.id
            ORDER BY cnt DESC, g.name ASC
            LIMIT 1`,
         )
-        .get(userId, yearPrefix);
+        .get(userId, yearStartIso, yearEndIso);
 
-      const yrPeakMonthRow = db
-        .prepare<[string, string], { month_key: string; cnt: number }>(
+      const yrPeakMonthRow = stmtCache
+        .prepare<[string, string, string], { month_key: string; cnt: number }>(
           `SELECT substr(ph.played_at, 1, 7) AS month_key, COUNT(*) AS cnt
            FROM play_history ph
            INNER JOIN tracks t ON t.id = ph.track_id
@@ -836,12 +869,13 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
            WHERE ph.user_id = ?
              AND t.deleted_at IS NULL
              AND l.is_enabled = 1
-             AND substr(ph.played_at, 1, 5) = ?
+             AND ph.played_at >= ?
+             AND ph.played_at < ?
            GROUP BY month_key
            ORDER BY cnt DESC, month_key DESC
            LIMIT 1`,
         )
-        .get(userId, yearPrefix);
+        .get(userId, yearStartIso, yearEndIso);
 
       const yearInReview: YearInReviewStat = {
         year: selectedYear,
@@ -893,60 +927,75 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
       };
     },
 
+    countActiveTracks(): number {
+      const row = stmtCache
+        .prepare<[], { cnt: number }>(
+          `SELECT COUNT(*) AS cnt
+           FROM tracks t
+           JOIN libraries l ON l.id = t.library_id
+           WHERE t.deleted_at IS NULL AND l.is_enabled = 1`,
+        )
+        .get();
+      return row?.cnt ?? 0;
+    },
+
     getServerMetricsSummary(): ServerMetricsSummary {
-      const usersCount =
-        db
-          .prepare<[], { cnt: number }>('SELECT COUNT(*) AS cnt FROM users')
-          .get()?.cnt ?? 0;
-      const librariesCount =
-        db
-          .prepare<[], { cnt: number }>('SELECT COUNT(*) AS cnt FROM libraries')
-          .get()?.cnt ?? 0;
-      const activeTracksCount =
-        db
-          .prepare<[], { cnt: number }>(
-            `SELECT COUNT(*) AS cnt
-             FROM tracks t
-             JOIN libraries l ON l.id = t.library_id
-             WHERE t.deleted_at IS NULL AND l.is_enabled = 1`,
-          )
-          .get()?.cnt ?? 0;
-      const albumsCount =
-        db
-          .prepare<[], { cnt: number }>(
-            `SELECT COUNT(DISTINCT t.album_id) AS cnt
-             FROM tracks t
-             JOIN libraries l ON l.id = t.library_id
-             WHERE t.deleted_at IS NULL AND l.is_enabled = 1 AND t.album_id IS NOT NULL`,
-          )
-          .get()?.cnt ?? 0;
+      const scalarCounts = stmtCache
+        .prepare<
+          [],
+          {
+            users_count: number;
+            libraries_count: number;
+            scan_runs_count: number;
+          }
+        >(
+          `SELECT
+             (SELECT COUNT(*) FROM users) AS users_count,
+             (SELECT COUNT(*) FROM libraries) AS libraries_count,
+             (SELECT COUNT(*) FROM scan_runs) AS scan_runs_count`,
+        )
+        .get();
+
+      const trackAlbumCounts = stmtCache
+        .prepare<[], { active_tracks_count: number; albums_count: number }>(
+          `SELECT
+             COUNT(*) AS active_tracks_count,
+             COUNT(DISTINCT t.album_id) AS albums_count
+           FROM tracks t
+           JOIN libraries l ON l.id = t.library_id
+           WHERE t.deleted_at IS NULL AND l.is_enabled = 1`,
+        )
+        .get();
+
       const artistsCount =
-        db
+        stmtCache
           .prepare<[], { cnt: number }>(
             `SELECT COUNT(*) AS cnt
-             FROM artists a
-             WHERE EXISTS (
-               SELECT 1 FROM tracks t
+             FROM (
+               SELECT t.primary_artist_id AS artist_id
+               FROM tracks t
                JOIN libraries l ON l.id = t.library_id
-               LEFT JOIN track_artists ta ON ta.track_id = t.id
                WHERE t.deleted_at IS NULL
                  AND l.is_enabled = 1
-                 AND (t.primary_artist_id = a.id OR ta.artist_id = a.id)
+                 AND t.primary_artist_id IS NOT NULL
+               UNION
+               SELECT ta.artist_id AS artist_id
+               FROM track_artists ta
+               JOIN tracks t ON t.id = ta.track_id
+               JOIN libraries l ON l.id = t.library_id
+               WHERE t.deleted_at IS NULL
+                 AND l.is_enabled = 1
              )`,
           )
           .get()?.cnt ?? 0;
-      const scanRunsCount =
-        db
-          .prepare<[], { cnt: number }>('SELECT COUNT(*) AS cnt FROM scan_runs')
-          .get()?.cnt ?? 0;
 
       return {
-        usersCount,
-        librariesCount,
-        activeTracksCount,
-        albumsCount,
+        usersCount: scalarCounts?.users_count ?? 0,
+        librariesCount: scalarCounts?.libraries_count ?? 0,
+        activeTracksCount: trackAlbumCounts?.active_tracks_count ?? 0,
+        albumsCount: trackAlbumCounts?.albums_count ?? 0,
         artistsCount,
-        scanRunsCount,
+        scanRunsCount: scalarCounts?.scan_runs_count ?? 0,
       };
     },
   };

@@ -642,4 +642,574 @@ describe('@sonora/db typed repositories', () => {
     expect(albumUpgraded.id).toBe(albumInitial.id);
     expect(albumUpgraded.mbid).toBe('mb-album-1');
   });
+
+  it('supports 2-phase skeleton ingest, enrichment respecting locked fields, metadata overlay editor, waveform peaks, and batch playlist/M3U helpers', () => {
+    const lib = repos.libraries.createLibrary({
+      name: 'Two-Phase Lib',
+      rootPath: '/mnt/twophase',
+    });
+
+    const skeletonResult = repos.catalog.ingestSkeletonTracksBatch([
+      {
+        libraryId: lib.id,
+        filePath: 'Artist X/Album One/01 - Dawn.flac',
+        fileSizeBytes: 10_000,
+        fileMtimeMs: 1_700_000_000_000,
+        fileHashSha256: 'skel_hash_1',
+        codec: 'flac',
+        container: 'FLAC',
+        title: 'Dawn',
+        artistName: 'Artist X',
+        albumTitle: 'Album One',
+        trackNumber: 1,
+        discNumber: 1,
+        releaseYear: 2020,
+      },
+      {
+        libraryId: lib.id,
+        filePath: 'Artist X/Album One/02 - Dusk.flac',
+        fileSizeBytes: 12_000,
+        fileMtimeMs: 1_700_000_000_001,
+        fileHashSha256: 'skel_hash_2',
+        codec: 'flac',
+        container: 'FLAC',
+        title: 'Dusk',
+        artistName: 'Artist X',
+        albumTitle: 'Album One',
+        trackNumber: 2,
+        discNumber: 1,
+        releaseYear: 2020,
+      },
+    ]);
+
+    expect(skeletonResult.added).toBe(2);
+    expect(skeletonResult.updated).toBe(0);
+    expect(skeletonResult.tracks).toHaveLength(2);
+    expect(skeletonResult.tracks[0]?.metadataStatus).toBe('discovered');
+    expect(skeletonResult.tracks[0]?.durationMs).toBe(0);
+
+    const scanIdx = repos.catalog.listTrackScanIndex(lib.id);
+    expect(scanIdx).toHaveLength(2);
+    expect(scanIdx[0]?.metadataStatus).toBe('discovered');
+
+    // Tracks in 'discovered' state must NOT be queued for audio analysis before Phase 2 enrichment
+    expect(repos.audioFeatures.listTracksNeedingAnalysis()).toHaveLength(0);
+
+    const pendingEnrich = repos.catalog.listTracksNeedingEnrichment(lib.id, 10);
+    expect(pendingEnrich).toHaveLength(2);
+    expect(repos.catalog.getEnrichmentStats()).toEqual({
+      running: false,
+      discoveredCount: 2,
+      enrichedCount: 0,
+      failedCount: 0,
+      totalActiveTracks: 2,
+      currentTrackId: null,
+      currentTrackTitle: null,
+    });
+
+    const t1 = skeletonResult.tracks[0];
+    const t2 = skeletonResult.tracks[1];
+    if (!t1 || !t2) {
+      throw new Error('Expected skeleton tracks');
+    }
+
+    // Lock track 1's title via manual metadata overlay edit before enrichment
+    const trackDetail = repos.catalog.updateTrackMetadata(t1.id, {
+      title: 'Dawn (Custom Manual Title)',
+      genres: ['Ambient'],
+    });
+    expect(trackDetail.track.title).toBe('Dawn (Custom Manual Title)');
+    expect(trackDetail.track.metadataLockedFields).toContain('title');
+    expect(trackDetail.track.metadataLockedFields).toContain('genres');
+
+    // Lock album releaseType and artist bio
+    if (t1.albumId) {
+      const albumDetail = repos.catalog.updateAlbumMetadata(t1.albumId, {
+        releaseType: 'ep',
+      });
+      expect(albumDetail.album.releaseType).toBe('ep');
+      expect(albumDetail.album.metadataLockedFields).toContain('releaseType');
+    }
+    if (t1.primaryArtistId) {
+      const artistUpdated = repos.catalog.updateArtistMetadata(
+        t1.primaryArtistId,
+        { bio: 'Locked Manual Bio' },
+      );
+      expect(artistUpdated.bio).toBe('Locked Manual Bio');
+      expect(artistUpdated.metadataLockedFields).toContain('bio');
+    }
+
+    // Phase 2 enrichment tries to overwrite locked title, genres, releaseType, bio
+    const enrichedCount = repos.catalog.applyTrackEnrichmentBatch([
+      {
+        trackId: t1.id,
+        fileHashSha256: 'real_hash_1',
+        durationMs: 210_000,
+        codec: 'flac',
+        container: 'FLAC',
+        bitrateKbps: 900,
+        sampleRateHz: 48000,
+        channels: 2,
+        bitsPerSample: 24,
+        title: 'Dawn (Tag Title Should Not Overwrite)',
+        trackNumber: 1,
+        discNumber: 1,
+        releaseYear: 2021,
+        isCompilation: false,
+        releaseType: 'live',
+        albumTitle: 'Album One',
+        sortAlbumTitle: 'Album One',
+        albumArtistName: 'Artist X',
+        albumArtistSortName: 'X, Artist',
+        albumMbid: null,
+        albumReleaseGroupId: null,
+        artistCredits: [{ artistName: 'Artist X', role: 'main', position: 0 }],
+        albumArtistCredits: [{ artistName: 'Artist X', position: 0 }],
+        genres: ['Techno'],
+        trackMbid: null,
+        mbReleaseTrackId: null,
+        replaygainTrackGain: -5.2,
+        replaygainTrackPeak: 0.96,
+        replaygainAlbumGain: -5.0,
+        replaygainAlbumPeak: 0.98,
+        coverArtPath: 'covers/t1.jpg',
+        albumCoverArtPath: 'covers/album1.jpg',
+        artistBio: 'Tag Bio Should Not Overwrite',
+        artistImagePath: 'artists/x.jpg',
+        rawTags: { isrc: 'DEXX12000001' },
+      },
+    ]);
+    expect(enrichedCount).toBe(1);
+
+    const afterT1 = repos.catalog.getTrackById(t1.id);
+    expect(afterT1.metadataStatus).toBe('enriched');
+    expect(afterT1.durationMs).toBe(210_000);
+    expect(afterT1.title).toBe('Dawn (Custom Manual Title)');
+    expect(repos.catalog.getTrackGenres(t1.id).map((g) => g.name)).toEqual([
+      'Ambient',
+    ]);
+    if (afterT1.albumId) {
+      expect(repos.catalog.getAlbumById(afterT1.albumId).releaseType).toBe(
+        'ep',
+      );
+      expect(repos.catalog.listAlbums({ releaseType: 'ep' })).toHaveLength(1);
+    }
+    if (afterT1.primaryArtistId) {
+      const ar = repos.catalog.getArtistById(afterT1.primaryArtistId);
+      expect(ar.bio).toBe('Locked Manual Bio');
+      // imagePath was NOT locked so it gets populated!
+      expect(ar.imagePath).toBe('artists/x.jpg');
+      expect(repos.catalog.getArtistCoverArtMap([ar.id])[ar.id]).toBe(
+        'artists/x.jpg',
+      );
+      expect(repos.catalog.getArtistCountsMap([ar.id])[ar.id]).toEqual({
+        albumCount: 1,
+        trackCount: 2,
+      });
+    }
+
+    // Now track 1 IS enriched -> eligible for audio analysis!
+    expect(
+      repos.audioFeatures.listTracksNeedingAnalysis().map((t) => t.id),
+    ).toEqual([t1.id]);
+
+    // Mark track 2 enrichment failed & update waveform peaks
+    repos.catalog.markTrackEnrichmentFailed(t2.id, 'Corrupt header');
+    repos.catalog.updateTrackWaveformPeaks(t1.id, [0.1, 0.5, 0.9, 0.3]);
+    expect(repos.catalog.getTrackById(t1.id).waveformPeaks).toEqual([
+      0.1, 0.5, 0.9, 0.3,
+    ]);
+    expect(repos.catalog.getEnrichmentStats()).toEqual({
+      running: false,
+      discoveredCount: 0,
+      enrichedCount: 1,
+      failedCount: 1,
+      totalActiveTracks: 2,
+      currentTrackId: null,
+      currentTrackTitle: null,
+    });
+
+    // FTS5 listActiveTracks query
+    expect(
+      repos.catalog.listActiveTracks({ q: 'Manual' }).map((t) => t.id),
+    ).toEqual([t1.id]);
+
+    // Playlist batch methods & M3U track resolution
+    const user = repos.users.createUser({
+      username: 'batch_user',
+      passwordHash: 'hash',
+      roleName: 'user',
+    });
+    const pl = repos.playlists.createPlaylist({
+      ownerUserId: user.id,
+      name: 'Batch Playlist',
+    });
+    const addedEntries = repos.playlists.addTracksBatch(pl.id, [t1.id, t2.id]);
+    expect(addedEntries).toHaveLength(2);
+    expect(
+      repos.playlists.removeEntriesBatch(pl.id, [addedEntries[0]?.id ?? '']),
+    ).toBe(1);
+    expect(repos.playlists.listEntries(pl.id)).toHaveLength(1);
+    expect(repos.playlists.listEntries(pl.id)[0]?.position).toBe(0);
+
+    expect(
+      repos.playlists.resolveTrackByM3uLine(
+        '/music/Artist X/Album One/01 - Dawn.flac',
+      )?.id,
+    ).toBe(t1.id);
+    expect(repos.playlists.resolveTrackByM3uLine('02 - dusk.flac')?.id).toBe(
+      t2.id,
+    );
+    expect(
+      repos.playlists.resolveTrackByM3uLine(
+        'Artist X - Dawn (Custom Manual Title)',
+      )?.id,
+    ).toBe(t1.id);
+    expect(
+      repos.playlists.resolveTrackByM3uLine('#EXTINF:210,Dawn'),
+    ).toBeNull();
+
+    // Batch soft delete
+    expect(repos.catalog.softDeleteTracksBatch([t2.id])).toBe(1);
+    expect(repos.catalog.getTrackById(t2.id).deletedAt).not.toBeNull();
+  });
+
+  it('supports collections CRUD, webhooks secret redaction, public library summaries without rootPath, Jam sync snapshot, and Sonic Journey', () => {
+    const admin = repos.users.createUser({
+      username: 'parity_admin',
+      passwordHash: 'hash_admin',
+      roleName: 'admin',
+    });
+    const guestUser = repos.users.createUser({
+      username: 'parity_user',
+      passwordHash: 'hash_user',
+      roleName: 'user',
+    });
+
+    const lib = repos.libraries.createLibrary({
+      name: 'Parity Lib',
+      rootPath: '/secret/host/path/music',
+    });
+
+    const publicSummaries = repos.libraries.listPublicLibrarySummaries();
+    expect(publicSummaries).toHaveLength(1);
+    expect('rootPath' in (publicSummaries[0] ?? {})).toBe(false);
+
+    const artist1 = repos.catalog.upsertArtist({ name: 'Synth Pioneer' });
+    const artist2 = repos.catalog.upsertArtist({ name: 'Acoustic Folk' });
+    const album1 = repos.catalog.upsertAlbum({
+      title: 'Neon Nights',
+      albumArtistId: artist1.id,
+      releaseYear: 1984,
+    });
+    const album2 = repos.catalog.upsertAlbum({
+      title: 'Woodland Echoes',
+      albumArtistId: artist2.id,
+      releaseYear: 1995,
+    });
+    const tr1 = repos.catalog.upsertTrack({
+      libraryId: lib.id,
+      albumId: album1.id,
+      primaryArtistId: artist1.id,
+      title: 'Laser Highway',
+      durationMs: 200_000,
+      filePath: 'laser.flac',
+      fileSizeBytes: 1000,
+      fileMtimeMs: 1,
+      fileHashSha256: 'h_laser',
+      codec: 'flac',
+      container: 'FLAC',
+    });
+    const tr2 = repos.catalog.upsertTrack({
+      libraryId: lib.id,
+      albumId: album2.id,
+      primaryArtistId: artist2.id,
+      title: 'Pine Breeze',
+      durationMs: 220_000,
+      filePath: 'pine.flac',
+      fileSizeBytes: 1100,
+      fileMtimeMs: 2,
+      fileHashSha256: 'h_pine',
+      codec: 'flac',
+      container: 'FLAC',
+    });
+    const tr3 = repos.catalog.upsertTrack({
+      libraryId: lib.id,
+      albumId: album1.id,
+      primaryArtistId: artist1.id,
+      title: 'Twilight Bridge',
+      durationMs: 180_000,
+      filePath: 'bridge.flac',
+      fileSizeBytes: 1050,
+      fileMtimeMs: 3,
+      fileHashSha256: 'h_bridge',
+      codec: 'flac',
+      container: 'FLAC',
+    });
+    repos.catalog.setTrackGenres(tr1.id, ['Synthwave']);
+    repos.catalog.setTrackGenres(tr3.id, ['Synthwave']);
+    repos.catalog.setTrackGenres(tr2.id, ['Folk']);
+
+    repos.audioFeatures.upsertFeatures({
+      trackId: tr1.id,
+      fileHashSha256: 'h_laser',
+      energy: 0.85,
+      danceability: 0.78,
+      valence: 0.72,
+      embedding: [1, 0, 0, 0],
+    });
+    repos.audioFeatures.upsertFeatures({
+      trackId: tr3.id,
+      fileHashSha256: 'h_bridge',
+      energy: 0.55,
+      danceability: 0.55,
+      valence: 0.5,
+      embedding: [0.707, 0.707, 0, 0],
+    });
+    repos.audioFeatures.upsertFeatures({
+      trackId: tr2.id,
+      fileHashSha256: 'h_pine',
+      energy: 0.25,
+      danceability: 0.35,
+      valence: 0.3,
+      embedding: [0, 1, 0, 0],
+    });
+
+    // Collections CRUD
+    const col = repos.collections.create({
+      ownerUserId: admin.id,
+      name: '80s Classics',
+      description: 'Curated favorites',
+      isPublic: false,
+    });
+    const item1 = repos.collections.addItem(col.id, admin.id, {
+      entityType: 'album',
+      entityId: album1.id,
+    });
+    const item2 = repos.collections.addItem(col.id, admin.id, {
+      entityType: 'track',
+      entityId: tr2.id,
+    });
+    repos.collections.reorderItems(col.id, admin.id, [item2.id, item1.id]);
+
+    const detail = repos.collections.getDetailById(col.id, admin.id);
+    expect(detail.collection.itemCount).toBe(2);
+    expect(detail.items[0]?.item.id).toBe(item2.id);
+    expect(detail.items[0]?.track?.id).toBe(tr2.id);
+    expect(detail.items[1]?.album?.id).toBe(album1.id);
+
+    expect(() =>
+      repos.collections.getDetailById(col.id, guestUser.id),
+    ).toThrow();
+    repos.collections.update(col.id, admin.id, { isPublic: true });
+    expect(repos.collections.listAccessible(guestUser.id)).toHaveLength(1);
+    repos.collections.removeItem(col.id, admin.id, item1.id);
+    expect(repos.collections.getById(col.id).itemCount).toBe(1);
+
+    // Webhooks CRUD & secret redaction
+    const hook = repos.webhooks.create({
+      name: 'Discord Hook',
+      url: 'https://example.com/hook',
+      secret: 'super_secret_hmac_key',
+      events: ['track.play', 'scan.completed'],
+      createdByUserId: admin.id,
+    });
+    expect(hook.hasSecret).toBe(true);
+    expect('secret' in hook).toBe(false);
+    expect(repos.webhooks.getSecretById(hook.id)).toBe('super_secret_hmac_key');
+    expect(repos.webhooks.listEnabledForEvent('track.play')).toHaveLength(1);
+    repos.webhooks.recordDelivery(hook.id, 200, null);
+    expect(repos.webhooks.getById(hook.id).lastStatusCode).toBe(200);
+    repos.webhooks.update(hook.id, { secret: null, isEnabled: false });
+    expect(repos.webhooks.getById(hook.id).hasSecret).toBe(false);
+    expect(repos.webhooks.listEnabledForEvent('track.play')).toHaveLength(0);
+    repos.webhooks.delete(hook.id);
+    expect(repos.webhooks.listAll()).toHaveLength(0);
+
+    // Discovery batch & Sonic Journey & Radios & Hubs
+    const featMap = repos.audioFeatures.getFeaturesByTrackIds([
+      tr1.id,
+      'missing-track',
+    ]);
+    expect(featMap[tr1.id]?.energy).toBe(0.85);
+    expect(featMap['missing-track']).toBeNull();
+
+    const journey = repos.radio.buildSonicJourney(tr1.id, tr2.id, 3);
+    expect(journey.items.map((i) => i.track.id)).toEqual([
+      tr1.id,
+      tr3.id,
+      tr2.id,
+    ]);
+    expect(repos.radio.buildDecadeRadio(1980, 10).items.length).toBeGreaterThan(
+      0,
+    );
+    expect(repos.radio.buildGenreRadio('Synthwave', 10).items.length).toBe(2);
+    expect(
+      repos.radio.buildArtistRadio(artist1.id, 10).items.length,
+    ).toBeGreaterThan(0);
+    expect(
+      repos.radio.findSimilarArtists(artist1.id, 5).items[0]?.artist.id,
+    ).toBe(artist2.id);
+
+    repos.playHistory.recordPlay({
+      userId: admin.id,
+      trackId: tr1.id,
+      completed: true,
+      positionMs: 200_000,
+    });
+    const hubs = repos.radio.getDiscoveryHubs(admin.id);
+    expect(hubs.decades.map((d) => d.decade)).toEqual([1990, 1980]);
+    expect(hubs.collections).toHaveLength(1);
+    expect(hubs.mostPlayedTracks[0]?.id).toBe(tr1.id);
+
+    expect(repos.stats.countActiveTracks()).toBe(3);
+
+    // Jam sync snapshot & invite code existence check
+    const jam = repos.jams.createSession({
+      name: 'Sync Party',
+      hostUserId: admin.id,
+      initialTrackIds: [tr1.id, tr2.id],
+      isPlaying: true,
+    });
+    expect(
+      repos.jams.hasActiveSessionByInviteCode(jam.inviteCode.toLowerCase()),
+    ).toBe(true);
+    expect(repos.jams.hasActiveSessionByInviteCode('INVALID9')).toBe(false);
+    const snapshot = repos.jams.getSessionSyncSnapshot(jam.id);
+    expect(snapshot?.id).toBe(jam.id);
+    expect(snapshot?.currentTrackId).toBe(tr1.id);
+    expect(snapshot?.currentTrackDurationMs).toBe(200_000);
+    expect(snapshot?.isPlaying).toBe(true);
+    expect(repos.jams.getSessionSyncSnapshot('non-existent')).toBeNull();
+  });
+
+  it('enforces per-user library access permissions (migration 010) across libraries, tracks, albums, artists, codecs, and search', () => {
+    const admin = repos.users.createUser({
+      username: 'lib_admin',
+      passwordHash: 'hash',
+      roleName: 'admin',
+    });
+    const listener = repos.users.createUser({
+      username: 'lib_listener',
+      passwordHash: 'hash',
+      roleName: 'user',
+    });
+
+    const libA = repos.libraries.createLibrary({
+      name: 'FLAC Vault',
+      rootPath: '/music/flac',
+      isEnabled: true,
+    });
+    const libB = repos.libraries.createLibrary({
+      name: 'Podcasts & Audio',
+      rootPath: '/music/podcasts',
+      isEnabled: true,
+    });
+
+    const artistA = repos.catalog.upsertArtist({ name: 'Artist A' });
+    const artistB = repos.catalog.upsertArtist({ name: 'Artist B' });
+    const albumA = repos.catalog.upsertAlbum({
+      title: 'Album A',
+      albumArtistId: artistA.id,
+      releaseYear: 2024,
+    });
+    const albumB = repos.catalog.upsertAlbum({
+      title: 'Album B',
+      albumArtistId: artistB.id,
+      releaseYear: 2024,
+    });
+
+    const trackA = repos.catalog.upsertTrack({
+      libraryId: libA.id,
+      albumId: albumA.id,
+      primaryArtistId: artistA.id,
+      title: 'Alpha Signal',
+      trackNumber: 1,
+      discNumber: 1,
+      durationMs: 120_000,
+      filePath: 'a.flac',
+      fileSizeBytes: 1000,
+      fileMtimeMs: 1000,
+      fileHashSha256: 'hash_a',
+      codec: 'flac',
+      container: 'flac',
+    });
+    const trackB = repos.catalog.upsertTrack({
+      libraryId: libB.id,
+      albumId: albumB.id,
+      primaryArtistId: artistB.id,
+      title: 'Beta Signal',
+      trackNumber: 1,
+      discNumber: 1,
+      durationMs: 120_000,
+      filePath: 'b.mp3',
+      fileSizeBytes: 500,
+      fileMtimeMs: 1000,
+      fileHashSha256: 'hash_b',
+      codec: 'mp3',
+      container: 'mp3',
+    });
+
+    // Admins cannot be restricted
+    expect(() =>
+      repos.users.setLibraryAccess(admin.id, 'restricted', [libA.id]),
+    ).toThrow();
+    expect(repos.users.getEffectiveAllowedLibraryIds(admin)).toBeNull();
+    expect(repos.users.getEffectiveAllowedLibraryIds(listener)).toBeNull();
+
+    // Restrict listener exclusively to libA
+    const access = repos.users.setLibraryAccess(listener.id, 'restricted', [
+      libA.id,
+    ]);
+    expect(access.mode).toBe('restricted');
+    expect(access.libraryIds).toEqual([libA.id]);
+
+    const updatedListener = repos.users.getUserById(listener.id);
+    const allowed = repos.users.getEffectiveAllowedLibraryIds(updatedListener);
+    expect(allowed).toEqual([libA.id]);
+
+    expect(
+      repos.libraries.listPublicLibrarySummaries(allowed).map((l) => l.id),
+    ).toEqual([libA.id]);
+    expect(
+      repos.catalog
+        .listActiveTracks({ allowedLibraryIds: allowed })
+        .map((t) => t.id),
+    ).toEqual([trackA.id]);
+    expect(
+      repos.catalog.listAlbums({ allowedLibraryIds: allowed }).map((a) => a.id),
+    ).toEqual([albumA.id]);
+    expect(
+      repos.catalog
+        .listArtists({ allowedLibraryIds: allowed })
+        .map((a) => a.id),
+    ).toEqual([artistA.id]);
+    expect(
+      repos.catalog.listCodecSummaries(undefined, allowed).map((c) => c.codec),
+    ).toEqual(['flac']);
+    expect(
+      repos.catalog
+        .searchTracks('Signal', 20, undefined, allowed)
+        .map((t) => t.id),
+    ).toEqual([trackA.id]);
+    expect(trackB.id).not.toBe(trackA.id);
+
+    // Restrict to empty array -> zero visibility
+    repos.users.setLibraryAccess(listener.id, 'restricted', []);
+    const emptyAllowed = repos.users.getEffectiveAllowedLibraryIds(
+      repos.users.getUserById(listener.id),
+    );
+    expect(emptyAllowed).toEqual([]);
+    expect(
+      repos.catalog.listActiveTracks({ allowedLibraryIds: emptyAllowed }),
+    ).toHaveLength(0);
+
+    // Switch back to all
+    repos.users.setLibraryAccess(listener.id, 'all', []);
+    expect(
+      repos.users.getEffectiveAllowedLibraryIds(
+        repos.users.getUserById(listener.id),
+      ),
+    ).toBeNull();
+  });
 });

@@ -7,6 +7,7 @@ import {
   checkDatabaseHealth,
   createDatabase,
   createRepositories,
+  createStatementCache,
   DEFAULT_MIGRATIONS_DIR,
   listAppliedMigrations,
   runMigrations,
@@ -14,7 +15,7 @@ import {
 } from '../index.js';
 
 describe('@sonora/db migrations', () => {
-  it('applies forward-only migrations 001 through 008 against an empty database', () => {
+  it('applies forward-only migrations 001 through 009 against an empty database', () => {
     const db = createDatabase(':memory:');
     const applied = runMigrations(db);
 
@@ -27,6 +28,8 @@ describe('@sonora/db migrations', () => {
       '006_jam_sessions.sql',
       '007_audio_effect_presets.sql',
       '008_plex_parity.sql',
+      '009_ingest_and_plex_jellyfin_parity.sql',
+      '010_user_library_access.sql',
     ]);
     expect(checkDatabaseHealth(db)).toBe(true);
 
@@ -40,6 +43,8 @@ describe('@sonora/db migrations', () => {
       '006_jam_sessions.sql',
       '007_audio_effect_presets.sql',
       '008_plex_parity.sql',
+      '009_ingest_and_plex_jellyfin_parity.sql',
+      '010_user_library_access.sql',
     ]);
 
     const userTables = db
@@ -56,6 +61,8 @@ describe('@sonora/db migrations', () => {
       'api_keys',
       'artists',
       'audit_log',
+      'collection_items',
+      'collections',
       'favorites',
       'genres',
       'invitations',
@@ -78,15 +85,16 @@ describe('@sonora/db migrations', () => {
       'track_lyrics_cache',
       'tracks',
       'user_audio_presets',
+      'user_library_access',
       'user_play_queues',
       'user_scrobble_settings',
       'user_track_progress',
       'user_track_ratings',
       'users',
+      'webhooks',
     ]);
 
-    const repos = createRepositories(db);
-    const roles = repos.roles.listRoles();
+    const roles = createRepositories(db).roles.listRoles();
     expect(roles.map((r) => r.name)).toEqual(['admin', 'user']);
 
     db.close();
@@ -148,13 +156,24 @@ describe('@sonora/db migrations', () => {
     db.close();
   });
 
-  it('configures SQLite WAL mode, busy_timeout, and foreign_keys', () => {
+  it('configures SQLite WAL mode, busy_timeout, performance pragmas, foreign_keys, and statement cache', () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sonora-pragma-'));
     try {
       const db = createDatabase(path.join(tempDir, 'test.db'));
       expect(db.pragma('journal_mode', { simple: true })).toBe('wal');
       expect(db.pragma('busy_timeout', { simple: true })).toBe(5000);
       expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
+      expect(db.pragma('synchronous', { simple: true })).toBe(1); // NORMAL = 1
+      expect(db.pragma('temp_store', { simple: true })).toBe(2); // MEMORY = 2
+      expect(db.pragma('cache_size', { simple: true })).toBe(-32000);
+      expect(db.pragma('mmap_size', { simple: true })).toBe(134217728);
+
+      const cache = createStatementCache(db);
+      const s1 = cache.prepare<[], { ok: number }>('SELECT 1 AS ok');
+      const s2 = cache.prepare<[], { ok: number }>('SELECT 1 AS ok');
+      expect(s1).toBe(s2);
+      expect(s1.get()?.ok).toBe(1);
+
       db.close();
     } finally {
       fs.rmSync(tempDir, { recursive: true, force: true });

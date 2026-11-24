@@ -1,32 +1,54 @@
 import type { SqliteDatabase } from './index.js';
 import { createAuthAndAdminRepositories } from './repositories/auth-admin-repos.js';
 import { createCatalogAndPlaylistRepositories } from './repositories/catalog-playlist-repos.js';
+import { createCollectionsAndWebhooksRepositories } from './repositories/collections-webhooks-repos.js';
 import { createDiscoveryRepositories } from './repositories/discovery-repos.js';
 import { createJamRepositories } from './repositories/jam-repos.js';
 import { createMediaAndStatsRepositories } from './repositories/media-stats-repos.js';
 
-export type {
-  AlbumArtistCreditInput,
-  AlbumListFilterOptions,
-  AppendAuditLogInput,
-  ArtistListFilterOptions,
-  CreateApiKeyInput,
-  CreateInvitationInput,
-  CreateLibraryInput,
-  CreatePlaylistInput,
-  CreateSessionInput,
-  CreateUserInput,
-  RecordPlayInput,
-  ServerMetricsSummary,
-  StarEntityInput,
-  StartScanRunInput,
-  TrackArtistCreditInput,
-  TrackListFilterOptions,
-  UpdateScanRunStatsInput,
-  UpsertAlbumInput,
-  UpsertArtistInput,
-  UpsertTrackAudioFeaturesInput,
-  UpsertTrackInput,
+export {
+  mapCollectionItemRow,
+  mapCollectionRow,
+  mapWebhookRow,
+  parseEmbeddingJson,
+  parseJsonObject,
+  parseStringArrayJson,
+  type AddCollectionItemInput,
+  type AlbumArtistCreditInput,
+  type AlbumListFilterOptions,
+  type AppendAuditLogInput,
+  type ArtistListFilterOptions,
+  type CollectionItemRow,
+  type CollectionRow,
+  type CreateApiKeyInput,
+  type CreateCollectionInput,
+  type CreateInvitationInput,
+  type CreateLibraryInput,
+  type CreatePlaylistInput,
+  type CreateSessionInput,
+  type CreateUserInput,
+  type CreateWebhookInput,
+  type EnrichTrackArtistCreditInput,
+  type EnrichTrackMetadataInput,
+  type RecordPlayInput,
+  type ServerMetricsSummary,
+  type StarEntityInput,
+  type StartScanRunInput,
+  type TrackArtistCreditInput,
+  type TrackListFilterOptions,
+  type TrackScanIndexEntry,
+  type UpdateAlbumMetadataInput,
+  type UpdateArtistMetadataInput,
+  type UpdateCollectionInput,
+  type UpdateScanRunStatsInput,
+  type UpdateTrackMetadataInput,
+  type UpdateWebhookInput,
+  type UpsertAlbumInput,
+  type UpsertArtistInput,
+  type UpsertSkeletonTrackInput,
+  type UpsertTrackAudioFeaturesInput,
+  type UpsertTrackInput,
+  type WebhookRow,
 } from './repositories/shared.js';
 
 export function createRepositories(db: SqliteDatabase) {
@@ -53,6 +75,11 @@ export function createRepositories(db: SqliteDatabase) {
 
   const { jams } = createJamRepositories(db, users, catalog);
 
+  const { collections, webhooks } = createCollectionsAndWebhooksRepositories(
+    db,
+    catalog,
+  );
+
   return {
     roles,
     users,
@@ -78,6 +105,8 @@ export function createRepositories(db: SqliteDatabase) {
     stats,
     jams,
     audioPresets,
+    collections,
+    webhooks,
   };
 }
 

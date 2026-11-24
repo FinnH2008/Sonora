@@ -23,7 +23,7 @@ import {
   ValidationError,
 } from '@sonora/core';
 import { z } from 'zod';
-import type { SqliteDatabase } from '../index.js';
+import { createStatementCache, type SqliteDatabase } from '../index.js';
 import type { createAuthAndAdminRepositories } from './auth-admin-repos.js';
 import type { createCatalogAndPlaylistRepositories } from './catalog-playlist-repos.js';
 
@@ -31,13 +31,14 @@ type UsersRepo = ReturnType<typeof createAuthAndAdminRepositories>['users'];
 type CatalogRepo = ReturnType<
   typeof createCatalogAndPlaylistRepositories
 >['catalog'];
-import { nowIso, generateId } from './shared.js';
+import { nowIso, generateId, parseStringArrayJson } from './shared.js';
 
 export function createJamRepositories(
   db: SqliteDatabase,
   users: UsersRepo,
   catalog: CatalogRepo,
 ) {
+  const stmtCache = createStatementCache(db);
   interface JamSessionRow {
     id: string;
     name: string;
@@ -81,17 +82,10 @@ export function createJamRepositories(
     resolved_at: string | null;
   }
 
-  const StringIdsArraySchema = z.array(z.string().min(1));
   const PartyGuestsArraySchema = z.array(PartyGuestEntrySchema);
 
   function parseStringIdsArray(raw: string): string[] {
-    try {
-      const parsed: unknown = JSON.parse(raw);
-      const res = StringIdsArraySchema.safeParse(parsed);
-      return res.success ? res.data : [];
-    } catch {
-      return [];
-    }
+    return parseStringArrayJson(raw).filter((s) => s.length > 0);
   }
 
   function parsePartyPermissions(raw?: string): PartyPermissions {
@@ -171,7 +165,7 @@ export function createJamRepositories(
     const queueTrackIds = parseStringIdsArray(row.queue_track_ids_json);
     const invitedUserIds = parseStringIdsArray(row.invited_user_ids_json);
 
-    const participantRows = db
+    const participantRows = stmtCache
       .prepare<[string], JamParticipantRow>(
         `SELECT
            jp.session_id,
@@ -197,7 +191,7 @@ export function createJamRepositories(
       lastSeenAt: p.last_seen_at,
     }));
 
-    const suggestionRows = db
+    const suggestionRows = stmtCache
       .prepare<[string], JamSuggestionRow>(
         `SELECT
            js.id,
@@ -301,7 +295,7 @@ export function createJamRepositories(
   function selectJamSessionRowById(
     sessionId: string,
   ): JamSessionRow | undefined {
-    return db
+    return stmtCache
       .prepare<[string], JamSessionRow>(
         `SELECT
            js.*,
@@ -311,6 +305,217 @@ export function createJamRepositories(
          WHERE js.id = ?`,
       )
       .get(sessionId);
+  }
+
+  function applyControlActionInternal(params: {
+    row: JamSessionRow;
+    control: JamControlAction;
+    nowMs: number;
+  }): void {
+    const { row, control, nowMs } = params;
+    const now = nowIso();
+    let queueIds = parseStringIdsArray(row.queue_track_ids_json);
+    let currentIndex = row.current_index;
+    let currentTrackId = row.current_track_id;
+    let isPlaying = row.is_playing === 1;
+    const currentTrack = currentTrackId
+      ? (findTrackByIdOptional(currentTrackId) ?? null)
+      : null;
+
+    let basePositionMs = computeAuthoritativeJamPositionMs(
+      {
+        isPlaying,
+        basePositionMs: row.base_position_ms,
+        anchorServerTimeMs: row.anchor_server_time_ms,
+        playbackRate: row.playback_rate,
+        trackDurationMs: currentTrack?.durationMs ?? null,
+      },
+      nowMs,
+    );
+
+    switch (control.action) {
+      case 'play': {
+        if (typeof control.positionMs === 'number') {
+          basePositionMs = Math.max(0, Math.round(control.positionMs));
+        }
+        if (!currentTrackId && queueIds.length > 0) {
+          currentIndex = Math.min(currentIndex, queueIds.length - 1);
+          currentTrackId = queueIds[currentIndex] ?? null;
+        }
+        isPlaying = Boolean(currentTrackId);
+        break;
+      }
+      case 'pause': {
+        if (typeof control.positionMs === 'number') {
+          basePositionMs = Math.max(0, Math.round(control.positionMs));
+        }
+        isPlaying = false;
+        break;
+      }
+      case 'seek': {
+        const maxDur = currentTrack?.durationMs ?? null;
+        const requested = Math.max(0, Math.round(control.positionMs));
+        basePositionMs =
+          maxDur !== null && maxDur > 0
+            ? Math.min(requested, maxDur)
+            : requested;
+        break;
+      }
+      case 'next': {
+        if (queueIds.length > 0) {
+          const nextIdx = Math.min(currentIndex + 1, queueIds.length - 1);
+          currentIndex = nextIdx;
+          currentTrackId = queueIds[currentIndex] ?? null;
+          basePositionMs = 0;
+        }
+        break;
+      }
+      case 'previous': {
+        if (basePositionMs > 3000) {
+          basePositionMs = 0;
+        } else if (queueIds.length > 0) {
+          const prevIdx = Math.max(0, currentIndex - 1);
+          currentIndex = prevIdx;
+          currentTrackId = queueIds[currentIndex] ?? null;
+          basePositionMs = 0;
+        }
+        break;
+      }
+      case 'select_queue_index': {
+        if (control.index < 0 || control.index >= queueIds.length) {
+          throw new ValidationError('Queue index out of bounds');
+        }
+        currentIndex = control.index;
+        currentTrackId = queueIds[currentIndex] ?? null;
+        basePositionMs = 0;
+        if (typeof control.isPlaying === 'boolean') {
+          isPlaying = control.isPlaying && Boolean(currentTrackId);
+        }
+        break;
+      }
+      case 'set_queue': {
+        const validTracksById = catalog.getActiveEnabledTracksByIds(
+          control.trackIds,
+        );
+        const validIds: string[] = [];
+        for (const tid of control.trackIds) {
+          if (validTracksById.has(tid)) {
+            validIds.push(tid);
+          }
+        }
+        queueIds = validIds;
+        if (queueIds.length === 0) {
+          currentIndex = 0;
+          currentTrackId = null;
+          basePositionMs = 0;
+          isPlaying = false;
+        } else {
+          currentIndex = Math.min(
+            Math.max(0, control.currentIndex ?? 0),
+            queueIds.length - 1,
+          );
+          currentTrackId = queueIds[currentIndex] ?? null;
+          basePositionMs = 0;
+          if (typeof control.isPlaying === 'boolean') {
+            isPlaying = control.isPlaying;
+          }
+        }
+        break;
+      }
+      case 'append_queue': {
+        const track = findTrackByIdOptional(control.trackId);
+        if (!track) {
+          throw new NotFoundError(`Track not found: ${control.trackId}`);
+        }
+        if (queueIds.length === 0) {
+          queueIds = [track.id];
+          currentIndex = 0;
+          currentTrackId = track.id;
+          basePositionMs = 0;
+        } else if (control.playNext) {
+          const insertAt = Math.min(currentIndex + 1, queueIds.length);
+          queueIds.splice(insertAt, 0, track.id);
+        } else {
+          queueIds.push(track.id);
+        }
+        break;
+      }
+      case 'remove_queue_index': {
+        if (control.index < 0 || control.index >= queueIds.length) {
+          throw new ValidationError('Queue index out of bounds');
+        }
+        queueIds.splice(control.index, 1);
+        if (queueIds.length === 0) {
+          currentIndex = 0;
+          currentTrackId = null;
+          basePositionMs = 0;
+          isPlaying = false;
+        } else if (control.index < currentIndex) {
+          currentIndex = Math.max(0, currentIndex - 1);
+        } else if (control.index === currentIndex) {
+          currentIndex = Math.min(currentIndex, queueIds.length - 1);
+          currentTrackId = queueIds[currentIndex] ?? null;
+          basePositionMs = 0;
+        }
+        break;
+      }
+      case 'move_queue_item': {
+        if (
+          control.fromIndex < 0 ||
+          control.fromIndex >= queueIds.length ||
+          control.toIndex < 0 ||
+          control.toIndex >= queueIds.length
+        ) {
+          throw new ValidationError('Queue index out of bounds');
+        }
+        if (control.fromIndex !== control.toIndex) {
+          const [moved] = queueIds.splice(control.fromIndex, 1);
+          if (moved) {
+            queueIds.splice(control.toIndex, 0, moved);
+            if (currentIndex === control.fromIndex) {
+              currentIndex = control.toIndex;
+            } else if (
+              control.fromIndex < currentIndex &&
+              control.toIndex >= currentIndex
+            ) {
+              currentIndex = Math.max(0, currentIndex - 1);
+            } else if (
+              control.fromIndex > currentIndex &&
+              control.toIndex <= currentIndex
+            ) {
+              currentIndex = Math.min(queueIds.length - 1, currentIndex + 1);
+            }
+          }
+        }
+        break;
+      }
+    }
+
+    stmtCache
+      .prepare<
+        [string | null, string, number, number, number, number, string, string]
+      >(
+        `UPDATE jam_sessions
+         SET current_track_id = ?,
+             queue_track_ids_json = ?,
+             current_index = ?,
+             is_playing = ?,
+             base_position_ms = ?,
+             anchor_server_time_ms = ?,
+             revision = revision + 1,
+             updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(
+        currentTrackId,
+        JSON.stringify(queueIds),
+        currentIndex,
+        isPlaying ? 1 : 0,
+        basePositionMs,
+        nowMs,
+        now,
+        row.id,
+      );
   }
 
   const jams = {
@@ -454,22 +659,99 @@ export function createJamRepositories(
       },
     ): JamSession | undefined {
       const normalized = inviteCode.trim().toUpperCase();
-      const row = db
+      const row = stmtCache
         .prepare<[string], JamSessionRow>(
           `SELECT
              js.*,
              u.username AS host_username
            FROM jam_sessions js
            INNER JOIN users u ON u.id = js.host_user_id
-           WHERE UPPER(js.invite_code) = ? AND js.status = 'active'`,
+           WHERE js.invite_code = ? AND js.status = 'active'`,
         )
         .get(normalized);
       if (!row) return undefined;
       return hydrateJamSessionRow(row, options);
     },
 
+    hasActiveSessionByInviteCode(inviteCode: string): boolean {
+      const normalized = inviteCode.trim().toUpperCase();
+      if (!normalized) return false;
+      const row = stmtCache
+        .prepare<[string], { ok: number }>(
+          `SELECT 1 AS ok
+           FROM jam_sessions
+           WHERE invite_code = ? AND status = 'active'
+           LIMIT 1`,
+        )
+        .get(normalized);
+      return Boolean(row);
+    },
+
+    getSessionSyncSnapshot(sessionId: string): {
+      id: string;
+      revision: number;
+      currentTrackId: string | null;
+      currentIndex: number;
+      isPlaying: boolean;
+      basePositionMs: number;
+      anchorServerTimeMs: number;
+      playbackRate: number;
+      currentTrackDurationMs: number | null;
+      status: JamSessionStatus;
+    } | null {
+      const row = stmtCache
+        .prepare<
+          [string],
+          {
+            id: string;
+            revision: number;
+            current_track_id: string | null;
+            current_index: number;
+            is_playing: number;
+            base_position_ms: number;
+            anchor_server_time_ms: number;
+            playback_rate: number;
+            status: JamSessionStatus;
+            current_track_duration_ms: number | null;
+          }
+        >(
+          `SELECT
+             js.id,
+             js.revision,
+             js.current_track_id,
+             js.current_index,
+             js.is_playing,
+             js.base_position_ms,
+             js.anchor_server_time_ms,
+             js.playback_rate,
+             js.status,
+             t.duration_ms AS current_track_duration_ms
+           FROM jam_sessions js
+           LEFT JOIN tracks t
+             ON t.id = js.current_track_id
+            AND t.deleted_at IS NULL
+           WHERE js.id = ?`,
+        )
+        .get(sessionId);
+      if (!row) {
+        return null;
+      }
+      return {
+        id: row.id,
+        revision: row.revision,
+        currentTrackId: row.current_track_id,
+        currentIndex: row.current_index,
+        isPlaying: row.is_playing === 1,
+        basePositionMs: row.base_position_ms,
+        anchorServerTimeMs: row.anchor_server_time_ms,
+        playbackRate: row.playback_rate,
+        currentTrackDurationMs: row.current_track_duration_ms,
+        status: row.status,
+      };
+    },
+
     isUserParticipant(sessionId: string, userId: string): boolean {
-      const row = db
+      const row = stmtCache
         .prepare<[string, string], { role: JamRole }>(
           `SELECT role FROM jam_participants WHERE session_id = ? AND user_id = ?`,
         )
@@ -494,7 +776,7 @@ export function createJamRepositories(
         nowMs?: number | undefined;
       },
     ): JamSessionSummary[] {
-      const rows = db
+      const rows = stmtCache
         .prepare<[], JamSessionRow>(
           `SELECT
              js.*,
@@ -507,14 +789,43 @@ export function createJamRepositories(
         )
         .all();
 
-      const results: JamSessionSummary[] = [];
-      for (const row of rows) {
-        const participantRows = db
-          .prepare<[string], { user_id: string; role: JamRole }>(
-            `SELECT user_id, role FROM jam_participants WHERE session_id = ?`,
-          )
-          .all(row.id);
+      if (rows.length === 0) {
+        return [];
+      }
 
+      const sessionIds = rows.map((r) => r.id);
+      const placeholders = sessionIds.map(() => '?').join(', ');
+      const allParticipants = db
+        .prepare<
+          string[],
+          { session_id: string; user_id: string; role: JamRole }
+        >(
+          `SELECT session_id, user_id, role
+           FROM jam_participants
+           WHERE session_id IN (${placeholders})`,
+        )
+        .all(...sessionIds);
+
+      const participantsBySession = new Map<
+        string,
+        Array<{ user_id: string; role: JamRole }>
+      >();
+      for (const p of allParticipants) {
+        const list = participantsBySession.get(p.session_id) ?? [];
+        list.push({ user_id: p.user_id, role: p.role });
+        participantsBySession.set(p.session_id, list);
+      }
+
+      const accessible: Array<{
+        row: JamSessionRow;
+        participantRows: Array<{ user_id: string; role: JamRole }>;
+        myRole: JamRole | null;
+        isInvited: boolean;
+      }> = [];
+      const currentTrackIds: string[] = [];
+
+      for (const row of rows) {
+        const participantRows = participantsBySession.get(row.id) ?? [];
         const myParticipant = participantRows.find((p) => p.user_id === userId);
         const invitedIds = parseStringIdsArray(row.invited_user_ids_json);
         const isInvited = invitedIds.includes(userId);
@@ -523,6 +834,21 @@ export function createJamRepositories(
           continue;
         }
 
+        if (row.current_track_id) {
+          currentTrackIds.push(row.current_track_id);
+        }
+
+        accessible.push({
+          row,
+          participantRows,
+          myRole: myParticipant?.role ?? null,
+          isInvited,
+        });
+      }
+
+      const trackById = catalog.getActiveEnabledTracksByIds(currentTrackIds);
+
+      return accessible.map(({ row, participantRows, myRole, isInvited }) => {
         const connectedSet = options?.connectedUsersBySession?.get(row.id);
         let connectedCount = 0;
         if (connectedSet) {
@@ -534,10 +860,10 @@ export function createJamRepositories(
         }
 
         const currentTrack = row.current_track_id
-          ? (findTrackByIdOptional(row.current_track_id) ?? null)
+          ? (trackById.get(row.current_track_id) ?? null)
           : null;
 
-        results.push({
+        return {
           id: row.id,
           name: row.name,
           hostUserId: row.host_user_id,
@@ -546,14 +872,12 @@ export function createJamRepositories(
           isPlaying: row.is_playing === 1,
           participantCount: participantRows.length,
           connectedCount,
-          myRole: myParticipant?.role ?? null,
+          myRole,
           isInvited,
           createdAt: row.created_at,
           updatedAt: row.updated_at,
-        });
-      }
-
-      return results;
+        };
+      });
     },
 
     inviteUser(params: {
@@ -890,206 +1214,11 @@ export function createJamRepositories(
       }
 
       const nowMs = params.nowMs ?? Date.now();
-      const now = nowIso();
-      let queueIds = parseStringIdsArray(row.queue_track_ids_json);
-      let currentIndex = row.current_index;
-      let currentTrackId = row.current_track_id;
-      let isPlaying = row.is_playing === 1;
-      const currentTrack = currentTrackId
-        ? (findTrackByIdOptional(currentTrackId) ?? null)
-        : null;
-
-      let basePositionMs = computeAuthoritativeJamPositionMs(
-        {
-          isPlaying,
-          basePositionMs: row.base_position_ms,
-          anchorServerTimeMs: row.anchor_server_time_ms,
-          playbackRate: row.playback_rate,
-          trackDurationMs: currentTrack?.durationMs ?? null,
-        },
+      applyControlActionInternal({
+        row,
+        control: params.control,
         nowMs,
-      );
-
-      const { control } = params;
-      switch (control.action) {
-        case 'play': {
-          if (typeof control.positionMs === 'number') {
-            basePositionMs = Math.max(0, Math.round(control.positionMs));
-          }
-          if (!currentTrackId && queueIds.length > 0) {
-            currentIndex = Math.min(currentIndex, queueIds.length - 1);
-            currentTrackId = queueIds[currentIndex] ?? null;
-          }
-          isPlaying = Boolean(currentTrackId);
-          break;
-        }
-        case 'pause': {
-          if (typeof control.positionMs === 'number') {
-            basePositionMs = Math.max(0, Math.round(control.positionMs));
-          }
-          isPlaying = false;
-          break;
-        }
-        case 'seek': {
-          const maxDur = currentTrack?.durationMs ?? null;
-          const requested = Math.max(0, Math.round(control.positionMs));
-          basePositionMs =
-            maxDur !== null && maxDur > 0
-              ? Math.min(requested, maxDur)
-              : requested;
-          break;
-        }
-        case 'next': {
-          if (queueIds.length > 0) {
-            const nextIdx = Math.min(currentIndex + 1, queueIds.length - 1);
-            currentIndex = nextIdx;
-            currentTrackId = queueIds[currentIndex] ?? null;
-            basePositionMs = 0;
-          }
-          break;
-        }
-        case 'previous': {
-          if (basePositionMs > 3000) {
-            basePositionMs = 0;
-          } else if (queueIds.length > 0) {
-            const prevIdx = Math.max(0, currentIndex - 1);
-            currentIndex = prevIdx;
-            currentTrackId = queueIds[currentIndex] ?? null;
-            basePositionMs = 0;
-          }
-          break;
-        }
-        case 'select_queue_index': {
-          if (control.index < 0 || control.index >= queueIds.length) {
-            throw new ValidationError('Queue index out of bounds');
-          }
-          currentIndex = control.index;
-          currentTrackId = queueIds[currentIndex] ?? null;
-          basePositionMs = 0;
-          if (typeof control.isPlaying === 'boolean') {
-            isPlaying = control.isPlaying && Boolean(currentTrackId);
-          }
-          break;
-        }
-        case 'set_queue': {
-          const validTracksById = catalog.getActiveEnabledTracksByIds(
-            control.trackIds,
-          );
-          const validIds: string[] = [];
-          for (const tid of control.trackIds) {
-            if (validTracksById.has(tid)) {
-              validIds.push(tid);
-            }
-          }
-          queueIds = validIds;
-          if (queueIds.length === 0) {
-            currentIndex = 0;
-            currentTrackId = null;
-            basePositionMs = 0;
-            isPlaying = false;
-          } else {
-            currentIndex = Math.min(
-              Math.max(0, control.currentIndex ?? 0),
-              queueIds.length - 1,
-            );
-            currentTrackId = queueIds[currentIndex] ?? null;
-            basePositionMs = 0;
-            if (typeof control.isPlaying === 'boolean') {
-              isPlaying = control.isPlaying;
-            }
-          }
-          break;
-        }
-        case 'append_queue': {
-          const track = findTrackByIdOptional(control.trackId);
-          if (!track) {
-            throw new NotFoundError(`Track not found: ${control.trackId}`);
-          }
-          if (queueIds.length === 0) {
-            queueIds = [track.id];
-            currentIndex = 0;
-            currentTrackId = track.id;
-            basePositionMs = 0;
-          } else if (control.playNext) {
-            const insertAt = Math.min(currentIndex + 1, queueIds.length);
-            queueIds.splice(insertAt, 0, track.id);
-          } else {
-            queueIds.push(track.id);
-          }
-          break;
-        }
-        case 'remove_queue_index': {
-          if (control.index < 0 || control.index >= queueIds.length) {
-            throw new ValidationError('Queue index out of bounds');
-          }
-          queueIds.splice(control.index, 1);
-          if (queueIds.length === 0) {
-            currentIndex = 0;
-            currentTrackId = null;
-            basePositionMs = 0;
-            isPlaying = false;
-          } else if (control.index < currentIndex) {
-            currentIndex = Math.max(0, currentIndex - 1);
-          } else if (control.index === currentIndex) {
-            currentIndex = Math.min(currentIndex, queueIds.length - 1);
-            currentTrackId = queueIds[currentIndex] ?? null;
-            basePositionMs = 0;
-          }
-          break;
-        }
-        case 'move_queue_item': {
-          if (
-            control.fromIndex < 0 ||
-            control.fromIndex >= queueIds.length ||
-            control.toIndex < 0 ||
-            control.toIndex >= queueIds.length
-          ) {
-            throw new ValidationError('Queue index out of bounds');
-          }
-          if (control.fromIndex !== control.toIndex) {
-            const [moved] = queueIds.splice(control.fromIndex, 1);
-            if (moved) {
-              queueIds.splice(control.toIndex, 0, moved);
-              if (currentIndex === control.fromIndex) {
-                currentIndex = control.toIndex;
-              } else if (
-                control.fromIndex < currentIndex &&
-                control.toIndex >= currentIndex
-              ) {
-                currentIndex = Math.max(0, currentIndex - 1);
-              } else if (
-                control.fromIndex > currentIndex &&
-                control.toIndex <= currentIndex
-              ) {
-                currentIndex = Math.min(queueIds.length - 1, currentIndex + 1);
-              }
-            }
-          }
-          break;
-        }
-      }
-
-      db.prepare(
-        `UPDATE jam_sessions
-         SET current_track_id = ?,
-             queue_track_ids_json = ?,
-             current_index = ?,
-             is_playing = ?,
-             base_position_ms = ?,
-             anchor_server_time_ms = ?,
-             revision = revision + 1,
-             updated_at = ?
-         WHERE id = ?`,
-      ).run(
-        currentTrackId,
-        JSON.stringify(queueIds),
-        currentIndex,
-        isPlaying ? 1 : 0,
-        basePositionMs,
-        nowMs,
-        now,
-        params.sessionId,
-      );
+      });
 
       const updated = selectJamSessionRowById(params.sessionId);
       if (!updated) throw new NotFoundError('Jam session not found');
@@ -1200,21 +1329,21 @@ export function createJamRepositories(
         ).run(newStatus, now, suggestion.id);
 
         if (params.decision === 'accept') {
-          this.applyControlAction({
-            sessionId: params.sessionId,
-            actorUserId: params.actorUserId,
+          applyControlActionInternal({
+            row,
             control: {
               action: 'append_queue',
               trackId: suggestion.track_id,
               playNext: params.playNext,
             },
-            connectedUserIds: params.connectedUserIds,
-            nowMs: params.nowMs,
+            nowMs: params.nowMs ?? Date.now(),
           });
         } else {
-          db.prepare(
-            `UPDATE jam_sessions SET revision = revision + 1, updated_at = ? WHERE id = ?`,
-          ).run(now, params.sessionId);
+          stmtCache
+            .prepare<[string, string]>(
+              `UPDATE jam_sessions SET revision = revision + 1, updated_at = ? WHERE id = ?`,
+            )
+            .run(now, params.sessionId);
         }
       });
 
@@ -1245,11 +1374,13 @@ export function createJamRepositories(
     },
 
     touchParticipant(sessionId: string, userId: string): void {
-      db.prepare(
-        `UPDATE jam_participants
-         SET last_seen_at = ?
-         WHERE session_id = ? AND user_id = ?`,
-      ).run(nowIso(), sessionId, userId);
+      stmtCache
+        .prepare<[string, string, string]>(
+          `UPDATE jam_participants
+           SET last_seen_at = ?
+           WHERE session_id = ? AND user_id = ?`,
+        )
+        .run(nowIso(), sessionId, userId);
     },
 
     updatePartyPermissions(params: {
@@ -1363,14 +1494,14 @@ export function createJamRepositories(
     }): { session: JamSession; guest: PartyGuestEntry } {
       const nowMs = params.nowMs ?? Date.now();
       const normalizedCode = params.inviteCode.trim().toUpperCase();
-      const row = db
+      const row = stmtCache
         .prepare<[string], JamSessionRow>(
           `SELECT
              js.*,
              u.username AS host_username
            FROM jam_sessions js
            INNER JOIN users u ON u.id = js.host_user_id
-           WHERE UPPER(js.invite_code) = ? AND js.status = 'active'`,
+           WHERE js.invite_code = ? AND js.status = 'active'`,
         )
         .get(normalizedCode);
 
@@ -1452,14 +1583,14 @@ export function createJamRepositories(
     } {
       const nowMs = params.nowMs ?? Date.now();
       const normalizedCode = params.inviteCode.trim().toUpperCase();
-      const row = db
+      const row = stmtCache
         .prepare<[string], JamSessionRow>(
           `SELECT
              js.*,
              u.username AS host_username
            FROM jam_sessions js
            INNER JOIN users u ON u.id = js.host_user_id
-           WHERE UPPER(js.invite_code) = ? AND js.status = 'active'`,
+           WHERE js.invite_code = ? AND js.status = 'active'`,
         )
         .get(normalizedCode);
 
@@ -1532,14 +1663,14 @@ export function createJamRepositories(
     } {
       const nowMs = params.nowMs ?? Date.now();
       const normalizedCode = params.inviteCode.trim().toUpperCase();
-      const row = db
+      const row = stmtCache
         .prepare<[string], JamSessionRow>(
           `SELECT
              js.*,
              u.username AS host_username
            FROM jam_sessions js
            INNER JOIN users u ON u.id = js.host_user_id
-           WHERE UPPER(js.invite_code) = ? AND js.status = 'active'`,
+           WHERE js.invite_code = ? AND js.status = 'active'`,
         )
         .get(normalizedCode);
 
@@ -1609,55 +1740,60 @@ export function createJamRepositories(
         guests[guestIdx] = updatedGuest;
 
         const now = nowIso();
-        db.prepare(
-          `UPDATE jam_sessions SET party_guests_json = ?, updated_at = ? WHERE id = ?`,
-        ).run(JSON.stringify(guests), now, row.id);
+        const tx = db.transaction(() => {
+          stmtCache
+            .prepare<[string, string, string]>(
+              `UPDATE jam_sessions SET party_guests_json = ?, updated_at = ? WHERE id = ?`,
+            )
+            .run(JSON.stringify(guests), now, row.id);
 
-        if (permissions.queueMode === 'direct') {
-          this.applyControlAction({
-            sessionId: row.id,
-            actorUserId: row.host_user_id,
-            control: {
-              action: 'append_queue',
-              trackId: track.id,
-              playNext: false,
-            },
-            connectedUserIds: params.connectedUserIds,
-            nowMs,
-          });
-        } else {
-          // Approval mode: store as a pending suggestion under host user with guest attribution
-          const suggestionId = generateId();
-          const guestNote = req.note?.trim()
-            ? `[Party-Gast ${updatedGuest.nickname}] ${req.note.trim()}`
-            : `Vorgeschlagen von Party-Gast ${updatedGuest.nickname}`;
-          db.prepare(
-            `INSERT INTO jam_suggestions (
-               id, session_id, user_id, track_id, note, status, created_at, resolved_at
-             ) VALUES (?, ?, ?, ?, ?, 'pending', ?, NULL)`,
-          ).run(
-            suggestionId,
-            row.id,
-            row.host_user_id,
-            track.id,
-            guestNote,
-            now,
-          );
-          db.prepare(
-            `UPDATE jam_sessions SET revision = revision + 1, updated_at = ? WHERE id = ?`,
-          ).run(now, row.id);
-        }
+          if (permissions.queueMode === 'direct') {
+            applyControlActionInternal({
+              row,
+              control: {
+                action: 'append_queue',
+                trackId: track.id,
+                playNext: false,
+              },
+              nowMs,
+            });
+          } else {
+            // Approval mode: store as a pending suggestion under host user with guest attribution
+            const suggestionId = generateId();
+            const guestNote = req.note?.trim()
+              ? `[Party-Gast ${updatedGuest.nickname}] ${req.note.trim()}`
+              : `Vorgeschlagen von Party-Gast ${updatedGuest.nickname}`;
+            stmtCache
+              .prepare<[string, string, string, string, string, string]>(
+                `INSERT INTO jam_suggestions (
+                   id, session_id, user_id, track_id, note, status, created_at, resolved_at
+                 ) VALUES (?, ?, ?, ?, ?, 'pending', ?, NULL)`,
+              )
+              .run(
+                suggestionId,
+                row.id,
+                row.host_user_id,
+                track.id,
+                guestNote,
+                now,
+              );
+            stmtCache
+              .prepare<[string, string]>(
+                `UPDATE jam_sessions SET revision = revision + 1, updated_at = ? WHERE id = ?`,
+              )
+              .run(now, row.id);
+          }
+        });
+        tx();
       } else if (req.action === 'play' || req.action === 'pause') {
         if (!permissions.allowGuestPlayPause) {
           throw new ForbiddenError(
             'Play/Pause ist für Gäste durch den Admin deaktiviert.',
           );
         }
-        this.applyControlAction({
-          sessionId: row.id,
-          actorUserId: row.host_user_id,
+        applyControlActionInternal({
+          row,
           control: { action: req.action },
-          connectedUserIds: params.connectedUserIds,
           nowMs,
         });
       } else if (req.action === 'next') {
@@ -1666,11 +1802,9 @@ export function createJamRepositories(
             'Überspringen (Skip) ist für Gäste durch den Admin deaktiviert.',
           );
         }
-        this.applyControlAction({
-          sessionId: row.id,
-          actorUserId: row.host_user_id,
+        applyControlActionInternal({
+          row,
           control: { action: 'next' },
-          connectedUserIds: params.connectedUserIds,
           nowMs,
         });
       } else if (req.action === 'remove_queue_index') {
@@ -1679,11 +1813,9 @@ export function createJamRepositories(
             'Das Entfernen von Liedern ist für Gäste durch den Admin deaktiviert.',
           );
         }
-        this.applyControlAction({
-          sessionId: row.id,
-          actorUserId: row.host_user_id,
+        applyControlActionInternal({
+          row,
           control: { action: 'remove_queue_index', index: req.index },
-          connectedUserIds: params.connectedUserIds,
           nowMs,
         });
       }

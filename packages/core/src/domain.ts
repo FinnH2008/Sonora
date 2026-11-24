@@ -3,6 +3,9 @@ import { z } from 'zod';
 export const RoleNameSchema = z.enum(['admin', 'user']);
 export type RoleName = z.infer<typeof RoleNameSchema>;
 
+export const UserLibraryAccessModeSchema = z.enum(['all', 'restricted']);
+export type UserLibraryAccessMode = z.infer<typeof UserLibraryAccessModeSchema>;
+
 export const RoleSchema = z.object({
   name: RoleNameSchema,
   description: z.string(),
@@ -15,6 +18,7 @@ export const UserSchema = z.object({
   username: z.string().min(1),
   passwordHash: z.string().min(1),
   roleName: RoleNameSchema,
+  libraryAccessMode: UserLibraryAccessModeSchema.optional().default('all'),
   isActive: z.boolean(),
   failedLoginCount: z.number().int().nonnegative(),
   lockedUntil: z.string().nullable(),
@@ -71,12 +75,40 @@ export const LibrarySchema = z.object({
 });
 export type Library = z.infer<typeof LibrarySchema>;
 
+export const PublicLibrarySummarySchema = LibrarySchema.omit({
+  rootPath: true,
+}).extend({
+  trackCount: z.number().int().nonnegative(),
+  albumCount: z.number().int().nonnegative(),
+});
+export type PublicLibrarySummary = z.infer<typeof PublicLibrarySummarySchema>;
+
+export const TrackMetadataStatusSchema = z.enum([
+  'discovered',
+  'enriched',
+  'failed',
+]);
+export type TrackMetadataStatus = z.infer<typeof TrackMetadataStatusSchema>;
+
+export const AlbumReleaseTypeSchema = z.enum([
+  'album',
+  'ep',
+  'single',
+  'live',
+  'compilation',
+  'soundtrack',
+]);
+export type AlbumReleaseType = z.infer<typeof AlbumReleaseTypeSchema>;
+
 export const ArtistSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   normalizedName: z.string().min(1),
   sortName: z.string().nullable(),
   mbid: z.string().nullable(),
+  bio: z.string().nullable().optional(),
+  imagePath: z.string().nullable().optional(),
+  metadataLockedFields: z.array(z.string()).optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -90,11 +122,13 @@ export const AlbumSchema = z.object({
   albumArtistId: z.string().nullable(),
   releaseYear: z.number().int().nullable(),
   isCompilation: z.boolean(),
+  releaseType: AlbumReleaseTypeSchema.optional(),
   mbid: z.string().nullable(),
   mbReleaseGroupId: z.string().nullable(),
   coverArtPath: z.string().nullable(),
   replaygainAlbumGain: z.number().nullable(),
   replaygainAlbumPeak: z.number().nullable(),
+  metadataLockedFields: z.array(z.string()).optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -160,6 +194,10 @@ export const TrackSchema = z.object({
   replaygainAlbumPeak: z.number().nullable(),
   rawTags: z.record(z.string(), z.unknown()),
   coverArtPath: z.string().nullable(),
+  metadataStatus: TrackMetadataStatusSchema.optional(),
+  metadataError: z.string().nullable().optional(),
+  metadataLockedFields: z.array(z.string()).optional(),
+  waveformPeaks: z.array(z.number()).optional(),
   deletedAt: z.string().nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -770,6 +808,76 @@ export function calculateJamDriftCorrection(params: {
     absDriftMs,
   };
 }
+
+export const CollectionEntityTypeSchema = z.enum(['album', 'artist', 'track']);
+export type CollectionEntityType = z.infer<typeof CollectionEntityTypeSchema>;
+
+export const CollectionSchema = z.object({
+  id: z.string().min(1),
+  ownerUserId: z.string().min(1),
+  name: z.string().min(1),
+  description: z.string().nullable(),
+  coverArtPath: z.string().nullable(),
+  isPublic: z.boolean(),
+  itemCount: z.number().int().nonnegative().optional(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type Collection = z.infer<typeof CollectionSchema>;
+
+export const CollectionItemSchema = z.object({
+  id: z.string().min(1),
+  collectionId: z.string().min(1),
+  entityType: CollectionEntityTypeSchema,
+  albumId: z.string().nullable(),
+  artistId: z.string().nullable(),
+  trackId: z.string().nullable(),
+  position: z.number().int().nonnegative(),
+  addedAt: z.string(),
+});
+export type CollectionItem = z.infer<typeof CollectionItemSchema>;
+
+export const WebhookEventTypeSchema = z.enum([
+  'track.play',
+  'track.scrobble',
+  'scan.completed',
+]);
+export type WebhookEventType = z.infer<typeof WebhookEventTypeSchema>;
+
+export const WebhookSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  url: z.string().min(1),
+  hasSecret: z.boolean(),
+  events: z.array(WebhookEventTypeSchema),
+  isEnabled: z.boolean(),
+  lastStatusCode: z.number().int().nullable(),
+  lastError: z.string().nullable(),
+  lastDeliveredAt: z.string().nullable(),
+  createdByUserId: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type Webhook = z.infer<typeof WebhookSchema>;
+
+export const EnrichmentStatusSchema = z.object({
+  running: z.boolean(),
+  discoveredCount: z.number().int().nonnegative(),
+  enrichedCount: z.number().int().nonnegative(),
+  failedCount: z.number().int().nonnegative(),
+  totalActiveTracks: z.number().int().nonnegative(),
+  currentTrackId: z.string().nullable(),
+  currentTrackTitle: z.string().nullable(),
+});
+export type EnrichmentStatus = z.infer<typeof EnrichmentStatusSchema>;
+
+export const CodecSummarySchema = z.object({
+  codec: AudioCodecSchema,
+  label: z.string().min(1),
+  trackCount: z.number().int().nonnegative(),
+  albumCount: z.number().int().nonnegative(),
+});
+export type CodecSummary = z.infer<typeof CodecSummarySchema>;
 
 export function normalizeCatalogKey(value: string): string {
   return value.normalize('NFC').trim().toLocaleLowerCase('en-US');

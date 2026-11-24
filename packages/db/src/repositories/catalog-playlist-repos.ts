@@ -1,10 +1,14 @@
 import {
   type Album,
   type AlbumArtistCredit,
+  type AlbumDetailResponse,
   type Artist,
+  type AudioCodec,
   type CatalogSortBy,
+  type CodecSummary,
   type ContinueListeningItem,
   DatabaseError,
+  type EnrichmentStatus,
   type Favorite,
   type FavoriteEntityType,
   type FolderBrowseResponse,
@@ -19,17 +23,18 @@ import {
   type Track,
   type TrackArtistCredit,
   type TrackArtistRole,
+  type TrackDetailResponse,
+  type TrackMetadataStatus,
   type TrackPlaybackProgress,
   type UserPlayQueueState,
   ValidationError,
 } from '@sonora/core';
-import { z } from 'zod';
-import type { SqliteDatabase } from '../index.js';
+import { createStatementCache, type SqliteDatabase } from '../index.js';
 import {
   nowIso,
   generateId,
   escapeSqlLike,
-  type LibraryRow,
+  parseStringArrayJson,
   type ArtistRow,
   type AlbumRow,
   type TrackRow,
@@ -39,7 +44,6 @@ import {
   type PlayHistoryRow,
   type UserTrackProgressRow,
   type UserPlayQueueRow,
-  mapLibraryRow,
   mapArtistRow,
   mapAlbumRow,
   mapTrackRow,
@@ -51,6 +55,12 @@ import {
   type ArtistListFilterOptions,
   type AlbumListFilterOptions,
   type TrackListFilterOptions,
+  type TrackScanIndexEntry,
+  type UpsertSkeletonTrackInput,
+  type EnrichTrackMetadataInput,
+  type UpdateTrackMetadataInput,
+  type UpdateAlbumMetadataInput,
+  type UpdateArtistMetadataInput,
   type UpsertArtistInput,
   type UpsertAlbumInput,
   type UpsertTrackInput,
@@ -61,35 +71,221 @@ import {
   type RecordPlayInput,
 } from './shared.js';
 
-export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
-  function syncTrackFts(trackId: string): void {
-    db.prepare('DELETE FROM tracks_fts WHERE track_id = ?').run(trackId);
+const CODEC_LABELS: Record<AudioCodec, string> = {
+  flac: 'FLAC (Lossless)',
+  wav: 'WAV (Unkomprimiert)',
+  opus: 'Opus',
+  aac: 'AAC / M4A',
+  vorbis: 'Ogg Vorbis',
+  mp3: 'MP3',
+};
 
-    const trackRow = db
+const CODEC_PRIORITY: Record<AudioCodec, number> = {
+  flac: 0,
+  wav: 1,
+  opus: 2,
+  aac: 3,
+  vorbis: 4,
+  mp3: 5,
+};
+
+function buildAllowedLibrariesFragment(
+  columnExpr: string,
+  allowedLibraryIds: readonly string[] | null | undefined,
+): { sql: string; params: string[] } {
+  if (allowedLibraryIds === null || allowedLibraryIds === undefined) {
+    return { sql: '', params: [] };
+  }
+  if (allowedLibraryIds.length === 0) {
+    return { sql: ' AND 1 = 0', params: [] };
+  }
+  const placeholders = allowedLibraryIds.map(() => '?').join(', ');
+  return {
+    sql: ` AND ${columnExpr} IN (${placeholders})`,
+    params: [...allowedLibraryIds],
+  };
+}
+
+function buildArtistWhereClause(options?: ArtistListFilterOptions): {
+  whereSql: string;
+  params: Array<string | number>;
+} {
+  const params: Array<string | number> = [];
+  const subParts: string[] = [];
+  const subParams: Array<string | number> = [];
+  const allowedFrag = buildAllowedLibrariesFragment(
+    't.library_id',
+    options?.allowedLibraryIds,
+  );
+  if (allowedFrag.sql) {
+    subParts.push(allowedFrag.sql);
+    subParams.push(...allowedFrag.params);
+  }
+  if (options?.libraryId) {
+    subParts.push(' AND t.library_id = ?');
+    subParams.push(options.libraryId);
+  }
+  if (options?.codec !== undefined) {
+    subParts.push(' AND t.codec = ?');
+    subParams.push(options.codec);
+  }
+  const subFilter = subParts.join('');
+  for (let i = 0; i < 4; i += 1) {
+    params.push(...subParams);
+  }
+
+  const whereClauses: string[] = [
+    `(
+      EXISTS (
+        SELECT 1 FROM tracks t
+        JOIN libraries l ON l.id = t.library_id
+        WHERE t.primary_artist_id = a.id
+          AND t.deleted_at IS NULL
+          AND l.is_enabled = 1${subFilter}
+      )
+      OR EXISTS (
+        SELECT 1 FROM track_artists ta
+        JOIN tracks t ON t.id = ta.track_id
+        JOIN libraries l ON l.id = t.library_id
+        WHERE ta.artist_id = a.id
+          AND t.deleted_at IS NULL
+          AND l.is_enabled = 1${subFilter}
+      )
+      OR EXISTS (
+        SELECT 1 FROM albums al
+        JOIN tracks t ON t.album_id = al.id
+        JOIN libraries l ON l.id = t.library_id
+        WHERE al.album_artist_id = a.id
+          AND t.deleted_at IS NULL
+          AND l.is_enabled = 1${subFilter}
+      )
+      OR EXISTS (
+        SELECT 1 FROM album_artists aa
+        JOIN tracks t ON t.album_id = aa.album_id
+        JOIN libraries l ON l.id = t.library_id
+        WHERE aa.artist_id = a.id
+          AND t.deleted_at IS NULL
+          AND l.is_enabled = 1${subFilter}
+      )
+    )`,
+  ];
+
+  const rawQ = options?.q?.trim();
+  if (rawQ) {
+    const norm = normalizeCatalogKey(rawQ);
+    const normPat = `%${escapeSqlLike(norm || rawQ.toLowerCase())}%`;
+    const rawPat = `%${escapeSqlLike(rawQ)}%`;
+    whereClauses.push(
+      "(a.normalized_name LIKE ? ESCAPE '\\' OR LOWER(a.name) LIKE LOWER(?) ESCAPE '\\')",
+    );
+    params.push(normPat, rawPat);
+  }
+
+  return {
+    whereSql: whereClauses.join(' AND '),
+    params,
+  };
+}
+
+export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
+  const stmtCache = createStatementCache(db);
+
+  function deleteTrackFtsEntry(trackId: string, rowid?: number | bigint): void {
+    if (rowid !== undefined) {
+      const res = stmtCache
+        .prepare<[number | bigint, string]>(
+          'DELETE FROM tracks_fts WHERE rowid = ? AND track_id = ?',
+        )
+        .run(rowid, trackId);
+      if (res.changes > 0) {
+        return;
+      }
+    }
+    stmtCache
+      .prepare<[string]>('DELETE FROM tracks_fts WHERE track_id = ?')
+      .run(trackId);
+  }
+
+  function insertTrackFtsEntry(params: {
+    rowid?: number | bigint;
+    trackId: string;
+    title: string;
+    artistNames: string;
+    albumTitle: string;
+    genreNames: string;
+  }): void {
+    if (params.rowid !== undefined) {
+      try {
+        stmtCache
+          .prepare<[number | bigint, string, string, string, string, string]>(
+            `INSERT INTO tracks_fts (rowid, track_id, title, artist_names, album_title, genre_names)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+          )
+          .run(
+            params.rowid,
+            params.trackId,
+            params.title,
+            params.artistNames,
+            params.albumTitle,
+            params.genreNames,
+          );
+        return;
+      } catch {
+        // Fallback to auto-assigned rowid if an older FTS entry occupies that rowid
+      }
+    }
+    stmtCache
+      .prepare<[string, string, string, string, string]>(
+        `INSERT INTO tracks_fts (track_id, title, artist_names, album_title, genre_names)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run(
+        params.trackId,
+        params.title,
+        params.artistNames,
+        params.albumTitle,
+        params.genreNames,
+      );
+  }
+
+  function syncTrackFts(trackId: string, isNewInsert = false): void {
+    const trackRow = stmtCache
       .prepare<
         [string],
         {
+          rowid: number | bigint;
           id: string;
           title: string;
           album_id: string | null;
           deleted_at: string | null;
         }
-      >('SELECT id, title, album_id, deleted_at FROM tracks WHERE id = ?')
+      >(
+        'SELECT rowid, id, title, album_id, deleted_at FROM tracks WHERE id = ?',
+      )
       .get(trackId);
 
-    if (!trackRow || trackRow.deleted_at !== null) {
+    if (!trackRow) {
+      deleteTrackFtsEntry(trackId);
+      return;
+    }
+
+    if (!isNewInsert) {
+      deleteTrackFtsEntry(trackId, trackRow.rowid);
+    }
+
+    if (trackRow.deleted_at !== null) {
       return;
     }
 
     const albumRow = trackRow.album_id
-      ? db
+      ? stmtCache
           .prepare<[string], { title: string }>(
             'SELECT title FROM albums WHERE id = ?',
           )
           .get(trackRow.album_id)
       : undefined;
 
-    const artistRows = db
+    const artistRows = stmtCache
       .prepare<[string], { name: string }>(
         `SELECT a.name
          FROM track_artists ta
@@ -99,7 +295,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       )
       .all(trackId);
 
-    const genreRows = db
+    const genreRows = stmtCache
       .prepare<[string], { name: string }>(
         `SELECT g.name
          FROM track_genres tg
@@ -109,16 +305,26 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       )
       .all(trackId);
 
-    db.prepare(
-      `INSERT INTO tracks_fts (track_id, title, artist_names, album_title, genre_names)
-       VALUES (?, ?, ?, ?, ?)`,
-    ).run(
+    insertTrackFtsEntry({
+      rowid: trackRow.rowid,
       trackId,
-      trackRow.title,
-      artistRows.map((r) => r.name).join(' '),
-      albumRow?.title ?? '',
-      genreRows.map((r) => r.name).join(' '),
-    );
+      title: trackRow.title,
+      artistNames: artistRows.map((r) => r.name).join(' '),
+      albumTitle: albumRow?.title ?? '',
+      genreNames: genreRows.map((r) => r.name).join(' '),
+    });
+  }
+
+  function buildFtsPrefixQuery(rawQuery: string): string | null {
+    const sanitized = rawQuery.replace(/["'*\0]/g, ' ').trim();
+    if (!sanitized) {
+      return null;
+    }
+    const tokens = sanitized.split(/\s+/).filter(Boolean);
+    if (tokens.length === 0) {
+      return null;
+    }
+    return tokens.map((token) => `"${token}"*`).join(' AND ');
   }
 
   function upsertTrackInternal(
@@ -242,7 +448,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       now,
     );
     if (shouldSyncFts) {
-      syncTrackFts(id);
+      syncTrackFts(id, true);
     }
     return catalog.getTrackById(id);
   }
@@ -372,7 +578,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
     },
 
     getArtistById(id: string): Artist {
-      const row = db
+      const row = stmtCache
         .prepare<[string], ArtistRow>('SELECT * FROM artists WHERE id = ?')
         .get(id);
       if (!row) {
@@ -382,63 +588,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
     },
 
     listArtists(options?: ArtistListFilterOptions): Artist[] {
-      const params: Array<string | number> = [];
-      const libFilter = options?.libraryId ? ' AND t.library_id = ?' : '';
-      if (options?.libraryId) {
-        params.push(
-          options.libraryId,
-          options.libraryId,
-          options.libraryId,
-          options.libraryId,
-        );
-      }
-
-      const whereClauses: string[] = [
-        `(
-          EXISTS (
-            SELECT 1 FROM tracks t
-            JOIN libraries l ON l.id = t.library_id
-            WHERE t.primary_artist_id = a.id
-              AND t.deleted_at IS NULL
-              AND l.is_enabled = 1${libFilter}
-          )
-          OR EXISTS (
-            SELECT 1 FROM track_artists ta
-            JOIN tracks t ON t.id = ta.track_id
-            JOIN libraries l ON l.id = t.library_id
-            WHERE ta.artist_id = a.id
-              AND t.deleted_at IS NULL
-              AND l.is_enabled = 1${libFilter}
-          )
-          OR EXISTS (
-            SELECT 1 FROM albums al
-            JOIN tracks t ON t.album_id = al.id
-            JOIN libraries l ON l.id = t.library_id
-            WHERE al.album_artist_id = a.id
-              AND t.deleted_at IS NULL
-              AND l.is_enabled = 1${libFilter}
-          )
-          OR EXISTS (
-            SELECT 1 FROM album_artists aa
-            JOIN tracks t ON t.album_id = aa.album_id
-            JOIN libraries l ON l.id = t.library_id
-            WHERE aa.artist_id = a.id
-              AND t.deleted_at IS NULL
-              AND l.is_enabled = 1${libFilter}
-          )
-        )`,
-      ];
-
-      const rawQ = options?.q?.trim();
-      if (rawQ) {
-        const norm = normalizeCatalogKey(rawQ);
-        const normPat = `%${escapeSqlLike(norm || rawQ.toLowerCase())}%`;
-        const rawPat = `%${escapeSqlLike(rawQ)}%`;
-        whereClauses.push(
-          "(a.normalized_name LIKE ? ESCAPE '\\' OR LOWER(a.name) LIKE LOWER(?) ESCAPE '\\')",
-        );
-        params.push(normPat, rawPat);
-      }
+      const { whereSql, params } = buildArtistWhereClause(options);
 
       let orderByClause =
         'COALESCE(a.sort_name, a.normalized_name) ASC, a.id ASC';
@@ -468,10 +618,11 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         ) DESC, COALESCE(a.sort_name, a.normalized_name) ASC, a.id ASC`;
       }
 
+      const queryParams = [...params];
       let limitSql = '';
       if (options?.limit !== undefined) {
         limitSql = ' LIMIT ? OFFSET ?';
-        params.push(
+        queryParams.push(
           Math.max(1, options.limit),
           Math.max(0, options.offset ?? 0),
         );
@@ -481,11 +632,21 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         .prepare<Array<string | number>, ArtistRow>(
           `SELECT a.*
            FROM artists a
-           WHERE ${whereClauses.join(' AND ')}
+           WHERE ${whereSql}
            ORDER BY ${orderByClause}${limitSql}`,
         )
-        .all(...params);
+        .all(...queryParams);
       return rows.map(mapArtistRow);
+    },
+
+    countArtists(options?: ArtistListFilterOptions): number {
+      const { whereSql, params } = buildArtistWhereClause(options);
+      const row = db
+        .prepare<Array<string | number>, { cnt: number }>(
+          `SELECT COUNT(*) AS cnt FROM artists a WHERE ${whereSql}`,
+        )
+        .get(...params);
+      return row?.cnt ?? 0;
     },
 
     upsertAlbum(input: UpsertAlbumInput): Album {
@@ -616,7 +777,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
     },
 
     getAlbumById(id: string): Album {
-      const row = db
+      const row = stmtCache
         .prepare<[string], AlbumRow>('SELECT * FROM albums WHERE id = ?')
         .get(id);
       if (!row) {
@@ -627,8 +788,17 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
 
     listAlbums(options?: AlbumListFilterOptions): Album[] {
       const params: Array<string | number> = [];
-      const libFilter = options?.libraryId ? ' AND t.library_id = ?' : '';
+      const allowedFrag = buildAllowedLibrariesFragment(
+        't.library_id',
+        options?.allowedLibraryIds,
+      );
+      let libFilter = '';
+      if (allowedFrag.sql) {
+        libFilter += allowedFrag.sql;
+        params.push(...allowedFrag.params);
+      }
       if (options?.libraryId) {
+        libFilter += ' AND t.library_id = ?';
         params.push(options.libraryId);
       }
 
@@ -643,6 +813,10 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       ];
 
       if (options?.artistId) {
+        const teAllowed = buildAllowedLibrariesFragment(
+          'te.library_id',
+          options.allowedLibraryIds,
+        );
         whereClauses.push(
           `(
             al.album_artist_id = ?
@@ -656,7 +830,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
               LEFT JOIN track_artists tae ON tae.track_id = te.id
               WHERE te.album_id = al.id
                 AND te.deleted_at IS NULL
-                AND le.is_enabled = 1
+                AND le.is_enabled = 1${teAllowed.sql}
                 AND (te.primary_artist_id = ? OR tae.artist_id = ?)
             )
           )`,
@@ -664,12 +838,17 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         params.push(
           options.artistId,
           options.artistId,
+          ...teAllowed.params,
           options.artistId,
           options.artistId,
         );
       }
 
       if (options?.genreId) {
+        const tgtAllowed = buildAllowedLibrariesFragment(
+          'tgt.library_id',
+          options.allowedLibraryIds,
+        );
         whereClauses.push(
           `EXISTS (
             SELECT 1 FROM tracks tgt
@@ -678,16 +857,39 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
             JOIN genres g ON g.id = tg.genre_id
             WHERE tgt.album_id = al.id
               AND tgt.deleted_at IS NULL
-              AND tgl.is_enabled = 1
+              AND tgl.is_enabled = 1${tgtAllowed.sql}
               AND (g.id = ? OR LOWER(g.name) = LOWER(?))
           )`,
         );
-        params.push(options.genreId, options.genreId);
+        params.push(...tgtAllowed.params, options.genreId, options.genreId);
       }
 
       if (options?.year !== undefined) {
         whereClauses.push('al.release_year = ?');
         params.push(options.year);
+      }
+
+      if (options?.releaseType !== undefined) {
+        whereClauses.push('al.release_type = ?');
+        params.push(options.releaseType);
+      }
+
+      if (options?.codec !== undefined) {
+        const tcAllowed = buildAllowedLibrariesFragment(
+          'tc.library_id',
+          options.allowedLibraryIds,
+        );
+        whereClauses.push(
+          `EXISTS (
+            SELECT 1 FROM tracks tc
+            JOIN libraries lc ON lc.id = tc.library_id
+            WHERE tc.album_id = al.id
+              AND tc.deleted_at IS NULL
+              AND lc.is_enabled = 1${tcAllowed.sql}
+              AND tc.codec = ?
+          )`,
+        );
+        params.push(...tcAllowed.params, options.codec);
       }
 
       if (options?.isCompilation !== undefined) {
@@ -988,7 +1190,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
     },
 
     getTrackById(id: string): Track {
-      const row = db
+      const row = stmtCache
         .prepare<[string], TrackRow>('SELECT * FROM tracks WHERE id = ?')
         .get(id);
       if (!row) {
@@ -998,7 +1200,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
     },
 
     getActiveEnabledTrackById(id: string): Track {
-      const row = db
+      const row = stmtCache
         .prepare<[string], TrackRow>(
           `SELECT t.*
            FROM tracks t
@@ -1274,55 +1476,78 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       return Boolean(row);
     },
 
-    hasActiveEnabledTracksForAlbum(albumId: string): boolean {
+    hasActiveEnabledTracksForAlbum(
+      albumId: string,
+      allowedLibraryIds?: readonly string[] | null,
+    ): boolean {
+      const allowedFrag = buildAllowedLibrariesFragment(
+        't.library_id',
+        allowedLibraryIds,
+      );
       const row = db
-        .prepare<[string], { ok: number }>(
+        .prepare<string[], { ok: number }>(
           `SELECT 1 AS ok
            FROM tracks t
            JOIN libraries l ON l.id = t.library_id
            WHERE t.album_id = ?
              AND t.deleted_at IS NULL
-             AND l.is_enabled = 1
+             AND l.is_enabled = 1${allowedFrag.sql}
            LIMIT 1`,
         )
-        .get(albumId);
+        .get(albumId, ...allowedFrag.params);
       return Boolean(row);
     },
 
-    hasActiveEnabledTracksForArtist(artistId: string): boolean {
+    hasActiveEnabledTracksForArtist(
+      artistId: string,
+      allowedLibraryIds?: readonly string[] | null,
+    ): boolean {
+      const allowedFrag = buildAllowedLibrariesFragment(
+        't.library_id',
+        allowedLibraryIds,
+      );
       const row = db
-        .prepare<[string, string, string, string], { ok: number }>(
+        .prepare<string[], { ok: number }>(
           `SELECT 1 AS ok
            WHERE EXISTS (
              SELECT 1 FROM tracks t
              JOIN libraries l ON l.id = t.library_id
              WHERE t.primary_artist_id = ?
                AND t.deleted_at IS NULL
-               AND l.is_enabled = 1
+               AND l.is_enabled = 1${allowedFrag.sql}
            ) OR EXISTS (
              SELECT 1 FROM track_artists ta
              JOIN tracks t ON t.id = ta.track_id
              JOIN libraries l ON l.id = t.library_id
              WHERE ta.artist_id = ?
                AND t.deleted_at IS NULL
-               AND l.is_enabled = 1
+               AND l.is_enabled = 1${allowedFrag.sql}
            ) OR EXISTS (
              SELECT 1 FROM albums al
              JOIN tracks t ON t.album_id = al.id
              JOIN libraries l ON l.id = t.library_id
              WHERE al.album_artist_id = ?
                AND t.deleted_at IS NULL
-               AND l.is_enabled = 1
+               AND l.is_enabled = 1${allowedFrag.sql}
            ) OR EXISTS (
              SELECT 1 FROM album_artists aa
              JOIN tracks t ON t.album_id = aa.album_id
              JOIN libraries l ON l.id = t.library_id
              WHERE aa.artist_id = ?
                AND t.deleted_at IS NULL
-               AND l.is_enabled = 1
+               AND l.is_enabled = 1${allowedFrag.sql}
            )`,
         )
-        .get(artistId, artistId, artistId, artistId);
+        .get(
+          artistId,
+          ...allowedFrag.params,
+          artistId,
+          ...allowedFrag.params,
+          artistId,
+          ...allowedFrag.params,
+          artistId,
+          ...allowedFrag.params,
+        );
       return Boolean(row);
     },
 
@@ -1400,6 +1625,14 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         't.deleted_at IS NULL',
         'l.is_enabled = 1',
       ];
+      const allowedFrag = buildAllowedLibrariesFragment(
+        't.library_id',
+        options?.allowedLibraryIds,
+      );
+      if (allowedFrag.sql) {
+        whereClauses.push(allowedFrag.sql.slice(' AND '.length));
+        params.push(...allowedFrag.params);
+      }
 
       if (options?.libraryId) {
         whereClauses.push('t.library_id = ?');
@@ -1436,27 +1669,21 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         params.push(options.genreId, options.genreId);
       }
 
+      if (options?.codec !== undefined) {
+        whereClauses.push('t.codec = ?');
+        params.push(options.codec);
+      }
+
       const rawQ = options?.q?.trim();
       if (rawQ) {
-        const rawPat = `%${escapeSqlLike(rawQ)}%`;
+        const ftsQuery = buildFtsPrefixQuery(rawQ);
+        if (!ftsQuery) {
+          return [];
+        }
         whereClauses.push(
-          `(
-            LOWER(t.title) LIKE LOWER(?) ESCAPE '\\'
-            OR LOWER(COALESCE(al.title, '')) LIKE LOWER(?) ESCAPE '\\'
-            OR EXISTS (
-              SELECT 1 FROM artists ar
-              WHERE ar.id = t.primary_artist_id
-                AND LOWER(ar.name) LIKE LOWER(?) ESCAPE '\\'
-            )
-            OR EXISTS (
-              SELECT 1 FROM track_artists ta
-              JOIN artists ar ON ar.id = ta.artist_id
-              WHERE ta.track_id = t.id
-                AND LOWER(ar.name) LIKE LOWER(?) ESCAPE '\\'
-            )
-          )`,
+          't.id IN (SELECT track_id FROM tracks_fts WHERE tracks_fts MATCH ?)',
         );
-        params.push(rawPat, rawPat, rawPat, rawPat);
+        params.push(ftsQuery);
       }
 
       let orderByClause =
@@ -1511,20 +1738,29 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       return rows.map(mapTrackRow);
     },
 
-    searchTracks(query: string, limit = 50, libraryId?: string): Track[] {
-      const sanitized = query.replace(/["'*\0]/g, ' ').trim();
-      if (!sanitized) {
+    searchTracks(
+      query: string,
+      limit = 50,
+      libraryId?: string,
+      allowedLibraryIds?: readonly string[] | null,
+    ): Track[] {
+      const ftsQuery = buildFtsPrefixQuery(query);
+      if (!ftsQuery) {
         return [];
       }
-      const ftsQuery = sanitized
-        .split(/\s+/)
-        .map((token) => `"${token}"*`)
-        .join(' AND ');
 
       const params: Array<string | number> = [ftsQuery];
       let extraLib = '';
+      const allowedFrag = buildAllowedLibrariesFragment(
+        't.library_id',
+        allowedLibraryIds,
+      );
+      if (allowedFrag.sql) {
+        extraLib += allowedFrag.sql;
+        params.push(...allowedFrag.params);
+      }
       if (libraryId) {
-        extraLib = ' AND t.library_id = ?';
+        extraLib += ' AND t.library_id = ?';
         params.push(libraryId);
       }
       params.push(limit);
@@ -1545,13 +1781,32 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       return rows.map(mapTrackRow);
     },
 
-    searchArtists(query: string, limit = 25, libraryId?: string): Artist[] {
+    searchArtists(
+      query: string,
+      limit = 25,
+      libraryId?: string,
+      allowedLibraryIds?: readonly string[] | null,
+    ): Artist[] {
       const normalized = normalizeCatalogKey(query);
       if (!normalized) return [];
-      const libFilter = libraryId ? ' AND t.library_id = ?' : '';
-      const params: Array<string | number> = [`%${escapeSqlLike(normalized)}%`];
+      const subParts: string[] = [];
+      const subParams: Array<string | number> = [];
+      const allowedFrag = buildAllowedLibrariesFragment(
+        't.library_id',
+        allowedLibraryIds,
+      );
+      if (allowedFrag.sql) {
+        subParts.push(allowedFrag.sql);
+        subParams.push(...allowedFrag.params);
+      }
       if (libraryId) {
-        params.push(libraryId, libraryId, libraryId, libraryId);
+        subParts.push(' AND t.library_id = ?');
+        subParams.push(libraryId);
+      }
+      const libFilter = subParts.join('');
+      const params: Array<string | number> = [`%${escapeSqlLike(normalized)}%`];
+      for (let i = 0; i < 4; i += 1) {
+        params.push(...subParams);
       }
       params.push(limit);
 
@@ -1600,13 +1855,27 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       return rows.map(mapArtistRow);
     },
 
-    searchAlbums(query: string, limit = 25, libraryId?: string): Album[] {
+    searchAlbums(
+      query: string,
+      limit = 25,
+      libraryId?: string,
+      allowedLibraryIds?: readonly string[] | null,
+    ): Album[] {
       const normalized = normalizeCatalogKey(query);
       if (!normalized) return [];
       const pat = `%${escapeSqlLike(normalized)}%`;
-      const libFilter = libraryId ? ' AND t.library_id = ?' : '';
       const params: Array<string | number> = [pat, pat, pat];
+      let libFilter = '';
+      const allowedFrag = buildAllowedLibrariesFragment(
+        't.library_id',
+        allowedLibraryIds,
+      );
+      if (allowedFrag.sql) {
+        libFilter += allowedFrag.sql;
+        params.push(...allowedFrag.params);
+      }
       if (libraryId) {
+        libFilter += ' AND t.library_id = ?';
         params.push(libraryId);
       }
       params.push(limit);
@@ -1643,7 +1912,10 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       return rows.map(mapAlbumRow);
     },
 
-    listGenresWithCounts(libraryId?: string): Array<{
+    listGenresWithCounts(
+      libraryId?: string,
+      allowedLibraryIds?: readonly string[] | null,
+    ): Array<{
       id: string;
       name: string;
       trackCount: number;
@@ -1651,8 +1923,16 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
     }> {
       const params: string[] = [];
       let libFilter = '';
+      const allowedFrag = buildAllowedLibrariesFragment(
+        't.library_id',
+        allowedLibraryIds,
+      );
+      if (allowedFrag.sql) {
+        libFilter += allowedFrag.sql;
+        params.push(...allowedFrag.params);
+      }
       if (libraryId) {
-        libFilter = ' AND t.library_id = ?';
+        libFilter += ' AND t.library_id = ?';
         params.push(libraryId);
       }
       return db
@@ -1677,16 +1957,34 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         .all(...params);
     },
 
-    listAlbumsForArtist(artistId: string, libraryId?: string): Album[] {
-      const libFilter = libraryId ? ' AND te.library_id = ?' : '';
-      const params: string[] = [];
-      if (libraryId) {
-        params.push(libraryId);
+    listAlbumsForArtist(
+      artistId: string,
+      libraryId?: string,
+      allowedLibraryIds?: readonly string[] | null,
+    ): Album[] {
+      const subParts: string[] = [];
+      const subParams: string[] = [];
+      const allowedFrag = buildAllowedLibrariesFragment(
+        'te.library_id',
+        allowedLibraryIds,
+      );
+      if (allowedFrag.sql) {
+        subParts.push(allowedFrag.sql);
+        subParams.push(...allowedFrag.params);
       }
-      params.push(artistId, artistId, artistId, artistId);
       if (libraryId) {
-        params.push(libraryId);
+        subParts.push(' AND te.library_id = ?');
+        subParams.push(libraryId);
       }
+      const libFilter = subParts.join('');
+      const params: string[] = [
+        ...subParams,
+        artistId,
+        artistId,
+        artistId,
+        artistId,
+        ...subParams,
+      ];
 
       const rows = db
         .prepare<string[], AlbumRow>(
@@ -1721,11 +2019,23 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       return rows.map(mapAlbumRow);
     },
 
-    listTracksForAlbum(albumId: string, libraryId?: string): Track[] {
+    listTracksForAlbum(
+      albumId: string,
+      libraryId?: string,
+      allowedLibraryIds?: readonly string[] | null,
+    ): Track[] {
       const params: string[] = [albumId];
       let libFilter = '';
+      const allowedFrag = buildAllowedLibrariesFragment(
+        't.library_id',
+        allowedLibraryIds,
+      );
+      if (allowedFrag.sql) {
+        libFilter += allowedFrag.sql;
+        params.push(...allowedFrag.params);
+      }
       if (libraryId) {
-        libFilter = ' AND t.library_id = ?';
+        libFilter += ' AND t.library_id = ?';
         params.push(libraryId);
       }
       const rows = db
@@ -1742,11 +2052,23 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       return rows.map(mapTrackRow);
     },
 
-    listTracksForArtist(artistId: string, libraryId?: string): Track[] {
+    listTracksForArtist(
+      artistId: string,
+      libraryId?: string,
+      allowedLibraryIds?: readonly string[] | null,
+    ): Track[] {
       const params: string[] = [artistId, artistId];
       let libFilter = '';
+      const allowedFrag = buildAllowedLibrariesFragment(
+        't.library_id',
+        allowedLibraryIds,
+      );
+      if (allowedFrag.sql) {
+        libFilter += allowedFrag.sql;
+        params.push(...allowedFrag.params);
+      }
       if (libraryId) {
-        libFilter = ' AND t.library_id = ?';
+        libFilter += ' AND t.library_id = ?';
         params.push(libraryId);
       }
       const rows = db
@@ -1766,6 +2088,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
 
     listRandomTracks(options?: {
       libraryId?: string | undefined;
+      allowedLibraryIds?: readonly string[] | null | undefined;
       genre?: string | undefined;
       fromYear?: number | undefined;
       toYear?: number | undefined;
@@ -1776,6 +2099,14 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         't.deleted_at IS NULL',
         'l.is_enabled = 1',
       ];
+      const allowedFrag = buildAllowedLibrariesFragment(
+        't.library_id',
+        options?.allowedLibraryIds,
+      );
+      if (allowedFrag.sql) {
+        whereClauses.push(allowedFrag.sql.slice(' AND '.length));
+        params.push(...allowedFrag.params);
+      }
       if (options?.libraryId) {
         whereClauses.push('t.library_id = ?');
         params.push(options.libraryId);
@@ -1877,25 +2208,52 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
     browseFolder(params: {
       libraryId?: string | undefined;
       path?: string | undefined;
+      allowedLibraryIds?: readonly string[] | null | undefined;
     }): FolderBrowseResponse {
+      const allowedLibFrag = buildAllowedLibrariesFragment(
+        'l.id',
+        params.allowedLibraryIds,
+      );
       const libRows = db
-        .prepare<[], LibraryRow & { track_count: number; album_count: number }>(
+        .prepare<
+          string[],
+          {
+            id: string;
+            name: string;
+            is_enabled: number;
+            last_scanned_at: string | null;
+            created_at: string;
+            updated_at: string;
+            track_count: number;
+            album_count: number;
+          }
+        >(
           `SELECT
-             l.*,
+             l.id,
+             l.name,
+             l.is_enabled,
+             l.last_scanned_at,
+             l.created_at,
+             l.updated_at,
              COUNT(DISTINCT t.id) AS track_count,
              COUNT(DISTINCT t.album_id) AS album_count
            FROM libraries l
            LEFT JOIN tracks t
              ON t.library_id = l.id
             AND t.deleted_at IS NULL
-           WHERE l.is_enabled = 1
+           WHERE l.is_enabled = 1${allowedLibFrag.sql}
            GROUP BY l.id
            ORDER BY l.created_at ASC`,
         )
-        .all();
+        .all(...allowedLibFrag.params);
 
       const libraries: LibraryPublicSummary[] = libRows.map((row) => ({
-        ...mapLibraryRow(row),
+        id: row.id,
+        name: row.name,
+        isEnabled: row.is_enabled === 1,
+        lastScannedAt: row.last_scanned_at,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
         trackCount: row.track_count,
         albumCount: row.album_count,
       }));
@@ -1952,31 +2310,38 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
             ? ''
             : currentPath.slice(0, lastSlash);
 
-      const queryParams: string[] = [selectedLibrary.id];
-      let pathFilterSql = '';
-      if (currentPath !== '') {
-        pathFilterSql = " AND t.file_path LIKE ? ESCAPE '\\'";
-        queryParams.push(`${escapeSqlLike(currentPath)}/%`);
-      }
-
-      const rows = db
-        .prepare<string[], TrackRow>(
-          `SELECT t.*
-           FROM tracks t
-           JOIN libraries l ON l.id = t.library_id
-           WHERE t.library_id = ?
-             AND t.deleted_at IS NULL
-             AND l.is_enabled = 1${pathFilterSql}
-           ORDER BY t.disc_number ASC, COALESCE(t.track_number, 999999) ASC, t.file_path ASC`,
-        )
-        .all(...queryParams);
+      const rows =
+        currentPath !== ''
+          ? stmtCache
+              .prepare<
+                [string, string, string],
+                { id: string; file_path: string }
+              >(
+                `SELECT t.id, t.file_path
+                 FROM tracks t
+                 WHERE t.library_id = ?
+                   AND t.deleted_at IS NULL
+                   AND t.file_path >= ?
+                   AND t.file_path < ?
+                 ORDER BY t.file_path ASC`,
+              )
+              .all(selectedLibrary.id, `${currentPath}/`, `${currentPath}0`)
+          : stmtCache
+              .prepare<[string], { id: string; file_path: string }>(
+                `SELECT t.id, t.file_path
+                 FROM tracks t
+                 WHERE t.library_id = ?
+                   AND t.deleted_at IS NULL
+                 ORDER BY t.file_path ASC`,
+              )
+              .all(selectedLibrary.id);
 
       const prefix = currentPath ? `${currentPath}/` : '';
       const dirAgg = new Map<
         string,
         { trackCount: number; subdirs: Set<string> }
       >();
-      const tracks: Track[] = [];
+      const directTrackIds: string[] = [];
 
       for (const row of rows) {
         const rest = prefix
@@ -1987,7 +2352,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         }
         const slashIdx = rest.indexOf('/');
         if (slashIdx === -1) {
-          tracks.push(mapTrackRow(row));
+          directTrackIds.push(row.id);
           continue;
         }
         const childName = rest.slice(0, slashIdx);
@@ -2002,6 +2367,23 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         if (nextSlash !== -1) {
           entry.subdirs.add(subRest.slice(0, nextSlash));
         }
+      }
+
+      const tracks: Track[] = [];
+      if (directTrackIds.length > 0) {
+        const tracksById = this.getActiveEnabledTracksByIds(directTrackIds);
+        for (const tid of directTrackIds) {
+          const t = tracksById.get(tid);
+          if (t) {
+            tracks.push(t);
+          }
+        }
+        tracks.sort(
+          (a, b) =>
+            a.discNumber - b.discNumber ||
+            (a.trackNumber ?? 999999) - (b.trackNumber ?? 999999) ||
+            a.filePath.localeCompare(b.filePath),
+        );
       }
 
       const directories: FolderEntry[] = Array.from(dirAgg.entries())
@@ -2059,6 +2441,2257 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         };
       });
       return tx();
+    },
+
+    listTrackScanIndex(libraryId: string): TrackScanIndexEntry[] {
+      const rows = stmtCache
+        .prepare<
+          [string],
+          {
+            id: string;
+            file_path: string;
+            file_size_bytes: number;
+            file_mtime_ms: number;
+            file_hash_sha256: string;
+            deleted_at: string | null;
+            metadata_status: TrackMetadataStatus;
+            album_id: string | null;
+            primary_artist_id: string | null;
+            title: string;
+            cover_art_path: string | null;
+            metadata_locked_fields_json: string;
+          }
+        >(
+          `SELECT
+             id,
+             file_path,
+             file_size_bytes,
+             file_mtime_ms,
+             file_hash_sha256,
+             deleted_at,
+             metadata_status,
+             album_id,
+             primary_artist_id,
+             title,
+             cover_art_path,
+             metadata_locked_fields_json
+           FROM tracks
+           WHERE library_id = ?
+           ORDER BY file_path ASC`,
+        )
+        .all(libraryId);
+
+      return rows.map((row) => ({
+        id: row.id,
+        filePath: row.file_path,
+        fileSizeBytes: row.file_size_bytes,
+        fileMtimeMs: row.file_mtime_ms,
+        fileHashSha256: row.file_hash_sha256,
+        deletedAt: row.deleted_at,
+        metadataStatus: row.metadata_status ?? 'enriched',
+        albumId: row.album_id,
+        primaryArtistId: row.primary_artist_id,
+        title: row.title,
+        coverArtPath: row.cover_art_path,
+        metadataLockedFields: parseStringArrayJson(
+          row.metadata_locked_fields_json ?? '[]',
+        ),
+      }));
+    },
+
+    ingestSkeletonTracksBatch(items: UpsertSkeletonTrackInput[]): {
+      added: number;
+      updated: number;
+      tracks: Track[];
+    } {
+      if (items.length === 0) {
+        return { added: 0, updated: 0, tracks: [] };
+      }
+
+      const tx = db.transaction(
+        (): {
+          added: number;
+          updated: number;
+          tracks: Track[];
+        } => {
+          const now = nowIso();
+          const artistCache = new Map<string, ArtistRow>();
+          const albumCache = new Map<string, AlbumRow>();
+          const touchedTrackIds: string[] = [];
+          let added = 0;
+          let updated = 0;
+
+          const selectArtistStmt = stmtCache.prepare<[string], ArtistRow>(
+            `SELECT * FROM artists
+           WHERE normalized_name = ?
+           ORDER BY CASE WHEN mbid IS NOT NULL THEN 0 ELSE 1 END, created_at ASC
+           LIMIT 1`,
+          );
+          const insertArtistStmt = stmtCache.prepare<
+            [string, string, string, string, string]
+          >(
+            `INSERT INTO artists (
+             id, name, normalized_name, sort_name, mbid, bio, image_path, metadata_locked_fields_json, created_at, updated_at
+           ) VALUES (?, ?, ?, NULL, NULL, NULL, NULL, '[]', ?, ?)`,
+          );
+
+          const selectAlbumStmt = stmtCache.prepare<[string, string], AlbumRow>(
+            `SELECT * FROM albums
+           WHERE normalized_title = ?
+             AND COALESCE(album_artist_id, '') = COALESCE(?, '')
+           ORDER BY CASE WHEN mbid IS NOT NULL THEN 0 ELSE 1 END, created_at ASC
+           LIMIT 1`,
+          );
+          const insertAlbumStmt = stmtCache.prepare<
+            [
+              string,
+              string,
+              string,
+              string | null,
+              number | null,
+              string | null,
+              string,
+              string,
+            ]
+          >(
+            `INSERT INTO albums (
+             id, title, normalized_title, sort_title, album_artist_id, release_year,
+             is_compilation, release_type, mbid, mb_release_group_id, cover_art_path,
+             replaygain_album_gain, replaygain_album_peak, metadata_locked_fields_json,
+             created_at, updated_at
+           ) VALUES (?, ?, ?, NULL, ?, ?, 0, 'album', NULL, NULL, ?, NULL, NULL, '[]', ?, ?)`,
+          );
+          const insertAlbumArtistStmt = stmtCache.prepare<[string, string]>(
+            'INSERT OR IGNORE INTO album_artists (album_id, artist_id, position) VALUES (?, ?, 0)',
+          );
+          const selectExistingTrackStmt = stmtCache.prepare<
+            [string, string],
+            TrackRow & { rowid: number | bigint }
+          >(
+            'SELECT rowid, * FROM tracks WHERE library_id = ? AND file_path = ?',
+          );
+
+          const getOrCreateArtist = (rawName: string): ArtistRow => {
+            const cleanName = rawName.trim() || 'Unknown Artist';
+            const normalized = normalizeCatalogKey(cleanName);
+            const cached = artistCache.get(normalized);
+            if (cached) {
+              return cached;
+            }
+            const existing = selectArtistStmt.get(normalized);
+            if (existing) {
+              artistCache.set(normalized, existing);
+              return existing;
+            }
+            const id = generateId();
+            insertArtistStmt.run(id, cleanName, normalized, now, now);
+            const created: ArtistRow = {
+              id,
+              name: cleanName,
+              normalized_name: normalized,
+              sort_name: null,
+              mbid: null,
+              bio: null,
+              image_path: null,
+              metadata_locked_fields_json: '[]',
+              created_at: now,
+              updated_at: now,
+            };
+            artistCache.set(normalized, created);
+            return created;
+          };
+
+          const getOrCreateAlbum = (
+            rawTitle: string,
+            albumArtistId: string | null,
+            releaseYear: number | null,
+            coverArtPath: string | null,
+          ): AlbumRow => {
+            const cleanTitle = rawTitle.trim() || 'Unknown Album';
+            const normalized = normalizeCatalogKey(cleanTitle);
+            const cacheKey = `${normalized}\0${albumArtistId ?? ''}`;
+            const cached = albumCache.get(cacheKey);
+            if (cached) {
+              return cached;
+            }
+            const existing = selectAlbumStmt.get(
+              normalized,
+              albumArtistId ?? '',
+            );
+            if (existing) {
+              albumCache.set(cacheKey, existing);
+              return existing;
+            }
+            const id = generateId();
+            insertAlbumStmt.run(
+              id,
+              cleanTitle,
+              normalized,
+              albumArtistId,
+              releaseYear,
+              coverArtPath,
+              now,
+              now,
+            );
+            if (albumArtistId) {
+              insertAlbumArtistStmt.run(id, albumArtistId);
+            }
+            const created: AlbumRow = {
+              id,
+              title: cleanTitle,
+              normalized_title: normalized,
+              sort_title: null,
+              album_artist_id: albumArtistId,
+              release_year: releaseYear,
+              is_compilation: 0,
+              release_type: 'album',
+              mbid: null,
+              mb_release_group_id: null,
+              cover_art_path: coverArtPath,
+              replaygain_album_gain: null,
+              replaygain_album_peak: null,
+              metadata_locked_fields_json: '[]',
+              created_at: now,
+              updated_at: now,
+            };
+            albumCache.set(cacheKey, created);
+            return created;
+          };
+
+          for (const item of items) {
+            const trackArtist = getOrCreateArtist(item.artistName);
+            const albumArtist = item.albumArtistName?.trim()
+              ? getOrCreateArtist(item.albumArtistName)
+              : trackArtist;
+            const album = getOrCreateAlbum(
+              item.albumTitle,
+              albumArtist.id,
+              item.releaseYear ?? null,
+              item.coverArtPath ?? null,
+            );
+
+            const existing = selectExistingTrackStmt.get(
+              item.libraryId,
+              item.filePath,
+            );
+
+            if (existing) {
+              const locked = new Set(
+                parseStringArrayJson(
+                  existing.metadata_locked_fields_json ?? '[]',
+                ),
+              );
+              const isTitleLocked = locked.has('title');
+              const isAlbumLocked =
+                locked.has('albumTitle') ||
+                locked.has('albumId') ||
+                locked.has('album');
+              const isArtistLocked =
+                locked.has('artistName') ||
+                locked.has('primaryArtistId') ||
+                locked.has('artist') ||
+                locked.has('artists');
+              const isTrackNumberLocked = locked.has('trackNumber');
+              const isDiscNumberLocked = locked.has('discNumber');
+              const isCoverLocked = locked.has('coverArtPath');
+
+              const nextTitle = isTitleLocked
+                ? existing.title
+                : item.title.trim() || existing.title;
+              const nextAlbumId = isAlbumLocked ? existing.album_id : album.id;
+              const nextPrimaryArtistId = isArtistLocked
+                ? existing.primary_artist_id
+                : trackArtist.id;
+              const nextTrackNumber = isTrackNumberLocked
+                ? existing.track_number
+                : (item.trackNumber ?? null);
+              const nextDiscNumber = isDiscNumberLocked
+                ? existing.disc_number
+                : Math.max(1, item.discNumber ?? 1);
+              const nextCoverArtPath = isCoverLocked
+                ? existing.cover_art_path
+                : (item.coverArtPath ?? existing.cover_art_path);
+
+              stmtCache
+                .prepare<
+                  [
+                    string | null,
+                    string | null,
+                    string,
+                    number | null,
+                    number,
+                    number,
+                    number,
+                    string,
+                    string,
+                    string,
+                    string | null,
+                    string,
+                    string,
+                  ]
+                >(
+                  `UPDATE tracks
+                 SET album_id = ?,
+                     primary_artist_id = ?,
+                     title = ?,
+                     track_number = ?,
+                     disc_number = ?,
+                     duration_ms = 0,
+                     file_size_bytes = ?,
+                     file_mtime_ms = ?,
+                     file_hash_sha256 = ?,
+                     codec = ?,
+                     container = ?,
+                     cover_art_path = ?,
+                     metadata_status = 'discovered',
+                     metadata_error = NULL,
+                     deleted_at = NULL,
+                     updated_at = ?
+                 WHERE id = ?`,
+                )
+                .run(
+                  nextAlbumId,
+                  nextPrimaryArtistId,
+                  nextTitle,
+                  nextTrackNumber,
+                  nextDiscNumber,
+                  item.fileSizeBytes,
+                  item.fileMtimeMs,
+                  item.fileHashSha256,
+                  item.codec,
+                  item.container,
+                  nextCoverArtPath,
+                  now,
+                  existing.id,
+                );
+
+              if (existing.file_hash_sha256 !== item.fileHashSha256) {
+                stmtCache
+                  .prepare<[string]>(
+                    'DELETE FROM track_lyrics_cache WHERE track_id = ?',
+                  )
+                  .run(existing.id);
+              }
+
+              if (!isArtistLocked) {
+                stmtCache
+                  .prepare<[string]>(
+                    'DELETE FROM track_artists WHERE track_id = ?',
+                  )
+                  .run(existing.id);
+                stmtCache
+                  .prepare<[string, string]>(
+                    "INSERT INTO track_artists (track_id, artist_id, role, position) VALUES (?, ?, 'main', 0)",
+                  )
+                  .run(existing.id, trackArtist.id);
+              }
+
+              let effectiveArtistNames = trackArtist.name;
+              if (isArtistLocked) {
+                const existingArtistRows = stmtCache
+                  .prepare<[string], { name: string }>(
+                    `SELECT a.name
+                   FROM track_artists ta
+                   JOIN artists a ON a.id = ta.artist_id
+                   WHERE ta.track_id = ?
+                   ORDER BY ta.position ASC`,
+                  )
+                  .all(existing.id);
+                if (existingArtistRows.length > 0) {
+                  effectiveArtistNames = existingArtistRows
+                    .map((r) => r.name)
+                    .join(' ');
+                } else if (nextPrimaryArtistId) {
+                  const pa = stmtCache
+                    .prepare<[string], { name: string }>(
+                      'SELECT name FROM artists WHERE id = ?',
+                    )
+                    .get(nextPrimaryArtistId);
+                  effectiveArtistNames = pa?.name ?? '';
+                } else {
+                  effectiveArtistNames = '';
+                }
+              }
+
+              let effectiveAlbumTitle = album.title;
+              if (isAlbumLocked) {
+                if (nextAlbumId) {
+                  const al = stmtCache
+                    .prepare<[string], { title: string }>(
+                      'SELECT title FROM albums WHERE id = ?',
+                    )
+                    .get(nextAlbumId);
+                  effectiveAlbumTitle = al?.title ?? '';
+                } else {
+                  effectiveAlbumTitle = '';
+                }
+              }
+
+              const existingGenreRows = stmtCache
+                .prepare<[string], { name: string }>(
+                  `SELECT g.name
+                 FROM track_genres tg
+                 JOIN genres g ON g.id = tg.genre_id
+                 WHERE tg.track_id = ?
+                 ORDER BY g.name ASC`,
+                )
+                .all(existing.id);
+
+              deleteTrackFtsEntry(existing.id, existing.rowid);
+              insertTrackFtsEntry({
+                rowid: existing.rowid,
+                trackId: existing.id,
+                title: nextTitle,
+                artistNames: effectiveArtistNames,
+                albumTitle: effectiveAlbumTitle,
+                genreNames: existingGenreRows.map((g) => g.name).join(' '),
+              });
+
+              if (existing.deleted_at === null) {
+                updated += 1;
+              } else {
+                added += 1;
+              }
+              touchedTrackIds.push(existing.id);
+            } else {
+              const id = generateId();
+              const cleanTitle = item.title.trim() || 'Unknown Track';
+              const discNumber = Math.max(1, item.discNumber ?? 1);
+              const insertRes = stmtCache
+                .prepare<
+                  [
+                    string,
+                    string,
+                    string,
+                    string,
+                    string,
+                    number | null,
+                    number,
+                    string,
+                    number,
+                    number,
+                    string,
+                    string,
+                    string,
+                    string | null,
+                    string,
+                    string,
+                  ]
+                >(
+                  `INSERT INTO tracks (
+                   id, library_id, album_id, primary_artist_id, title, track_number, disc_number,
+                   duration_ms, file_path, file_size_bytes, file_mtime_ms, file_hash_sha256,
+                   codec, container, raw_tags_json, cover_art_path,
+                   metadata_status, metadata_error, metadata_locked_fields_json, waveform_peaks_json,
+                   deleted_at, created_at, updated_at
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, '{}', ?, 'discovered', NULL, '[]', '[]', NULL, ?, ?)`,
+                )
+                .run(
+                  id,
+                  item.libraryId,
+                  album.id,
+                  trackArtist.id,
+                  cleanTitle,
+                  item.trackNumber ?? null,
+                  discNumber,
+                  item.filePath,
+                  item.fileSizeBytes,
+                  item.fileMtimeMs,
+                  item.fileHashSha256,
+                  item.codec,
+                  item.container,
+                  item.coverArtPath ?? null,
+                  now,
+                  now,
+                );
+
+              stmtCache
+                .prepare<[string, string]>(
+                  "INSERT INTO track_artists (track_id, artist_id, role, position) VALUES (?, ?, 'main', 0)",
+                )
+                .run(id, trackArtist.id);
+
+              insertTrackFtsEntry({
+                rowid: insertRes.lastInsertRowid,
+                trackId: id,
+                title: cleanTitle,
+                artistNames: trackArtist.name,
+                albumTitle: album.title,
+                genreNames: '',
+              });
+
+              added += 1;
+              touchedTrackIds.push(id);
+            }
+          }
+
+          const trackMap = new Map<string, Track>();
+          const chunkSize = 400;
+          for (let i = 0; i < touchedTrackIds.length; i += chunkSize) {
+            const chunk = touchedTrackIds.slice(i, i + chunkSize);
+            const placeholders = chunk.map(() => '?').join(', ');
+            const rows = db
+              .prepare<string[], TrackRow>(
+                `SELECT * FROM tracks WHERE id IN (${placeholders})`,
+              )
+              .all(...chunk);
+            for (const row of rows) {
+              trackMap.set(row.id, mapTrackRow(row));
+            }
+          }
+
+          const tracks: Track[] = [];
+          for (const tid of touchedTrackIds) {
+            const t = trackMap.get(tid);
+            if (t) tracks.push(t);
+          }
+
+          return { added, updated, tracks };
+        },
+      );
+
+      return tx();
+    },
+
+    softDeleteTracksBatch(trackIds: string[], deletedAt = nowIso()): number {
+      if (trackIds.length === 0) {
+        return 0;
+      }
+      const uniqueIds = Array.from(new Set(trackIds));
+      const tx = db.transaction((): number => {
+        let totalDeleted = 0;
+        const chunkSize = 400;
+        for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+          const chunk = uniqueIds.slice(i, i + chunkSize);
+          const placeholders = chunk.map(() => '?').join(', ');
+          const rowids = db
+            .prepare<string[], { rowid: number | bigint; id: string }>(
+              `SELECT rowid, id FROM tracks WHERE id IN (${placeholders}) AND deleted_at IS NULL`,
+            )
+            .all(...chunk);
+
+          if (rowids.length === 0) {
+            continue;
+          }
+
+          const res = db
+            .prepare<string[]>(
+              `UPDATE tracks
+               SET deleted_at = ?, updated_at = ?
+               WHERE id IN (${placeholders}) AND deleted_at IS NULL`,
+            )
+            .run(deletedAt, deletedAt, ...chunk);
+          totalDeleted += res.changes;
+
+          for (const r of rowids) {
+            deleteTrackFtsEntry(r.id, r.rowid);
+          }
+        }
+        return totalDeleted;
+      });
+      return tx();
+    },
+
+    listTracksNeedingEnrichment(libraryId?: string, limit = 100): Track[] {
+      const clampedLimit = Math.max(1, limit);
+      if (libraryId) {
+        const rows = stmtCache
+          .prepare<[string, number], TrackRow>(
+            `SELECT t.*
+             FROM tracks t
+             JOIN libraries l ON l.id = t.library_id
+             WHERE t.library_id = ?
+               AND t.deleted_at IS NULL
+               AND t.metadata_status = 'discovered'
+               AND l.is_enabled = 1
+             ORDER BY t.created_at ASC
+             LIMIT ?`,
+          )
+          .all(libraryId, clampedLimit);
+        return rows.map(mapTrackRow);
+      }
+
+      const rows = stmtCache
+        .prepare<[number], TrackRow>(
+          `SELECT t.*
+           FROM tracks t
+           JOIN libraries l ON l.id = t.library_id
+           WHERE t.deleted_at IS NULL
+             AND t.metadata_status = 'discovered'
+             AND l.is_enabled = 1
+           ORDER BY t.created_at ASC
+           LIMIT ?`,
+        )
+        .all(clampedLimit);
+      return rows.map(mapTrackRow);
+    },
+
+    getEnrichmentStats(): EnrichmentStatus {
+      const row = stmtCache
+        .prepare<
+          [],
+          {
+            total_active: number;
+            discovered_count: number;
+            enriched_count: number;
+            failed_count: number;
+          }
+        >(
+          `SELECT
+             COUNT(*) AS total_active,
+             COALESCE(SUM(CASE WHEN t.metadata_status = 'discovered' THEN 1 ELSE 0 END), 0) AS discovered_count,
+             COALESCE(SUM(CASE WHEN t.metadata_status = 'enriched' THEN 1 ELSE 0 END), 0) AS enriched_count,
+             COALESCE(SUM(CASE WHEN t.metadata_status = 'failed' THEN 1 ELSE 0 END), 0) AS failed_count
+           FROM tracks t
+           JOIN libraries l ON l.id = t.library_id
+           WHERE t.deleted_at IS NULL
+             AND l.is_enabled = 1`,
+        )
+        .get();
+
+      return {
+        running: false,
+        discoveredCount: row?.discovered_count ?? 0,
+        enrichedCount: row?.enriched_count ?? 0,
+        failedCount: row?.failed_count ?? 0,
+        totalActiveTracks: row?.total_active ?? 0,
+        currentTrackId: null,
+        currentTrackTitle: null,
+      };
+    },
+
+    applyTrackEnrichmentBatch(items: EnrichTrackMetadataInput[]): number {
+      if (items.length === 0) {
+        return 0;
+      }
+
+      const tx = db.transaction((): number => {
+        const now = nowIso();
+        let enrichedCount = 0;
+        const artistCacheById = new Map<string, ArtistRow>();
+        const artistCacheByKey = new Map<string, ArtistRow>();
+        const albumCacheByKey = new Map<string, AlbumRow>();
+
+        const selectTrackStmt = stmtCache.prepare<
+          [string],
+          TrackRow & { rowid: number | bigint }
+        >('SELECT rowid, * FROM tracks WHERE id = ?');
+        const selectArtistByIdStmt = stmtCache.prepare<[string], ArtistRow>(
+          'SELECT * FROM artists WHERE id = ?',
+        );
+        const selectArtistExactStmt = stmtCache.prepare<
+          [string, string],
+          ArtistRow
+        >(
+          `SELECT * FROM artists
+           WHERE normalized_name = ? AND COALESCE(mbid, '') = COALESCE(?, '')`,
+        );
+        const selectArtistAnyMbidStmt = stmtCache.prepare<[string], ArtistRow>(
+          `SELECT * FROM artists
+           WHERE normalized_name = ?
+           ORDER BY CASE WHEN mbid IS NOT NULL THEN 0 ELSE 1 END, created_at ASC
+           LIMIT 1`,
+        );
+        const selectArtistNoMbidStmt = stmtCache.prepare<[string], ArtistRow>(
+          `SELECT * FROM artists
+           WHERE normalized_name = ? AND mbid IS NULL
+           ORDER BY created_at ASC
+           LIMIT 1`,
+        );
+        const selectAlbumExactStmt = stmtCache.prepare<
+          [string, string, string],
+          AlbumRow
+        >(
+          `SELECT * FROM albums
+           WHERE normalized_title = ?
+             AND COALESCE(album_artist_id, '') = COALESCE(?, '')
+             AND COALESCE(mbid, '') = COALESCE(?, '')`,
+        );
+        const selectAlbumAnyMbidStmt = stmtCache.prepare<
+          [string, string],
+          AlbumRow
+        >(
+          `SELECT * FROM albums
+           WHERE normalized_title = ?
+             AND COALESCE(album_artist_id, '') = COALESCE(?, '')
+           ORDER BY CASE WHEN mbid IS NOT NULL THEN 0 ELSE 1 END, created_at ASC
+           LIMIT 1`,
+        );
+        const selectAlbumNoMbidStmt = stmtCache.prepare<
+          [string, string],
+          AlbumRow
+        >(
+          `SELECT * FROM albums
+           WHERE normalized_title = ?
+             AND COALESCE(album_artist_id, '') = COALESCE(?, '')
+             AND mbid IS NULL
+           ORDER BY created_at ASC
+           LIMIT 1`,
+        );
+
+        const upsertArtistInBatch = (params: {
+          name: string;
+          sortName?: string | null | undefined;
+          mbid?: string | null | undefined;
+          bio?: string | null | undefined;
+          imagePath?: string | null | undefined;
+        }): ArtistRow => {
+          const cleanName = params.name.trim() || 'Unknown Artist';
+          const normalized = normalizeCatalogKey(cleanName);
+          const mbid = params.mbid ?? null;
+          const cacheKey = `${normalized}\0${mbid ?? ''}`;
+
+          let existing = artistCacheByKey.get(cacheKey);
+          if (!existing) {
+            existing = selectArtistExactStmt.get(normalized, mbid ?? '');
+            if (!existing && mbid === null) {
+              existing = selectArtistAnyMbidStmt.get(normalized);
+            } else if (!existing && mbid !== null) {
+              existing = selectArtistNoMbidStmt.get(normalized);
+            }
+          }
+
+          if (existing) {
+            const locked = new Set(
+              parseStringArrayJson(
+                existing.metadata_locked_fields_json ?? '[]',
+              ),
+            );
+            const nextName = locked.has('name') ? existing.name : cleanName;
+            const nextSortName = locked.has('sortName')
+              ? existing.sort_name
+              : (params.sortName ?? existing.sort_name);
+            const nextMbid = existing.mbid ?? mbid;
+            const nextBio =
+              !locked.has('bio') &&
+              params.bio !== undefined &&
+              params.bio !== null
+                ? params.bio
+                : existing.bio;
+            const nextImagePath =
+              !locked.has('imagePath') &&
+              params.imagePath !== undefined &&
+              params.imagePath !== null
+                ? params.imagePath
+                : existing.image_path;
+
+            if (
+              nextName !== existing.name ||
+              nextSortName !== existing.sort_name ||
+              nextMbid !== existing.mbid ||
+              nextBio !== existing.bio ||
+              nextImagePath !== existing.image_path
+            ) {
+              stmtCache
+                .prepare<
+                  [
+                    string,
+                    string | null,
+                    string | null,
+                    string | null,
+                    string | null,
+                    string,
+                    string,
+                  ]
+                >(
+                  `UPDATE artists
+                   SET name = ?,
+                       sort_name = ?,
+                       mbid = ?,
+                       bio = ?,
+                       image_path = ?,
+                       updated_at = ?
+                   WHERE id = ?`,
+                )
+                .run(
+                  nextName,
+                  nextSortName,
+                  nextMbid,
+                  nextBio,
+                  nextImagePath,
+                  now,
+                  existing.id,
+                );
+              existing = {
+                ...existing,
+                name: nextName,
+                sort_name: nextSortName,
+                mbid: nextMbid,
+                bio: nextBio,
+                image_path: nextImagePath,
+                updated_at: now,
+              };
+            }
+            artistCacheByKey.set(cacheKey, existing);
+            artistCacheById.set(existing.id, existing);
+            return existing;
+          }
+
+          const id = generateId();
+          const sortName = params.sortName ?? null;
+          const bio = params.bio ?? null;
+          const imagePath = params.imagePath ?? null;
+          stmtCache
+            .prepare<
+              [
+                string,
+                string,
+                string,
+                string | null,
+                string | null,
+                string | null,
+                string | null,
+                string,
+                string,
+              ]
+            >(
+              `INSERT INTO artists (
+                 id, name, normalized_name, sort_name, mbid, bio, image_path, metadata_locked_fields_json, created_at, updated_at
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, '[]', ?, ?)`,
+            )
+            .run(
+              id,
+              cleanName,
+              normalized,
+              sortName,
+              mbid,
+              bio,
+              imagePath,
+              now,
+              now,
+            );
+          const created: ArtistRow = {
+            id,
+            name: cleanName,
+            normalized_name: normalized,
+            sort_name: sortName,
+            mbid,
+            bio,
+            image_path: imagePath,
+            metadata_locked_fields_json: '[]',
+            created_at: now,
+            updated_at: now,
+          };
+          artistCacheByKey.set(cacheKey, created);
+          artistCacheById.set(id, created);
+          return created;
+        };
+
+        const applyArtistBioAndImage = (
+          artistId: string,
+          bio?: string | null,
+          imagePath?: string | null,
+        ): void => {
+          if (
+            (bio === undefined || bio === null) &&
+            (imagePath === undefined || imagePath === null)
+          ) {
+            return;
+          }
+          let artist = artistCacheById.get(artistId);
+          if (!artist) {
+            artist = selectArtistByIdStmt.get(artistId);
+            if (!artist) return;
+          }
+          const locked = new Set(
+            parseStringArrayJson(artist.metadata_locked_fields_json ?? '[]'),
+          );
+          const nextBio =
+            !locked.has('bio') && bio !== undefined && bio !== null
+              ? bio
+              : artist.bio;
+          const nextImagePath =
+            !locked.has('imagePath') &&
+            imagePath !== undefined &&
+            imagePath !== null
+              ? imagePath
+              : artist.image_path;
+
+          if (nextBio !== artist.bio || nextImagePath !== artist.image_path) {
+            stmtCache
+              .prepare<[string | null, string | null, string, string]>(
+                `UPDATE artists
+                 SET bio = ?, image_path = ?, updated_at = ?
+                 WHERE id = ?`,
+              )
+              .run(nextBio, nextImagePath, now, artist.id);
+            const updatedArtist: ArtistRow = {
+              ...artist,
+              bio: nextBio,
+              image_path: nextImagePath,
+              updated_at: now,
+            };
+            artistCacheById.set(artist.id, updatedArtist);
+            artistCacheByKey.set(
+              `${updatedArtist.normalized_name}\0${updatedArtist.mbid ?? ''}`,
+              updatedArtist,
+            );
+          }
+        };
+
+        for (const item of items) {
+          const trackRow = selectTrackStmt.get(item.trackId);
+          if (!trackRow) {
+            continue;
+          }
+
+          const trackLocked = new Set(
+            parseStringArrayJson(trackRow.metadata_locked_fields_json ?? '[]'),
+          );
+
+          const resolvedTrackCredits: Array<{
+            artistId: string;
+            artistName: string;
+            role: TrackArtistRole;
+            position: number;
+          }> = [];
+
+          for (const credit of item.artistCredits) {
+            const role: TrackArtistRole = credit.role ?? 'main';
+            if ('artistId' in credit) {
+              let ar = artistCacheById.get(credit.artistId);
+              if (!ar) {
+                ar = selectArtistByIdStmt.get(credit.artistId);
+                if (ar) artistCacheById.set(ar.id, ar);
+              }
+              if (ar) {
+                resolvedTrackCredits.push({
+                  artistId: ar.id,
+                  artistName: ar.name,
+                  role,
+                  position: credit.position,
+                });
+              }
+            } else {
+              const ar = upsertArtistInBatch({
+                name: credit.artistName,
+                sortName: credit.sortName,
+                mbid: credit.mbid,
+              });
+              resolvedTrackCredits.push({
+                artistId: ar.id,
+                artistName: ar.name,
+                role,
+                position: credit.position,
+              });
+            }
+          }
+
+          const primaryCredit =
+            resolvedTrackCredits.find((c) => c.role === 'main') ??
+            resolvedTrackCredits[0];
+          const resolvedPrimaryArtistId =
+            primaryCredit?.artistId ?? trackRow.primary_artist_id;
+
+          if (resolvedPrimaryArtistId) {
+            applyArtistBioAndImage(
+              resolvedPrimaryArtistId,
+              item.artistBio,
+              item.artistImagePath,
+            );
+          }
+
+          const resolvedAlbumArtistCredits: Array<{
+            artistId: string;
+            position: number;
+          }> = [];
+          for (const ac of item.albumArtistCredits) {
+            const ar = upsertArtistInBatch({
+              name: ac.artistName,
+              sortName: ac.sortName,
+              mbid: ac.mbid,
+            });
+            resolvedAlbumArtistCredits.push({
+              artistId: ar.id,
+              position: ac.position,
+            });
+          }
+
+          let albumArtistId: string | null =
+            resolvedAlbumArtistCredits[0]?.artistId ?? null;
+          if (!albumArtistId && item.albumArtistName?.trim()) {
+            const ar = upsertArtistInBatch({
+              name: item.albumArtistName,
+              sortName: item.albumArtistSortName,
+            });
+            albumArtistId = ar.id;
+            resolvedAlbumArtistCredits.push({ artistId: ar.id, position: 0 });
+          }
+
+          const isTrackAlbumLocked =
+            trackLocked.has('albumTitle') ||
+            trackLocked.has('albumId') ||
+            trackLocked.has('album');
+
+          let resolvedAlbumId = trackRow.album_id;
+          let effectiveAlbumTitle: string;
+
+          if (isTrackAlbumLocked && trackRow.album_id) {
+            const lockedAlbum = stmtCache
+              .prepare<[string], AlbumRow>('SELECT * FROM albums WHERE id = ?')
+              .get(trackRow.album_id);
+            effectiveAlbumTitle = lockedAlbum?.title ?? '';
+          } else {
+            const cleanAlbumTitle = item.albumTitle.trim() || 'Unknown Album';
+            const normalizedAlbumTitle = normalizeCatalogKey(cleanAlbumTitle);
+            const albumMbid = item.albumMbid ?? null;
+            const albumCacheKey = `${normalizedAlbumTitle}\0${albumArtistId ?? ''}\0${albumMbid ?? ''}`;
+
+            let existingAlbum = albumCacheByKey.get(albumCacheKey);
+            if (!existingAlbum) {
+              existingAlbum = selectAlbumExactStmt.get(
+                normalizedAlbumTitle,
+                albumArtistId ?? '',
+                albumMbid ?? '',
+              );
+              if (!existingAlbum && albumMbid === null) {
+                existingAlbum = selectAlbumAnyMbidStmt.get(
+                  normalizedAlbumTitle,
+                  albumArtistId ?? '',
+                );
+              } else if (!existingAlbum && albumMbid !== null) {
+                existingAlbum = selectAlbumNoMbidStmt.get(
+                  normalizedAlbumTitle,
+                  albumArtistId ?? '',
+                );
+              }
+            }
+
+            if (existingAlbum) {
+              const albumLocked = new Set(
+                parseStringArrayJson(
+                  existingAlbum.metadata_locked_fields_json ?? '[]',
+                ),
+              );
+              const nextAlbumTitle = albumLocked.has('title')
+                ? existingAlbum.title
+                : cleanAlbumTitle;
+              const nextNormalizedAlbumTitle =
+                normalizeCatalogKey(nextAlbumTitle);
+              const nextSortTitle = albumLocked.has('sortTitle')
+                ? existingAlbum.sort_title
+                : (item.sortAlbumTitle ?? existingAlbum.sort_title);
+              const nextReleaseYear =
+                albumLocked.has('releaseYear') || trackLocked.has('releaseYear')
+                  ? existingAlbum.release_year
+                  : (item.releaseYear ?? existingAlbum.release_year);
+              const nextIsCompilation = albumLocked.has('isCompilation')
+                ? existingAlbum.is_compilation
+                : item.isCompilation
+                  ? 1
+                  : 0;
+              const nextReleaseType = albumLocked.has('releaseType')
+                ? existingAlbum.release_type
+                : item.releaseType;
+              const nextAlbumMbid = existingAlbum.mbid ?? albumMbid;
+              const nextReleaseGroupId =
+                item.albumReleaseGroupId ?? existingAlbum.mb_release_group_id;
+              const nextAlbumCover = albumLocked.has('coverArtPath')
+                ? existingAlbum.cover_art_path
+                : (item.albumCoverArtPath ?? existingAlbum.cover_art_path);
+              const nextAlbumGain =
+                item.replaygainAlbumGain ?? existingAlbum.replaygain_album_gain;
+              const nextAlbumPeak =
+                item.replaygainAlbumPeak ?? existingAlbum.replaygain_album_peak;
+
+              stmtCache
+                .prepare<
+                  [
+                    string,
+                    string,
+                    string | null,
+                    number | null,
+                    number,
+                    string,
+                    string | null,
+                    string | null,
+                    string | null,
+                    number | null,
+                    number | null,
+                    string,
+                    string,
+                  ]
+                >(
+                  `UPDATE albums
+                   SET title = ?,
+                       normalized_title = ?,
+                       sort_title = ?,
+                       release_year = ?,
+                       is_compilation = ?,
+                       release_type = ?,
+                       mbid = ?,
+                       mb_release_group_id = ?,
+                       cover_art_path = ?,
+                       replaygain_album_gain = ?,
+                       replaygain_album_peak = ?,
+                       updated_at = ?
+                   WHERE id = ?`,
+                )
+                .run(
+                  nextAlbumTitle,
+                  nextNormalizedAlbumTitle,
+                  nextSortTitle,
+                  nextReleaseYear,
+                  nextIsCompilation,
+                  nextReleaseType,
+                  nextAlbumMbid,
+                  nextReleaseGroupId,
+                  nextAlbumCover,
+                  nextAlbumGain,
+                  nextAlbumPeak,
+                  now,
+                  existingAlbum.id,
+                );
+
+              const updatedAlbum: AlbumRow = {
+                ...existingAlbum,
+                title: nextAlbumTitle,
+                normalized_title: nextNormalizedAlbumTitle,
+                sort_title: nextSortTitle,
+                release_year: nextReleaseYear,
+                is_compilation: nextIsCompilation,
+                release_type: nextReleaseType,
+                mbid: nextAlbumMbid,
+                mb_release_group_id: nextReleaseGroupId,
+                cover_art_path: nextAlbumCover,
+                replaygain_album_gain: nextAlbumGain,
+                replaygain_album_peak: nextAlbumPeak,
+                updated_at: now,
+              };
+              albumCacheByKey.set(albumCacheKey, updatedAlbum);
+              resolvedAlbumId = updatedAlbum.id;
+              effectiveAlbumTitle = updatedAlbum.title;
+            } else {
+              const newAlbumId = generateId();
+              const isCompInt = item.isCompilation ? 1 : 0;
+              stmtCache
+                .prepare<
+                  [
+                    string,
+                    string,
+                    string,
+                    string | null,
+                    string | null,
+                    number | null,
+                    number,
+                    string,
+                    string | null,
+                    string | null,
+                    string | null,
+                    number | null,
+                    number | null,
+                    string,
+                    string,
+                  ]
+                >(
+                  `INSERT INTO albums (
+                     id, title, normalized_title, sort_title, album_artist_id, release_year,
+                     is_compilation, release_type, mbid, mb_release_group_id, cover_art_path,
+                     replaygain_album_gain, replaygain_album_peak, metadata_locked_fields_json,
+                     created_at, updated_at
+                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?)`,
+                )
+                .run(
+                  newAlbumId,
+                  cleanAlbumTitle,
+                  normalizedAlbumTitle,
+                  item.sortAlbumTitle,
+                  albumArtistId,
+                  item.releaseYear,
+                  isCompInt,
+                  item.releaseType,
+                  albumMbid,
+                  item.albumReleaseGroupId,
+                  item.albumCoverArtPath,
+                  item.replaygainAlbumGain,
+                  item.replaygainAlbumPeak,
+                  now,
+                  now,
+                );
+
+              const createdAlbum: AlbumRow = {
+                id: newAlbumId,
+                title: cleanAlbumTitle,
+                normalized_title: normalizedAlbumTitle,
+                sort_title: item.sortAlbumTitle,
+                album_artist_id: albumArtistId,
+                release_year: item.releaseYear,
+                is_compilation: isCompInt,
+                release_type: item.releaseType,
+                mbid: albumMbid,
+                mb_release_group_id: item.albumReleaseGroupId,
+                cover_art_path: item.albumCoverArtPath,
+                replaygain_album_gain: item.replaygainAlbumGain,
+                replaygain_album_peak: item.replaygainAlbumPeak,
+                metadata_locked_fields_json: '[]',
+                created_at: now,
+                updated_at: now,
+              };
+              albumCacheByKey.set(albumCacheKey, createdAlbum);
+              resolvedAlbumId = newAlbumId;
+              effectiveAlbumTitle = cleanAlbumTitle;
+            }
+
+            if (resolvedAlbumId && resolvedAlbumArtistCredits.length > 0) {
+              stmtCache
+                .prepare<[string]>(
+                  'DELETE FROM album_artists WHERE album_id = ?',
+                )
+                .run(resolvedAlbumId);
+              const insertAlbumArtistStmt = stmtCache.prepare<
+                [string, string, number]
+              >(
+                'INSERT OR IGNORE INTO album_artists (album_id, artist_id, position) VALUES (?, ?, ?)',
+              );
+              for (const ac of resolvedAlbumArtistCredits) {
+                insertAlbumArtistStmt.run(
+                  resolvedAlbumId,
+                  ac.artistId,
+                  ac.position,
+                );
+              }
+            }
+          }
+
+          const isTrackArtistLocked =
+            trackLocked.has('artistName') ||
+            trackLocked.has('primaryArtistId') ||
+            trackLocked.has('artist') ||
+            trackLocked.has('artists');
+
+          const nextTitle = trackLocked.has('title')
+            ? trackRow.title
+            : item.title.trim() || trackRow.title;
+          const nextTrackNumber = trackLocked.has('trackNumber')
+            ? trackRow.track_number
+            : item.trackNumber;
+          const nextDiscNumber = trackLocked.has('discNumber')
+            ? trackRow.disc_number
+            : Math.max(1, item.discNumber);
+          const nextPrimaryArtistId = isTrackArtistLocked
+            ? trackRow.primary_artist_id
+            : resolvedPrimaryArtistId;
+          const nextCoverArtPath = trackLocked.has('coverArtPath')
+            ? trackRow.cover_art_path
+            : (item.coverArtPath ?? trackRow.cover_art_path);
+
+          stmtCache
+            .prepare<
+              [
+                string | null,
+                string | null,
+                string,
+                number | null,
+                number,
+                number,
+                string,
+                string,
+                string,
+                number | null,
+                number | null,
+                number | null,
+                number | null,
+                string | null,
+                string | null,
+                number | null,
+                number | null,
+                number | null,
+                number | null,
+                string,
+                string | null,
+                string,
+                string,
+              ]
+            >(
+              `UPDATE tracks
+               SET album_id = ?,
+                   primary_artist_id = ?,
+                   title = ?,
+                   track_number = ?,
+                   disc_number = ?,
+                   duration_ms = ?,
+                   file_hash_sha256 = ?,
+                   codec = ?,
+                   container = ?,
+                   bitrate_kbps = ?,
+                   sample_rate_hz = ?,
+                   channels = ?,
+                   bits_per_sample = ?,
+                   mbid = ?,
+                   mb_release_track_id = ?,
+                   replaygain_track_gain = ?,
+                   replaygain_track_peak = ?,
+                   replaygain_album_gain = ?,
+                   replaygain_album_peak = ?,
+                   raw_tags_json = ?,
+                   cover_art_path = ?,
+                   metadata_status = 'enriched',
+                   metadata_error = NULL,
+                   updated_at = ?
+               WHERE id = ?`,
+            )
+            .run(
+              resolvedAlbumId,
+              nextPrimaryArtistId,
+              nextTitle,
+              nextTrackNumber,
+              nextDiscNumber,
+              Math.max(0, Math.round(item.durationMs)),
+              item.fileHashSha256,
+              item.codec,
+              item.container,
+              item.bitrateKbps,
+              item.sampleRateHz,
+              item.channels,
+              item.bitsPerSample,
+              item.trackMbid,
+              item.mbReleaseTrackId,
+              item.replaygainTrackGain,
+              item.replaygainTrackPeak,
+              item.replaygainAlbumGain,
+              item.replaygainAlbumPeak,
+              JSON.stringify(item.rawTags ?? {}),
+              nextCoverArtPath,
+              now,
+              trackRow.id,
+            );
+
+          if (trackRow.file_hash_sha256 !== item.fileHashSha256) {
+            stmtCache
+              .prepare<[string]>(
+                'DELETE FROM track_lyrics_cache WHERE track_id = ?',
+              )
+              .run(trackRow.id);
+          }
+
+          stmtCache
+            .prepare<[string, string, string]>(
+              `UPDATE track_audio_features
+               SET file_hash_sha256 = ?, updated_at = ?
+               WHERE track_id = ? AND status IN ('pending', 'running')`,
+            )
+            .run(item.fileHashSha256, now, trackRow.id);
+
+          let effectiveArtistNames: string;
+          if (!isTrackArtistLocked && resolvedTrackCredits.length > 0) {
+            stmtCache
+              .prepare<[string]>('DELETE FROM track_artists WHERE track_id = ?')
+              .run(trackRow.id);
+            const insertTrackArtistStmt = stmtCache.prepare<
+              [string, string, string, number]
+            >(
+              'INSERT OR IGNORE INTO track_artists (track_id, artist_id, role, position) VALUES (?, ?, ?, ?)',
+            );
+            for (const c of resolvedTrackCredits) {
+              insertTrackArtistStmt.run(
+                trackRow.id,
+                c.artistId,
+                c.role,
+                c.position,
+              );
+            }
+            effectiveArtistNames = resolvedTrackCredits
+              .map((c) => c.artistName)
+              .join(' ');
+          } else {
+            const existingArtistRows = stmtCache
+              .prepare<[string], { name: string }>(
+                `SELECT a.name
+                 FROM track_artists ta
+                 JOIN artists a ON a.id = ta.artist_id
+                 WHERE ta.track_id = ?
+                 ORDER BY ta.position ASC`,
+              )
+              .all(trackRow.id);
+            effectiveArtistNames = existingArtistRows
+              .map((r) => r.name)
+              .join(' ');
+          }
+
+          let effectiveGenreNames: string;
+          if (!trackLocked.has('genres')) {
+            const assignedGenres = setTrackGenresInternal(
+              trackRow.id,
+              item.genres,
+              false,
+            );
+            effectiveGenreNames = assignedGenres.map((g) => g.name).join(' ');
+          } else {
+            const existingGenreRows = stmtCache
+              .prepare<[string], { name: string }>(
+                `SELECT g.name
+                 FROM track_genres tg
+                 JOIN genres g ON g.id = tg.genre_id
+                 WHERE tg.track_id = ?
+                 ORDER BY g.name ASC`,
+              )
+              .all(trackRow.id);
+            effectiveGenreNames = existingGenreRows
+              .map((g) => g.name)
+              .join(' ');
+          }
+
+          deleteTrackFtsEntry(trackRow.id, trackRow.rowid);
+          if (trackRow.deleted_at === null) {
+            insertTrackFtsEntry({
+              rowid: trackRow.rowid,
+              trackId: trackRow.id,
+              title: nextTitle,
+              artistNames: effectiveArtistNames,
+              albumTitle: effectiveAlbumTitle,
+              genreNames: effectiveGenreNames,
+            });
+          }
+
+          enrichedCount += 1;
+        }
+
+        return enrichedCount;
+      });
+
+      return tx();
+    },
+
+    markTrackEnrichmentFailed(trackId: string, error: string): void {
+      const now = nowIso();
+      stmtCache
+        .prepare<[string, string, string]>(
+          `UPDATE tracks
+           SET metadata_status = 'failed',
+               metadata_error = ?,
+               updated_at = ?
+           WHERE id = ?`,
+        )
+        .run(error.slice(0, 1000), now, trackId);
+    },
+
+    updateTrackWaveformPeaks(trackId: string, peaks: number[]): void {
+      const safePeaks = peaks.filter(
+        (n) => typeof n === 'number' && Number.isFinite(n),
+      );
+      const now = nowIso();
+      stmtCache
+        .prepare<[string, string, string]>(
+          `UPDATE tracks
+           SET waveform_peaks_json = ?,
+               updated_at = ?
+           WHERE id = ?`,
+        )
+        .run(JSON.stringify(safePeaks), now, trackId);
+    },
+
+    updateTrackMetadata(
+      trackId: string,
+      input: UpdateTrackMetadataInput,
+    ): TrackDetailResponse {
+      const tx = db.transaction((): TrackDetailResponse => {
+        const trackRow = stmtCache
+          .prepare<[string], TrackRow>(
+            'SELECT * FROM tracks WHERE id = ? AND deleted_at IS NULL',
+          )
+          .get(trackId);
+        if (!trackRow) {
+          throw new NotFoundError(`Track ${trackId} not found`);
+        }
+
+        const now = nowIso();
+        let nextTitle = trackRow.title;
+        if (input.title !== undefined) {
+          const cleanTitle = input.title.trim();
+          if (!cleanTitle) {
+            throw new ValidationError('Track title must not be empty');
+          }
+          nextTitle = cleanTitle;
+        }
+
+        const nextTrackNumber =
+          input.trackNumber !== undefined
+            ? input.trackNumber
+            : trackRow.track_number;
+
+        let nextDiscNumber = trackRow.disc_number;
+        if (input.discNumber !== undefined) {
+          if (!Number.isInteger(input.discNumber) || input.discNumber < 1) {
+            throw new ValidationError('Disc number must be an integer >= 1');
+          }
+          nextDiscNumber = input.discNumber;
+        }
+
+        let nextPrimaryArtistId = trackRow.primary_artist_id;
+        if (input.artistName !== undefined) {
+          const cleanArtistName = input.artistName.trim();
+          if (!cleanArtistName) {
+            throw new ValidationError('Artist name must not be empty');
+          }
+          const artist = this.upsertArtist({ name: cleanArtistName });
+          nextPrimaryArtistId = artist.id;
+          stmtCache
+            .prepare<[string]>(
+              "DELETE FROM track_artists WHERE track_id = ? AND role = 'main'",
+            )
+            .run(trackId);
+          stmtCache
+            .prepare<[string, string]>(
+              "INSERT OR IGNORE INTO track_artists (track_id, artist_id, role, position) VALUES (?, ?, 'main', 0)",
+            )
+            .run(trackId, artist.id);
+        }
+
+        let nextAlbumId = trackRow.album_id;
+        if (input.albumTitle !== undefined) {
+          const cleanAlbumTitle = input.albumTitle.trim();
+          if (!cleanAlbumTitle) {
+            throw new ValidationError('Album title must not be empty');
+          }
+          const album = this.upsertAlbum({
+            title: cleanAlbumTitle,
+            albumArtistId: nextPrimaryArtistId,
+            ...(input.releaseYear !== undefined
+              ? { releaseYear: input.releaseYear }
+              : {}),
+          });
+          nextAlbumId = album.id;
+          if (input.releaseYear !== undefined) {
+            const albumRow = stmtCache
+              .prepare<[string], AlbumRow>('SELECT * FROM albums WHERE id = ?')
+              .get(album.id);
+            if (albumRow) {
+              const albumLocks = new Set(
+                parseStringArrayJson(
+                  albumRow.metadata_locked_fields_json ?? '[]',
+                ),
+              );
+              albumLocks.add('releaseYear');
+              stmtCache
+                .prepare<[number | null, string, string, string]>(
+                  `UPDATE albums
+                   SET release_year = ?, metadata_locked_fields_json = ?, updated_at = ?
+                   WHERE id = ?`,
+                )
+                .run(
+                  input.releaseYear,
+                  JSON.stringify(Array.from(albumLocks)),
+                  now,
+                  album.id,
+                );
+            }
+          }
+        } else if (input.releaseYear !== undefined && nextAlbumId) {
+          const existingAlbum = stmtCache
+            .prepare<[string], AlbumRow>('SELECT * FROM albums WHERE id = ?')
+            .get(nextAlbumId);
+          if (existingAlbum) {
+            const albumLocks = new Set(
+              parseStringArrayJson(
+                existingAlbum.metadata_locked_fields_json ?? '[]',
+              ),
+            );
+            albumLocks.add('releaseYear');
+            stmtCache
+              .prepare<[number | null, string, string, string]>(
+                `UPDATE albums
+                 SET release_year = ?, metadata_locked_fields_json = ?, updated_at = ?
+                 WHERE id = ?`,
+              )
+              .run(
+                input.releaseYear,
+                JSON.stringify(Array.from(albumLocks)),
+                now,
+                nextAlbumId,
+              );
+          }
+        }
+
+        if (input.genres !== undefined) {
+          setTrackGenresInternal(trackId, input.genres, false);
+        }
+
+        let nextLockedFields: string[];
+        if (input.lockedFields !== undefined) {
+          nextLockedFields = Array.from(
+            new Set(input.lockedFields.map((f) => f.trim()).filter(Boolean)),
+          );
+        } else {
+          const lockedSet = new Set(
+            parseStringArrayJson(trackRow.metadata_locked_fields_json ?? '[]'),
+          );
+          if (input.title !== undefined) lockedSet.add('title');
+          if (input.albumTitle !== undefined) lockedSet.add('albumTitle');
+          if (input.artistName !== undefined) lockedSet.add('artistName');
+          if (input.trackNumber !== undefined) lockedSet.add('trackNumber');
+          if (input.discNumber !== undefined) lockedSet.add('discNumber');
+          if (input.releaseYear !== undefined) lockedSet.add('releaseYear');
+          if (input.genres !== undefined) lockedSet.add('genres');
+          nextLockedFields = Array.from(lockedSet);
+        }
+
+        stmtCache
+          .prepare<
+            [
+              string | null,
+              string | null,
+              string,
+              number | null,
+              number,
+              string,
+              string,
+              string,
+            ]
+          >(
+            `UPDATE tracks
+             SET album_id = ?,
+                 primary_artist_id = ?,
+                 title = ?,
+                 track_number = ?,
+                 disc_number = ?,
+                 metadata_locked_fields_json = ?,
+                 updated_at = ?
+             WHERE id = ?`,
+          )
+          .run(
+            nextAlbumId,
+            nextPrimaryArtistId,
+            nextTitle,
+            nextTrackNumber,
+            nextDiscNumber,
+            JSON.stringify(nextLockedFields),
+            now,
+            trackId,
+          );
+
+        syncTrackFts(trackId);
+        return {
+          track: this.getTrackById(trackId),
+          artists: this.getTrackArtists(trackId),
+          genres: this.getTrackGenres(trackId),
+        };
+      });
+
+      return tx();
+    },
+
+    updateAlbumMetadata(
+      albumId: string,
+      input: UpdateAlbumMetadataInput,
+    ): AlbumDetailResponse {
+      const tx = db.transaction((): AlbumDetailResponse => {
+        const albumRow = stmtCache
+          .prepare<[string], AlbumRow>('SELECT * FROM albums WHERE id = ?')
+          .get(albumId);
+        if (!albumRow) {
+          throw new NotFoundError(`Album ${albumId} not found`);
+        }
+
+        const now = nowIso();
+        let nextTitle = albumRow.title;
+        let nextNormalizedTitle = albumRow.normalized_title;
+        if (input.title !== undefined) {
+          const cleanTitle = input.title.trim();
+          if (!cleanTitle) {
+            throw new ValidationError('Album title must not be empty');
+          }
+          nextTitle = cleanTitle;
+          nextNormalizedTitle = normalizeCatalogKey(cleanTitle);
+        }
+
+        const nextSortTitle =
+          input.sortTitle !== undefined ? input.sortTitle : albumRow.sort_title;
+        const nextReleaseYear =
+          input.releaseYear !== undefined
+            ? input.releaseYear
+            : albumRow.release_year;
+        const nextReleaseType =
+          input.releaseType !== undefined
+            ? input.releaseType
+            : albumRow.release_type;
+        const nextIsCompilation =
+          input.isCompilation !== undefined
+            ? input.isCompilation
+              ? 1
+              : 0
+            : albumRow.is_compilation;
+
+        let nextLockedFields: string[];
+        if (input.lockedFields !== undefined) {
+          nextLockedFields = Array.from(
+            new Set(input.lockedFields.map((f) => f.trim()).filter(Boolean)),
+          );
+        } else {
+          const lockedSet = new Set(
+            parseStringArrayJson(albumRow.metadata_locked_fields_json ?? '[]'),
+          );
+          if (input.title !== undefined) lockedSet.add('title');
+          if (input.sortTitle !== undefined) lockedSet.add('sortTitle');
+          if (input.releaseYear !== undefined) lockedSet.add('releaseYear');
+          if (input.releaseType !== undefined) lockedSet.add('releaseType');
+          if (input.isCompilation !== undefined) lockedSet.add('isCompilation');
+          nextLockedFields = Array.from(lockedSet);
+        }
+
+        try {
+          stmtCache
+            .prepare<
+              [
+                string,
+                string,
+                string | null,
+                number | null,
+                string,
+                number,
+                string,
+                string,
+                string,
+              ]
+            >(
+              `UPDATE albums
+               SET title = ?,
+                   normalized_title = ?,
+                   sort_title = ?,
+                   release_year = ?,
+                   release_type = ?,
+                   is_compilation = ?,
+                   metadata_locked_fields_json = ?,
+                   updated_at = ?
+               WHERE id = ?`,
+            )
+            .run(
+              nextTitle,
+              nextNormalizedTitle,
+              nextSortTitle,
+              nextReleaseYear,
+              nextReleaseType,
+              nextIsCompilation,
+              JSON.stringify(nextLockedFields),
+              now,
+              albumId,
+            );
+        } catch (err) {
+          if (
+            err instanceof Error &&
+            err.message.includes('UNIQUE constraint failed')
+          ) {
+            throw new ValidationError(
+              'An album with that title already exists for this artist',
+            );
+          }
+          throw new DatabaseError('Failed to update album metadata', {
+            cause: err,
+          });
+        }
+
+        if (nextTitle !== albumRow.title) {
+          const albumTrackIds = stmtCache
+            .prepare<[string], { id: string }>(
+              'SELECT id FROM tracks WHERE album_id = ? AND deleted_at IS NULL',
+            )
+            .all(albumId);
+          for (const tr of albumTrackIds) {
+            syncTrackFts(tr.id);
+          }
+        }
+
+        return {
+          album: this.getAlbumById(albumId),
+          artists: this.getAlbumArtists(albumId),
+          tracks: this.listTracksForAlbum(albumId),
+        };
+      });
+
+      return tx();
+    },
+
+    updateArtistMetadata(
+      artistId: string,
+      input: UpdateArtistMetadataInput,
+    ): Artist {
+      const tx = db.transaction((): Artist => {
+        const artistRow = stmtCache
+          .prepare<[string], ArtistRow>('SELECT * FROM artists WHERE id = ?')
+          .get(artistId);
+        if (!artistRow) {
+          throw new NotFoundError(`Artist ${artistId} not found`);
+        }
+
+        const now = nowIso();
+        let nextName = artistRow.name;
+        let nextNormalizedName = artistRow.normalized_name;
+        if (input.name !== undefined) {
+          const cleanName = input.name.trim();
+          if (!cleanName) {
+            throw new ValidationError('Artist name must not be empty');
+          }
+          nextName = cleanName;
+          nextNormalizedName = normalizeCatalogKey(cleanName);
+        }
+
+        const nextSortName =
+          input.sortName !== undefined ? input.sortName : artistRow.sort_name;
+        const nextBio = input.bio !== undefined ? input.bio : artistRow.bio;
+
+        let nextLockedFields: string[];
+        if (input.lockedFields !== undefined) {
+          nextLockedFields = Array.from(
+            new Set(input.lockedFields.map((f) => f.trim()).filter(Boolean)),
+          );
+        } else {
+          const lockedSet = new Set(
+            parseStringArrayJson(artistRow.metadata_locked_fields_json ?? '[]'),
+          );
+          if (input.name !== undefined) lockedSet.add('name');
+          if (input.sortName !== undefined) lockedSet.add('sortName');
+          if (input.bio !== undefined) lockedSet.add('bio');
+          nextLockedFields = Array.from(lockedSet);
+        }
+
+        try {
+          stmtCache
+            .prepare<
+              [
+                string,
+                string,
+                string | null,
+                string | null,
+                string,
+                string,
+                string,
+              ]
+            >(
+              `UPDATE artists
+               SET name = ?,
+                   normalized_name = ?,
+                   sort_name = ?,
+                   bio = ?,
+                   metadata_locked_fields_json = ?,
+                   updated_at = ?
+               WHERE id = ?`,
+            )
+            .run(
+              nextName,
+              nextNormalizedName,
+              nextSortName,
+              nextBio,
+              JSON.stringify(nextLockedFields),
+              now,
+              artistId,
+            );
+        } catch (err) {
+          if (
+            err instanceof Error &&
+            err.message.includes('UNIQUE constraint failed')
+          ) {
+            throw new ValidationError(
+              'An artist with that name already exists',
+            );
+          }
+          throw new DatabaseError('Failed to update artist metadata', {
+            cause: err,
+          });
+        }
+
+        if (nextName !== artistRow.name) {
+          const affectedTrackIds = stmtCache
+            .prepare<[string, string], { id: string }>(
+              `SELECT DISTINCT t.id
+               FROM tracks t
+               LEFT JOIN track_artists ta ON ta.track_id = t.id
+               WHERE t.deleted_at IS NULL
+                 AND (t.primary_artist_id = ? OR ta.artist_id = ?)`,
+            )
+            .all(artistId, artistId);
+          for (const tr of affectedTrackIds) {
+            syncTrackFts(tr.id);
+          }
+        }
+
+        return this.getArtistById(artistId);
+      });
+
+      return tx();
+    },
+
+    getArtistCoverArtMap(
+      artistIds: readonly string[],
+    ): Record<string, string | null> {
+      const result: Record<string, string | null> = {};
+      if (artistIds.length === 0) {
+        return result;
+      }
+      const uniqueIds = Array.from(new Set(artistIds));
+      for (const id of uniqueIds) {
+        result[id] = null;
+      }
+
+      const chunkSize = 200;
+      const missingIds: string[] = [];
+      for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+        const chunk = uniqueIds.slice(i, i + chunkSize);
+        const placeholders = chunk.map(() => '?').join(', ');
+        const rows = db
+          .prepare<string[], { id: string; image_path: string | null }>(
+            `SELECT id, image_path FROM artists WHERE id IN (${placeholders})`,
+          )
+          .all(...chunk);
+        for (const row of rows) {
+          if (row.image_path) {
+            result[row.id] = row.image_path;
+          } else {
+            missingIds.push(row.id);
+          }
+        }
+      }
+
+      for (let i = 0; i < missingIds.length; i += chunkSize) {
+        const chunk = missingIds.slice(i, i + chunkSize);
+        const placeholders = chunk.map(() => '?').join(', ');
+        const rows = db
+          .prepare<string[], { artist_id: string; cover_art_path: string }>(
+            `SELECT
+               rel.artist_id AS artist_id,
+               al.cover_art_path AS cover_art_path
+             FROM (
+               SELECT al2.album_artist_id AS artist_id, al2.id AS album_id
+               FROM albums al2
+               WHERE al2.album_artist_id IN (${placeholders})
+               UNION
+               SELECT aa.artist_id AS artist_id, aa.album_id AS album_id
+               FROM album_artists aa
+               WHERE aa.artist_id IN (${placeholders})
+               UNION
+               SELECT t.primary_artist_id AS artist_id, t.album_id AS album_id
+               FROM tracks t
+               JOIN libraries l ON l.id = t.library_id
+               WHERE t.primary_artist_id IN (${placeholders})
+                 AND t.deleted_at IS NULL
+                 AND l.is_enabled = 1
+                 AND t.album_id IS NOT NULL
+               UNION
+               SELECT ta.artist_id AS artist_id, t.album_id AS album_id
+               FROM track_artists ta
+               JOIN tracks t ON t.id = ta.track_id
+               JOIN libraries l ON l.id = t.library_id
+               WHERE ta.artist_id IN (${placeholders})
+                 AND t.deleted_at IS NULL
+                 AND l.is_enabled = 1
+                 AND t.album_id IS NOT NULL
+             ) rel
+             JOIN albums al ON al.id = rel.album_id
+             WHERE al.cover_art_path IS NOT NULL
+               AND EXISTS (
+                 SELECT 1 FROM tracks tx
+                 JOIN libraries lx ON lx.id = tx.library_id
+                 WHERE tx.album_id = al.id
+                   AND tx.deleted_at IS NULL
+                   AND lx.is_enabled = 1
+               )
+             ORDER BY COALESCE(al.release_year, 0) DESC, al.created_at DESC`,
+          )
+          .all(...chunk, ...chunk, ...chunk, ...chunk);
+
+        for (const row of rows) {
+          if (result[row.artist_id] === null) {
+            result[row.artist_id] = row.cover_art_path;
+          }
+        }
+      }
+
+      return result;
+    },
+
+    getArtistCountsMap(
+      artistIds: readonly string[],
+    ): Record<string, { albumCount: number; trackCount: number }> {
+      const result: Record<string, { albumCount: number; trackCount: number }> =
+        {};
+      if (artistIds.length === 0) {
+        return result;
+      }
+      const uniqueIds = Array.from(new Set(artistIds));
+      for (const id of uniqueIds) {
+        result[id] = { albumCount: 0, trackCount: 0 };
+      }
+
+      const albumSummary = this.getArtistAlbumSummaryBatch(uniqueIds);
+      for (const [artistId, info] of albumSummary) {
+        const entry = result[artistId];
+        if (entry) {
+          entry.albumCount = info.albumCount;
+        }
+      }
+
+      const chunkSize = 200;
+      for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+        const chunk = uniqueIds.slice(i, i + chunkSize);
+        const placeholders = chunk.map(() => '?').join(', ');
+        const rows = db
+          .prepare<string[], { artist_id: string; track_count: number }>(
+            `SELECT artist_id, COUNT(DISTINCT track_id) AS track_count
+             FROM (
+               SELECT t.primary_artist_id AS artist_id, t.id AS track_id
+               FROM tracks t
+               JOIN libraries l ON l.id = t.library_id
+               WHERE t.primary_artist_id IN (${placeholders})
+                 AND t.deleted_at IS NULL
+                 AND l.is_enabled = 1
+               UNION
+               SELECT ta.artist_id AS artist_id, t.id AS track_id
+               FROM track_artists ta
+               JOIN tracks t ON t.id = ta.track_id
+               JOIN libraries l ON l.id = t.library_id
+               WHERE ta.artist_id IN (${placeholders})
+                 AND t.deleted_at IS NULL
+                 AND l.is_enabled = 1
+             )
+             GROUP BY artist_id`,
+          )
+          .all(...chunk, ...chunk);
+
+        for (const row of rows) {
+          const entry = result[row.artist_id];
+          if (entry) {
+            entry.trackCount = row.track_count;
+          }
+        }
+      }
+
+      return result;
+    },
+
+    getAlbumDurationMap(
+      albumIds: readonly string[],
+      libraryId?: string,
+    ): Record<string, { trackCount: number; durationMs: number }> {
+      const result: Record<string, { trackCount: number; durationMs: number }> =
+        {};
+      if (albumIds.length === 0) {
+        return result;
+      }
+      const uniqueIds = Array.from(new Set(albumIds));
+      for (const id of uniqueIds) {
+        result[id] = { trackCount: 0, durationMs: 0 };
+      }
+
+      const chunkSize = 400;
+      const libFilter = libraryId ? ' AND t.library_id = ?' : '';
+      for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+        const chunk = uniqueIds.slice(i, i + chunkSize);
+        const placeholders = chunk.map(() => '?').join(', ');
+        const params: string[] = [...chunk];
+        if (libraryId) {
+          params.push(libraryId);
+        }
+        const rows = db
+          .prepare<
+            string[],
+            { album_id: string; track_count: number; total_duration_ms: number }
+          >(
+            `SELECT
+               t.album_id,
+               COUNT(*) AS track_count,
+               COALESCE(SUM(t.duration_ms), 0) AS total_duration_ms
+             FROM tracks t
+             JOIN libraries l ON l.id = t.library_id
+             WHERE t.album_id IN (${placeholders})
+               AND t.deleted_at IS NULL
+               AND l.is_enabled = 1${libFilter}
+             GROUP BY t.album_id`,
+          )
+          .all(...params);
+
+        for (const row of rows) {
+          result[row.album_id] = {
+            trackCount: row.track_count,
+            durationMs: row.total_duration_ms,
+          };
+        }
+      }
+      return result;
+    },
+
+    listCodecSummaries(
+      libraryId?: string,
+      allowedLibraryIds?: readonly string[] | null,
+    ): CodecSummary[] {
+      const params: string[] = [];
+      let libFilter = '';
+      const allowedFrag = buildAllowedLibrariesFragment(
+        't.library_id',
+        allowedLibraryIds,
+      );
+      if (allowedFrag.sql) {
+        libFilter += allowedFrag.sql;
+        params.push(...allowedFrag.params);
+      }
+      if (libraryId) {
+        libFilter += ' AND t.library_id = ?';
+        params.push(libraryId);
+      }
+      const rows = db
+        .prepare<
+          string[],
+          { codec: AudioCodec; track_count: number; album_count: number }
+        >(
+          `SELECT
+             t.codec,
+             COUNT(*) AS track_count,
+             COUNT(DISTINCT t.album_id) AS album_count
+           FROM tracks t
+           JOIN libraries l ON l.id = t.library_id
+           WHERE t.deleted_at IS NULL
+             AND l.is_enabled = 1${libFilter}
+           GROUP BY t.codec`,
+        )
+        .all(...params);
+
+      return rows
+        .map((row) => ({
+          codec: row.codec,
+          label: CODEC_LABELS[row.codec] ?? row.codec.toUpperCase(),
+          trackCount: row.track_count,
+          albumCount: row.album_count,
+        }))
+        .sort(
+          (a, b) =>
+            (CODEC_PRIORITY[a.codec] ?? 99) - (CODEC_PRIORITY[b.codec] ?? 99),
+        );
+    },
+
+    countActiveTracks(options?: TrackListFilterOptions): number {
+      const whereClauses: string[] = [
+        't.deleted_at IS NULL',
+        'l.is_enabled = 1',
+      ];
+      const params: Array<string | number> = [];
+      const allowedFrag = buildAllowedLibrariesFragment(
+        't.library_id',
+        options?.allowedLibraryIds,
+      );
+      if (allowedFrag.sql) {
+        whereClauses.push(allowedFrag.sql.slice(' AND '.length));
+        params.push(...allowedFrag.params);
+      }
+      if (options?.libraryId) {
+        whereClauses.push('t.library_id = ?');
+        params.push(options.libraryId);
+      }
+      if (options?.albumId) {
+        whereClauses.push('t.album_id = ?');
+        params.push(options.albumId);
+      }
+      if (options?.artistId) {
+        whereClauses.push(
+          '(t.primary_artist_id = ? OR EXISTS (SELECT 1 FROM track_artists ta WHERE ta.track_id = t.id AND ta.artist_id = ?))',
+        );
+        params.push(options.artistId, options.artistId);
+      }
+      if (options?.genreId) {
+        whereClauses.push(
+          'EXISTS (SELECT 1 FROM track_genres tg JOIN genres g ON g.id = tg.genre_id WHERE tg.track_id = t.id AND (g.id = ? OR LOWER(g.name) = LOWER(?)))',
+        );
+        params.push(options.genreId, options.genreId);
+      }
+      if (options?.codec !== undefined) {
+        whereClauses.push('t.codec = ?');
+        params.push(options.codec);
+      }
+      const rawQ = options?.q?.trim();
+      if (rawQ) {
+        const ftsQuery = buildFtsPrefixQuery(rawQ);
+        if (!ftsQuery) return 0;
+        whereClauses.push(
+          't.id IN (SELECT track_id FROM tracks_fts WHERE tracks_fts MATCH ?)',
+        );
+        params.push(ftsQuery);
+      }
+      const row = db
+        .prepare<Array<string | number>, { cnt: number }>(
+          `SELECT COUNT(*) AS cnt FROM tracks t JOIN libraries l ON l.id = t.library_id WHERE ${whereClauses.join(' AND ')}`,
+        )
+        .get(...params);
+      return row?.cnt ?? 0;
+    },
+
+    countAlbums(options?: AlbumListFilterOptions): number {
+      const params: Array<string | number> = [];
+      const allowedFrag = buildAllowedLibrariesFragment(
+        't.library_id',
+        options?.allowedLibraryIds,
+      );
+      let libFilter = '';
+      if (allowedFrag.sql) {
+        libFilter += allowedFrag.sql;
+        params.push(...allowedFrag.params);
+      }
+      if (options?.libraryId) {
+        libFilter += ' AND t.library_id = ?';
+        params.push(options.libraryId);
+      }
+      const whereClauses: string[] = [
+        `EXISTS (SELECT 1 FROM tracks t JOIN libraries l ON l.id = t.library_id WHERE t.album_id = al.id AND t.deleted_at IS NULL AND l.is_enabled = 1${libFilter})`,
+      ];
+      if (options?.artistId) {
+        const teAllowed = buildAllowedLibrariesFragment(
+          'te.library_id',
+          options.allowedLibraryIds,
+        );
+        whereClauses.push(
+          `(al.album_artist_id = ? OR EXISTS (SELECT 1 FROM album_artists aa WHERE aa.album_id = al.id AND aa.artist_id = ?) OR EXISTS (SELECT 1 FROM tracks te JOIN libraries le ON le.id = te.library_id LEFT JOIN track_artists tae ON tae.track_id = te.id WHERE te.album_id = al.id AND te.deleted_at IS NULL AND le.is_enabled = 1${teAllowed.sql} AND (te.primary_artist_id = ? OR tae.artist_id = ?)))`,
+        );
+        params.push(
+          options.artistId,
+          options.artistId,
+          ...teAllowed.params,
+          options.artistId,
+          options.artistId,
+        );
+      }
+      if (options?.genreId) {
+        const tgtAllowed = buildAllowedLibrariesFragment(
+          'tgt.library_id',
+          options.allowedLibraryIds,
+        );
+        whereClauses.push(
+          `EXISTS (SELECT 1 FROM tracks tgt JOIN libraries tgl ON tgl.id = tgt.library_id JOIN track_genres tg ON tg.track_id = tgt.id JOIN genres g ON g.id = tg.genre_id WHERE tgt.album_id = al.id AND tgt.deleted_at IS NULL AND tgl.is_enabled = 1${tgtAllowed.sql} AND (g.id = ? OR LOWER(g.name) = LOWER(?)))`,
+        );
+        params.push(...tgtAllowed.params, options.genreId, options.genreId);
+      }
+      if (options?.year !== undefined) {
+        whereClauses.push('al.release_year = ?');
+        params.push(options.year);
+      }
+      if (options?.releaseType !== undefined) {
+        whereClauses.push('al.release_type = ?');
+        params.push(options.releaseType);
+      }
+      if (options?.codec !== undefined) {
+        const tcAllowed = buildAllowedLibrariesFragment(
+          'tc.library_id',
+          options.allowedLibraryIds,
+        );
+        whereClauses.push(
+          `EXISTS (SELECT 1 FROM tracks tc JOIN libraries lc ON lc.id = tc.library_id WHERE tc.album_id = al.id AND tc.deleted_at IS NULL AND lc.is_enabled = 1${tcAllowed.sql} AND tc.codec = ?)`,
+        );
+        params.push(...tcAllowed.params, options.codec);
+      }
+      if (options?.isCompilation !== undefined) {
+        whereClauses.push('al.is_compilation = ?');
+        params.push(options.isCompilation ? 1 : 0);
+      }
+      const rawQ = options?.q?.trim();
+      if (rawQ) {
+        const norm = normalizeCatalogKey(rawQ);
+        const normPat = `%${escapeSqlLike(norm || rawQ.toLowerCase())}%`;
+        const rawPat = `%${escapeSqlLike(rawQ)}%`;
+        whereClauses.push(
+          `(al.normalized_title LIKE ? ESCAPE '\\' OR LOWER(al.title) LIKE LOWER(?) ESCAPE '\\' OR EXISTS (SELECT 1 FROM artists ar WHERE ar.id = al.album_artist_id AND LOWER(ar.name) LIKE LOWER(?) ESCAPE '\\'))`,
+        );
+        params.push(normPat, rawPat, rawPat);
+      }
+      const row = db
+        .prepare<Array<string | number>, { cnt: number }>(
+          `SELECT COUNT(*) AS cnt FROM albums al WHERE ${whereClauses.join(' AND ')}`,
+        )
+        .get(...params);
+      return row?.cnt ?? 0;
     },
   };
 
@@ -2243,12 +4876,257 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
     },
 
     listEntries(playlistId: string): PlaylistTrackEntry[] {
-      const rows = db
+      const rows = stmtCache
         .prepare<[string], PlaylistTrackRow>(
           'SELECT * FROM playlist_tracks WHERE playlist_id = ? ORDER BY position ASC',
         )
         .all(playlistId);
       return rows.map(mapPlaylistTrackRow);
+    },
+
+    addTracksBatch(
+      playlistId: string,
+      trackIds: string[],
+    ): PlaylistTrackEntry[] {
+      this.getPlaylistById(playlistId);
+      if (trackIds.length === 0) {
+        return [];
+      }
+
+      const tx = db.transaction((): PlaylistTrackEntry[] => {
+        const now = nowIso();
+        const maxRow = stmtCache
+          .prepare<[string], { maxPos: number | null }>(
+            'SELECT MAX(position) AS maxPos FROM playlist_tracks WHERE playlist_id = ?',
+          )
+          .get(playlistId);
+        let nextPosition = (maxRow?.maxPos ?? -1) + 1;
+
+        const insertStmt = stmtCache.prepare<
+          [string, string, string, number, string]
+        >(
+          `INSERT INTO playlist_tracks (id, playlist_id, track_id, position, added_at)
+           VALUES (?, ?, ?, ?, ?)`,
+        );
+
+        const created: PlaylistTrackEntry[] = [];
+        try {
+          for (const trackId of trackIds) {
+            const id = generateId();
+            const pos = nextPosition;
+            nextPosition += 1;
+            insertStmt.run(id, playlistId, trackId, pos, now);
+            created.push({
+              id,
+              playlistId,
+              trackId,
+              position: pos,
+              addedAt: now,
+            });
+          }
+        } catch (err) {
+          throw new DatabaseError('Failed to add tracks batch to playlist', {
+            cause: err,
+          });
+        }
+
+        stmtCache
+          .prepare<[string, string]>(
+            'UPDATE playlists SET updated_at = ? WHERE id = ?',
+          )
+          .run(now, playlistId);
+
+        return created;
+      });
+
+      return tx();
+    },
+
+    removeEntriesBatch(playlistId: string, entryIds: string[]): number {
+      if (entryIds.length === 0) {
+        return 0;
+      }
+      const uniqueIds = Array.from(new Set(entryIds));
+      const tx = db.transaction((): number => {
+        let removedCount = 0;
+        const chunkSize = 400;
+        for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+          const chunk = uniqueIds.slice(i, i + chunkSize);
+          const placeholders = chunk.map(() => '?').join(', ');
+          const res = db
+            .prepare<string[]>(
+              `DELETE FROM playlist_tracks
+               WHERE playlist_id = ? AND id IN (${placeholders})`,
+            )
+            .run(playlistId, ...chunk);
+          removedCount += res.changes;
+        }
+
+        if (removedCount > 0) {
+          const remaining = stmtCache
+            .prepare<[string], { id: string }>(
+              'SELECT id FROM playlist_tracks WHERE playlist_id = ? ORDER BY position ASC',
+            )
+            .all(playlistId);
+          const updateStmt = stmtCache.prepare<[number, string]>(
+            'UPDATE playlist_tracks SET position = ? WHERE id = ?',
+          );
+          remaining.forEach((row, idx) => {
+            updateStmt.run(idx, row.id);
+          });
+          stmtCache
+            .prepare<[string, string]>(
+              'UPDATE playlists SET updated_at = ? WHERE id = ?',
+            )
+            .run(nowIso(), playlistId);
+        }
+
+        return removedCount;
+      });
+
+      return tx();
+    },
+
+    resolveTrackByM3uLine(line: string): Track | null {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) {
+        return null;
+      }
+
+      const normalized = trimmed
+        .replace(/^file:\/\//i, '')
+        .replace(/\\/g, '/')
+        .replace(/^\.\//, '');
+      const withoutLeadingSlash = normalized.replace(/^\/+/, '');
+
+      const byExactPathStmt = stmtCache.prepare<[string], TrackRow>(
+        `SELECT t.*
+         FROM tracks t
+         JOIN libraries l ON l.id = t.library_id
+         WHERE t.deleted_at IS NULL
+           AND l.is_enabled = 1
+           AND t.file_path = ?
+         LIMIT 1`,
+      );
+      const exactRow =
+        byExactPathStmt.get(normalized) ??
+        (withoutLeadingSlash !== normalized
+          ? byExactPathStmt.get(withoutLeadingSlash)
+          : undefined);
+      if (exactRow) {
+        return mapTrackRow(exactRow);
+      }
+
+      const byInsensitivePathStmt = stmtCache.prepare<[string], TrackRow>(
+        `SELECT t.*
+         FROM tracks t
+         JOIN libraries l ON l.id = t.library_id
+         WHERE t.deleted_at IS NULL
+           AND l.is_enabled = 1
+           AND LOWER(t.file_path) = LOWER(?)
+         LIMIT 1`,
+      );
+      const ciPathRow = byInsensitivePathStmt.get(withoutLeadingSlash);
+      if (ciPathRow) {
+        return mapTrackRow(ciPathRow);
+      }
+
+      const segments = withoutLeadingSlash.split('/').filter(Boolean);
+      if (segments.length >= 2) {
+        for (const tailLen of [3, 2]) {
+          if (segments.length >= tailLen) {
+            const suffix = segments.slice(-tailLen).join('/');
+            const suffixRow = stmtCache
+              .prepare<[string, string], TrackRow>(
+                `SELECT t.*
+                 FROM tracks t
+                 JOIN libraries l ON l.id = t.library_id
+                 WHERE t.deleted_at IS NULL
+                   AND l.is_enabled = 1
+                   AND (
+                     LOWER(t.file_path) = LOWER(?)
+                     OR LOWER(t.file_path) LIKE LOWER(?) ESCAPE '\\'
+                   )
+                 LIMIT 1`,
+              )
+              .get(suffix, `%/${escapeSqlLike(suffix)}`);
+            if (suffixRow) {
+              return mapTrackRow(suffixRow);
+            }
+          }
+        }
+      }
+
+      const basename = segments[segments.length - 1] ?? withoutLeadingSlash;
+      if (basename) {
+        const basenameRow = stmtCache
+          .prepare<[string, string], TrackRow>(
+            `SELECT t.*
+             FROM tracks t
+             JOIN libraries l ON l.id = t.library_id
+             WHERE t.deleted_at IS NULL
+               AND l.is_enabled = 1
+               AND (
+                 LOWER(t.file_path) = LOWER(?)
+                 OR LOWER(t.file_path) LIKE LOWER(?) ESCAPE '\\'
+               )
+             LIMIT 1`,
+          )
+          .get(basename, `%/${escapeSqlLike(basename)}`);
+        if (basenameRow) {
+          return mapTrackRow(basenameRow);
+        }
+      }
+
+      const stem = basename.replace(/\.[a-zA-Z0-9]{2,5}$/, '').trim();
+      const candidatePairSources = [stem];
+      const numericPrefixMatch = /^\d{1,3}\s*[-._]\s*(.+)$/.exec(stem);
+      if (numericPrefixMatch?.[1]) {
+        candidatePairSources.push(numericPrefixMatch[1].trim());
+      }
+
+      const byArtistTitleStmt = stmtCache.prepare<
+        [string, string, string],
+        TrackRow
+      >(
+        `SELECT t.*
+         FROM tracks t
+         JOIN libraries l ON l.id = t.library_id
+         LEFT JOIN artists ar ON ar.id = t.primary_artist_id
+         WHERE t.deleted_at IS NULL
+           AND l.is_enabled = 1
+           AND LOWER(t.title) = LOWER(?)
+           AND (
+             LOWER(COALESCE(ar.name, '')) = LOWER(?)
+             OR EXISTS (
+               SELECT 1 FROM track_artists ta
+               JOIN artists ar2 ON ar2.id = ta.artist_id
+               WHERE ta.track_id = t.id
+                 AND LOWER(ar2.name) = LOWER(?)
+             )
+           )
+         LIMIT 1`,
+      );
+
+      for (const source of candidatePairSources) {
+        const sepIdx = source.indexOf(' - ');
+        if (sepIdx > 0) {
+          const artistPart = source.slice(0, sepIdx).trim();
+          const titlePart = source.slice(sepIdx + 3).trim();
+          if (artistPart && titlePart) {
+            const matched = byArtistTitleStmt.get(
+              titlePart,
+              artistPart,
+              artistPart,
+            );
+            if (matched) {
+              return mapTrackRow(matched);
+            }
+          }
+        }
+      }
+
+      return null;
     },
   };
 
@@ -2429,9 +5307,22 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
     },
 
     listContinueListening(userId: string, limit = 20): ContinueListeningItem[] {
-      const rows = db
-        .prepare<[string, number], UserTrackProgressRow>(
-          `SELECT p.*
+      type ContinueListeningJoinedRow = TrackRow & {
+        progress_user_id: string;
+        progress_track_id: string;
+        progress_position_ms: number;
+        progress_duration_ms: number;
+        progress_updated_at: string;
+      };
+      const rows = stmtCache
+        .prepare<[string, number], ContinueListeningJoinedRow>(
+          `SELECT
+             t.*,
+             p.user_id AS progress_user_id,
+             p.track_id AS progress_track_id,
+             p.position_ms AS progress_position_ms,
+             p.duration_ms AS progress_duration_ms,
+             p.updated_at AS progress_updated_at
            FROM user_track_progress p
            JOIN tracks t ON t.id = p.track_id
            JOIN libraries l ON l.id = t.library_id
@@ -2451,19 +5342,16 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         )
         .all(userId, Math.max(1, Math.min(100, limit)));
 
-      const tracksById = catalog.getActiveEnabledTracksByIds(
-        rows.map((r) => r.track_id),
-      );
-      const items: ContinueListeningItem[] = [];
-      for (const row of rows) {
-        const track = tracksById.get(row.track_id);
-        if (!track) continue;
-        items.push({
-          progress: mapUserTrackProgressRow(row),
-          track,
-        });
-      }
-      return items;
+      return rows.map((row) => ({
+        progress: {
+          userId: row.progress_user_id,
+          trackId: row.progress_track_id,
+          positionMs: row.progress_position_ms,
+          durationMs: row.progress_duration_ms,
+          updatedAt: row.progress_updated_at,
+        },
+        track: mapTrackRow(row),
+      }));
     },
 
     saveUserPlayQueue(input: {
@@ -2533,17 +5421,9 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         };
       }
 
-      let rawIds: string[] = [];
-      try {
-        const parsed = z
-          .array(z.string().min(1))
-          .safeParse(JSON.parse(row.queue_track_ids_json));
-        if (parsed.success) {
-          rawIds = parsed.data;
-        }
-      } catch {
-        rawIds = [];
-      }
+      const rawIds = parseStringArrayJson(row.queue_track_ids_json).filter(
+        (id) => id.length > 0,
+      );
 
       const lookupIds = [
         ...rawIds,

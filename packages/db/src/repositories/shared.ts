@@ -1,12 +1,16 @@
 import crypto from 'node:crypto';
 import {
   type Album,
+  type AlbumReleaseType,
   type ApiKey,
   type Artist,
   type AudioCodec,
   type AudioFeatureAnalysisStatus,
   type AuditLogEntry,
   type CatalogSortBy,
+  type Collection,
+  type CollectionEntityType,
+  type CollectionItem,
   type Favorite,
   type FavoriteEntityType,
   type Invitation,
@@ -26,8 +30,12 @@ import {
   type Track,
   type TrackArtistRole,
   type TrackAudioFeatures,
+  type TrackMetadataStatus,
   type TrackPlaybackProgress,
   type User,
+  type UserLibraryAccessMode,
+  type Webhook,
+  type WebhookEventType,
 } from '@sonora/core';
 import { z } from 'zod';
 import type { SqliteDatabase } from '../index.js';
@@ -40,16 +48,42 @@ export function generateId(): string {
   return crypto.randomUUID();
 }
 
-const RawTagsRecordSchema = z.record(z.string(), z.unknown());
 const ScanErrorsArraySchema = z.array(ScanFileErrorSchema);
 
 export function parseJsonObject(raw: string): Record<string, unknown> {
+  if (!raw || raw === '{}') {
+    return {};
+  }
   try {
     const parsed: unknown = JSON.parse(raw);
-    const result = RawTagsRecordSchema.safeParse(parsed);
-    return result.success ? result.data : {};
+    if (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      !Array.isArray(parsed)
+    ) {
+      return parsed as Record<string, unknown>;
+    }
+    return {};
   } catch {
     return {};
+  }
+}
+
+export function parseStringArrayJson(raw: string): string[] {
+  if (!raw || raw === '[]') {
+    return [];
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      Array.isArray(parsed) &&
+      parsed.every((item) => typeof item === 'string')
+    ) {
+      return parsed;
+    }
+    return [];
+  } catch {
+    return [];
   }
 }
 
@@ -74,6 +108,7 @@ export interface UserRow {
   username: string;
   password_hash: string;
   role_name: RoleName;
+  library_access_mode?: UserLibraryAccessMode;
   is_active: number;
   failed_login_count: number;
   locked_until: string | null;
@@ -131,6 +166,9 @@ export interface ArtistRow {
   normalized_name: string;
   sort_name: string | null;
   mbid: string | null;
+  bio: string | null;
+  image_path: string | null;
+  metadata_locked_fields_json: string;
   created_at: string;
   updated_at: string;
 }
@@ -143,11 +181,13 @@ export interface AlbumRow {
   album_artist_id: string | null;
   release_year: number | null;
   is_compilation: number;
+  release_type: AlbumReleaseType;
   mbid: string | null;
   mb_release_group_id: string | null;
   cover_art_path: string | null;
   replaygain_album_gain: number | null;
   replaygain_album_peak: number | null;
+  metadata_locked_fields_json: string;
   created_at: string;
   updated_at: string;
 }
@@ -179,6 +219,10 @@ export interface TrackRow {
   replaygain_album_peak: number | null;
   raw_tags_json: string;
   cover_art_path: string | null;
+  metadata_status: TrackMetadataStatus;
+  metadata_error: string | null;
+  metadata_locked_fields_json: string;
+  waveform_peaks_json: string;
   deleted_at: string | null;
   created_at: string;
   updated_at: string;
@@ -262,6 +306,7 @@ export function mapUserRow(row: UserRow): User {
     username: row.username,
     passwordHash: row.password_hash,
     roleName: row.role_name,
+    libraryAccessMode: row.library_access_mode ?? 'all',
     isActive: row.is_active === 1,
     failedLoginCount: row.failed_login_count,
     lockedUntil: row.locked_until,
@@ -329,6 +374,11 @@ export function mapArtistRow(row: ArtistRow): Artist {
     normalizedName: row.normalized_name,
     sortName: row.sort_name,
     mbid: row.mbid,
+    bio: row.bio ?? null,
+    imagePath: row.image_path ?? null,
+    metadataLockedFields: parseStringArrayJson(
+      row.metadata_locked_fields_json ?? '[]',
+    ),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -343,11 +393,15 @@ export function mapAlbumRow(row: AlbumRow): Album {
     albumArtistId: row.album_artist_id,
     releaseYear: row.release_year,
     isCompilation: row.is_compilation === 1,
+    releaseType: row.release_type ?? 'album',
     mbid: row.mbid,
     mbReleaseGroupId: row.mb_release_group_id,
     coverArtPath: row.cover_art_path,
     replaygainAlbumGain: row.replaygain_album_gain,
     replaygainAlbumPeak: row.replaygain_album_peak,
+    metadataLockedFields: parseStringArrayJson(
+      row.metadata_locked_fields_json ?? '[]',
+    ),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -381,6 +435,12 @@ export function mapTrackRow(row: TrackRow): Track {
     replaygainAlbumPeak: row.replaygain_album_peak,
     rawTags: parseJsonObject(row.raw_tags_json),
     coverArtPath: row.cover_art_path,
+    metadataStatus: row.metadata_status ?? 'enriched',
+    metadataError: row.metadata_error ?? null,
+    metadataLockedFields: parseStringArrayJson(
+      row.metadata_locked_fields_json ?? '[]',
+    ),
+    waveformPeaks: parseEmbeddingJson(row.waveform_peaks_json ?? '[]'),
     deletedAt: row.deleted_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -501,13 +561,19 @@ export interface TrackAudioFeaturesRow {
   updated_at: string;
 }
 
-const EmbeddingArraySchema = z.array(z.number());
-
 export function parseEmbeddingJson(raw: string): number[] {
+  if (!raw || raw === '[]') {
+    return [];
+  }
   try {
     const parsed: unknown = JSON.parse(raw);
-    const res = EmbeddingArraySchema.safeParse(parsed);
-    return res.success ? res.data : [];
+    if (
+      Array.isArray(parsed) &&
+      parsed.every((n) => typeof n === 'number' && Number.isFinite(n))
+    ) {
+      return parsed;
+    }
+    return [];
   } catch {
     return [];
   }
@@ -736,7 +802,9 @@ export function mapUserTrackProgressRow(
 
 export interface ArtistListFilterOptions {
   libraryId?: string | undefined;
+  allowedLibraryIds?: readonly string[] | null | undefined;
   q?: string | undefined;
+  codec?: AudioCodec | undefined;
   sortBy?: CatalogSortBy | undefined;
   limit?: number | undefined;
   offset?: number | undefined;
@@ -744,10 +812,13 @@ export interface ArtistListFilterOptions {
 
 export interface AlbumListFilterOptions {
   libraryId?: string | undefined;
+  allowedLibraryIds?: readonly string[] | null | undefined;
   artistId?: string | undefined;
   genreId?: string | undefined;
   q?: string | undefined;
   year?: number | undefined;
+  releaseType?: AlbumReleaseType | undefined;
+  codec?: AudioCodec | undefined;
   isCompilation?: boolean | undefined;
   sortBy?: CatalogSortBy | undefined;
   limit?: number | undefined;
@@ -756,13 +827,259 @@ export interface AlbumListFilterOptions {
 
 export interface TrackListFilterOptions {
   libraryId?: string | undefined;
+  allowedLibraryIds?: readonly string[] | null | undefined;
   albumId?: string | undefined;
   artistId?: string | undefined;
   genreId?: string | undefined;
   q?: string | undefined;
+  codec?: AudioCodec | undefined;
   sortBy?: CatalogSortBy | undefined;
   limit?: number | undefined;
   offset?: number | undefined;
+}
+
+export interface TrackScanIndexEntry {
+  id: string;
+  filePath: string;
+  fileSizeBytes: number;
+  fileMtimeMs: number;
+  fileHashSha256: string;
+  deletedAt: string | null;
+  metadataStatus: TrackMetadataStatus;
+  albumId: string | null;
+  primaryArtistId: string | null;
+  title: string;
+  coverArtPath: string | null;
+  metadataLockedFields: string[];
+}
+
+export interface UpsertSkeletonTrackInput {
+  libraryId: string;
+  filePath: string;
+  fileSizeBytes: number;
+  fileMtimeMs: number;
+  fileHashSha256: string;
+  codec: AudioCodec;
+  container: string;
+  title: string;
+  artistName: string;
+  albumTitle: string;
+  albumArtistName?: string | null | undefined;
+  trackNumber?: number | null | undefined;
+  discNumber?: number | undefined;
+  releaseYear?: number | null | undefined;
+  coverArtPath?: string | null | undefined;
+}
+
+export type EnrichTrackArtistCreditInput =
+  | TrackArtistCreditInput
+  | {
+      artistName: string;
+      sortName?: string | null | undefined;
+      mbid?: string | null | undefined;
+      role?: TrackArtistRole | undefined;
+      position: number;
+    };
+
+export interface EnrichTrackMetadataInput {
+  trackId: string;
+  fileHashSha256: string;
+  durationMs: number;
+  codec: AudioCodec;
+  container: string;
+  bitrateKbps: number | null;
+  sampleRateHz: number | null;
+  channels: number | null;
+  bitsPerSample: number | null;
+  title: string;
+  trackNumber: number | null;
+  discNumber: number;
+  releaseYear: number | null;
+  isCompilation: boolean;
+  releaseType: AlbumReleaseType;
+  albumTitle: string;
+  sortAlbumTitle: string | null;
+  albumArtistName: string | null;
+  albumArtistSortName: string | null;
+  albumMbid: string | null;
+  albumReleaseGroupId: string | null;
+  artistCredits: EnrichTrackArtistCreditInput[];
+  albumArtistCredits: Array<{
+    artistName: string;
+    sortName?: string | null | undefined;
+    mbid?: string | null | undefined;
+    position: number;
+  }>;
+  genres: string[];
+  trackMbid: string | null;
+  mbReleaseTrackId: string | null;
+  replaygainTrackGain: number | null;
+  replaygainTrackPeak: number | null;
+  replaygainAlbumGain: number | null;
+  replaygainAlbumPeak: number | null;
+  coverArtPath: string | null;
+  albumCoverArtPath: string | null;
+  artistBio?: string | null | undefined;
+  artistImagePath?: string | null | undefined;
+  rawTags: Record<string, unknown>;
+}
+
+export interface UpdateTrackMetadataInput {
+  title?: string | undefined;
+  albumTitle?: string | undefined;
+  artistName?: string | undefined;
+  trackNumber?: number | null | undefined;
+  discNumber?: number | undefined;
+  releaseYear?: number | null | undefined;
+  genres?: string[] | undefined;
+  lockedFields?: string[] | undefined;
+}
+
+export interface UpdateAlbumMetadataInput {
+  title?: string | undefined;
+  sortTitle?: string | null | undefined;
+  releaseYear?: number | null | undefined;
+  releaseType?: AlbumReleaseType | undefined;
+  isCompilation?: boolean | undefined;
+  lockedFields?: string[] | undefined;
+}
+
+export interface UpdateArtistMetadataInput {
+  name?: string | undefined;
+  sortName?: string | null | undefined;
+  bio?: string | null | undefined;
+  lockedFields?: string[] | undefined;
+}
+
+export interface CreateCollectionInput {
+  id?: string | undefined;
+  ownerUserId: string;
+  name: string;
+  description?: string | null | undefined;
+  coverArtPath?: string | null | undefined;
+  isPublic?: boolean | undefined;
+}
+
+export interface UpdateCollectionInput {
+  name?: string | undefined;
+  description?: string | null | undefined;
+  coverArtPath?: string | null | undefined;
+  isPublic?: boolean | undefined;
+}
+
+export interface AddCollectionItemInput {
+  entityType: CollectionEntityType;
+  entityId: string;
+}
+
+export interface CreateWebhookInput {
+  id?: string | undefined;
+  name: string;
+  url: string;
+  secret?: string | null | undefined;
+  events: WebhookEventType[];
+  isEnabled?: boolean | undefined;
+  createdByUserId?: string | null | undefined;
+}
+
+export interface UpdateWebhookInput {
+  name?: string | undefined;
+  url?: string | undefined;
+  secret?: string | null | undefined;
+  events?: WebhookEventType[] | undefined;
+  isEnabled?: boolean | undefined;
+}
+
+export interface CollectionRow {
+  id: string;
+  owner_user_id: string;
+  name: string;
+  description: string | null;
+  cover_art_path: string | null;
+  is_public: number;
+  item_count?: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CollectionItemRow {
+  id: string;
+  collection_id: string;
+  entity_type: CollectionEntityType;
+  album_id: string | null;
+  artist_id: string | null;
+  track_id: string | null;
+  position: number;
+  added_at: string;
+}
+
+export interface WebhookRow {
+  id: string;
+  name: string;
+  url: string;
+  secret: string | null;
+  events_json: string;
+  is_enabled: number;
+  last_status_code: number | null;
+  last_error: string | null;
+  last_delivered_at: string | null;
+  created_by_user_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export function mapCollectionRow(row: CollectionRow): Collection {
+  return {
+    id: row.id,
+    ownerUserId: row.owner_user_id,
+    name: row.name,
+    description: row.description,
+    coverArtPath: row.cover_art_path,
+    isPublic: row.is_public === 1,
+    ...(row.item_count !== undefined ? { itemCount: row.item_count } : {}),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function mapCollectionItemRow(row: CollectionItemRow): CollectionItem {
+  return {
+    id: row.id,
+    collectionId: row.collection_id,
+    entityType: row.entity_type,
+    albumId: row.album_id,
+    artistId: row.artist_id,
+    trackId: row.track_id,
+    position: row.position,
+    addedAt: row.added_at,
+  };
+}
+
+const VALID_WEBHOOK_EVENTS = new Set<WebhookEventType>([
+  'track.play',
+  'track.scrobble',
+  'scan.completed',
+]);
+
+export function mapWebhookRow(row: WebhookRow): Webhook {
+  const events = parseStringArrayJson(row.events_json).filter(
+    (event): event is WebhookEventType =>
+      VALID_WEBHOOK_EVENTS.has(event as WebhookEventType),
+  );
+  return {
+    id: row.id,
+    name: row.name,
+    url: row.url,
+    hasSecret: Boolean(row.secret && row.secret.length > 0),
+    events,
+    isEnabled: row.is_enabled === 1,
+    lastStatusCode: row.last_status_code,
+    lastError: row.last_error,
+    lastDeliveredAt: row.last_delivered_at,
+    createdByUserId: row.created_by_user_id,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
 }
 
 export interface ServerMetricsSummary {
