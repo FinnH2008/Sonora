@@ -5,16 +5,17 @@ services:
       dockerfile: Dockerfile
     container_name: sonora
     restart: unless-stopped
-    # Für automatische DLNA/SSDP-Multicast-Erkennung im lokalen Netzwerk unter Linux-Docker:
-    # `ports:` auskommentieren und `network_mode: host` aktivieren (Bridge-Mode funktioniert direkt per Geräte-XML-URL).
-    ports:
-      - '${PORT:-3000}:3000'
+    # Host-Netzwerk für automatische UPnP/DLNA-SSDP-Multicast-Erkennung im gesamten lokalen Netzwerk (Linux-Docker / NAS / Portainer / CasaOS).
+    # Hinweis für Docker Desktop (Windows/macOS): Falls `network_mode: host` nicht gewünscht ist, auskommentieren und darunter `ports:` wieder aktivieren.
+    network_mode: host
+    # ports:
+    #   - '${PORT:-3000}:3000'
     environment:
       APP_NAME: ${APP_NAME:-Sonora}
       NODE_ENV: production
       HOST: 0.0.0.0
-      PORT: 3000
-      DLNA_ENABLED: ${DLNA_ENABLED:-false}
+      PORT: ${PORT:-3000}
+      DLNA_ENABLED: ${DLNA_ENABLED:-true}
       DLNA_LAN_ONLY: ${DLNA_LAN_ONLY:-true}
       DLNA_FRIENDLY_NAME: ${DLNA_FRIENDLY_NAME:-}
       DLNA_ADVERTISE_HOST: ${DLNA_ADVERTISE_HOST:-}
@@ -62,7 +63,7 @@ services:
           'CMD',
           'node',
           '-e',
-          "fetch('http://127.0.0.1:3000/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+          "fetch('http://127.0.0.1:' + (process.env.PORT || '3000') + '/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
         ]
       interval: 15s
       timeout: 5s
