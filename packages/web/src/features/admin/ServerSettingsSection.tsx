@@ -290,7 +290,8 @@ export function ServerSettingsSection({
             <span>
               Online-Metadaten &amp; Cover nachladen (MusicBrainz &amp; Cover
               Art Archive – bei fehlenden lokalen Tags/Covern; lädt beim
-              Aktivieren automatisch fehlende Cover nach)
+              Aktivieren automatisch fehlende Cover und frei lizenzierte
+              Künstlerbilder von Wikimedia Commons nach)
             </span>
           </label>
 
@@ -318,7 +319,7 @@ export function ServerSettingsSection({
               >
                 {isRunningEnrichment
                   ? 'Suche fehlende Cover…'
-                  : 'Fehlende Cover jetzt nachladen'}
+                  : 'Fehlende Cover & Künstlerbilder jetzt nachladen'}
               </Button>
             ) : null}
           </div>

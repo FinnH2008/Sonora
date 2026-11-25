@@ -1266,7 +1266,9 @@ describe('@sonora/web api client, design system & playback engine', () => {
         onRunMissingCoverEnrichment: async () => {},
       }),
     );
-    expect(scansHtml).toContain('Fehlende Cover &amp; Metadaten nachladen');
+    expect(scansHtml).toContain(
+      'Fehlende Cover &amp; Künstlerbilder nachladen',
+    );
 
     const settingsHtml = renderToStaticMarkup(
       createElement(ServerSettingsSection, {
@@ -1297,6 +1299,8 @@ describe('@sonora/web api client, design system & playback engine', () => {
         onSaveCustomSetting: async () => {},
       }),
     );
-    expect(settingsHtml).toContain('Fehlende Cover jetzt nachladen');
+    expect(settingsHtml).toContain(
+      'Fehlende Cover &amp; Künstlerbilder jetzt nachladen',
+    );
   });
 });

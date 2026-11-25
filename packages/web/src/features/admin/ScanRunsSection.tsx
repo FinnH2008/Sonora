@@ -171,8 +171,8 @@ export function ScanRunsSection({
                   }}
                 >
                   {isRunningEnrichment
-                    ? 'Suche fehlende Cover…'
-                    : 'Fehlende Cover & Metadaten nachladen'}
+                    ? 'Suche fehlende Cover & Künstlerbilder…'
+                    : 'Fehlende Cover & Künstlerbilder nachladen'}
                 </Button>
               ) : null}
             </div>

@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Online Artist Portraits (`@sonora/{core,db,scanner,server,web}`)**:
+  - Added migration `012_artist_online_images.sql` (`artists.image_attribution`, `artists.image_checked_at`), `catalog.{listArtistsNeedingImage,setArtistOnlineImage,markArtistImageChecked,requeueArtistsMissingImages}` and `imageAttribution` on the `Artist` schema / OpenAPI.
+  - `OnlineMetadataClient.lookupArtistImage` resolves MusicBrainz (`url-rels`, exact name match) → Wikidata `P18` → Wikimedia Commons and accepts only CC / Public-Domain / GFDL files (SSRF-validated, size-capped); `enrichMissingArtistImages` runs after background enrichment, respects `imagePath` metadata locks and only retries failed lookups after 30 days. Local `artist.jpg` always wins.
+  - Enabling `metadata.lookup_enabled` or `POST /api/v1/admin/enrichment/run` re-queues artists without portrait; the admin UI buttons are now labelled „Fehlende Cover & Künstlerbilder nachladen“ and the artist page shows the photo credit.
 - **Per-User Library Access Control (`@sonora/{core,db,server,web}`)**:
   - Added SQLite migration `010_user_library_access.sql` (`users.library_access_mode` `'all' | 'restricted'` and `user_library_access` junction table with `idx_user_library_access_library`), Zod schemas + OpenAPI specification (`UpdateUserLibraryAccessRequestSchema`, `UserLibraryAccessResponseSchema`), and `users.{getLibraryAccess,setLibraryAccess,listAllLibraryAccessMap,getEffectiveAllowedLibraryIds}` repository methods (administrators always retain full access).
   - Enforced per-user library permissions across all catalog, folder, search, codec, discovery hub, radio/mix/journey, smart playlist, playlist detail/M3U8, HTTP audio stream/render, cover art (`/api/v1/cover/:id`), and OpenSubsonic (`/rest/*`) endpoints (`403 Forbidden` / Subsonic error `50` on unauthorized libraries).

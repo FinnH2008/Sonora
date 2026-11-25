@@ -293,6 +293,11 @@ export function ArtistsView(
                   {artist.bio}
                 </p>
               ) : null}
+              {artist.imageAttribution ? (
+                <p className="sn-text-muted text-[10px] max-w-2xl truncate">
+                  Foto: {artist.imageAttribution}
+                </p>
+              ) : null}
             </div>
           </div>
 
