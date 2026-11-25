@@ -410,7 +410,7 @@ describe('DLNA / UPnP MediaServer & File-Type Filtering Tests', () => {
       expect(protoRes.body).toContain('audio/flac');
       expect(protoRes.body).toContain('audio/wav');
 
-      // 4. ContentDirectory Browse Root ('0') -> 'by-format' is first
+      // 4. ContentDirectory Browse Root ('0') -> exact 6 requested branches
       const rootBrowseRes = await app.inject({
         method: 'POST',
         url: '/dlna/control/content-directory',
@@ -423,15 +423,29 @@ describe('DLNA / UPnP MediaServer & File-Type Filtering Tests', () => {
       });
       expect(rootBrowseRes.statusCode).toBe(200);
       const rootParsed = extractSoapResultDidl(rootBrowseRes.body);
-      expect(rootParsed.numberReturned).toBe(9);
-      const firstContainerMatch = /<container id="([^"]+)"/.exec(
-        rootParsed.didl,
+      expect(rootParsed.numberReturned).toBe(6);
+      expect(rootParsed.totalMatches).toBe(6);
+      const rootIds = Array.from(
+        rootParsed.didl.matchAll(/<container id="([^"]+)"/g),
+      ).map((m) => m[1]);
+      expect(rootIds).toEqual([
+        'root:playlists',
+        'root:lossless',
+        'root:quality',
+        'root:flags',
+        'root:dj',
+        'root:folders',
+      ]);
+      expect(rootParsed.didl).toContain('<dc:title>1. Playlists</dc:title>');
+      expect(rootParsed.didl).toContain(
+        '<dc:title>2. Lossless Archiv</dc:title>',
       );
-      expect(firstContainerMatch?.[1]).toBe('by-format');
-      expect(rootParsed.didl).toContain('<dc:title>Nach Dateityp</dc:title>');
+      expect(rootParsed.didl).toContain(
+        '<dc:title>6. Ordnerstruktur</dc:title>',
+      );
 
-      // 5. Browse 'by-format' -> lists format:flac and format:wav
-      const byFormatRes = await app.inject({
+      // 5. Browse 'root:lossless' -> lists Alben, Interpreten, Genres, Alle Tracks A-Z
+      const losslessBranchRes = await app.inject({
         method: 'POST',
         url: '/dlna/control/content-directory',
         headers: {
@@ -439,15 +453,20 @@ describe('DLNA / UPnP MediaServer & File-Type Filtering Tests', () => {
           soapaction:
             '"urn:schemas-upnp-org:service:ContentDirectory:1#Browse"',
         },
-        payload: buildBrowseSoapBody('by-format'),
+        payload: buildBrowseSoapBody('root:lossless'),
       });
-      expect(byFormatRes.statusCode).toBe(200);
-      const byFormatParsed = extractSoapResultDidl(byFormatRes.body);
-      expect(byFormatParsed.didl).toContain('id="format:flac"');
-      expect(byFormatParsed.didl).toContain('id="format:wav"');
+      expect(losslessBranchRes.statusCode).toBe(200);
+      const losslessBranchParsed = extractSoapResultDidl(
+        losslessBranchRes.body,
+      );
+      expect(losslessBranchParsed.totalMatches).toBe(4);
+      expect(losslessBranchParsed.didl).toContain('id="lossless:albums"');
+      expect(losslessBranchParsed.didl).toContain('id="lossless:artists"');
+      expect(losslessBranchParsed.didl).toContain('id="lossless:genres"');
+      expect(losslessBranchParsed.didl).toContain('id="lossless:tracks"');
 
-      // 6. Browse format:flac:tracks -> strictly FLAC tracks
-      const flacBrowseRes = await app.inject({
+      // 6. Browse lossless:tracks -> includes FLAC & WAV tracks alphabetically
+      const losslessTracksRes = await app.inject({
         method: 'POST',
         url: '/dlna/control/content-directory',
         headers: {
@@ -455,18 +474,20 @@ describe('DLNA / UPnP MediaServer & File-Type Filtering Tests', () => {
           soapaction:
             '"urn:schemas-upnp-org:service:ContentDirectory:1#Browse"',
         },
-        payload: buildBrowseSoapBody('format:flac:tracks'),
+        payload: buildBrowseSoapBody('lossless:tracks'),
       });
-      expect(flacBrowseRes.statusCode).toBe(200);
-      const flacBrowseParsed = extractSoapResultDidl(flacBrowseRes.body);
-      expect(flacBrowseParsed.totalMatches).toBe(1);
-      expect(flacBrowseParsed.didl).toContain('Pure Sine');
-      expect(flacBrowseParsed.didl).toContain('.flac');
-      expect(flacBrowseParsed.didl).not.toContain('Mixed Format');
-      expect(flacBrowseParsed.didl).not.toContain('Analog Pulse');
+      expect(losslessTracksRes.statusCode).toBe(200);
+      const losslessTracksParsed = extractSoapResultDidl(
+        losslessTracksRes.body,
+      );
+      expect(losslessTracksParsed.totalMatches).toBe(3);
+      expect(losslessTracksParsed.didl).toContain('Pure Sine');
+      expect(losslessTracksParsed.didl).toContain('.flac');
+      expect(losslessTracksParsed.didl).toContain('Mixed Format');
+      expect(losslessTracksParsed.didl).toContain('Analog Pulse');
 
-      // 7. Browse format:wav:tracks -> strictly WAV tracks
-      const wavBrowseRes = await app.inject({
+      // 7. Browse lossless:album:<crystalLakeId> -> Crystal Lake tracks
+      const losslessAlbumRes = await app.inject({
         method: 'POST',
         url: '/dlna/control/content-directory',
         headers: {
@@ -474,38 +495,20 @@ describe('DLNA / UPnP MediaServer & File-Type Filtering Tests', () => {
           soapaction:
             '"urn:schemas-upnp-org:service:ContentDirectory:1#Browse"',
         },
-        payload: buildBrowseSoapBody('format:wav:tracks'),
+        payload: buildBrowseSoapBody(`lossless:album:${flacTrack.albumId}`),
       });
-      expect(wavBrowseRes.statusCode).toBe(200);
-      const wavBrowseParsed = extractSoapResultDidl(wavBrowseRes.body);
-      expect(wavBrowseParsed.totalMatches).toBe(2);
-      expect(wavBrowseParsed.didl).toContain('Mixed Format');
-      expect(wavBrowseParsed.didl).toContain('Analog Pulse');
-      expect(wavBrowseParsed.didl).not.toContain('Pure Sine');
+      expect(losslessAlbumRes.statusCode).toBe(200);
+      const losslessAlbumParsed = extractSoapResultDidl(losslessAlbumRes.body);
+      expect(losslessAlbumParsed.totalMatches).toBe(2);
+      expect(losslessAlbumParsed.didl).toContain('Pure Sine');
+      expect(losslessAlbumParsed.didl).toContain('Mixed Format');
 
-      // 8. Browse format:flac:album:<crystalLakeId> -> ONLY FLAC track of that album
-      const flacAlbumRes = await app.inject({
-        method: 'POST',
-        url: '/dlna/control/content-directory',
-        headers: {
-          'content-type': 'text/xml; charset=utf-8',
-          soapaction:
-            '"urn:schemas-upnp-org:service:ContentDirectory:1#Browse"',
-        },
-        payload: buildBrowseSoapBody(`format:flac:album:${flacTrack.albumId}`),
-      });
-      expect(flacAlbumRes.statusCode).toBe(200);
-      const flacAlbumParsed = extractSoapResultDidl(flacAlbumRes.body);
-      expect(flacAlbumParsed.totalMatches).toBe(1);
-      expect(flacAlbumParsed.didl).toContain('Pure Sine');
-      expect(flacAlbumParsed.didl).not.toContain('Mixed Format');
-
-      // 9. Browse format:wav:artist:<alphaId> -> ONLY WAV track of that artist
+      // 8. Browse lossless:artist:<alphaId> -> Crystal Lake album for Alpha Waves
       const alphaArtistId = flacTrack.primaryArtistId;
       if (!alphaArtistId) {
         throw new Error('Expected primaryArtistId on FLAC track');
       }
-      const wavArtistRes = await app.inject({
+      const losslessArtistRes = await app.inject({
         method: 'POST',
         url: '/dlna/control/content-directory',
         headers: {
@@ -513,15 +516,16 @@ describe('DLNA / UPnP MediaServer & File-Type Filtering Tests', () => {
           soapaction:
             '"urn:schemas-upnp-org:service:ContentDirectory:1#Browse"',
         },
-        payload: buildBrowseSoapBody(`format:wav:artist:${alphaArtistId}`),
+        payload: buildBrowseSoapBody(`lossless:artist:${alphaArtistId}`),
       });
-      expect(wavArtistRes.statusCode).toBe(200);
-      const wavArtistParsed = extractSoapResultDidl(wavArtistRes.body);
-      expect(wavArtistParsed.totalMatches).toBe(1);
-      expect(wavArtistParsed.didl).toContain('Mixed Format');
-      expect(wavArtistParsed.didl).not.toContain('Pure Sine');
+      expect(losslessArtistRes.statusCode).toBe(200);
+      const losslessArtistParsed = extractSoapResultDidl(
+        losslessArtistRes.body,
+      );
+      expect(losslessArtistParsed.totalMatches).toBe(1);
+      expect(losslessArtistParsed.didl).toContain('Crystal Lake');
 
-      // 10. UPnP Search with res@protocolInfo contains "flac"
+      // 9. UPnP Search within root:lossless with res@protocolInfo contains "flac"
       const searchRes = await app.inject({
         method: 'POST',
         url: '/dlna/control/content-directory',
@@ -532,6 +536,7 @@ describe('DLNA / UPnP MediaServer & File-Type Filtering Tests', () => {
         },
         payload: buildSearchSoapBody(
           '(upnp:class derivedfrom "object.item.audioItem" and res@protocolInfo contains "flac")',
+          'root:lossless',
         ),
       });
       expect(searchRes.statusCode).toBe(200);
@@ -845,6 +850,385 @@ describe('DLNA / UPnP MediaServer & File-Type Filtering Tests', () => {
         },
       );
       expect(cmSubRes.statusCode).toBe(200);
+    } finally {
+      await app.close();
+    }
+  }, 15_000);
+
+  it('serves all 6 ContentDirectory branches (Playlists, Lossless Archiv, Audio-Qualität, Flags & Status, DJ-Remixe, Ordnerstruktur)', async () => {
+    const mediaRoot = makeTempDir('sonora-dlna-tree-media-');
+    const coverCacheDir = makeTempDir('sonora-dlna-tree-covers-');
+    const transcodeCacheDir = makeTempDir('sonora-dlna-tree-tc-');
+
+    const config = parseEnvConfig({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_PATH: ':memory:',
+      MEDIA_ROOT: mediaRoot,
+      COVER_CACHE_DIR: coverCacheDir,
+      TRANSCODE_CACHE_DIR: transcodeCacheDir,
+      AUDIO_ANALYSIS_ENABLED: 'false',
+      DLNA_ENABLED: 'true',
+      DLNA_LAN_ONLY: 'true',
+      DLNA_FRIENDLY_NAME: 'Sonora 6-Branch DLNA',
+      DLNA_SSDP_PORT: '0',
+    });
+
+    activeDb = createDatabase(':memory:');
+    runMigrations(activeDb);
+    const repos = createRepositories(activeDb);
+
+    const app = await buildServer({
+      config,
+      db: activeDb,
+      staticDir: '/non-existent-static-dir',
+      argon2Params: TEST_ARGON2ID_PARAMS,
+    });
+
+    try {
+      const setupRes = await app.inject({
+        method: 'POST',
+        url: '/api/setup',
+        payload: {
+          username: 'dlnaadmin2',
+          password: 'DlnaAdminPassword!2026',
+        },
+      });
+      expect(setupRes.statusCode).toBe(201);
+      const adminCookie =
+        extractCookieValue(
+          setupRes.headers['set-cookie'],
+          SESSION_COOKIE_NAME,
+        ) ?? '';
+      const adminUser = repos.users.findUserByUsername('dlnaadmin2');
+      if (!adminUser) {
+        throw new Error('Expected admin user');
+      }
+
+      const lib = repos.libraries.createLibrary({
+        name: 'Audiophile Vault',
+        rootPath: mediaRoot,
+      });
+
+      const subDir = path.join(mediaRoot, 'Masters');
+      fs.mkdirSync(subDir, { recursive: true });
+      const dsdFilePath = path.join(subDir, 'master.dsf');
+      fs.writeFileSync(dsdFilePath, Buffer.from('DSD Test Master Header'));
+
+      const artist = repos.catalog.upsertArtist({ name: 'Reference Artist' });
+      const djArtist = repos.catalog.upsertArtist({ name: 'Club Producer' });
+      const hifiAlbum = repos.catalog.upsertAlbum({
+        title: 'Studio Reference',
+        albumArtistId: artist.id,
+        releaseYear: 2025,
+      });
+      const djAlbum = repos.catalog.upsertAlbum({
+        title: 'Club Tools',
+        albumArtistId: djArtist.id,
+        releaseYear: 2025,
+      });
+
+      const dsdTrack = repos.catalog.upsertTrack({
+        libraryId: lib.id,
+        albumId: hifiAlbum.id,
+        primaryArtistId: artist.id,
+        title: '01 DSD Reference',
+        durationMs: 200_000,
+        filePath: 'Masters/master.dsf',
+        fileSizeBytes: 22,
+        fileMtimeMs: 1,
+        fileHashSha256: 'hash_dsd',
+        codec: 'wav',
+        container: 'DSF',
+        sampleRateHz: 2822400,
+        bitsPerSample: 1,
+        channels: 2,
+        mbid: 'mb-dsd-1',
+      });
+      const hiresTrack = repos.catalog.upsertTrack({
+        libraryId: lib.id,
+        albumId: hifiAlbum.id,
+        primaryArtistId: artist.id,
+        title: '02 HiRes 96k',
+        durationMs: 200_000,
+        filePath: 'hires.flac',
+        fileSizeBytes: 1024,
+        fileMtimeMs: 1,
+        fileHashSha256: 'hash_hires',
+        codec: 'flac',
+        container: 'FLAC',
+        sampleRateHz: 96000,
+        bitsPerSample: 24,
+        channels: 2,
+        mbid: 'mb-hires-1',
+      });
+      const cdTrack = repos.catalog.upsertTrack({
+        libraryId: lib.id,
+        albumId: hifiAlbum.id,
+        primaryArtistId: artist.id,
+        title: '03 CD Glass Master',
+        durationMs: 180_000,
+        filePath: 'cd.flac',
+        fileSizeBytes: 1024,
+        fileMtimeMs: 1,
+        fileHashSha256: 'hash_cd',
+        codec: 'flac',
+        container: 'FLAC',
+        sampleRateHz: 44100,
+        bitsPerSample: 16,
+        channels: 2,
+        mbid: null,
+      });
+      repos.catalog.upsertTrack({
+        libraryId: lib.id,
+        albumId: hifiAlbum.id,
+        primaryArtistId: artist.id,
+        title: '04 Portable MP3',
+        durationMs: 180_000,
+        filePath: 'portable.mp3',
+        fileSizeBytes: 512,
+        fileMtimeMs: 1,
+        fileHashSha256: 'hash_mp3',
+        codec: 'mp3',
+        container: 'MPEG',
+        bitrateKbps: 320,
+        sampleRateHz: 44100,
+        channels: 2,
+        mbid: 'mb-mp3-1',
+      });
+      const upsampledTrack = repos.catalog.upsertTrack({
+        libraryId: lib.id,
+        albumId: hifiAlbum.id,
+        primaryArtistId: artist.id,
+        title: '05 Fake Lossless 16k Cutoff',
+        durationMs: 180_000,
+        filePath: 'fake-upsampled.flac',
+        fileSizeBytes: 1024,
+        fileMtimeMs: 1,
+        fileHashSha256: 'hash_fake',
+        codec: 'flac',
+        container: 'FLAC',
+        sampleRateHz: 44100,
+        bitsPerSample: 16,
+        channels: 2,
+        mbid: 'mb-fake-1',
+      });
+      const djSlow = repos.catalog.upsertTrack({
+        libraryId: lib.id,
+        albumId: djAlbum.id,
+        primaryArtistId: djArtist.id,
+        title: '06 Sunset (Extended Mix)',
+        durationMs: 240_000,
+        filePath: 'dj-sunset.flac',
+        fileSizeBytes: 1024,
+        fileMtimeMs: 1,
+        fileHashSha256: 'hash_djslow',
+        codec: 'flac',
+        container: 'FLAC',
+        sampleRateHz: 44100,
+        bitsPerSample: 16,
+        channels: 2,
+        isDjRemix: true,
+        setTag: 'Warmup',
+        mbid: 'mb-dj-1',
+      });
+      const djFast = repos.catalog.upsertTrack({
+        libraryId: lib.id,
+        albumId: djAlbum.id,
+        primaryArtistId: djArtist.id,
+        title: '07 Rush (VIP Remix)',
+        durationMs: 240_000,
+        filePath: 'dj-rush.flac',
+        fileSizeBytes: 1024,
+        fileMtimeMs: 1,
+        fileHashSha256: 'hash_djfast',
+        codec: 'flac',
+        container: 'FLAC',
+        sampleRateHz: 44100,
+        bitsPerSample: 16,
+        channels: 2,
+        isDjRemix: true,
+        setTag: 'Peak Time',
+        mbid: 'mb-dj-2',
+      });
+
+      repos.catalog.setTrackGenres(hiresTrack.id, ['Jazz']);
+      repos.catalog.setTrackGenres(djFast.id, ['Tech House']);
+
+      repos.audioFeatures.upsertFeatures({
+        trackId: upsampledTrack.id,
+        fileHashSha256: upsampledTrack.fileHashSha256,
+        spectralCutoffHz: 16000,
+        isUpsampledSuspect: true,
+      });
+      repos.audioFeatures.upsertFeatures({
+        trackId: djSlow.id,
+        fileHashSha256: djSlow.fileHashSha256,
+        bpm: 118,
+      });
+      repos.audioFeatures.upsertFeatures({
+        trackId: djFast.id,
+        fileHashSha256: djFast.fileHashSha256,
+        bpm: 136,
+      });
+
+      repos.favorites.star({
+        userId: adminUser.id,
+        entityType: 'track',
+        targetId: hiresTrack.id,
+      });
+      repos.ratings.setTrackRating(adminUser.id, cdTrack.id, 5);
+
+      const plCreateRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/playlists',
+        cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+        payload: { name: 'Listening Room', isPublic: true },
+      });
+      expect(plCreateRes.statusCode).toBe(201);
+      const playlistId = (plCreateRes.json() as { playlist: { id: string } })
+        .playlist.id;
+      const plAddRes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/playlists/${playlistId}/tracks`,
+        cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+        payload: { trackId: hiresTrack.id },
+      });
+      expect(plAddRes.statusCode).toBe(201);
+
+      repos.smartPlaylists.createSmartPlaylist({
+        ownerUserId: adminUser.id,
+        name: 'Starred Audiophile',
+        isPublic: true,
+        rules: {
+          version: 1,
+          match: 'all',
+          conditions: [{ field: 'isFavorite', operator: 'eq', value: true }],
+          sortBy: 'title_asc',
+          limit: 25,
+        },
+      });
+
+      const soapBrowse = async (
+        objectId: string,
+        flag:
+          'BrowseDirectChildren' | 'BrowseMetadata' = 'BrowseDirectChildren',
+      ) => {
+        const res = await app.inject({
+          method: 'POST',
+          url: '/dlna/control/content-directory',
+          headers: {
+            'content-type': 'text/xml; charset="utf-8"',
+            soapaction:
+              '"urn:schemas-upnp-org:service:ContentDirectory:1#Browse"',
+          },
+          payload: buildBrowseSoapBody(objectId, flag),
+        });
+        expect(res.statusCode).toBe(200);
+        return extractSoapResultDidl(res.body);
+      };
+
+      // Root Metadata & Children
+      const rootMeta = await soapBrowse('0', 'BrowseMetadata');
+      expect(rootMeta.didl).toContain('childCount="6"');
+
+      // 1. Playlists branch
+      const plBranch = await soapBrowse('root:playlists');
+      expect(plBranch.totalMatches).toBe(2);
+      const appPls = await soapBrowse('playlists:app');
+      expect(appPls.didl).toContain('Listening Room');
+      const appPlTracks = await soapBrowse(`playlist:${playlistId}`);
+      expect(appPlTracks.didl).toContain('02 HiRes 96k');
+
+      const smartPls = await soapBrowse('playlists:smart');
+      expect(smartPls.didl).toContain('id="smart:recent"');
+      expect(smartPls.didl).toContain('id="smart:most-played"');
+      expect(smartPls.didl).toContain('Starred Audiophile');
+      const dbSmartMatch = /id="(smartdb:[^"]+)"/.exec(smartPls.didl);
+      if (!dbSmartMatch?.[1]) {
+        throw new Error('Expected smartdb container in smart playlists');
+      }
+      const smartDbTracks = await soapBrowse(dbSmartMatch[1]);
+      expect(smartDbTracks.didl).toContain('02 HiRes 96k');
+
+      // 2. Lossless Archiv branch (strict verified Hi-Fi only)
+      const losslessTracks = await soapBrowse('lossless:tracks');
+      expect(losslessTracks.totalMatches).toBe(3);
+      expect(losslessTracks.didl).toContain('01 DSD Reference');
+      expect(losslessTracks.didl).toContain('02 HiRes 96k');
+      expect(losslessTracks.didl).toContain('03 CD Glass Master');
+      expect(losslessTracks.didl).not.toContain('04 Portable MP3');
+      expect(losslessTracks.didl).not.toContain('05 Fake Lossless 16k Cutoff');
+      expect(losslessTracks.didl).not.toContain('06 Sunset (Extended Mix)');
+
+      const losslessAlbums = await soapBrowse('lossless:albums');
+      expect(losslessAlbums.totalMatches).toBe(1);
+      expect(losslessAlbums.didl).toContain('Studio Reference');
+      expect(losslessAlbums.didl).not.toContain('Club Tools');
+
+      const losslessGenres = await soapBrowse('lossless:genres');
+      expect(losslessGenres.didl).toContain('Jazz');
+      expect(losslessGenres.didl).not.toContain('Tech House');
+
+      // 3. Audio-Qualität branch & DSD .dsf stream
+      const dsdList = await soapBrowse('qual:dsd');
+      expect(dsdList.totalMatches).toBe(1);
+      expect(dsdList.didl).toContain('01 DSD Reference');
+      expect(dsdList.didl).toContain(`${dsdTrack.id}.dsf`);
+      expect(dsdList.didl).toContain('audio/dsf');
+
+      const hiresList = await soapBrowse('qual:hires');
+      expect(hiresList.totalMatches).toBe(1);
+      expect(hiresList.didl).toContain('02 HiRes 96k');
+
+      const cdList = await soapBrowse('qual:cd');
+      expect(cdList.didl).toContain('03 CD Glass Master');
+      expect(cdList.didl).not.toContain('02 HiRes 96k');
+
+      const lossyList = await soapBrowse('qual:lossy');
+      expect(lossyList.totalMatches).toBe(1);
+      expect(lossyList.didl).toContain('04 Portable MP3');
+
+      const dsdStreamRes = await app.inject({
+        method: 'GET',
+        url: `/dlna/stream/${dsdTrack.id}.dsf`,
+      });
+      expect(dsdStreamRes.statusCode).toBe(200);
+      expect(dsdStreamRes.headers['content-type']).toBe('audio/dsf');
+
+      // 4. Flags & Status branch
+      const favList = await soapBrowse('flag:fav');
+      expect(favList.didl).toContain('02 HiRes 96k');
+      expect(favList.didl).toContain('03 CD Glass Master');
+
+      const unmatchedList = await soapBrowse('flag:unmatched');
+      expect(unmatchedList.totalMatches).toBe(1);
+      expect(unmatchedList.didl).toContain('03 CD Glass Master');
+
+      const upsampledList = await soapBrowse('flag:upsampled');
+      expect(upsampledList.totalMatches).toBe(1);
+      expect(upsampledList.didl).toContain('05 Fake Lossless 16k Cutoff');
+
+      // 5. DJ-Remixe & Edits branch
+      const djBpmList = await soapBrowse('dj:bpm');
+      expect(djBpmList.totalMatches).toBe(2);
+      const sunsetIdx = djBpmList.didl.indexOf('06 Sunset (Extended Mix)');
+      const rushIdx = djBpmList.didl.indexOf('07 Rush (VIP Remix)');
+      expect(sunsetIdx).toBeGreaterThan(-1);
+      expect(rushIdx).toBeGreaterThan(sunsetIdx);
+
+      const djGenreContainer = await soapBrowse('dj:genre');
+      expect(djGenreContainer.didl).toContain('Set-Tag: Warmup');
+      expect(djGenreContainer.didl).toContain('Set-Tag: Peak Time');
+      expect(djGenreContainer.didl).toContain('Tech House');
+
+      // 6. Ordnerstruktur physical fallback
+      const foldersRoot = await soapBrowse('root:folders');
+      expect(foldersRoot.totalMatches).toBe(1);
+      expect(foldersRoot.didl).toContain('Audiophile Vault');
+      const libFolder = await soapBrowse(`folder:${lib.id}`);
+      expect(libFolder.didl).toContain('Masters');
+      expect(libFolder.didl).toContain('02 HiRes 96k');
     } finally {
       await app.close();
     }

@@ -14,7 +14,6 @@ import {
   type Album,
   type Artist,
   type AudioCodec,
-  AudioCodecSchema,
   DEFAULT_APP_NAME,
   type DlnaStatusResponse,
   type EnvConfig,
@@ -26,7 +25,12 @@ import {
   type UpdateDlnaSettingsRequest,
   ValidationError,
 } from '@sonora/core';
-import type { SonoraRepositories } from '@sonora/db';
+import type {
+  CatalogScopeFilterOptions,
+  DlnaFlagFilter,
+  DlnaQualityTier,
+  SonoraRepositories,
+} from '@sonora/db';
 import type { BackgroundEnrichmentManager } from '@sonora/scanner';
 import { serveCoverArtReply } from './cover-http.js';
 import {
@@ -69,6 +73,8 @@ const KNOWN_STREAM_EXTENSIONS = [
   '.aif',
   '.wv',
   '.alac',
+  '.dsf',
+  '.dff',
 ] as const;
 
 const KNOWN_COVER_EXTENSIONS = ['.jpg', '.jpeg', '.webp', '.png'] as const;
@@ -82,20 +88,13 @@ const CODEC_STREAM_EXTENSION: Record<AudioCodec, string> = {
   opus: '.opus',
 };
 
-const CODEC_DLNA_LABELS: Record<AudioCodec, string> = {
-  flac: 'FLAC',
-  wav: 'WAV',
-  mp3: 'MP3',
-  aac: 'AAC / ALAC',
-  vorbis: 'Ogg Vorbis',
-  opus: 'Opus',
-};
-
 const PROTOCOL_INFO_SOURCE_LIST = [
   'http-get:*:audio/flac:*',
   'http-get:*:audio/x-flac:*',
   'http-get:*:audio/wav:*',
   'http-get:*:audio/x-wav:*',
+  'http-get:*:audio/dsf:*',
+  'http-get:*:audio/dff:*',
   'http-get:*:audio/L16:*',
   'http-get:*:audio/mpeg:DLNA.ORG_PN=MP3',
   'http-get:*:audio/mp4:DLNA.ORG_PN=AAC_ISO',
@@ -372,7 +371,14 @@ function mapMimeOrTokenToCodec(rawToken: string): AudioCodec | undefined {
     return undefined;
   }
   if (token.includes('flac')) return 'flac';
-  if (token.includes('wav') || token.includes('l16')) return 'wav';
+  if (
+    token.includes('wav') ||
+    token.includes('l16') ||
+    token.includes('dsf') ||
+    token.includes('dff')
+  ) {
+    return 'wav';
+  }
   if (token.includes('mp3') || token.includes('mpeg')) return 'mp3';
   if (token.includes('opus')) return 'opus';
   if (token.includes('vorbis') || token === 'audio/ogg' || token === 'ogg') {
@@ -765,7 +771,13 @@ export function registerDlnaRoutes(
 
       const mimeType = resolveAudioContentType(track.codec, track.filePath);
       const protocolInfo = resolveDidlProtocolInfo(track.codec, mimeType);
-      const streamExt = CODEC_STREAM_EXTENSION[track.codec] ?? '.bin';
+      const containerUpper = track.container?.toUpperCase();
+      const streamExt =
+        containerUpper === 'DSF'
+          ? '.dsf'
+          : containerUpper === 'DFF'
+            ? '.dff'
+            : (CODEC_STREAM_EXTENSION[track.codec] ?? '.bin');
       const streamUrl = `${baseUrl}/dlna/stream/${encodeURIComponent(track.id)}${streamExt}`;
       const coverEntityId = album?.id ?? track.id;
       const hasCover = Boolean(album?.coverArtPath ?? track.coverArtPath);
@@ -843,90 +855,141 @@ export function registerDlnaRoutes(
     });
   }
 
-  function resolveCodecFilterFromObjectId(
+  const QUALITY_TIER_META: Record<
+    DlnaQualityTier,
+    { id: string; title: string }
+  > = {
+    dsd: { id: 'qual:dsd', title: 'DSD Master (DSF / DFF)' },
+    hires: {
+      id: 'qual:hires',
+      title: 'Hi-Res Lossless (24-Bit / >= 96 kHz)',
+    },
+    cd: {
+      id: 'qual:cd',
+      title: 'CD-Qualität (16-Bit / 44.1 kHz FLAC & WAV)',
+    },
+    lossy: { id: 'qual:lossy', title: 'Lossy / MP3' },
+  };
+
+  const FLAG_FILTER_META: Record<
+    DlnaFlagFilter,
+    { id: string; title: string }
+  > = {
+    fav: { id: 'flag:fav', title: 'Favoriten / High-Rated' },
+    unmatched: {
+      id: 'flag:unmatched',
+      title: 'Unmatched / Ohne MusicBrainz-ID',
+    },
+    upsampled: { id: 'flag:upsampled', title: 'Fake-Lossless Verdacht' },
+  };
+
+  function resolveSearchScopeFromContainerId(
     objectId: string,
-  ): AudioCodec | undefined {
-    if (!objectId.startsWith('format:')) {
-      return undefined;
+  ): CatalogScopeFilterOptions {
+    if (objectId === 'root:lossless' || objectId.startsWith('lossless:')) {
+      return { losslessVerifiedOnly: true };
     }
-    const parts = objectId.split(':');
-    const parsed = AudioCodecSchema.safeParse(parts[1]);
-    return parsed.success ? parsed.data : undefined;
+    if (objectId === 'qual:dsd') return { qualityTier: 'dsd' };
+    if (objectId === 'qual:hires') return { qualityTier: 'hires' };
+    if (objectId === 'qual:cd') return { qualityTier: 'cd' };
+    if (objectId === 'qual:lossy') return { qualityTier: 'lossy' };
+    if (objectId === 'flag:fav') return { dlnaFlag: 'fav' };
+    if (objectId === 'flag:unmatched') return { dlnaFlag: 'unmatched' };
+    if (objectId === 'flag:upsampled') return { dlnaFlag: 'upsampled' };
+    if (objectId === 'root:dj' || objectId.startsWith('dj:')) {
+      return { djRemixOnly: true };
+    }
+    return {};
+  }
+
+  function renderAlbumContainersBatch(
+    albums: readonly Album[],
+    containerPrefix: string,
+    parentId: string,
+    baseUrl: string,
+    countScope?: CatalogScopeFilterOptions,
+  ): string[] {
+    const artistIds = Array.from(
+      new Set(
+        albums
+          .map((a) => a.albumArtistId)
+          .filter(
+            (id): id is string => typeof id === 'string' && id.length > 0,
+          ),
+      ),
+    );
+    const artistsById =
+      artistIds.length > 0
+        ? repos.catalog.getArtistsByIds(artistIds)
+        : new Map();
+    const albumCounts =
+      countScope === undefined
+        ? repos.catalog.getAlbumDurationMap(albums.map((a) => a.id))
+        : null;
+
+    return albums.map((album) =>
+      renderAlbumContainer(
+        album,
+        `${containerPrefix}${album.id}`,
+        parentId,
+        countScope === undefined
+          ? (albumCounts?.[album.id]?.trackCount ?? 0)
+          : repos.catalog.countActiveTracks({
+              ...countScope,
+              albumId: album.id,
+            }),
+        album.albumArtistId
+          ? artistsById.get(album.albumArtistId)?.name
+          : undefined,
+        baseUrl,
+      ),
+    );
   }
 
   function browseRootChildren(offset: number, limit: number): DidlBrowseResult {
-    const codecCount = repos.catalog.listCodecSummaries().length;
-    const totalTracks = repos.catalog.countActiveTracks();
-    const totalAlbums = repos.catalog.countAlbums();
-    const totalArtists = repos.catalog.countArtists();
-    const totalGenres = repos.catalog.listGenresWithCounts().length;
-    const totalFolders = repos.catalog.browseFolder({}).libraries.length;
-    const totalPlaylists = repos.playlists.listAccessibleForUser('').length;
-    const totalCollections = repos.collections.listAccessible('').length;
-
+    const folderCount = repos.catalog.browseFolder({}).libraries.length;
     const allContainers = [
       renderContainerXml({
-        id: 'by-format',
+        id: 'root:playlists',
         parentId: '0',
-        title: 'Nach Dateityp',
+        title: '1. Playlists',
         upnpClass: 'object.container.storageFolder',
-        childCount: codecCount,
+        childCount: 2,
       }),
       renderContainerXml({
-        id: 'all-tracks',
+        id: 'root:lossless',
         parentId: '0',
-        title: 'Alle Titel',
-        upnpClass: 'object.container.playlistContainer',
-        childCount: totalTracks,
-      }),
-      renderContainerXml({
-        id: 'albums',
-        parentId: '0',
-        title: 'Alben',
+        title: '2. Lossless Archiv',
         upnpClass: 'object.container.storageFolder',
-        childCount: totalAlbums,
+        childCount: 4,
       }),
       renderContainerXml({
-        id: 'artists',
+        id: 'root:quality',
         parentId: '0',
-        title: 'Künstler',
+        title: '3. Nach Audio-Qualität',
         upnpClass: 'object.container.storageFolder',
-        childCount: totalArtists,
+        childCount: 4,
       }),
       renderContainerXml({
-        id: 'genres',
+        id: 'root:flags',
         parentId: '0',
-        title: 'Genres',
+        title: '4. Flags & Status',
         upnpClass: 'object.container.storageFolder',
-        childCount: totalGenres,
+        childCount: 3,
       }),
       renderContainerXml({
-        id: 'folders',
+        id: 'root:dj',
         parentId: '0',
-        title: 'Ordner',
+        title: '5. DJ-Remixe & Edits',
         upnpClass: 'object.container.storageFolder',
-        childCount: totalFolders,
+        childCount: 3,
       }),
       renderContainerXml({
-        id: 'playlists',
+        id: 'root:folders',
         parentId: '0',
-        title: 'Playlists',
+        title: '6. Ordnerstruktur',
         upnpClass: 'object.container.storageFolder',
-        childCount: totalPlaylists,
-      }),
-      renderContainerXml({
-        id: 'collections',
-        parentId: '0',
-        title: 'Sammlungen',
-        upnpClass: 'object.container.storageFolder',
-        childCount: totalCollections,
-      }),
-      renderContainerXml({
-        id: 'recent',
-        parentId: '0',
-        title: 'Zuletzt hinzugefügt',
-        upnpClass: 'object.container.playlistContainer',
-        childCount: totalTracks,
+        childCount: folderCount,
       }),
     ];
 
@@ -944,350 +1007,392 @@ export function registerDlnaRoutes(
     baseUrl: string,
     friendlyName: string,
   ): DidlBrowseResult {
+    const singleContainer = (
+      xml: string,
+    ): {
+      containersXml: string[];
+      itemsXml: string[];
+      numberReturned: number;
+      totalMatches: number;
+    } => ({
+      containersXml: [xml],
+      itemsXml: [],
+      numberReturned: 1,
+      totalMatches: 1,
+    });
+
     if (objectId === '0') {
-      return {
-        containersXml: [
-          renderContainerXml({
-            id: '0',
-            parentId: '-1',
-            title: friendlyName,
-            upnpClass: 'object.container.storageFolder',
-            childCount: 9,
-          }),
-        ],
-        itemsXml: [],
-        numberReturned: 1,
-        totalMatches: 1,
-      };
+      return singleContainer(
+        renderContainerXml({
+          id: '0',
+          parentId: '-1',
+          title: friendlyName,
+          upnpClass: 'object.container.storageFolder',
+          childCount: 6,
+        }),
+      );
     }
 
-    if (objectId === 'by-format') {
-      return {
-        containersXml: [
-          renderContainerXml({
-            id: 'by-format',
-            parentId: '0',
-            title: 'Nach Dateityp',
-            upnpClass: 'object.container.storageFolder',
-            childCount: repos.catalog.listCodecSummaries().length,
-          }),
-        ],
-        itemsXml: [],
-        numberReturned: 1,
-        totalMatches: 1,
-      };
+    if (objectId === 'root:playlists') {
+      return singleContainer(
+        renderContainerXml({
+          id: 'root:playlists',
+          parentId: '0',
+          title: '1. Playlists',
+          upnpClass: 'object.container.storageFolder',
+          childCount: 2,
+        }),
+      );
     }
 
-    if (objectId === 'all-tracks' || objectId === 'recent') {
-      return {
-        containersXml: [
-          renderContainerXml({
-            id: objectId,
-            parentId: '0',
-            title: objectId === 'recent' ? 'Zuletzt hinzugefügt' : 'Alle Titel',
-            upnpClass: 'object.container.playlistContainer',
-            childCount: repos.catalog.countActiveTracks(),
-          }),
-        ],
-        itemsXml: [],
-        numberReturned: 1,
-        totalMatches: 1,
-      };
+    if (objectId === 'playlists:app') {
+      return singleContainer(
+        renderContainerXml({
+          id: 'playlists:app',
+          parentId: 'root:playlists',
+          title: 'Eigene App-Playlists',
+          upnpClass: 'object.container.storageFolder',
+          childCount: repos.playlists.listAccessibleForUser('').length,
+        }),
+      );
     }
 
-    if (objectId === 'albums') {
-      return {
-        containersXml: [
-          renderContainerXml({
-            id: 'albums',
-            parentId: '0',
-            title: 'Alben',
-            upnpClass: 'object.container.storageFolder',
-            childCount: repos.catalog.countAlbums(),
-          }),
-        ],
-        itemsXml: [],
-        numberReturned: 1,
-        totalMatches: 1,
-      };
+    if (objectId === 'playlists:smart') {
+      return singleContainer(
+        renderContainerXml({
+          id: 'playlists:smart',
+          parentId: 'root:playlists',
+          title: 'Smart-Playlists',
+          upnpClass: 'object.container.storageFolder',
+          childCount:
+            2 + repos.smartPlaylists.listAccessibleSmartPlaylists('').length,
+        }),
+      );
     }
 
-    if (objectId === 'artists') {
-      return {
-        containersXml: [
-          renderContainerXml({
-            id: 'artists',
-            parentId: '0',
-            title: 'Künstler',
-            upnpClass: 'object.container.storageFolder',
-            childCount: repos.catalog.countArtists(),
-          }),
-        ],
-        itemsXml: [],
-        numberReturned: 1,
-        totalMatches: 1,
-      };
+    if (objectId === 'smart:recent' || objectId === 'smart:most-played') {
+      return singleContainer(
+        renderContainerXml({
+          id: objectId,
+          parentId: 'playlists:smart',
+          title:
+            objectId === 'smart:recent'
+              ? 'Zuletzt hinzugefügt'
+              : 'Meistgespielt',
+          upnpClass: 'object.container.playlistContainer',
+          childCount: repos.catalog.countActiveTracks(),
+        }),
+      );
     }
 
-    if (objectId === 'genres') {
-      return {
-        containersXml: [
-          renderContainerXml({
-            id: 'genres',
-            parentId: '0',
-            title: 'Genres',
-            upnpClass: 'object.container.storageFolder',
-            childCount: repos.catalog.listGenresWithCounts().length,
-          }),
-        ],
-        itemsXml: [],
-        numberReturned: 1,
-        totalMatches: 1,
-      };
-    }
-
-    if (objectId === 'folders') {
-      return {
-        containersXml: [
-          renderContainerXml({
-            id: 'folders',
-            parentId: '0',
-            title: 'Ordner',
-            upnpClass: 'object.container.storageFolder',
-            childCount: repos.catalog.browseFolder({}).libraries.length,
-          }),
-        ],
-        itemsXml: [],
-        numberReturned: 1,
-        totalMatches: 1,
-      };
-    }
-
-    if (objectId === 'playlists') {
-      return {
-        containersXml: [
-          renderContainerXml({
-            id: 'playlists',
-            parentId: '0',
-            title: 'Playlists',
-            upnpClass: 'object.container.storageFolder',
-            childCount: repos.playlists.listAccessibleForUser('').length,
-          }),
-        ],
-        itemsXml: [],
-        numberReturned: 1,
-        totalMatches: 1,
-      };
-    }
-
-    if (objectId === 'collections') {
-      return {
-        containersXml: [
-          renderContainerXml({
-            id: 'collections',
-            parentId: '0',
-            title: 'Sammlungen',
-            upnpClass: 'object.container.storageFolder',
-            childCount: repos.collections.listAccessible('').length,
-          }),
-        ],
-        itemsXml: [],
-        numberReturned: 1,
-        totalMatches: 1,
-      };
-    }
-
-    if (objectId.startsWith('format:')) {
-      const parts = objectId.split(':');
-      const parsedCodec = AudioCodecSchema.safeParse(parts[1]);
-      if (!parsedCodec.success) {
-        throw new NotFoundError(`Unknown DLNA format container ${objectId}`);
+    if (objectId.startsWith('smartdb:')) {
+      const spId = objectId.slice('smartdb:'.length);
+      const sp = repos.smartPlaylists
+        .listAccessibleSmartPlaylists('')
+        .find((entry) => entry.id === spId);
+      if (!sp) {
+        throw new NotFoundError(`Smart playlist ${spId} not found`);
       }
-      const codec = parsedCodec.data;
-      const label = CODEC_DLNA_LABELS[codec] ?? codec.toUpperCase();
-
-      if (parts.length === 2) {
-        const count = repos.catalog.countActiveTracks({ codec });
-        return {
-          containersXml: [
-            renderContainerXml({
-              id: objectId,
-              parentId: 'by-format',
-              title: `${label} (${String(count)} Titel)`,
-              upnpClass: 'object.container.storageFolder',
-              childCount: 3,
-            }),
-          ],
-          itemsXml: [],
-          numberReturned: 1,
-          totalMatches: 1,
-        };
-      }
-
-      if (parts.length === 3 && parts[2] === 'tracks') {
-        return {
-          containersXml: [
-            renderContainerXml({
-              id: objectId,
-              parentId: `format:${codec}`,
-              title: `Alle ${label}-Titel`,
-              upnpClass: 'object.container.playlistContainer',
-              childCount: repos.catalog.countActiveTracks({ codec }),
-            }),
-          ],
-          itemsXml: [],
-          numberReturned: 1,
-          totalMatches: 1,
-        };
-      }
-
-      if (parts.length === 3 && parts[2] === 'albums') {
-        return {
-          containersXml: [
-            renderContainerXml({
-              id: objectId,
-              parentId: `format:${codec}`,
-              title: `${label}-Alben`,
-              upnpClass: 'object.container.storageFolder',
-              childCount: repos.catalog.countAlbums({ codec }),
-            }),
-          ],
-          itemsXml: [],
-          numberReturned: 1,
-          totalMatches: 1,
-        };
-      }
-
-      if (parts.length === 3 && parts[2] === 'artists') {
-        return {
-          containersXml: [
-            renderContainerXml({
-              id: objectId,
-              parentId: `format:${codec}`,
-              title: `${label}-Künstler`,
-              upnpClass: 'object.container.storageFolder',
-              childCount: repos.catalog.countArtists({ codec }),
-            }),
-          ],
-          itemsXml: [],
-          numberReturned: 1,
-          totalMatches: 1,
-        };
-      }
-
-      if (parts.length === 4 && parts[2] === 'album' && parts[3]) {
-        const album = repos.catalog.getAlbumById(parts[3]);
-        const artistName = album.albumArtistId
-          ? repos.catalog
-              .getArtistsByIds([album.albumArtistId])
-              .get(album.albumArtistId)?.name
-          : undefined;
-        return {
-          containersXml: [
-            renderAlbumContainer(
-              album,
-              objectId,
-              `format:${codec}:albums`,
-              repos.catalog.countActiveTracks({ codec, albumId: album.id }),
-              artistName,
-              baseUrl,
-            ),
-          ],
-          itemsXml: [],
-          numberReturned: 1,
-          totalMatches: 1,
-        };
-      }
-
-      if (parts.length === 4 && parts[2] === 'artist' && parts[3]) {
-        const artist = repos.catalog.getArtistById(parts[3]);
-        return {
-          containersXml: [
-            renderContainerXml({
-              id: objectId,
-              parentId: `format:${codec}:artists`,
-              title: artist.name,
-              upnpClass: 'object.container.person.musicArtist',
-              childCount: repos.catalog.countActiveTracks({
-                codec,
-                artistId: artist.id,
-              }),
-            }),
-          ],
-          itemsXml: [],
-          numberReturned: 1,
-          totalMatches: 1,
-        };
-      }
+      const tracks = repos.smartPlaylists.evaluateRules(
+        sp.ownerUserId,
+        sp.rules,
+      );
+      return singleContainer(
+        renderContainerXml({
+          id: objectId,
+          parentId: 'playlists:smart',
+          title: sp.name,
+          upnpClass: 'object.container.playlistContainer',
+          childCount: tracks.length,
+        }),
+      );
     }
 
-    if (objectId.startsWith('album:')) {
-      const albumId = objectId.slice('album:'.length);
+    if (objectId === 'root:lossless') {
+      return singleContainer(
+        renderContainerXml({
+          id: 'root:lossless',
+          parentId: '0',
+          title: '2. Lossless Archiv',
+          upnpClass: 'object.container.storageFolder',
+          childCount: 4,
+        }),
+      );
+    }
+
+    if (objectId === 'lossless:albums') {
+      return singleContainer(
+        renderContainerXml({
+          id: 'lossless:albums',
+          parentId: 'root:lossless',
+          title: 'Alben',
+          upnpClass: 'object.container.storageFolder',
+          childCount: repos.catalog.countAlbums({ losslessVerifiedOnly: true }),
+        }),
+      );
+    }
+
+    if (objectId === 'lossless:artists') {
+      return singleContainer(
+        renderContainerXml({
+          id: 'lossless:artists',
+          parentId: 'root:lossless',
+          title: 'Interpreten',
+          upnpClass: 'object.container.storageFolder',
+          childCount: repos.catalog.countArtists({
+            losslessVerifiedOnly: true,
+          }),
+        }),
+      );
+    }
+
+    if (objectId === 'lossless:genres') {
+      return singleContainer(
+        renderContainerXml({
+          id: 'lossless:genres',
+          parentId: 'root:lossless',
+          title: 'Genres',
+          upnpClass: 'object.container.storageFolder',
+          childCount: repos.catalog.listGenresWithCounts(undefined, undefined, {
+            losslessVerifiedOnly: true,
+          }).length,
+        }),
+      );
+    }
+
+    if (objectId === 'lossless:tracks') {
+      return singleContainer(
+        renderContainerXml({
+          id: 'lossless:tracks',
+          parentId: 'root:lossless',
+          title: 'Alle Tracks A–Z',
+          upnpClass: 'object.container.playlistContainer',
+          childCount: repos.catalog.countActiveTracks({
+            losslessVerifiedOnly: true,
+          }),
+        }),
+      );
+    }
+
+    if (objectId.startsWith('lossless:album:')) {
+      const albumId = objectId.slice('lossless:album:'.length);
       const album = repos.catalog.getAlbumById(albumId);
       const artistName = album.albumArtistId
         ? repos.catalog
             .getArtistsByIds([album.albumArtistId])
             .get(album.albumArtistId)?.name
         : undefined;
-      return {
-        containersXml: [
-          renderAlbumContainer(
-            album,
-            objectId,
-            'albums',
-            repos.catalog.listTracksForAlbum(album.id).length,
-            artistName,
-            baseUrl,
-          ),
-        ],
-        itemsXml: [],
-        numberReturned: 1,
-        totalMatches: 1,
-      };
-    }
-
-    if (objectId.startsWith('artist:')) {
-      const artistId = objectId.slice('artist:'.length);
-      const artist = repos.catalog.getArtistById(artistId);
-      const albums = repos.catalog.listAlbumsForArtist(artist.id);
-      return {
-        containersXml: [
-          renderContainerXml({
-            id: objectId,
-            parentId: 'artists',
-            title: artist.name,
-            upnpClass: 'object.container.person.musicArtist',
-            childCount: albums.length,
+      return singleContainer(
+        renderAlbumContainer(
+          album,
+          objectId,
+          'lossless:albums',
+          repos.catalog.countActiveTracks({
+            albumId: album.id,
+            losslessVerifiedOnly: true,
           }),
-        ],
-        itemsXml: [],
-        numberReturned: 1,
-        totalMatches: 1,
-      };
+          artistName,
+          baseUrl,
+        ),
+      );
     }
 
-    if (objectId.startsWith('genre:')) {
-      const genreId = objectId.slice('genre:'.length);
+    if (objectId.startsWith('lossless:artist:')) {
+      const artistId = objectId.slice('lossless:artist:'.length);
+      const artist = repos.catalog.getArtistById(artistId);
+      const verifiedAlbumsCount = repos.catalog.countAlbums({
+        artistId: artist.id,
+        losslessVerifiedOnly: true,
+      });
+      const verifiedOrphanCount = repos.catalog
+        .listActiveTracks({
+          artistId: artist.id,
+          losslessVerifiedOnly: true,
+          limit: 1000,
+        })
+        .filter((t) => t.albumId === null).length;
+      return singleContainer(
+        renderContainerXml({
+          id: objectId,
+          parentId: 'lossless:artists',
+          title: artist.name,
+          upnpClass: 'object.container.person.musicArtist',
+          childCount: verifiedAlbumsCount + verifiedOrphanCount,
+        }),
+      );
+    }
+
+    if (objectId.startsWith('lossless:genre:')) {
+      const genreId = objectId.slice('lossless:genre:'.length);
       const genre = repos.catalog
-        .listGenresWithCounts()
+        .listGenresWithCounts(undefined, undefined, {
+          losslessVerifiedOnly: true,
+        })
         .find((g) => g.id === genreId);
       if (!genre) {
-        throw new NotFoundError(`Genre ${genreId} not found`);
+        throw new NotFoundError(`Lossless genre ${genreId} not found`);
       }
-      return {
-        containersXml: [
-          renderContainerXml({
-            id: objectId,
-            parentId: 'genres',
-            title: genre.name,
-            upnpClass: 'object.container.genre.musicGenre',
-            childCount: genre.trackCount,
+      return singleContainer(
+        renderContainerXml({
+          id: objectId,
+          parentId: 'lossless:genres',
+          title: genre.name,
+          upnpClass: 'object.container.genre.musicGenre',
+          childCount: genre.trackCount,
+        }),
+      );
+    }
+
+    if (objectId === 'root:quality') {
+      return singleContainer(
+        renderContainerXml({
+          id: 'root:quality',
+          parentId: '0',
+          title: '3. Nach Audio-Qualität',
+          upnpClass: 'object.container.storageFolder',
+          childCount: 4,
+        }),
+      );
+    }
+
+    if (objectId.startsWith('qual:')) {
+      const tierKey = objectId.slice('qual:'.length) as DlnaQualityTier;
+      const meta =
+        tierKey in QUALITY_TIER_META ? QUALITY_TIER_META[tierKey] : undefined;
+      if (!meta) {
+        throw new NotFoundError(`Unknown quality container ${objectId}`);
+      }
+      return singleContainer(
+        renderContainerXml({
+          id: meta.id,
+          parentId: 'root:quality',
+          title: meta.title,
+          upnpClass: 'object.container.playlistContainer',
+          childCount: repos.catalog.countActiveTracks({ qualityTier: tierKey }),
+        }),
+      );
+    }
+
+    if (objectId === 'root:flags') {
+      return singleContainer(
+        renderContainerXml({
+          id: 'root:flags',
+          parentId: '0',
+          title: '4. Flags & Status',
+          upnpClass: 'object.container.storageFolder',
+          childCount: 3,
+        }),
+      );
+    }
+
+    if (objectId.startsWith('flag:')) {
+      const flagKey = objectId.slice('flag:'.length) as DlnaFlagFilter;
+      const meta =
+        flagKey in FLAG_FILTER_META ? FLAG_FILTER_META[flagKey] : undefined;
+      if (!meta) {
+        throw new NotFoundError(`Unknown flag container ${objectId}`);
+      }
+      return singleContainer(
+        renderContainerXml({
+          id: meta.id,
+          parentId: 'root:flags',
+          title: meta.title,
+          upnpClass: 'object.container.playlistContainer',
+          childCount: repos.catalog.countActiveTracks({ dlnaFlag: flagKey }),
+        }),
+      );
+    }
+
+    if (objectId === 'root:dj') {
+      return singleContainer(
+        renderContainerXml({
+          id: 'root:dj',
+          parentId: '0',
+          title: '5. DJ-Remixe & Edits',
+          upnpClass: 'object.container.storageFolder',
+          childCount: 3,
+        }),
+      );
+    }
+
+    if (objectId === 'dj:bpm' || objectId === 'dj:all') {
+      return singleContainer(
+        renderContainerXml({
+          id: objectId,
+          parentId: 'root:dj',
+          title: objectId === 'dj:bpm' ? 'Nach BPM sortiert' : 'Alle Remixe',
+          upnpClass: 'object.container.playlistContainer',
+          childCount: repos.catalog.countActiveTracks({ djRemixOnly: true }),
+        }),
+      );
+    }
+
+    if (objectId === 'dj:genre') {
+      const setTagCount = repos.catalog.listDjSetTagsWithCounts().length;
+      const genreCount = repos.catalog.listGenresWithCounts(
+        undefined,
+        undefined,
+        {
+          djRemixOnly: true,
+        },
+      ).length;
+      return singleContainer(
+        renderContainerXml({
+          id: 'dj:genre',
+          parentId: 'root:dj',
+          title: 'Nach Genre / Set-Tag',
+          upnpClass: 'object.container.storageFolder',
+          childCount: setTagCount + genreCount,
+        }),
+      );
+    }
+
+    if (objectId.startsWith('dj:set:')) {
+      const encodedTag = objectId.slice('dj:set:'.length);
+      const setTag = Buffer.from(encodedTag, 'base64url').toString('utf8');
+      return singleContainer(
+        renderContainerXml({
+          id: objectId,
+          parentId: 'dj:genre',
+          title: `Set-Tag: ${setTag}`,
+          upnpClass: 'object.container.playlistContainer',
+          childCount: repos.catalog.countActiveTracks({
+            djRemixOnly: true,
+            setTag,
           }),
-        ],
-        itemsXml: [],
-        numberReturned: 1,
-        totalMatches: 1,
-      };
+        }),
+      );
+    }
+
+    if (objectId.startsWith('dj:genre:')) {
+      const genreId = objectId.slice('dj:genre:'.length);
+      const genre = repos.catalog
+        .listGenresWithCounts(undefined, undefined, { djRemixOnly: true })
+        .find((g) => g.id === genreId);
+      if (!genre) {
+        throw new NotFoundError(`DJ genre ${genreId} not found`);
+      }
+      return singleContainer(
+        renderContainerXml({
+          id: objectId,
+          parentId: 'dj:genre',
+          title: genre.name,
+          upnpClass: 'object.container.genre.musicGenre',
+          childCount: genre.trackCount,
+        }),
+      );
+    }
+
+    if (objectId === 'root:folders') {
+      return singleContainer(
+        renderContainerXml({
+          id: 'root:folders',
+          parentId: '0',
+          title: '6. Ordnerstruktur',
+          upnpClass: 'object.container.storageFolder',
+          childCount: repos.catalog.browseFolder({}).libraries.length,
+        }),
+      );
     }
 
     if (objectId.startsWith('folder:')) {
@@ -1308,25 +1413,19 @@ export function registerDlnaRoutes(
           : path.posix.basename(relPath);
       const parentId =
         relPath === ''
-          ? 'folders'
+          ? 'root:folders'
           : browseData.parentPath
             ? `folder:${libraryId}:${Buffer.from(browseData.parentPath, 'utf8').toString('base64url')}`
             : `folder:${libraryId}`;
-      return {
-        containersXml: [
-          renderContainerXml({
-            id: objectId,
-            parentId,
-            title,
-            upnpClass: 'object.container.storageFolder',
-            childCount:
-              browseData.directories.length + browseData.tracks.length,
-          }),
-        ],
-        itemsXml: [],
-        numberReturned: 1,
-        totalMatches: 1,
-      };
+      return singleContainer(
+        renderContainerXml({
+          id: objectId,
+          parentId,
+          title,
+          upnpClass: 'object.container.storageFolder',
+          childCount: browseData.directories.length + browseData.tracks.length,
+        }),
+      );
     }
 
     if (objectId.startsWith('playlist:')) {
@@ -1336,39 +1435,64 @@ export function registerDlnaRoutes(
         throw new NotFoundError(`Playlist ${playlistId} not found`);
       }
       const entries = repos.playlists.listEntries(playlistId);
-      return {
-        containersXml: [
-          renderContainerXml({
-            id: objectId,
-            parentId: 'playlists',
-            title: playlist.name,
-            upnpClass: 'object.container.playlistContainer',
-            childCount: entries.length,
-          }),
-        ],
-        itemsXml: [],
-        numberReturned: 1,
-        totalMatches: 1,
-      };
+      return singleContainer(
+        renderContainerXml({
+          id: objectId,
+          parentId: 'playlists:app',
+          title: playlist.name,
+          upnpClass: 'object.container.playlistContainer',
+          childCount: entries.length,
+        }),
+      );
+    }
+
+    if (objectId.startsWith('album:')) {
+      const albumId = objectId.slice('album:'.length);
+      const album = repos.catalog.getAlbumById(albumId);
+      const artistName = album.albumArtistId
+        ? repos.catalog
+            .getArtistsByIds([album.albumArtistId])
+            .get(album.albumArtistId)?.name
+        : undefined;
+      return singleContainer(
+        renderAlbumContainer(
+          album,
+          objectId,
+          'lossless:albums',
+          repos.catalog.listTracksForAlbum(album.id).length,
+          artistName,
+          baseUrl,
+        ),
+      );
+    }
+
+    if (objectId.startsWith('artist:')) {
+      const artistId = objectId.slice('artist:'.length);
+      const artist = repos.catalog.getArtistById(artistId);
+      const albums = repos.catalog.listAlbumsForArtist(artist.id);
+      return singleContainer(
+        renderContainerXml({
+          id: objectId,
+          parentId: 'lossless:artists',
+          title: artist.name,
+          upnpClass: 'object.container.person.musicArtist',
+          childCount: albums.length,
+        }),
+      );
     }
 
     if (objectId.startsWith('collection:')) {
       const collectionId = objectId.slice('collection:'.length);
       const detail = repos.collections.getDetailById(collectionId, '');
-      return {
-        containersXml: [
-          renderContainerXml({
-            id: objectId,
-            parentId: 'collections',
-            title: detail.collection.name,
-            upnpClass: 'object.container.storageFolder',
-            childCount: detail.items.length,
-          }),
-        ],
-        itemsXml: [],
-        numberReturned: 1,
-        totalMatches: 1,
-      };
+      return singleContainer(
+        renderContainerXml({
+          id: objectId,
+          parentId: '0',
+          title: detail.collection.name,
+          upnpClass: 'object.container.storageFolder',
+          childCount: detail.items.length,
+        }),
+      );
     }
 
     if (objectId.startsWith('track:')) {
@@ -1376,7 +1500,7 @@ export function registerDlnaRoutes(
       const track = repos.catalog.getActiveEnabledTrackById(trackId);
       const itemsXml = renderTrackItemsXml(
         [track],
-        track.albumId ? `album:${track.albumId}` : 'all-tracks',
+        track.albumId ? `lossless:album:${track.albumId}` : 'lossless:tracks',
         baseUrl,
       );
       return {
@@ -1400,219 +1524,123 @@ export function registerDlnaRoutes(
       return browseRootChildren(offset, limit);
     }
 
-    if (objectId === 'by-format') {
-      const summaries = repos.catalog.listCodecSummaries();
-      const sliced = summaries.slice(offset, offset + limit);
-      const containersXml = sliced.map((summary) =>
+    // 1. Playlists branch
+    if (objectId === 'root:playlists') {
+      const subContainers = [
         renderContainerXml({
-          id: `format:${summary.codec}`,
-          parentId: 'by-format',
-          title: `${summary.label} (${String(summary.trackCount)} Titel)`,
+          id: 'playlists:app',
+          parentId: 'root:playlists',
+          title: 'Eigene App-Playlists',
           upnpClass: 'object.container.storageFolder',
-          childCount: 3,
+          childCount: repos.playlists.listAccessibleForUser('').length,
+        }),
+        renderContainerXml({
+          id: 'playlists:smart',
+          parentId: 'root:playlists',
+          title: 'Smart-Playlists',
+          upnpClass: 'object.container.storageFolder',
+          childCount:
+            2 + repos.smartPlaylists.listAccessibleSmartPlaylists('').length,
+        }),
+      ];
+      const sliced = subContainers.slice(offset, offset + limit);
+      return {
+        containersXml: sliced,
+        itemsXml: [],
+        numberReturned: sliced.length,
+        totalMatches: subContainers.length,
+      };
+    }
+
+    if (objectId === 'playlists:app') {
+      const playlists = repos.playlists.listAccessibleForUser('');
+      const sliced = playlists.slice(offset, offset + limit);
+      const containersXml = sliced.map((pl) =>
+        renderContainerXml({
+          id: `playlist:${pl.id}`,
+          parentId: 'playlists:app',
+          title: pl.name,
+          upnpClass: 'object.container.playlistContainer',
+          childCount: repos.playlists.listEntries(pl.id).length,
         }),
       );
       return {
         containersXml,
         itemsXml: [],
         numberReturned: containersXml.length,
-        totalMatches: summaries.length,
+        totalMatches: playlists.length,
       };
     }
 
-    if (objectId.startsWith('format:')) {
-      const parts = objectId.split(':');
-      const parsedCodec = AudioCodecSchema.safeParse(parts[1]);
-      if (!parsedCodec.success) {
-        throw new NotFoundError(`Unknown DLNA codec container ${objectId}`);
+    if (objectId.startsWith('playlist:')) {
+      const playlistId = objectId.slice('playlist:'.length);
+      const playlist = repos.playlists.getPlaylistById(playlistId);
+      if (!playlist.isPublic) {
+        throw new NotFoundError(`Playlist ${playlistId} not found`);
       }
-      const codec = parsedCodec.data;
-      const label = CODEC_DLNA_LABELS[codec] ?? codec.toUpperCase();
-
-      if (parts.length === 2) {
-        const subContainers = [
-          renderContainerXml({
-            id: `format:${codec}:tracks`,
-            parentId: objectId,
-            title: `Alle ${label}-Titel`,
-            upnpClass: 'object.container.playlistContainer',
-            childCount: repos.catalog.countActiveTracks({ codec }),
-          }),
-          renderContainerXml({
-            id: `format:${codec}:albums`,
-            parentId: objectId,
-            title: `${label}-Alben`,
-            upnpClass: 'object.container.storageFolder',
-            childCount: repos.catalog.countAlbums({ codec }),
-          }),
-          renderContainerXml({
-            id: `format:${codec}:artists`,
-            parentId: objectId,
-            title: `${label}-Künstler`,
-            upnpClass: 'object.container.storageFolder',
-            childCount: repos.catalog.countArtists({ codec }),
-          }),
-        ];
-        const sliced = subContainers.slice(offset, offset + limit);
-        return {
-          containersXml: sliced,
-          itemsXml: [],
-          numberReturned: sliced.length,
-          totalMatches: subContainers.length,
-        };
-      }
-
-      if (parts.length === 3 && parts[2] === 'tracks') {
-        const totalMatches = repos.catalog.countActiveTracks({ codec });
-        const tracks =
-          limit > 0
-            ? repos.catalog.listActiveTracks({
-                codec,
-                sortBy: 'alphabetical',
-                limit,
-                offset,
-              })
-            : [];
-        const itemsXml = renderTrackItemsXml(tracks, objectId, baseUrl);
-        return {
-          containersXml: [],
-          itemsXml,
-          numberReturned: itemsXml.length,
-          totalMatches,
-        };
-      }
-
-      if (parts.length === 3 && parts[2] === 'albums') {
-        const totalMatches = repos.catalog.countAlbums({ codec });
-        const albums =
-          limit > 0
-            ? repos.catalog.listAlbums({
-                codec,
-                sortBy: 'alphabetical',
-                limit,
-                offset,
-              })
-            : [];
-        const artistIds = Array.from(
-          new Set(
-            albums
-              .map((a) => a.albumArtistId)
-              .filter(
-                (id): id is string => typeof id === 'string' && id.length > 0,
-              ),
-          ),
-        );
-        const artistsById = repos.catalog.getArtistsByIds(artistIds);
-        const containersXml = albums.map((album) =>
-          renderAlbumContainer(
-            album,
-            `format:${codec}:album:${album.id}`,
-            objectId,
-            repos.catalog.countActiveTracks({ codec, albumId: album.id }),
-            album.albumArtistId
-              ? artistsById.get(album.albumArtistId)?.name
-              : undefined,
-            baseUrl,
-          ),
-        );
-        return {
-          containersXml,
-          itemsXml: [],
-          numberReturned: containersXml.length,
-          totalMatches,
-        };
-      }
-
-      if (parts.length === 3 && parts[2] === 'artists') {
-        const totalMatches = repos.catalog.countArtists({ codec });
-        const artists =
-          limit > 0
-            ? repos.catalog.listArtists({
-                codec,
-                sortBy: 'alphabetical',
-                limit,
-                offset,
-              })
-            : [];
-        const containersXml = artists.map((artist) =>
-          renderContainerXml({
-            id: `format:${codec}:artist:${artist.id}`,
-            parentId: objectId,
-            title: artist.name,
-            upnpClass: 'object.container.person.musicArtist',
-            childCount: repos.catalog.countActiveTracks({
-              codec,
-              artistId: artist.id,
-            }),
-          }),
-        );
-        return {
-          containersXml,
-          itemsXml: [],
-          numberReturned: containersXml.length,
-          totalMatches,
-        };
-      }
-
-      if (parts.length === 4 && parts[2] === 'album' && parts[3]) {
-        const albumId = parts[3];
-        repos.catalog.getAlbumById(albumId);
-        const totalMatches = repos.catalog.countActiveTracks({
-          codec,
-          albumId,
-        });
-        const tracks =
-          limit > 0
-            ? repos.catalog.listActiveTracks({
-                codec,
-                albumId,
-                sortBy: 'default',
-                limit,
-                offset,
-              })
-            : [];
-        const itemsXml = renderTrackItemsXml(tracks, objectId, baseUrl);
-        return {
-          containersXml: [],
-          itemsXml,
-          numberReturned: itemsXml.length,
-          totalMatches,
-        };
-      }
-
-      if (parts.length === 4 && parts[2] === 'artist' && parts[3]) {
-        const artistId = parts[3];
-        repos.catalog.getArtistById(artistId);
-        const totalMatches = repos.catalog.countActiveTracks({
-          codec,
-          artistId,
-        });
-        const tracks =
-          limit > 0
-            ? repos.catalog.listActiveTracks({
-                codec,
-                artistId,
-                sortBy: 'alphabetical',
-                limit,
-                offset,
-              })
-            : [];
-        const itemsXml = renderTrackItemsXml(tracks, objectId, baseUrl);
-        return {
-          containersXml: [],
-          itemsXml,
-          numberReturned: itemsXml.length,
-          totalMatches,
-        };
-      }
+      const entries = repos.playlists.listEntries(playlistId);
+      const pageEntries = entries.slice(offset, offset + limit);
+      const tracksById = repos.catalog.getActiveEnabledTracksByIds(
+        pageEntries.map((e) => e.trackId),
+      );
+      const orderedTracks = pageEntries
+        .map((e) => tracksById.get(e.trackId))
+        .filter((t): t is Track => t !== undefined);
+      const itemsXml = renderTrackItemsXml(orderedTracks, objectId, baseUrl);
+      return {
+        containersXml: [],
+        itemsXml,
+        numberReturned: itemsXml.length,
+        totalMatches: entries.length,
+      };
     }
 
-    if (objectId === 'all-tracks' || objectId === 'recent') {
+    if (objectId === 'playlists:smart') {
+      const trackCount = repos.catalog.countActiveTracks();
+      const dbSmart = repos.smartPlaylists.listAccessibleSmartPlaylists('');
+      const allSmartContainers = [
+        renderContainerXml({
+          id: 'smart:recent',
+          parentId: 'playlists:smart',
+          title: 'Zuletzt hinzugefügt',
+          upnpClass: 'object.container.playlistContainer',
+          childCount: trackCount,
+        }),
+        renderContainerXml({
+          id: 'smart:most-played',
+          parentId: 'playlists:smart',
+          title: 'Meistgespielt',
+          upnpClass: 'object.container.playlistContainer',
+          childCount: trackCount,
+        }),
+        ...dbSmart.map((sp) =>
+          renderContainerXml({
+            id: `smartdb:${sp.id}`,
+            parentId: 'playlists:smart',
+            title: sp.name,
+            upnpClass: 'object.container.playlistContainer',
+            childCount: repos.smartPlaylists.evaluateRules(
+              sp.ownerUserId,
+              sp.rules,
+            ).length,
+          }),
+        ),
+      ];
+      const sliced = allSmartContainers.slice(offset, offset + limit);
+      return {
+        containersXml: sliced,
+        itemsXml: [],
+        numberReturned: sliced.length,
+        totalMatches: allSmartContainers.length,
+      };
+    }
+
+    if (objectId === 'smart:recent' || objectId === 'smart:most-played') {
       const totalMatches = repos.catalog.countActiveTracks();
       const tracks =
         limit > 0
           ? repos.catalog.listActiveTracks({
-              sortBy: objectId === 'recent' ? 'recent' : 'alphabetical',
+              sortBy: objectId === 'smart:recent' ? 'recent' : 'most_played',
               limit,
               offset,
             })
@@ -1626,53 +1654,18 @@ export function registerDlnaRoutes(
       };
     }
 
-    if (objectId === 'albums') {
-      const totalMatches = repos.catalog.countAlbums();
-      const albums =
-        limit > 0
-          ? repos.catalog.listAlbums({
-              sortBy: 'alphabetical',
-              limit,
-              offset,
-            })
-          : [];
-      const artistIds = Array.from(
-        new Set(
-          albums
-            .map((a) => a.albumArtistId)
-            .filter(
-              (id): id is string => typeof id === 'string' && id.length > 0,
-            ),
-        ),
+    if (objectId.startsWith('smartdb:')) {
+      const spId = objectId.slice('smartdb:'.length);
+      const sp = repos.smartPlaylists
+        .listAccessibleSmartPlaylists('')
+        .find((entry) => entry.id === spId);
+      if (!sp) {
+        throw new NotFoundError(`Smart playlist ${spId} not found`);
+      }
+      const allTracks = repos.smartPlaylists.evaluateRules(
+        sp.ownerUserId,
+        sp.rules,
       );
-      const artistsById = repos.catalog.getArtistsByIds(artistIds);
-      const albumCounts = repos.catalog.getAlbumDurationMap(
-        albums.map((a) => a.id),
-      );
-      const containersXml = albums.map((album) =>
-        renderAlbumContainer(
-          album,
-          `album:${album.id}`,
-          'albums',
-          albumCounts[album.id]?.trackCount ?? 0,
-          album.albumArtistId
-            ? artistsById.get(album.albumArtistId)?.name
-            : undefined,
-          baseUrl,
-        ),
-      );
-      return {
-        containersXml,
-        itemsXml: [],
-        numberReturned: containersXml.length,
-        totalMatches,
-      };
-    }
-
-    if (objectId.startsWith('album:')) {
-      const albumId = objectId.slice('album:'.length);
-      repos.catalog.getAlbumById(albumId);
-      const allTracks = repos.catalog.listTracksForAlbum(albumId);
       const sliced = allTracks.slice(offset, offset + limit);
       const itemsXml = renderTrackItemsXml(sliced, objectId, baseUrl);
       return {
@@ -1683,11 +1676,115 @@ export function registerDlnaRoutes(
       };
     }
 
-    if (objectId === 'artists') {
-      const totalMatches = repos.catalog.countArtists();
+    // 2. Lossless Archiv branch (strict verified FLAC/WAV/ALAC/AIFF/DSD; excludes DJ remixes & upsampled suspects)
+    if (objectId === 'root:lossless') {
+      const subContainers = [
+        renderContainerXml({
+          id: 'lossless:albums',
+          parentId: 'root:lossless',
+          title: 'Alben',
+          upnpClass: 'object.container.storageFolder',
+          childCount: repos.catalog.countAlbums({ losslessVerifiedOnly: true }),
+        }),
+        renderContainerXml({
+          id: 'lossless:artists',
+          parentId: 'root:lossless',
+          title: 'Interpreten',
+          upnpClass: 'object.container.storageFolder',
+          childCount: repos.catalog.countArtists({
+            losslessVerifiedOnly: true,
+          }),
+        }),
+        renderContainerXml({
+          id: 'lossless:genres',
+          parentId: 'root:lossless',
+          title: 'Genres',
+          upnpClass: 'object.container.storageFolder',
+          childCount: repos.catalog.listGenresWithCounts(undefined, undefined, {
+            losslessVerifiedOnly: true,
+          }).length,
+        }),
+        renderContainerXml({
+          id: 'lossless:tracks',
+          parentId: 'root:lossless',
+          title: 'Alle Tracks A–Z',
+          upnpClass: 'object.container.playlistContainer',
+          childCount: repos.catalog.countActiveTracks({
+            losslessVerifiedOnly: true,
+          }),
+        }),
+      ];
+      const sliced = subContainers.slice(offset, offset + limit);
+      return {
+        containersXml: sliced,
+        itemsXml: [],
+        numberReturned: sliced.length,
+        totalMatches: subContainers.length,
+      };
+    }
+
+    if (objectId === 'lossless:albums') {
+      const totalMatches = repos.catalog.countAlbums({
+        losslessVerifiedOnly: true,
+      });
+      const albums =
+        limit > 0
+          ? repos.catalog.listAlbums({
+              losslessVerifiedOnly: true,
+              sortBy: 'alphabetical',
+              limit,
+              offset,
+            })
+          : [];
+      const containersXml = renderAlbumContainersBatch(
+        albums,
+        'lossless:album:',
+        objectId,
+        baseUrl,
+        { losslessVerifiedOnly: true },
+      );
+      return {
+        containersXml,
+        itemsXml: [],
+        numberReturned: containersXml.length,
+        totalMatches,
+      };
+    }
+
+    if (objectId.startsWith('lossless:album:')) {
+      const albumId = objectId.slice('lossless:album:'.length);
+      repos.catalog.getAlbumById(albumId);
+      const totalMatches = repos.catalog.countActiveTracks({
+        albumId,
+        losslessVerifiedOnly: true,
+      });
+      const tracks =
+        limit > 0
+          ? repos.catalog.listActiveTracks({
+              albumId,
+              losslessVerifiedOnly: true,
+              sortBy: 'default',
+              limit,
+              offset,
+            })
+          : [];
+      const itemsXml = renderTrackItemsXml(tracks, objectId, baseUrl);
+      return {
+        containersXml: [],
+        itemsXml,
+        numberReturned: itemsXml.length,
+        totalMatches,
+      };
+    }
+
+    if (objectId === 'lossless:artists') {
+      const totalMatches = repos.catalog.countArtists({
+        losslessVerifiedOnly: true,
+      });
       const artists =
         limit > 0
           ? repos.catalog.listArtists({
+              losslessVerifiedOnly: true,
               sortBy: 'alphabetical',
               limit,
               offset,
@@ -1695,11 +1792,14 @@ export function registerDlnaRoutes(
           : [];
       const containersXml = artists.map((artist) =>
         renderContainerXml({
-          id: `artist:${artist.id}`,
-          parentId: 'artists',
+          id: `lossless:artist:${artist.id}`,
+          parentId: 'lossless:artists',
           title: artist.name,
           upnpClass: 'object.container.person.musicArtist',
-          childCount: repos.catalog.countAlbums({ artistId: artist.id }),
+          childCount: repos.catalog.countAlbums({
+            artistId: artist.id,
+            losslessVerifiedOnly: true,
+          }),
         }),
       );
       return {
@@ -1710,41 +1810,39 @@ export function registerDlnaRoutes(
       };
     }
 
-    if (objectId.startsWith('artist:')) {
-      const artistId = objectId.slice('artist:'.length);
-      const artist = repos.catalog.getArtistById(artistId);
-      const albums = repos.catalog.listAlbumsForArtist(artistId);
-      const albumCounts = repos.catalog.getAlbumDurationMap(
-        albums.map((a) => a.id),
-      );
+    if (objectId.startsWith('lossless:artist:')) {
+      const artistId = objectId.slice('lossless:artist:'.length);
+      repos.catalog.getArtistById(artistId);
+      const albums = repos.catalog.listAlbums({
+        artistId,
+        losslessVerifiedOnly: true,
+        sortBy: 'alphabetical',
+        limit: 1000,
+      });
       const orphanTracks = repos.catalog
-        .listTracksForArtist(artistId)
+        .listActiveTracks({
+          artistId,
+          losslessVerifiedOnly: true,
+          sortBy: 'alphabetical',
+          limit: 1000,
+        })
         .filter((t) => t.albumId === null);
 
       const totalMatches = albums.length + orphanTracks.length;
       const windowEnd = offset + limit;
-      const containersXml: string[] = [];
+      const albumSlice =
+        offset < albums.length
+          ? albums.slice(offset, Math.min(albums.length, windowEnd))
+          : [];
+      const containersXml = renderAlbumContainersBatch(
+        albumSlice,
+        'lossless:album:',
+        objectId,
+        baseUrl,
+        { losslessVerifiedOnly: true },
+      );
+
       const itemsXml: string[] = [];
-
-      if (offset < albums.length) {
-        const albumSlice = albums.slice(
-          offset,
-          Math.min(albums.length, windowEnd),
-        );
-        for (const album of albumSlice) {
-          containersXml.push(
-            renderAlbumContainer(
-              album,
-              `album:${album.id}`,
-              objectId,
-              albumCounts[album.id]?.trackCount ?? 0,
-              artist.name,
-              baseUrl,
-            ),
-          );
-        }
-      }
-
       if (windowEnd > albums.length && orphanTracks.length > 0) {
         const trackStart = Math.max(0, offset - albums.length);
         const trackCount = Math.max(
@@ -1766,13 +1864,15 @@ export function registerDlnaRoutes(
       };
     }
 
-    if (objectId === 'genres') {
-      const genres = repos.catalog.listGenresWithCounts();
+    if (objectId === 'lossless:genres') {
+      const genres = repos.catalog.listGenresWithCounts(undefined, undefined, {
+        losslessVerifiedOnly: true,
+      });
       const sliced = genres.slice(offset, offset + limit);
       const containersXml = sliced.map((genre) =>
         renderContainerXml({
-          id: `genre:${genre.id}`,
-          parentId: 'genres',
+          id: `lossless:genre:${genre.id}`,
+          parentId: 'lossless:genres',
           title: genre.name,
           upnpClass: 'object.container.genre.musicGenre',
           childCount: genre.trackCount,
@@ -1786,13 +1886,17 @@ export function registerDlnaRoutes(
       };
     }
 
-    if (objectId.startsWith('genre:')) {
-      const genreId = objectId.slice('genre:'.length);
-      const totalMatches = repos.catalog.countActiveTracks({ genreId });
+    if (objectId.startsWith('lossless:genre:')) {
+      const genreId = objectId.slice('lossless:genre:'.length);
+      const totalMatches = repos.catalog.countActiveTracks({
+        genreId,
+        losslessVerifiedOnly: true,
+      });
       const tracks =
         limit > 0
           ? repos.catalog.listActiveTracks({
               genreId,
+              losslessVerifiedOnly: true,
               sortBy: 'alphabetical',
               limit,
               offset,
@@ -1807,13 +1911,282 @@ export function registerDlnaRoutes(
       };
     }
 
-    if (objectId === 'folders') {
+    if (objectId === 'lossless:tracks') {
+      const totalMatches = repos.catalog.countActiveTracks({
+        losslessVerifiedOnly: true,
+      });
+      const tracks =
+        limit > 0
+          ? repos.catalog.listActiveTracks({
+              losslessVerifiedOnly: true,
+              sortBy: 'alphabetical',
+              limit,
+              offset,
+            })
+          : [];
+      const itemsXml = renderTrackItemsXml(tracks, objectId, baseUrl);
+      return {
+        containersXml: [],
+        itemsXml,
+        numberReturned: itemsXml.length,
+        totalMatches,
+      };
+    }
+
+    // 3. Nach Audio-Qualität branch
+    if (objectId === 'root:quality') {
+      const tiers: DlnaQualityTier[] = ['dsd', 'hires', 'cd', 'lossy'];
+      const subContainers = tiers.map((tier) =>
+        renderContainerXml({
+          id: QUALITY_TIER_META[tier].id,
+          parentId: 'root:quality',
+          title: QUALITY_TIER_META[tier].title,
+          upnpClass: 'object.container.playlistContainer',
+          childCount: repos.catalog.countActiveTracks({ qualityTier: tier }),
+        }),
+      );
+      const sliced = subContainers.slice(offset, offset + limit);
+      return {
+        containersXml: sliced,
+        itemsXml: [],
+        numberReturned: sliced.length,
+        totalMatches: subContainers.length,
+      };
+    }
+
+    if (objectId.startsWith('qual:')) {
+      const tierKey = objectId.slice('qual:'.length) as DlnaQualityTier;
+      if (!(tierKey in QUALITY_TIER_META)) {
+        throw new NotFoundError(`Unknown quality container ${objectId}`);
+      }
+      const totalMatches = repos.catalog.countActiveTracks({
+        qualityTier: tierKey,
+      });
+      const tracks =
+        limit > 0
+          ? repos.catalog.listActiveTracks({
+              qualityTier: tierKey,
+              sortBy: 'alphabetical',
+              limit,
+              offset,
+            })
+          : [];
+      const itemsXml = renderTrackItemsXml(tracks, objectId, baseUrl);
+      return {
+        containersXml: [],
+        itemsXml,
+        numberReturned: itemsXml.length,
+        totalMatches,
+      };
+    }
+
+    // 4. Flags & Status branch
+    if (objectId === 'root:flags') {
+      const flags: DlnaFlagFilter[] = ['fav', 'unmatched', 'upsampled'];
+      const subContainers = flags.map((flag) =>
+        renderContainerXml({
+          id: FLAG_FILTER_META[flag].id,
+          parentId: 'root:flags',
+          title: FLAG_FILTER_META[flag].title,
+          upnpClass: 'object.container.playlistContainer',
+          childCount: repos.catalog.countActiveTracks({ dlnaFlag: flag }),
+        }),
+      );
+      const sliced = subContainers.slice(offset, offset + limit);
+      return {
+        containersXml: sliced,
+        itemsXml: [],
+        numberReturned: sliced.length,
+        totalMatches: subContainers.length,
+      };
+    }
+
+    if (objectId.startsWith('flag:')) {
+      const flagKey = objectId.slice('flag:'.length) as DlnaFlagFilter;
+      if (!(flagKey in FLAG_FILTER_META)) {
+        throw new NotFoundError(`Unknown flag container ${objectId}`);
+      }
+      const totalMatches = repos.catalog.countActiveTracks({
+        dlnaFlag: flagKey,
+      });
+      const tracks =
+        limit > 0
+          ? repos.catalog.listActiveTracks({
+              dlnaFlag: flagKey,
+              sortBy: 'alphabetical',
+              limit,
+              offset,
+            })
+          : [];
+      const itemsXml = renderTrackItemsXml(tracks, objectId, baseUrl);
+      return {
+        containersXml: [],
+        itemsXml,
+        numberReturned: itemsXml.length,
+        totalMatches,
+      };
+    }
+
+    // 5. DJ-Remixe & Edits branch (separated from Hi-Fi archive)
+    if (objectId === 'root:dj') {
+      const djCount = repos.catalog.countActiveTracks({ djRemixOnly: true });
+      const djSetTagCount = repos.catalog.listDjSetTagsWithCounts().length;
+      const djGenreCount = repos.catalog.listGenresWithCounts(
+        undefined,
+        undefined,
+        { djRemixOnly: true },
+      ).length;
+      const subContainers = [
+        renderContainerXml({
+          id: 'dj:bpm',
+          parentId: 'root:dj',
+          title: 'Nach BPM sortiert',
+          upnpClass: 'object.container.playlistContainer',
+          childCount: djCount,
+        }),
+        renderContainerXml({
+          id: 'dj:genre',
+          parentId: 'root:dj',
+          title: 'Nach Genre / Set-Tag',
+          upnpClass: 'object.container.storageFolder',
+          childCount: djSetTagCount + djGenreCount,
+        }),
+        renderContainerXml({
+          id: 'dj:all',
+          parentId: 'root:dj',
+          title: 'Alle Remixe',
+          upnpClass: 'object.container.playlistContainer',
+          childCount: djCount,
+        }),
+      ];
+      const sliced = subContainers.slice(offset, offset + limit);
+      return {
+        containersXml: sliced,
+        itemsXml: [],
+        numberReturned: sliced.length,
+        totalMatches: subContainers.length,
+      };
+    }
+
+    if (objectId === 'dj:bpm' || objectId === 'dj:all') {
+      const totalMatches = repos.catalog.countActiveTracks({
+        djRemixOnly: true,
+      });
+      const tracks =
+        limit > 0
+          ? repos.catalog.listActiveTracks({
+              djRemixOnly: true,
+              sortBy: objectId === 'dj:bpm' ? 'bpm_asc' : 'alphabetical',
+              limit,
+              offset,
+            })
+          : [];
+      const itemsXml = renderTrackItemsXml(tracks, objectId, baseUrl);
+      return {
+        containersXml: [],
+        itemsXml,
+        numberReturned: itemsXml.length,
+        totalMatches,
+      };
+    }
+
+    if (objectId === 'dj:genre') {
+      const setTags = repos.catalog.listDjSetTagsWithCounts();
+      const djGenres = repos.catalog.listGenresWithCounts(
+        undefined,
+        undefined,
+        {
+          djRemixOnly: true,
+        },
+      );
+      const allContainers = [
+        ...setTags.map((st) =>
+          renderContainerXml({
+            id: `dj:set:${Buffer.from(st.setTag, 'utf8').toString('base64url')}`,
+            parentId: 'dj:genre',
+            title: `Set-Tag: ${st.setTag}`,
+            upnpClass: 'object.container.playlistContainer',
+            childCount: st.trackCount,
+          }),
+        ),
+        ...djGenres.map((g) =>
+          renderContainerXml({
+            id: `dj:genre:${g.id}`,
+            parentId: 'dj:genre',
+            title: g.name,
+            upnpClass: 'object.container.genre.musicGenre',
+            childCount: g.trackCount,
+          }),
+        ),
+      ];
+      const sliced = allContainers.slice(offset, offset + limit);
+      return {
+        containersXml: sliced,
+        itemsXml: [],
+        numberReturned: sliced.length,
+        totalMatches: allContainers.length,
+      };
+    }
+
+    if (objectId.startsWith('dj:set:')) {
+      const encodedTag = objectId.slice('dj:set:'.length);
+      const setTag = Buffer.from(encodedTag, 'base64url').toString('utf8');
+      const totalMatches = repos.catalog.countActiveTracks({
+        djRemixOnly: true,
+        setTag,
+      });
+      const tracks =
+        limit > 0
+          ? repos.catalog.listActiveTracks({
+              djRemixOnly: true,
+              setTag,
+              sortBy: 'bpm_asc',
+              limit,
+              offset,
+            })
+          : [];
+      const itemsXml = renderTrackItemsXml(tracks, objectId, baseUrl);
+      return {
+        containersXml: [],
+        itemsXml,
+        numberReturned: itemsXml.length,
+        totalMatches,
+      };
+    }
+
+    if (objectId.startsWith('dj:genre:')) {
+      const genreId = objectId.slice('dj:genre:'.length);
+      const totalMatches = repos.catalog.countActiveTracks({
+        djRemixOnly: true,
+        genreId,
+      });
+      const tracks =
+        limit > 0
+          ? repos.catalog.listActiveTracks({
+              djRemixOnly: true,
+              genreId,
+              sortBy: 'bpm_asc',
+              limit,
+              offset,
+            })
+          : [];
+      const itemsXml = renderTrackItemsXml(tracks, objectId, baseUrl);
+      return {
+        containersXml: [],
+        itemsXml,
+        numberReturned: itemsXml.length,
+        totalMatches,
+      };
+    }
+
+    // 6. Ordnerstruktur branch (physical fallback)
+    if (objectId === 'root:folders') {
       const libraries = repos.catalog.browseFolder({}).libraries;
       const sliced = libraries.slice(offset, offset + limit);
       const containersXml = sliced.map((lib) =>
         renderContainerXml({
           id: `folder:${lib.id}`,
-          parentId: 'folders',
+          parentId: 'root:folders',
           title: lib.name,
           upnpClass: 'object.container.storageFolder',
           childCount: lib.trackCount,
@@ -1885,66 +2258,61 @@ export function registerDlnaRoutes(
       };
     }
 
-    if (objectId === 'playlists') {
-      const playlists = repos.playlists.listAccessibleForUser('');
-      const sliced = playlists.slice(offset, offset + limit);
-      const containersXml = sliced.map((pl) =>
-        renderContainerXml({
-          id: `playlist:${pl.id}`,
-          parentId: 'playlists',
-          title: pl.name,
-          upnpClass: 'object.container.playlistContainer',
-          childCount: repos.playlists.listEntries(pl.id).length,
-        }),
-      );
-      return {
-        containersXml,
-        itemsXml: [],
-        numberReturned: containersXml.length,
-        totalMatches: playlists.length,
-      };
-    }
-
-    if (objectId.startsWith('playlist:')) {
-      const playlistId = objectId.slice('playlist:'.length);
-      const playlist = repos.playlists.getPlaylistById(playlistId);
-      if (!playlist.isPublic) {
-        throw new NotFoundError(`Playlist ${playlistId} not found`);
-      }
-      const entries = repos.playlists.listEntries(playlistId);
-      const pageEntries = entries.slice(offset, offset + limit);
-      const tracksById = repos.catalog.getActiveEnabledTracksByIds(
-        pageEntries.map((e) => e.trackId),
-      );
-      const orderedTracks = pageEntries
-        .map((e) => tracksById.get(e.trackId))
-        .filter((t): t is Track => t !== undefined);
-      const itemsXml = renderTrackItemsXml(orderedTracks, objectId, baseUrl);
+    // Direct entity IDs preserved for deep links / collection bookmarks
+    if (objectId.startsWith('album:')) {
+      const albumId = objectId.slice('album:'.length);
+      repos.catalog.getAlbumById(albumId);
+      const allTracks = repos.catalog.listTracksForAlbum(albumId);
+      const sliced = allTracks.slice(offset, offset + limit);
+      const itemsXml = renderTrackItemsXml(sliced, objectId, baseUrl);
       return {
         containersXml: [],
         itemsXml,
         numberReturned: itemsXml.length,
-        totalMatches: entries.length,
+        totalMatches: allTracks.length,
       };
     }
 
-    if (objectId === 'collections') {
-      const collections = repos.collections.listAccessible('');
-      const sliced = collections.slice(offset, offset + limit);
-      const containersXml = sliced.map((col) =>
-        renderContainerXml({
-          id: `collection:${col.id}`,
-          parentId: 'collections',
-          title: col.name,
-          upnpClass: 'object.container.storageFolder',
-          childCount: col.itemCount,
-        }),
+    if (objectId.startsWith('artist:')) {
+      const artistId = objectId.slice('artist:'.length);
+      repos.catalog.getArtistById(artistId);
+      const albums = repos.catalog.listAlbumsForArtist(artistId);
+      const orphanTracks = repos.catalog
+        .listTracksForArtist(artistId)
+        .filter((t) => t.albumId === null);
+
+      const totalMatches = albums.length + orphanTracks.length;
+      const windowEnd = offset + limit;
+      const albumSlice =
+        offset < albums.length
+          ? albums.slice(offset, Math.min(albums.length, windowEnd))
+          : [];
+      const containersXml = renderAlbumContainersBatch(
+        albumSlice,
+        'album:',
+        objectId,
+        baseUrl,
       );
+      const itemsXml: string[] = [];
+
+      if (windowEnd > albums.length && orphanTracks.length > 0) {
+        const trackStart = Math.max(0, offset - albums.length);
+        const trackCount = Math.max(
+          0,
+          windowEnd - Math.max(offset, albums.length),
+        );
+        const trackSlice = orphanTracks.slice(
+          trackStart,
+          trackStart + trackCount,
+        );
+        itemsXml.push(...renderTrackItemsXml(trackSlice, objectId, baseUrl));
+      }
+
       return {
         containersXml,
-        itemsXml: [],
-        numberReturned: containersXml.length,
-        totalMatches: collections.length,
+        itemsXml,
+        numberReturned: containersXml.length + itemsXml.length,
+        totalMatches,
       };
     }
 
@@ -2753,12 +3121,10 @@ export function registerDlnaRoutes(
             Number.isFinite(rawCount) && rawCount > 0 ? rawCount : 100,
           );
 
-          const containerCodec = resolveCodecFilterFromObjectId(containerId);
-          const parsedSearch = parseSearchCriteria(
-            searchCriteria,
-            containerCodec,
-          );
+          const containerScope = resolveSearchScopeFromContainerId(containerId);
+          const parsedSearch = parseSearchCriteria(searchCriteria);
           const filterOpts = {
+            ...containerScope,
             ...(parsedSearch.codec !== undefined
               ? { codec: parsedSearch.codec }
               : {}),
