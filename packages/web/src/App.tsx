@@ -1321,11 +1321,11 @@ function StudioShellFrame({
         <main
           className={`${
             isSidebarCollapsed ? 'lg:ml-20' : 'lg:ml-[264px]'
-          } sn-main-scroll flex-1 min-w-0 px-5 sm:px-10 py-6 w-full transition-[margin-left] duration-300 ease-out`}
+          } sn-main-scroll flex-1 min-w-0 px-3.5 sm:px-8 lg:px-10 py-4 sm:py-6 w-full transition-[margin-left] duration-300 ease-out`}
         >
           {/* Mobile library sub-navigation (only inside Mediathek sections, excluding Playlists which has its own mobile tab) */}
           {isLibraryNavActive && activeNav !== 'playlists' ? (
-            <div className="mb-6 overflow-x-auto pb-1 lg:hidden">
+            <div className="mb-4 lg:hidden">
               <Tabs
                 ariaLabel="Mediathek Bereiche"
                 activeId={activeNav}

@@ -383,27 +383,27 @@ export function StudioTopbar({
     <header
       className={`sn-topbar-luxury fixed top-0 left-0 ${
         isSidebarCollapsed ? 'lg:left-20' : 'lg:left-[264px]'
-      } right-0 h-14 z-30 px-4 sm:px-8 flex items-center justify-between gap-3 transition-[left] duration-300 ease-out`}
+      } right-0 h-14 z-30 px-3 sm:px-8 flex items-center justify-between gap-2 sm:gap-3 transition-[left] duration-300 ease-out`}
     >
-      <div className="flex items-center gap-3 min-w-0">
+      <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
         <button
           type="button"
           onClick={() => {
             onNavigate('overview');
           }}
-          className="lg:hidden flex items-center gap-2 cursor-pointer shrink-0"
+          className="lg:hidden flex items-center gap-2 cursor-pointer shrink-0 max-w-[10.5rem]"
         >
           <img
             src="/sonora-logo.png"
             alt={`${brandName} Logo`}
             className="w-7 h-7 rounded-lg object-cover shadow-sm border border-[var(--sn-border-strong)] shrink-0"
           />
-          <span className="font-bold text-sm tracking-tight text-[var(--sn-text-primary)]">
+          <span className="font-bold text-sm tracking-tight text-[var(--sn-text-primary)] truncate">
             {brandName}
           </span>
         </button>
 
-        <div className="inline-flex items-center rounded-full bg-white/[0.045] border border-[var(--sn-border-subtle)] p-0.5 shrink-0">
+        <div className="hidden sm:inline-flex items-center rounded-full bg-white/[0.045] border border-[var(--sn-border-subtle)] p-0.5 shrink-0">
           <button
             type="button"
             onClick={onHistoryBack}
@@ -475,7 +475,7 @@ export function StudioTopbar({
         </nav>
       </div>
 
-      <div className="flex items-center gap-2 shrink-0 ml-auto">
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto">
         {isIngestActive && ingestStatus ? (
           <div
             role="status"
@@ -485,16 +485,21 @@ export function StudioTopbar({
                 ? `Aktuell: ${ingestStatus.currentTrackTitle}`
                 : 'Hintergrund-Synchronisierung & Metadaten-Anreicherung aktiv'
             }
-            className="inline-flex items-center gap-1.5 rounded-full border border-brand/35 bg-brand/10 px-2.5 py-1 text-[11px] font-semibold text-brand sn-tabular"
+            className="inline-flex items-center gap-1.5 rounded-full border border-brand/35 bg-brand/10 px-2 sm:px-2.5 py-1 text-[10px] sm:text-[11px] font-semibold text-brand sn-tabular"
           >
             <span
               aria-hidden="true"
               className="h-1.5 w-1.5 rounded-full bg-brand animate-pulse"
             />
             <span>
-              {ingestStatus.running || ingestStatus.discoveredCount > 0
-                ? `Metadaten: ${String(ingestStatus.enrichedCount)} / ${String(ingestTotal)}`
-                : 'Scan läuft…'}
+              {ingestStatus.running || ingestStatus.discoveredCount > 0 ? (
+                <>
+                  <span className="hidden sm:inline">Metadaten: </span>
+                  {`${String(ingestStatus.enrichedCount)}/${String(ingestTotal)}`}
+                </>
+              ) : (
+                'Scan…'
+              )}
             </span>
           </div>
         ) : null}
@@ -506,7 +511,7 @@ export function StudioTopbar({
             onClick={onQuickSync}
             aria-label="Mediathek inkrementell synchronisieren"
             title="Neue oder geänderte Audiodateien inkrementell im Hintergrund einlesen"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-[var(--sn-border-subtle)] text-xs text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] transition cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 p-2 sm:px-2.5 sm:py-1.5 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-[var(--sn-border-subtle)] text-xs text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] transition cursor-pointer disabled:opacity-50"
           >
             <RefreshIcon
               className={`w-3.5 h-3.5 text-brand ${
@@ -526,7 +531,7 @@ export function StudioTopbar({
           title="Befehlspalette öffnen (⌘K)"
           className={`${
             isSidebarCollapsed ? 'inline-flex' : 'inline-flex lg:hidden'
-          } items-center gap-2 px-2.5 py-1.5 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-[var(--sn-border-subtle)] text-xs text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] transition cursor-pointer`}
+          } items-center gap-2 p-2 sm:px-2.5 sm:py-1.5 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-[var(--sn-border-subtle)] text-xs text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] transition cursor-pointer`}
         >
           <SearchIcon className="w-3.5 h-3.5 text-brand" />
           <span className="hidden md:inline text-[11px] font-medium">
@@ -590,7 +595,7 @@ export function StudioTopbar({
             aria-expanded={profileMenuOpen}
             onClick={onToggleProfileMenu}
             title={`Profil & Einstellungen (${user.username})`}
-            className="flex items-center gap-2 pl-1 pr-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] active:scale-95 border border-[var(--sn-border-subtle)] transition-all duration-200 cursor-pointer"
+            className="flex items-center gap-1.5 sm:gap-2 pl-1 pr-2 sm:pr-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] active:scale-95 border border-[var(--sn-border-subtle)] transition-all duration-200 cursor-pointer"
           >
             <span className="w-6 h-6 rounded-full bg-gradient-to-tr from-brand to-[#ff6b81] text-[var(--sn-accent-contrast)] font-semibold text-[11px] flex items-center justify-center shadow-sm">
               {userInitials}
@@ -631,6 +636,19 @@ export function StudioTopbar({
                     {user.roleName === 'admin' ? 'Administrator' : 'Mitglied'}
                   </p>
                 </div>
+
+                {isAdmin ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      onNavigate('admin');
+                    }}
+                    className="lg:hidden sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] hover:bg-white/[0.08] transition cursor-pointer"
+                  >
+                    <span>Admin Studio</span>
+                  </button>
+                ) : null}
 
                 <button
                   type="button"
@@ -711,57 +729,57 @@ export function LibrarySwitcherBar({
     <div
       role="region"
       aria-label="Mediathek-Filter"
-      className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--sn-border-subtle)] bg-white/[0.03] px-3 py-2"
+      className="mb-4 flex items-center gap-1.5 overflow-x-auto sm:overflow-visible sm:flex-wrap rounded-2xl border border-[var(--sn-border-subtle)] bg-white/[0.03] px-2.5 sm:px-3 py-1.5 sm:py-2"
     >
-      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-        <span className="px-1.5 text-[11px] font-semibold uppercase tracking-wider text-studio-muted">
-          Mediathek
-        </span>
-        <button
-          type="button"
-          aria-pressed={selectedLibraryId === undefined}
-          onClick={() => {
-            onSelectLibrary(undefined);
-          }}
-          className={`rounded-full px-3 py-1 text-xs transition cursor-pointer ${
-            selectedLibraryId === undefined
-              ? 'bg-brand text-[var(--sn-accent-contrast)] font-semibold shadow-sm'
-              : 'bg-white/[0.05] text-[var(--sn-text-secondary)] hover:bg-white/[0.1] hover:text-[var(--sn-text-primary)] font-medium'
-          }`}
-        >
-          Alle Mediatheken
-        </button>
-        {libraries.map((lib) => {
-          const isLibSelected = selectedLibraryId === lib.id;
-          return (
-            <button
-              key={lib.id}
-              type="button"
-              aria-pressed={isLibSelected}
-              title={lib.name}
-              onClick={() => {
-                onSelectLibrary(lib.id);
-              }}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs transition cursor-pointer ${
+      <span className="hidden sm:inline px-1.5 text-[11px] font-semibold uppercase tracking-wider text-studio-muted shrink-0">
+        Mediathek
+      </span>
+      <button
+        type="button"
+        aria-pressed={selectedLibraryId === undefined}
+        onClick={() => {
+          onSelectLibrary(undefined);
+        }}
+        className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-xs transition cursor-pointer ${
+          selectedLibraryId === undefined
+            ? 'bg-brand text-[var(--sn-accent-contrast)] font-semibold shadow-sm'
+            : 'bg-white/[0.05] text-[var(--sn-text-secondary)] hover:bg-white/[0.1] hover:text-[var(--sn-text-primary)] font-medium'
+        }`}
+      >
+        Alle Mediatheken
+      </button>
+      {libraries.map((lib) => {
+        const isLibSelected = selectedLibraryId === lib.id;
+        return (
+          <button
+            key={lib.id}
+            type="button"
+            aria-pressed={isLibSelected}
+            title={lib.name}
+            onClick={() => {
+              onSelectLibrary(lib.id);
+            }}
+            className={`inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full px-3 py-1 text-xs transition cursor-pointer ${
+              isLibSelected
+                ? 'bg-brand text-[var(--sn-accent-contrast)] font-semibold shadow-sm'
+                : 'bg-white/[0.05] text-[var(--sn-text-secondary)] hover:bg-white/[0.1] hover:text-[var(--sn-text-primary)] font-medium'
+            }`}
+          >
+            <span className="truncate max-w-[10rem] sm:max-w-[12rem]">
+              {lib.name}
+            </span>
+            <span
+              className={`sn-tabular text-[10px] ${
                 isLibSelected
-                  ? 'bg-brand text-[var(--sn-accent-contrast)] font-semibold shadow-sm'
-                  : 'bg-white/[0.05] text-[var(--sn-text-secondary)] hover:bg-white/[0.1] hover:text-[var(--sn-text-primary)] font-medium'
+                  ? 'text-[var(--sn-accent-contrast)]/85'
+                  : 'text-studio-muted'
               }`}
             >
-              <span className="truncate max-w-[12rem]">{lib.name}</span>
-              <span
-                className={`sn-tabular text-[10px] ${
-                  isLibSelected
-                    ? 'text-[var(--sn-accent-contrast)]/85'
-                    : 'text-studio-muted'
-                }`}
-              >
-                {String(lib.trackCount)}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+              {String(lib.trackCount)}
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }

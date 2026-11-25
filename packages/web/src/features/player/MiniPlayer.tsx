@@ -130,7 +130,7 @@ export function MiniPlayer({
   return (
     <footer
       aria-label="Kompakt-Audioplayer"
-      className="sn-mini-player fixed bottom-0 left-0 right-0 min-h-20 z-50 px-3 sm:px-6 flex items-center justify-between gap-3 sm:gap-4"
+      className="sn-mini-player fixed bottom-0 left-0 right-0 min-h-[3.875rem] sm:min-h-20 z-50 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4"
       data-art-tint={artworkTint}
     >
       {/* 2px Top-Edge Mobile Progress Hairline */}
@@ -153,7 +153,7 @@ export function MiniPlayer({
             <button
               type="button"
               onClick={onOpenFullscreen}
-              className="sn-row-btn flex min-w-0 flex-1 items-center gap-3 rounded-xl text-left cursor-pointer group"
+              className="sn-row-btn flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3 rounded-xl text-left cursor-pointer group"
               aria-label={`Vollbildplayer öffnen für ${currentItem.track.title}`}
             >
               <Cover
@@ -166,7 +166,7 @@ export function MiniPlayer({
                 }
                 tint={artworkTint}
                 size="sm"
-                className="w-12 h-12 rounded-[10px] shrink-0 shadow-md group-hover:scale-[1.03] transition-transform"
+                className="w-10 h-10 sm:w-12 sm:h-12 rounded-[10px] shrink-0 shadow-md group-hover:scale-[1.03] transition-transform"
               />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
@@ -371,18 +371,18 @@ export function MiniPlayer({
       ) : (
         /* Calm Standby Player Bar when no track is loaded yet */
         <>
-          <div className="flex items-center gap-3 flex-1 sm:w-1/3 min-w-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 flex-1 sm:w-1/3 min-w-0">
             <img
               src="/sonora-logo.png"
               alt=""
-              className="w-11 h-11 rounded-[10px] object-cover shadow-md border border-[var(--sn-border-subtle)] shrink-0"
+              className="w-9 h-9 sm:w-11 sm:h-11 rounded-[10px] object-cover shadow-md border border-[var(--sn-border-subtle)] shrink-0"
             />
             <div className="min-w-0">
-              <h4 className="font-semibold text-[var(--sn-text-primary)] text-[13px] truncate">
+              <h4 className="font-semibold text-[var(--sn-text-primary)] text-[12px] sm:text-[13px] truncate">
                 Bereit für Wiedergabe
               </h4>
-              <p className="text-[12px] text-[var(--sn-text-muted)] truncate">
-                Wähle ein Album oder einen Titel zum Abspielen
+              <p className="text-[11px] sm:text-[12px] text-[var(--sn-text-muted)] truncate">
+                Wähle ein Album oder einen Titel
               </p>
             </div>
           </div>
@@ -409,19 +409,24 @@ export function MiniPlayer({
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2 sm:w-1/3">
+          <div className="flex items-center justify-end gap-2 sm:w-1/3 shrink-0">
             <button
               type="button"
               onClick={onOpenSignalPath}
-              className="inline-flex items-center gap-1.5 rounded-full border sn-hires-badge px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-full border sn-hires-badge px-2.5 sm:px-3 py-1 sm:py-1.5 text-[10px] sm:text-[11px] font-bold uppercase tracking-wide cursor-pointer"
             >
               <WaveIcon className="w-3.5 h-3.5" />
-              <span>
+              <span className="hidden sm:inline">
                 {streamFormat === 'raw'
                   ? 'Lossless bereit'
                   : streamFormat === 'opus'
                     ? 'Opus 512K'
                     : `${streamFormat.toUpperCase()} 320K`}
+              </span>
+              <span className="sm:hidden">
+                {streamFormat === 'raw'
+                  ? 'Lossless'
+                  : streamFormat.toUpperCase()}
               </span>
             </button>
           </div>
