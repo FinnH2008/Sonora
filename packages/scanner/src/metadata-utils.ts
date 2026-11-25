@@ -988,6 +988,7 @@ export async function readSafeBinaryFile(
 export interface FolderEntryIndex {
   lowerSet: Set<string>;
   lowerToActual: Map<string, string>;
+  dirLowerToActual: Map<string, string>;
 }
 
 /**
@@ -1009,6 +1010,7 @@ export async function getCachedFolderEntries(
   const index: FolderEntryIndex = {
     lowerSet: new Set<string>(),
     lowerToActual: new Map<string, string>(),
+    dirLowerToActual: new Map<string, string>(),
   };
 
   try {
@@ -1019,10 +1021,16 @@ export async function getCachedFolderEntries(
     const entries = await fs.promises.readdir(realDir, { withFileTypes: true });
     entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
+      const lower = entry.name.toLowerCase();
+      if (entry.isDirectory()) {
+        if (!index.dirLowerToActual.has(lower)) {
+          index.dirLowerToActual.set(lower, entry.name);
+        }
+        continue;
+      }
       if (!entry.isFile() && !entry.isSymbolicLink()) {
         continue;
       }
-      const lower = entry.name.toLowerCase();
       if (!index.lowerSet.has(lower)) {
         index.lowerSet.add(lower);
         index.lowerToActual.set(lower, entry.name);

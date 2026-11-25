@@ -20,6 +20,13 @@ const COVER_STEM_RANK: ReadonlyArray<string> = [
   'thumb',
   'default',
 ];
+const COVER_SUBFOLDER_CANDIDATES: ReadonlyArray<string> = [
+  'artwork',
+  'covers',
+  'cover',
+  'scans',
+  'art',
+];
 const COVER_EXT_RANK: Record<string, number> = {
   '.jpg': 0,
   '.jpeg': 1,
@@ -519,24 +526,17 @@ async function resolveFolderCoverCached(options: {
     return folderCoverCache.get(cleanRel) ?? null;
   }
 
-  const candidateDirs: string[] = [cleanRel];
+  const primaryDirs: string[] = [cleanRel];
   if (cleanRel !== '') {
     const parent = path.posix.dirname(cleanRel);
-    candidateDirs.push(parent === '.' ? '' : parent);
+    primaryDirs.push(parent === '.' ? '' : parent);
   }
 
-  let resolvedCover: string | null = null;
-  for (let dirIdx = 0; dirIdx < candidateDirs.length; dirIdx += 1) {
-    const relDir = candidateDirs[dirIdx] ?? '';
-    const folderIndex = await getCachedFolderEntries(
-      mediaRoot,
-      relDir,
-      folderEntriesCache,
-    );
-    if (folderIndex.lowerSet.size === 0) {
-      continue;
-    }
-
+  const tryCandidatesInDir = async (
+    relDir: string,
+    dirIdx: number,
+    folderIndex: FolderEntryIndex,
+  ): Promise<string | null> => {
     const candidates = collectCoverCandidatesFromIndex(
       relDir,
       dirIdx,
@@ -550,25 +550,110 @@ async function resolveFolderCoverCached(options: {
           : path.posix.join(relDir, candidate.name);
       const bytes = await readSafeBinaryFile(mediaRoot, candidateRel);
       if (bytes) {
-        resolvedCover = await cacheCoverImageBytes({
+        const cached = await cacheCoverImageBytes({
           imageBytes: bytes,
           ext: candidate.ext,
           coverCacheDir,
           generatedHashes,
           signal,
         });
+        if (cached) {
+          return cached;
+        }
+      }
+    }
+    return null;
+  };
+
+  let resolvedCover: string | null = null;
+  const loadedDirIndexes: Array<{
+    relDir: string;
+    folderIndex: FolderEntryIndex;
+  }> = [];
+
+  for (let dirIdx = 0; dirIdx < primaryDirs.length; dirIdx += 1) {
+    const relDir = primaryDirs[dirIdx] ?? '';
+    const folderIndex = await getCachedFolderEntries(
+      mediaRoot,
+      relDir,
+      folderEntriesCache,
+    );
+    if (
+      folderIndex.lowerSet.size === 0 &&
+      folderIndex.dirLowerToActual.size === 0
+    ) {
+      continue;
+    }
+    loadedDirIndexes.push({ relDir, folderIndex });
+
+    if (folderIndex.lowerSet.size > 0) {
+      resolvedCover = await tryCandidatesInDir(relDir, dirIdx, folderIndex);
+      if (resolvedCover) {
+        break;
+      }
+    }
+  }
+
+  if (!resolvedCover) {
+    for (const { relDir, folderIndex } of loadedDirIndexes) {
+      for (const subCandidate of COVER_SUBFOLDER_CANDIDATES) {
+        const actualSub = folderIndex.dirLowerToActual.get(subCandidate);
+        if (!actualSub) {
+          continue;
+        }
+        const subRel =
+          relDir === '' ? actualSub : path.posix.join(relDir, actualSub);
+        const subIndex = await getCachedFolderEntries(
+          mediaRoot,
+          subRel,
+          folderEntriesCache,
+        );
+        if (subIndex.lowerSet.size === 0) {
+          continue;
+        }
+        resolvedCover = await tryCandidatesInDir(subRel, 1, subIndex);
         if (resolvedCover) {
           break;
         }
       }
-    }
-    if (resolvedCover) {
-      break;
+      if (resolvedCover) {
+        break;
+      }
     }
   }
 
   folderCoverCache?.set(cleanRel, resolvedCover);
   return resolvedCover;
+}
+
+async function cacheBestEmbeddedCover(options: {
+  embeddedPictures: IPicture[] | undefined;
+  coverCacheDir: string;
+  generatedHashes?: Set<string> | undefined;
+  signal?: AbortSignal | undefined;
+}): Promise<string | null> {
+  const candidates = (options.embeddedPictures ?? [])
+    .filter((pic) => pic.data.byteLength > 0)
+    .sort((a, b) => {
+      const aFront = (a.type ?? '').toLowerCase().includes('front') ? 0 : 1;
+      const bFront = (b.type ?? '').toLowerCase().includes('front') ? 0 : 1;
+      return aFront - bFront;
+    });
+
+  for (const pic of candidates) {
+    const cached = await cacheCoverImageBytes({
+      imageBytes: pic.data,
+      ext: extensionForMime(pic.format),
+      coverCacheDir: options.coverCacheDir,
+      generatedHashes: options.generatedHashes,
+      signal: options.signal,
+    });
+    if (cached) {
+      return cached;
+    }
+  }
+
+  return null;
 }
 
 export async function extractAndCacheCoverArt(options: {
@@ -600,17 +685,16 @@ export async function extractAndCacheCoverArt(options: {
     .replace(/\\/g, '/')
     .replace(/\/+$/, '');
   const cleanRel = normalizedRel === '.' ? '' : normalizedRel;
-  const firstEmbedded = embeddedPictures?.[0];
 
   if (preferEmbeddedArt) {
-    if (firstEmbedded && firstEmbedded.data.byteLength > 0) {
-      return cacheCoverImageBytes({
-        imageBytes: firstEmbedded.data,
-        ext: extensionForMime(firstEmbedded.format),
-        coverCacheDir,
-        generatedHashes,
-        signal,
-      });
+    const embeddedCover = await cacheBestEmbeddedCover({
+      embeddedPictures,
+      coverCacheDir,
+      generatedHashes,
+      signal,
+    });
+    if (embeddedCover) {
+      return embeddedCover;
     }
     return resolveFolderCoverCached({
       mediaRoot,
@@ -638,15 +722,10 @@ export async function extractAndCacheCoverArt(options: {
     return folderCover;
   }
 
-  if (firstEmbedded && firstEmbedded.data.byteLength > 0) {
-    return cacheCoverImageBytes({
-      imageBytes: firstEmbedded.data,
-      ext: extensionForMime(firstEmbedded.format),
-      coverCacheDir,
-      generatedHashes,
-      signal,
-    });
-  }
-
-  return null;
+  return cacheBestEmbeddedCover({
+    embeddedPictures,
+    coverCacheDir,
+    generatedHashes,
+    signal,
+  });
 }

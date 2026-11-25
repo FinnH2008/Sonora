@@ -454,4 +454,213 @@ describe('@sonora/scanner two-phase ingest & enrichment', () => {
       expect(artist.bio).toContain('Scotland');
     }
   });
+
+  it('finds covers inside Artwork/Covers subfolders, handles Unknown Album via recording search, retries secondary releases/4-hop redirects, and does not starve sibling tracks in onlineAlbumCache', async () => {
+    const library = repos.libraries.createLibrary({
+      name: 'Advanced Cover Lookup Library',
+      rootPath: mediaRoot,
+    });
+
+    const pngBytes = createSyntheticPngBuffer();
+
+    // 1. Subfolder cover discovery (Artwork/front.png)
+    const artworkTrackDir = path.join(mediaRoot, 'Bicep', 'Isles');
+    fs.mkdirSync(path.join(artworkTrackDir, 'Artwork'), { recursive: true });
+    fs.writeFileSync(
+      path.join(artworkTrackDir, 'Artwork', 'front.png'),
+      pngBytes,
+    );
+    writeSyntheticAudioFile(path.join(artworkTrackDir, '01 - Atlas.wav'), {
+      title: 'Atlas',
+      artists: ['Bicep'],
+      albumArtist: 'Bicep',
+      album: 'Isles',
+      year: 2021,
+      genres: ['Electronic'],
+      durationMs: 220,
+    });
+
+    // 2. Sibling album tracks where Track 1 has embedded cover (needCover=false, missing year/genres)
+    //    and Track 2 has NO cover (needCover=true) -> must NOT cache cover=null from Track 1!
+    const sharedAlbumDir = path.join(mediaRoot, 'Caribou', 'Suddenly');
+    fs.mkdirSync(sharedAlbumDir, { recursive: true });
+    writeSyntheticAudioFile(path.join(sharedAlbumDir, '01 - Sister.wav'), {
+      title: 'Sister',
+      artists: ['Caribou'],
+      albumArtist: 'Caribou',
+      album: 'Suddenly (Deluxe Edition)',
+      pictureBytes: pngBytes,
+      durationMs: 220,
+    });
+    writeSyntheticAudioFile(
+      path.join(sharedAlbumDir, '02 - Never Come Back.wav'),
+      {
+        title: 'Never Come Back',
+        artists: ['Caribou'],
+        albumArtist: 'Caribou',
+        album: 'Suddenly (Deluxe Edition)',
+        durationMs: 220,
+      },
+    );
+
+    // 3. Loose track with Unknown Album -> recording search fallback
+    writeSyntheticAudioFile(
+      path.join(mediaRoot, 'Loose', 'Aphex Twin - Alberto Balsalm.wav'),
+      {
+        title: 'Alberto Balsalm',
+        artists: ['Aphex Twin'],
+        album: 'Unknown Album',
+        durationMs: 220,
+      },
+    );
+
+    repos.settings.setSetting('metadata.lookup_enabled', true, null);
+    await scanLibrary(repos, library.id, {
+      coverCacheDir,
+      enrichInline: false,
+    });
+
+    const fakeFetch: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+
+      if (url.includes('/ws/2/release/')) {
+        if (url.includes(encodeURIComponent('Deluxe Edition'))) {
+          return new Response(JSON.stringify({ releases: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.includes('Suddenly')) {
+          return new Response(
+            JSON.stringify({
+              releases: [
+                {
+                  id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
+                  title: 'Suddenly',
+                  status: 'Official',
+                  date: '2020-02-28',
+                  score: 100,
+                  'release-group': {
+                    id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1',
+                    'primary-type': 'Album',
+                  },
+                  tags: [{ name: 'electronic', count: 5 }],
+                },
+                {
+                  id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2',
+                  title: 'Suddenly',
+                  status: 'Official',
+                  score: 95,
+                  'release-group': {
+                    id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2',
+                  },
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+      }
+
+      if (url.includes('/ws/2/recording/') && url.includes('Alberto')) {
+        return new Response(
+          JSON.stringify({
+            recordings: [
+              {
+                id: 'rec-1',
+                title: 'Alberto Balsalm',
+                score: 98,
+                releases: [
+                  {
+                    id: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1',
+                    title: '...I Care Because You Do',
+                    status: 'Official',
+                    date: '1995-04-24',
+                    'release-group': {
+                      id: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1',
+                      'primary-type': 'Album',
+                    },
+                  },
+                ],
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+
+      if (url.includes('/ws/2/artist/')) {
+        return new Response(JSON.stringify({ artists: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      // First release & release-group lack art (404), second release-group succeeds via 4-hop redirect
+      if (
+        url.endsWith('/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1/front-500') ||
+        url.endsWith('/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1/front-500') ||
+        url.endsWith('/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2/front-500') ||
+        url.endsWith('/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1/front') ||
+        url.endsWith('/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1/front')
+      ) {
+        return new Response('Not Found', { status: 404 });
+      }
+      if (url.endsWith('/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2/front-500')) {
+        return new Response(null, {
+          status: 307,
+          headers: {
+            Location: 'https://archive.org/download/mbid-step1/front-500.png',
+          },
+        });
+      }
+      if (url === 'https://archive.org/download/mbid-step1/front-500.png') {
+        return new Response(null, {
+          status: 302,
+          headers: {
+            Location: 'https://archive.org/serve/mbid-step2/front-500.png',
+          },
+        });
+      }
+      if (url === 'https://archive.org/serve/mbid-step2/front-500.png') {
+        return new Response(null, {
+          status: 302,
+          headers: {
+            Location: 'https://ia800100.us.archive.org/items/front-500.png',
+          },
+        });
+      }
+      if (
+        url === 'https://ia800100.us.archive.org/items/front-500.png' ||
+        url.endsWith('/cccccccc-cccc-4ccc-8ccc-ccccccccccc1/front-500')
+      ) {
+        return new Response(new Uint8Array(pngBytes), {
+          status: 200,
+          headers: { 'Content-Type': 'image/png' },
+        });
+      }
+
+      return new Response('Not Found', { status: 404 });
+    };
+
+    await enrichPendingTracksInline({
+      db,
+      repos,
+      libraryId: library.id,
+      coverCacheDir,
+      onlineLookupFetch: fakeFetch,
+      onlineLookupMinIntervalMs: 0,
+    });
+
+    const tracks = repos.catalog.listActiveTracks({ libraryId: library.id });
+    const atlas = tracks.find((t) => t.title === 'Atlas');
+    const sister = tracks.find((t) => t.title === 'Sister');
+    const neverComeBack = tracks.find((t) => t.title === 'Never Come Back');
+    const alberto = tracks.find((t) => t.title === 'Alberto Balsalm');
+
+    expect(atlas?.coverArtPath).not.toBeNull();
+    expect(sister?.coverArtPath).not.toBeNull();
+    expect(neverComeBack?.coverArtPath).not.toBeNull();
+    expect(alberto?.coverArtPath).not.toBeNull();
+  });
 });

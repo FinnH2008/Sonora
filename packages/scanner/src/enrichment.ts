@@ -32,6 +32,7 @@ import {
 } from './metadata-utils.js';
 import {
   createOnlineMetadataClient,
+  type OnlineCoverArtResult,
   type OnlineMetadataClient,
   type OnlineReleaseLookupResult,
   readBooleanSetting,
@@ -73,6 +74,11 @@ export interface CreateEnrichmentRunCachesOptions {
   onlineLookupMinIntervalMs?: number | undefined;
 }
 
+export interface CachedOnlineAlbumEntry {
+  promise: Promise<OnlineReleaseLookupResult | null>;
+  coverRequested: boolean;
+}
+
 export interface EnrichmentRunCaches {
   folderEntriesCache: Map<string, FolderEntryIndex>;
   folderSidecarCache: Map<string, FolderSidecarMetadata>;
@@ -84,7 +90,8 @@ export interface EnrichmentRunCaches {
   preferEmbeddedArt: boolean;
   onlineLookupEnabled: boolean;
   onlineClient: OnlineMetadataClient;
-  onlineAlbumCache: Map<string, Promise<OnlineReleaseLookupResult | null>>;
+  onlineAlbumCache: Map<string, CachedOnlineAlbumEntry>;
+  onlineAlbumCoverCache: Map<string, Promise<OnlineCoverArtResult | null>>;
   onlineArtistCache: Map<string, Promise<string | null>>;
 }
 
@@ -122,9 +129,10 @@ export function createEnrichmentRunCaches(
     preferEmbeddedArt,
     onlineLookupEnabled,
     onlineClient,
-    onlineAlbumCache: new Map<
+    onlineAlbumCache: new Map<string, CachedOnlineAlbumEntry>(),
+    onlineAlbumCoverCache: new Map<
       string,
-      Promise<OnlineReleaseLookupResult | null>
+      Promise<OnlineCoverArtResult | null>
     >(),
     onlineArtistCache: new Map<string, Promise<string | null>>(),
   };
@@ -433,23 +441,28 @@ async function prepareTrackEnrichment(
     const needReleaseLookup = needCover || resolvedYear === null || needGenres;
 
     if (needReleaseLookup) {
-      const albumKey = `${albumArtistName.toLowerCase()}::${resolvedAlbumTitle.toLowerCase()}::${resolvedAlbumMbid ?? ''}`;
-      let albumPromise = caches.onlineAlbumCache.get(albumKey);
-      if (!albumPromise) {
-        albumPromise = caches.onlineClient
+      const albumKey =
+        resolvedAlbumTitle === 'Unknown Album'
+          ? `${albumArtistName.toLowerCase()}::track::${resolvedTrackTitle.toLowerCase()}`
+          : `${albumArtistName.toLowerCase()}::${resolvedAlbumTitle.toLowerCase()}::${resolvedAlbumMbid ?? ''}`;
+      let albumEntry = caches.onlineAlbumCache.get(albumKey);
+      if (!albumEntry) {
+        const promise = caches.onlineClient
           .lookupReleaseMetadata({
             artistName: albumArtistName,
             albumTitle: resolvedAlbumTitle,
+            trackTitle: resolvedTrackTitle,
             existingAlbumMbid: resolvedAlbumMbid,
             existingReleaseGroupId: resolvedAlbumReleaseGroupId,
             needCover,
             signal,
           })
           .catch(() => null);
-        caches.onlineAlbumCache.set(albumKey, albumPromise);
+        albumEntry = { promise, coverRequested: needCover };
+        caches.onlineAlbumCache.set(albumKey, albumEntry);
       }
 
-      const onlineRelease = await albumPromise;
+      const onlineRelease = await albumEntry.promise;
       if (onlineRelease) {
         resolvedAlbumMbid = resolvedAlbumMbid ?? onlineRelease.albumMbid;
         resolvedAlbumReleaseGroupId =
@@ -467,10 +480,32 @@ async function prepareTrackEnrichment(
         if (releaseType === 'album' && onlineRelease.releaseType !== null) {
           releaseType = onlineRelease.releaseType;
         }
-        if (needCover && onlineRelease.cover) {
+        let onlineCover = onlineRelease.cover;
+        if (
+          needCover &&
+          !onlineCover &&
+          !albumEntry.coverRequested &&
+          (resolvedAlbumMbid || resolvedAlbumReleaseGroupId)
+        ) {
+          const coverCacheKey = `${resolvedAlbumMbid ?? ''}::${resolvedAlbumReleaseGroupId ?? ''}`;
+          let coverPromise = caches.onlineAlbumCoverCache.get(coverCacheKey);
+          if (!coverPromise) {
+            coverPromise = caches.onlineClient
+              .fetchCoverForRelease({
+                albumMbid: resolvedAlbumMbid,
+                releaseGroupId: resolvedAlbumReleaseGroupId,
+                candidateTargets: onlineRelease.coverTargets,
+                signal,
+              })
+              .catch(() => null);
+            caches.onlineAlbumCoverCache.set(coverCacheKey, coverPromise);
+          }
+          onlineCover = await coverPromise;
+        }
+        if (needCover && onlineCover) {
           resolvedCoverPath = await cacheCoverImageBytes({
-            imageBytes: onlineRelease.cover.imageBytes,
-            ext: onlineRelease.cover.ext,
+            imageBytes: onlineCover.imageBytes,
+            ext: onlineCover.ext,
             coverCacheDir,
             generatedHashes: caches.generatedHashes,
             signal,

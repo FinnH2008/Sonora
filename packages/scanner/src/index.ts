@@ -17,7 +17,9 @@ export {
   type EnrichmentStatusSnapshot,
 } from './enrichment.js';
 export {
+  type CoverArtTarget,
   createOnlineMetadataClient,
+  type FetchCoverForReleaseParams,
   type LookupArtistBioParams,
   type LookupReleaseMetadataParams,
   type OnlineCoverArtResult,
