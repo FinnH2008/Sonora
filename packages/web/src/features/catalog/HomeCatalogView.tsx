@@ -444,7 +444,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
 
       {isLoading && tracks.length === 0 && albums.length === 0 ? (
         <div className="space-y-6">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-6">
+          <div className="sn-grid-cards">
             <Skeleton className="aspect-square w-full rounded-xl" />
             <Skeleton className="aspect-square w-full rounded-xl" />
             <Skeleton className="aspect-square w-full rounded-xl" />
@@ -459,7 +459,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
         <section className="space-y-4">
           <SectionHeader title="Weiterspielen" />
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-6">
+          <div className="sn-grid-cards">
             {resumeCards.map((card, cardIdx) => {
               const handleActivateCard = () => {
                 if (card.isActiveTrack) {
@@ -642,7 +642,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
             eyebrow="Audio-DNA Kuratierung"
             title="Stimmungs-Stationen"
           />
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="sn-grid-tiles">
             {moodHubs.map((hub) => {
               const tint = resolveArtworkTintFromString(hub.label);
               return (
@@ -691,7 +691,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
       {decades.length > 0 ? (
         <section className="space-y-4">
           <SectionHeader eyebrow="Ära-Radio" title="Dekaden-Zeitreise" />
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
+          <div className="sn-grid-compact">
             {decades.map((dec) => {
               const isBusy = activeDecadeLoading === dec.decade;
               return (
@@ -806,7 +806,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                 : undefined
             }
           />
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="sn-grid-tiles">
             {curatedCollections.slice(0, 6).map((col) => (
               <button
                 key={col.id}

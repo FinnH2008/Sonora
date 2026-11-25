@@ -82,7 +82,7 @@ export function FolderBrowserView(props: CatalogSharedProps) {
       ) : foldersQuery.isLoading ? (
         <div className="space-y-3">
           <Skeleton className="h-12 w-full" />
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="sn-grid-tiles gap-3">
             <Skeleton className="h-20 w-full rounded-xl" />
             <Skeleton className="h-20 w-full rounded-xl" />
             <Skeleton className="h-20 w-full rounded-xl" />
@@ -189,7 +189,7 @@ export function FolderBrowserView(props: CatalogSharedProps) {
               <h2 className="sn-headline">
                 Unterordner ({String(data.directories.length)})
               </h2>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="sn-grid-tiles gap-3">
                 {data.directories.map((dir) => (
                   <button
                     key={dir.relativePath}

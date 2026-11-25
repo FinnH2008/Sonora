@@ -1321,7 +1321,7 @@ function StudioShellFrame({
         <main
           className={`${
             isSidebarCollapsed ? 'lg:ml-20' : 'lg:ml-[264px]'
-          } sn-main-scroll flex-1 px-5 sm:px-10 py-6 max-w-[1600px] w-full transition-[margin-left] duration-300 ease-out`}
+          } sn-main-scroll flex-1 min-w-0 px-5 sm:px-10 py-6 w-full transition-[margin-left] duration-300 ease-out`}
         >
           {/* Mobile library sub-navigation (only inside Mediathek sections, excluding Playlists which has its own mobile tab) */}
           {isLibraryNavActive && activeNav !== 'playlists' ? (

@@ -858,7 +858,7 @@ export function AlbumsView(
           }}
         />
       ) : isLoadingState ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-6">
+        <div className="sn-grid-cards">
           <Skeleton className="aspect-square w-full rounded-xl" />
           <Skeleton className="aspect-square w-full rounded-xl" />
           <Skeleton className="aspect-square w-full rounded-xl" />
@@ -894,7 +894,7 @@ export function AlbumsView(
           }
         />
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-6">
+        <div className="sn-grid-cards">
           {displayedAlbums.map((album, idx) => {
             const displayTitle = localizeCatalogLabel(album.title);
             const tint = resolveArtworkTintFromString(displayTitle);

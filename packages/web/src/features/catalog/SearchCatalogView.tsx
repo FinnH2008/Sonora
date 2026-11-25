@@ -131,7 +131,7 @@ export function SearchCatalogView(
                 eyebrow="Nach Stimmung hören"
                 title="Stimmungs-Stationen"
               />
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="sn-grid-tiles">
                 {moodHubs.map((hub) => {
                   const tint = resolveArtworkTintFromString(hub.label);
                   return (
@@ -183,7 +183,7 @@ export function SearchCatalogView(
                 eyebrow="Nach Musikrichtung entdecken"
                 title="Genre-Stationen"
               />
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+              <div className="sn-grid-compact gap-4">
                 {displayedGenres.map((genre) => {
                   const tint = resolveArtworkTintFromString(genre.name);
                   const isBusy = activeGenreIdLoading === genre.id;
@@ -329,7 +329,7 @@ export function SearchCatalogView(
               {results.albums.length === 0 ? (
                 <p className="sn-text-muted text-xs">Keine passenden Alben.</p>
               ) : (
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="sn-grid-tiles gap-3">
                   {results.albums.map((al) => {
                     const displayTitle = localizeCatalogLabel(al.title);
                     return (
@@ -380,7 +380,7 @@ export function SearchCatalogView(
                   Keine passenden Künstler.
                 </p>
               ) : (
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="sn-grid-tiles gap-3">
                   {results.artists.map((ar) => {
                     const displayName = localizeCatalogLabel(ar.name);
                     return (

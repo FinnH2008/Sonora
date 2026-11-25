@@ -788,7 +788,7 @@ export function CollectionsView(props: CollectionsViewProps) {
                 <SectionHeader
                   title={`Alben (${String(albumEntries.length)})`}
                 />
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-6">
+                <div className="sn-grid-cards">
                   {albumEntries.map((entry) => {
                     const al = entry.album;
                     if (!al) return null;
@@ -876,7 +876,7 @@ export function CollectionsView(props: CollectionsViewProps) {
                 <SectionHeader
                   title={`Künstler (${String(artistEntries.length)})`}
                 />
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-6">
+                <div className="sn-grid-tiles gap-5">
                   {artistEntries.map((entry) => {
                     const ar = entry.artist;
                     if (!ar) return null;
@@ -1155,7 +1155,7 @@ export function CollectionsView(props: CollectionsViewProps) {
           }}
         />
       ) : collectionsQuery.isLoading ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-6">
+        <div className="sn-grid-cards">
           <Skeleton className="aspect-square w-full rounded-2xl" />
           <Skeleton className="aspect-square w-full rounded-2xl" />
           <Skeleton className="aspect-square w-full rounded-2xl" />
@@ -1173,7 +1173,7 @@ export function CollectionsView(props: CollectionsViewProps) {
           }}
         />
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-6">
+        <div className="sn-grid-cards">
           {collections.map((col, idx) => (
             <div
               key={col.id}

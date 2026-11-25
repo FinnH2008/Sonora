@@ -415,7 +415,7 @@ export function ArtistsView(
         {discographySections.map((section) => (
           <section key={section.id} className="space-y-4">
             <SectionHeader title={section.title} />
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-6">
+            <div className="sn-grid-cards">
               {section.items.map((al) => {
                 const displayAlbumTitle = localizeCatalogLabel(al.title);
                 return (
@@ -463,7 +463,7 @@ export function ArtistsView(
               eyebrow="Klangverwandtschaft"
               title="Ähnliche Künstler"
             />
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-6">
+            <div className="sn-grid-artists">
               {similarItems.map((item) => {
                 const simName = localizeCatalogLabel(item.artist.name);
                 return (
@@ -616,7 +616,7 @@ export function ArtistsView(
           }}
         />
       ) : isLoadingState ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-7">
+        <div className="sn-grid-artists gap-7">
           <Skeleton className="aspect-square w-full rounded-full" />
           <Skeleton className="aspect-square w-full rounded-full" />
           <Skeleton className="aspect-square w-full rounded-full" />
@@ -652,7 +652,7 @@ export function ArtistsView(
           }
         />
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-7">
+        <div className="sn-grid-artists gap-7">
           {displayedArtists.map((artist, idx) => {
             const counts = countsByArtistId.get(artist.id);
             const subtitleParts: string[] = [];
