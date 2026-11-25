@@ -328,10 +328,10 @@ export function HomeCatalogView(props: CatalogSharedProps) {
       {/* Calm Spotlight Hero Card */}
       {heroTrack ? (
         <section
-          className="sn-hero p-5 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-6"
+          className="sn-hero p-4 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4 sm:gap-6"
           data-art-tint={heroTint}
         >
-          <div className="flex flex-col sm:flex-row sm:items-center gap-5 min-w-0 flex-1">
+          <div className="flex flex-row items-center gap-3.5 sm:gap-5 min-w-0 flex-1">
             <Cover
               title={localizeCatalogLabel(
                 heroMeta?.albumTitle ?? heroTrack.title,
@@ -349,12 +349,12 @@ export function HomeCatalogView(props: CatalogSharedProps) {
               }
               tint={heroTint}
               size="lg"
-              className="w-28 h-28 sm:w-36 sm:h-36 rounded-2xl shadow-2xl shrink-0"
+              className="w-20 h-20 sm:w-36 sm:h-36 rounded-xl sm:rounded-2xl shadow-2xl shrink-0"
             />
-            <div className="space-y-1.5 min-w-0">
+            <div className="space-y-1 sm:space-y-1.5 min-w-0 flex-1">
               <span className="sn-eyebrow">Heute im Fokus</span>
               <h2 className="sn-title truncate">{heroTrack.title}</h2>
-              <p className="sn-body truncate">
+              <p className="sn-body truncate text-sm sm:text-[0.9375rem]">
                 {localizeCatalogLabel(
                   heroMeta?.artistCredit ?? 'Sonora Künstler',
                 )}{' '}
@@ -363,7 +363,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0">
             <Button
               variant="primary"
               onClick={() => {

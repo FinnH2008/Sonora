@@ -345,7 +345,7 @@ export function AlbumsView(
 
         {/* Editorial Album Detail Hero with Artwork-Tinted Gradient Backdrop */}
         <section
-          className="sn-hero p-6 sm:p-8 flex flex-col sm:flex-row items-start sm:items-end gap-6 sm:gap-8"
+          className="sn-hero p-4 sm:p-8 flex flex-col sm:flex-row items-center sm:items-end gap-4 sm:gap-8"
           data-art-tint={tint}
         >
           <Cover
@@ -356,11 +356,11 @@ export function AlbumsView(
             }
             tint={tint}
             size="lg"
-            className="w-48 h-48 sm:w-60 sm:h-60 rounded-2xl shadow-2xl shadow-black/65 shrink-0"
+            className="w-44 h-44 sm:w-60 sm:h-60 rounded-2xl shadow-2xl shadow-black/65 shrink-0 mx-auto sm:mx-0"
           />
 
-          <div className="space-y-3 flex-1 min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="space-y-2.5 sm:space-y-3 w-full flex-1 min-w-0 text-center sm:text-left">
+            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5 sm:gap-2">
               <span className="sn-chip sn-chip--accent">
                 {releaseTypeLabel}
               </span>
@@ -381,7 +381,7 @@ export function AlbumsView(
               <h1 className="sn-text-primary text-2xl sm:text-4xl font-bold tracking-tight">
                 {displayAlbumTitle}
               </h1>
-              <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-lg sm:text-xl font-semibold text-brand">
+              <div className="mt-1 flex flex-wrap items-center justify-center sm:justify-start gap-x-1.5 gap-y-0.5 text-base sm:text-xl font-semibold text-brand">
                 {artists.length > 0 ? (
                   artists.map((artistCredit, idx) => (
                     <span
@@ -408,88 +408,94 @@ export function AlbumsView(
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5 pt-2">
-              <Button
-                variant="primary"
-                disabled={tracks.length === 0}
-                onClick={() => {
-                  player.playTrackList(tracks, 0, metaByTrackId);
-                }}
-              >
-                <PlayIcon className="w-3.5 h-3.5 shrink-0" />
-                <span>Abspielen</span>
-              </Button>
+            <div className="space-y-2 pt-1 sm:pt-2">
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5">
+                <Button
+                  variant="primary"
+                  disabled={tracks.length === 0}
+                  onClick={() => {
+                    player.playTrackList(tracks, 0, metaByTrackId);
+                  }}
+                >
+                  <PlayIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span>Abspielen</span>
+                </Button>
 
-              <Button
-                variant="secondary"
-                disabled={tracks.length === 0}
-                onClick={() => {
-                  const shuffled = [...tracks].sort(() => Math.random() - 0.5);
-                  player.playTrackList(shuffled, 0, metaByTrackId);
-                }}
-              >
-                <ShuffleIcon className="w-4 h-4 shrink-0" />
-                <span>Zufall</span>
-              </Button>
+                <Button
+                  variant="secondary"
+                  disabled={tracks.length === 0}
+                  onClick={() => {
+                    const shuffled = [...tracks].sort(
+                      () => Math.random() - 0.5,
+                    );
+                    player.playTrackList(shuffled, 0, metaByTrackId);
+                  }}
+                >
+                  <ShuffleIcon className="w-4 h-4 shrink-0" />
+                  <span>Zufall</span>
+                </Button>
+              </div>
 
-              <Button
-                variant="secondary"
-                disabled={tracks.length === 0}
-                onClick={() => {
-                  player.enqueueMany(tracks, metaByTrackId);
-                }}
-              >
-                <QueueListIcon className="w-4 h-4 shrink-0" />
-                <span>Einreihen</span>
-              </Button>
+              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                <Button
+                  variant="secondary"
+                  disabled={tracks.length === 0}
+                  onClick={() => {
+                    player.enqueueMany(tracks, metaByTrackId);
+                  }}
+                >
+                  <QueueListIcon className="w-4 h-4 shrink-0" />
+                  <span>Einreihen</span>
+                </Button>
 
-              <Button
-                variant="secondary"
-                disabled={tracks.length === 0}
-                onClick={() => {
-                  void handleStartAlbumRadio(album);
-                }}
-              >
-                <RadioIcon className="w-4 h-4 shrink-0" />
-                <span>Album-Radio</span>
-              </Button>
+                <Button
+                  variant="secondary"
+                  disabled={tracks.length === 0}
+                  onClick={() => {
+                    void handleStartAlbumRadio(album);
+                  }}
+                >
+                  <RadioIcon className="w-4 h-4 shrink-0" />
+                  <span>Album-Radio</span>
+                </Button>
 
-              <Button
-                variant="secondary"
-                disabled={tracks.length === 0 || isSavingAlbumOffline}
-                onClick={() => {
-                  void handleSaveAlbumOffline(album, tracks);
-                }}
-              >
-                <CheckCircleIcon className="w-4 h-4 shrink-0" />
-                <span>
-                  {isSavingAlbumOffline
-                    ? 'Speichere offline…'
-                    : 'Offline speichern'}
-                </span>
-              </Button>
+                <Button
+                  variant="secondary"
+                  disabled={tracks.length === 0 || isSavingAlbumOffline}
+                  onClick={() => {
+                    void handleSaveAlbumOffline(album, tracks);
+                  }}
+                >
+                  <CheckCircleIcon className="w-4 h-4 shrink-0" />
+                  <span>
+                    {isSavingAlbumOffline
+                      ? 'Speichere offline…'
+                      : 'Offline speichern'}
+                  </span>
+                </Button>
 
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  props.onToggleFavorite('album', album.id);
-                }}
-              >
-                <HeartIcon filled={isFav} className="w-4 h-4 shrink-0" />
-                <span>{isFav ? 'In Mediathek' : '+ Mediathek'}</span>
-              </Button>
-
-              {props.isAdmin ? (
                 <Button
                   variant="secondary"
                   onClick={() => {
-                    setMetadataTarget({ kind: 'album', album });
+                    props.onToggleFavorite('album', album.id);
                   }}
                 >
-                  <EditIcon className="w-4 h-4 shrink-0" />
-                  <span>Metadaten bearbeiten</span>
+                  <HeartIcon filled={isFav} className="w-4 h-4 shrink-0" />
+                  <span>{isFav ? 'In Mediathek' : '+ Mediathek'}</span>
                 </Button>
-              ) : null}
+
+                {props.isAdmin ? (
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      setMetadataTarget({ kind: 'album', album });
+                    }}
+                  >
+                    <EditIcon className="w-4 h-4 shrink-0" />
+                    <span>Metadaten bearbeiten</span>
+                  </Button>
+                ) : null}
+              </div>
             </div>
           </div>
         </section>

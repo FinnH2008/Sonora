@@ -323,16 +323,16 @@ export function FullscreenPlayer({
       </div>
 
       {/* Unified Glass Top Header with Single Signal Path Pill */}
-      <header className="relative z-10 flex flex-wrap items-center justify-between gap-3 px-4 sm:px-10 py-2.5 sm:h-16 shrink-0 border-b border-[var(--sn-border-subtle)]">
-        <div className="flex items-center gap-2.5">
+      <header className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 px-3 sm:px-10 py-2 sm:h-16 shrink-0 border-b border-[var(--sn-border-subtle)]">
+        <div className="flex items-center justify-between sm:justify-start gap-2.5 w-full sm:w-auto">
           <button
             type="button"
             aria-label="Vollbild minimieren"
             onClick={onClose}
-            className="sn-topbar-dock inline-flex items-center gap-2 px-3.5 py-2 rounded-full hover:bg-white/[0.12] active:scale-95 text-xs font-semibold text-[var(--sn-text-primary)] transition-all cursor-pointer"
+            className="sn-topbar-dock inline-flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-full hover:bg-white/[0.12] active:scale-95 text-xs font-semibold text-[var(--sn-text-primary)] transition-all cursor-pointer"
           >
             <ChevronDownIcon className="w-4 h-4 text-[var(--sn-text-muted)]" />
-            <span>Minimieren</span>
+            <span className="hidden sm:inline">Minimieren</span>
           </button>
 
           <button
@@ -407,7 +407,7 @@ export function FullscreenPlayer({
 
       {/* Compact Mobile Transport Bar when side panel is active on <lg screens */}
       {stage.hasSidePanel ? (
-        <div className="relative z-10 flex lg:hidden items-center justify-between gap-3 px-4 py-2.5 border-b border-[var(--sn-border-subtle)] bg-[var(--sn-bg-glass)]">
+        <div className="relative z-10 flex lg:hidden items-center justify-between gap-3 px-4 py-2 border-b border-[var(--sn-border-subtle)] bg-[var(--sn-bg-glass)]">
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <Cover
               title={currentItem.track.title}
@@ -438,7 +438,7 @@ export function FullscreenPlayer({
               type="button"
               aria-label={isPlaying ? 'Pause' : 'Wiedergabe'}
               onClick={onTogglePlayPause}
-              className="min-h-11 min-w-11 rounded-full bg-[var(--sn-text-primary)] text-[var(--sn-bg-canvas)] flex items-center justify-center shadow cursor-pointer"
+              className="min-h-10 min-w-10 rounded-full bg-[var(--sn-text-primary)] text-[var(--sn-bg-canvas)] flex items-center justify-center shadow cursor-pointer"
             >
               {isPlaying ? (
                 <PauseIcon className="w-4 h-4" />
@@ -454,11 +454,11 @@ export function FullscreenPlayer({
       ) : null}
 
       {/* Main Split-Stage Viewport */}
-      <div className="relative z-10 flex-1 overflow-y-auto px-5 sm:px-10 py-6 sm:py-8">
+      <div className="relative z-10 flex-1 overflow-y-auto px-4 sm:px-10 py-3 sm:py-8">
         <div
-          className={`mx-auto w-full max-w-6xl min-h-[calc(100dvh-8.5rem)] items-center ${
+          className={`mx-auto w-full max-w-6xl min-h-[calc(100dvh-10rem)] sm:min-h-[calc(100dvh-8.5rem)] items-center ${
             stage.hasSidePanel
-              ? 'grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12'
+              ? 'grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-12'
               : 'flex flex-col justify-center max-w-xl'
           }`}
         >
@@ -468,16 +468,16 @@ export function FullscreenPlayer({
               stage.hasSidePanel
                 ? 'hidden lg:flex lg:col-span-5'
                 : 'flex w-full'
-            } flex-col justify-center space-y-5`}
+            } flex-col justify-center space-y-3.5 sm:space-y-5`}
           >
             {/* Switchable Artwork / Vinyl Turntable / Live Spectrum Stage */}
-            <div className="flex flex-col items-center justify-center gap-3">
+            <div className="flex flex-col items-center justify-center gap-2.5 sm:gap-3">
               <div
                 className={`relative ${
                   stage.hasSidePanel
-                    ? 'w-64 h-64 xl:w-80 xl:h-80'
-                    : 'w-64 h-64 sm:w-80 sm:h-80 lg:w-96 lg:h-96'
-                } rounded-[28px] overflow-hidden shadow-[0_28px_80px_rgba(0,0,0,0.48)] ring-1 ring-[var(--sn-border-strong)] transition-all duration-500 ease-out ${
+                    ? 'w-56 h-56 xl:w-80 xl:h-80'
+                    : 'w-56 h-56 sm:w-80 sm:h-80 lg:w-96 lg:h-96'
+                } rounded-[24px] sm:rounded-[28px] overflow-hidden shadow-[0_28px_80px_rgba(0,0,0,0.48)] ring-1 ring-[var(--sn-border-strong)] transition-all duration-500 ease-out ${
                   stageViewMode === 'cover' && !isPlaying
                     ? 'scale-[0.94] opacity-85'
                     : 'scale-100'
@@ -528,12 +528,12 @@ export function FullscreenPlayer({
             </div>
 
             {/* Track Identity & Favorite */}
-            <div className="flex items-start justify-between gap-4 pt-1">
+            <div className="flex items-start justify-between gap-3 sm:gap-4 pt-0.5 sm:pt-1">
               <div className="min-w-0 flex-1">
-                <h2 className="text-2xl sm:text-3xl font-bold text-[var(--sn-text-primary)] tracking-tight truncate">
+                <h2 className="text-xl sm:text-3xl font-bold text-[var(--sn-text-primary)] tracking-tight truncate">
                   {currentItem.track.title}
                 </h2>
-                <p className="text-base sm:text-lg font-medium text-[var(--sn-text-secondary)] truncate mt-0.5">
+                <p className="text-sm sm:text-lg font-medium text-[var(--sn-text-secondary)] truncate mt-0.5">
                   {currentItem.artistCredit ?? 'Künstler'}
                   {currentItem.albumTitle ? ` — ${currentItem.albumTitle}` : ''}
                 </p>
@@ -550,7 +550,7 @@ export function FullscreenPlayer({
                 onClick={() => {
                   onToggleFavoriteTrack(currentItem.track.id);
                 }}
-                className={`min-h-11 min-w-11 p-2.5 rounded-full transition shrink-0 flex items-center justify-center cursor-pointer ${
+                className={`min-h-10 min-w-10 sm:min-h-11 sm:min-w-11 p-2 sm:p-2.5 rounded-full transition shrink-0 flex items-center justify-center cursor-pointer ${
                   isCurrentStarred
                     ? 'bg-brand text-[var(--sn-accent-contrast)] shadow-lg shadow-brand/30'
                     : 'sn-topbar-dock text-[var(--sn-text-muted)] hover:text-[var(--sn-text-primary)]'
@@ -561,7 +561,7 @@ export function FullscreenPlayer({
             </div>
 
             {/* Interactive 64-Bin Waveform Seekbar */}
-            <div className="space-y-1.5">
+            <div className="space-y-1 sm:space-y-1.5">
               <WaveformSeekbar
                 positionSec={positionSec}
                 durationSec={durationSec}
@@ -575,7 +575,7 @@ export function FullscreenPlayer({
             </div>
 
             {/* 5-Button Transport Row */}
-            <div className="flex items-center justify-between px-2">
+            <div className="flex items-center justify-between px-1 sm:px-2">
               <IconButton
                 label="Zufallswiedergabe umschalten"
                 active={queue.shuffle}
@@ -585,24 +585,24 @@ export function FullscreenPlayer({
               </IconButton>
 
               <IconButton label="Vorheriger Titel" onClick={onPrevTrack}>
-                <SkipBackIcon className="w-8 h-8" />
+                <SkipBackIcon className="w-7 h-7 sm:w-8 sm:h-8" />
               </IconButton>
 
               <button
                 type="button"
                 aria-label={isPlaying ? 'Pause' : 'Wiedergabe'}
                 onClick={onTogglePlayPause}
-                className="w-16 h-16 rounded-full bg-[var(--sn-text-primary)] text-[var(--sn-bg-canvas)] hover:scale-105 active:scale-95 transition flex items-center justify-center shadow-2xl cursor-pointer"
+                className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[var(--sn-text-primary)] text-[var(--sn-bg-canvas)] hover:scale-105 active:scale-95 transition flex items-center justify-center shadow-2xl cursor-pointer"
               >
                 {isPlaying ? (
-                  <PauseIcon className="w-7 h-7" />
+                  <PauseIcon className="w-6 h-6 sm:w-7 sm:h-7" />
                 ) : (
-                  <PlayIcon className="w-7 h-7 ml-0.5" />
+                  <PlayIcon className="w-6 h-6 sm:w-7 sm:h-7 ml-0.5" />
                 )}
               </button>
 
               <IconButton label="Nächster Titel" onClick={onNextTrack}>
-                <SkipForwardIcon className="w-8 h-8" />
+                <SkipForwardIcon className="w-7 h-7 sm:w-8 sm:h-8" />
               </IconButton>
 
               <div className="relative">
@@ -625,7 +625,7 @@ export function FullscreenPlayer({
             </div>
 
             {/* Sleek Volume Bar */}
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2.5 sm:gap-3">
               <IconButton
                 label={isMuted ? 'Ton einschalten' : 'Stummschalten'}
                 active={isMuted}
@@ -661,8 +661,8 @@ export function FullscreenPlayer({
               key={stage.activePanel}
               className={`sn-page-enter lg:col-span-7 ${
                 stage.activePanel === 'lyrics'
-                  ? 'relative flex flex-col max-h-[calc(100dvh-8.5rem)]'
-                  : 'sn-fullscreen-panel p-5 sm:p-7 max-h-[calc(100dvh-8.5rem)] overflow-y-auto'
+                  ? 'relative flex flex-col max-h-[calc(100dvh-10.5rem)] lg:max-h-[calc(100dvh-8.5rem)]'
+                  : 'sn-fullscreen-panel p-4 sm:p-7 max-h-[calc(100dvh-10.5rem)] lg:max-h-[calc(100dvh-8.5rem)] overflow-y-auto'
               }`}
             >
               {stage.activePanel === 'lyrics' ? (

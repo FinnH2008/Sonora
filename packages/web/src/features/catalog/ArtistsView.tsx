@@ -265,10 +265,10 @@ export function ArtistsView(
 
         {/* Editorial Artist Detail Hero */}
         <section
-          className="sn-hero p-6 sm:p-8 flex flex-col sm:flex-row sm:items-end justify-between gap-6"
+          className="sn-hero p-4 sm:p-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4 sm:gap-6"
           data-art-tint={tint}
         >
-          <div className="flex flex-col sm:flex-row sm:items-center gap-5 min-w-0 flex-1">
+          <div className="flex flex-col sm:flex-row items-center gap-3.5 sm:gap-5 min-w-0 flex-1 text-center sm:text-left">
             <Cover
               title={displayName}
               subtitle="Künstler"
@@ -277,85 +277,89 @@ export function ArtistsView(
               size="lg"
               className="w-28 h-28 sm:w-40 sm:h-40 rounded-full shadow-2xl shrink-0"
             />
-            <div className="space-y-2 min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
+            <div className="space-y-1.5 sm:space-y-2 min-w-0 flex-1 w-full">
+              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
                 <span className="sn-eyebrow">Künstler</span>
                 <span className="sn-chip sn-tabular">
                   {String(artistAlbums.length)} Alben ·{' '}
                   {String(artistTracks.length)} Titel
                 </span>
               </div>
-              <h1 className="sn-text-primary text-3xl sm:text-5xl font-bold tracking-tight truncate">
+              <h1 className="sn-text-primary text-2xl sm:text-5xl font-bold tracking-tight truncate">
                 {displayName}
               </h1>
               {artist.bio ? (
-                <p className="sn-text-secondary text-sm max-w-2xl leading-relaxed line-clamp-3">
+                <p className="sn-text-secondary text-xs sm:text-sm max-w-2xl leading-relaxed line-clamp-3">
                   {artist.bio}
                 </p>
               ) : null}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <Button
-              variant="primary"
-              disabled={artistTracks.length === 0}
-              onClick={() => {
-                player.playTrackList(artistTracks, 0, metaByTrackId);
-              }}
-            >
-              <PlayIcon className="w-3.5 h-3.5 shrink-0" />
-              <span>Abspielen</span>
-            </Button>
+          <div className="w-full sm:w-auto space-y-2 shrink-0">
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5">
+              <Button
+                variant="primary"
+                disabled={artistTracks.length === 0}
+                onClick={() => {
+                  player.playTrackList(artistTracks, 0, metaByTrackId);
+                }}
+              >
+                <PlayIcon className="w-3.5 h-3.5 shrink-0" />
+                <span>Abspielen</span>
+              </Button>
 
-            <Button
-              variant="secondary"
-              disabled={artistTracks.length === 0}
-              onClick={() => {
-                const shuffled = [...artistTracks].sort(
-                  () => Math.random() - 0.5,
-                );
-                player.playTrackList(shuffled, 0, metaByTrackId);
-              }}
-            >
-              <ShuffleIcon className="w-4 h-4 shrink-0" />
-              <span>Zufall</span>
-            </Button>
+              <Button
+                variant="secondary"
+                disabled={artistTracks.length === 0}
+                onClick={() => {
+                  const shuffled = [...artistTracks].sort(
+                    () => Math.random() - 0.5,
+                  );
+                  player.playTrackList(shuffled, 0, metaByTrackId);
+                }}
+              >
+                <ShuffleIcon className="w-4 h-4 shrink-0" />
+                <span>Zufall</span>
+              </Button>
+            </div>
 
-            <Button
-              variant="secondary"
-              disabled={isLaunchingRadio || artistTracks.length === 0}
-              onClick={() => {
-                void handleStartArtistRadio(artist.id, displayName);
-              }}
-            >
-              <RadioIcon className="w-4 h-4 shrink-0" />
-              <span>
-                {isLaunchingRadio ? 'Starte Radio…' : 'Künstler-Radio'}
-              </span>
-            </Button>
+            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+              <Button
+                variant="secondary"
+                disabled={isLaunchingRadio || artistTracks.length === 0}
+                onClick={() => {
+                  void handleStartArtistRadio(artist.id, displayName);
+                }}
+              >
+                <RadioIcon className="w-4 h-4 shrink-0" />
+                <span>
+                  {isLaunchingRadio ? 'Starte Radio…' : 'Künstler-Radio'}
+                </span>
+              </Button>
 
-            <Button
-              variant="secondary"
-              onClick={() => {
-                props.onToggleFavorite('artist', artist.id);
-              }}
-            >
-              <HeartIcon filled={isFav} className="w-4 h-4 shrink-0" />
-              <span>{isFav ? 'Favorit' : 'Favorisieren'}</span>
-            </Button>
-
-            {props.isAdmin ? (
               <Button
                 variant="secondary"
                 onClick={() => {
-                  setMetadataTarget({ kind: 'artist', artist });
+                  props.onToggleFavorite('artist', artist.id);
                 }}
               >
-                <EditIcon className="w-4 h-4 shrink-0" />
-                <span>Metadaten bearbeiten</span>
+                <HeartIcon filled={isFav} className="w-4 h-4 shrink-0" />
+                <span>{isFav ? 'Favorit' : 'Favorisieren'}</span>
               </Button>
-            ) : null}
+
+              {props.isAdmin ? (
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setMetadataTarget({ kind: 'artist', artist });
+                  }}
+                >
+                  <EditIcon className="w-4 h-4 shrink-0" />
+                  <span>Metadaten bearbeiten</span>
+                </Button>
+              ) : null}
+            </div>
           </div>
         </section>
 

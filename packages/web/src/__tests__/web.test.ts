@@ -1119,4 +1119,121 @@ describe('@sonora/web api client, design system & playback engine', () => {
       expect(preset.bands).toHaveLength(10);
     }
   });
+
+  it('keeps mobile TrackRow, MiniPlayer, and StudioTopbar Admin Studio navigation accessible and uncluttered', async () => {
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { TrackRow } = await import('../design-system/components.js');
+    const { MiniPlayer } = await import('../features/player/MiniPlayer.js');
+    const { StudioTopbar } =
+      await import('../features/shell/StudioShellChrome.js');
+
+    // TrackRow with menu hides index and secondary action buttons on <sm
+    const withMenuHtml = renderToStaticMarkup(
+      createElement(TrackRow, {
+        index: 1,
+        title: 'Extremely Long Audiophile Recording Title',
+        artist: 'Orchestra',
+        durationSeconds: 215,
+        onPlay: () => {},
+        onToggleFavorite: () => {},
+        onAddToQueue: () => {},
+        onOpenMenu: () => {},
+      }),
+    );
+    expect(withMenuHtml).toContain('hidden sm:inline-block');
+    expect(withMenuHtml).toContain('hidden sm:inline-flex');
+    expect(withMenuHtml).toContain(
+      'Optionen für Extremely Long Audiophile Recording Title',
+    );
+
+    // TrackRow without menu keeps inline favorite/queue accessible on mobile
+    const withoutMenuHtml = renderToStaticMarkup(
+      createElement(TrackRow, {
+        index: 2,
+        title: 'Queue Only Track',
+        artist: 'Artist',
+        durationSeconds: 180,
+        onPlay: () => {},
+        onToggleFavorite: () => {},
+        onAddToQueue: () => {},
+      }),
+    );
+    expect(withoutMenuHtml).not.toContain('hidden sm:inline-flex');
+
+    // MiniPlayer uses compact 3.875rem mobile height
+    const miniHtml = renderToStaticMarkup(
+      createElement(MiniPlayer, {
+        currentItem: null,
+        queue: createEmptyQueueState(),
+        isPlaying: false,
+        positionSec: 0,
+        durationSec: 0,
+        volumePercent: 100,
+        isMuted: false,
+        streamFormat: 'raw',
+        artworkTint: 'amber',
+        isCurrentStarred: false,
+        activePresetId: 'off',
+        activeCustomPresetName: null,
+        isEffectBypassed: false,
+        sleepTimerMode: 'off',
+        sleepTimerRemainingSec: null,
+        onOpenFullscreen: () => {},
+        onOpenSignalPath: () => {},
+        onToggleFavoriteTrack: () => {},
+        onTogglePlayPause: () => {},
+        onNextTrack: () => {},
+        onPrevTrack: () => {},
+        onToggleShuffle: () => {},
+        onCycleRepeat: () => {},
+        onSeekToSeconds: () => {},
+        onSetVolumePercent: () => {},
+        onToggleMute: () => {},
+      }),
+    );
+    expect(miniHtml).toContain('min-h-[3.875rem] sm:min-h-20');
+
+    // StudioTopbar exposes Admin Studio inside the mobile profile menu (lg:hidden) for admins
+    const topbarAdminHtml = renderToStaticMarkup(
+      createElement(StudioTopbar, {
+        brandName: 'Sonora',
+        user: {
+          id: 'u1',
+          username: 'admin',
+          roleName: 'admin',
+          libraryAccessMode: 'all',
+          isActive: true,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+        isAdmin: true,
+        isSidebarCollapsed: false,
+        activeNav: 'overview',
+        breadcrumb: {
+          category: 'Entdecken',
+          sectionLabel: 'Start',
+          detailLabel: null,
+        },
+        historyIdx: 0,
+        historyLength: 1,
+        onHistoryBack: () => {},
+        onHistoryForward: () => {},
+        onNavigate: () => {},
+        onClearDetailSelection: () => {},
+        onOpenCommandPalette: () => {},
+        onOpenShortcutsHelp: () => {},
+        theme: 'dark',
+        onToggleTheme: () => {},
+        profileMenuRef: { current: null },
+        profileMenuOpen: true,
+        onToggleProfileMenu: () => {},
+        onCloseProfileMenu: () => {},
+        isSyncingLibrary: false,
+        onQuickSync: () => {},
+        onLogout: () => {},
+      }),
+    );
+    expect(topbarAdminHtml).toContain('Admin Studio');
+  });
 });

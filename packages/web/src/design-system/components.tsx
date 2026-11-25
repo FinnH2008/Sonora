@@ -766,14 +766,14 @@ export const TrackRow = memo(function TrackRow({
 
   return (
     <li
-      className={`group flex items-center justify-between gap-2.5 sm:gap-3 rounded-xl px-2.5 sm:px-3 py-2 text-[13px] transition-colors ${
+      className={`group flex items-center justify-between gap-2 sm:gap-3 rounded-xl px-2 sm:px-3 py-1.5 sm:py-2 text-[13px] transition-colors ${
         isPlaying
           ? 'bg-white/[0.08]'
           : 'hover:bg-white/[0.05] even:bg-white/[0.015]'
       } ${className}`.trim()}
     >
-      <div className="flex min-w-0 flex-1 items-center gap-3">
-        <span className="sn-tabular w-6 shrink-0 text-center text-xs text-studio-muted">
+      <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
+        <span className="sn-tabular hidden sm:inline-block w-6 shrink-0 text-center text-xs text-studio-muted">
           {isPlaying ? (
             <span
               className="inline-flex h-3 items-end gap-0.5"
@@ -800,7 +800,7 @@ export const TrackRow = memo(function TrackRow({
           type="button"
           onClick={onPlay}
           aria-label={isPlaying ? `${title} pausieren` : `${title} abspielen`}
-          className="sn-row-btn flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg py-0.5 text-left"
+          className="sn-row-btn flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 sm:gap-3 rounded-lg py-0.5 text-left"
         >
           <Cover
             title={album}
@@ -809,8 +809,8 @@ export const TrackRow = memo(function TrackRow({
             tint={tint}
             size="sm"
           />
-          <div className="min-w-0 flex-1 grid grid-cols-1 sm:grid-cols-[1.5fr_1fr_1fr] items-center gap-1 sm:gap-2">
-            <div className="min-w-0 flex items-center gap-2">
+          <div className="min-w-0 flex-1 grid grid-cols-1 sm:grid-cols-[1.5fr_1fr_1fr] items-center gap-0.5 sm:gap-2">
+            <div className="min-w-0 flex items-center gap-1.5 sm:gap-2">
               <p
                 className={`truncate font-medium transition-colors ${
                   isPlaying
@@ -860,17 +860,17 @@ export const TrackRow = memo(function TrackRow({
             }
             active={isFavorite}
             onClick={onToggleFavorite}
-            className={
+            className={`${onOpenMenu ? 'hidden sm:inline-flex ' : ''}${
               isFavorite
                 ? 'text-brand'
                 : 'sn-hover-reveal text-studio-muted opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
-            }
+            }`}
           >
             <HeartIcon filled={isFavorite} className="w-4 h-4" />
           </IconButton>
         ) : null}
 
-        <span className="sn-tabular w-11 text-right text-xs text-studio-muted">
+        <span className="sn-tabular w-9 sm:w-11 text-right text-[11px] sm:text-xs text-studio-muted">
           {formatDurationSeconds(durationSeconds)}
         </span>
 
@@ -878,6 +878,7 @@ export const TrackRow = memo(function TrackRow({
           <IconButton
             label={`${title} in die Warteschlange`}
             onClick={onAddToQueue}
+            className={onOpenMenu ? 'hidden sm:inline-flex' : ''}
           >
             <PlusIcon className="w-3.5 h-3.5" />
           </IconButton>
