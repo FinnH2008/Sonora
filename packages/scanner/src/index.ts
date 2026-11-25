@@ -1,5 +1,6 @@
 export {
   analyzeAudioFileInWorkerProcess,
+  analyzeSpectralCutoffFromPcm,
   type AudioFeatureTagHints,
   BackgroundAnalysisManager,
   type BackgroundAnalysisManagerOptions,
@@ -7,6 +8,7 @@ export {
   extractAudioFeaturesFromPcm,
   type ExtractedAudioFeatures,
 } from './analyzer.js';
+export { detectDjRemixAndSetTag } from './metadata-utils.js';
 export { cacheCoverImageBytes, extractAndCacheCoverArt } from './cover.js';
 export {
   BackgroundEnrichmentManager,

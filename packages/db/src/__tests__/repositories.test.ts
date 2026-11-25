@@ -1212,4 +1212,208 @@ describe('@sonora/db typed repositories', () => {
       ),
     ).toBeNull();
   });
+
+  it('filters catalog by verified lossless, audio quality tier, DLNA flags, and DJ remixes with BPM sort (migration 011)', () => {
+    const db = createDatabase(':memory:');
+    runMigrations(db);
+    const repos = createRepositories(db);
+
+    const admin = repos.users.createUser({
+      username: 'dlna_filter_admin',
+      passwordHash: 'hash',
+      roleName: 'admin',
+    });
+    const lib = repos.libraries.createLibrary({
+      name: 'Master Lib',
+      rootPath: '/music',
+    });
+    const artist = repos.catalog.upsertArtist({ name: 'Studio Artist' });
+    const album = repos.catalog.upsertAlbum({
+      title: 'Studio Album',
+      albumArtistId: artist.id,
+    });
+
+    const hiresFlac = repos.catalog.upsertTrack({
+      libraryId: lib.id,
+      albumId: album.id,
+      primaryArtistId: artist.id,
+      title: 'True Hi-Res Master',
+      durationMs: 180_000,
+      filePath: 'true-hires.flac',
+      fileSizeBytes: 1000,
+      fileMtimeMs: 1,
+      fileHashSha256: 'h_hires',
+      codec: 'flac',
+      container: 'FLAC',
+      sampleRateHz: 96000,
+      bitsPerSample: 24,
+      mbid: 'mb-track-1',
+    });
+    const dsdTrack = repos.catalog.upsertTrack({
+      libraryId: lib.id,
+      albumId: album.id,
+      primaryArtistId: artist.id,
+      title: 'DSD Master',
+      durationMs: 180_000,
+      filePath: 'master.dsf',
+      fileSizeBytes: 1000,
+      fileMtimeMs: 1,
+      fileHashSha256: 'h_dsd',
+      codec: 'wav',
+      container: 'DSF',
+      sampleRateHz: 2822400,
+      bitsPerSample: 1,
+      mbid: 'mb-track-dsd',
+    });
+    const cdFlac = repos.catalog.upsertTrack({
+      libraryId: lib.id,
+      albumId: album.id,
+      primaryArtistId: artist.id,
+      title: 'CD Quality Track',
+      durationMs: 180_000,
+      filePath: 'cd.flac',
+      fileSizeBytes: 1000,
+      fileMtimeMs: 1,
+      fileHashSha256: 'h_cd',
+      codec: 'flac',
+      container: 'FLAC',
+      sampleRateHz: 44100,
+      bitsPerSample: 16,
+      mbid: null,
+    });
+    const upsampledFlac = repos.catalog.upsertTrack({
+      libraryId: lib.id,
+      albumId: album.id,
+      primaryArtistId: artist.id,
+      title: 'Fake Lossless Track',
+      durationMs: 180_000,
+      filePath: 'fake.flac',
+      fileSizeBytes: 1000,
+      fileMtimeMs: 1,
+      fileHashSha256: 'h_fake',
+      codec: 'flac',
+      container: 'FLAC',
+      sampleRateHz: 44100,
+      bitsPerSample: 16,
+      mbid: 'mb-track-fake',
+    });
+    const mp3Track = repos.catalog.upsertTrack({
+      libraryId: lib.id,
+      albumId: album.id,
+      primaryArtistId: artist.id,
+      title: 'Portable MP3',
+      durationMs: 180_000,
+      filePath: 'lossy.mp3',
+      fileSizeBytes: 500,
+      fileMtimeMs: 1,
+      fileHashSha256: 'h_mp3',
+      codec: 'mp3',
+      container: 'MPEG',
+      bitrateKbps: 320,
+      sampleRateHz: 44100,
+      mbid: 'mb-track-mp3',
+    });
+    const djSlow = repos.catalog.upsertTrack({
+      libraryId: lib.id,
+      albumId: album.id,
+      primaryArtistId: artist.id,
+      title: 'Club Groove (Extended Mix)',
+      durationMs: 240_000,
+      filePath: 'dj/groove-extended.flac',
+      fileSizeBytes: 1000,
+      fileMtimeMs: 1,
+      fileHashSha256: 'h_dj1',
+      codec: 'flac',
+      container: 'FLAC',
+      sampleRateHz: 44100,
+      bitsPerSample: 16,
+      isDjRemix: true,
+      setTag: 'Warmup',
+    });
+    const djFast = repos.catalog.upsertTrack({
+      libraryId: lib.id,
+      albumId: album.id,
+      primaryArtistId: artist.id,
+      title: 'Peak Anthem (VIP Remix)',
+      durationMs: 240_000,
+      filePath: 'dj/peak-vip.flac',
+      fileSizeBytes: 1000,
+      fileMtimeMs: 1,
+      fileHashSha256: 'h_dj2',
+      codec: 'flac',
+      container: 'FLAC',
+      sampleRateHz: 44100,
+      bitsPerSample: 16,
+      isDjRemix: true,
+      setTag: 'Peak Time',
+    });
+
+    repos.audioFeatures.upsertFeatures({
+      trackId: upsampledFlac.id,
+      fileHashSha256: upsampledFlac.fileHashSha256,
+      bpm: 120,
+      spectralCutoffHz: 16000,
+      isUpsampledSuspect: true,
+    });
+    repos.audioFeatures.upsertFeatures({
+      trackId: djSlow.id,
+      fileHashSha256: djSlow.fileHashSha256,
+      bpm: 118,
+    });
+    repos.audioFeatures.upsertFeatures({
+      trackId: djFast.id,
+      fileHashSha256: djFast.fileHashSha256,
+      bpm: 138,
+    });
+
+    repos.favorites.star({
+      userId: admin.id,
+      entityType: 'track',
+      targetId: hiresFlac.id,
+    });
+    repos.ratings.setTrackRating(admin.id, cdFlac.id, 5);
+
+    // Verified Lossless excludes MP3, upsampled suspect, and DJ remixes
+    const verifiedIds = repos.catalog
+      .listActiveTracks({ losslessVerifiedOnly: true, sortBy: 'alphabetical' })
+      .map((t) => t.id);
+    expect(verifiedIds).toEqual([cdFlac.id, dsdTrack.id, hiresFlac.id]);
+
+    expect(
+      repos.catalog.listActiveTracks({ qualityTier: 'dsd' }).map((t) => t.id),
+    ).toEqual([dsdTrack.id]);
+    expect(
+      repos.catalog.listActiveTracks({ qualityTier: 'hires' }).map((t) => t.id),
+    ).toEqual([hiresFlac.id]);
+    expect(
+      repos.catalog.listActiveTracks({ qualityTier: 'lossy' }).map((t) => t.id),
+    ).toEqual([mp3Track.id]);
+    expect(
+      repos.catalog
+        .listActiveTracks({ dlnaFlag: 'upsampled' })
+        .map((t) => t.id),
+    ).toEqual([upsampledFlac.id]);
+    expect(
+      repos.catalog
+        .listActiveTracks({ dlnaFlag: 'unmatched', sortBy: 'alphabetical' })
+        .map((t) => t.id),
+    ).toEqual([cdFlac.id, djSlow.id, djFast.id]);
+    expect(
+      repos.catalog
+        .listActiveTracks({ dlnaFlag: 'fav', sortBy: 'alphabetical' })
+        .map((t) => t.id),
+    ).toEqual([cdFlac.id, hiresFlac.id]);
+
+    expect(
+      repos.catalog
+        .listActiveTracks({ djRemixOnly: true, sortBy: 'bpm_asc' })
+        .map((t) => t.id),
+    ).toEqual([djSlow.id, djFast.id]);
+    expect(repos.catalog.listDjSetTagsWithCounts()).toEqual([
+      { setTag: 'Peak Time', trackCount: 1 },
+      { setTag: 'Warmup', trackCount: 1 },
+    ]);
+
+    db.close();
+  });
 });

@@ -1,14 +1,17 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDatabase, createRepositories, runMigrations } from '@sonora/db';
 import {
+  analyzeSpectralCutoffFromPcm,
   BackgroundAnalysisManager,
   decodeAndExtractAudioFeatures,
   extractAudioFeaturesFromPcm,
 } from '../analyzer.js';
 import { writeSyntheticAudioFile } from '../fixtures.js';
+import { classifyCodec, detectDjRemixAndSetTag } from '../metadata-utils.js';
 import { resolveRealMediaPath } from '../scanner.js';
 
 function cosineSim(a: number[], b: number[]): number {
@@ -242,5 +245,122 @@ describe('Audio Feature & Embedding Extractor (Prompt 12)', () => {
 
     await manager.shutdown();
     db.close();
+  });
+
+  it('detects 16 kHz spectral brickwall cutoffs as upsampled suspects while passing full-band and quiet bass signals', async () => {
+    const sampleRate = 44100;
+    const len = sampleRate * 2;
+
+    // 1) Full-band broadband signal (energy up to 21 kHz) -> NOT upsampled
+    const fullBand = new Float32Array(len);
+    for (let i = 0; i < len; i += 1) {
+      const t = i / sampleRate;
+      fullBand[i] =
+        0.15 * Math.sin(2 * Math.PI * 1000 * t) +
+        0.1 * Math.sin(2 * Math.PI * 11000 * t) +
+        0.1 * Math.sin(2 * Math.PI * 15000 * t) +
+        0.1 * Math.sin(2 * Math.PI * 18500 * t) +
+        0.1 * Math.sin(2 * Math.PI * 20800 * t);
+    }
+    const fullRes = analyzeSpectralCutoffFromPcm(fullBand, sampleRate);
+    expect(fullRes.isUpsampledSuspect).toBe(false);
+
+    // 2) Sharp 16 kHz brickwall cutoff (no energy above 16 kHz) -> upsampled suspect
+    const cutoff16k = new Float32Array(len);
+    for (let i = 0; i < len; i += 1) {
+      const t = i / sampleRate;
+      cutoff16k[i] =
+        0.15 * Math.sin(2 * Math.PI * 1000 * t) +
+        0.12 * Math.sin(2 * Math.PI * 11000 * t) +
+        0.12 * Math.sin(2 * Math.PI * 15000 * t);
+    }
+    const suspectRes = analyzeSpectralCutoffFromPcm(cutoff16k, sampleRate);
+    expect(suspectRes.isUpsampledSuspect).toBe(true);
+    expect(suspectRes.spectralCutoffHz).toBeGreaterThanOrEqual(15000);
+    expect(suspectRes.spectralCutoffHz).toBeLessThanOrEqual(17000);
+
+    // 3) Quiet / bass-only signal (natural lack of >10 kHz energy) -> NOT flagged
+    const bassOnly = new Float32Array(len);
+    for (let i = 0; i < len; i += 1) {
+      bassOnly[i] = 0.25 * Math.sin((2 * Math.PI * 120 * i) / sampleRate);
+    }
+    const bassRes = analyzeSpectralCutoffFromPcm(bassOnly, sampleRate);
+    expect(bassRes.isUpsampledSuspect).toBe(false);
+
+    // 4) End-to-end ffmpeg FLAC decode with 16 kHz lowpass vs fullband 44.1 kHz
+    const fakeFlac = path.join(tempDir, 'fake-lossless.flac');
+    const trueFlac = path.join(tempDir, 'true-lossless.flac');
+    execFileSync(
+      'ffmpeg',
+      [
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'anoisesrc=color=white:amplitude=0.35:sample_rate=44100:duration=2',
+        '-af',
+        'lowpass=f=16000,lowpass=f=16000,lowpass=f=16000',
+        '-c:a',
+        'flac',
+        fakeFlac,
+      ],
+      { stdio: 'ignore' },
+    );
+    execFileSync(
+      'ffmpeg',
+      [
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'anoisesrc=color=white:amplitude=0.35:sample_rate=44100:duration=2',
+        '-c:a',
+        'flac',
+        trueFlac,
+      ],
+      { stdio: 'ignore' },
+    );
+
+    const fakeFeatures = await decodeAndExtractAudioFeatures(fakeFlac);
+    const trueFeatures = await decodeAndExtractAudioFeatures(trueFlac);
+    expect(fakeFeatures.isUpsampledSuspect).toBe(true);
+    expect(fakeFeatures.spectralCutoffHz).toBeLessThan(18000);
+    expect(trueFeatures.isUpsampledSuspect).toBe(false);
+  });
+
+  it('classifies DSD (.dsf/.dff) and detects DJ remixes/edits and set tags without false positives', () => {
+    expect(classifyCodec('.dsf', undefined)).toEqual({
+      codec: 'wav',
+      container: 'DSF',
+    });
+    expect(classifyCodec('.dff', undefined)).toEqual({
+      codec: 'wav',
+      container: 'DFF',
+    });
+
+    expect(
+      detectDjRemixAndSetTag({
+        title: 'Midnight Pulse (Extended Mix)',
+        genres: ['Melodic Techno'],
+        comments: ['set: Peak Time'],
+      }),
+    ).toEqual({ isDjRemix: true, setTag: 'Peak Time' });
+
+    expect(
+      detectDjRemixAndSetTag({
+        title: 'Sunset Horizon',
+        artistRoles: ['main', 'remixer'],
+        grouping: 'Warmup',
+      }),
+    ).toEqual({ isDjRemix: true, setTag: 'Warmup' });
+
+    expect(
+      detectDjRemixAndSetTag({
+        title: 'Kind of Blue',
+        albumTitle: 'Kind of Blue (2025 Limited Edition)',
+        filePath: 'Miles Davis/Kind of Blue/01 - So What.flac',
+        libraryName: 'HiFi Archive',
+      }),
+    ).toEqual({ isDjRemix: false, setTag: null });
   });
 });

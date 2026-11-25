@@ -223,6 +223,8 @@ export interface TrackRow {
   metadata_error: string | null;
   metadata_locked_fields_json: string;
   waveform_peaks_json: string;
+  is_dj_remix?: number;
+  set_tag?: string | null;
   deleted_at: string | null;
   created_at: string;
   updated_at: string;
@@ -441,6 +443,8 @@ export function mapTrackRow(row: TrackRow): Track {
       row.metadata_locked_fields_json ?? '[]',
     ),
     waveformPeaks: parseEmbeddingJson(row.waveform_peaks_json ?? '[]'),
+    isDjRemix: row.is_dj_remix === 1,
+    setTag: row.set_tag ?? null,
     deletedAt: row.deleted_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -555,6 +559,8 @@ export interface TrackAudioFeaturesRow {
   valence: number | null;
   acousticness: number | null;
   spectral_centroid_hz: number | null;
+  spectral_cutoff_hz?: number | null;
+  is_upsampled_suspect?: number;
   embedding_json: string;
   error_message: string | null;
   analyzed_at: string | null;
@@ -598,6 +604,8 @@ export function mapTrackAudioFeaturesRow(
     valence: row.valence,
     acousticness: row.acousticness,
     spectralCentroidHz: row.spectral_centroid_hz,
+    spectralCutoffHz: row.spectral_cutoff_hz ?? null,
+    isUpsampledSuspect: row.is_upsampled_suspect === 1,
     embedding: parseEmbeddingJson(row.embedding_json),
     errorMessage: row.error_message,
     analyzedAt: row.analyzed_at,
@@ -621,6 +629,8 @@ export interface UpsertTrackAudioFeaturesInput {
   valence?: number | null;
   acousticness?: number | null;
   spectralCentroidHz?: number | null;
+  spectralCutoffHz?: number | null;
+  isUpsampledSuspect?: boolean;
   embedding?: number[];
   errorMessage?: string | null;
 }
@@ -713,6 +723,8 @@ export interface UpsertTrackInput {
   replaygainAlbumPeak?: number | null;
   rawTags?: Record<string, unknown>;
   coverArtPath?: string | null;
+  isDjRemix?: boolean;
+  setTag?: string | null;
 }
 
 export interface TrackArtistCreditInput {
@@ -800,7 +812,20 @@ export function mapUserTrackProgressRow(
   };
 }
 
-export interface ArtistListFilterOptions {
+export type DlnaQualityTier = 'dsd' | 'hires' | 'cd' | 'lossy';
+export type DlnaFlagFilter = 'fav' | 'unmatched' | 'upsampled';
+export type ExtendedCatalogSortBy = CatalogSortBy | 'bpm_asc';
+
+export interface CatalogScopeFilterOptions {
+  losslessVerifiedOnly?: boolean | undefined;
+  qualityTier?: DlnaQualityTier | undefined;
+  dlnaFlag?: DlnaFlagFilter | undefined;
+  djRemixOnly?: boolean | undefined;
+  excludeDjRemixes?: boolean | undefined;
+  setTag?: string | undefined;
+}
+
+export interface ArtistListFilterOptions extends CatalogScopeFilterOptions {
   libraryId?: string | undefined;
   allowedLibraryIds?: readonly string[] | null | undefined;
   q?: string | undefined;
@@ -810,7 +835,7 @@ export interface ArtistListFilterOptions {
   offset?: number | undefined;
 }
 
-export interface AlbumListFilterOptions {
+export interface AlbumListFilterOptions extends CatalogScopeFilterOptions {
   libraryId?: string | undefined;
   allowedLibraryIds?: readonly string[] | null | undefined;
   artistId?: string | undefined;
@@ -825,7 +850,7 @@ export interface AlbumListFilterOptions {
   offset?: number | undefined;
 }
 
-export interface TrackListFilterOptions {
+export interface TrackListFilterOptions extends CatalogScopeFilterOptions {
   libraryId?: string | undefined;
   allowedLibraryIds?: readonly string[] | null | undefined;
   albumId?: string | undefined;
@@ -833,7 +858,7 @@ export interface TrackListFilterOptions {
   genreId?: string | undefined;
   q?: string | undefined;
   codec?: AudioCodec | undefined;
-  sortBy?: CatalogSortBy | undefined;
+  sortBy?: ExtendedCatalogSortBy | undefined;
   limit?: number | undefined;
   offset?: number | undefined;
 }
@@ -869,6 +894,8 @@ export interface UpsertSkeletonTrackInput {
   discNumber?: number | undefined;
   releaseYear?: number | null | undefined;
   coverArtPath?: string | null | undefined;
+  isDjRemix?: boolean | undefined;
+  setTag?: string | null | undefined;
 }
 
 export type EnrichTrackArtistCreditInput =
@@ -922,6 +949,8 @@ export interface EnrichTrackMetadataInput {
   artistBio?: string | null | undefined;
   artistImagePath?: string | null | undefined;
   rawTags: Record<string, unknown>;
+  isDjRemix?: boolean | undefined;
+  setTag?: string | null | undefined;
 }
 
 export interface UpdateTrackMetadataInput {

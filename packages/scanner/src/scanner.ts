@@ -17,6 +17,7 @@ import {
 import {
   classifyCodec,
   computeFileSha256,
+  detectDjRemixAndSetTag,
   inferPathMetadataFallback,
   resolveRealMediaPath,
   resolveSafeMediaPath,
@@ -510,6 +511,12 @@ export async function scanLibrary(
           const pathFallback = inferPathMetadataFallback(file.relativePath);
           const ext = path.extname(file.relativePath);
           const { codec, container } = classifyCodec(ext, undefined);
+          const djDetection = detectDjRemixAndSetTag({
+            title: pathFallback.title,
+            albumTitle: pathFallback.album,
+            filePath: file.relativePath,
+            libraryName: library.name,
+          });
 
           if (existingAtPath && existingAtPath.deletedAt === null) {
             batchExistingActivePaths.add(file.relativePath);
@@ -530,6 +537,8 @@ export async function scanLibrary(
             trackNumber: pathFallback.trackNumber,
             discNumber: pathFallback.discNumber ?? 1,
             releaseYear: pathFallback.year,
+            isDjRemix: djDetection.isDjRemix,
+            setTag: djDetection.setTag,
           });
         } catch (err) {
           stats.errors.push({

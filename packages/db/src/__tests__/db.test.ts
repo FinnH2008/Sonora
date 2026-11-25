@@ -15,7 +15,7 @@ import {
 } from '../index.js';
 
 describe('@sonora/db migrations', () => {
-  it('applies forward-only migrations 001 through 009 against an empty database', () => {
+  it('applies forward-only migrations 001 through 011 against an empty database', () => {
     const db = createDatabase(':memory:');
     const applied = runMigrations(db);
 
@@ -30,6 +30,7 @@ describe('@sonora/db migrations', () => {
       '008_plex_parity.sql',
       '009_ingest_and_plex_jellyfin_parity.sql',
       '010_user_library_access.sql',
+      '011_dlna_quality_and_flags.sql',
     ]);
     expect(checkDatabaseHealth(db)).toBe(true);
 
@@ -45,6 +46,7 @@ describe('@sonora/db migrations', () => {
       '008_plex_parity.sql',
       '009_ingest_and_plex_jellyfin_parity.sql',
       '010_user_library_access.sql',
+      '011_dlna_quality_and_flags.sql',
     ]);
 
     const userTables = db

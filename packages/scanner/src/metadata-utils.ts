@@ -227,13 +227,101 @@ export function classifyCodec(
   ) {
     return { codec: 'aac', container: 'M4A/AAC' };
   }
-  if (lowerCodec.includes('aiff') || lowerExt === '.aiff') {
+  if (
+    lowerCodec.includes('dsd') ||
+    lowerCodec.includes('dsf') ||
+    lowerExt === '.dsf'
+  ) {
+    return { codec: 'wav', container: 'DSF' };
+  }
+  if (
+    lowerCodec.includes('dff') ||
+    lowerCodec.includes('dsdiff') ||
+    lowerExt === '.dff'
+  ) {
+    return { codec: 'wav', container: 'DFF' };
+  }
+  if (
+    lowerCodec.includes('aiff') ||
+    lowerExt === '.aiff' ||
+    lowerExt === '.aif'
+  ) {
     return { codec: 'wav', container: 'AIFF' };
   }
   if (lowerCodec.includes('wavpack') || lowerExt === '.wv') {
     return { codec: 'wav', container: 'WavPack' };
   }
   return { codec: 'wav', container: 'WAV' };
+}
+
+const DJ_TITLE_REMIX_REGEX =
+  /\b(?:remix|rmx|rework|bootleg|mashup|vip\s*mix|club\s*mix|extended\s*mix|dub\s*mix|radio\s*edit|dj\s*edit|dj\s*mix|re-?edit|acapella|instrumental\s*mix)\b/i;
+const DJ_BRACKET_EDIT_REGEX = /(?:\(|\[)[^)\]]*\bedit\b[^)\]]*(?:\)|\])/i;
+const DJ_PATH_OR_LIB_REGEX =
+  /(?:^|\/)(?:dj[\s_-]*(?:sets?|remixes|edits|tools)?|remixes|edits|bootlegs)(?:\/|$)/i;
+const DJ_LIBRARY_NAME_REGEX = /\b(?:dj|remix(?:es)?|edits|bootlegs|sets)\b/i;
+
+export function detectDjRemixAndSetTag(params: {
+  title?: string | null | undefined;
+  albumTitle?: string | null | undefined;
+  filePath?: string | null | undefined;
+  libraryName?: string | null | undefined;
+  artistRoles?: readonly string[] | undefined;
+  remixerNames?: readonly string[] | undefined;
+  grouping?: string | null | undefined;
+  comments?: readonly string[] | undefined;
+  genres?: readonly string[] | undefined;
+}): { isDjRemix: boolean; setTag: string | null } {
+  const hasRemixer =
+    (params.remixerNames?.length ?? 0) > 0 ||
+    (params.artistRoles ?? []).includes('remixer');
+
+  const title = params.title ?? '';
+  const albumTitle = params.albumTitle ?? '';
+  const filePath = (params.filePath ?? '').replace(/\\/g, '/');
+  const libraryName = params.libraryName ?? '';
+
+  const matchesTitleOrAlbum =
+    DJ_TITLE_REMIX_REGEX.test(title) ||
+    DJ_BRACKET_EDIT_REGEX.test(title) ||
+    DJ_TITLE_REMIX_REGEX.test(albumTitle);
+  const matchesPathOrLibrary =
+    DJ_TITLE_REMIX_REGEX.test(filePath) ||
+    DJ_PATH_OR_LIB_REGEX.test(filePath) ||
+    DJ_LIBRARY_NAME_REGEX.test(libraryName);
+
+  const isDjRemix = hasRemixer || matchesTitleOrAlbum || matchesPathOrLibrary;
+
+  let setTag: string | null = null;
+  const cleanGrouping = params.grouping?.trim();
+  if (cleanGrouping && cleanGrouping.length <= 64) {
+    setTag = cleanGrouping;
+  }
+
+  if (!setTag && params.comments) {
+    for (const rawComment of params.comments) {
+      const comment = rawComment.trim();
+      if (!comment) continue;
+      const explicitMatch =
+        /(?:^|[\s;,|])(?:set|set-?tag)\s*[:=]\s*([^\n;,|]+)/i.exec(comment) ??
+        /#set[-_:]([a-zA-Z0-9_-]+)/i.exec(comment) ??
+        /\[([a-zA-Z0-9 _-]{2,40})\]/.exec(comment);
+      const candidate = explicitMatch?.[1]?.trim();
+      if (candidate && candidate.length <= 64) {
+        setTag = candidate;
+        break;
+      }
+    }
+  }
+
+  if (!setTag && isDjRemix && params.genres && params.genres.length > 0) {
+    const firstGenre = params.genres[0]?.trim();
+    if (firstGenre && firstGenre.length <= 64) {
+      setTag = firstGenre;
+    }
+  }
+
+  return { isDjRemix, setTag };
 }
 
 export function splitArtistNames(

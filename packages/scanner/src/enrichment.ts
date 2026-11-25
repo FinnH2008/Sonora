@@ -13,6 +13,7 @@ import {
   classifyCodec,
   computeFileSha256,
   deriveAlbumReleaseType,
+  detectDjRemixAndSetTag,
   extractEmbeddedBpm,
   extractEmbeddedInitialKey,
   extractEmbeddedLyrics,
@@ -338,6 +339,16 @@ async function prepareTrackEnrichment(
     });
   }
 
+  for (const remixerName of common.remixer ?? []) {
+    const cleanRemixer = remixerName.trim();
+    if (!cleanRemixer) continue;
+    artistCredits.push({
+      artistName: cleanRemixer,
+      role: 'remixer',
+      position: artistCredits.length,
+    });
+  }
+
   const albumArtistCredits = [
     {
       artistName: albumArtistName,
@@ -499,6 +510,21 @@ async function prepareTrackEnrichment(
   const bpm = extractEmbeddedBpm(metadata);
   const initialKey = extractEmbeddedInitialKey(metadata);
   const sidecarLyrics = embeddedLyrics ? null : (trackSidecar?.lyrics ?? null);
+  const libraryName = repos.libraries.getLibraryById(track.libraryId).name;
+  const commentTexts = (common.comment ?? [])
+    .map((entry) => (typeof entry === 'string' ? entry : (entry?.text ?? '')))
+    .filter(Boolean);
+  const { isDjRemix, setTag } = detectDjRemixAndSetTag({
+    title: resolvedTrackTitle,
+    albumTitle: resolvedAlbumTitle,
+    filePath: track.filePath,
+    libraryName,
+    artistRoles: artistCredits.map((c) => c.role ?? 'main'),
+    remixerNames: common.remixer,
+    grouping: common.grouping,
+    comments: commentTexts,
+    genres: resolvedGenres,
+  });
 
   const rawTags: Record<string, unknown> = {
     ...(common.comment !== undefined ? { comment: common.comment } : {}),
@@ -549,6 +575,8 @@ async function prepareTrackEnrichment(
     ...(resolvedArtistBio !== null ? { artistBio: resolvedArtistBio } : {}),
     ...(artistImagePath !== null ? { artistImagePath } : {}),
     rawTags,
+    isDjRemix,
+    setTag,
   };
 
   return {

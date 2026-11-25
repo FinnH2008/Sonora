@@ -154,8 +154,9 @@ export function createDiscoveryRepositories(
            bpm, musical_key, musical_scale, key_strength,
            loudness_lufs, dynamic_range_db,
            danceability, energy, valence, acousticness, spectral_centroid_hz,
+           spectral_cutoff_hz, is_upsampled_suspect,
            embedding_json, error_message, analyzed_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(track_id) DO UPDATE SET
            file_hash_sha256 = excluded.file_hash_sha256,
            status = excluded.status,
@@ -171,6 +172,8 @@ export function createDiscoveryRepositories(
            valence = excluded.valence,
            acousticness = excluded.acousticness,
            spectral_centroid_hz = excluded.spectral_centroid_hz,
+           spectral_cutoff_hz = excluded.spectral_cutoff_hz,
+           is_upsampled_suspect = excluded.is_upsampled_suspect,
            embedding_json = excluded.embedding_json,
            error_message = excluded.error_message,
            analyzed_at = excluded.analyzed_at,
@@ -191,6 +194,8 @@ export function createDiscoveryRepositories(
         input.valence ?? null,
         input.acousticness ?? null,
         input.spectralCentroidHz ?? null,
+        input.spectralCutoffHz ?? null,
+        input.isUpsampledSuspect ? 1 : 0,
         embeddingJson,
         input.errorMessage ?? null,
         analyzedAt,

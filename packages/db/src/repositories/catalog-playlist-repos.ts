@@ -4,7 +4,6 @@ import {
   type AlbumDetailResponse,
   type Artist,
   type AudioCodec,
-  type CatalogSortBy,
   type CodecSummary,
   type ContinueListeningItem,
   DatabaseError,
@@ -54,6 +53,8 @@ import {
   mapUserTrackProgressRow,
   type ArtistListFilterOptions,
   type AlbumListFilterOptions,
+  type CatalogScopeFilterOptions,
+  type ExtendedCatalogSortBy,
   type TrackListFilterOptions,
   type TrackScanIndexEntry,
   type UpsertSkeletonTrackInput,
@@ -106,6 +107,78 @@ function buildAllowedLibrariesFragment(
   };
 }
 
+function buildTrackScopeFilterFragment(
+  alias: string,
+  options?: CatalogScopeFilterOptions,
+): { sql: string; params: Array<string | number> } {
+  if (!options) {
+    return { sql: '', params: [] };
+  }
+  const clauses: string[] = [];
+  const params: Array<string | number> = [];
+
+  if (options.losslessVerifiedOnly) {
+    clauses.push(
+      `(${alias}.codec IN ('flac', 'wav') OR UPPER(${alias}.container) = 'ALAC')`,
+      `COALESCE(${alias}.is_dj_remix, 0) = 0`,
+      `NOT EXISTS (SELECT 1 FROM track_audio_features taf_u WHERE taf_u.track_id = ${alias}.id AND taf_u.status = 'completed' AND taf_u.is_upsampled_suspect = 1)`,
+    );
+  }
+
+  if (options.qualityTier === 'dsd') {
+    clauses.push(`UPPER(${alias}.container) IN ('DSF', 'DFF')`);
+  } else if (options.qualityTier === 'hires') {
+    clauses.push(
+      `UPPER(${alias}.container) NOT IN ('DSF', 'DFF')`,
+      `(${alias}.codec IN ('flac', 'wav') OR UPPER(${alias}.container) = 'ALAC')`,
+      `(COALESCE(${alias}.bits_per_sample, 0) >= 24 OR COALESCE(${alias}.sample_rate_hz, 0) >= 96000)`,
+    );
+  } else if (options.qualityTier === 'cd') {
+    clauses.push(
+      `UPPER(${alias}.container) NOT IN ('DSF', 'DFF')`,
+      `(${alias}.codec IN ('flac', 'wav') OR UPPER(${alias}.container) = 'ALAC')`,
+      `COALESCE(${alias}.bits_per_sample, 0) < 24`,
+      `COALESCE(${alias}.sample_rate_hz, 0) < 96000`,
+    );
+  } else if (options.qualityTier === 'lossy') {
+    clauses.push(
+      `${alias}.codec IN ('mp3', 'aac', 'vorbis', 'opus')`,
+      `UPPER(${alias}.container) <> 'ALAC'`,
+    );
+  }
+
+  if (options.dlnaFlag === 'fav') {
+    clauses.push(
+      `(EXISTS (SELECT 1 FROM favorites fav_t WHERE fav_t.entity_type = 'track' AND fav_t.track_id = ${alias}.id) OR EXISTS (SELECT 1 FROM user_track_ratings utr_t WHERE utr_t.track_id = ${alias}.id AND utr_t.rating >= 4))`,
+    );
+  } else if (options.dlnaFlag === 'unmatched') {
+    clauses.push(`${alias}.mbid IS NULL`);
+  } else if (options.dlnaFlag === 'upsampled') {
+    clauses.push(
+      `EXISTS (SELECT 1 FROM track_audio_features taf_f WHERE taf_f.track_id = ${alias}.id AND taf_f.status = 'completed' AND taf_f.is_upsampled_suspect = 1)`,
+    );
+  }
+
+  if (options.djRemixOnly) {
+    clauses.push(`COALESCE(${alias}.is_dj_remix, 0) = 1`);
+  } else if (options.excludeDjRemixes) {
+    clauses.push(`COALESCE(${alias}.is_dj_remix, 0) = 0`);
+  }
+
+  if (options.setTag !== undefined) {
+    clauses.push(`LOWER(COALESCE(${alias}.set_tag, '')) = LOWER(?)`);
+    params.push(options.setTag);
+  }
+
+  if (clauses.length === 0) {
+    return { sql: '', params: [] };
+  }
+  return {
+    sql: ` AND ${clauses.join(' AND ')}`,
+    params,
+  };
+}
+
 function buildArtistWhereClause(options?: ArtistListFilterOptions): {
   whereSql: string;
   params: Array<string | number>;
@@ -128,6 +201,11 @@ function buildArtistWhereClause(options?: ArtistListFilterOptions): {
   if (options?.codec !== undefined) {
     subParts.push(' AND t.codec = ?');
     subParams.push(options.codec);
+  }
+  const scopeFrag = buildTrackScopeFilterFragment('t', options);
+  if (scopeFrag.sql) {
+    subParts.push(scopeFrag.sql);
+    subParams.push(...scopeFrag.params);
   }
   const subFilter = subParts.join('');
   for (let i = 0; i < 4; i += 1) {
@@ -364,10 +442,12 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
              replaygain_track_peak = ?,
              replaygain_album_gain = ?,
              replaygain_album_peak = ?,
-             raw_tags_json = ?,
-             cover_art_path = ?,
-             deleted_at = NULL,
-             updated_at = ?
+              raw_tags_json = ?,
+              cover_art_path = ?,
+              is_dj_remix = ?,
+              set_tag = ?,
+              deleted_at = NULL,
+              updated_at = ?
          WHERE id = ?`,
       ).run(
         input.albumId ?? null,
@@ -393,6 +473,8 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         input.replaygainAlbumPeak ?? null,
         rawTagsJson,
         input.coverArtPath ?? null,
+        input.isDjRemix ? 1 : 0,
+        input.setTag ?? null,
         now,
         existing.id,
       );
@@ -415,8 +497,9 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
          codec, container, bitrate_kbps, sample_rate_hz, channels, bits_per_sample,
          mbid, mb_release_track_id, replaygain_track_gain, replaygain_track_peak,
          replaygain_album_gain, replaygain_album_peak, raw_tags_json, cover_art_path,
+         is_dj_remix, set_tag,
          deleted_at, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
     ).run(
       id,
       input.libraryId,
@@ -444,6 +527,8 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       input.replaygainAlbumPeak ?? null,
       rawTagsJson,
       input.coverArtPath ?? null,
+      input.isDjRemix ? 1 : 0,
+      input.setTag ?? null,
       now,
       now,
     );
@@ -800,6 +885,11 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       if (options?.libraryId) {
         libFilter += ' AND t.library_id = ?';
         params.push(options.libraryId);
+      }
+      const scopeFrag = buildTrackScopeFilterFragment('t', options);
+      if (scopeFrag.sql) {
+        libFilter += scopeFrag.sql;
+        params.push(...scopeFrag.params);
       }
 
       const whereClauses: string[] = [
@@ -1674,6 +1764,12 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         params.push(options.codec);
       }
 
+      const scopeFrag = buildTrackScopeFilterFragment('t', options);
+      if (scopeFrag.sql) {
+        whereClauses.push(scopeFrag.sql.slice(' AND '.length));
+        params.push(...scopeFrag.params);
+      }
+
       const rawQ = options?.q?.trim();
       if (rawQ) {
         const ftsQuery = buildFtsPrefixQuery(rawQ);
@@ -1688,7 +1784,8 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
 
       let orderByClause =
         "COALESCE(t.album_id, '') ASC, t.disc_number ASC, COALESCE(t.track_number, 999999) ASC, LOWER(t.title) ASC, t.id ASC";
-      const sortBy: CatalogSortBy = options?.sortBy ?? 'default';
+      const sortBy: ExtendedCatalogSortBy = options?.sortBy ?? 'default';
+      let extraJoinSql = '';
       if (sortBy === 'alphabetical') {
         orderByClause = 'LOWER(t.title) ASC, t.id ASC';
       } else if (sortBy === 'recent') {
@@ -1706,6 +1803,11 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
           + COALESCE(t.bits_per_sample, 0) * 1000
           + COALESCE(t.bitrate_kbps, 0)
         ) DESC, LOWER(t.title) ASC, t.id ASC`;
+      } else if (sortBy === 'bpm_asc') {
+        extraJoinSql =
+          " LEFT JOIN track_audio_features taf_s ON taf_s.track_id = t.id AND taf_s.status = 'completed'";
+        orderByClause =
+          'CASE WHEN taf_s.bpm IS NULL THEN 1 ELSE 0 END ASC, COALESCE(taf_s.bpm, 9999) ASC, LOWER(t.title) ASC, t.id ASC';
       }
 
       let limitSql = '';
@@ -1722,7 +1824,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
           `SELECT t.*
            FROM tracks t
            JOIN libraries l ON l.id = t.library_id
-           LEFT JOIN albums al ON al.id = t.album_id
+           LEFT JOIN albums al ON al.id = t.album_id${extraJoinSql}
            WHERE ${whereClauses.join(' AND ')}
            ORDER BY ${orderByClause}${limitSql}`,
         )
@@ -1915,13 +2017,14 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
     listGenresWithCounts(
       libraryId?: string,
       allowedLibraryIds?: readonly string[] | null,
+      scopeOptions?: CatalogScopeFilterOptions,
     ): Array<{
       id: string;
       name: string;
       trackCount: number;
       albumCount: number;
     }> {
-      const params: string[] = [];
+      const params: Array<string | number> = [];
       let libFilter = '';
       const allowedFrag = buildAllowedLibrariesFragment(
         't.library_id',
@@ -1935,9 +2038,14 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         libFilter += ' AND t.library_id = ?';
         params.push(libraryId);
       }
+      const scopeFrag = buildTrackScopeFilterFragment('t', scopeOptions);
+      if (scopeFrag.sql) {
+        libFilter += scopeFrag.sql;
+        params.push(...scopeFrag.params);
+      }
       return db
         .prepare<
-          string[],
+          Array<string | number>,
           { id: string; name: string; trackCount: number; albumCount: number }
         >(
           `SELECT
@@ -1953,6 +2061,37 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
            GROUP BY g.id, g.name
            HAVING COUNT(DISTINCT t.id) > 0
            ORDER BY g.name ASC`,
+        )
+        .all(...params);
+    },
+
+    listDjSetTagsWithCounts(
+      allowedLibraryIds?: readonly string[] | null,
+    ): Array<{ setTag: string; trackCount: number }> {
+      const params: string[] = [];
+      let libFilter = '';
+      const allowedFrag = buildAllowedLibrariesFragment(
+        't.library_id',
+        allowedLibraryIds,
+      );
+      if (allowedFrag.sql) {
+        libFilter += allowedFrag.sql;
+        params.push(...allowedFrag.params);
+      }
+      return db
+        .prepare<string[], { setTag: string; trackCount: number }>(
+          `SELECT
+             t.set_tag AS setTag,
+             COUNT(*) AS trackCount
+           FROM tracks t
+           JOIN libraries l ON l.id = t.library_id
+           WHERE t.deleted_at IS NULL
+             AND l.is_enabled = 1
+             AND COALESCE(t.is_dj_remix, 0) = 1
+             AND t.set_tag IS NOT NULL
+             AND TRIM(t.set_tag) <> ''${libFilter}
+           GROUP BY t.set_tag
+           ORDER BY LOWER(t.set_tag) ASC`,
         )
         .all(...params);
     },
@@ -2726,6 +2865,8 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
                     string,
                     string,
                     string | null,
+                    number,
+                    string | null,
                     string,
                     string,
                   ]
@@ -2743,6 +2884,8 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
                      codec = ?,
                      container = ?,
                      cover_art_path = ?,
+                     is_dj_remix = ?,
+                     set_tag = ?,
                      metadata_status = 'discovered',
                      metadata_error = NULL,
                      deleted_at = NULL,
@@ -2761,6 +2904,8 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
                   item.codec,
                   item.container,
                   nextCoverArtPath,
+                  item.isDjRemix ? 1 : 0,
+                  item.setTag ?? null,
                   now,
                   existing.id,
                 );
@@ -2874,6 +3019,8 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
                     string,
                     string,
                     string | null,
+                    number,
+                    string | null,
                     string,
                     string,
                   ]
@@ -2882,9 +3029,10 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
                    id, library_id, album_id, primary_artist_id, title, track_number, disc_number,
                    duration_ms, file_path, file_size_bytes, file_mtime_ms, file_hash_sha256,
                    codec, container, raw_tags_json, cover_art_path,
+                   is_dj_remix, set_tag,
                    metadata_status, metadata_error, metadata_locked_fields_json, waveform_peaks_json,
                    deleted_at, created_at, updated_at
-                 ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, '{}', ?, 'discovered', NULL, '[]', '[]', NULL, ?, ?)`,
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, '{}', ?, ?, ?, 'discovered', NULL, '[]', '[]', NULL, ?, ?)`,
                 )
                 .run(
                   id,
@@ -2901,6 +3049,8 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
                   item.codec,
                   item.container,
                   item.coverArtPath ?? null,
+                  item.isDjRemix ? 1 : 0,
+                  item.setTag ?? null,
                   now,
                   now,
                 );
@@ -3699,6 +3849,8 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
                 number | null,
                 string,
                 string | null,
+                number,
+                string | null,
                 string,
                 string,
               ]
@@ -3725,6 +3877,8 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
                    replaygain_album_peak = ?,
                    raw_tags_json = ?,
                    cover_art_path = ?,
+                   is_dj_remix = ?,
+                   set_tag = ?,
                    metadata_status = 'enriched',
                    metadata_error = NULL,
                    updated_at = ?
@@ -3752,6 +3906,8 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
               item.replaygainAlbumPeak,
               JSON.stringify(item.rawTags ?? {}),
               nextCoverArtPath,
+              item.isDjRemix ? 1 : 0,
+              item.setTag ?? null,
               now,
               trackRow.id,
             );
@@ -4593,6 +4749,11 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         whereClauses.push('t.codec = ?');
         params.push(options.codec);
       }
+      const scopeFrag = buildTrackScopeFilterFragment('t', options);
+      if (scopeFrag.sql) {
+        whereClauses.push(scopeFrag.sql.slice(' AND '.length));
+        params.push(...scopeFrag.params);
+      }
       const rawQ = options?.q?.trim();
       if (rawQ) {
         const ftsQuery = buildFtsPrefixQuery(rawQ);
@@ -4624,6 +4785,11 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       if (options?.libraryId) {
         libFilter += ' AND t.library_id = ?';
         params.push(options.libraryId);
+      }
+      const scopeFrag = buildTrackScopeFilterFragment('t', options);
+      if (scopeFrag.sql) {
+        libFilter += scopeFrag.sql;
+        params.push(...scopeFrag.params);
       }
       const whereClauses: string[] = [
         `EXISTS (SELECT 1 FROM tracks t JOIN libraries l ON l.id = t.library_id WHERE t.album_id = al.id AND t.deleted_at IS NULL AND l.is_enabled = 1${libFilter})`,

@@ -33,6 +33,8 @@ export interface ExtractedAudioFeatures {
   valence: number;
   acousticness: number;
   spectralCentroidHz: number;
+  spectralCutoffHz?: number | null | undefined;
+  isUpsampledSuspect?: boolean | undefined;
   embedding: number[];
   waveformPeaks: number[];
 }
@@ -559,6 +561,188 @@ export function extractAudioFeaturesFromPcm(
   };
 }
 
+const SPECTRUM_FFT_SIZE = 4096;
+const LOSSLESS_SPECTRAL_EXTENSIONS = new Set([
+  '.flac',
+  '.wav',
+  '.aiff',
+  '.aif',
+  '.alac',
+  '.wv',
+]);
+
+function fftPowerSpectrumInPlace(re: Float64Array, im: Float64Array): void {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i += 1) {
+    let bit = n >> 1;
+    while ((j & bit) !== 0) {
+      j ^= bit;
+      bit >>= 1;
+    }
+    j ^= bit;
+    if (i < j) {
+      const tmpRe = re[i] ?? 0;
+      const tmpIm = im[i] ?? 0;
+      re[i] = re[j] ?? 0;
+      im[i] = im[j] ?? 0;
+      re[j] = tmpRe;
+      im[j] = tmpIm;
+    }
+  }
+
+  for (let len = 2; len <= n; len <<= 1) {
+    const half = len >> 1;
+    const angle = (-2 * Math.PI) / len;
+    const wStepRe = Math.cos(angle);
+    const wStepIm = Math.sin(angle);
+    for (let start = 0; start < n; start += len) {
+      let wRe = 1;
+      let wIm = 0;
+      for (let k = 0; k < half; k += 1) {
+        const evenIdx = start + k;
+        const oddIdx = evenIdx + half;
+        const oddRe = re[oddIdx] ?? 0;
+        const oddIm = im[oddIdx] ?? 0;
+        const tRe = oddRe * wRe - oddIm * wIm;
+        const tIm = oddRe * wIm + oddIm * wRe;
+        const evenRe = re[evenIdx] ?? 0;
+        const evenIm = im[evenIdx] ?? 0;
+        re[oddIdx] = evenRe - tRe;
+        im[oddIdx] = evenIm - tIm;
+        re[evenIdx] = evenRe + tRe;
+        im[evenIdx] = evenIm + tIm;
+        const nextWRe = wRe * wStepRe - wIm * wStepIm;
+        wIm = wRe * wStepIm + wIm * wStepRe;
+        wRe = nextWRe;
+      }
+    }
+  }
+}
+
+/**
+ * Analyzes high-frequency spectral energy on native >=40 kHz PCM audio to detect
+ * sharp lossy-transcode brickwall cutoffs (e.g. 16 kHz MP3-128 or ~19 kHz MP3-320)
+ * inside lossless containers.
+ */
+export function analyzeSpectralCutoffFromPcm(
+  samples: Float32Array,
+  sampleRateHz: number,
+): { spectralCutoffHz: number | null; isUpsampledSuspect: boolean } {
+  if (sampleRateHz < 40000 || samples.length < SPECTRUM_FFT_SIZE) {
+    return { spectralCutoffHz: null, isUpsampledSuspect: false };
+  }
+
+  const n = SPECTRUM_FFT_SIZE;
+  const halfBins = n >> 1;
+  const hop = n >> 1;
+  const hann = getHannWindow(n);
+  let windowSum = 0;
+  for (let i = 0; i < n; i += 1) {
+    windowSum += hann[i] ?? 0;
+  }
+  const normFactor = 4 / (windowSum * windowSum);
+
+  const maxFrames = 48;
+  const totalPossible = Math.max(1, Math.floor((samples.length - n) / hop) + 1);
+  const frameStep = Math.max(1, Math.floor(totalPossible / maxFrames));
+  const avgPower = new Float64Array(halfBins);
+  const re = new Float64Array(n);
+  const im = new Float64Array(n);
+  let frameCount = 0;
+
+  for (
+    let frameIdx = 0;
+    frameIdx < totalPossible && frameCount < maxFrames;
+    frameIdx += frameStep
+  ) {
+    const start = frameIdx * hop;
+    for (let i = 0; i < n; i += 1) {
+      re[i] = (samples[start + i] ?? 0) * (hann[i] ?? 0);
+      im[i] = 0;
+    }
+    fftPowerSpectrumInPlace(re, im);
+    for (let b = 0; b < halfBins; b += 1) {
+      const r = re[b] ?? 0;
+      const imVal = im[b] ?? 0;
+      avgPower[b] = (avgPower[b] ?? 0) + (r * r + imVal * imVal) * normFactor;
+    }
+    frameCount += 1;
+  }
+
+  if (frameCount === 0) {
+    return { spectralCutoffHz: null, isUpsampledSuspect: false };
+  }
+  for (let b = 0; b < halfBins; b += 1) {
+    avgPower[b] = (avgPower[b] ?? 0) / frameCount;
+  }
+
+  const binHz = sampleRateHz / n;
+  const bandMeanDb = (fromHz: number, toHz: number): number => {
+    const startBin = Math.max(1, Math.floor(fromHz / binHz));
+    const endBin = Math.min(halfBins - 1, Math.ceil(toHz / binHz));
+    if (endBin < startBin) {
+      return -120;
+    }
+    let sum = 0;
+    for (let b = startBin; b <= endBin; b += 1) {
+      sum += avgPower[b] ?? 0;
+    }
+    const mean = sum / (endBin - startBin + 1);
+    return 10 * Math.log10(mean + 1e-16);
+  };
+
+  const bodyDb = bandMeanDb(1000, 8000);
+  const upperMidDb = bandMeanDb(9000, 13500);
+  // Protect quiet / low-bandwidth acoustic or bass recordings against false positives
+  if (upperMidDb < -76 || bodyDb - upperMidDb > 38) {
+    return { spectralCutoffHz: null, isUpsampledSuspect: false };
+  }
+
+  const upperScanLimit = Math.min(19800, sampleRateHz * 0.46);
+  const nyquistBound = Math.min(21500, sampleRateHz * 0.485);
+
+  let detectedCutoffHz: number | null = null;
+
+  for (let fc = 14500; fc <= upperScanLimit; fc += 250) {
+    const belowDb = bandMeanDb(Math.max(10000, fc - 2000), fc - 300);
+    const aboveDb = bandMeanDb(fc + 500, nyquistBound);
+    const farAboveDb = bandMeanDb(
+      Math.max(fc + 1000, nyquistBound - 2500),
+      nyquistBound,
+    );
+    const dropDb = belowDb - aboveDb;
+    const isLowBitrateBand = fc < 18000;
+    const maxAboveDb = isLowBitrateBand
+      ? Math.min(-68, upperMidDb - 22)
+      : Math.min(-78, upperMidDb - 26);
+    const minDropDb = isLowBitrateBand ? 20 : 24;
+
+    if (
+      belowDb >= -76 &&
+      upperMidDb - belowDb <= 18 &&
+      aboveDb <= maxAboveDb &&
+      farAboveDb <= -76 &&
+      dropDb >= minDropDb &&
+      upperMidDb - aboveDb >= 22
+    ) {
+      detectedCutoffHz = fc;
+      break;
+    }
+  }
+
+  if (detectedCutoffHz !== null) {
+    return {
+      spectralCutoffHz: Math.round(detectedCutoffHz),
+      isUpsampledSuspect: true,
+    };
+  }
+
+  return {
+    spectralCutoffHz: Math.round(sampleRateHz / 2),
+    isUpsampledSuspect: false,
+  };
+}
+
 const ANALYSIS_SUBPROCESS_TIMEOUT_MS = 45_000;
 const MAX_ANALYSIS_TEXT_BYTES = 2 * 1024 * 1024;
 const MAX_ANALYSIS_STDERR_BYTES = 64 * 1024;
@@ -874,11 +1058,59 @@ export async function decodeAndExtractAudioFeatures(
     floatSamples[i] = pcmBuffer.readInt16LE(i * 2) / 32768;
   }
 
-  return extractAudioFeaturesFromPcm(
+  const features = extractAudioFeaturesFromPcm(
     floatSamples,
     targetSampleRate,
     options.hints,
   );
+
+  const ext = path.extname(filePath).toLowerCase();
+  if (LOSSLESS_SPECTRAL_EXTENSIONS.has(ext) && !options.signal?.aborted) {
+    try {
+      const spectralSampleRate = 44100;
+      const spectralSeconds = Math.min(8, maxDurationSec);
+      const spectralPcm = await runBoundedSubprocess({
+        command: 'ffmpeg',
+        args: [
+          '-v',
+          'error',
+          '-t',
+          String(spectralSeconds),
+          '-i',
+          filePath,
+          '-vn',
+          '-ac',
+          '1',
+          '-ar',
+          String(spectralSampleRate),
+          '-f',
+          's16le',
+          'pipe:1',
+        ],
+        label: 'ffmpeg spectral cutoff decode',
+        maxStdoutBytes: spectralSeconds * spectralSampleRate * 2 + 65536,
+        ...(options.signal ? { signal: options.signal } : {}),
+        ...(options.onChildSpawn ? { onChildSpawn: options.onChildSpawn } : {}),
+      });
+      const specCount = Math.floor(spectralPcm.length / 2);
+      if (specCount >= SPECTRUM_FFT_SIZE) {
+        const specSamples = new Float32Array(specCount);
+        for (let i = 0; i < specCount; i += 1) {
+          specSamples[i] = spectralPcm.readInt16LE(i * 2) / 32768;
+        }
+        const cutoffResult = analyzeSpectralCutoffFromPcm(
+          specSamples,
+          spectralSampleRate,
+        );
+        features.spectralCutoffHz = cutoffResult.spectralCutoffHz;
+        features.isUpsampledSuspect = cutoffResult.isUpsampledSuspect;
+      }
+    } catch {
+      // Non-fatal: spectral cutoff analysis is best-effort on lossless files
+    }
+  }
+
+  return features;
 }
 
 /**
@@ -1106,6 +1338,8 @@ export class BackgroundAnalysisManager {
         valence: extracted.valence,
         acousticness: extracted.acousticness,
         spectralCentroidHz: extracted.spectralCentroidHz,
+        spectralCutoffHz: extracted.spectralCutoffHz ?? null,
+        isUpsampledSuspect: extracted.isUpsampledSuspect ?? false,
         embedding: extracted.embedding,
         errorMessage: null,
       });

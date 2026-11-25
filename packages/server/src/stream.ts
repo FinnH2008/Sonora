@@ -130,6 +130,8 @@ export function resolveAudioContentType(
   filePath: string,
 ): string {
   const ext = path.extname(filePath).toLowerCase();
+  if (ext === '.dsf') return 'audio/dsf';
+  if (ext === '.dff') return 'audio/dff';
   if (ext === '.aiff' || ext === '.aif') return 'audio/aiff';
   if (ext === '.wv') return 'audio/wavpack';
   if (ext === '.alac') return 'audio/mp4';
