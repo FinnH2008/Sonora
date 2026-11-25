@@ -1416,4 +1416,154 @@ describe('@sonora/db typed repositories', () => {
 
     db.close();
   });
+
+  it('requeues missing-cover tracks excluding locked/Unknown Album and falls back to sibling track covers', () => {
+    const db = createDatabase(':memory:');
+    runMigrations(db);
+    const repos = createRepositories(db);
+    const lib = repos.libraries.createLibrary({
+      name: 'Cover Requeue Lib',
+      rootPath: '/music/covers',
+    });
+
+    const skel = repos.catalog.ingestSkeletonTracksBatch([
+      {
+        libraryId: lib.id,
+        filePath: 'Artist/Album/01.flac',
+        fileSizeBytes: 1000,
+        fileMtimeMs: 1000,
+        fileHashSha256: 'hash-c1',
+        codec: 'flac',
+        container: 'FLAC',
+        title: 'Track 1',
+        albumTitle: 'Album',
+        artistName: 'Artist',
+      },
+      {
+        libraryId: lib.id,
+        filePath: 'Artist/Album/02.flac',
+        fileSizeBytes: 1000,
+        fileMtimeMs: 1000,
+        fileHashSha256: 'hash-c2',
+        codec: 'flac',
+        container: 'FLAC',
+        title: 'Track 2',
+        albumTitle: 'Album',
+        artistName: 'Artist',
+      },
+      {
+        libraryId: lib.id,
+        filePath: 'Artist/Other/03.flac',
+        fileSizeBytes: 1000,
+        fileMtimeMs: 1000,
+        fileHashSha256: 'hash-c3',
+        codec: 'flac',
+        container: 'FLAC',
+        title: 'Track 3',
+        albumTitle: 'Other',
+        artistName: 'Artist',
+      },
+    ]);
+    const [t1, t2, t3] = skel.tracks;
+    if (!t1 || !t2 || !t3) throw new Error('Missing seeded tracks');
+
+    repos.catalog.applyTrackEnrichmentBatch([
+      {
+        trackId: t1.id,
+        fileHashSha256: 'sha-1',
+        title: 'Track 1',
+        discNumber: 1,
+        isCompilation: false,
+        releaseType: 'album',
+        albumTitle: 'Album',
+        artistCredits: [{ artistName: 'Artist', role: 'main', position: 0 }],
+        albumArtistCredits: [{ artistName: 'Artist', position: 0 }],
+        coverArtPath: 'shared-cover-orig.jpg',
+        albumCoverArtPath: 'shared-cover-orig.jpg',
+        durationMs: 1000,
+        codec: 'flac',
+        container: 'FLAC',
+        rawTagsJson: '{}',
+        genres: [],
+      },
+      {
+        trackId: t2.id,
+        fileHashSha256: 'sha-2',
+        title: 'Track 2',
+        discNumber: 1,
+        isCompilation: false,
+        releaseType: 'album',
+        albumTitle: 'Album',
+        artistCredits: [{ artistName: 'Artist', role: 'main', position: 0 }],
+        albumArtistCredits: [{ artistName: 'Artist', position: 0 }],
+        coverArtPath: null,
+        albumCoverArtPath: null,
+        durationMs: 1000,
+        codec: 'flac',
+        container: 'FLAC',
+        rawTagsJson: '{}',
+        genres: [],
+      },
+      {
+        trackId: t3.id,
+        fileHashSha256: 'sha-3',
+        title: 'Track 3',
+        discNumber: 1,
+        isCompilation: false,
+        releaseType: 'album',
+        albumTitle: 'Other',
+        artistCredits: [{ artistName: 'Artist', role: 'main', position: 0 }],
+        albumArtistCredits: [{ artistName: 'Artist', position: 0 }],
+        coverArtPath: null,
+        albumCoverArtPath: null,
+        durationMs: 1000,
+        codec: 'flac',
+        container: 'FLAC',
+        rawTagsJson: '{}',
+        genres: [],
+      },
+    ]);
+
+    // Track 2 inherited Track 1's album cover automatically
+    const enrichedT2 = repos.catalog.getTrackById(t2.id);
+    expect(enrichedT2.coverArtPath).toBe('shared-cover-orig.jpg');
+    expect(
+      repos.catalog.findFirstTrackCoverForAlbum(enrichedT2.albumId ?? ''),
+    ).toBe('shared-cover-orig.jpg');
+
+    // Only Track 3 lacks a cover -> requeueTracksMissingCovers requeues Track 3 only
+    expect(
+      repos.catalog.requeueTracksMissingCovers({ libraryId: lib.id }),
+    ).toBe(1);
+    expect(repos.catalog.getTrackById(t3.id).metadataStatus).toBe('discovered');
+    expect(repos.catalog.getTrackById(t1.id).metadataStatus).toBe('enriched');
+
+    // Locking coverArtPath prevents re-queuing
+    repos.catalog.applyTrackEnrichmentBatch([
+      {
+        trackId: t3.id,
+        fileHashSha256: 'sha-3',
+        title: 'Track 3',
+        discNumber: 1,
+        isCompilation: false,
+        releaseType: 'album',
+        albumTitle: 'Other',
+        artistCredits: [{ artistName: 'Artist', role: 'main', position: 0 }],
+        albumArtistCredits: [{ artistName: 'Artist', position: 0 }],
+        coverArtPath: null,
+        albumCoverArtPath: null,
+        durationMs: 1000,
+        codec: 'flac',
+        container: 'FLAC',
+        rawTagsJson: '{}',
+        genres: [],
+      },
+    ]);
+    db.prepare(
+      'UPDATE tracks SET metadata_locked_fields_json = ? WHERE id = ?',
+    ).run('["coverArtPath"]', t3.id);
+    expect(repos.catalog.requeueTracksMissingCovers()).toBe(0);
+
+    db.close();
+  });
 });

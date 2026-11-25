@@ -906,6 +906,12 @@ export class BackgroundEnrichmentManager {
     }
   }
 
+  public async waitForIdle(): Promise<void> {
+    while (this.loopPromise) {
+      await this.loopPromise;
+    }
+  }
+
   public async close(): Promise<void> {
     this.closed = true;
     this.pause();
@@ -932,7 +938,10 @@ export class BackgroundEnrichmentManager {
       return 0;
     }
 
-    const caches = createEnrichmentRunCaches(this.repos);
+    const caches = createEnrichmentRunCaches(this.repos, {
+      onlineLookupFetch: this.onlineLookupFetch,
+      onlineLookupMinIntervalMs: this.onlineLookupMinIntervalMs,
+    });
     let totalEnriched = 0;
 
     while (!this.closed && !signal?.aborted) {

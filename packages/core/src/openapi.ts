@@ -2359,6 +2359,18 @@ export function buildOpenApiV1Spec(
           },
         },
       },
+      '/api/v1/admin/enrichment/run': {
+        post: {
+          operationId: 'adminRunEnrichment',
+          summary:
+            'Re-queue tracks missing cover art and trigger background Phase-2 enrichment (admin only)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          responses: {
+            '200': { description: 'Enrichment completed synchronously' },
+            '202': { description: 'Enrichment started in background' },
+          },
+        },
+      },
       '/api/v1/admin/dlna/status': {
         get: {
           operationId: 'adminGetDlnaStatus',

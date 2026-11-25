@@ -140,10 +140,13 @@ export function resolveEntityCoverArtFilename(
     ) {
       throw new ForbiddenError('Access to album cover art is forbidden');
     }
-    if (!album.coverArtPath) {
+    const resolvedAlbumCover =
+      album.coverArtPath ??
+      repos.catalog.findFirstTrackCoverForAlbum(album.id, allowedLibraryIds);
+    if (!resolvedAlbumCover) {
       throw new NotFoundError(`No cover art available for ${entityId}`);
     }
-    return album.coverArtPath;
+    return resolvedAlbumCover;
   } catch (err) {
     if (err instanceof ForbiddenError) {
       throw err;
@@ -169,7 +172,14 @@ export function resolveEntityCoverArtFilename(
     let coverArtFilename = track.coverArtPath;
     if (!coverArtFilename && track.albumId) {
       const album = repos.catalog.getAlbumById(track.albumId);
-      coverArtFilename = album.coverArtPath;
+      coverArtFilename =
+        album.coverArtPath ??
+        (album.title !== 'Unknown Album'
+          ? repos.catalog.findFirstTrackCoverForAlbum(
+              album.id,
+              allowedLibraryIds,
+            )
+          : null);
     }
     if (!coverArtFilename) {
       throw new NotFoundError(`No cover art available for ${entityId}`);

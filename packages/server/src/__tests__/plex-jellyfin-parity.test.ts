@@ -9,7 +9,11 @@ import {
   runMigrations,
   type SqliteDatabase,
 } from '@sonora/db';
-import { writeSyntheticAudioFile } from '@sonora/scanner';
+import {
+  BackgroundEnrichmentManager,
+  createSyntheticPngBuffer,
+  writeSyntheticAudioFile,
+} from '@sonora/scanner';
 import { buildServer } from '../app.js';
 import { SESSION_COOKIE_NAME } from '../auth.js';
 import { TEST_ARGON2ID_PARAMS } from '../crypto.js';
@@ -682,6 +686,187 @@ describe('Plex & Jellyfin Feature Parity HTTP Integration Tests', () => {
         cookies: { [SESSION_COOKIE_NAME]: adminCookie },
       });
       expect(deleteWebhookRes.statusCode).toBe(200);
+    } finally {
+      await app.close();
+    }
+  }, 30_000);
+
+  it('automatically re-enriches missing covers when metadata.lookup_enabled turns on, supports POST /api/v1/admin/enrichment/run, and falls back from album to track covers', async () => {
+    const tempDir = makeTempDir('sonora-cover-rerun-');
+    const mediaRoot = path.join(tempDir, 'music');
+    const dataDir = path.join(tempDir, 'data');
+    const coverCacheDir = path.join(dataDir, 'covers');
+    fs.mkdirSync(mediaRoot, { recursive: true });
+    fs.mkdirSync(coverCacheDir, { recursive: true });
+
+    const pngBytes = createSyntheticPngBuffer();
+    const albumDir = path.join(mediaRoot, 'Four Tet', 'There Is Love in You');
+    fs.mkdirSync(albumDir, { recursive: true });
+    writeSyntheticAudioFile(path.join(albumDir, '01 - Angel Echoes.wav'), {
+      title: 'Angel Echoes',
+      artists: ['Four Tet'],
+      albumArtist: 'Four Tet',
+      album: 'There Is Love in You',
+      durationMs: 220,
+    });
+
+    const db = createDatabase(':memory:');
+    activeDb = db;
+    runMigrations(db);
+    const repos = createRepositories(db);
+    const config = parseEnvConfig({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_PATH: ':memory:',
+      MEDIA_ROOT: mediaRoot,
+      COVER_CACHE_DIR: coverCacheDir,
+      TRANSCODE_CACHE_DIR: path.join(dataDir, 'transcode'),
+      PUBLIC_BASE_URL: 'http://127.0.0.1:3000',
+      TRUST_PROXY: 'false',
+      FS_WATCHER_ENABLED: 'false',
+      AUDIO_ANALYSIS_ENABLED: 'false',
+    });
+
+    const fakeFetch: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/ws/2/release/')) {
+        return new Response(
+          JSON.stringify({
+            releases: [
+              {
+                id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1',
+                title: 'There Is Love in You',
+                status: 'Official',
+                date: '2010-01-25',
+                'release-group': {
+                  id: 'ffffffff-ffff-4fff-8fff-fffffffffff1',
+                  'primary-type': 'Album',
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('/ws/2/artist/')) {
+        return new Response(JSON.stringify({ artists: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('coverartarchive.org')) {
+        return new Response(new Uint8Array(pngBytes), {
+          status: 200,
+          headers: { 'Content-Type': 'image/png' },
+        });
+      }
+      return new Response('Not Found', { status: 404 });
+    };
+
+    const enrichmentManager = new BackgroundEnrichmentManager({
+      db,
+      coverCacheDir,
+      onlineLookupFetch: fakeFetch,
+      onlineLookupMinIntervalMs: 0,
+    });
+
+    const app = await buildServer({
+      config,
+      db,
+      staticDir: '/non-existent-static-dir',
+      enrichmentManager,
+      argon2Params: TEST_ARGON2ID_PARAMS,
+    });
+
+    try {
+      const regRes = await app.inject({
+        method: 'POST',
+        url: '/api/setup',
+        payload: { username: 'admin', password: 'StrongPassword123!' },
+      });
+      expect(regRes.statusCode).toBe(201);
+      const adminCookie = extractCookieValue(
+        regRes.headers['set-cookie'],
+        SESSION_COOKIE_NAME,
+      );
+      if (!adminCookie) throw new Error('Expected admin cookie');
+
+      const libRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/admin/libraries',
+        cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+        payload: { name: 'Covers Lib', rootPath: mediaRoot },
+      });
+      expect(libRes.statusCode).toBe(201);
+      const libId = libRes.json().library.id as string;
+
+      // Scan with lookup_enabled=false -> track becomes enriched with coverArtPath=null
+      const scanRes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/admin/libraries/${libId}/scan`,
+        cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+        payload: { waitForCompletion: true },
+      });
+      expect(scanRes.statusCode).toBe(200);
+      await enrichmentManager.waitForIdle();
+
+      const beforeTracks = repos.catalog.listActiveTracks({ libraryId: libId });
+      expect(beforeTracks[0]?.coverArtPath).toBeNull();
+
+      // 1. Turning metadata.lookup_enabled on auto-requeues coverless tracks
+      const settingRes = await app.inject({
+        method: 'PUT',
+        url: '/api/v1/admin/settings/metadata.lookup_enabled',
+        cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+        payload: { value: true },
+      });
+      expect(settingRes.statusCode).toBe(200);
+      await enrichmentManager.waitForIdle();
+
+      const afterAutoTracks = repos.catalog.listActiveTracks({
+        libraryId: libId,
+      });
+      expect(afterAutoTracks[0]?.coverArtPath).not.toBeNull();
+
+      // 2. Clear track+album cover and trigger POST /api/v1/admin/enrichment/run explicitly
+      db.prepare('UPDATE tracks SET cover_art_path = NULL WHERE id = ?').run(
+        afterAutoTracks[0]?.id ?? '',
+      );
+      db.prepare('UPDATE albums SET cover_art_path = NULL WHERE id = ?').run(
+        afterAutoTracks[0]?.albumId ?? '',
+      );
+
+      const runRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/admin/enrichment/run',
+        cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+        payload: {
+          libraryId: libId,
+          missingCoversOnly: true,
+          waitForCompletion: true,
+        },
+      });
+      expect(runRes.statusCode).toBe(200);
+      expect(runRes.json().requeuedCount).toBe(1);
+
+      const afterManualTracks = repos.catalog.listActiveTracks({
+        libraryId: libId,
+      });
+      const track = afterManualTracks[0];
+      expect(track?.coverArtPath).not.toBeNull();
+
+      // 3. Even if album.cover_art_path is null, GET /api/v1/covers/:albumId falls back to track cover
+      if (track?.albumId) {
+        db.prepare('UPDATE albums SET cover_art_path = NULL WHERE id = ?').run(
+          track.albumId,
+        );
+        const albumCoverRes = await app.inject({
+          method: 'GET',
+          url: `/api/v1/cover/${track.albumId}`,
+          cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+        });
+        expect(albumCoverRes.statusCode).toBe(200);
+      }
     } finally {
       await app.close();
     }

@@ -3575,12 +3575,16 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
 
           let resolvedAlbumId = trackRow.album_id;
           let effectiveAlbumTitle: string;
+          let effectiveAlbumCoverArtPath: string | null =
+            item.albumCoverArtPath ?? null;
 
           if (isTrackAlbumLocked && trackRow.album_id) {
             const lockedAlbum = stmtCache
               .prepare<[string], AlbumRow>('SELECT * FROM albums WHERE id = ?')
               .get(trackRow.album_id);
             effectiveAlbumTitle = lockedAlbum?.title ?? '';
+            effectiveAlbumCoverArtPath =
+              lockedAlbum?.cover_art_path ?? effectiveAlbumCoverArtPath;
           } else {
             const cleanAlbumTitle = item.albumTitle.trim() || 'Unknown Album';
             const normalizedAlbumTitle = normalizeCatalogKey(cleanAlbumTitle);
@@ -3711,6 +3715,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
               albumCacheByKey.set(albumCacheKey, updatedAlbum);
               resolvedAlbumId = updatedAlbum.id;
               effectiveAlbumTitle = updatedAlbum.title;
+              effectiveAlbumCoverArtPath = updatedAlbum.cover_art_path;
             } else {
               const newAlbumId = generateId();
               const isCompInt = item.isCompilation ? 1 : 0;
@@ -3780,6 +3785,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
               albumCacheByKey.set(albumCacheKey, createdAlbum);
               resolvedAlbumId = newAlbumId;
               effectiveAlbumTitle = cleanAlbumTitle;
+              effectiveAlbumCoverArtPath = createdAlbum.cover_art_path;
             }
 
             if (resolvedAlbumId && resolvedAlbumArtistCredits.length > 0) {
@@ -3823,7 +3829,11 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
             : resolvedPrimaryArtistId;
           const nextCoverArtPath = trackLocked.has('coverArtPath')
             ? trackRow.cover_art_path
-            : (item.coverArtPath ?? trackRow.cover_art_path);
+            : (item.coverArtPath ??
+              trackRow.cover_art_path ??
+              (effectiveAlbumTitle !== 'Unknown Album'
+                ? effectiveAlbumCoverArtPath
+                : null));
 
           stmtCache
             .prepare<
@@ -4019,6 +4029,73 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
            WHERE id = ?`,
         )
         .run(error.slice(0, 1000), now, trackId);
+    },
+
+    requeueTracksMissingCovers(options?: {
+      libraryId?: string | undefined;
+      includeFailed?: boolean | undefined;
+    }): number {
+      const now = nowIso();
+      const statusClause =
+        options?.includeFailed === false
+          ? "metadata_status = 'enriched'"
+          : "metadata_status IN ('enriched', 'failed')";
+      if (options?.libraryId) {
+        const res = db
+          .prepare<[string, string]>(
+            `UPDATE tracks
+             SET metadata_status = 'discovered',
+                 metadata_error = NULL,
+                 updated_at = ?
+             WHERE deleted_at IS NULL
+               AND ${statusClause}
+               AND cover_art_path IS NULL
+               AND COALESCE(metadata_locked_fields_json, '[]') NOT LIKE '%"coverArtPath"%'
+               AND library_id = ?
+               AND library_id IN (SELECT id FROM libraries WHERE is_enabled = 1)`,
+          )
+          .run(now, options.libraryId);
+        return res.changes;
+      }
+
+      const res = db
+        .prepare<[string]>(
+          `UPDATE tracks
+           SET metadata_status = 'discovered',
+               metadata_error = NULL,
+               updated_at = ?
+           WHERE deleted_at IS NULL
+             AND ${statusClause}
+             AND cover_art_path IS NULL
+             AND COALESCE(metadata_locked_fields_json, '[]') NOT LIKE '%"coverArtPath"%'
+             AND library_id IN (SELECT id FROM libraries WHERE is_enabled = 1)`,
+        )
+        .run(now);
+      return res.changes;
+    },
+
+    findFirstTrackCoverForAlbum(
+      albumId: string,
+      allowedLibraryIds?: readonly string[] | null,
+    ): string | null {
+      const allowedFrag = buildAllowedLibrariesFragment(
+        't.library_id',
+        allowedLibraryIds,
+      );
+      const row = db
+        .prepare<string[], { cover_art_path: string }>(
+          `SELECT t.cover_art_path
+           FROM tracks t
+           JOIN libraries l ON l.id = t.library_id
+           WHERE t.album_id = ?
+             AND t.deleted_at IS NULL
+             AND t.cover_art_path IS NOT NULL
+             AND l.is_enabled = 1${allowedFrag.sql}
+           ORDER BY t.disc_number ASC, COALESCE(t.track_number, 999999) ASC, t.created_at ASC
+           LIMIT 1`,
+        )
+        .get(albumId, ...allowedFrag.params);
+      return row?.cover_art_path ?? null;
     },
 
     updateTrackWaveformPeaks(trackId: string, peaks: number[]): void {

@@ -711,7 +711,12 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
           10_080,
           'scan.schedule_interval_minutes',
         );
-      } else if (key === 'scan.watcher_enabled' || key === 'analysis.enabled') {
+      } else if (
+        key === 'scan.watcher_enabled' ||
+        key === 'analysis.enabled' ||
+        key === 'metadata.lookup_enabled' ||
+        key === 'metadata.prefer_embedded_art'
+      ) {
         if (typeof nextValue === 'boolean') {
           // keep boolean
         } else if (nextValue === 'true' || nextValue === 'false') {
@@ -736,6 +741,11 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
         key === 'scan.schedule_interval_minutes'
       ) {
         librarySync?.refresh();
+      } else if (key === 'metadata.lookup_enabled' && nextValue === true) {
+        const requeuedCount = repos.catalog.requeueTracksMissingCovers();
+        if (requeuedCount > 0) {
+          enrichmentManager?.start();
+        }
       }
 
       repos.auditLog.append({
@@ -832,6 +842,63 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
         .send(
           enrichmentManager?.getStatus() ?? repos.catalog.getEnrichmentStats(),
         );
+    },
+  );
+
+  const RunEnrichmentBodySchema = z.object({
+    libraryId: z.string().min(1).optional(),
+    missingCoversOnly: z.boolean().optional().default(true),
+    waitForCompletion: z.boolean().optional().default(false),
+  });
+
+  app.post(
+    '/api/v1/admin/enrichment/run',
+    { preHandler: requireAdmin },
+    async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const parsed = RunEnrichmentBodySchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        throw new ValidationError('Invalid enrichment run parameters');
+      }
+
+      if (parsed.data.libraryId) {
+        repos.libraries.getLibraryById(parsed.data.libraryId);
+      }
+
+      const requeuedCount = parsed.data.missingCoversOnly
+        ? repos.catalog.requeueTracksMissingCovers(
+            parsed.data.libraryId
+              ? { libraryId: parsed.data.libraryId }
+              : undefined,
+          )
+        : 0;
+
+      repos.auditLog.append({
+        actorUserId: authCtx.user.id,
+        action: 'admin.enrichment_started',
+        targetType: parsed.data.libraryId ? 'library' : 'enrichment',
+        targetId: parsed.data.libraryId ?? 'all',
+        ipAddress: request.ip,
+        metadata: {
+          requeuedCount,
+          missingCoversOnly: parsed.data.missingCoversOnly,
+        },
+      });
+
+      enrichmentManager?.start(parsed.data.libraryId);
+      if (parsed.data.waitForCompletion && enrichmentManager) {
+        await enrichmentManager.waitForIdle();
+        return reply.status(200).send({
+          requeuedCount,
+          status: enrichmentManager.getStatus(),
+        });
+      }
+
+      return reply.status(202).send({
+        requeuedCount,
+        status:
+          enrichmentManager?.getStatus() ?? repos.catalog.getEnrichmentStats(),
+      });
     },
   );
 
