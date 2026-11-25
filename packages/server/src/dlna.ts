@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import dgram from 'node:dgram';
+import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,6 +19,7 @@ import {
   type DlnaStatusResponse,
   type EnvConfig,
   ForbiddenError,
+  isCloudMetadataHost,
   isPrivateOrReservedIpAddress,
   NotFoundError,
   type Track,
@@ -41,6 +43,13 @@ import type {
 const SSDP_MULTICAST_ADDR = '239.255.255.250';
 const SSDP_NOTIFY_INTERVAL_MS = 60_000;
 const DLNA_ORG_FLAGS = '01700000000000000000000000000000';
+const DLNA_SERVER_HEADER = 'Sonora/1.0 UPnP/1.0 DLNADOC/1.50';
+const MAX_GENA_SUBSCRIPTIONS = 256;
+const DEFAULT_GENA_TIMEOUT_SECONDS = 1800;
+
+const VIRTUAL_INTERFACE_REGEX =
+  /^(lo|docker\d*|br-|veth|virbr|tailscale|wg\d*|tun\d*|tap\d*|utun\d*|cni\d*|flannel|podman|kube|vethernet|vboxnet|vmnet)/i;
+const PHYSICAL_LAN_INTERFACE_REGEX = /^(eth|en|eno|enp|ens|wl|wlan|em)\w*/i;
 
 const SETTING_DLNA_UDN = 'dlna.udn';
 const SETTING_DLNA_ENABLED = 'dlna.enabled';
@@ -195,23 +204,45 @@ function isAllowedLanClientIp(rawIp: string): boolean {
   return isPrivateOrReservedIpAddress(clean);
 }
 
-function detectPrimaryLanIpv4(): string {
-  const interfaces = os.networkInterfaces();
-  const candidates: string[] = [];
-  for (const entries of Object.values(interfaces)) {
+export function detectPrimaryLanIpv4(
+  interfacesMap: NodeJS.Dict<
+    os.NetworkInterfaceInfo[]
+  > = os.networkInterfaces(),
+): string {
+  const physicalCandidates: string[] = [];
+  const otherNonVirtualCandidates: string[] = [];
+  const fallbackCandidates: string[] = [];
+
+  for (const [ifName, entries] of Object.entries(interfacesMap)) {
     if (!entries) {
       continue;
     }
+    const isVirtual = VIRTUAL_INTERFACE_REGEX.test(ifName);
+    const isPhysical = !isVirtual && PHYSICAL_LAN_INTERFACE_REGEX.test(ifName);
+
     for (const entry of entries) {
-      if (!entry.internal && entry.family === 'IPv4' && entry.address) {
-        candidates.push(entry.address);
+      const isIpv4 = entry.family === 'IPv4' || (entry.family as unknown) === 4;
+      if (!entry.internal && isIpv4 && entry.address) {
+        if (isPhysical) {
+          physicalCandidates.push(entry.address);
+        } else if (!isVirtual) {
+          otherNonVirtualCandidates.push(entry.address);
+        } else {
+          fallbackCandidates.push(entry.address);
+        }
       }
     }
   }
-  const privateCandidate = candidates.find((ip) =>
-    isPrivateOrReservedIpAddress(ip),
+
+  return (
+    physicalCandidates.find((ip) => isPrivateOrReservedIpAddress(ip)) ??
+    otherNonVirtualCandidates.find((ip) => isPrivateOrReservedIpAddress(ip)) ??
+    physicalCandidates[0] ??
+    otherNonVirtualCandidates[0] ??
+    fallbackCandidates.find((ip) => isPrivateOrReservedIpAddress(ip)) ??
+    fallbackCandidates[0] ??
+    '127.0.0.1'
   );
-  return privateCandidate ?? candidates[0] ?? '127.0.0.1';
 }
 
 function stripKnownExtension(
@@ -2208,8 +2239,156 @@ export function registerDlnaRoutes(
     });
   }
 
+  interface GenaSubscription {
+    sid: string;
+    service: 'content-directory' | 'connection-manager';
+    callbackUrl: string;
+    expiresAtMs: number;
+  }
+
+  const genaSubscriptions = new Map<string, GenaSubscription>();
+
+  function pruneExpiredGenaSubscriptions(nowMs: number): void {
+    for (const [sid, sub] of genaSubscriptions) {
+      if (sub.expiresAtMs <= nowMs) {
+        genaSubscriptions.delete(sid);
+      }
+    }
+    while (genaSubscriptions.size >= MAX_GENA_SUBSCRIPTIONS) {
+      const oldestKey = genaSubscriptions.keys().next().value;
+      if (typeof oldestKey !== 'string') {
+        break;
+      }
+      genaSubscriptions.delete(oldestKey);
+    }
+  }
+
+  function parseGenaTimeoutSeconds(
+    rawHeader: string | string[] | undefined,
+  ): number {
+    const val = (Array.isArray(rawHeader) ? rawHeader[0] : rawHeader)?.trim();
+    if (!val) {
+      return DEFAULT_GENA_TIMEOUT_SECONDS;
+    }
+    const match = /^Second-(\d+)$/i.exec(val);
+    if (!match?.[1]) {
+      return DEFAULT_GENA_TIMEOUT_SECONDS;
+    }
+    const parsed = Number.parseInt(match[1], 10);
+    if (!Number.isFinite(parsed)) {
+      return DEFAULT_GENA_TIMEOUT_SECONDS;
+    }
+    return Math.max(60, Math.min(3600, parsed));
+  }
+
+  function parseGenaCallbackUrl(
+    rawHeader: string | string[] | undefined,
+  ): string | null {
+    const val = (Array.isArray(rawHeader) ? rawHeader[0] : rawHeader)?.trim();
+    if (!val) {
+      return null;
+    }
+    const bracketMatches = val.matchAll(/<([^>]+)>/g);
+    const candidates: string[] = [];
+    for (const match of bracketMatches) {
+      if (match[1]) {
+        candidates.push(match[1].trim());
+      }
+    }
+    if (candidates.length === 0) {
+      candidates.push(val);
+    }
+
+    for (const candidate of candidates) {
+      try {
+        const parsed = new URL(candidate);
+        if (
+          (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+          parsed.hostname &&
+          !isCloudMetadataHost(parsed.hostname)
+        ) {
+          return parsed.toString();
+        }
+      } catch {
+        // Ignore malformed callback candidate
+      }
+    }
+    return null;
+  }
+
+  function sendInitialGenaNotify(
+    sub: GenaSubscription,
+    lanOnly: boolean,
+  ): void {
+    if (process.env.NODE_ENV === 'test') {
+      return;
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(sub.callbackUrl);
+    } catch {
+      return;
+    }
+    if (
+      parsed.protocol !== 'http:' ||
+      isCloudMetadataHost(parsed.hostname) ||
+      (lanOnly && !isAllowedLanClientIp(parsed.hostname))
+    ) {
+      return;
+    }
+
+    const body =
+      sub.service === 'content-directory'
+        ? [
+            '<?xml version="1.0" encoding="utf-8"?>',
+            '<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0">',
+            '  <e:property><SystemUpdateID>1</SystemUpdateID></e:property>',
+            '</e:propertyset>',
+          ].join('\n')
+        : [
+            '<?xml version="1.0" encoding="utf-8"?>',
+            '<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0">',
+            `  <e:property><SourceProtocolInfo>${escapeXml(PROTOCOL_INFO_SOURCE_LIST)}</SourceProtocolInfo></e:property>`,
+            '  <e:property><SinkProtocolInfo></SinkProtocolInfo></e:property>',
+            '  <e:property><CurrentConnectionIDs>0</CurrentConnectionIDs></e:property>',
+            '</e:propertyset>',
+          ].join('\n');
+
+    const payload = Buffer.from(body, 'utf8');
+    const req = http.request(
+      {
+        hostname: parsed.hostname,
+        port: parsed.port ? Number.parseInt(parsed.port, 10) : 80,
+        path: `${parsed.pathname}${parsed.search}`,
+        method: 'NOTIFY',
+        timeout: 1500,
+        headers: {
+          'Content-Type': 'text/xml; charset="utf-8"',
+          'Content-Length': String(payload.length),
+          NT: 'upnp:event',
+          NTS: 'upnp:propchange',
+          SID: sub.sid,
+          SEQ: '0',
+        },
+      },
+      (res) => {
+        res.resume();
+      },
+    );
+    req.on('timeout', () => {
+      req.destroy();
+    });
+    req.on('error', () => {
+      // Best-effort GENA initial notify; ignore unreachable subscriber callbacks
+    });
+    req.end(payload);
+  }
+
   // Register HTTP/SOAP routes in an isolated Fastify plugin so XML parsing stays local to /dlna/*
   void app.register(async (dlnaScope) => {
+    dlnaScope.addHttpMethod('SUBSCRIBE');
+    dlnaScope.addHttpMethod('UNSUBSCRIBE');
+
     const parseXmlBody = (
       _req: FastifyRequest,
       body: string,
@@ -2218,7 +2397,7 @@ export function registerDlnaRoutes(
       done(null, body);
     };
     dlnaScope.addContentTypeParser(
-      ['text/xml', 'application/xml'],
+      ['text/xml', 'application/xml', 'application/soap+xml'],
       { parseAs: 'string', bodyLimit: 1024 * 256 },
       parseXmlBody,
     );
@@ -2236,6 +2415,7 @@ export function registerDlnaRoutes(
         '<?xml version="1.0" encoding="utf-8"?>',
         '<root xmlns="urn:schemas-upnp-org:device-1-0" xmlns:dlna="urn:schemas-dlna-org:device-1-0">',
         '  <specVersion><major>1</major><minor>0</minor></specVersion>',
+        `  <URLBase>${escapeXml(baseUrl)}/</URLBase>`,
         '  <device>',
         '    <deviceType>urn:schemas-upnp-org:device:MediaServer:1</deviceType>',
         `    <friendlyName>${escapeXml(settings.friendlyName)}</friendlyName>`,
@@ -2268,7 +2448,8 @@ export function registerDlnaRoutes(
         '</root>',
       ].join('\n');
 
-      reply.header('Content-Type', 'text/xml; charset=utf-8');
+      reply.header('Content-Type', 'text/xml; charset="utf-8"');
+      reply.header('SERVER', DLNA_SERVER_HEADER);
       reply.header('Cache-Control', 'no-cache');
       if (request.method === 'HEAD') {
         return reply.status(200).send();
@@ -2282,7 +2463,8 @@ export function registerDlnaRoutes(
       '/dlna/scpd/content-directory.xml',
       async (request, reply) => {
         assertDlnaRequestAllowed(request);
-        reply.header('Content-Type', 'text/xml; charset=utf-8');
+        reply.header('Content-Type', 'text/xml; charset="utf-8"');
+        reply.header('SERVER', DLNA_SERVER_HEADER);
         return reply.status(200).send(buildContentDirectoryScpdXml());
       },
     );
@@ -2291,10 +2473,99 @@ export function registerDlnaRoutes(
       '/dlna/scpd/connection-manager.xml',
       async (request, reply) => {
         assertDlnaRequestAllowed(request);
-        reply.header('Content-Type', 'text/xml; charset=utf-8');
+        reply.header('Content-Type', 'text/xml; charset="utf-8"');
+        reply.header('SERVER', DLNA_SERVER_HEADER);
         return reply.status(200).send(buildConnectionManagerScpdXml());
       },
     );
+
+    const registerGenaEventRoutes = (
+      service: 'content-directory' | 'connection-manager',
+    ) => {
+      const eventPath = `/dlna/event/${service}`;
+
+      dlnaScope.route({
+        method: 'SUBSCRIBE',
+        url: eventPath,
+        handler: async (request, reply) => {
+          const settings = assertDlnaRequestAllowed(request);
+          const nowMs = Date.now();
+          pruneExpiredGenaSubscriptions(nowMs);
+          reply.header('SERVER', DLNA_SERVER_HEADER);
+
+          const rawSid = request.headers.sid;
+          const sidHeader = (
+            Array.isArray(rawSid) ? rawSid[0] : rawSid
+          )?.trim();
+          const rawNt = request.headers.nt;
+          const ntHeader = (Array.isArray(rawNt) ? rawNt[0] : rawNt)?.trim();
+          const callbackUrl = parseGenaCallbackUrl(request.headers.callback);
+          const timeoutSec = parseGenaTimeoutSeconds(request.headers.timeout);
+
+          // Subscription renewal (SID present without CALLBACK/NT)
+          if (sidHeader) {
+            if (callbackUrl || ntHeader) {
+              return reply.status(400).send();
+            }
+            const existing = genaSubscriptions.get(sidHeader);
+            if (!existing || existing.service !== service) {
+              return reply.status(412).send();
+            }
+            existing.expiresAtMs = nowMs + timeoutSec * 1000;
+            reply.header('SID', existing.sid);
+            reply.header('TIMEOUT', `Second-${String(timeoutSec)}`);
+            return reply.status(200).send();
+          }
+
+          // Initial subscription (requires NT: upnp:event + valid CALLBACK)
+          if (
+            !ntHeader ||
+            ntHeader.toLowerCase() !== 'upnp:event' ||
+            !callbackUrl
+          ) {
+            return reply.status(412).send();
+          }
+
+          const newSid = `uuid:${crypto.randomUUID()}`;
+          const subscription: GenaSubscription = {
+            sid: newSid,
+            service,
+            callbackUrl,
+            expiresAtMs: nowMs + timeoutSec * 1000,
+          };
+          genaSubscriptions.set(newSid, subscription);
+          sendInitialGenaNotify(subscription, settings.lanOnly);
+
+          reply.header('SID', newSid);
+          reply.header('TIMEOUT', `Second-${String(timeoutSec)}`);
+          return reply.status(200).send();
+        },
+      });
+
+      dlnaScope.route({
+        method: 'UNSUBSCRIBE',
+        url: eventPath,
+        handler: async (request, reply) => {
+          assertDlnaRequestAllowed(request);
+          reply.header('SERVER', DLNA_SERVER_HEADER);
+          const rawSid = request.headers.sid;
+          const sidHeader = (
+            Array.isArray(rawSid) ? rawSid[0] : rawSid
+          )?.trim();
+          if (!sidHeader) {
+            return reply.status(412).send();
+          }
+          const existing = genaSubscriptions.get(sidHeader);
+          if (existing && existing.service === service) {
+            genaSubscriptions.delete(sidHeader);
+          }
+          return reply.status(200).send();
+        },
+      });
+    };
+
+    registerGenaEventRoutes('content-directory');
+    registerGenaEventRoutes('connection-manager');
 
     dlnaScope.post(
       '/dlna/control/connection-manager',
@@ -2304,7 +2575,9 @@ export function registerDlnaRoutes(
         const action = extractSoapAction(request.headers.soapaction, xmlBody);
         const serviceType = 'urn:schemas-upnp-org:service:ConnectionManager:1';
 
-        reply.header('Content-Type', 'text/xml; charset=utf-8');
+        reply.header('Content-Type', 'text/xml; charset="utf-8"');
+        reply.header('EXT', '');
+        reply.header('SERVER', DLNA_SERVER_HEADER);
 
         if (action === 'GetProtocolInfo') {
           return reply
@@ -2371,7 +2644,9 @@ export function registerDlnaRoutes(
         const serviceType = 'urn:schemas-upnp-org:service:ContentDirectory:1';
         const baseUrl = resolveBaseUrl(resolveRequestOrigin(request));
 
-        reply.header('Content-Type', 'text/xml; charset=utf-8');
+        reply.header('Content-Type', 'text/xml; charset="utf-8"');
+        reply.header('EXT', '');
+        reply.header('SERVER', DLNA_SERVER_HEADER);
 
         if (action === 'GetSearchCapabilities') {
           return reply

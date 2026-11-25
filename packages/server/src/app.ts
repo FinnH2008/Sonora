@@ -130,30 +130,33 @@ export async function buildServer(
   const httpRequestCounts = new Map<string, number>();
 
   app.addHook('onSend', async (request, reply, payload) => {
-    reply.header('X-Content-Type-Options', 'nosniff');
-    if (config.NODE_ENV === 'production') {
-      reply.header('X-Frame-Options', 'SAMEORIGIN');
-    }
-    reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
-    reply.header(
-      'Permissions-Policy',
-      'camera=(), microphone=(), geolocation=()',
-    );
-    if (!reply.hasHeader('Content-Security-Policy')) {
-      const frameAncestors = config.NODE_ENV === 'production' ? "'self'" : '*';
+    if (!request.url.startsWith('/dlna/')) {
+      reply.header('X-Content-Type-Options', 'nosniff');
+      if (config.NODE_ENV === 'production') {
+        reply.header('X-Frame-Options', 'SAMEORIGIN');
+      }
+      reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
       reply.header(
-        'Content-Security-Policy',
-        `default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: data:; connect-src 'self'; font-src 'self' data:; frame-ancestors ${frameAncestors}; base-uri 'self'; form-action 'self'`,
+        'Permissions-Policy',
+        'camera=(), microphone=(), geolocation=()',
       );
-    }
-    if (
-      config.NODE_ENV === 'production' &&
-      !config.ALLOW_INSECURE_LAN_COOKIES
-    ) {
-      reply.header(
-        'Strict-Transport-Security',
-        'max-age=63072000; includeSubDomains',
-      );
+      if (!reply.hasHeader('Content-Security-Policy')) {
+        const frameAncestors =
+          config.NODE_ENV === 'production' ? "'self'" : '*';
+        reply.header(
+          'Content-Security-Policy',
+          `default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: data:; connect-src 'self'; font-src 'self' data:; frame-ancestors ${frameAncestors}; base-uri 'self'; form-action 'self'`,
+        );
+      }
+      if (
+        config.NODE_ENV === 'production' &&
+        !config.ALLOW_INSECURE_LAN_COOKIES
+      ) {
+        reply.header(
+          'Strict-Transport-Security',
+          'max-age=63072000; includeSubDomains',
+        );
+      }
     }
 
     const statusClass = `${String(Math.floor(reply.statusCode / 100))}xx`;

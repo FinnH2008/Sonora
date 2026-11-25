@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -14,6 +15,7 @@ import { writeSyntheticAudioFile } from '@sonora/scanner';
 import { buildServer } from '../app.js';
 import { SESSION_COOKIE_NAME } from '../auth.js';
 import { TEST_ARGON2ID_PARAMS } from '../crypto.js';
+import { detectPrimaryLanIpv4 } from '../dlna.js';
 
 function extractCookieValue(
   setCookieHeader: string | string[] | undefined,
@@ -627,6 +629,222 @@ describe('DLNA / UPnP MediaServer & File-Type Filtering Tests', () => {
       expect(
         auditEntries.some((e) => e.action === 'admin.dlna_settings_updated'),
       ).toBe(true);
+    } finally {
+      await app.close();
+    }
+  }, 15_000);
+
+  it('satisfies VLC/libupnp HTTP/SOAP/GENA requirements, skips virtual NICs, and omits browser CSP/HSTS on /dlna/*', async () => {
+    const mediaRoot = makeTempDir('sonora-dlna-vlc-media-');
+    const coverCacheDir = makeTempDir('sonora-dlna-vlc-covers-');
+    const transcodeCacheDir = makeTempDir('sonora-dlna-vlc-tc-');
+
+    // 1. detectPrimaryLanIpv4 skips docker/bridge/veth/tailscale/wg virtual NICs
+    const fakeNet: NodeJS.Dict<os.NetworkInterfaceInfo[]> = {
+      lo: [
+        {
+          address: '127.0.0.1',
+          netmask: '255.0.0.0',
+          family: 'IPv4',
+          mac: '00:00:00:00:00:00',
+          internal: true,
+          cidr: '127.0.0.1/8',
+        },
+      ],
+      docker0: [
+        {
+          address: '172.17.0.1',
+          netmask: '255.255.0.0',
+          family: 'IPv4',
+          mac: '02:42:00:00:00:01',
+          internal: false,
+          cidr: '172.17.0.1/16',
+        },
+      ],
+      'br-deadbeef': [
+        {
+          address: '172.18.0.1',
+          netmask: '255.255.0.0',
+          family: 'IPv4',
+          mac: '02:42:00:00:00:02',
+          internal: false,
+          cidr: '172.18.0.1/16',
+        },
+      ],
+      tailscale0: [
+        {
+          address: '100.64.0.5',
+          netmask: '255.192.0.0',
+          family: 'IPv4',
+          mac: '00:00:00:00:00:00',
+          internal: false,
+          cidr: '100.64.0.5/10',
+        },
+      ],
+      enp3s0: [
+        {
+          address: '192.168.178.42',
+          netmask: '255.255.255.0',
+          family: 'IPv4',
+          mac: 'aa:bb:cc:dd:ee:ff',
+          internal: false,
+          cidr: '192.168.178.42/24',
+        },
+      ],
+    };
+    expect(detectPrimaryLanIpv4(fakeNet)).toBe('192.168.178.42');
+
+    const config = parseEnvConfig({
+      NODE_ENV: 'production',
+      LOG_LEVEL: 'silent',
+      DATABASE_PATH: ':memory:',
+      MEDIA_ROOT: mediaRoot,
+      COVER_CACHE_DIR: coverCacheDir,
+      TRANSCODE_CACHE_DIR: transcodeCacheDir,
+      AUDIO_ANALYSIS_ENABLED: 'false',
+      DLNA_ENABLED: 'true',
+      DLNA_LAN_ONLY: 'true',
+      DLNA_FRIENDLY_NAME: 'Sonora VLC Test',
+      DLNA_SSDP_PORT: '0',
+    });
+
+    activeDb = createDatabase(':memory:');
+    runMigrations(activeDb);
+
+    const app = await buildServer({
+      config,
+      db: activeDb,
+      staticDir: '/non-existent-static-dir',
+      argon2Params: TEST_ARGON2ID_PARAMS,
+    });
+
+    try {
+      // Production browser headers remain on /healthz, but are omitted on /dlna/*
+      const healthRes = await app.inject({ method: 'GET', url: '/healthz' });
+      expect(healthRes.statusCode).toBe(200);
+      expect(healthRes.headers['content-security-policy']).toBeDefined();
+      expect(healthRes.headers['strict-transport-security']).toBeDefined();
+
+      const deviceRes = await app.inject({
+        method: 'GET',
+        url: '/dlna/device.xml',
+        headers: { host: '192.168.178.42:3000' },
+      });
+      expect(deviceRes.statusCode).toBe(200);
+      expect(deviceRes.headers['content-type']).toBe(
+        'text/xml; charset="utf-8"',
+      );
+      expect(deviceRes.headers.server).toContain('UPnP/1.0');
+      expect(deviceRes.headers['content-security-policy']).toBeUndefined();
+      expect(deviceRes.headers['strict-transport-security']).toBeUndefined();
+      expect(deviceRes.headers['x-frame-options']).toBeUndefined();
+      expect(deviceRes.body).toContain(
+        '<URLBase>http://192.168.178.42:3000/</URLBase>',
+      );
+
+      // application/soap+xml + EXT + SERVER + quoted charset="utf-8"
+      const soapPlusXmlRes = await app.inject({
+        method: 'POST',
+        url: '/dlna/control/content-directory',
+        headers: {
+          'content-type': 'application/soap+xml; charset="utf-8"',
+          soapaction:
+            '"urn:schemas-upnp-org:service:ContentDirectory:1#Browse"',
+        },
+        payload: buildBrowseSoapBody('0'),
+      });
+      expect(soapPlusXmlRes.statusCode).toBe(200);
+      expect(soapPlusXmlRes.headers['content-type']).toBe(
+        'text/xml; charset="utf-8"',
+      );
+      expect(soapPlusXmlRes.headers.ext).toBe('');
+      expect(soapPlusXmlRes.headers.server).toContain('UPnP/1.0');
+
+      // Real HTTP socket check for GENA SUBSCRIBE / UNSUBSCRIBE
+      await app.listen({ port: 0, host: '127.0.0.1' });
+      const addr = app.server.address();
+      if (!addr || typeof addr === 'string') {
+        throw new Error('Expected TCP address');
+      }
+
+      const sendRawHttp = (
+        method: string,
+        reqPath: string,
+        headers: Record<string, string>,
+      ): Promise<{
+        statusCode: number | undefined;
+        headers: http.IncomingHttpHeaders;
+      }> =>
+        new Promise((resolve, reject) => {
+          const req = http.request(
+            {
+              hostname: '127.0.0.1',
+              port: addr.port,
+              path: reqPath,
+              method,
+              headers,
+            },
+            (res) => {
+              res.resume();
+              res.on('end', () => {
+                resolve({ statusCode: res.statusCode, headers: res.headers });
+              });
+            },
+          );
+          req.on('error', reject);
+          req.end();
+        });
+
+      const badSub = await sendRawHttp(
+        'SUBSCRIBE',
+        '/dlna/event/content-directory',
+        {},
+      );
+      expect(badSub.statusCode).toBe(412);
+
+      const subRes = await sendRawHttp(
+        'SUBSCRIBE',
+        '/dlna/event/content-directory',
+        {
+          CALLBACK: '<http://127.0.0.1:9999/upnp/callback>',
+          NT: 'upnp:event',
+          TIMEOUT: 'Second-900',
+        },
+      );
+      expect(subRes.statusCode).toBe(200);
+      expect(String(subRes.headers.sid ?? '')).toMatch(/^uuid:/);
+      expect(subRes.headers.timeout).toBe('Second-900');
+      expect(String(subRes.headers.server ?? '')).toContain('UPnP/1.0');
+
+      const renewRes = await sendRawHttp(
+        'SUBSCRIBE',
+        '/dlna/event/content-directory',
+        {
+          SID: String(subRes.headers.sid),
+          TIMEOUT: 'Second-1800',
+        },
+      );
+      expect(renewRes.statusCode).toBe(200);
+      expect(renewRes.headers.timeout).toBe('Second-1800');
+
+      const unsubRes = await sendRawHttp(
+        'UNSUBSCRIBE',
+        '/dlna/event/content-directory',
+        {
+          SID: String(subRes.headers.sid),
+        },
+      );
+      expect(unsubRes.statusCode).toBe(200);
+
+      const cmSubRes = await sendRawHttp(
+        'SUBSCRIBE',
+        '/dlna/event/connection-manager',
+        {
+          CALLBACK: '<http://127.0.0.1:9999/upnp/cm>',
+          NT: 'upnp:event',
+        },
+      );
+      expect(cmSubRes.statusCode).toBe(200);
     } finally {
       await app.close();
     }
