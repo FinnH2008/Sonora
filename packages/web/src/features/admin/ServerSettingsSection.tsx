@@ -39,6 +39,9 @@ export interface ServerSettingsSectionProps {
   onChangeAiTimeoutMs: (next: number) => void;
   onSaveAiSettings: () => Promise<void>;
 
+  isRunningEnrichment?: boolean | undefined;
+  onRunMissingCoverEnrichment?: (() => Promise<void>) | undefined;
+
   onSaveCustomSetting: (key: string, value: unknown) => Promise<void>;
 }
 
@@ -66,6 +69,8 @@ export function ServerSettingsSection({
   onChangeAiModel,
   onChangeAiTimeoutMs,
   onSaveAiSettings,
+  isRunningEnrichment = false,
+  onRunMissingCoverEnrichment,
   onSaveCustomSetting,
 }: ServerSettingsSectionProps) {
   const [coreSettingsError, setCoreSettingsError] = useState<string | null>(
@@ -284,7 +289,8 @@ export function ServerSettingsSection({
             />
             <span>
               Online-Metadaten &amp; Cover nachladen (MusicBrainz &amp; Cover
-              Art Archive – nur bei fehlenden lokalen Tags)
+              Art Archive – bei fehlenden lokalen Tags/Covern; lädt beim
+              Aktivieren automatisch fehlende Cover nach)
             </span>
           </label>
 
@@ -297,9 +303,25 @@ export function ServerSettingsSection({
             </p>
           ) : null}
 
-          <Button type="submit" variant="primary">
-            Server-Standardwerte speichern
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="submit" variant="primary">
+              Server-Standardwerte speichern
+            </Button>
+            {onRunMissingCoverEnrichment ? (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={isRunningEnrichment}
+                onClick={() => {
+                  void onRunMissingCoverEnrichment();
+                }}
+              >
+                {isRunningEnrichment
+                  ? 'Suche fehlende Cover…'
+                  : 'Fehlende Cover jetzt nachladen'}
+              </Button>
+            ) : null}
+          </div>
         </form>
 
         <form

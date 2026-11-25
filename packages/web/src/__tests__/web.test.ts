@@ -1235,5 +1235,68 @@ describe('@sonora/web api client, design system & playback engine', () => {
       }),
     );
     expect(topbarAdminHtml).toContain('Admin Studio');
+
+    const { ScanRunsSection } =
+      await import('../features/admin/ScanRunsSection.js');
+    const { ServerSettingsSection } =
+      await import('../features/admin/ServerSettingsSection.js');
+    const scansHtml = renderToStaticMarkup(
+      createElement(ScanRunsSection, {
+        scanRuns: [],
+        syncStatus: null,
+        enrichmentStatus: {
+          running: false,
+          discoveredCount: 0,
+          enrichedCount: 10,
+          failedCount: 0,
+          totalActiveTracks: 10,
+          currentTrackId: null,
+          currentTrackTitle: null,
+        },
+        scanWatcherEnabled: true,
+        scanScheduleIntervalMinutes: 0,
+        isSavingSyncSettings: false,
+        isRunningEnrichment: false,
+        isLoading: false,
+        isError: false,
+        onRetry: () => {},
+        onChangeWatcherEnabled: () => {},
+        onChangeScheduleInterval: () => {},
+        onSaveSyncSettings: async () => {},
+        onRunMissingCoverEnrichment: async () => {},
+      }),
+    );
+    expect(scansHtml).toContain('Fehlende Cover &amp; Metadaten nachladen');
+
+    const settingsHtml = renderToStaticMarkup(
+      createElement(ServerSettingsSection, {
+        settings: [],
+        isLoading: false,
+        isError: false,
+        onRetry: () => {},
+        transcodeFormat: 'raw',
+        transcodeBitrate: 9216,
+        metadataLookup: true,
+        preferEmbeddedArt: true,
+        onChangeTranscodeFormat: () => {},
+        onChangeTranscodeBitrate: () => {},
+        onChangePreferEmbeddedArt: () => {},
+        onChangeMetadataLookup: () => {},
+        onSaveCoreSettings: async () => {},
+        aiEnabled: false,
+        aiBaseUrl: 'http://127.0.0.1:11434/v1',
+        aiModel: 'llama3.2',
+        aiTimeoutMs: 15000,
+        onChangeAiEnabled: () => {},
+        onChangeAiBaseUrl: () => {},
+        onChangeAiModel: () => {},
+        onChangeAiTimeoutMs: () => {},
+        onSaveAiSettings: async () => {},
+        isRunningEnrichment: false,
+        onRunMissingCoverEnrichment: async () => {},
+        onSaveCustomSetting: async () => {},
+      }),
+    );
+    expect(settingsHtml).toContain('Fehlende Cover jetzt nachladen');
   });
 });

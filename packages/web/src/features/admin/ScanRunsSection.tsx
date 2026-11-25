@@ -16,6 +16,7 @@ export interface ScanRunsSectionProps {
   scanWatcherEnabled: boolean;
   scanScheduleIntervalMinutes: number;
   isSavingSyncSettings: boolean;
+  isRunningEnrichment?: boolean | undefined;
   isLoading: boolean;
   isError: boolean;
   errorMessage?: string | undefined;
@@ -26,6 +27,7 @@ export interface ScanRunsSectionProps {
     nextWatcherEnabled: boolean,
     nextIntervalMinutes: number,
   ) => Promise<void>;
+  onRunMissingCoverEnrichment?: (() => Promise<void>) | undefined;
 }
 
 export function ScanRunsSection({
@@ -35,6 +37,7 @@ export function ScanRunsSection({
   scanWatcherEnabled,
   scanScheduleIntervalMinutes,
   isSavingSyncSettings,
+  isRunningEnrichment = false,
   isLoading,
   isError,
   errorMessage,
@@ -42,6 +45,7 @@ export function ScanRunsSection({
   onChangeWatcherEnabled,
   onChangeScheduleInterval,
   onSaveSyncSettings,
+  onRunMissingCoverEnrichment,
 }: ScanRunsSectionProps) {
   const [expandedScanRunId, setExpandedScanRunId] = useState<string | null>(
     null,
@@ -150,13 +154,28 @@ export function ScanRunsSection({
                 Sidecars und Wellenformen werden im Hintergrund vervollständigt.
               </p>
             </div>
-            <span className="sn-chip sn-tabular">
-              {enrichmentStatus.running
-                ? 'Läuft im Hintergrund'
-                : enrichmentStatus.discoveredCount > 0
-                  ? 'Warteschlange offen'
-                  : 'Vollständig angereichert'}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="sn-chip sn-tabular">
+                {enrichmentStatus.running
+                  ? 'Läuft im Hintergrund'
+                  : enrichmentStatus.discoveredCount > 0
+                    ? 'Warteschlange offen'
+                    : 'Vollständig angereichert'}
+              </span>
+              {onRunMissingCoverEnrichment ? (
+                <Button
+                  variant="secondary"
+                  disabled={isRunningEnrichment}
+                  onClick={() => {
+                    void onRunMissingCoverEnrichment();
+                  }}
+                >
+                  {isRunningEnrichment
+                    ? 'Suche fehlende Cover…'
+                    : 'Fehlende Cover & Metadaten nachladen'}
+                </Button>
+              ) : null}
+            </div>
           </div>
           <div className="grid gap-2.5 text-xs sm:grid-cols-4">
             <div className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] px-3 py-2">

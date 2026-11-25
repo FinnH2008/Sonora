@@ -1210,6 +1210,20 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       );
     },
 
+    adminRunEnrichment(options?: {
+      libraryId?: string | undefined;
+      missingCoversOnly?: boolean | undefined;
+      waitForCompletion?: boolean | undefined;
+    }): Promise<{ requeuedCount: number; status: EnrichmentStatusResponse }> {
+      return requestJson<{
+        requeuedCount: number;
+        status: EnrichmentStatusResponse;
+      }>('/api/v1/admin/enrichment/run', {
+        method: 'POST',
+        body: JSON.stringify(options ?? { missingCoversOnly: true }),
+      });
+    },
+
     getDiscoveryHubs(libraryId?: string): Promise<DiscoveryHubsResponse> {
       const qs = buildQuery({ libraryId });
       return requestJson<DiscoveryHubsResponse>(`/api/v1/discover/hubs${qs}`);

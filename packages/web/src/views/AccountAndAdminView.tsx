@@ -492,6 +492,7 @@ export function AdminConsoleView() {
     DEFAULT_ADMIN_SETTINGS_FORM.aiTimeoutMs,
   );
   const [isSavingDlna, setIsSavingDlna] = useState(false);
+  const [isRunningEnrichment, setIsRunningEnrichment] = useState(false);
 
   const librariesQuery = useQuery({
     queryKey: ['admin', 'libraries'],
@@ -535,6 +536,15 @@ export function AdminConsoleView() {
       return 10_000;
     },
   });
+
+  const enrichmentSignature = enrichmentQuery.data
+    ? `${String(enrichmentQuery.data.running)}:${String(enrichmentQuery.data.enrichedCount)}:${String(enrichmentQuery.data.discoveredCount)}`
+    : '';
+
+  useEffect(() => {
+    if (!enrichmentSignature) return;
+    void queryClient.invalidateQueries({ queryKey: ['catalog'] });
+  }, [queryClient, enrichmentSignature]);
 
   const scanCatalogSyncSignature = Object.values(
     scansQuery.data?.activeProgress ?? {},
@@ -941,8 +951,38 @@ export function AdminConsoleView() {
       ),
     ]);
     await queryClient.invalidateQueries({ queryKey: ['admin', 'settings'] });
+    await queryClient.invalidateQueries({ queryKey: ['admin', 'enrichment'] });
     await queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] });
     pushToast('Servereinstellungen gespeichert', 'success');
+  }
+
+  async function handleRunMissingCoverEnrichment() {
+    setIsRunningEnrichment(true);
+    try {
+      const res = await sonoraApi.adminRunEnrichment({
+        missingCoversOnly: true,
+      });
+      await queryClient.invalidateQueries({
+        queryKey: ['admin', 'enrichment'],
+      });
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] });
+      await queryClient.invalidateQueries({ queryKey: ['catalog'] });
+      pushToast(
+        res.requeuedCount > 0
+          ? `${String(res.requeuedCount)} Titel ohne Cover zur Suche eingereiht`
+          : 'Cover- & Metadaten-Prüfung im Hintergrund gestartet',
+        'success',
+      );
+    } catch (err) {
+      pushToast(
+        err instanceof Error
+          ? err.message
+          : 'Cover-Nachladung konnte nicht gestartet werden',
+        'danger',
+      );
+    } finally {
+      setIsRunningEnrichment(false);
+    }
   }
 
   async function handleSaveAiSettings() {
@@ -1173,6 +1213,7 @@ export function AdminConsoleView() {
               scanWatcherEnabled={scanWatcherEnabled}
               scanScheduleIntervalMinutes={scanScheduleIntervalMinutes}
               isSavingSyncSettings={isSavingSyncSettings}
+              isRunningEnrichment={isRunningEnrichment}
               isLoading={scansQuery.isLoading}
               isError={scansQuery.isError}
               errorMessage={
@@ -1186,6 +1227,7 @@ export function AdminConsoleView() {
               onChangeWatcherEnabled={setScanWatcherEnabled}
               onChangeScheduleInterval={setScanScheduleIntervalMinutes}
               onSaveSyncSettings={handleSaveSyncSettings}
+              onRunMissingCoverEnrichment={handleRunMissingCoverEnrichment}
             />
           ) : (
             <AudioAnalysisSection
@@ -1307,6 +1349,8 @@ export function AdminConsoleView() {
           onChangeAiModel={setAiModel}
           onChangeAiTimeoutMs={setAiTimeoutMs}
           onSaveAiSettings={handleSaveAiSettings}
+          isRunningEnrichment={isRunningEnrichment}
+          onRunMissingCoverEnrichment={handleRunMissingCoverEnrichment}
           onSaveCustomSetting={handleSaveCustomSetting}
         />
       ) : (
