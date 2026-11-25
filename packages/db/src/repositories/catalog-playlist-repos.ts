@@ -4031,6 +4031,74 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         .run(error.slice(0, 1000), now, trackId);
     },
 
+    listArtistsNeedingImage(options: {
+      limit: number;
+      checkedBeforeIso: string;
+      libraryId?: string | undefined;
+    }): Array<{ id: string; name: string; mbid: string | null }> {
+      const libraryFrag = options.libraryId
+        ? 'AND t.library_id = @libraryId'
+        : '';
+      return db
+        .prepare<
+          { limit: number; before: string; libraryId?: string },
+          { id: string; name: string; mbid: string | null }
+        >(
+          `SELECT a.id AS id, a.name AS name, a.mbid AS mbid
+           FROM artists a
+           WHERE a.image_path IS NULL
+             AND (a.image_checked_at IS NULL OR a.image_checked_at < @before)
+             AND a.normalized_name NOT IN ('unknown artist', 'various artists')
+             AND COALESCE(a.metadata_locked_fields_json, '[]') NOT LIKE '%"imagePath"%'
+             AND EXISTS (
+               SELECT 1 FROM tracks t
+               WHERE t.primary_artist_id = a.id
+                 AND t.deleted_at IS NULL
+                 AND t.library_id IN (SELECT id FROM libraries WHERE is_enabled = 1)
+                 ${libraryFrag}
+             )
+           ORDER BY a.image_checked_at IS NOT NULL, a.name
+           LIMIT @limit`,
+        )
+        .all({
+          limit: options.limit,
+          before: options.checkedBeforeIso,
+          ...(options.libraryId ? { libraryId: options.libraryId } : {}),
+        });
+    },
+
+    setArtistOnlineImage(params: {
+      artistId: string;
+      imagePath: string;
+      attribution: string | null;
+    }): boolean {
+      const now = nowIso();
+      const res = db
+        .prepare<[string, string | null, string, string, string]>(
+          `UPDATE artists
+           SET image_path = ?, image_attribution = ?, image_checked_at = ?, updated_at = ?
+           WHERE id = ?
+             AND image_path IS NULL
+             AND COALESCE(metadata_locked_fields_json, '[]') NOT LIKE '%"imagePath"%'`,
+        )
+        .run(params.imagePath, params.attribution, now, now, params.artistId);
+      return res.changes > 0;
+    },
+
+    markArtistImageChecked(artistId: string): void {
+      db.prepare<[string, string]>(
+        'UPDATE artists SET image_checked_at = ? WHERE id = ?',
+      ).run(nowIso(), artistId);
+    },
+
+    requeueArtistsMissingImages(): number {
+      return db
+        .prepare(
+          'UPDATE artists SET image_checked_at = NULL WHERE image_path IS NULL AND image_checked_at IS NOT NULL',
+        )
+        .run().changes;
+    },
+
     requeueTracksMissingCovers(options?: {
       libraryId?: string | undefined;
       includeFailed?: boolean | undefined;

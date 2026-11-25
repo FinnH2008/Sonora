@@ -163,6 +163,10 @@
           "imagePath": {
             "type": ["string", "null"]
           },
+          "imageAttribution": {
+            "type": ["string", "null"],
+            "description": "Credit (author, license, Wikimedia Commons file page) for online-fetched portraits"
+          },
           "metadataLockedFields": {
             "type": "array",
             "items": {
@@ -3887,7 +3891,7 @@
     "/api/v1/admin/enrichment/run": {
       "post": {
         "operationId": "adminRunEnrichment",
-        "summary": "Re-queue tracks missing cover art and trigger background Phase-2 enrichment (admin only)",
+        "summary": "Re-queue tracks missing cover art and artists missing portraits (freely licensed Wikimedia Commons images) and trigger background enrichment (admin only)",
         "security": [
           {
             "sessionCookie": []

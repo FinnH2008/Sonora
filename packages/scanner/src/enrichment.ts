@@ -678,6 +678,86 @@ function commitEnrichmentBatch(
   return enrichedCount;
 }
 
+const ARTIST_IMAGE_BATCH_SIZE = 25;
+const ARTIST_IMAGE_RETRY_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * Fetches freely licensed artist portraits (Wikidata/Wikimedia Commons) for
+ * artists without an image. Failed lookups are remembered and retried only
+ * after 30 days. Returns the number of artists that received a portrait.
+ */
+export async function enrichMissingArtistImages(params: {
+  repos: SonoraRepositories;
+  client: OnlineMetadataClient;
+  coverCacheDir: string;
+  libraryId?: string | undefined;
+  signal?: AbortSignal | undefined;
+  isStopped?: (() => boolean) | undefined;
+}): Promise<number> {
+  const { repos, client, coverCacheDir, signal } = params;
+  if (!readBooleanSetting(repos, 'metadata.lookup_enabled', false)) {
+    return 0;
+  }
+  const generatedHashes = new Set<string>();
+  const attempted = new Set<string>();
+  let found = 0;
+  const checkedBeforeIso = new Date(
+    Date.now() - ARTIST_IMAGE_RETRY_AFTER_MS,
+  ).toISOString();
+
+  while (!signal?.aborted && !params.isStopped?.()) {
+    const batch = repos.catalog
+      .listArtistsNeedingImage({
+        limit: ARTIST_IMAGE_BATCH_SIZE,
+        checkedBeforeIso,
+        libraryId: params.libraryId,
+      })
+      .filter((a) => !attempted.has(a.id));
+    if (batch.length === 0) {
+      break;
+    }
+    for (const artist of batch) {
+      if (signal?.aborted || params.isStopped?.()) {
+        return found;
+      }
+      attempted.add(artist.id);
+      try {
+        const image = await client.lookupArtistImage({
+          artistName: artist.name,
+          existingArtistMbid: artist.mbid,
+          signal,
+        });
+        if (image) {
+          const imagePath = await cacheCoverImageBytes({
+            imageBytes: image.imageBytes,
+            ext: image.ext,
+            coverCacheDir,
+            generatedHashes,
+            signal,
+          });
+          if (
+            imagePath &&
+            repos.catalog.setArtistOnlineImage({
+              artistId: artist.id,
+              imagePath,
+              attribution: image.attribution,
+            })
+          ) {
+            found += 1;
+            continue;
+          }
+        }
+      } catch {
+        if (signal?.aborted) {
+          return found;
+        }
+      }
+      repos.catalog.markArtistImageChecked(artist.id);
+    }
+  }
+  return found;
+}
+
 export async function enrichPendingTracksInline(params: {
   db?: SqliteDatabase | undefined;
   repos: SonoraRepositories;
@@ -801,6 +881,7 @@ export class BackgroundEnrichmentManager {
   >();
   private readonly activeTrackTitles = new Map<string, string>();
   private wakeResolver: (() => void) | null = null;
+  private artistImageRun: Promise<number> | null = null;
 
   constructor(options: BackgroundEnrichmentManagerOptions) {
     this.db = options.db;
@@ -984,7 +1065,43 @@ export class BackgroundEnrichmentManager {
       this.safeNotifyLibraryEnriched(libraryId);
     }
 
+    await this.enrichArtistImages(signal);
+
     return totalEnriched;
+  }
+
+  /** Fetches missing, freely licensed artist portraits (single run at a time). */
+  public async enrichArtistImages(signal?: AbortSignal): Promise<number> {
+    if (this.closed || this.paused || signal?.aborted || !this.db.open) {
+      return 0;
+    }
+    if (this.artistImageRun) {
+      return this.artistImageRun;
+    }
+    const client = createOnlineMetadataClient({
+      ...(this.onlineLookupFetch !== undefined
+        ? { fetchImpl: this.onlineLookupFetch }
+        : {}),
+      ...(this.onlineLookupMinIntervalMs !== undefined
+        ? { minIntervalMs: this.onlineLookupMinIntervalMs }
+        : {}),
+    });
+    const run = enrichMissingArtistImages({
+      repos: this.repos,
+      client,
+      coverCacheDir: this.coverCacheDir,
+      signal,
+      isStopped: () => this.closed || this.paused || !this.db.open,
+    })
+      .catch((err: unknown) => {
+        this.logger?.warn?.({ err }, 'Artist image enrichment failed');
+        return 0;
+      })
+      .finally(() => {
+        this.artistImageRun = null;
+      });
+    this.artistImageRun = run;
+    return run;
   }
 
   private safeNotifyBatchCompleted(
@@ -1259,6 +1376,10 @@ export class BackgroundEnrichmentManager {
           this.safeNotifyLibraryEnriched(libId);
         }
       }
+    }
+
+    if (!this.paused && !this.closed && !signal.aborted && this.db.open) {
+      await this.enrichArtistImages(signal);
     }
   }
 }

@@ -6,6 +6,8 @@ import {
 
 export const DEFAULT_MUSICBRAINZ_BASE_URL = 'https://musicbrainz.org';
 export const DEFAULT_COVER_ART_ARCHIVE_BASE_URL = 'https://coverartarchive.org';
+export const DEFAULT_WIKIDATA_BASE_URL = 'https://www.wikidata.org';
+export const DEFAULT_COMMONS_BASE_URL = 'https://commons.wikimedia.org';
 export const SONORA_METADATA_USER_AGENT =
   'Sonora/1.0 (+https://github.com/FinnH2008/Sonora---Audio)';
 
@@ -57,7 +59,16 @@ export interface LookupArtistBioParams {
   signal?: AbortSignal | undefined;
 }
 
+export interface OnlineArtistImageResult {
+  imageBytes: Uint8Array;
+  ext: '.jpg' | '.png' | '.webp';
+  /** Human-readable credit incl. author, license and Commons file page. */
+  attribution: string;
+}
+
 export interface OnlineMetadataClientOptions {
+  wikidataBaseUrl?: string | undefined;
+  commonsBaseUrl?: string | undefined;
   fetchImpl?: typeof fetch | undefined;
   minIntervalMs?: number | undefined;
   musicBrainzBaseUrl?: string | undefined;
@@ -72,6 +83,13 @@ export interface OnlineMetadataClient {
     params: FetchCoverForReleaseParams,
   ): Promise<OnlineCoverArtResult | null>;
   lookupArtistBio(params: LookupArtistBioParams): Promise<string | null>;
+  /**
+   * Looks up a freely licensed artist portrait (MusicBrainz → Wikidata P18 →
+   * Wikimedia Commons). Only CC/Public-Domain/GFDL licensed files are returned.
+   */
+  lookupArtistImage(
+    params: LookupArtistBioParams,
+  ): Promise<OnlineArtistImageResult | null>;
 }
 
 interface MusicBrainzTag {
@@ -119,10 +137,58 @@ interface MusicBrainzArtist {
   area?: { name?: string };
   'life-span'?: { begin?: string; end?: string | null; ended?: boolean };
   tags?: MusicBrainzTag[];
+  relations?: Array<{ type?: string; url?: { resource?: string } }>;
 }
 
 interface MusicBrainzArtistSearchResponse {
   artists?: MusicBrainzArtist[];
+}
+
+interface WikidataEntityResponse {
+  entities?: Record<
+    string,
+    {
+      claims?: {
+        P18?: Array<{
+          rank?: string;
+          mainsnak?: { datavalue?: { value?: unknown } };
+        }>;
+      };
+    }
+  >;
+}
+
+interface CommonsQueryResponse {
+  query?: {
+    pages?: Record<
+      string,
+      {
+        imageinfo?: Array<{
+          url?: string;
+          thumburl?: string;
+          descriptionurl?: string;
+          extmetadata?: Record<string, { value?: string } | undefined>;
+        }>;
+      }
+    >;
+  };
+}
+
+function stripHtml(value: string): string {
+  return value
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#0?39;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Accepts only freely reusable Commons licenses (CC, PD, GFDL). */
+export function isFreeLicense(license: string): boolean {
+  return /^(CC[ -]|CC0|Public domain|PD[ -]|GFDL|Attribution)/i.test(
+    license.trim(),
+  );
 }
 
 function normalizeTextForCompare(value: string): string {
@@ -267,6 +333,12 @@ export function createOnlineMetadataClient(
     options.minIntervalMs ?? DEFAULT_MIN_INTERVAL_MS,
   );
   const mbBase = (options.musicBrainzBaseUrl ?? DEFAULT_MUSICBRAINZ_BASE_URL)
+    .trim()
+    .replace(/\/+$/, '');
+  const wikidataBase = (options.wikidataBaseUrl ?? DEFAULT_WIKIDATA_BASE_URL)
+    .trim()
+    .replace(/\/+$/, '');
+  const commonsBase = (options.commonsBaseUrl ?? DEFAULT_COMMONS_BASE_URL)
     .trim()
     .replace(/\/+$/, '');
   const caaBase = (
@@ -756,6 +828,149 @@ export function createOnlineMetadataClient(
       }
 
       return artist ? formatMusicBrainzArtistBio(artist) : null;
+    },
+
+    async lookupArtistImage(
+      params: LookupArtistBioParams,
+    ): Promise<OnlineArtistImageResult | null> {
+      const cleanArtist = params.artistName.trim();
+      const signal = params.signal;
+      if (
+        signal?.aborted ||
+        (!params.existingArtistMbid &&
+          (!cleanArtist ||
+            cleanArtist === 'Unknown Artist' ||
+            cleanArtist === 'Various Artists'))
+      ) {
+        return null;
+      }
+
+      let artistId = params.existingArtistMbid ?? null;
+      if (!artistId) {
+        const query = `artist:"${escapeLucenePhrase(cleanArtist)}"`;
+        const searchData =
+          await fetchJsonSafely<MusicBrainzArtistSearchResponse>(
+            `${mbBase}/ws/2/artist/?query=${encodeURIComponent(query)}&fmt=json&limit=5`,
+            signal,
+            true,
+          );
+        const normArtist = normalizeTextForCompare(cleanArtist);
+        // Portraits require an exact name match to avoid showing the wrong person.
+        const exact = (searchData?.artists ?? []).find(
+          (a) =>
+            a.id && a.name && normalizeTextForCompare(a.name) === normArtist,
+        );
+        artistId = exact?.id ?? null;
+      }
+      if (!artistId) {
+        return null;
+      }
+
+      const artist = await fetchJsonSafely<MusicBrainzArtist>(
+        `${mbBase}/ws/2/artist/${encodeURIComponent(artistId)}?inc=url-rels&fmt=json`,
+        signal,
+        true,
+      );
+      const relations = artist?.relations ?? [];
+
+      const fileNames: string[] = [];
+      const wikidataRel = relations.find(
+        (r) => r.type === 'wikidata' && r.url?.resource,
+      );
+      const qid = wikidataRel?.url?.resource?.match(/\/(Q\d+)(?:[/?#]|$)/)?.[1];
+      if (qid) {
+        const entity = await fetchJsonSafely<WikidataEntityResponse>(
+          `${wikidataBase}/wiki/Special:EntityData/${encodeURIComponent(qid)}.json`,
+          signal,
+          false,
+        );
+        const claims = entity?.entities?.[qid]?.claims?.P18 ?? [];
+        for (const claim of claims) {
+          const value = claim.mainsnak?.datavalue?.value;
+          if (
+            claim.rank !== 'deprecated' &&
+            typeof value === 'string' &&
+            value
+          ) {
+            fileNames.push(value);
+          }
+        }
+      }
+      for (const rel of relations) {
+        const resource = rel.type === 'image' ? rel.url?.resource : undefined;
+        const match = resource?.match(
+          /^https?:\/\/commons\.wikimedia\.org\/wiki\/File:(.+)$/i,
+        );
+        if (match?.[1]) {
+          try {
+            fileNames.push(decodeURIComponent(match[1]).replace(/_/g, ' '));
+          } catch {
+            // ignore malformed relation URLs
+          }
+        }
+      }
+
+      for (const fileName of fileNames.slice(0, 3)) {
+        if (signal?.aborted) {
+          return null;
+        }
+        const info = await fetchJsonSafely<CommonsQueryResponse>(
+          `${commonsBase}/w/api.php?action=query&format=json&prop=imageinfo&iiprop=url%7Cextmetadata&iiurlwidth=800&titles=${encodeURIComponent(`File:${fileName}`)}`,
+          signal,
+          false,
+        );
+        const page = Object.values(info?.query?.pages ?? {})[0];
+        const imageInfo = page?.imageinfo?.[0];
+        const meta = imageInfo?.extmetadata;
+        const license = stripHtml(meta?.LicenseShortName?.value ?? '');
+        if (!imageInfo || !isFreeLicense(license)) {
+          continue;
+        }
+        const downloadUrl = imageInfo.thumburl ?? imageInfo.url;
+        if (!downloadUrl) {
+          continue;
+        }
+        try {
+          const response = await ssrfSafeFetch(
+            downloadUrl,
+            'image/jpeg, image/png, image/webp',
+            signal,
+            false,
+          );
+          if (!response || !response.ok) {
+            continue;
+          }
+          const declaredLen = Number(
+            response.headers.get('content-length') ?? 0,
+          );
+          if (
+            Number.isFinite(declaredLen) &&
+            declaredLen > MAX_COVER_IMAGE_BYTES
+          ) {
+            continue;
+          }
+          const buf = new Uint8Array(await response.arrayBuffer());
+          if (buf.byteLength === 0 || buf.byteLength > MAX_COVER_IMAGE_BYTES) {
+            continue;
+          }
+          const ext = detectImageExtFromBytes(buf);
+          if (!ext) {
+            continue;
+          }
+          const author = stripHtml(meta?.Artist?.value ?? '').slice(0, 200);
+          const credit = [
+            author || null,
+            license,
+            imageInfo.descriptionurl ?? `${commonsBase}/wiki/File:${fileName}`,
+          ]
+            .filter(Boolean)
+            .join(' · ');
+          return { imageBytes: buf, ext, attribution: credit.slice(0, 500) };
+        } catch {
+          continue;
+        }
+      }
+      return null;
     },
   };
 }

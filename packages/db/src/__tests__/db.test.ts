@@ -31,6 +31,7 @@ describe('@sonora/db migrations', () => {
       '009_ingest_and_plex_jellyfin_parity.sql',
       '010_user_library_access.sql',
       '011_dlna_quality_and_flags.sql',
+      '012_artist_online_images.sql',
     ]);
     expect(checkDatabaseHealth(db)).toBe(true);
 
@@ -47,6 +48,7 @@ describe('@sonora/db migrations', () => {
       '009_ingest_and_plex_jellyfin_parity.sql',
       '010_user_library_access.sql',
       '011_dlna_quality_and_flags.sql',
+      '012_artist_online_images.sql',
     ]);
 
     const userTables = db

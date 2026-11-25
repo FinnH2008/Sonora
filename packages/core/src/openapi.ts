@@ -142,6 +142,11 @@ export function buildOpenApiV1Spec(
             mbid: { type: ['string', 'null'] },
             bio: { type: ['string', 'null'] },
             imagePath: { type: ['string', 'null'] },
+            imageAttribution: {
+              type: ['string', 'null'],
+              description:
+                'Credit (author, license, Wikimedia Commons file page) for online-fetched portraits',
+            },
             metadataLockedFields: {
               type: 'array',
               items: { type: 'string' },
@@ -2363,7 +2368,7 @@ export function buildOpenApiV1Spec(
         post: {
           operationId: 'adminRunEnrichment',
           summary:
-            'Re-queue tracks missing cover art and trigger background Phase-2 enrichment (admin only)',
+            'Re-queue tracks missing cover art and artists missing portraits (freely licensed Wikimedia Commons images) and trigger background enrichment (admin only)',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
           responses: {
             '200': { description: 'Enrichment completed synchronously' },

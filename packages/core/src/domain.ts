@@ -108,6 +108,7 @@ export const ArtistSchema = z.object({
   mbid: z.string().nullable(),
   bio: z.string().nullable().optional(),
   imagePath: z.string().nullable().optional(),
+  imageAttribution: z.string().nullable().optional(),
   metadataLockedFields: z.array(z.string()).optional(),
   createdAt: z.string(),
   updatedAt: z.string(),

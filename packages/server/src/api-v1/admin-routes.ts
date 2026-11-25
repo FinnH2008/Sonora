@@ -742,10 +742,9 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
       ) {
         librarySync?.refresh();
       } else if (key === 'metadata.lookup_enabled' && nextValue === true) {
-        const requeuedCount = repos.catalog.requeueTracksMissingCovers();
-        if (requeuedCount > 0) {
-          enrichmentManager?.start();
-        }
+        repos.catalog.requeueTracksMissingCovers();
+        repos.catalog.requeueArtistsMissingImages();
+        enrichmentManager?.start();
       }
 
       repos.auditLog.append({
@@ -872,6 +871,9 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
               : undefined,
           )
         : 0;
+      const requeuedArtistCount = parsed.data.missingCoversOnly
+        ? repos.catalog.requeueArtistsMissingImages()
+        : 0;
 
       repos.auditLog.append({
         actorUserId: authCtx.user.id,
@@ -881,6 +883,7 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
         ipAddress: request.ip,
         metadata: {
           requeuedCount,
+          requeuedArtistCount,
           missingCoversOnly: parsed.data.missingCoversOnly,
         },
       });
@@ -890,12 +893,14 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
         await enrichmentManager.waitForIdle();
         return reply.status(200).send({
           requeuedCount,
+          requeuedArtistCount,
           status: enrichmentManager.getStatus(),
         });
       }
 
       return reply.status(202).send({
         requeuedCount,
+        requeuedArtistCount,
         status:
           enrichmentManager?.getStatus() ?? repos.catalog.getEnrichmentStats(),
       });

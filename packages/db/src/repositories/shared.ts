@@ -168,6 +168,7 @@ export interface ArtistRow {
   mbid: string | null;
   bio: string | null;
   image_path: string | null;
+  image_attribution?: string | null;
   metadata_locked_fields_json: string;
   created_at: string;
   updated_at: string;
@@ -378,6 +379,7 @@ export function mapArtistRow(row: ArtistRow): Artist {
     mbid: row.mbid,
     bio: row.bio ?? null,
     imagePath: row.image_path ?? null,
+    imageAttribution: row.image_attribution ?? null,
     metadataLockedFields: parseStringArrayJson(
       row.metadata_locked_fields_json ?? '[]',
     ),

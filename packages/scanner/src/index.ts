@@ -13,6 +13,7 @@ export { cacheCoverImageBytes, extractAndCacheCoverArt } from './cover.js';
 export {
   BackgroundEnrichmentManager,
   type BackgroundEnrichmentManagerOptions,
+  enrichMissingArtistImages,
   enrichPendingTracksInline,
   type EnrichmentStatusSnapshot,
 } from './enrichment.js';
@@ -22,6 +23,7 @@ export {
   type FetchCoverForReleaseParams,
   type LookupArtistBioParams,
   type LookupReleaseMetadataParams,
+  type OnlineArtistImageResult,
   type OnlineCoverArtResult,
   type OnlineMetadataClient,
   type OnlineMetadataClientOptions,
