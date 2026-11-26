@@ -1,9 +1,11 @@
 import crypto from 'node:crypto';
 import dgram from 'node:dgram';
+import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type {
   FastifyBaseLogger,
   FastifyInstance,
@@ -50,6 +52,13 @@ const DLNA_ORG_FLAGS = '01700000000000000000000000000000';
 const DLNA_SERVER_HEADER = 'Sonora/1.0 UPnP/1.0 DLNADOC/1.50';
 const MAX_GENA_SUBSCRIPTIONS = 256;
 const DEFAULT_GENA_TIMEOUT_SECONDS = 1800;
+
+const dlnaModuleDir = path.dirname(fileURLToPath(import.meta.url));
+// Valid 1x1 transparent PNG fallback when static icon assets are absent in unit tests
+const FALLBACK_DLNA_ICON_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
 
 const VIRTUAL_INTERFACE_REGEX =
   /^(lo|docker\d*|br-|veth|virbr|tailscale|wg\d*|tun\d*|tap\d*|utun\d*|cni\d*|flannel|podman|kube|vethernet|vboxnet|vmnet)/i;
@@ -142,19 +151,30 @@ interface DidlBrowseResult {
   totalMatches: number;
 }
 
-function escapeXml(value: string): string {
+function sanitizeXmlText(value: string): string {
   // Strip XML 1.0 illegal control characters while preserving tab/CR/LF
-  const sanitized = value.replace(
+  return value.replace(
     // eslint-disable-next-line no-control-regex
     /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,
     '',
   );
-  return sanitized
+}
+
+function escapeXml(value: string): string {
+  return sanitizeXmlText(value)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
+}
+
+function escapeXmlText(value: string): string {
+  // Embedded DIDL-Lite inside SOAP <Result> preserves literal quotes for strict libupnp/ixml parsing
+  return sanitizeXmlText(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
 }
 
 function decodeXmlEntities(value: string): string {
@@ -203,45 +223,163 @@ function isAllowedLanClientIp(rawIp: string): boolean {
   return isPrivateOrReservedIpAddress(clean);
 }
 
-export function detectPrimaryLanIpv4(
+interface RankedIpv4Interface {
+  name: string;
+  address: string;
+  netmask: string;
+  isVirtual: boolean;
+  score: number;
+}
+
+function parseIpv4ToUint32(ip: string): number | null {
+  if (!net.isIPv4(ip)) {
+    return null;
+  }
+  const octets = ip.split('.');
+  if (octets.length !== 4) {
+    return null;
+  }
+  let result = 0;
+  for (const octet of octets) {
+    const val = Number.parseInt(octet, 10);
+    if (!Number.isFinite(val) || val < 0 || val > 255) {
+      return null;
+    }
+    result = ((result << 8) | val) >>> 0;
+  }
+  return result;
+}
+
+function isSameIpv4Subnet(ipA: string, ipB: string, netmask: string): boolean {
+  const numA = parseIpv4ToUint32(ipA);
+  const numB = parseIpv4ToUint32(ipB);
+  const maskNum = parseIpv4ToUint32(netmask);
+  if (numA === null || numB === null || maskNum === null || maskNum === 0) {
+    return false;
+  }
+  return (numA & maskNum) === (numB & maskNum);
+}
+
+function isCgnat100Address(ip: string): boolean {
+  const parts = ip.split('.');
+  if (parts[0] !== '100' || parts[1] === undefined) {
+    return false;
+  }
+  const secondOctet = Number.parseInt(parts[1], 10);
+  return secondOctet >= 64 && secondOctet <= 127;
+}
+
+function listRankedLanIpv4Interfaces(
   interfacesMap: NodeJS.Dict<
     os.NetworkInterfaceInfo[]
   > = os.networkInterfaces(),
-): string {
-  const physicalCandidates: string[] = [];
-  const otherNonVirtualCandidates: string[] = [];
-  const fallbackCandidates: string[] = [];
+): RankedIpv4Interface[] {
+  const ranked: RankedIpv4Interface[] = [];
 
   for (const [ifName, entries] of Object.entries(interfacesMap)) {
     if (!entries) {
       continue;
     }
-    const isVirtual = VIRTUAL_INTERFACE_REGEX.test(ifName);
-    const isPhysical = !isVirtual && PHYSICAL_LAN_INTERFACE_REGEX.test(ifName);
-
     for (const entry of entries) {
       const isIpv4 = entry.family === 'IPv4' || (entry.family as unknown) === 4;
-      if (!entry.internal && isIpv4 && entry.address) {
-        if (isPhysical) {
-          physicalCandidates.push(entry.address);
-        } else if (!isVirtual) {
-          otherNonVirtualCandidates.push(entry.address);
-        } else {
-          fallbackCandidates.push(entry.address);
-        }
+      if (entry.internal || !isIpv4 || !entry.address) {
+        continue;
       }
+      const address = entry.address;
+      const isVirtual =
+        VIRTUAL_INTERFACE_REGEX.test(ifName) ||
+        address.startsWith('172.17.') ||
+        isCgnat100Address(address);
+      const isPhysical =
+        !isVirtual && PHYSICAL_LAN_INTERFACE_REGEX.test(ifName);
+
+      let score = isVirtual ? -80 : 100;
+      if (address.startsWith('192.168.') || address.startsWith('10.')) {
+        score += 40;
+      } else if (isPrivateOrReservedIpAddress(address)) {
+        score += 20;
+      }
+      if (isPhysical) {
+        score += 10;
+      }
+
+      ranked.push({
+        name: ifName,
+        address,
+        netmask: entry.netmask || '255.255.255.0',
+        isVirtual,
+        score,
+      });
     }
   }
 
-  return (
-    physicalCandidates.find((ip) => isPrivateOrReservedIpAddress(ip)) ??
-    otherNonVirtualCandidates.find((ip) => isPrivateOrReservedIpAddress(ip)) ??
-    physicalCandidates[0] ??
-    otherNonVirtualCandidates[0] ??
-    fallbackCandidates.find((ip) => isPrivateOrReservedIpAddress(ip)) ??
-    fallbackCandidates[0] ??
-    '127.0.0.1'
-  );
+  ranked.sort((a, b) => b.score - a.score);
+  return ranked;
+}
+
+export function detectPrimaryLanIpv4(
+  interfacesMap: NodeJS.Dict<
+    os.NetworkInterfaceInfo[]
+  > = os.networkInterfaces(),
+): string {
+  const ranked = listRankedLanIpv4Interfaces(interfacesMap);
+  return ranked[0]?.address ?? '127.0.0.1';
+}
+
+function detectLanIpv4ForPeer(
+  peerIp?: string,
+  interfacesMap: NodeJS.Dict<
+    os.NetworkInterfaceInfo[]
+  > = os.networkInterfaces(),
+): string {
+  const ranked = listRankedLanIpv4Interfaces(interfacesMap);
+  if (peerIp) {
+    const cleanPeer = cleanIpAddress(peerIp);
+    if (cleanPeer === '127.0.0.1' || cleanPeer === '::1') {
+      return ranked[0]?.address ?? '127.0.0.1';
+    }
+    if (net.isIPv4(cleanPeer)) {
+      const physicalMatch = ranked.find(
+        (iface) =>
+          !iface.isVirtual &&
+          isSameIpv4Subnet(iface.address, cleanPeer, iface.netmask),
+      );
+      if (physicalMatch) {
+        return physicalMatch.address;
+      }
+      const anyMatch = ranked.find((iface) =>
+        isSameIpv4Subnet(iface.address, cleanPeer, iface.netmask),
+      );
+      if (anyMatch) {
+        return anyMatch.address;
+      }
+    }
+  }
+  return ranked[0]?.address ?? '127.0.0.1';
+}
+
+let cachedDlnaIconPng: Buffer | null = null;
+
+function resolveDlnaIconPngBuffer(): Buffer {
+  if (cachedDlnaIconPng) {
+    return cachedDlnaIconPng;
+  }
+  const candidates = [
+    path.resolve(dlnaModuleDir, '../../web/dist/icon-192.png'),
+    path.resolve(dlnaModuleDir, '../../web/public/icon-192.png'),
+  ];
+  for (const candidatePath of candidates) {
+    try {
+      if (fs.existsSync(candidatePath)) {
+        cachedDlnaIconPng = fs.readFileSync(candidatePath);
+        return cachedDlnaIconPng;
+      }
+    } catch {
+      // Fall through to next candidate or minimal PNG fallback
+    }
+  }
+  cachedDlnaIconPng = FALLBACK_DLNA_ICON_PNG;
+  return cachedDlnaIconPng;
 }
 
 function stripKnownExtension(
@@ -947,7 +1085,7 @@ export function registerDlnaRoutes(
   }
 
   function browseRootChildren(offset: number, limit: number): DidlBrowseResult {
-    const folderCount = repos.catalog.browseFolder({}).libraries.length;
+    const folderCount = repos.libraries.listEnabledLibraries().length;
     const allContainers = [
       renderContainerXml({
         id: 'root:playlists',
@@ -1390,7 +1528,7 @@ export function registerDlnaRoutes(
           parentId: '0',
           title: '6. Ordnerstruktur',
           upnpClass: 'object.container.storageFolder',
-          childCount: repos.catalog.browseFolder({}).libraries.length,
+          childCount: repos.libraries.listEnabledLibraries().length,
         }),
       );
     }
@@ -2385,13 +2523,21 @@ export function registerDlnaRoutes(
     );
   }
 
-  function buildLocationUrl(): string {
+  function buildLocationUrl(peerIp?: string, explicitIpv4?: string): string {
     const port = activePort > 0 ? activePort : config.PORT;
     const settings = getEffectiveSettings();
     if (settings.advertiseHost.length > 0) {
       return `${resolveBaseUrl()}/dlna/device.xml`;
     }
-    return `http://${detectPrimaryLanIpv4()}:${String(port)}/dlna/device.xml`;
+    const hostIp = explicitIpv4 ?? detectLanIpv4ForPeer(peerIp);
+    return `http://${hostIp}:${String(port)}/dlna/device.xml`;
+  }
+
+  function listMulticastLanIpv4Interfaces(): RankedIpv4Interface[] {
+    return listRankedLanIpv4Interfaces().filter(
+      (iface) =>
+        !iface.isVirtual && isPrivateOrReservedIpAddress(iface.address),
+    );
   }
 
   function buildNotifyTargets(udn: string): Array<{ nt: string; usn: string }> {
@@ -2421,29 +2567,55 @@ export function registerDlnaRoutes(
     if (ssdpPort <= 0) {
       return;
     }
+    const settings = getEffectiveSettings();
     const udn = getOrCreateUdn();
-    const location = buildLocationUrl();
     const targets = buildNotifyTargets(udn);
-    for (const target of targets) {
-      const lines = [
-        'NOTIFY * HTTP/1.1',
-        `HOST: ${SSDP_MULTICAST_ADDR}:${String(ssdpPort)}`,
-        ...(subtype === 'ssdp:alive'
-          ? ['CACHE-CONTROL: max-age=1800', `LOCATION: ${location}`]
-          : []),
-        `NT: ${target.nt}`,
-        `NTS: ${subtype}`,
-        'SERVER: Sonora/1.0 UPnP/1.0 DLNADOC/1.50',
-        `USN: ${target.usn}`,
-        '',
-        '',
-      ];
-      sendSsdpPacket(lines.join('\r\n'), SSDP_MULTICAST_ADDR, ssdpPort);
+    const lanInterfaces =
+      settings.advertiseHost.length === 0
+        ? listMulticastLanIpv4Interfaces()
+        : [];
+    const dispatchEntries =
+      lanInterfaces.length > 0
+        ? lanInterfaces.map((iface) => ({
+            ifaceAddress: iface.address,
+            location: buildLocationUrl(undefined, iface.address),
+          }))
+        : [
+            {
+              ifaceAddress: undefined,
+              location: buildLocationUrl(),
+            },
+          ];
+
+    for (const entry of dispatchEntries) {
+      if (entry.ifaceAddress) {
+        try {
+          ssdpSocket.setMulticastInterface(entry.ifaceAddress);
+        } catch {
+          // Ignore interface selection failures on restricted host stacks
+        }
+      }
+      for (const target of targets) {
+        const lines = [
+          'NOTIFY * HTTP/1.1',
+          `HOST: ${SSDP_MULTICAST_ADDR}:${String(ssdpPort)}`,
+          ...(subtype === 'ssdp:alive'
+            ? ['CACHE-CONTROL: max-age=1800', `LOCATION: ${entry.location}`]
+            : []),
+          `NT: ${target.nt}`,
+          `NTS: ${subtype}`,
+          `SERVER: ${DLNA_SERVER_HEADER}`,
+          `USN: ${target.usn}`,
+          '',
+          '',
+        ];
+        sendSsdpPacket(lines.join('\r\n'), SSDP_MULTICAST_ADDR, ssdpPort);
+      }
     }
   }
 
   function handleSsdpSearch(message: string, rinfo: dgram.RemoteInfo): void {
-    if (!ssdpSocket || !message.startsWith('M-SEARCH')) {
+    if (!ssdpSocket || !/^M-SEARCH\b/i.test(message)) {
       return;
     }
     const settings = getEffectiveSettings();
@@ -2460,7 +2632,7 @@ export function registerDlnaRoutes(
     }
 
     const udn = getOrCreateUdn();
-    const location = buildLocationUrl();
+    const location = buildLocationUrl(rinfo.address);
     const targets = buildNotifyTargets(udn);
     const matchingTargets =
       st === 'ssdp:all'
@@ -2479,7 +2651,7 @@ export function registerDlnaRoutes(
         `DATE: ${nowDate}`,
         'EXT:',
         `LOCATION: ${location}`,
-        'SERVER: Sonora/1.0 UPnP/1.0 DLNADOC/1.50',
+        `SERVER: ${DLNA_SERVER_HEADER}`,
         `ST: ${target.nt}`,
         `USN: ${target.usn}`,
         '',
@@ -2579,7 +2751,19 @@ export function registerDlnaRoutes(
         try {
           socket.setBroadcast(true);
           socket.setMulticastTTL(4);
-          socket.addMembership(SSDP_MULTICAST_ADDR);
+          const lanInterfaces = listMulticastLanIpv4Interfaces();
+          let joinedCount = 0;
+          for (const iface of lanInterfaces) {
+            try {
+              socket.addMembership(SSDP_MULTICAST_ADDR, iface.address);
+              joinedCount += 1;
+            } catch {
+              // Skip individual interfaces that refuse multicast membership
+            }
+          }
+          if (joinedCount === 0) {
+            socket.addMembership(SSDP_MULTICAST_ADDR);
+          }
           ssdpSocket = socket;
           ssdpActive = true;
           ssdpError = null;
@@ -2765,10 +2949,26 @@ export function registerDlnaRoutes(
       done(null, body);
     };
     dlnaScope.addContentTypeParser(
-      ['text/xml', 'application/xml', 'application/soap+xml'],
+      /^(?:text|application)\/(?:[a-z0-9.+-]*xml|plain)\b/i,
       { parseAs: 'string', bodyLimit: 1024 * 256 },
       parseXmlBody,
     );
+    dlnaScope.addContentTypeParser(
+      ['application/octet-stream', '*'],
+      { parseAs: 'string', bodyLimit: 1024 * 256 },
+      parseXmlBody,
+    );
+
+    dlnaScope.get('/dlna/icon.png', async (request, reply) => {
+      assertDlnaRequestAllowed(request);
+      reply.header('Content-Type', 'image/png');
+      reply.header('Cache-Control', 'public, max-age=86400');
+      reply.header('SERVER', DLNA_SERVER_HEADER);
+      if (request.method === 'HEAD') {
+        return reply.status(200).send();
+      }
+      return reply.status(200).send(resolveDlnaIconPngBuffer());
+    });
 
     const handleDeviceXml = async (
       request: FastifyRequest,
@@ -2794,8 +2994,17 @@ export function registerDlnaRoutes(
         '    <modelNumber>1.0</modelNumber>',
         `    <serialNumber>${escapeXml(udn.replace('uuid:', ''))}</serialNumber>`,
         `    <UDN>${escapeXml(udn)}</UDN>`,
-        '    <dlna:X_DLNADOC xmlns:dlna="urn:schemas-dlna-org:device-1-0">DMS-1.50</dlna:X_DLNADOC>',
+        '    <dlna:X_DLNADOC>DMS-1.50</dlna:X_DLNADOC>',
         `    <presentationURL>${escapeXml(baseUrl)}/</presentationURL>`,
+        '    <iconList>',
+        '      <icon>',
+        '        <mimetype>image/png</mimetype>',
+        '        <width>192</width>',
+        '        <height>192</height>',
+        '        <depth>24</depth>',
+        '        <url>/dlna/icon.png</url>',
+        '      </icon>',
+        '    </iconList>',
         '    <serviceList>',
         '      <service>',
         '        <serviceType>urn:schemas-upnp-org:service:ContentDirectory:1</serviceType>',
@@ -3053,10 +3262,13 @@ export function registerDlnaRoutes(
         }
 
         if (action === 'Browse') {
-          const objectId = extractSoapTagValue(xmlBody, 'ObjectID') ?? '0';
+          const rawObjectId = extractSoapTagValue(xmlBody, 'ObjectID');
+          const objectId =
+            rawObjectId && rawObjectId.length > 0 ? rawObjectId : '0';
           const browseFlag =
             extractSoapTagValue(xmlBody, 'BrowseFlag') ??
             'BrowseDirectChildren';
+          const isMetadata = browseFlag.toLowerCase() === 'browsemetadata';
           const rawStart = Number.parseInt(
             extractSoapTagValue(xmlBody, 'StartingIndex') ?? '0',
             10,
@@ -3071,11 +3283,35 @@ export function registerDlnaRoutes(
             Number.isFinite(rawCount) && rawCount > 0 ? rawCount : 500;
           const limit = Math.min(500, requestedLimit);
 
+          const runBrowse = (targetId: string): DidlBrowseResult =>
+            isMetadata
+              ? browseMetadata(targetId, baseUrl, settings.friendlyName)
+              : browseDirectChildren(targetId, offset, limit, baseUrl);
+
           try {
-            const result =
-              browseFlag === 'BrowseMetadata'
-                ? browseMetadata(objectId, baseUrl, settings.friendlyName)
-                : browseDirectChildren(objectId, offset, limit, baseUrl);
+            let result: DidlBrowseResult;
+            try {
+              result = runBrowse(objectId);
+            } catch (primaryErr) {
+              if (
+                primaryErr instanceof NotFoundError &&
+                objectId.includes('%')
+              ) {
+                let decodedId = objectId;
+                try {
+                  decodedId = decodeURIComponent(objectId);
+                } catch {
+                  decodedId = objectId;
+                }
+                if (decodedId !== objectId) {
+                  result = runBrowse(decodedId);
+                } else {
+                  throw primaryErr;
+                }
+              } else {
+                throw primaryErr;
+              }
+            }
             const didlXml = wrapDidlLite(result.containersXml, result.itemsXml);
             return reply
               .status(200)
@@ -3084,7 +3320,7 @@ export function registerDlnaRoutes(
                   serviceType,
                   'Browse',
                   [
-                    `      <Result>${escapeXml(didlXml)}</Result>`,
+                    `      <Result>${escapeXmlText(didlXml)}</Result>`,
                     `      <NumberReturned>${String(result.numberReturned)}</NumberReturned>`,
                     `      <TotalMatches>${String(result.totalMatches)}</TotalMatches>`,
                     '      <UpdateID>1</UpdateID>',
@@ -3102,8 +3338,9 @@ export function registerDlnaRoutes(
         }
 
         if (action === 'Search') {
+          const rawContainerId = extractSoapTagValue(xmlBody, 'ContainerID');
           const containerId =
-            extractSoapTagValue(xmlBody, 'ContainerID') ?? '0';
+            rawContainerId && rawContainerId.length > 0 ? rawContainerId : '0';
           const searchCriteria =
             extractSoapTagValue(xmlBody, 'SearchCriteria') ?? '*';
           const rawStart = Number.parseInt(
@@ -3152,7 +3389,7 @@ export function registerDlnaRoutes(
                 serviceType,
                 'Search',
                 [
-                  `      <Result>${escapeXml(didlXml)}</Result>`,
+                  `      <Result>${escapeXmlText(didlXml)}</Result>`,
                   `      <NumberReturned>${String(itemsXml.length)}</NumberReturned>`,
                   `      <TotalMatches>${String(totalMatches)}</TotalMatches>`,
                   '      <UpdateID>1</UpdateID>',

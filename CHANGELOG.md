@@ -60,6 +60,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed & Fixed
 
+- **DLNA / UPnP DIDL Escaping, Multi-NIC SSDP & Icon Support (`@sonora/server`)**:
+  - Preserved literal attribute quotes inside SOAP `<Result>` DIDL-Lite payloads (`escapeXmlText`) for strict `libupnp`/`ixml` clients, joined SSDP multicast across all non-virtual private LAN IPv4 interfaces with subnet-matched `LOCATION` replies, exposed `GET /dlna/icon.png` + `<iconList>` (removing duplicate `xmlns:dlna` in `device.xml`), switched root/folders counts to `listEnabledLibraries()`, defaulted empty `ObjectID`/`ContainerID` to `'0'` (with `%`-decoded ID retry), and added `application/octet-stream` / catch-all XML content-type fallback on `/dlna/control/*`.
 - **Security & Privacy Hardening (`@sonora/{core,db,server}`)**:
   - Omitted host filesystem `rootPath` from public `GET /api/v1/libraries` (`PublicLibrarySummarySchema`) while preserving `rootPath` on admin-only `GET /api/v1/admin/libraries`.
   - Added Pino log redaction for `x-sonora-session` request/response headers and sensitive URL query parameters (`apiKey`, `sessionToken`, `p`, `t`, `s`, `invitationToken`, `setupToken`).

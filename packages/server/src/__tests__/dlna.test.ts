@@ -746,8 +746,22 @@ describe('DLNA / UPnP MediaServer & File-Type Filtering Tests', () => {
       expect(deviceRes.body).toContain(
         '<URLBase>http://192.168.178.42:3000/</URLBase>',
       );
+      expect(deviceRes.body).toContain(
+        '<dlna:X_DLNADOC>DMS-1.50</dlna:X_DLNADOC>',
+      );
+      expect(deviceRes.body).toContain('<url>/dlna/icon.png</url>');
 
-      // application/soap+xml + EXT + SERVER + quoted charset="utf-8"
+      const iconRes = await app.inject({
+        method: 'GET',
+        url: '/dlna/icon.png',
+      });
+      expect(iconRes.statusCode).toBe(200);
+      expect(iconRes.headers['content-type']).toBe('image/png');
+      expect(iconRes.rawPayload.subarray(0, 4)).toEqual(
+        Buffer.from([0x89, 0x50, 0x4e, 0x47]),
+      );
+
+      // application/soap+xml + EXT + SERVER + quoted charset="utf-8" + literal quotes in <Result>
       const soapPlusXmlRes = await app.inject({
         method: 'POST',
         url: '/dlna/control/content-directory',
@@ -764,6 +778,23 @@ describe('DLNA / UPnP MediaServer & File-Type Filtering Tests', () => {
       );
       expect(soapPlusXmlRes.headers.ext).toBe('');
       expect(soapPlusXmlRes.headers.server).toContain('UPnP/1.0');
+      expect(soapPlusXmlRes.body).toContain('&lt;DIDL-Lite xmlns="');
+
+      // Empty <ObjectID></ObjectID> defaults to root '0' and accepts fallback application/octet-stream
+      const fallbackBrowseRes = await app.inject({
+        method: 'POST',
+        url: '/dlna/control/content-directory',
+        headers: {
+          'content-type': 'application/octet-stream',
+          soapaction:
+            '"urn:schemas-upnp-org:service:ContentDirectory:1#Browse"',
+        },
+        payload: buildBrowseSoapBody(''),
+      });
+      expect(fallbackBrowseRes.statusCode).toBe(200);
+      expect(extractSoapResultDidl(fallbackBrowseRes.body).numberReturned).toBe(
+        6,
+      );
 
       // Real HTTP socket check for GENA SUBSCRIBE / UNSUBSCRIBE
       await app.listen({ port: 0, host: '127.0.0.1' });
