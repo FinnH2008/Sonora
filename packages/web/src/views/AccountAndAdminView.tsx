@@ -493,6 +493,8 @@ export function AdminConsoleView() {
   );
   const [isSavingDlna, setIsSavingDlna] = useState(false);
   const [isRunningEnrichment, setIsRunningEnrichment] = useState(false);
+  const [isRunningLocalEnrichment, setIsRunningLocalEnrichment] =
+    useState(false);
 
   const librariesQuery = useQuery({
     queryKey: ['admin', 'libraries'],
@@ -956,33 +958,61 @@ export function AdminConsoleView() {
     pushToast('Servereinstellungen gespeichert', 'success');
   }
 
-  async function handleRunMissingCoverEnrichment() {
-    setIsRunningEnrichment(true);
+  async function runEnrichmentAction(params: {
+    localOnly: boolean;
+    setBusy: (busy: boolean) => void;
+    errorFallback: string;
+  }) {
+    params.setBusy(true);
     try {
       const res = await sonoraApi.adminRunEnrichment({
-        missingCoversOnly: true,
+        missingCoversOnly: !params.localOnly,
+        localOnly: params.localOnly,
       });
-      await queryClient.invalidateQueries({
-        queryKey: ['admin', 'enrichment'],
-      });
-      await queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] });
-      await queryClient.invalidateQueries({ queryKey: ['catalog'] });
-      pushToast(
-        res.requeuedCount > 0
-          ? `${String(res.requeuedCount)} Titel ohne Cover zur Suche eingereiht`
-          : 'Cover- & Metadaten-Prüfung im Hintergrund gestartet',
-        'success',
-      );
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['admin', 'enrichment'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] }),
+        queryClient.invalidateQueries({ queryKey: ['catalog'] }),
+      ]);
+      if (params.localOnly) {
+        pushToast(
+          res.requeuedCount > 0
+            ? `Lokale Metadaten für ${String(res.requeuedCount)} Titel werden neu eingelesen (Tags, eingebettete Cover & Sidecars)`
+            : 'Lokale Metadaten-Prüfung im Hintergrund gestartet',
+          'success',
+        );
+      } else {
+        pushToast(
+          res.requeuedCount > 0
+            ? `${String(res.requeuedCount)} Titel ohne Cover zur Suche eingereiht`
+            : 'Cover- & Metadaten-Prüfung im Hintergrund gestartet',
+          'success',
+        );
+      }
     } catch (err) {
       pushToast(
-        err instanceof Error
-          ? err.message
-          : 'Cover-Nachladung konnte nicht gestartet werden',
+        err instanceof Error ? err.message : params.errorFallback,
         'danger',
       );
     } finally {
-      setIsRunningEnrichment(false);
+      params.setBusy(false);
     }
+  }
+
+  async function handleRunMissingCoverEnrichment() {
+    await runEnrichmentAction({
+      localOnly: false,
+      setBusy: setIsRunningEnrichment,
+      errorFallback: 'Cover-Nachladung konnte nicht gestartet werden',
+    });
+  }
+
+  async function handleRunLocalMetadataEnrichment() {
+    await runEnrichmentAction({
+      localOnly: true,
+      setBusy: setIsRunningLocalEnrichment,
+      errorFallback: 'Lokale Metadaten konnten nicht eingelesen werden',
+    });
   }
 
   async function handleSaveAiSettings() {
@@ -1196,6 +1226,8 @@ export function AdminConsoleView() {
               onToggleLibraryEnabled={handleToggleLibraryEnabled}
               onDeleteLibrary={handleDeleteLibrary}
               onTriggerScan={handleTriggerScan}
+              isRunningLocalEnrichment={isRunningLocalEnrichment}
+              onRunLocalMetadataEnrichment={handleRunLocalMetadataEnrichment}
               browseRootId={browseRootId}
               browseSubpath={browseSubpath}
               browseData={browseQuery.data}
@@ -1214,6 +1246,7 @@ export function AdminConsoleView() {
               scanScheduleIntervalMinutes={scanScheduleIntervalMinutes}
               isSavingSyncSettings={isSavingSyncSettings}
               isRunningEnrichment={isRunningEnrichment}
+              isRunningLocalEnrichment={isRunningLocalEnrichment}
               isLoading={scansQuery.isLoading}
               isError={scansQuery.isError}
               errorMessage={
@@ -1228,6 +1261,7 @@ export function AdminConsoleView() {
               onChangeScheduleInterval={setScanScheduleIntervalMinutes}
               onSaveSyncSettings={handleSaveSyncSettings}
               onRunMissingCoverEnrichment={handleRunMissingCoverEnrichment}
+              onRunLocalMetadataEnrichment={handleRunLocalMetadataEnrichment}
             />
           ) : (
             <AudioAnalysisSection
@@ -1350,7 +1384,9 @@ export function AdminConsoleView() {
           onChangeAiTimeoutMs={setAiTimeoutMs}
           onSaveAiSettings={handleSaveAiSettings}
           isRunningEnrichment={isRunningEnrichment}
+          isRunningLocalEnrichment={isRunningLocalEnrichment}
           onRunMissingCoverEnrichment={handleRunMissingCoverEnrichment}
+          onRunLocalMetadataEnrichment={handleRunLocalMetadataEnrichment}
           onSaveCustomSetting={handleSaveCustomSetting}
         />
       ) : (

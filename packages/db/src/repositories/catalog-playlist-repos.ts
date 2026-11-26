@@ -595,6 +595,51 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
     return assigned;
   }
 
+  function requeueTracksToDiscovered(options?: {
+    libraryId?: string | undefined;
+    includeFailed?: boolean | undefined;
+    missingCoversOnly?: boolean | undefined;
+  }): number {
+    const now = nowIso();
+    const statusClause =
+      options?.includeFailed === false
+        ? "metadata_status = 'enriched'"
+        : "metadata_status IN ('enriched', 'failed')";
+    const coverClause = options?.missingCoversOnly
+      ? "AND cover_art_path IS NULL AND COALESCE(metadata_locked_fields_json, '[]') NOT LIKE '%\"coverArtPath\"%'"
+      : '';
+    if (options?.libraryId) {
+      const res = db
+        .prepare<[string, string]>(
+          `UPDATE tracks
+           SET metadata_status = 'discovered',
+               metadata_error = NULL,
+               updated_at = ?
+           WHERE deleted_at IS NULL
+             AND ${statusClause}
+             ${coverClause}
+             AND library_id = ?
+             AND library_id IN (SELECT id FROM libraries WHERE is_enabled = 1)`,
+        )
+        .run(now, options.libraryId);
+      return res.changes;
+    }
+
+    const res = db
+      .prepare<[string]>(
+        `UPDATE tracks
+         SET metadata_status = 'discovered',
+             metadata_error = NULL,
+             updated_at = ?
+         WHERE deleted_at IS NULL
+           AND ${statusClause}
+           ${coverClause}
+           AND library_id IN (SELECT id FROM libraries WHERE is_enabled = 1)`,
+      )
+      .run(now);
+    return res.changes;
+  }
+
   const catalog = {
     upsertArtist(input: UpsertArtistInput): Artist {
       const normalized = normalizeCatalogKey(input.name);
@@ -3450,25 +3495,42 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
             !locked.has('bio') && bio !== undefined && bio !== null
               ? bio
               : artist.bio;
-          const nextImagePath =
+          const shouldUpdateImage =
             !locked.has('imagePath') &&
             imagePath !== undefined &&
-            imagePath !== null
-              ? imagePath
-              : artist.image_path;
+            imagePath !== null;
+          const nextImagePath = shouldUpdateImage
+            ? imagePath
+            : artist.image_path;
+          const nextImageAttribution = shouldUpdateImage
+            ? null
+            : (artist.image_attribution ?? null);
 
-          if (nextBio !== artist.bio || nextImagePath !== artist.image_path) {
+          if (
+            nextBio !== artist.bio ||
+            nextImagePath !== artist.image_path ||
+            nextImageAttribution !== (artist.image_attribution ?? null)
+          ) {
             stmtCache
-              .prepare<[string | null, string | null, string, string]>(
+              .prepare<
+                [string | null, string | null, string | null, string, string]
+              >(
                 `UPDATE artists
-                 SET bio = ?, image_path = ?, updated_at = ?
+                 SET bio = ?, image_path = ?, image_attribution = ?, updated_at = ?
                  WHERE id = ?`,
               )
-              .run(nextBio, nextImagePath, now, artist.id);
+              .run(
+                nextBio,
+                nextImagePath,
+                nextImageAttribution,
+                now,
+                artist.id,
+              );
             const updatedArtist: ArtistRow = {
               ...artist,
               bio: nextBio,
               image_path: nextImagePath,
+              image_attribution: nextImageAttribution,
               updated_at: now,
             };
             artistCacheById.set(artist.id, updatedArtist);
@@ -4103,43 +4165,20 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       libraryId?: string | undefined;
       includeFailed?: boolean | undefined;
     }): number {
-      const now = nowIso();
-      const statusClause =
-        options?.includeFailed === false
-          ? "metadata_status = 'enriched'"
-          : "metadata_status IN ('enriched', 'failed')";
-      if (options?.libraryId) {
-        const res = db
-          .prepare<[string, string]>(
-            `UPDATE tracks
-             SET metadata_status = 'discovered',
-                 metadata_error = NULL,
-                 updated_at = ?
-             WHERE deleted_at IS NULL
-               AND ${statusClause}
-               AND cover_art_path IS NULL
-               AND COALESCE(metadata_locked_fields_json, '[]') NOT LIKE '%"coverArtPath"%'
-               AND library_id = ?
-               AND library_id IN (SELECT id FROM libraries WHERE is_enabled = 1)`,
-          )
-          .run(now, options.libraryId);
-        return res.changes;
-      }
+      return requeueTracksToDiscovered({
+        ...options,
+        missingCoversOnly: true,
+      });
+    },
 
-      const res = db
-        .prepare<[string]>(
-          `UPDATE tracks
-           SET metadata_status = 'discovered',
-               metadata_error = NULL,
-               updated_at = ?
-           WHERE deleted_at IS NULL
-             AND ${statusClause}
-             AND cover_art_path IS NULL
-             AND COALESCE(metadata_locked_fields_json, '[]') NOT LIKE '%"coverArtPath"%'
-             AND library_id IN (SELECT id FROM libraries WHERE is_enabled = 1)`,
-        )
-        .run(now);
-      return res.changes;
+    requeueTracksForLocalMetadata(options?: {
+      libraryId?: string | undefined;
+      includeFailed?: boolean | undefined;
+    }): number {
+      return requeueTracksToDiscovered({
+        ...options,
+        missingCoversOnly: false,
+      });
     },
 
     findFirstTrackCoverForAlbum(

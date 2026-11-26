@@ -1213,10 +1213,18 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
     adminRunEnrichment(options?: {
       libraryId?: string | undefined;
       missingCoversOnly?: boolean | undefined;
+      localOnly?: boolean | undefined;
       waitForCompletion?: boolean | undefined;
-    }): Promise<{ requeuedCount: number; status: EnrichmentStatusResponse }> {
+    }): Promise<{
+      requeuedCount: number;
+      requeuedArtistCount?: number | undefined;
+      localOnly?: boolean | undefined;
+      status: EnrichmentStatusResponse;
+    }> {
       return requestJson<{
         requeuedCount: number;
+        requeuedArtistCount?: number | undefined;
+        localOnly?: boolean | undefined;
         status: EnrichmentStatusResponse;
       }>('/api/v1/admin/enrichment/run', {
         method: 'POST',

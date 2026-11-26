@@ -10,6 +10,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Local-Only Metadata Re-Read (`@sonora/{core,db,scanner,server,web}`)**:
+  - Added `catalog.requeueTracksForLocalMetadata` in `@sonora/db` (and cleared stale online `image_attribution` when a local `artist.jpg` updates `image_path`), `localOnly` mode in `BackgroundEnrichmentManager.start` / `createEnrichmentRunCaches` (disabling online MusicBrainz/Cover Art Archive/Wikimedia lookups for the run), and `missingCoversOnly: false` / `localOnly: true` support on `POST /api/v1/admin/enrichment/run` (synced to `openapi.ts` & `docs/api/openapi.v1.json`).
+  - Added the **„Lokale Metadaten einlesen“** action button across Admin Studio (`VolumesAndLibrariesSection`, `ScanRunsSection`, and `ServerSettingsSection`) to re-read embedded audio tags, embedded/folder covers, and local sidecars (`.nfo`, `.cue`, `.info.json`, `.lrc`, `artist.jpg`, `artist.nfo`) across all active tracks without touching online APIs.
 - **Online Artist Portraits (`@sonora/{core,db,scanner,server,web}`)**:
   - Added migration `012_artist_online_images.sql` (`artists.image_attribution`, `artists.image_checked_at`), `catalog.{listArtistsNeedingImage,setArtistOnlineImage,markArtistImageChecked,requeueArtistsMissingImages}` and `imageAttribution` on the `Artist` schema / OpenAPI.
   - `OnlineMetadataClient.lookupArtistImage` resolves MusicBrainz (`url-rels`, exact name match) → Wikidata `P18` → Wikimedia Commons and accepts only CC / Public-Domain / GFDL files (SSRF-validated, size-capped); `enrichMissingArtistImages` runs after background enrichment, respects `imagePath` metadata locks and only retries failed lookups after 30 days. Local `artist.jpg` always wins.

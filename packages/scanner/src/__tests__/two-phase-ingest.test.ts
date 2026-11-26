@@ -663,4 +663,72 @@ describe('@sonora/scanner two-phase ingest & enrichment', () => {
     expect(neverComeBack?.coverArtPath).not.toBeNull();
     expect(alberto?.coverArtPath).not.toBeNull();
   });
+
+  it('re-reads updated local embedded and sidecar metadata with localOnly=true without making external network requests', async () => {
+    const library = repos.libraries.createLibrary({
+      name: 'Local Only Lib',
+      rootPath: mediaRoot,
+    });
+
+    const albumDir = path.join(mediaRoot, 'Local Artist', 'Session');
+    fs.mkdirSync(albumDir, { recursive: true });
+    const wavPath = path.join(albumDir, '01 - Original Title.wav');
+    writeSyntheticAudioFile(wavPath, {
+      title: 'Original Title',
+      artists: ['Local Artist'],
+      albumArtist: 'Local Artist',
+      album: 'Session',
+      durationMs: 220,
+    });
+
+    repos.settings.setSetting('metadata.lookup_enabled', true, null);
+    await scanLibrary(repos, library.id, {
+      coverCacheDir,
+      enrichInline: true,
+    });
+
+    const pngBytes = createSyntheticPngBuffer();
+    fs.writeFileSync(path.join(albumDir, 'cover.jpg'), pngBytes);
+    writeSyntheticAudioFile(wavPath, {
+      title: 'Updated Embedded Title',
+      artists: ['Local Artist'],
+      albumArtist: 'Local Artist',
+      album: 'Session',
+      genres: ['Ambient'],
+      durationMs: 220,
+    });
+
+    let onlineCalls = 0;
+    const trackingFetch: typeof fetch = async () => {
+      onlineCalls += 1;
+      return new Response('Should not be called', { status: 500 });
+    };
+
+    const requeued = repos.catalog.requeueTracksForLocalMetadata({
+      libraryId: library.id,
+    });
+    expect(requeued).toBe(1);
+
+    const manager = new BackgroundEnrichmentManager({
+      db,
+      coverCacheDir,
+      onlineLookupFetch: trackingFetch,
+      onlineLookupMinIntervalMs: 0,
+    });
+
+    try {
+      manager.start(library.id, { localOnly: true });
+      await manager.waitForIdle();
+
+      const updatedTracks = repos.catalog.listActiveTracks({
+        libraryId: library.id,
+      });
+      expect(updatedTracks).toHaveLength(1);
+      expect(updatedTracks[0]?.title).toBe('Updated Embedded Title');
+      expect(updatedTracks[0]?.coverArtPath).not.toBeNull();
+      expect(onlineCalls).toBe(0);
+    } finally {
+      await manager.close();
+    }
+  });
 });

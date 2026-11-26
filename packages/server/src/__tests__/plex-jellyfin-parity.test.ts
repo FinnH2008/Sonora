@@ -727,7 +727,9 @@ describe('Plex & Jellyfin Feature Parity HTTP Integration Tests', () => {
       AUDIO_ANALYSIS_ENABLED: 'false',
     });
 
+    let onlineFetchCount = 0;
     const fakeFetch: typeof fetch = async (input) => {
+      onlineFetchCount += 1;
       const url = typeof input === 'string' ? input : input.toString();
       if (url.includes('/ws/2/release/')) {
         return new Response(
@@ -867,6 +869,39 @@ describe('Plex & Jellyfin Feature Parity HTTP Integration Tests', () => {
         });
         expect(albumCoverRes.statusCode).toBe(200);
       }
+
+      // 4. Local-only metadata re-read updates tracks (even those WITH covers) without hitting external fetch
+      const callsBeforeLocalOnly = onlineFetchCount;
+      writeSyntheticAudioFile(path.join(albumDir, '01 - Angel Echoes.wav'), {
+        title: 'Angel Echoes (Local Master)',
+        artists: ['Four Tet'],
+        albumArtist: 'Four Tet',
+        album: 'There Is Love in You',
+        genres: ['Electronic'],
+        durationMs: 220,
+      });
+
+      const localOnlyRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/admin/enrichment/run',
+        cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+        payload: {
+          libraryId: libId,
+          missingCoversOnly: false,
+          localOnly: true,
+          waitForCompletion: true,
+        },
+      });
+      expect(localOnlyRes.statusCode).toBe(200);
+      expect(localOnlyRes.json().requeuedCount).toBe(1);
+      expect(localOnlyRes.json().requeuedArtistCount).toBe(0);
+      expect(localOnlyRes.json().localOnly).toBe(true);
+      expect(onlineFetchCount).toBe(callsBeforeLocalOnly);
+
+      const afterLocalTracks = repos.catalog.listActiveTracks({
+        libraryId: libId,
+      });
+      expect(afterLocalTracks[0]?.title).toBe('Angel Echoes (Local Master)');
     } finally {
       await app.close();
     }

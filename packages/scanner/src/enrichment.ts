@@ -70,6 +70,7 @@ export interface BackgroundEnrichmentManagerOptions {
 }
 
 export interface CreateEnrichmentRunCachesOptions {
+  localOnly?: boolean | undefined;
   onlineLookupFetch?: typeof fetch | undefined;
   onlineLookupMinIntervalMs?: number | undefined;
 }
@@ -104,11 +105,9 @@ export function createEnrichmentRunCaches(
     'metadata.prefer_embedded_art',
     true,
   );
-  const onlineLookupEnabled = readBooleanSetting(
-    repos,
-    'metadata.lookup_enabled',
-    false,
-  );
+  const onlineLookupEnabled = options.localOnly
+    ? false
+    : readBooleanSetting(repos, 'metadata.lookup_enabled', false);
   const onlineClient = createOnlineMetadataClient({
     ...(options.onlineLookupFetch !== undefined
       ? { fetchImpl: options.onlineLookupFetch }
@@ -872,6 +871,8 @@ export class BackgroundEnrichmentManager {
   private loopPromise: Promise<void> | null = null;
   private abortController: AbortController | null = null;
   private scanAllLibraries = false;
+  private activeRunLocalOnly = false;
+  private pendingRunLocalOnly: boolean | null = null;
   private readonly targetLibraryIds = new Set<string>();
   private readonly priorityQueue: string[] = [];
   private readonly inFlightTrackIds = new Set<string>();
@@ -901,7 +902,7 @@ export class BackgroundEnrichmentManager {
     this.logger = options.logger;
   }
 
-  public start(libraryId?: string): void {
+  public start(libraryId?: string, options?: { localOnly?: boolean }): void {
     if (this.closed || !this.db.open) {
       this.closed = true;
       return;
@@ -919,39 +920,65 @@ export class BackgroundEnrichmentManager {
       resolve();
     }
 
-    if (!this.loopPromise) {
-      const controller = new AbortController();
-      this.abortController = controller;
-      let runErrored = false;
-      this.loopPromise = this.runLoop(controller.signal)
-        .catch((err: unknown) => {
-          runErrored = true;
-          if (!this.closed && !this.paused && this.db.open) {
-            this.logger?.warn?.(
-              { err },
-              'Background enrichment loop exited with error',
-            );
-          }
-        })
-        .finally(() => {
-          if (this.abortController === controller) {
-            this.abortController = null;
-          }
-          this.loopPromise = null;
-          this.activeTrackTitles.clear();
-          if (
-            !runErrored &&
-            !this.paused &&
-            !this.closed &&
-            this.db.open &&
-            (this.targetLibraryIds.size > 0 ||
-              this.scanAllLibraries ||
-              this.priorityQueue.length > 0)
-          ) {
-            this.start();
-          }
-        });
+    const requestedLocalOnly = options?.localOnly ?? false;
+    if (this.loopPromise) {
+      if (requestedLocalOnly !== this.activeRunLocalOnly) {
+        this.pendingRunLocalOnly = requestedLocalOnly;
+        this.abortController?.abort();
+      }
+      return;
     }
+
+    this.launchLoop(requestedLocalOnly);
+  }
+
+  private launchLoop(localOnly: boolean): void {
+    if (this.closed || this.paused || !this.db.open || this.loopPromise) {
+      return;
+    }
+    const controller = new AbortController();
+    this.abortController = controller;
+    this.activeRunLocalOnly = localOnly;
+    this.pendingRunLocalOnly = null;
+    let runErrored = false;
+
+    this.loopPromise = this.runLoop(controller.signal, localOnly)
+      .catch((err: unknown) => {
+        if (!controller.signal.aborted) {
+          runErrored = true;
+        }
+        if (
+          !this.closed &&
+          !this.paused &&
+          !controller.signal.aborted &&
+          this.db.open
+        ) {
+          this.logger?.warn?.(
+            { err },
+            'Background enrichment loop exited with error',
+          );
+        }
+      })
+      .finally(() => {
+        if (this.abortController === controller) {
+          this.abortController = null;
+        }
+        this.loopPromise = null;
+        this.activeTrackTitles.clear();
+        const nextLocalOnly = this.pendingRunLocalOnly ?? false;
+        this.pendingRunLocalOnly = null;
+        if (
+          !runErrored &&
+          !this.paused &&
+          !this.closed &&
+          this.db.open &&
+          (this.targetLibraryIds.size > 0 ||
+            this.scanAllLibraries ||
+            this.priorityQueue.length > 0)
+        ) {
+          this.launchLoop(nextLocalOnly);
+        }
+      });
   }
 
   public prioritizeTrack(trackId: string): void {
@@ -1295,8 +1322,9 @@ export class BackgroundEnrichmentManager {
     }
   }
 
-  private async runLoop(signal: AbortSignal): Promise<void> {
+  private async runLoop(signal: AbortSignal, localOnly = false): Promise<void> {
     const caches = createEnrichmentRunCaches(this.repos, {
+      localOnly,
       onlineLookupFetch: this.onlineLookupFetch,
       onlineLookupMinIntervalMs: this.onlineLookupMinIntervalMs,
     });
@@ -1378,7 +1406,13 @@ export class BackgroundEnrichmentManager {
       }
     }
 
-    if (!this.paused && !this.closed && !signal.aborted && this.db.open) {
+    if (
+      !localOnly &&
+      !this.paused &&
+      !this.closed &&
+      !signal.aborted &&
+      this.db.open
+    ) {
       await this.enrichArtistImages(signal);
     }
   }

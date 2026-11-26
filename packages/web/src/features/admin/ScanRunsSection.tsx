@@ -17,6 +17,7 @@ export interface ScanRunsSectionProps {
   scanScheduleIntervalMinutes: number;
   isSavingSyncSettings: boolean;
   isRunningEnrichment?: boolean | undefined;
+  isRunningLocalEnrichment?: boolean | undefined;
   isLoading: boolean;
   isError: boolean;
   errorMessage?: string | undefined;
@@ -28,6 +29,7 @@ export interface ScanRunsSectionProps {
     nextIntervalMinutes: number,
   ) => Promise<void>;
   onRunMissingCoverEnrichment?: (() => Promise<void>) | undefined;
+  onRunLocalMetadataEnrichment?: (() => Promise<void>) | undefined;
 }
 
 export function ScanRunsSection({
@@ -38,6 +40,7 @@ export function ScanRunsSection({
   scanScheduleIntervalMinutes,
   isSavingSyncSettings,
   isRunningEnrichment = false,
+  isRunningLocalEnrichment = false,
   isLoading,
   isError,
   errorMessage,
@@ -46,6 +49,7 @@ export function ScanRunsSection({
   onChangeScheduleInterval,
   onSaveSyncSettings,
   onRunMissingCoverEnrichment,
+  onRunLocalMetadataEnrichment,
 }: ScanRunsSectionProps) {
   const [expandedScanRunId, setExpandedScanRunId] = useState<string | null>(
     null,
@@ -162,10 +166,23 @@ export function ScanRunsSection({
                     ? 'Warteschlange offen'
                     : 'Vollständig angereichert'}
               </span>
+              {onRunLocalMetadataEnrichment ? (
+                <Button
+                  variant="secondary"
+                  disabled={isRunningLocalEnrichment || isRunningEnrichment}
+                  onClick={() => {
+                    void onRunLocalMetadataEnrichment();
+                  }}
+                >
+                  {isRunningLocalEnrichment
+                    ? 'Lese lokale Metadaten ein…'
+                    : 'Lokale Metadaten einlesen'}
+                </Button>
+              ) : null}
               {onRunMissingCoverEnrichment ? (
                 <Button
                   variant="secondary"
-                  disabled={isRunningEnrichment}
+                  disabled={isRunningEnrichment || isRunningLocalEnrichment}
                   onClick={() => {
                     void onRunMissingCoverEnrichment();
                   }}

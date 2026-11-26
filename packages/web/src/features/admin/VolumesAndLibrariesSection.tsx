@@ -53,6 +53,8 @@ export interface VolumesAndLibrariesSectionProps {
   ) => Promise<void>;
   onDeleteLibrary: (libraryId: string, libraryName: string) => Promise<void>;
   onTriggerScan: (libraryId: string, forceRescan?: boolean) => Promise<void>;
+  isRunningLocalEnrichment?: boolean | undefined;
+  onRunLocalMetadataEnrichment?: (() => Promise<void>) | undefined;
 
   browseRootId: string;
   browseSubpath: string;
@@ -84,6 +86,8 @@ export function VolumesAndLibrariesSection({
   onToggleLibraryEnabled,
   onDeleteLibrary,
   onTriggerScan,
+  isRunningLocalEnrichment = false,
+  onRunLocalMetadataEnrichment,
   browseRootId,
   browseData,
   isLoadingBrowse,
@@ -310,6 +314,22 @@ export function VolumesAndLibrariesSection({
               Verzeichnis.
             </p>
           </div>
+          {libraries.length > 0 && onRunLocalMetadataEnrichment ? (
+            <Button
+              variant="secondary"
+              disabled={isRunningLocalEnrichment}
+              onClick={() => {
+                void onRunLocalMetadataEnrichment();
+              }}
+            >
+              <RefreshIcon
+                className={`w-3.5 h-3.5 mr-1.5 ${isRunningLocalEnrichment ? 'animate-spin' : ''}`}
+              />
+              {isRunningLocalEnrichment
+                ? 'Lese lokale Metadaten ein…'
+                : 'Lokale Metadaten einlesen'}
+            </Button>
+          ) : null}
         </div>
 
         {isLoadingLibraries ? (

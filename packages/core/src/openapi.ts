@@ -2368,8 +2368,24 @@ export function buildOpenApiV1Spec(
         post: {
           operationId: 'adminRunEnrichment',
           summary:
-            'Re-queue tracks missing cover art and artists missing portraits (freely licensed Wikimedia Commons images) and trigger background enrichment (admin only)',
+            'Re-queue tracks missing covers (missingCoversOnly=true) or all active tracks for local tag/cover/sidecar re-read (missingCoversOnly=false, optional localOnly=true) and trigger Phase-2 enrichment (admin only)',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          requestBody: {
+            required: false,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    libraryId: { type: 'string' },
+                    missingCoversOnly: { type: 'boolean', default: true },
+                    localOnly: { type: 'boolean', default: false },
+                    waitForCompletion: { type: 'boolean', default: false },
+                  },
+                },
+              },
+            },
+          },
           responses: {
             '200': { description: 'Enrichment completed synchronously' },
             '202': { description: 'Enrichment started in background' },

@@ -847,6 +847,7 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
   const RunEnrichmentBodySchema = z.object({
     libraryId: z.string().min(1).optional(),
     missingCoversOnly: z.boolean().optional().default(true),
+    localOnly: z.boolean().optional().default(false),
     waitForCompletion: z.boolean().optional().default(false),
   });
 
@@ -864,16 +865,15 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
         repos.libraries.getLibraryById(parsed.data.libraryId);
       }
 
+      const libraryFilter = parsed.data.libraryId
+        ? { libraryId: parsed.data.libraryId }
+        : undefined;
       const requeuedCount = parsed.data.missingCoversOnly
-        ? repos.catalog.requeueTracksMissingCovers(
-            parsed.data.libraryId
-              ? { libraryId: parsed.data.libraryId }
-              : undefined,
-          )
-        : 0;
-      const requeuedArtistCount = parsed.data.missingCoversOnly
-        ? repos.catalog.requeueArtistsMissingImages()
-        : 0;
+        ? repos.catalog.requeueTracksMissingCovers(libraryFilter)
+        : repos.catalog.requeueTracksForLocalMetadata(libraryFilter);
+      const requeuedArtistCount = parsed.data.localOnly
+        ? 0
+        : repos.catalog.requeueArtistsMissingImages();
 
       repos.auditLog.append({
         actorUserId: authCtx.user.id,
@@ -885,15 +885,19 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
           requeuedCount,
           requeuedArtistCount,
           missingCoversOnly: parsed.data.missingCoversOnly,
+          localOnly: parsed.data.localOnly,
         },
       });
 
-      enrichmentManager?.start(parsed.data.libraryId);
+      enrichmentManager?.start(parsed.data.libraryId, {
+        localOnly: parsed.data.localOnly,
+      });
       if (parsed.data.waitForCompletion && enrichmentManager) {
         await enrichmentManager.waitForIdle();
         return reply.status(200).send({
           requeuedCount,
           requeuedArtistCount,
+          localOnly: parsed.data.localOnly,
           status: enrichmentManager.getStatus(),
         });
       }
@@ -901,6 +905,7 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
       return reply.status(202).send({
         requeuedCount,
         requeuedArtistCount,
+        localOnly: parsed.data.localOnly,
         status:
           enrichmentManager?.getStatus() ?? repos.catalog.getEnrichmentStats(),
       });

@@ -40,7 +40,9 @@ export interface ServerSettingsSectionProps {
   onSaveAiSettings: () => Promise<void>;
 
   isRunningEnrichment?: boolean | undefined;
+  isRunningLocalEnrichment?: boolean | undefined;
   onRunMissingCoverEnrichment?: (() => Promise<void>) | undefined;
+  onRunLocalMetadataEnrichment?: (() => Promise<void>) | undefined;
 
   onSaveCustomSetting: (key: string, value: unknown) => Promise<void>;
 }
@@ -70,7 +72,9 @@ export function ServerSettingsSection({
   onChangeAiTimeoutMs,
   onSaveAiSettings,
   isRunningEnrichment = false,
+  isRunningLocalEnrichment = false,
   onRunMissingCoverEnrichment,
+  onRunLocalMetadataEnrichment,
   onSaveCustomSetting,
 }: ServerSettingsSectionProps) {
   const [coreSettingsError, setCoreSettingsError] = useState<string | null>(
@@ -308,11 +312,25 @@ export function ServerSettingsSection({
             <Button type="submit" variant="primary">
               Server-Standardwerte speichern
             </Button>
+            {onRunLocalMetadataEnrichment ? (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={isRunningLocalEnrichment || isRunningEnrichment}
+                onClick={() => {
+                  void onRunLocalMetadataEnrichment();
+                }}
+              >
+                {isRunningLocalEnrichment
+                  ? 'Lese lokale Metadaten ein…'
+                  : 'Lokale Metadaten einlesen'}
+              </Button>
+            ) : null}
             {onRunMissingCoverEnrichment ? (
               <Button
                 type="button"
                 variant="secondary"
-                disabled={isRunningEnrichment}
+                disabled={isRunningEnrichment || isRunningLocalEnrichment}
                 onClick={() => {
                   void onRunMissingCoverEnrichment();
                 }}

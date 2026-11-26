@@ -1560,6 +1560,58 @@ describe('@sonora/db typed repositories', () => {
     ).run('["coverArtPath"]', t3.id);
     expect(repos.catalog.requeueTracksMissingCovers()).toBe(0);
 
+    // requeueTracksForLocalMetadata queues ALL active tracks (with or without cover) while keeping titles/durations
+    db.prepare(
+      'UPDATE tracks SET metadata_status = ?, duration_ms = ? WHERE id = ?',
+    ).run('failed', 198000, t3.id);
+    db.prepare('UPDATE tracks SET duration_ms = ? WHERE id = ?').run(
+      245000,
+      t1.id,
+    );
+    const disabledLib = repos.libraries.createLibrary({
+      name: 'Disabled Lib',
+      rootPath: '/music-disabled',
+      isEnabled: false,
+    });
+    const disabledIngest = repos.catalog.ingestSkeletonTracksBatch([
+      {
+        libraryId: disabledLib.id,
+        filePath: 'disabled/01.flac',
+        fileSizeBytes: 1000,
+        fileMtimeMs: 1000,
+        fileHashSha256: 'sha-disabled',
+        codec: 'flac',
+        container: 'FLAC',
+        title: 'Disabled Track',
+        artistName: 'Disabled Artist',
+        albumTitle: 'Disabled Album',
+        discNumber: 1,
+      },
+    ]);
+    const disabledTrack = disabledIngest.tracks[0];
+    if (!disabledTrack) {
+      throw new Error('Expected disabled track');
+    }
+    db.prepare('UPDATE tracks SET metadata_status = ? WHERE id = ?').run(
+      'enriched',
+      disabledTrack.id,
+    );
+
+    expect(
+      repos.catalog.requeueTracksForLocalMetadata({ libraryId: lib.id }),
+    ).toBe(3);
+    const queuedT1 = repos.catalog.getTrackById(t1.id);
+    const queuedT2 = repos.catalog.getTrackById(t2.id);
+    const queuedT3 = repos.catalog.getTrackById(t3.id);
+    expect(queuedT1.metadataStatus).toBe('discovered');
+    expect(queuedT1.title).toBe('Track 1');
+    expect(queuedT1.durationMs).toBe(245000);
+    expect(queuedT2.metadataStatus).toBe('discovered');
+    expect(queuedT3.metadataStatus).toBe('discovered');
+    expect(repos.catalog.getTrackById(disabledTrack.id).metadataStatus).toBe(
+      'enriched',
+    );
+
     db.close();
   });
 });
