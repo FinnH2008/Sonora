@@ -15,7 +15,7 @@ import {
 } from '../index.js';
 
 describe('@sonora/db migrations', () => {
-  it('applies forward-only migrations 001 through 011 against an empty database', () => {
+  it('applies forward-only migrations 001 through 013 against an empty database', () => {
     const db = createDatabase(':memory:');
     const applied = runMigrations(db);
 
@@ -32,6 +32,7 @@ describe('@sonora/db migrations', () => {
       '010_user_library_access.sql',
       '011_dlna_quality_and_flags.sql',
       '012_artist_online_images.sql',
+      '013_internet_radio.sql',
     ]);
     expect(checkDatabaseHealth(db)).toBe(true);
 
@@ -49,6 +50,7 @@ describe('@sonora/db migrations', () => {
       '010_user_library_access.sql',
       '011_dlna_quality_and_flags.sql',
       '012_artist_online_images.sql',
+      '013_internet_radio.sql',
     ]);
 
     const userTables = db
@@ -69,6 +71,7 @@ describe('@sonora/db migrations', () => {
       'collections',
       'favorites',
       'genres',
+      'internet_radio_stations',
       'invitations',
       'jam_participants',
       'jam_sessions',

@@ -9,6 +9,7 @@ import { registerCatalogAndCoverRoutes } from './api-v1/catalog-routes.js';
 import { registerCollectionsRoutes } from './api-v1/collections-routes.js';
 import { registerJamAndPartyRoutes } from './api-v1/jam-routes.js';
 import { registerPlaylistsAndDiscoveryRoutes } from './api-v1/playlists-routes.js';
+import { registerRadioRoutes } from './api-v1/radio-routes.js';
 import {
   type ApiV1RouteContext,
   type RegisterApiV1RoutesOptions,
@@ -16,6 +17,7 @@ import {
 } from './api-v1/shared.js';
 import { registerUserMediaRoutes } from './api-v1/user-media-routes.js';
 import { JamSessionManager } from './jam.js';
+import { createRadioRelayManager } from './radio-relay.js';
 import { validateAndResolveExternalUrl } from './url-guard.js';
 import { createWebhookDispatcher, type WebhookDispatcher } from './webhooks.js';
 
@@ -94,9 +96,16 @@ export function registerApiV1Routes(
   const jamManager = options.jamManager ?? new JamSessionManager({ repos });
   jamManager.startHeartbeat();
 
+  const ownsRadioRelayManager = options.radioRelayManager === undefined;
+  const radioRelayManager =
+    options.radioRelayManager ?? createRadioRelayManager({ logger: app.log });
+
   app.addHook('preClose', async () => {
     options.librarySync?.close();
     jamManager.shutdown();
+    if (ownsRadioRelayManager) {
+      radioRelayManager.close();
+    }
   });
 
   app.addHook('onClose', async () => {
@@ -139,6 +148,7 @@ export function registerApiV1Routes(
     ...(options.dlnaController !== undefined
       ? { dlnaController: options.dlnaController }
       : {}),
+    radioRelayManager,
     ensureCatalogAnalyzedIfIdle,
   };
 
@@ -147,6 +157,7 @@ export function registerApiV1Routes(
   registerPlaylistsAndDiscoveryRoutes(ctx);
   registerUserMediaRoutes(ctx);
   registerJamAndPartyRoutes(ctx);
+  registerRadioRoutes(ctx);
   registerAdminRoutes(ctx);
 
   return {

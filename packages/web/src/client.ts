@@ -23,6 +23,7 @@ import type {
   ContinueListeningItem,
   CreateCollectionRequest,
   CreateCustomAudioPresetRequest,
+  CreateInternetRadioStationRequest,
   CreateJamSessionRequest,
   CreateLibraryRequest,
   CreatePlaylistRequest,
@@ -44,6 +45,8 @@ import type {
   GenreSummary,
   ImportM3uPlaylistRequest,
   ImportM3uPlaylistResponse,
+  InternetRadioStation,
+  InternetRadioStationsListResponse,
   InviteJamUserRequest,
   JamControlAction,
   JamSession,
@@ -64,6 +67,8 @@ import type {
   PlaylistDetailEntry,
   PlaylistDetailResponse,
   PreviewSmartPlaylistResponse,
+  RadioDirectorySearchResponse,
+  RadioStreamCodec,
   RecordPlayRequest,
   ReorderCollectionItemsRequest,
   ResolveJamSuggestionRequest,
@@ -95,6 +100,7 @@ import type {
   UpdateCollectionRequest,
   UpdateCustomAudioPresetRequest,
   UpdateDlnaSettingsRequest,
+  UpdateInternetRadioStationRequest,
   UpdateLibraryRequest,
   UpdatePartyPermissionsRequest,
   UpdatePlaylistRequest,
@@ -1714,6 +1720,84 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
         method: 'PUT',
         body: JSON.stringify(body),
       });
+    },
+
+    listRadioStations(params?: {
+      favoriteOnly?: boolean | undefined;
+      genre?: string | undefined;
+      codec?: RadioStreamCodec | undefined;
+      q?: string | undefined;
+    }): Promise<InternetRadioStationsListResponse> {
+      const qs = buildQuery({
+        favoriteOnly: params?.favoriteOnly ? 'true' : undefined,
+        genre: params?.genre,
+        codec: params?.codec,
+        q: params?.q,
+      });
+      return requestJson<InternetRadioStationsListResponse>(
+        `/api/v1/radio-stations${qs}`,
+      );
+    },
+
+    searchRadioDirectory(params?: {
+      q?: string | undefined;
+      tag?: string | undefined;
+      countryCode?: string | undefined;
+      codec?: RadioStreamCodec | undefined;
+      limit?: number | undefined;
+    }): Promise<RadioDirectorySearchResponse> {
+      const qs = buildQuery({
+        q: params?.q,
+        tag: params?.tag,
+        countryCode: params?.countryCode,
+        codec: params?.codec,
+        limit: params?.limit,
+      });
+      return requestJson<RadioDirectorySearchResponse>(
+        `/api/v1/radio-stations/directory${qs}`,
+      );
+    },
+
+    createRadioStation(
+      body: CreateInternetRadioStationRequest,
+    ): Promise<{ station: InternetRadioStation }> {
+      return requestJson<{ station: InternetRadioStation }>(
+        '/api/v1/radio-stations',
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+        },
+      );
+    },
+
+    updateRadioStation(
+      id: string,
+      body: UpdateInternetRadioStationRequest,
+    ): Promise<{ station: InternetRadioStation }> {
+      return requestJson<{ station: InternetRadioStation }>(
+        `/api/v1/radio-stations/${encodeURIComponent(id)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(body),
+        },
+      );
+    },
+
+    deleteRadioStation(id: string): Promise<{ deleted: boolean }> {
+      return requestJson<{ deleted: boolean }>(
+        `/api/v1/radio-stations/${encodeURIComponent(id)}`,
+        {
+          method: 'DELETE',
+        },
+      );
+    },
+
+    getRadioStreamUrl(stationId: string): string {
+      const qs = buildQuery({
+        apiKey: options.apiKey,
+        sessionToken: getActiveSessionToken(),
+      });
+      return `${baseUrl}/api/v1/radio-stations/${encodeURIComponent(stationId)}/stream${qs}`;
     },
   };
 }

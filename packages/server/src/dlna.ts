@@ -20,6 +20,7 @@ import {
   type DlnaStatusResponse,
   type EnvConfig,
   ForbiddenError,
+  type InternetRadioStation,
   isCloudMetadataHost,
   isPrivateOrReservedIpAddress,
   NotFoundError,
@@ -35,6 +36,14 @@ import type {
 } from '@sonora/db';
 import type { BackgroundEnrichmentManager } from '@sonora/scanner';
 import { serveCoverArtReply } from './cover-http.js';
+import {
+  createRadioRelayManager,
+  KNOWN_RADIO_EXTENSIONS,
+  type RadioRelayManager,
+  resolveRadioContentType,
+  resolveRadioDlnaContentFeatures,
+  resolveRadioStreamExtension,
+} from './radio-relay.js';
 import {
   resolveAudioContentType,
   serveTrackStream,
@@ -134,6 +143,7 @@ export interface RegisterDlnaOptions {
   ffmpegBinary?: string | undefined;
   activeLiveTranscodes: Set<LiveTranscodeHandle>;
   enrichmentManager?: BackgroundEnrichmentManager | undefined;
+  radioRelayManager?: RadioRelayManager | undefined;
   logger?: FastifyBaseLogger | undefined;
 }
 
@@ -719,6 +729,14 @@ export function registerDlnaRoutes(
     enrichmentManager,
     logger,
   } = options;
+  const ownsRadioRelayManager = options.radioRelayManager === undefined;
+  const radioRelayManager =
+    options.radioRelayManager ?? createRadioRelayManager({ logger });
+  if (ownsRadioRelayManager) {
+    app.addHook('onClose', async () => {
+      radioRelayManager.close();
+    });
+  }
 
   let ssdpSocket: dgram.Socket | null = null;
   let notifyTimer: ReturnType<typeof setInterval> | null = null;
@@ -972,6 +990,59 @@ export function registerDlnaRoutes(
     });
   }
 
+  function renderRadioStationItemsXml(
+    stations: readonly InternetRadioStation[],
+    parentId: string,
+    baseUrl: string,
+  ): string[] {
+    return stations.map((station) => {
+      const mime = resolveRadioContentType(station.codec);
+      const contentFeatures = resolveRadioDlnaContentFeatures(station.codec);
+      const ext = resolveRadioStreamExtension(station.codec);
+      const streamUrl = `${baseUrl}/dlna/radio/${encodeURIComponent(station.id)}${ext}`;
+      const resAttrs = [
+        `protocolInfo="${escapeXml(`http-get:*:${mime}:${contentFeatures}`)}"`,
+      ];
+      if (station.bitrateKbps !== null && station.bitrateKbps > 0) {
+        resAttrs.push(
+          `bitrate="${String(Math.round((station.bitrateKbps * 1000) / 8))}"`,
+        );
+      }
+
+      const descriptionParts = [
+        station.genre,
+        station.country,
+        station.bitrateKbps !== null && station.bitrateKbps > 0
+          ? `${String(station.bitrateKbps)} kbps`
+          : null,
+      ].filter(
+        (part): part is string => typeof part === 'string' && part.length > 0,
+      );
+
+      const parts: string[] = [
+        `<item id="${escapeXml(`radio:station:${station.id}`)}" parentID="${escapeXml(parentId)}" restricted="1">`,
+        `<dc:title>${escapeXml(station.name)}</dc:title>`,
+        '<upnp:class>object.item.audioItem.audioBroadcast</upnp:class>',
+      ];
+      if (station.genre) {
+        parts.push(`<upnp:genre>${escapeXml(station.genre)}</upnp:genre>`);
+      }
+      if (descriptionParts.length > 0) {
+        parts.push(
+          `<dc:description>${escapeXml(descriptionParts.join(' · '))}</dc:description>`,
+        );
+      }
+      if (station.faviconUrl && /^https?:\/\//i.test(station.faviconUrl)) {
+        parts.push(
+          `<upnp:albumArtURI>${escapeXml(station.faviconUrl)}</upnp:albumArtURI>`,
+        );
+      }
+      parts.push(`<res ${resAttrs.join(' ')}>${escapeXml(streamUrl)}</res>`);
+      parts.push('</item>');
+      return parts.join('');
+    });
+  }
+
   function renderAlbumContainer(
     album: Album,
     containerId: string,
@@ -1129,6 +1200,13 @@ export function registerDlnaRoutes(
         upnpClass: 'object.container.storageFolder',
         childCount: folderCount,
       }),
+      renderContainerXml({
+        id: 'root:radio',
+        parentId: '0',
+        title: '7. Internet-Radio',
+        upnpClass: 'object.container.storageFolder',
+        childCount: 4,
+      }),
     ];
 
     const sliced = allContainers.slice(offset, offset + limit);
@@ -1166,7 +1244,7 @@ export function registerDlnaRoutes(
           parentId: '-1',
           title: friendlyName,
           upnpClass: 'object.container.storageFolder',
-          childCount: 6,
+          childCount: 7,
         }),
       );
     }
@@ -1564,6 +1642,104 @@ export function registerDlnaRoutes(
           childCount: browseData.directories.length + browseData.tracks.length,
         }),
       );
+    }
+
+    if (objectId === 'root:radio') {
+      return singleContainer(
+        renderContainerXml({
+          id: 'root:radio',
+          parentId: '0',
+          title: '7. Internet-Radio',
+          upnpClass: 'object.container.storageFolder',
+          childCount: 4,
+        }),
+      );
+    }
+
+    if (objectId === 'radio:all') {
+      return singleContainer(
+        renderContainerXml({
+          id: 'radio:all',
+          parentId: 'root:radio',
+          title: 'Alle Sender',
+          upnpClass: 'object.container.playlistContainer',
+          childCount: repos.radioStations.count(),
+        }),
+      );
+    }
+
+    if (objectId === 'radio:favorites') {
+      return singleContainer(
+        renderContainerXml({
+          id: 'radio:favorites',
+          parentId: 'root:radio',
+          title: 'Favoriten',
+          upnpClass: 'object.container.playlistContainer',
+          childCount: repos.radioStations.count({ favoriteOnly: true }),
+        }),
+      );
+    }
+
+    if (objectId === 'radio:lossless') {
+      return singleContainer(
+        renderContainerXml({
+          id: 'radio:lossless',
+          parentId: 'root:radio',
+          title: 'Lossless / FLAC Radio',
+          upnpClass: 'object.container.playlistContainer',
+          childCount: repos.radioStations.count({ codec: 'flac' }),
+        }),
+      );
+    }
+
+    if (objectId === 'radio:genres') {
+      return singleContainer(
+        renderContainerXml({
+          id: 'radio:genres',
+          parentId: 'root:radio',
+          title: 'Nach Genre',
+          upnpClass: 'object.container.storageFolder',
+          childCount: repos.radioStations.listGenresWithCounts().length,
+        }),
+      );
+    }
+
+    if (objectId.startsWith('radio:genre:')) {
+      const encodedGenre = objectId.slice('radio:genre:'.length);
+      const genreName = Buffer.from(encodedGenre, 'base64url')
+        .toString('utf8')
+        .trim();
+      const stationCount = genreName
+        ? repos.radioStations.count({ genre: genreName })
+        : 0;
+      if (stationCount === 0) {
+        throw new NotFoundError(`Radio genre ${encodedGenre} not found`);
+      }
+      return singleContainer(
+        renderContainerXml({
+          id: objectId,
+          parentId: 'radio:genres',
+          title: genreName,
+          upnpClass: 'object.container.genre.musicGenre',
+          childCount: stationCount,
+        }),
+      );
+    }
+
+    if (objectId.startsWith('radio:station:')) {
+      const stationId = objectId.slice('radio:station:'.length);
+      const station = repos.radioStations.getById(stationId);
+      const itemsXml = renderRadioStationItemsXml(
+        [station],
+        'radio:all',
+        baseUrl,
+      );
+      return {
+        containersXml: [],
+        itemsXml,
+        numberReturned: itemsXml.length,
+        totalMatches: itemsXml.length,
+      };
     }
 
     if (objectId.startsWith('playlist:')) {
@@ -2392,6 +2568,114 @@ export function registerDlnaRoutes(
         containersXml,
         itemsXml,
         numberReturned: containersXml.length + itemsXml.length,
+        totalMatches,
+      };
+    }
+
+    // 7. Internet-Radio branch (Live UPnP audioBroadcast items)
+    if (objectId === 'root:radio') {
+      const subContainers = [
+        renderContainerXml({
+          id: 'radio:all',
+          parentId: 'root:radio',
+          title: 'Alle Sender',
+          upnpClass: 'object.container.playlistContainer',
+          childCount: repos.radioStations.count(),
+        }),
+        renderContainerXml({
+          id: 'radio:favorites',
+          parentId: 'root:radio',
+          title: 'Favoriten',
+          upnpClass: 'object.container.playlistContainer',
+          childCount: repos.radioStations.count({ favoriteOnly: true }),
+        }),
+        renderContainerXml({
+          id: 'radio:lossless',
+          parentId: 'root:radio',
+          title: 'Lossless / FLAC Radio',
+          upnpClass: 'object.container.playlistContainer',
+          childCount: repos.radioStations.count({ codec: 'flac' }),
+        }),
+        renderContainerXml({
+          id: 'radio:genres',
+          parentId: 'root:radio',
+          title: 'Nach Genre',
+          upnpClass: 'object.container.storageFolder',
+          childCount: repos.radioStations.listGenresWithCounts().length,
+        }),
+      ];
+      const sliced = subContainers.slice(offset, offset + limit);
+      return {
+        containersXml: sliced,
+        itemsXml: [],
+        numberReturned: sliced.length,
+        totalMatches: subContainers.length,
+      };
+    }
+
+    if (
+      objectId === 'radio:all' ||
+      objectId === 'radio:favorites' ||
+      objectId === 'radio:lossless'
+    ) {
+      const filterOpts =
+        objectId === 'radio:favorites'
+          ? { favoriteOnly: true }
+          : objectId === 'radio:lossless'
+            ? { codec: 'flac' as const }
+            : undefined;
+      const totalMatches = repos.radioStations.count(filterOpts);
+      const stations =
+        limit > 0
+          ? repos.radioStations.list({ ...filterOpts, limit, offset })
+          : [];
+      const itemsXml = renderRadioStationItemsXml(stations, objectId, baseUrl);
+      return {
+        containersXml: [],
+        itemsXml,
+        numberReturned: itemsXml.length,
+        totalMatches,
+      };
+    }
+
+    if (objectId === 'radio:genres') {
+      const genres = repos.radioStations.listGenresWithCounts();
+      const sliced = genres.slice(offset, offset + limit);
+      const containersXml = sliced.map((g) =>
+        renderContainerXml({
+          id: `radio:genre:${Buffer.from(g.name, 'utf8').toString('base64url')}`,
+          parentId: 'radio:genres',
+          title: g.name,
+          upnpClass: 'object.container.genre.musicGenre',
+          childCount: g.stationCount,
+        }),
+      );
+      return {
+        containersXml,
+        itemsXml: [],
+        numberReturned: containersXml.length,
+        totalMatches: genres.length,
+      };
+    }
+
+    if (objectId.startsWith('radio:genre:')) {
+      const encodedGenre = objectId.slice('radio:genre:'.length);
+      const genreName = Buffer.from(encodedGenre, 'base64url')
+        .toString('utf8')
+        .trim();
+      if (!genreName) {
+        throw new NotFoundError(`Radio genre ${encodedGenre} not found`);
+      }
+      const totalMatches = repos.radioStations.count({ genre: genreName });
+      const stations =
+        limit > 0
+          ? repos.radioStations.list({ genre: genreName, limit, offset })
+          : [];
+      const itemsXml = renderRadioStationItemsXml(stations, objectId, baseUrl);
+      return {
+        containersXml: [],
+        itemsXml,
+        numberReturned: itemsXml.length,
         totalMatches,
       };
     }
@@ -3488,6 +3772,27 @@ export function registerDlnaRoutes(
     };
 
     dlnaScope.get('/dlna/cover/:entityId', handleDlnaCover);
+
+    dlnaScope.get<{ Params: { stationIdOrFile: string } }>(
+      '/dlna/radio/:stationIdOrFile',
+      async (request, reply) => {
+        assertDlnaRequestAllowed(request);
+        const stationId = stripKnownExtension(
+          request.params.stationIdOrFile,
+          KNOWN_RADIO_EXTENSIONS,
+        );
+        if (!stationId) {
+          throw new ValidationError('Radio station ID is required');
+        }
+        const station = repos.radioStations.getById(stationId);
+        return radioRelayManager.streamRadioStation({
+          request,
+          reply,
+          station,
+          includeDlnaHeaders: true,
+        });
+      },
+    );
   });
 
   return {

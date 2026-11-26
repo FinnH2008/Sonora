@@ -20,6 +20,7 @@ import { resolveCoverVariantPath } from '../cover-http.js';
 import type { DlnaServerController } from '../dlna.js';
 import type { JamSessionManager } from '../jam.js';
 import type { LibrarySyncService } from '../library-sync.js';
+import type { RadioRelayManager } from '../radio-relay.js';
 import type { WebhookDispatcher } from '../webhooks.js';
 
 export { resolveCoverVariantPath };
@@ -38,6 +39,7 @@ export interface RegisterApiV1RoutesOptions {
   librarySync?: LibrarySyncService;
   webhookDispatcher?: WebhookDispatcher;
   dlnaController?: DlnaServerController;
+  radioRelayManager?: RadioRelayManager;
 }
 
 export interface ApiV1RouteContext {
@@ -54,6 +56,7 @@ export interface ApiV1RouteContext {
   librarySync?: LibrarySyncService | undefined;
   webhookDispatcher: WebhookDispatcher;
   dlnaController?: DlnaServerController | undefined;
+  radioRelayManager: RadioRelayManager;
   ensureCatalogAnalyzedIfIdle: () => void;
 }
 

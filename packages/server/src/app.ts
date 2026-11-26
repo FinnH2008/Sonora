@@ -26,6 +26,10 @@ import { registerApiV1Routes } from './api-v1.js';
 import { registerAuthAndSetupRoutes } from './auth.js';
 import { type Argon2idParams, generateSetupToken } from './crypto.js';
 import { type DlnaServerController, registerDlnaRoutes } from './dlna.js';
+import {
+  createRadioRelayManager,
+  type RadioRelayManager,
+} from './radio-relay.js';
 import { startScrobbleBackgroundRetries } from './scrobbler.js';
 import { registerStreamRoutes } from './stream.js';
 import { registerSubsonicRoutes } from './subsonic-routes.js';
@@ -55,6 +59,7 @@ export interface BuildServerOptions {
   analysisManager?: BackgroundAnalysisManager;
   librarySync?: LibrarySyncService;
   webhookDispatcher?: WebhookDispatcher;
+  radioRelayManager?: RadioRelayManager;
 }
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
@@ -308,6 +313,9 @@ export async function buildServer(
     activeLiveTranscodes,
   } = registerStreamRoutes(app, streamOptions);
 
+  const radioRelayManager =
+    options.radioRelayManager ?? createRadioRelayManager({ logger: app.log });
+
   const dlnaOptions: Parameters<typeof registerDlnaRoutes>[1] = {
     config,
     repos,
@@ -315,6 +323,7 @@ export async function buildServer(
     transcodeSemaphore,
     activeLiveTranscodes,
     enrichmentManager,
+    radioRelayManager,
     logger: app.log,
   };
   if (options.ffmpegBinary !== undefined) {
@@ -337,6 +346,7 @@ export async function buildServer(
     analysisManager,
     webhookDispatcher,
     dlnaController,
+    radioRelayManager,
   };
   if (options.librarySync !== undefined) {
     apiV1Options.librarySync = options.librarySync;
@@ -356,6 +366,7 @@ export async function buildServer(
 
   app.addHook('onClose', async () => {
     stopScrobbleRetries();
+    radioRelayManager.close();
     await Promise.allSettled([
       dlnaController.stop(),
       webhookDispatcher.close(),

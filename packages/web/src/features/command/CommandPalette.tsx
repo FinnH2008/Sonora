@@ -428,6 +428,18 @@ export function CommandPalette({
         },
       },
       {
+        id: 'nav-radio',
+        category: 'nav',
+        categoryLabel: 'Entdecken',
+        label: 'Internet-Radio',
+        subtitle: 'Live-Sender, Radio Browser & UPnP-Radio-Kategorie',
+        keywords: 'radio internet webradio live flac upnp dlna sender',
+        onSelect: () => {
+          onNavigate('radio');
+          onClose();
+        },
+      },
+      {
         id: 'nav-account',
         category: 'nav',
         categoryLabel: 'Konto',
@@ -457,20 +469,24 @@ export function CommandPalette({
     }
 
     const quickActions: CommandPaletteItem[] = [];
-    if (player.currentItem) {
+    if (player.activeRadioStation || player.currentItem) {
+      const playingLabel =
+        player.activeRadioStation?.name ?? player.currentItem?.track.title;
       quickActions.push({
         id: 'action-play-pause',
         category: 'action',
         categoryLabel: 'Aktion',
         label: player.isPlaying ? 'Wiedergabe pausieren' : 'Wiedergabe starten',
-        subtitle: player.currentItem.track.title,
-        keywords: 'play pause wiedergabe stop',
+        subtitle: playingLabel,
+        keywords: 'play pause wiedergabe stop radio',
         badge: 'Leertaste',
         onSelect: () => {
           player.togglePlayPause();
           onClose();
         },
       });
+    }
+    if (player.currentItem && !player.activeRadioStation) {
       quickActions.push({
         id: 'action-fullscreen',
         category: 'action',

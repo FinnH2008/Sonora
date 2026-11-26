@@ -884,6 +884,34 @@ export const CodecSummarySchema = z.object({
 });
 export type CodecSummary = z.infer<typeof CodecSummarySchema>;
 
+export const RadioStreamCodecSchema = z.enum([
+  'mp3',
+  'aac',
+  'flac',
+  'ogg',
+  'opus',
+  'unknown',
+]);
+export type RadioStreamCodec = z.infer<typeof RadioStreamCodecSchema>;
+
+export const InternetRadioStationSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1).max(200),
+  streamUrl: z.string().url().max(2048),
+  homepageUrl: z.string().url().max(2048).nullable(),
+  faviconUrl: z.string().url().max(2048).nullable(),
+  country: z.string().max(120).nullable(),
+  language: z.string().max(120).nullable(),
+  genre: z.string().max(120).nullable(),
+  codec: RadioStreamCodecSchema,
+  bitrateKbps: z.number().int().min(0).max(20_000).nullable(),
+  isFavorite: z.boolean(),
+  createdByUserId: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type InternetRadioStation = z.infer<typeof InternetRadioStationSchema>;
+
 export function normalizeCatalogKey(value: string): string {
   return value.normalize('NFC').trim().toLocaleLowerCase('en-US');
 }

@@ -20,6 +20,7 @@ import {
 import { fetchHealth } from './api.js';
 import { type PublicUserDto, sonoraApi } from './client.js';
 import { ErrorBoundary } from './components/ErrorBoundary.js';
+import { RadioIcon } from './components/StudioIcons.js';
 import {
   Skeleton,
   Tabs,
@@ -76,6 +77,9 @@ const PlayHistoryView = lazy(async () => ({
 const PlaylistsView = lazy(async () => ({
   default: (await import('./views/PlaylistsAndFavoritesView.js')).PlaylistsView,
 }));
+const RadioView = lazy(async () => ({
+  default: (await import('./features/radio/RadioView.js')).RadioView,
+}));
 
 function ViewFallback() {
   return (
@@ -92,11 +96,12 @@ function ViewFallback() {
 
 export type StudioNavSection =
   | 'overview'
+  | 'search'
+  | 'radio'
   | 'artists'
   | 'albums'
   | 'collections'
   | 'folders'
-  | 'search'
   | 'playlists'
   | 'jam'
   | 'favorites'
@@ -129,6 +134,11 @@ const SECTION_META: Record<
     category: 'Entdecken',
     label: 'Suche',
     subtitle: 'Echtzeit-Katalogsuche',
+  },
+  radio: {
+    category: 'Entdecken',
+    label: 'Radio',
+    subtitle: 'Live-Audiostreams, Radio Browser & UPnP-Radio',
   },
   albums: {
     category: 'Mediathek',
@@ -945,6 +955,19 @@ function StudioShellFrame({
         </svg>
       ),
     },
+    {
+      id: 'radio',
+      label: 'Radio',
+      badge: player.activeRadioStation ? 'LIVE' : undefined,
+      isAccentBadge: Boolean(player.activeRadioStation),
+      icon: (active) => (
+        <RadioIcon
+          className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
+            active ? 'text-[var(--sn-accent-contrast)] scale-105' : 'text-brand'
+          }`}
+        />
+      ),
+    },
   ];
 
   const libraryNavItems: StudioNavDescriptor[] = [
@@ -1400,6 +1423,8 @@ function StudioShellFrame({
                       externalQuery={globalSearchQuery}
                       onExternalQueryChange={setGlobalSearchQuery}
                     />
+                  ) : activeNav === 'radio' ? (
+                    <RadioView />
                   ) : activeNav === 'playlists' ? (
                     <PlaylistsView
                       libraryId={selectedLibraryId}

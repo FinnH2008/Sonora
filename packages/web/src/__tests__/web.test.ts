@@ -261,6 +261,11 @@ describe('@sonora/web api client, design system & playback engine', () => {
       sectionLabel: 'Party & Remote',
       detailLabel: null,
     });
+    expect(resolveStudioBreadcrumb('radio')).toEqual({
+      category: 'Entdecken',
+      sectionLabel: 'Radio',
+      detailLabel: null,
+    });
 
     const step1 = pushNavigationHistory(['overview'], 0, 'albums');
     expect(step1).toEqual({
@@ -520,6 +525,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(shouldShowLibrarySwitcherBar(1, 'albums')).toBe(false);
     expect(shouldShowLibrarySwitcherBar(2, 'overview')).toBe(true);
     expect(shouldShowLibrarySwitcherBar(2, 'playlists')).toBe(true);
+    expect(shouldShowLibrarySwitcherBar(2, 'radio')).toBe(false);
     expect(shouldShowLibrarySwitcherBar(2, 'admin')).toBe(false);
 
     const tabs = resolveMobileBottomTabs();

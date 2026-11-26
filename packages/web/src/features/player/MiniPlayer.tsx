@@ -1,4 +1,5 @@
-import type { BuiltInAudioPresetId } from '@sonora/core';
+import type { BuiltInAudioPresetId, InternetRadioStation } from '@sonora/core';
+import { useEffect, useState } from 'react';
 import { sonoraApi } from '../../client.js';
 import {
   HeartIcon,
@@ -7,11 +8,13 @@ import {
   PauseIcon,
   PlayIcon,
   QueueListIcon,
+  RadioIcon,
   RepeatIcon,
   ShuffleIcon,
   SkipBackIcon,
   SkipForwardIcon,
   SlidersIcon,
+  StopIcon,
   VolumeMutedIcon,
   VolumeOnIcon,
   WaveIcon,
@@ -37,6 +40,7 @@ import { WaveformSeekbar } from './WaveformSeekbar.js';
 
 export interface MiniPlayerProps {
   currentItem: QueueItem | null;
+  activeRadioStation?: InternetRadioStation | null | undefined;
   queue: QueueState;
   isPlaying: boolean;
   positionSec: number;
@@ -56,6 +60,7 @@ export interface MiniPlayerProps {
   onOpenSignalPath: () => void;
   onToggleFavoriteTrack: (trackId: string) => void;
   onTogglePlayPause: () => void;
+  onStopRadio?: (() => void) | undefined;
   onNextTrack: () => void;
   onPrevTrack: () => void;
   onToggleShuffle: () => void;
@@ -67,6 +72,7 @@ export interface MiniPlayerProps {
 
 export function MiniPlayer({
   currentItem,
+  activeRadioStation = null,
   queue,
   isPlaying,
   positionSec,
@@ -86,6 +92,7 @@ export function MiniPlayer({
   onOpenSignalPath,
   onToggleFavoriteTrack,
   onTogglePlayPause,
+  onStopRadio,
   onNextTrack,
   onPrevTrack,
   onToggleShuffle,
@@ -94,6 +101,12 @@ export function MiniPlayer({
   onSetVolumePercent,
   onToggleMute,
 }: MiniPlayerProps) {
+  const [radioFaviconFailed, setRadioFaviconFailed] = useState(false);
+
+  useEffect(() => {
+    setRadioFaviconFailed(false);
+  }, [activeRadioStation?.id, activeRadioStation?.faviconUrl]);
+
   const sleepActive = sleepTimerMode !== 'off';
   const qualityPillLabel = currentItem
     ? activePresetId !== 'off' && !isEffectBypassed
@@ -110,6 +123,7 @@ export function MiniPlayer({
 
   const isHiResPlaying =
     Boolean(currentItem) &&
+    !activeRadioStation &&
     isPlaying &&
     streamFormat === 'raw' &&
     Boolean(currentItem && isTrackHiRes(currentItem.track));
@@ -127,6 +141,26 @@ export function MiniPlayer({
     }
   };
 
+  const radioMetaLabel = activeRadioStation
+    ? [activeRadioStation.genre, activeRadioStation.country]
+        .filter((part): part is string =>
+          Boolean(part && part.trim().length > 0),
+        )
+        .join(' · ') || 'Internet-Radio'
+    : '';
+  const radioCodecBadge = activeRadioStation
+    ? `${activeRadioStation.codec === 'unknown' ? 'LIVE' : activeRadioStation.codec.toUpperCase()}${
+        activeRadioStation.bitrateKbps
+          ? ` · ${String(activeRadioStation.bitrateKbps)} kbps`
+          : ''
+      }`
+    : '';
+  const safeRadioFavicon =
+    activeRadioStation?.faviconUrl?.startsWith('https://') &&
+    !radioFaviconFailed
+      ? activeRadioStation.faviconUrl
+      : null;
+
   return (
     <footer
       aria-label="Kompakt-Audioplayer"
@@ -134,7 +168,7 @@ export function MiniPlayer({
       data-art-tint={artworkTint}
     >
       {/* 2px Top-Edge Mobile Progress Hairline */}
-      {currentItem ? (
+      {currentItem && !activeRadioStation ? (
         <div
           aria-hidden="true"
           className="pointer-events-none absolute top-0 left-0 right-0 h-[2px] bg-[var(--sn-border-subtle)] sm:hidden overflow-hidden"
@@ -146,7 +180,116 @@ export function MiniPlayer({
         </div>
       ) : null}
 
-      {currentItem ? (
+      {activeRadioStation ? (
+        <>
+          {/* Left: Station Artwork, Pulsing LIVE Badge & Metadata */}
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 sm:w-1/3 sm:flex-none">
+            <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-[10px] shrink-0 overflow-hidden bg-gradient-to-br from-brand/25 via-[var(--sn-surface-2)] to-amber-500/15 border border-[var(--sn-border-strong)] flex items-center justify-center shadow-md">
+              {safeRadioFavicon ? (
+                <img
+                  src={safeRadioFavicon}
+                  alt={activeRadioStation.name}
+                  className="w-full h-full object-cover"
+                  onError={() => {
+                    setRadioFaviconFailed(true);
+                  }}
+                />
+              ) : (
+                <RadioIcon className="w-5 h-5 text-brand" />
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1 rounded-full bg-brand/20 border border-brand/40 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-brand shrink-0">
+                  <span
+                    aria-hidden="true"
+                    className={`w-1.5 h-1.5 rounded-full bg-brand ${
+                      isPlaying ? 'animate-pulse' : 'opacity-50'
+                    }`}
+                  />
+                  LIVE
+                </span>
+                <h4 className="font-semibold text-[var(--sn-text-primary)] text-[13px] truncate">
+                  {activeRadioStation.name}
+                </h4>
+              </div>
+              <p className="text-[12px] text-[var(--sn-text-muted)] truncate">
+                {radioMetaLabel}
+              </p>
+            </div>
+          </div>
+
+          {/* Center: Live Play/Pause & Stop Controls (No Seekbar for Infinite Radio) */}
+          <div className="flex items-center justify-center gap-2.5 sm:flex-1 px-1 sm:px-4">
+            <button
+              type="button"
+              aria-label={
+                isPlaying
+                  ? `${activeRadioStation.name} pausieren`
+                  : `${activeRadioStation.name} abspielen`
+              }
+              onClick={onTogglePlayPause}
+              className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 rounded-full bg-[var(--sn-text-primary)] text-[var(--sn-bg-canvas)] hover:scale-105 active:scale-95 transition-all duration-200 flex items-center justify-center shadow-md cursor-pointer"
+            >
+              {isPlaying ? (
+                <PauseIcon className="w-4 h-4" />
+              ) : (
+                <PlayIcon className="w-4 h-4 ml-0.5" />
+              )}
+            </button>
+
+            {onStopRadio ? (
+              <IconButton label="Radio beenden" onClick={onStopRadio}>
+                <StopIcon className="w-4 h-4" />
+              </IconButton>
+            ) : null}
+
+            <span className="hidden md:inline-flex items-center text-[11px] font-medium text-[var(--sn-text-muted)]">
+              {isPlaying ? 'Live-Stream aktiv' : 'Stream pausiert'}
+            </span>
+          </div>
+
+          {/* Right: Codec/Bitrate Badge & Volume Control */}
+          <div className="flex items-center justify-end gap-2 sm:w-1/3 shrink-0">
+            <span
+              className={`hidden md:inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold tracking-wide ${
+                activeRadioStation.codec === 'flac'
+                  ? 'border-amber-400/40 bg-amber-500/15 text-amber-200'
+                  : 'sn-hires-badge'
+              }`}
+            >
+              <RadioIcon className="w-3.5 h-3.5" />
+              <span>{radioCodecBadge}</span>
+            </span>
+
+            <div className="hidden lg:flex items-center gap-1.5">
+              <IconButton
+                label={isMuted ? 'Ton einschalten' : 'Stummschalten'}
+                active={isMuted}
+                onClick={onToggleMute}
+              >
+                {isMuted || volumePercent === 0 ? (
+                  <VolumeMutedIcon className="w-4 h-4" />
+                ) : (
+                  <VolumeOnIcon className="w-4 h-4" />
+                )}
+              </IconButton>
+              <input
+                type="range"
+                aria-label="Lautstärke"
+                min={0}
+                max={100}
+                step={1}
+                value={isMuted ? 0 : volumePercent}
+                onChange={(e) => {
+                  onSetVolumePercent(Number(e.target.value));
+                }}
+                className="sn-slider w-20"
+              />
+            </div>
+          </div>
+        </>
+      ) : currentItem ? (
         <>
           {/* Left: Artwork & Track Identity */}
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 sm:w-1/4 sm:flex-none">

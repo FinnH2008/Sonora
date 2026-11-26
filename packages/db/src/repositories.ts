@@ -5,6 +5,14 @@ import { createCollectionsAndWebhooksRepositories } from './repositories/collect
 import { createDiscoveryRepositories } from './repositories/discovery-repos.js';
 import { createJamRepositories } from './repositories/jam-repos.js';
 import { createMediaAndStatsRepositories } from './repositories/media-stats-repos.js';
+import { createRadioStationRepositories } from './repositories/radio-repos.js';
+
+export {
+  type CreateInternetRadioStationInput,
+  type RadioGenreCount,
+  type RadioStationListOptions,
+  type UpdateInternetRadioStationInput,
+} from './repositories/radio-repos.js';
 
 export {
   mapCollectionItemRow,
@@ -84,6 +92,8 @@ export function createRepositories(db: SqliteDatabase) {
     catalog,
   );
 
+  const { radioStations } = createRadioStationRepositories(db);
+
   return {
     roles,
     users,
@@ -103,6 +113,7 @@ export function createRepositories(db: SqliteDatabase) {
     ratings,
     smartPlaylists,
     radio,
+    radioStations,
     aiPlaylists,
     lyrics,
     scrobbling,

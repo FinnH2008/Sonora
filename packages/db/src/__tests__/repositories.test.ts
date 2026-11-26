@@ -1614,4 +1614,79 @@ describe('@sonora/db typed repositories', () => {
 
     db.close();
   });
+
+  it('manages internet_radio_stations CRUD, filters (favorite, genre, codec, search), and genre summaries', () => {
+    const admin = repos.users.createUser({
+      username: 'radio_admin',
+      passwordHash: 'hash',
+      roleName: 'admin',
+    });
+
+    const dlf = repos.radioStations.create({
+      name: 'Deutschlandfunk Nova',
+      streamUrl: 'https://st03.sslstream.dlf.de/dlf/03/high/aac/stream.aac',
+      homepageUrl: 'https://www.deutschlandfunknova.de',
+      faviconUrl: 'https://www.deutschlandfunknova.de/favicon.png',
+      country: 'Germany',
+      language: 'German',
+      genre: 'Alternativ',
+      codec: 'aac',
+      bitrateKbps: 192,
+      isFavorite: true,
+      createdByUserId: admin.id,
+    });
+
+    const fip = repos.radioStations.create({
+      name: 'FIP Hi-Res',
+      streamUrl: 'https://stream.radiofrance.fr/fip/fip_hifi.flac',
+      country: 'France',
+      language: 'French',
+      genre: 'Eclectic',
+      codec: 'flac',
+      bitrateKbps: 1411,
+      isFavorite: false,
+      createdByUserId: admin.id,
+    });
+
+    const swissJazz = repos.radioStations.create({
+      name: 'Radio Swiss Jazz',
+      streamUrl: 'https://stream.srg-ssr.ch/m/rsj/mp3_128',
+      country: 'Switzerland',
+      genre: 'alternativ',
+      codec: 'mp3',
+      bitrateKbps: 128,
+      isFavorite: true,
+    });
+
+    expect(repos.radioStations.count()).toBe(3);
+    expect(repos.radioStations.count({ favoriteOnly: true })).toBe(2);
+    expect(repos.radioStations.count({ codec: 'flac' })).toBe(1);
+
+    const all = repos.radioStations.list();
+    // Favorites come first sorted alphabetically, then non-favorites
+    expect(all.map((s) => s.id)).toEqual([dlf.id, swissJazz.id, fip.id]);
+
+    expect(repos.radioStations.list({ genre: 'ALTERNATIV' })).toHaveLength(2);
+    expect(repos.radioStations.list({ q: 'France' }).map((s) => s.id)).toEqual([
+      fip.id,
+    ]);
+    expect(repos.radioStations.listGenresWithCounts()).toEqual([
+      { name: 'Alternativ', stationCount: 2 },
+      { name: 'Eclectic', stationCount: 1 },
+    ]);
+
+    const updated = repos.radioStations.update(fip.id, {
+      isFavorite: true,
+      genre: 'Jazz & Eclectic',
+      bitrateKbps: 1000,
+    });
+    expect(updated.isFavorite).toBe(true);
+    expect(updated.genre).toBe('Jazz & Eclectic');
+    expect(updated.bitrateKbps).toBe(1000);
+    expect(repos.radioStations.getById(fip.id).isFavorite).toBe(true);
+
+    expect(repos.radioStations.delete(swissJazz.id)).toBe(true);
+    expect(repos.radioStations.count()).toBe(2);
+    expect(() => repos.radioStations.getById(swissJazz.id)).toThrow();
+  });
 });

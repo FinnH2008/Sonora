@@ -365,6 +365,131 @@ export function buildOpenApiV1Spec(
             currentTrackTitle: { type: ['string', 'null'] },
           },
         },
+        RadioStreamCodec: {
+          type: 'string',
+          enum: ['mp3', 'aac', 'flac', 'ogg', 'opus', 'unknown'],
+        },
+        InternetRadioStation: {
+          type: 'object',
+          required: [
+            'id',
+            'name',
+            'streamUrl',
+            'codec',
+            'isFavorite',
+            'createdAt',
+            'updatedAt',
+          ],
+          properties: {
+            id: { type: 'string' },
+            name: { type: 'string' },
+            streamUrl: { type: 'string', format: 'uri' },
+            homepageUrl: { type: ['string', 'null'], format: 'uri' },
+            faviconUrl: { type: ['string', 'null'], format: 'uri' },
+            country: { type: ['string', 'null'] },
+            language: { type: ['string', 'null'] },
+            genre: { type: ['string', 'null'] },
+            codec: { $ref: '#/components/schemas/RadioStreamCodec' },
+            bitrateKbps: { type: ['integer', 'null'] },
+            isFavorite: { type: 'boolean' },
+            createdByUserId: { type: ['string', 'null'] },
+            createdAt: { type: 'string', format: 'date-time' },
+            updatedAt: { type: 'string', format: 'date-time' },
+          },
+        },
+        RadioGenreSummary: {
+          type: 'object',
+          required: ['name', 'stationCount'],
+          properties: {
+            name: { type: 'string' },
+            stationCount: { type: 'integer' },
+          },
+        },
+        InternetRadioStationsListResponse: {
+          type: 'object',
+          required: ['items', 'total', 'genres'],
+          properties: {
+            items: {
+              type: 'array',
+              items: { $ref: '#/components/schemas/InternetRadioStation' },
+            },
+            total: { type: 'integer' },
+            genres: {
+              type: 'array',
+              items: { $ref: '#/components/schemas/RadioGenreSummary' },
+            },
+          },
+        },
+        CreateInternetRadioStationRequest: {
+          type: 'object',
+          required: ['name', 'streamUrl'],
+          properties: {
+            name: { type: 'string' },
+            streamUrl: { type: 'string', format: 'uri' },
+            homepageUrl: { type: ['string', 'null'], format: 'uri' },
+            faviconUrl: { type: ['string', 'null'], format: 'uri' },
+            country: { type: ['string', 'null'] },
+            language: { type: ['string', 'null'] },
+            genre: { type: ['string', 'null'] },
+            codec: { $ref: '#/components/schemas/RadioStreamCodec' },
+            bitrateKbps: { type: ['integer', 'null'] },
+            isFavorite: { type: 'boolean' },
+          },
+        },
+        UpdateInternetRadioStationRequest: {
+          type: 'object',
+          properties: {
+            name: { type: 'string' },
+            streamUrl: { type: 'string', format: 'uri' },
+            homepageUrl: { type: ['string', 'null'], format: 'uri' },
+            faviconUrl: { type: ['string', 'null'], format: 'uri' },
+            country: { type: ['string', 'null'] },
+            language: { type: ['string', 'null'] },
+            genre: { type: ['string', 'null'] },
+            codec: { $ref: '#/components/schemas/RadioStreamCodec' },
+            bitrateKbps: { type: ['integer', 'null'] },
+            isFavorite: { type: 'boolean' },
+          },
+        },
+        RadioDirectoryStation: {
+          type: 'object',
+          required: [
+            'stationUuid',
+            'name',
+            'streamUrl',
+            'tags',
+            'codec',
+            'votes',
+            'clickCount',
+          ],
+          properties: {
+            stationUuid: { type: 'string' },
+            name: { type: 'string' },
+            streamUrl: { type: 'string', format: 'uri' },
+            homepageUrl: { type: ['string', 'null'], format: 'uri' },
+            faviconUrl: { type: ['string', 'null'], format: 'uri' },
+            country: { type: ['string', 'null'] },
+            countryCode: { type: ['string', 'null'] },
+            language: { type: ['string', 'null'] },
+            genre: { type: ['string', 'null'] },
+            tags: { type: 'array', items: { type: 'string' } },
+            codec: { $ref: '#/components/schemas/RadioStreamCodec' },
+            bitrateKbps: { type: ['integer', 'null'] },
+            votes: { type: 'integer' },
+            clickCount: { type: 'integer' },
+          },
+        },
+        RadioDirectorySearchResponse: {
+          type: 'object',
+          required: ['items', 'source'],
+          properties: {
+            items: {
+              type: 'array',
+              items: { $ref: '#/components/schemas/RadioDirectoryStation' },
+            },
+            source: { type: 'string', enum: ['radio-browser'] },
+          },
+        },
       },
     },
     paths: {
@@ -2437,6 +2562,203 @@ export function buildOpenApiV1Spec(
             '200': { description: 'UPnP XML device description' },
             '403': { description: 'Restricted to LAN clients' },
             '404': { description: 'DLNA server is disabled' },
+          },
+        },
+      },
+      '/dlna/radio/{stationIdOrFile}': {
+        get: {
+          operationId: 'streamDlnaInternetRadio',
+          summary:
+            'Relay a saved Internet Radio station as a live UPnP/DLNA audio stream (supports HEAD probes; LAN-restricted by default when DLNA is enabled)',
+          parameters: [
+            {
+              name: 'stationIdOrFile',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Live Internet Radio audio stream or HEAD metadata',
+            },
+            '403': {
+              description:
+                'Restricted to LAN clients or blocked upstream target',
+            },
+            '404': { description: 'DLNA disabled or radio station not found' },
+            '429': { description: 'Maximum concurrent radio streams reached' },
+          },
+        },
+      },
+      '/api/v1/radio-stations': {
+        get: {
+          operationId: 'listRadioStations',
+          summary:
+            'List saved Internet Radio stations with optional favorite, genre, codec, and search filters',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            { name: 'favoriteOnly', in: 'query', schema: { type: 'boolean' } },
+            { name: 'genre', in: 'query', schema: { type: 'string' } },
+            {
+              name: 'codec',
+              in: 'query',
+              schema: { $ref: '#/components/schemas/RadioStreamCodec' },
+            },
+            { name: 'q', in: 'query', schema: { type: 'string' } },
+            {
+              name: 'limit',
+              in: 'query',
+              schema: {
+                type: 'integer',
+                minimum: 1,
+                maximum: 500,
+                default: 200,
+              },
+            },
+            {
+              name: 'offset',
+              in: 'query',
+              schema: { type: 'integer', minimum: 0, default: 0 },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Saved Internet Radio stations list',
+              content: {
+                'application/json': {
+                  schema: {
+                    $ref: '#/components/schemas/InternetRadioStationsListResponse',
+                  },
+                },
+              },
+            },
+          },
+        },
+        post: {
+          operationId: 'createRadioStation',
+          summary:
+            'Save an SSRF-validated Internet Radio station (also published in UPnP/DLNA 7. Internet-Radio)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/CreateInternetRadioStationRequest',
+                },
+              },
+            },
+          },
+          responses: {
+            '201': { description: 'Created Internet Radio station' },
+            '400': { description: 'Invalid or restricted stream URL' },
+          },
+        },
+      },
+      '/api/v1/radio-stations/directory': {
+        get: {
+          operationId: 'searchRadioBrowserDirectory',
+          summary:
+            'Search the open Radio Browser community directory for direct live audio streams',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            { name: 'q', in: 'query', schema: { type: 'string' } },
+            { name: 'tag', in: 'query', schema: { type: 'string' } },
+            { name: 'countryCode', in: 'query', schema: { type: 'string' } },
+            {
+              name: 'codec',
+              in: 'query',
+              schema: { $ref: '#/components/schemas/RadioStreamCodec' },
+            },
+            {
+              name: 'limit',
+              in: 'query',
+              schema: { type: 'integer', minimum: 1, maximum: 50, default: 25 },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Filtered directory stations from Radio Browser',
+              content: {
+                'application/json': {
+                  schema: {
+                    $ref: '#/components/schemas/RadioDirectorySearchResponse',
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/api/v1/radio-stations/{id}': {
+        patch: {
+          operationId: 'updateRadioStation',
+          summary: 'Update a saved Internet Radio station or favorite status',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/UpdateInternetRadioStationRequest',
+                },
+              },
+            },
+          },
+          responses: {
+            '200': { description: 'Updated Internet Radio station' },
+            '400': { description: 'Invalid or restricted stream URL' },
+            '404': { description: 'Radio station not found' },
+          },
+        },
+        delete: {
+          operationId: 'deleteRadioStation',
+          summary: 'Delete a saved Internet Radio station',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'Deleted radio station confirmation' },
+            '404': { description: 'Radio station not found' },
+          },
+        },
+      },
+      '/api/v1/radio-stations/{id}/stream': {
+        get: {
+          operationId: 'streamInternetRadioStation',
+          summary:
+            'Stream a saved Internet Radio station through Sonora SSRF-safe live HTTP relay (supports HEAD probes)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Live Internet Radio audio stream or HEAD metadata',
+            },
+            '400': { description: 'Blocked or unsupported upstream stream' },
+            '404': { description: 'Radio station not found' },
+            '429': { description: 'Maximum concurrent radio streams reached' },
           },
         },
       },

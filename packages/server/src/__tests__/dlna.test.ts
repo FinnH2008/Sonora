@@ -410,7 +410,7 @@ describe('DLNA / UPnP MediaServer & File-Type Filtering Tests', () => {
       expect(protoRes.body).toContain('audio/flac');
       expect(protoRes.body).toContain('audio/wav');
 
-      // 4. ContentDirectory Browse Root ('0') -> exact 6 requested branches
+      // 4. ContentDirectory Browse Root ('0') -> exact 7 branches
       const rootBrowseRes = await app.inject({
         method: 'POST',
         url: '/dlna/control/content-directory',
@@ -423,8 +423,8 @@ describe('DLNA / UPnP MediaServer & File-Type Filtering Tests', () => {
       });
       expect(rootBrowseRes.statusCode).toBe(200);
       const rootParsed = extractSoapResultDidl(rootBrowseRes.body);
-      expect(rootParsed.numberReturned).toBe(6);
-      expect(rootParsed.totalMatches).toBe(6);
+      expect(rootParsed.numberReturned).toBe(7);
+      expect(rootParsed.totalMatches).toBe(7);
       const rootIds = Array.from(
         rootParsed.didl.matchAll(/<container id="([^"]+)"/g),
       ).map((m) => m[1]);
@@ -435,6 +435,7 @@ describe('DLNA / UPnP MediaServer & File-Type Filtering Tests', () => {
         'root:flags',
         'root:dj',
         'root:folders',
+        'root:radio',
       ]);
       expect(rootParsed.didl).toContain('<dc:title>1. Playlists</dc:title>');
       expect(rootParsed.didl).toContain(
@@ -442,6 +443,9 @@ describe('DLNA / UPnP MediaServer & File-Type Filtering Tests', () => {
       );
       expect(rootParsed.didl).toContain(
         '<dc:title>6. Ordnerstruktur</dc:title>',
+      );
+      expect(rootParsed.didl).toContain(
+        '<dc:title>7. Internet-Radio</dc:title>',
       );
 
       // 5. Browse 'root:lossless' -> lists Alben, Interpreten, Genres, Alle Tracks A-Z
@@ -793,7 +797,7 @@ describe('DLNA / UPnP MediaServer & File-Type Filtering Tests', () => {
       });
       expect(fallbackBrowseRes.statusCode).toBe(200);
       expect(extractSoapResultDidl(fallbackBrowseRes.body).numberReturned).toBe(
-        6,
+        7,
       );
 
       // Real HTTP socket check for GENA SUBSCRIBE / UNSUBSCRIBE
@@ -1161,7 +1165,7 @@ describe('DLNA / UPnP MediaServer & File-Type Filtering Tests', () => {
 
       // Root Metadata & Children
       const rootMeta = await soapBrowse('0', 'BrowseMetadata');
-      expect(rootMeta.didl).toContain('childCount="6"');
+      expect(rootMeta.didl).toContain('childCount="7"');
 
       // 1. Playlists branch
       const plBranch = await soapBrowse('root:playlists');

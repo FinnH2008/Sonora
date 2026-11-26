@@ -15,6 +15,7 @@ import {
   FavoriteEntityTypeSchema,
   FavoriteSchema,
   GenreSchema,
+  InternetRadioStationSchema,
   JamParticipantSchema,
   JamRoleSchema,
   JamSessionSchema,
@@ -26,6 +27,7 @@ import {
   PlaylistSchema,
   PlaylistTrackEntrySchema,
   PublicLibrarySummarySchema,
+  RadioStreamCodecSchema,
   ScrobbleQueueItemSchema,
   SmartPlaylistRulesSchema,
   SmartPlaylistSchema,
@@ -1225,3 +1227,120 @@ export type UserLibraryAccessResponse = z.infer<
   typeof UserLibraryAccessResponseSchema
 >;
 export type { UserLibraryAccessMode };
+
+const nullableTrimmedText = (maxLen: number) =>
+  z
+    .string()
+    .trim()
+    .max(maxLen)
+    .transform((v) => (v === '' ? null : v))
+    .nullable()
+    .optional();
+
+const nullableTrimmedUrl = (maxLen = 2048) =>
+  z
+    .union([z.string().trim().url().max(maxLen), z.literal('')])
+    .transform((v) => (v === '' ? null : v))
+    .nullable()
+    .optional();
+
+export const RadioStationsListQuerySchema = z.object({
+  favoriteOnly: z
+    .enum(['true', 'false', '1', '0'])
+    .optional()
+    .transform((v) =>
+      v === undefined ? undefined : v === 'true' || v === '1',
+    ),
+  genre: z.string().trim().min(1).max(120).optional(),
+  codec: RadioStreamCodecSchema.optional(),
+  q: z.string().trim().max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(500).optional().default(200),
+  offset: z.coerce.number().int().min(0).optional().default(0),
+});
+export type RadioStationsListQuery = z.infer<
+  typeof RadioStationsListQuerySchema
+>;
+
+export const RadioGenreSummarySchema = z.object({
+  name: z.string().min(1),
+  stationCount: z.number().int().nonnegative(),
+});
+export type RadioGenreSummary = z.infer<typeof RadioGenreSummarySchema>;
+
+export const InternetRadioStationsListResponseSchema = z.object({
+  items: z.array(InternetRadioStationSchema),
+  total: z.number().int().nonnegative(),
+  genres: z.array(RadioGenreSummarySchema),
+});
+export type InternetRadioStationsListResponse = z.infer<
+  typeof InternetRadioStationsListResponseSchema
+>;
+
+export const CreateInternetRadioStationRequestSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  streamUrl: z.string().trim().url().max(2048),
+  homepageUrl: nullableTrimmedUrl(2048),
+  faviconUrl: nullableTrimmedUrl(2048),
+  country: nullableTrimmedText(120),
+  language: nullableTrimmedText(120),
+  genre: nullableTrimmedText(120),
+  codec: RadioStreamCodecSchema.optional().default('mp3'),
+  bitrateKbps: z.number().int().min(0).max(20_000).nullable().optional(),
+  isFavorite: z.boolean().optional().default(false),
+});
+export type CreateInternetRadioStationRequest = z.infer<
+  typeof CreateInternetRadioStationRequestSchema
+>;
+
+export const UpdateInternetRadioStationRequestSchema = z.object({
+  name: z.string().trim().min(1).max(200).optional(),
+  streamUrl: z.string().trim().url().max(2048).optional(),
+  homepageUrl: nullableTrimmedUrl(2048),
+  faviconUrl: nullableTrimmedUrl(2048),
+  country: nullableTrimmedText(120),
+  language: nullableTrimmedText(120),
+  genre: nullableTrimmedText(120),
+  codec: RadioStreamCodecSchema.optional(),
+  bitrateKbps: z.number().int().min(0).max(20_000).nullable().optional(),
+  isFavorite: z.boolean().optional(),
+});
+export type UpdateInternetRadioStationRequest = z.infer<
+  typeof UpdateInternetRadioStationRequestSchema
+>;
+
+export const RadioDirectorySearchQuerySchema = z.object({
+  q: z.string().trim().max(120).optional(),
+  tag: z.string().trim().max(80).optional(),
+  countryCode: z.string().trim().max(8).optional(),
+  codec: RadioStreamCodecSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(50).optional().default(25),
+});
+export type RadioDirectorySearchQuery = z.infer<
+  typeof RadioDirectorySearchQuerySchema
+>;
+
+export const RadioDirectoryStationSchema = z.object({
+  stationUuid: z.string().min(1),
+  name: z.string().min(1),
+  streamUrl: z.string().url(),
+  homepageUrl: z.string().url().nullable(),
+  faviconUrl: z.string().url().nullable(),
+  country: z.string().nullable(),
+  countryCode: z.string().nullable(),
+  language: z.string().nullable(),
+  genre: z.string().nullable(),
+  tags: z.array(z.string()),
+  codec: RadioStreamCodecSchema,
+  bitrateKbps: z.number().int().min(0).max(20_000).nullable(),
+  votes: z.number().int().nonnegative(),
+  clickCount: z.number().int().nonnegative(),
+});
+export type RadioDirectoryStation = z.infer<typeof RadioDirectoryStationSchema>;
+
+export const RadioDirectorySearchResponseSchema = z.object({
+  items: z.array(RadioDirectoryStationSchema),
+  source: z.literal('radio-browser'),
+});
+export type RadioDirectorySearchResponse = z.infer<
+  typeof RadioDirectorySearchResponseSchema
+>;

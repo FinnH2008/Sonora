@@ -1,0 +1,683 @@
+import { Readable } from 'node:stream';
+import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
+import type { FastifyBaseLogger, FastifyReply, FastifyRequest } from 'fastify';
+import {
+  type InternetRadioStation,
+  type RadioDirectorySearchQuery,
+  type RadioDirectorySearchResponse,
+  type RadioDirectoryStation,
+  type RadioStreamCodec,
+  RateLimitError,
+  validateExternalServiceUrl,
+  ValidationError,
+} from '@sonora/core';
+import { z } from 'zod';
+import { validateAndResolveExternalUrl } from './url-guard.js';
+
+const DLNA_SERVER_HEADER = 'Sonora/1.0 UPnP/1.0 DLNADOC/1.50';
+const DLNA_ORG_FLAGS_LIVE = '01700000000000000000000000000000';
+const MAX_REDIRECT_HOPS = 5;
+const MAX_PLAYLIST_BYTES = 64 * 1024;
+const RADIO_BROWSER_MIRRORS = [
+  'https://de1.api.radio-browser.info',
+  'https://all.api.radio-browser.info',
+] as const;
+
+export const KNOWN_RADIO_EXTENSIONS = [
+  '.flac',
+  '.mp3',
+  '.aac',
+  '.ogg',
+  '.opus',
+  '.m4a',
+] as const;
+
+export function normalizeRadioCodec(raw?: string | null): RadioStreamCodec {
+  const value = (raw ?? '').trim().toLowerCase();
+  if (!value) return 'unknown';
+  if (value.includes('flac')) return 'flac';
+  if (value.includes('opus')) return 'opus';
+  if (value.includes('ogg') || value.includes('vorbis')) return 'ogg';
+  if (value.includes('aac') || value.includes('mp4') || value.includes('m4a')) {
+    return 'aac';
+  }
+  if (value.includes('mp3') || value.includes('mpeg')) return 'mp3';
+  return 'unknown';
+}
+
+export function resolveRadioContentType(
+  codec: RadioStreamCodec,
+  upstreamContentType?: string | null,
+): string {
+  switch (codec) {
+    case 'flac':
+      return 'audio/flac';
+    case 'mp3':
+      return 'audio/mpeg';
+    case 'aac':
+      return 'audio/aac';
+    case 'ogg':
+      return 'audio/ogg';
+    case 'opus':
+      return 'audio/opus';
+    default: {
+      const cleaned = (upstreamContentType ?? '')
+        .split(';')[0]
+        ?.trim()
+        .toLowerCase();
+      if (
+        cleaned &&
+        (cleaned.startsWith('audio/') || cleaned === 'application/ogg')
+      ) {
+        return cleaned;
+      }
+      return 'audio/mpeg';
+    }
+  }
+}
+
+export function resolveRadioStreamExtension(codec: RadioStreamCodec): string {
+  switch (codec) {
+    case 'flac':
+      return '.flac';
+    case 'aac':
+      return '.aac';
+    case 'ogg':
+      return '.ogg';
+    case 'opus':
+      return '.opus';
+    case 'mp3':
+    case 'unknown':
+    default:
+      return '.mp3';
+  }
+}
+
+export function resolveRadioDlnaContentFeatures(
+  codec: RadioStreamCodec,
+): string {
+  // Live broadcasts MUST advertise DLNA.ORG_OP=00 (non-seekable) so UPnP renderers
+  // such as Devialet Phantom II never attempt Range seeks on infinite HTTP streams.
+  if (codec === 'mp3') {
+    return `DLNA.ORG_PN=MP3;DLNA.ORG_OP=00;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=${DLNA_ORG_FLAGS_LIVE}`;
+  }
+  if (codec === 'aac') {
+    return `DLNA.ORG_PN=AAC_ADTS;DLNA.ORG_OP=00;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=${DLNA_ORG_FLAGS_LIVE}`;
+  }
+  return `DLNA.ORG_OP=00;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=${DLNA_ORG_FLAGS_LIVE}`;
+}
+
+export function isHlsPlaylist(
+  body: string,
+  contentType: string,
+  sourceUrl: string,
+): boolean {
+  const mime = contentType.split(';')[0]?.trim().toLowerCase() ?? '';
+  if (
+    mime === 'application/vnd.apple.mpegurl' ||
+    sourceUrl.toLowerCase().split('?')[0]?.endsWith('.m3u8')
+  ) {
+    return true;
+  }
+  return (
+    body.includes('#EXT-X-TARGETDURATION') ||
+    body.includes('#EXT-X-STREAM-INF') ||
+    body.includes('#EXT-X-MEDIA-SEQUENCE')
+  );
+}
+
+export function extractPlaylistStreamUrl(
+  body: string,
+  contentType: string,
+  sourceUrl: string,
+): string | null {
+  if (isHlsPlaylist(body, contentType, sourceUrl)) {
+    throw new ValidationError(
+      'HLS-Playlist-Streams (.m3u8) werden für direktes UPnP-Live-Streaming nicht unterstützt. Bitte einen direkten Audio-Stream (MP3, AAC, FLAC, OGG) wählen.',
+    );
+  }
+
+  const mime = contentType.split(';')[0]?.trim().toLowerCase() ?? '';
+  const pathLower = sourceUrl.toLowerCase().split('?')[0] ?? '';
+  const isPls =
+    mime === 'audio/x-scpls' ||
+    mime === 'application/pls+xml' ||
+    pathLower.endsWith('.pls') ||
+    /\[playlist\]/i.test(body);
+
+  const lines = body.split(/\r?\n/);
+  if (isPls) {
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      const match = /^File\d+\s*=\s*(.+)$/i.exec(line);
+      if (match?.[1]) {
+        const candidate = match[1].trim();
+        try {
+          const resolved = new URL(candidate, sourceUrl).toString();
+          if (/^https?:\/\//i.test(resolved)) {
+            return resolved;
+          }
+        } catch {
+          // Ignore malformed entry and try next FileN line
+        }
+      }
+    }
+    return null;
+  }
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) {
+      continue;
+    }
+    try {
+      const resolved = new URL(line, sourceUrl).toString();
+      if (/^https?:\/\//i.test(resolved)) {
+        return resolved;
+      }
+    } catch {
+      // Ignore malformed line
+    }
+  }
+  return null;
+}
+
+function looksLikePlaylistResponse(
+  contentType: string,
+  sourceUrl: string,
+): boolean {
+  const mime = contentType.split(';')[0]?.trim().toLowerCase() ?? '';
+  const pathLower = sourceUrl.toLowerCase().split('?')[0] ?? '';
+  if (
+    mime === 'audio/x-mpegurl' ||
+    mime === 'audio/mpegurl' ||
+    mime === 'audio/x-scpls' ||
+    mime === 'application/pls+xml' ||
+    mime === 'application/vnd.apple.mpegurl'
+  ) {
+    return true;
+  }
+  if (
+    pathLower.endsWith('.m3u8') ||
+    pathLower.endsWith('.m3u') ||
+    pathLower.endsWith('.pls')
+  ) {
+    return (
+      mime === '' ||
+      mime.startsWith('text/') ||
+      mime === 'application/octet-stream'
+    );
+  }
+  return false;
+}
+
+async function readResponseTextCapped(
+  response: Response,
+  maxBytes: number,
+): Promise<string> {
+  if (!response.body) {
+    return '';
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (total < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        const remaining = maxBytes - total;
+        const slice =
+          value.byteLength > remaining ? value.subarray(0, remaining) : value;
+        chunks.push(slice);
+        total += slice.byteLength;
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+const RawRadioBrowserItemSchema = z.object({
+  stationuuid: z.string().min(1),
+  name: z.string().optional().default(''),
+  url: z.string().optional().default(''),
+  url_resolved: z.string().optional().default(''),
+  homepage: z.string().optional().default(''),
+  favicon: z.string().optional().default(''),
+  country: z.string().optional().default(''),
+  countrycode: z.string().optional().default(''),
+  language: z.string().optional().default(''),
+  tags: z.string().optional().default(''),
+  codec: z.string().optional().default(''),
+  bitrate: z.number().optional().default(0),
+  votes: z.number().optional().default(0),
+  clickcount: z.number().optional().default(0),
+  hls: z.number().optional().default(0),
+});
+
+function sanitizeOptionalExternalUrl(
+  raw: string,
+  label: string,
+): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    return validateExternalServiceUrl(trimmed, {
+      allowHttp: true,
+      allowPrivateNetwork: false,
+      label,
+    });
+  } catch {
+    return null;
+  }
+}
+
+export interface RadioRelayManagerOptions {
+  maxConcurrentStreams?: number | undefined;
+  connectTimeoutMs?: number | undefined;
+  fetchImpl?: typeof fetch | undefined;
+  validateUrl?: ((rawUrl: string) => Promise<string>) | undefined;
+  logger?: FastifyBaseLogger | undefined;
+}
+
+export interface StreamRadioStationParams {
+  request: FastifyRequest;
+  reply: FastifyReply;
+  station: InternetRadioStation;
+  includeDlnaHeaders: boolean;
+}
+
+export interface RadioRelayManager {
+  streamRadioStation(params: StreamRadioStationParams): Promise<FastifyReply>;
+  searchDirectory(
+    query: RadioDirectorySearchQuery,
+  ): Promise<RadioDirectorySearchResponse>;
+  close(): void;
+  getActiveStreamCount(): number;
+}
+
+export function createRadioRelayManager(
+  options: RadioRelayManagerOptions = {},
+): RadioRelayManager {
+  const maxConcurrentStreams = options.maxConcurrentStreams ?? 16;
+  const connectTimeoutMs = options.connectTimeoutMs ?? 10_000;
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const validateUrl =
+    options.validateUrl ??
+    ((rawUrl: string) =>
+      validateAndResolveExternalUrl(rawUrl, {
+        allowHttp: true,
+        allowPrivateNetwork: false,
+        label: 'Radio stream URL',
+      }));
+  const activeControllers = new Set<AbortController>();
+  let closed = false;
+
+  async function openUpstreamAudioStream(
+    initialUrl: string,
+    signal: AbortSignal,
+  ): Promise<{ response: Response; finalUrl: string }> {
+    let currentUrl = initialUrl;
+    let playlistResolved = false;
+
+    for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop += 1) {
+      const safeUrl = await validateUrl(currentUrl);
+      let response: Response;
+      try {
+        response = await fetchImpl(safeUrl, {
+          method: 'GET',
+          redirect: 'manual',
+          signal,
+          headers: {
+            'Icy-MetaData': '0',
+            'User-Agent':
+              'Sonora/1.0 (+https://github.com/sonora-audio/sonora)',
+            Accept: 'audio/*, application/ogg, */*',
+          },
+        });
+      } catch (err) {
+        throw new ValidationError('Radio-Stream konnte nicht erreicht werden', {
+          cause: err,
+        });
+      }
+
+      if (
+        response.status === 301 ||
+        response.status === 302 ||
+        response.status === 303 ||
+        response.status === 307 ||
+        response.status === 308
+      ) {
+        await response.body?.cancel().catch(() => undefined);
+        const location = response.headers.get('location');
+        if (!location) {
+          throw new ValidationError(
+            'Radio-Stream-Weiterleitung ohne Location-Header',
+          );
+        }
+        currentUrl = new URL(location, safeUrl).toString();
+        continue;
+      }
+
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined);
+        throw new ValidationError(
+          `Radio-Stream antwortete mit HTTP ${String(response.status)}`,
+        );
+      }
+
+      const upstreamContentType = response.headers.get('content-type') ?? '';
+      const mimeLower =
+        upstreamContentType.split(';')[0]?.trim().toLowerCase() ?? '';
+      if (mimeLower === 'text/html' || mimeLower === 'application/xhtml+xml') {
+        await response.body?.cancel().catch(() => undefined);
+        throw new ValidationError(
+          'Radio-Stream lieferte eine HTML-Seite statt eines Audiostreams',
+        );
+      }
+
+      if (
+        !playlistResolved &&
+        looksLikePlaylistResponse(upstreamContentType, safeUrl)
+      ) {
+        const playlistText = await readResponseTextCapped(
+          response,
+          MAX_PLAYLIST_BYTES,
+        );
+        const extractedUrl = extractPlaylistStreamUrl(
+          playlistText,
+          upstreamContentType,
+          safeUrl,
+        );
+        if (!extractedUrl) {
+          throw new ValidationError(
+            'Radio-Playlist enthält keine gültige Stream-URL',
+          );
+        }
+        playlistResolved = true;
+        currentUrl = extractedUrl;
+        continue;
+      }
+
+      if (!response.body) {
+        throw new ValidationError('Radio-Stream lieferte keinen Datenstrom');
+      }
+
+      return { response, finalUrl: safeUrl };
+    }
+
+    throw new ValidationError('Zu viele Weiterleitungen beim Radio-Stream');
+  }
+
+  return {
+    async streamRadioStation({
+      request,
+      reply,
+      station,
+      includeDlnaHeaders,
+    }: StreamRadioStationParams): Promise<FastifyReply> {
+      const fallbackContentType = resolveRadioContentType(station.codec);
+
+      if (request.method === 'HEAD') {
+        reply.header('Content-Type', fallbackContentType);
+        reply.header('Accept-Ranges', 'none');
+        reply.header('Cache-Control', 'no-store');
+        if (includeDlnaHeaders) {
+          reply.header('transferMode.dlna.org', 'Streaming');
+          reply.header(
+            'contentFeatures.dlna.org',
+            resolveRadioDlnaContentFeatures(station.codec),
+          );
+          reply.header('SERVER', DLNA_SERVER_HEADER);
+        }
+        return reply.status(200).send();
+      }
+
+      if (closed) {
+        throw new ValidationError('Radio relay is shutting down');
+      }
+
+      if (activeControllers.size >= maxConcurrentStreams) {
+        throw new RateLimitError('Maximum concurrent radio streams reached');
+      }
+
+      const controller = new AbortController();
+      activeControllers.add(controller);
+
+      let connectTimer: NodeJS.Timeout | undefined = setTimeout(() => {
+        controller.abort();
+      }, connectTimeoutMs);
+
+      let cleaned = false;
+      let nodeReadable: Readable | undefined;
+      const cleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
+        if (connectTimer !== undefined) {
+          clearTimeout(connectTimer);
+          connectTimer = undefined;
+        }
+        activeControllers.delete(controller);
+        if (!controller.signal.aborted) {
+          controller.abort();
+        }
+        if (nodeReadable && !nodeReadable.destroyed) {
+          nodeReadable.destroy();
+        }
+      };
+
+      const onReplyClose = () => {
+        if (!reply.raw.writableEnded) {
+          cleanup();
+        }
+      };
+      reply.raw.once('close', onReplyClose);
+
+      try {
+        const { response } = await openUpstreamAudioStream(
+          station.streamUrl,
+          controller.signal,
+        );
+
+        // Upstream headers arrived: stop connect timeout so live playback runs indefinitely.
+        if (connectTimer !== undefined) {
+          clearTimeout(connectTimer);
+          connectTimer = undefined;
+        }
+
+        const contentType = resolveRadioContentType(
+          station.codec,
+          response.headers.get('content-type'),
+        );
+
+        reply.header('Content-Type', contentType);
+        reply.header('Accept-Ranges', 'none');
+        reply.header('Cache-Control', 'no-store');
+        if (includeDlnaHeaders) {
+          reply.header('transferMode.dlna.org', 'Streaming');
+          reply.header(
+            'contentFeatures.dlna.org',
+            resolveRadioDlnaContentFeatures(station.codec),
+          );
+          reply.header('SERVER', DLNA_SERVER_HEADER);
+        }
+
+        if (!response.body) {
+          throw new ValidationError('Radio-Stream lieferte keinen Datenstrom');
+        }
+
+        const webStream =
+          response.body as unknown as NodeReadableStream<Uint8Array>;
+        nodeReadable = Readable.fromWeb(webStream);
+
+        const releaseListeners = () => {
+          reply.raw.removeListener('close', onReplyClose);
+          cleanup();
+        };
+        nodeReadable.once('end', releaseListeners);
+        nodeReadable.once('close', releaseListeners);
+        nodeReadable.once('error', (err) => {
+          options.logger?.debug(
+            { err, stationId: station.id },
+            'Radio stream upstream readable ended with error',
+          );
+          releaseListeners();
+        });
+
+        return reply.status(200).send(nodeReadable);
+      } catch (err) {
+        reply.raw.removeListener('close', onReplyClose);
+        cleanup();
+        throw err;
+      }
+    },
+
+    async searchDirectory(
+      query: RadioDirectorySearchQuery,
+    ): Promise<RadioDirectorySearchResponse> {
+      const searchParams = new URLSearchParams({
+        hidebroken: 'true',
+        order: 'clickcount',
+        reverse: 'true',
+        limit: String(Math.min(50, Math.max(1, query.limit ?? 25))),
+      });
+      if (query.q && query.q.trim().length > 0) {
+        searchParams.set('name', query.q.trim());
+      }
+      if (query.tag && query.tag.trim().length > 0) {
+        searchParams.set('tag', query.tag.trim());
+      }
+      if (query.countryCode && query.countryCode.trim().length > 0) {
+        searchParams.set('countrycode', query.countryCode.trim().toUpperCase());
+      }
+      if (query.codec && query.codec !== 'unknown') {
+        searchParams.set('codec', query.codec.toLowerCase());
+      }
+
+      let rawPayload: unknown = null;
+      let lastError: unknown = null;
+
+      for (const mirror of RADIO_BROWSER_MIRRORS) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => {
+          controller.abort();
+        }, 8_000);
+        try {
+          const targetUrl = `${mirror}/json/stations/search?${searchParams.toString()}`;
+          const response = await fetchImpl(targetUrl, {
+            method: 'GET',
+            signal: controller.signal,
+            headers: {
+              Accept: 'application/json',
+              'User-Agent':
+                'Sonora/1.0 (+https://github.com/sonora-audio/sonora)',
+            },
+          });
+          if (!response.ok) {
+            lastError = new ValidationError(
+              `Radio Browser antwortete mit HTTP ${String(response.status)}`,
+            );
+            continue;
+          }
+          rawPayload = await response.json();
+          break;
+        } catch (err) {
+          lastError = err;
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+
+      if (rawPayload === null) {
+        options.logger?.warn(
+          { err: lastError },
+          'Radio Browser directory search failed on all mirrors',
+        );
+        throw new ValidationError(
+          'Radio-Browser-Verzeichnis derzeit nicht erreichbar',
+        );
+      }
+
+      const parsedArray = z
+        .array(RawRadioBrowserItemSchema)
+        .safeParse(rawPayload);
+      if (!parsedArray.success) {
+        throw new ValidationError(
+          'Unerwartete Antwort vom Radio-Browser-Verzeichnis',
+        );
+      }
+
+      const items: RadioDirectoryStation[] = [];
+      for (const entry of parsedArray.data) {
+        if (entry.hls === 1) continue;
+        const name = entry.name.trim();
+        if (!name) continue;
+        const rawCandidate = (entry.url_resolved || entry.url).trim();
+        if (!rawCandidate) continue;
+        if (rawCandidate.toLowerCase().split('?')[0]?.endsWith('.m3u8')) {
+          continue;
+        }
+
+        const safeStreamUrl = sanitizeOptionalExternalUrl(
+          rawCandidate,
+          'Radio stream URL',
+        );
+        if (!safeStreamUrl) continue;
+
+        const tags = entry.tags
+          .split(',')
+          .map((t) => t.trim())
+          .filter((t) => t.length > 0)
+          .slice(0, 8);
+        const codec = normalizeRadioCodec(entry.codec);
+        const bitrateKbps =
+          Number.isFinite(entry.bitrate) && entry.bitrate > 0
+            ? Math.round(entry.bitrate)
+            : null;
+        const country = entry.country.trim() || null;
+        const countryCode = entry.countrycode.trim().toUpperCase() || null;
+        const language = entry.language.trim() || null;
+        const genre = tags[0] ?? null;
+
+        items.push({
+          stationUuid: entry.stationuuid,
+          name,
+          streamUrl: safeStreamUrl,
+          homepageUrl: sanitizeOptionalExternalUrl(
+            entry.homepage,
+            'Homepage URL',
+          ),
+          faviconUrl: sanitizeOptionalExternalUrl(entry.favicon, 'Favicon URL'),
+          country,
+          countryCode,
+          language,
+          genre,
+          tags,
+          codec,
+          bitrateKbps,
+          votes: Math.max(0, Math.round(entry.votes)),
+          clickCount: Math.max(0, Math.round(entry.clickcount)),
+        });
+      }
+
+      return {
+        items,
+        source: 'radio-browser',
+      };
+    },
+
+    close(): void {
+      closed = true;
+      for (const controller of activeControllers) {
+        controller.abort();
+      }
+      activeControllers.clear();
+    },
+
+    getActiveStreamCount(): number {
+      return activeControllers.size;
+    },
+  };
+}

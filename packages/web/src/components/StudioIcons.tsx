@@ -521,6 +521,19 @@ export function RadioIcon({ className = 'w-4 h-4' }: StudioIconProps) {
   );
 }
 
+export function StopIcon({ className = 'w-4 h-4' }: StudioIconProps) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+    >
+      <rect x="6" y="6" width="12" height="12" rx="2" />
+    </svg>
+  );
+}
+
 export function FilterIcon({ className = 'w-4 h-4' }: StudioIconProps) {
   return (
     <svg
