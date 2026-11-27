@@ -43,6 +43,7 @@ import {
   resolveRadioContentType,
   resolveRadioDlnaContentFeatures,
   resolveRadioStreamExtension,
+  shouldTranscodeRadioForDlna,
 } from './radio-relay.js';
 import {
   resolveAudioContentType,
@@ -115,8 +116,10 @@ const PROTOCOL_INFO_SOURCE_LIST = [
   'http-get:*:audio/dff:*',
   'http-get:*:audio/L16:*',
   'http-get:*:audio/mpeg:DLNA.ORG_PN=MP3',
+  'http-get:*:audio/mpeg:*',
   'http-get:*:audio/mp4:DLNA.ORG_PN=AAC_ISO',
   'http-get:*:audio/aac:DLNA.ORG_PN=AAC_ADTS',
+  'http-get:*:audio/aacp:*',
   'http-get:*:audio/ogg:*',
   'http-get:*:audio/opus:*',
   'http-get:*:image/jpeg:DLNA.ORG_PN=JPEG_MED',
@@ -731,7 +734,8 @@ export function registerDlnaRoutes(
   } = options;
   const ownsRadioRelayManager = options.radioRelayManager === undefined;
   const radioRelayManager =
-    options.radioRelayManager ?? createRadioRelayManager({ logger });
+    options.radioRelayManager ??
+    createRadioRelayManager({ ffmpegBinary, logger });
   if (ownsRadioRelayManager) {
     app.addHook('onClose', async () => {
       radioRelayManager.close();
@@ -996,14 +1000,24 @@ export function registerDlnaRoutes(
     baseUrl: string,
   ): string[] {
     return stations.map((station) => {
-      const mime = resolveRadioContentType(station.codec);
-      const contentFeatures = resolveRadioDlnaContentFeatures(station.codec);
-      const ext = resolveRadioStreamExtension(station.codec);
+      const transcodeToMp3 = shouldTranscodeRadioForDlna(station.codec);
+      const mime = transcodeToMp3
+        ? 'audio/mpeg'
+        : resolveRadioContentType(station.codec);
+      const contentFeatures = resolveRadioDlnaContentFeatures(
+        station.codec,
+        transcodeToMp3,
+      );
+      const ext = transcodeToMp3
+        ? '.mp3'
+        : resolveRadioStreamExtension(station.codec);
       const streamUrl = `${baseUrl}/dlna/radio/${encodeURIComponent(station.id)}${ext}`;
       const resAttrs = [
         `protocolInfo="${escapeXml(`http-get:*:${mime}:${contentFeatures}`)}"`,
       ];
-      if (station.bitrateKbps !== null && station.bitrateKbps > 0) {
+      if (transcodeToMp3) {
+        resAttrs.push('bitrate="40000"');
+      } else if (station.bitrateKbps !== null && station.bitrateKbps > 0) {
         resAttrs.push(
           `bitrate="${String(Math.round((station.bitrateKbps * 1000) / 8))}"`,
         );
@@ -1018,10 +1032,19 @@ export function registerDlnaRoutes(
       ].filter(
         (part): part is string => typeof part === 'string' && part.length > 0,
       );
+      const artistLabel =
+        [station.genre, station.country]
+          .filter(
+            (part): part is string =>
+              typeof part === 'string' && part.length > 0,
+          )
+          .join(' · ') || 'Internet-Radio';
 
       const parts: string[] = [
         `<item id="${escapeXml(`radio:station:${station.id}`)}" parentID="${escapeXml(parentId)}" restricted="1">`,
         `<dc:title>${escapeXml(station.name)}</dc:title>`,
+        `<upnp:artist>${escapeXml(artistLabel)}</upnp:artist>`,
+        '<upnp:album>Internet-Radio</upnp:album>',
         '<upnp:class>object.item.audioItem.audioBroadcast</upnp:class>',
       ];
       if (station.genre) {

@@ -1,3 +1,4 @@
+import { spawn, type ChildProcess } from 'node:child_process';
 import { Readable } from 'node:stream';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import type { FastifyBaseLogger, FastifyReply, FastifyRequest } from 'fastify';
@@ -45,10 +46,32 @@ export function normalizeRadioCodec(raw?: string | null): RadioStreamCodec {
   return 'unknown';
 }
 
+/**
+ * Hardware UPnP renderers such as Devialet Phantom II play FLAC, MP3, and AAC
+ * reliably, while raw OGG/Opus broadcasts frequently stall or fail to start.
+ */
+export function shouldTranscodeRadioForDlna(codec: RadioStreamCodec): boolean {
+  return codec === 'ogg' || codec === 'opus';
+}
+
 export function resolveRadioContentType(
   codec: RadioStreamCodec,
   upstreamContentType?: string | null,
 ): string {
+  // Prefer the actual upstream audio MIME type when available so mismatched
+  // Radio Browser directory tags never break strict UPnP renderer decoders.
+  const cleaned = (upstreamContentType ?? '')
+    .split(';')[0]
+    ?.trim()
+    .toLowerCase();
+  if (
+    cleaned &&
+    cleaned !== 'application/octet-stream' &&
+    (cleaned.startsWith('audio/') || cleaned === 'application/ogg')
+  ) {
+    return cleaned;
+  }
+
   switch (codec) {
     case 'flac':
       return 'audio/flac';
@@ -60,19 +83,8 @@ export function resolveRadioContentType(
       return 'audio/ogg';
     case 'opus':
       return 'audio/opus';
-    default: {
-      const cleaned = (upstreamContentType ?? '')
-        .split(';')[0]
-        ?.trim()
-        .toLowerCase();
-      if (
-        cleaned &&
-        (cleaned.startsWith('audio/') || cleaned === 'application/ogg')
-      ) {
-        return cleaned;
-      }
+    default:
       return 'audio/mpeg';
-    }
   }
 }
 
@@ -95,9 +107,13 @@ export function resolveRadioStreamExtension(codec: RadioStreamCodec): string {
 
 export function resolveRadioDlnaContentFeatures(
   codec: RadioStreamCodec,
+  transcodedToMp3 = false,
 ): string {
   // Live broadcasts MUST advertise DLNA.ORG_OP=00 (non-seekable) so UPnP renderers
   // such as Devialet Phantom II never attempt Range seeks on infinite HTTP streams.
+  if (transcodedToMp3) {
+    return `DLNA.ORG_PN=MP3;DLNA.ORG_OP=00;DLNA.ORG_CI=1;DLNA.ORG_FLAGS=${DLNA_ORG_FLAGS_LIVE}`;
+  }
   if (codec === 'mp3') {
     return `DLNA.ORG_PN=MP3;DLNA.ORG_OP=00;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=${DLNA_ORG_FLAGS_LIVE}`;
   }
@@ -277,6 +293,7 @@ function sanitizeOptionalExternalUrl(
 export interface RadioRelayManagerOptions {
   maxConcurrentStreams?: number | undefined;
   connectTimeoutMs?: number | undefined;
+  ffmpegBinary?: string | undefined;
   fetchImpl?: typeof fetch | undefined;
   validateUrl?: ((rawUrl: string) => Promise<string>) | undefined;
   logger?: FastifyBaseLogger | undefined;
@@ -287,6 +304,7 @@ export interface StreamRadioStationParams {
   reply: FastifyReply;
   station: InternetRadioStation;
   includeDlnaHeaders: boolean;
+  forceMp3Transcode?: boolean | undefined;
 }
 
 export interface RadioRelayManager {
@@ -298,11 +316,20 @@ export interface RadioRelayManager {
   getActiveStreamCount(): number;
 }
 
+function sanitizeHeaderValue(raw: string): string {
+  return raw
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/[^\x20-\x7e]/g, '')
+    .trim()
+    .slice(0, 180);
+}
+
 export function createRadioRelayManager(
   options: RadioRelayManagerOptions = {},
 ): RadioRelayManager {
   const maxConcurrentStreams = options.maxConcurrentStreams ?? 16;
   const connectTimeoutMs = options.connectTimeoutMs ?? 10_000;
+  const ffmpegBinary = options.ffmpegBinary ?? 'ffmpeg';
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const validateUrl =
     options.validateUrl ??
@@ -313,6 +340,7 @@ export function createRadioRelayManager(
         label: 'Radio stream URL',
       }));
   const activeControllers = new Set<AbortController>();
+  const activeTranscoders = new Set<ChildProcess>();
   let closed = false;
 
   async function openUpstreamAudioStream(
@@ -332,8 +360,7 @@ export function createRadioRelayManager(
           signal,
           headers: {
             'Icy-MetaData': '0',
-            'User-Agent':
-              'Sonora/1.0 (+https://github.com/sonora-audio/sonora)',
+            'User-Agent': 'VLC/3.0.20 LibVLC/3.0.20 Sonora/1.0',
             Accept: 'audio/*, application/ogg, */*',
           },
         });
@@ -417,18 +444,28 @@ export function createRadioRelayManager(
       reply,
       station,
       includeDlnaHeaders,
+      forceMp3Transcode,
     }: StreamRadioStationParams): Promise<FastifyReply> {
-      const fallbackContentType = resolveRadioContentType(station.codec);
+      const transcodeToMp3 =
+        Boolean(forceMp3Transcode) ||
+        (includeDlnaHeaders && shouldTranscodeRadioForDlna(station.codec));
+      const fallbackContentType = transcodeToMp3
+        ? 'audio/mpeg'
+        : resolveRadioContentType(station.codec);
 
       if (request.method === 'HEAD') {
         reply.header('Content-Type', fallbackContentType);
         reply.header('Accept-Ranges', 'none');
         reply.header('Cache-Control', 'no-store');
+        const safeName = sanitizeHeaderValue(station.name);
+        if (safeName) {
+          reply.header('icy-name', safeName);
+        }
         if (includeDlnaHeaders) {
           reply.header('transferMode.dlna.org', 'Streaming');
           reply.header(
             'contentFeatures.dlna.org',
-            resolveRadioDlnaContentFeatures(station.codec),
+            resolveRadioDlnaContentFeatures(station.codec, transcodeToMp3),
           );
           reply.header('SERVER', DLNA_SERVER_HEADER);
         }
@@ -452,6 +489,7 @@ export function createRadioRelayManager(
 
       let cleaned = false;
       let nodeReadable: Readable | undefined;
+      let ffmpegProc: ChildProcess | undefined;
       const cleanup = () => {
         if (cleaned) return;
         cleaned = true;
@@ -465,6 +503,16 @@ export function createRadioRelayManager(
         }
         if (nodeReadable && !nodeReadable.destroyed) {
           nodeReadable.destroy();
+        }
+        if (ffmpegProc) {
+          activeTranscoders.delete(ffmpegProc);
+          if (!ffmpegProc.killed && ffmpegProc.exitCode === null) {
+            try {
+              ffmpegProc.kill('SIGTERM');
+            } catch {
+              // ignore already exited
+            }
+          }
         }
       };
 
@@ -487,22 +535,12 @@ export function createRadioRelayManager(
           connectTimer = undefined;
         }
 
-        const contentType = resolveRadioContentType(
-          station.codec,
-          response.headers.get('content-type'),
-        );
-
-        reply.header('Content-Type', contentType);
-        reply.header('Accept-Ranges', 'none');
-        reply.header('Cache-Control', 'no-store');
-        if (includeDlnaHeaders) {
-          reply.header('transferMode.dlna.org', 'Streaming');
-          reply.header(
-            'contentFeatures.dlna.org',
-            resolveRadioDlnaContentFeatures(station.codec),
-          );
-          reply.header('SERVER', DLNA_SERVER_HEADER);
-        }
+        const contentType = transcodeToMp3
+          ? 'audio/mpeg'
+          : resolveRadioContentType(
+              station.codec,
+              response.headers.get('content-type'),
+            );
 
         if (!response.body) {
           throw new ValidationError('Radio-Stream lieferte keinen Datenstrom');
@@ -512,10 +550,88 @@ export function createRadioRelayManager(
           response.body as unknown as NodeReadableStream<Uint8Array>;
         nodeReadable = Readable.fromWeb(webStream);
 
+        // Disable socket timeouts & Nagle delay so hardware UPnP renderers
+        // (e.g. Devialet Phantom II + mconnect) stay connected indefinitely.
+        if (typeof request.raw.socket?.setTimeout === 'function') {
+          request.raw.socket.setTimeout(0);
+        }
+        if (typeof request.raw.socket?.setNoDelay === 'function') {
+          request.raw.socket.setNoDelay(true);
+        }
+
+        const responseHeaders: Record<string, string> = {
+          'Content-Type': contentType,
+          'Accept-Ranges': 'none',
+          'Cache-Control': 'no-store',
+        };
+        const icyName = sanitizeHeaderValue(
+          response.headers.get('icy-name') ?? station.name,
+        );
+        if (icyName) {
+          responseHeaders['icy-name'] = icyName;
+        }
+        if (includeDlnaHeaders) {
+          responseHeaders['transferMode.dlna.org'] = 'Streaming';
+          responseHeaders['contentFeatures.dlna.org'] =
+            resolveRadioDlnaContentFeatures(station.codec, transcodeToMp3);
+          responseHeaders['SERVER'] = DLNA_SERVER_HEADER;
+        }
+
+        reply.hijack();
+        reply.raw.writeHead(200, responseHeaders);
+        if (typeof reply.raw.flushHeaders === 'function') {
+          reply.raw.flushHeaders();
+        }
+
         const releaseListeners = () => {
           reply.raw.removeListener('close', onReplyClose);
           cleanup();
+          if (!reply.raw.writableEnded) {
+            reply.raw.end();
+          }
         };
+
+        if (transcodeToMp3) {
+          ffmpegProc = spawn(
+            ffmpegBinary,
+            [
+              '-hide_banner',
+              '-loglevel',
+              'error',
+              '-i',
+              'pipe:0',
+              '-vn',
+              '-c:a',
+              'libmp3lame',
+              '-b:a',
+              '320k',
+              '-f',
+              'mp3',
+              'pipe:1',
+            ],
+            { shell: false, stdio: ['pipe', 'pipe', 'ignore'] },
+          );
+          activeTranscoders.add(ffmpegProc);
+
+          ffmpegProc.once('error', (err) => {
+            options.logger?.debug(
+              { err, stationId: station.id },
+              'Radio ffmpeg live transcode failed',
+            );
+            releaseListeners();
+          });
+          ffmpegProc.once('close', releaseListeners);
+          nodeReadable.once('error', releaseListeners);
+          if (ffmpegProc.stdin && ffmpegProc.stdout) {
+            ffmpegProc.stdin.on('error', () => undefined);
+            nodeReadable.pipe(ffmpegProc.stdin);
+            ffmpegProc.stdout.pipe(reply.raw);
+          } else {
+            releaseListeners();
+          }
+          return reply;
+        }
+
         nodeReadable.once('end', releaseListeners);
         nodeReadable.once('close', releaseListeners);
         nodeReadable.once('error', (err) => {
@@ -525,8 +641,9 @@ export function createRadioRelayManager(
           );
           releaseListeners();
         });
+        nodeReadable.pipe(reply.raw);
 
-        return reply.status(200).send(nodeReadable);
+        return reply;
       } catch (err) {
         reply.raw.removeListener('close', onReplyClose);
         cleanup();
@@ -674,6 +791,16 @@ export function createRadioRelayManager(
         controller.abort();
       }
       activeControllers.clear();
+      for (const proc of activeTranscoders) {
+        if (!proc.killed && proc.exitCode === null) {
+          try {
+            proc.kill('SIGTERM');
+          } catch {
+            // ignore already exited
+          }
+        }
+      }
+      activeTranscoders.clear();
     },
 
     getActiveStreamCount(): number {

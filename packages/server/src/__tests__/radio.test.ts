@@ -8,6 +8,9 @@ import { TEST_ARGON2ID_PARAMS } from '../crypto.js';
 import {
   createRadioRelayManager,
   extractPlaylistStreamUrl,
+  resolveRadioContentType,
+  resolveRadioDlnaContentFeatures,
+  shouldTranscodeRadioForDlna,
 } from '../radio-relay.js';
 
 function extractCookieValue(
@@ -138,6 +141,23 @@ describe('Internet Radio API, SSRF-safe Relay & DLNA Branch 7', () => {
         'https://radio.example.org/live.m3u8',
       ),
     ).toThrow(ValidationError);
+  });
+
+  it('prefers real upstream MIME and flags ogg/opus for Devialet-safe MP3 DLNA transcoding', () => {
+    expect(resolveRadioContentType('mp3', 'audio/aacp; charset=utf-8')).toBe(
+      'audio/aacp',
+    );
+    expect(resolveRadioContentType('flac', 'application/octet-stream')).toBe(
+      'audio/flac',
+    );
+    expect(shouldTranscodeRadioForDlna('ogg')).toBe(true);
+    expect(shouldTranscodeRadioForDlna('opus')).toBe(true);
+    expect(shouldTranscodeRadioForDlna('flac')).toBe(false);
+    expect(shouldTranscodeRadioForDlna('mp3')).toBe(false);
+    expect(shouldTranscodeRadioForDlna('aac')).toBe(false);
+    expect(resolveRadioDlnaContentFeatures('ogg', true)).toContain(
+      'DLNA.ORG_PN=MP3;DLNA.ORG_OP=00;DLNA.ORG_CI=1',
+    );
   });
 
   it('enforces CRUD, SSRF blocking, mocked Radio Browser directory filtering, live HEAD/GET relay, and UPnP ContentDirectory 7. Internet-Radio', async () => {
