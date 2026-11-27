@@ -1,0 +1,18 @@
+# Sonora + Tailscale HTTPS-Only Compose Override
+#
+# Usage:
+#   1. Enable MagicDNS and HTTPS Certificates in Tailscale Admin Console -> DNS.
+#   2. Start Sonora with HTTPS-Only enabled (DLNA remains LAN-HTTP compatible for Devialet Phantom / mconnect):
+#        PUBLIC_BASE_URL="https://sonora.<your-tailnet>.ts.net" docker compose -f docker-compose.yml -f docker-compose.tailscale.yml up -d
+#   3. Expose Sonora over Tailscale HTTPS (automatic Let's Encrypt cert, zero iOS Safari warnings):
+#        sudo tailscale serve --bg http://127.0.0.1:3000
+#
+# Open https://<your-host>.<your-tailnet>.ts.net on your iPhone / Safari!
+
+services:
+  sonora:
+    environment:
+      TRUST_PROXY: 'true'
+      FORCE_HTTPS: 'true'
+      ALLOW_INSECURE_LAN_COOKIES: 'false'
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}

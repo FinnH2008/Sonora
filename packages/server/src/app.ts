@@ -1,6 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import zlib from 'node:zlib';
 import fastifyCookie from '@fastify/cookie';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
@@ -139,6 +142,49 @@ export async function buildServer(
   await app.register(fastifyCookie);
 
   const httpRequestCounts = new Map<string, number>();
+  const gzipAsync = promisify(zlib.gzip);
+
+  let normalizedPublicOrigin: string | null = null;
+  if (config.PUBLIC_BASE_URL) {
+    try {
+      const parsedPublic = new URL(config.PUBLIC_BASE_URL);
+      if (parsedPublic.protocol === 'https:') {
+        normalizedPublicOrigin = parsedPublic.origin;
+      }
+    } catch {
+      // Ignore malformed PUBLIC_BASE_URL
+    }
+  }
+
+  if (config.FORCE_HTTPS) {
+    app.addHook('onRequest', async (request, reply) => {
+      if (
+        request.url.startsWith('/dlna/') ||
+        request.url === '/healthz' ||
+        request.url.startsWith('/healthz?')
+      ) {
+        return;
+      }
+      if (request.protocol === 'https') {
+        return;
+      }
+      if (normalizedPublicOrigin) {
+        return reply
+          .status(308)
+          .redirect(`${normalizedPublicOrigin}${request.url}`);
+      }
+      const rawHost = request.headers.host;
+      if (rawHost && /^[a-zA-Z0-9.-]+(?::\d{1,5})?$/.test(rawHost)) {
+        return reply.status(308).redirect(`https://${rawHost}${request.url}`);
+      }
+      return reply.status(426).send({
+        error: {
+          code: 'HTTPS_REQUIRED',
+          message: 'HTTPS ist für diese Sonora-Instanz erforderlich',
+        },
+      });
+    });
+  }
 
   app.addHook('onSend', async (request, reply, payload) => {
     if (!request.url.startsWith('/dlna/')) {
@@ -154,14 +200,18 @@ export async function buildServer(
       if (!reply.hasHeader('Content-Security-Policy')) {
         const frameAncestors =
           config.NODE_ENV === 'production' ? "'self'" : '*';
+        const upgradeDirective =
+          config.FORCE_HTTPS || request.protocol === 'https'
+            ? '; upgrade-insecure-requests'
+            : '';
         reply.header(
           'Content-Security-Policy',
-          `default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: data:; connect-src 'self'; font-src 'self' data:; frame-ancestors ${frameAncestors}; base-uri 'self'; form-action 'self'`,
+          `default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: data:; connect-src 'self'; font-src 'self' data:; frame-ancestors ${frameAncestors}; base-uri 'self'; form-action 'self'${upgradeDirective}`,
         );
       }
       if (
-        config.NODE_ENV === 'production' &&
-        !config.ALLOW_INSECURE_LAN_COOKIES
+        config.FORCE_HTTPS ||
+        (config.NODE_ENV === 'production' && !config.ALLOW_INSECURE_LAN_COOKIES)
       ) {
         reply.header(
           'Strict-Transport-Security',
@@ -176,6 +226,40 @@ export async function buildServer(
       metricKey,
       (httpRequestCounts.get(metricKey) ?? 0) + 1,
     );
+
+    // Zero-dependency gzip compression for JSON & static web assets (JS/CSS/HTML/SVG)
+    const acceptEncoding = String(request.headers['accept-encoding'] ?? '');
+    const contentType = String(reply.getHeader('content-type') ?? '');
+    const isCompressible =
+      /(?:application\/json|application\/javascript|text\/javascript|text\/css|text\/html|image\/svg\+xml)/i.test(
+        contentType,
+      );
+    if (
+      isCompressible &&
+      /\bgzip\b/i.test(acceptEncoding) &&
+      !reply.hasHeader('content-encoding') &&
+      reply.statusCode >= 200 &&
+      reply.statusCode < 300 &&
+      request.method !== 'HEAD'
+    ) {
+      if (typeof payload === 'string' || Buffer.isBuffer(payload)) {
+        const buf = Buffer.isBuffer(payload)
+          ? payload
+          : Buffer.from(payload, 'utf8');
+        if (buf.byteLength >= 1024) {
+          const compressed = await gzipAsync(buf, { level: 6 });
+          reply.header('Content-Encoding', 'gzip');
+          reply.header('Vary', 'Accept-Encoding');
+          reply.removeHeader('Content-Length');
+          return compressed;
+        }
+      } else if (payload instanceof Readable) {
+        reply.header('Content-Encoding', 'gzip');
+        reply.header('Vary', 'Accept-Encoding');
+        reply.removeHeader('Content-Length');
+        return payload.pipe(zlib.createGzip({ level: 6 }));
+      }
+    }
 
     return payload;
   });

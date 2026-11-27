@@ -61,14 +61,45 @@ export function HomeCatalogView(props: CatalogSharedProps) {
   const player = usePlayer();
   const {
     albums,
-    tracks,
-    isLoading,
+    isLoading: isCatalogLoading,
     isError,
     error,
     refetch,
+    albumById,
     artistById,
-    metaByTrackId,
-  } = useCatalogLookup(props.libraryId);
+  } = useCatalogLookup(props.libraryId, { includeTracks: false });
+
+  const recentTracksQuery = useQuery({
+    queryKey: ['catalog', 'home-recent-tracks', props.libraryId ?? 'all'],
+    staleTime: 60_000,
+    queryFn: () =>
+      sonoraApi.listTracks({
+        limit: 30,
+        sortBy: 'recent',
+        libraryId: props.libraryId,
+      }),
+  });
+
+  const tracks = useMemo(
+    () => recentTracksQuery.data?.items ?? [],
+    [recentTracksQuery.data],
+  );
+  const isLoading = isCatalogLoading && albums.length === 0;
+
+  const metaByTrackId = useMemo(() => {
+    const out: Record<string, { artistCredit?: string; albumTitle?: string }> =
+      {};
+    for (const t of tracks) {
+      const album = t.albumId ? albumById.get(t.albumId) : undefined;
+      const artistId = t.primaryArtistId ?? album?.albumArtistId ?? null;
+      const artist = artistId ? artistById.get(artistId) : undefined;
+      out[t.id] = {
+        artistCredit: artist?.name ?? 'Unbekannter Künstler',
+        albumTitle: album?.title ?? 'Unbekanntes Album',
+      };
+    }
+    return out;
+  }, [tracks, albumById, artistById]);
   const [showAllTracks, setShowAllTracks] = useState(false);
   const [actionTrack, setActionTrack] = useState<Track | null>(null);
   const [activeDecadeLoading, setActiveDecadeLoading] = useState<number | null>(

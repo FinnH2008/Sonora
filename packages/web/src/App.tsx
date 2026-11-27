@@ -576,21 +576,21 @@ function AuthenticatedStudioApp({
   const playlists = playlistsQuery.data?.playlists ?? [];
 
   return (
-    <PlayerProvider
-      favoriteTrackIds={favoriteTrackIds}
-      onToggleFavoriteTrack={(trackId) => {
-        void handleToggleFavorite('track', trackId);
-      }}
-      onHistoryRecorded={() => {
-        void queryClient.invalidateQueries({ queryKey: ['history'] });
-        void queryClient.invalidateQueries({
-          queryKey: ['catalog', 'continue-listening'],
-        });
-        void queryClient.invalidateQueries({ queryKey: ['stats'] });
-        void queryClient.invalidateQueries({ queryKey: ['scrobbling'] });
-      }}
-    >
-      <UpnpCastProvider enabled={true}>
+    <UpnpCastProvider enabled={true}>
+      <PlayerProvider
+        favoriteTrackIds={favoriteTrackIds}
+        onToggleFavoriteTrack={(trackId) => {
+          void handleToggleFavorite('track', trackId);
+        }}
+        onHistoryRecorded={() => {
+          void queryClient.invalidateQueries({ queryKey: ['history'] });
+          void queryClient.invalidateQueries({
+            queryKey: ['catalog', 'continue-listening'],
+          });
+          void queryClient.invalidateQueries({ queryKey: ['stats'] });
+          void queryClient.invalidateQueries({ queryKey: ['scrobbling'] });
+        }}
+      >
         <StudioShellFrame
           user={user}
           brandName={brandName}
@@ -617,8 +617,8 @@ function AuthenticatedStudioApp({
             void handleAddTrackToPlaylist(playlistId, trackId);
           }}
         />
-      </UpnpCastProvider>
-    </PlayerProvider>
+      </PlayerProvider>
+    </UpnpCastProvider>
   );
 }
 
@@ -695,14 +695,16 @@ function StudioShellFrame({
     }
   }, [librariesQuery.data, selectedLibraryId]);
 
-  const { albums, artists, tracks, albumById, artistById, metaByTrackId } =
-    useCatalogLookup(selectedLibraryId);
-
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
   const [isSyncingLibrary, setIsSyncingLibrary] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [shortcutsHelpOpen, setShortcutsHelpOpen] = useState(false);
+
+  const { albums, artists, tracks, albumById, artistById, metaByTrackId } =
+    useCatalogLookup(selectedLibraryId, {
+      includeTracks: commandPaletteOpen,
+    });
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(
     () => loadUiPrefs().isSidebarCollapsed,
   );

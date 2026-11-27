@@ -159,4 +159,67 @@ describe('@sonora/server HTTP integration', () => {
 
     await app.close();
   });
+
+  it('enforces FORCE_HTTPS redirects (exempting /healthz and /dlna/*) and compresses large JSON responses with gzip', async () => {
+    const config = parseEnvConfig({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_PATH: ':memory:',
+      TRUST_PROXY: 'true',
+      FORCE_HTTPS: 'true',
+      PUBLIC_BASE_URL: 'https://sonora.demo-tailnet.ts.net',
+      AUDIO_ANALYSIS_ENABLED: 'false',
+      DLNA_ENABLED: 'false',
+    });
+    activeDb = createDatabase(':memory:');
+    runMigrations(activeDb);
+
+    const app = await buildServer({
+      config,
+      db: activeDb,
+      staticDir: '/non-existent-static-dir',
+    });
+
+    app.get('/api/test-large-json', async () => ({
+      items: Array.from({ length: 120 }, (_, i) => ({
+        id: `trk-${String(i)}`,
+        title: `Audiospur Nummer ${String(i)} mit etwas längerem Titel für Kompression`,
+      })),
+    }));
+
+    // 1. Plain HTTP redirects 308 to PUBLIC_BASE_URL
+    const httpRes = await app.inject({
+      method: 'GET',
+      url: '/api/test-large-json?foo=1',
+      headers: { host: '192.168.178.10:3000' },
+    });
+    expect(httpRes.statusCode).toBe(308);
+    expect(httpRes.headers.location).toBe(
+      'https://sonora.demo-tailnet.ts.net/api/test-large-json?foo=1',
+    );
+
+    // 2. /healthz stays accessible without redirect for Docker healthchecks
+    const healthRes = await app.inject({
+      method: 'GET',
+      url: '/healthz',
+    });
+    expect(healthRes.statusCode).toBe(200);
+
+    // 3. HTTPS (via Tailscale X-Forwarded-Proto: https) returns 200 + HSTS + gzip
+    const httpsRes = await app.inject({
+      method: 'GET',
+      url: '/api/test-large-json',
+      headers: {
+        'x-forwarded-proto': 'https',
+        'accept-encoding': 'gzip',
+      },
+    });
+    expect(httpsRes.statusCode).toBe(200);
+    expect(httpsRes.headers['strict-transport-security']).toContain(
+      'max-age=63072000',
+    );
+    expect(httpsRes.headers['content-encoding']).toBe('gzip');
+
+    await app.close();
+  });
 });

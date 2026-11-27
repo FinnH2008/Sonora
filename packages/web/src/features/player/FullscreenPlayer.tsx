@@ -754,40 +754,47 @@ export function FullscreenPlayer({
       </div>
 
       {/* Bottom Action Dock: Lyrics · Warteschlange · Klang & EQ */}
-      <footer className="relative z-10 shrink-0 px-4 sm:px-8 pt-2 pb-3 sm:py-3 border-t border-[var(--sn-border-subtle)] bg-[color-mix(in_srgb,var(--sn-bg-canvas)_55%,transparent)] backdrop-blur-xl">
-        <div className="mx-auto max-w-md grid grid-cols-3 gap-2">
+      <footer
+        className="relative z-10 shrink-0 px-3 sm:px-8 pt-2 sm:py-3 border-t border-[var(--sn-border-subtle)] bg-[color-mix(in_srgb,var(--sn-bg-canvas)_55%,transparent)] backdrop-blur-xl"
+        style={{
+          paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))',
+        }}
+      >
+        <div className="mx-auto max-w-md grid grid-cols-3 gap-1.5 sm:gap-2">
           <button
             type="button"
             aria-pressed={sheetTab === 'lyrics'}
             onClick={() => {
               togglePanelTab('lyrics');
             }}
-            className={`inline-flex items-center justify-center gap-1.5 min-h-11 rounded-2xl px-3 text-xs font-semibold transition cursor-pointer ${
+            className={`inline-flex items-center justify-center gap-1.5 min-h-11 min-w-0 rounded-2xl px-2 sm:px-3 text-xs font-semibold transition cursor-pointer ${
               sheetTab === 'lyrics'
                 ? 'bg-brand text-[var(--sn-accent-contrast)] shadow-md shadow-brand/25'
                 : 'bg-white/[0.06] text-[var(--sn-text-secondary)] hover:bg-white/[0.11] hover:text-[var(--sn-text-primary)]'
             }`}
           >
             <MusicNoteIcon className="w-4 h-4 shrink-0" />
-            <span>Lyrics</span>
+            <span className="truncate">Lyrics</span>
           </button>
 
           <button
             type="button"
+            aria-label={`Warteschlange (${String(queue.items.length)})`}
             aria-pressed={sheetTab === 'queue'}
             onClick={() => {
               togglePanelTab('queue');
             }}
-            className={`inline-flex items-center justify-center gap-1.5 min-h-11 rounded-2xl px-3 text-xs font-semibold transition cursor-pointer ${
+            className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 min-h-11 min-w-0 rounded-2xl px-2 sm:px-3 text-xs font-semibold transition cursor-pointer ${
               sheetTab === 'queue'
                 ? 'bg-brand text-[var(--sn-accent-contrast)] shadow-md shadow-brand/25'
                 : 'bg-white/[0.06] text-[var(--sn-text-secondary)] hover:bg-white/[0.11] hover:text-[var(--sn-text-primary)]'
             }`}
           >
             <QueueListIcon className="w-4 h-4 shrink-0" />
-            <span>Warteschlange</span>
+            <span className="sm:hidden truncate">Liste</span>
+            <span className="hidden sm:inline truncate">Warteschlange</span>
             {queue.items.length > 0 ? (
-              <span className="sn-tabular text-[10px] opacity-80">
+              <span className="sn-tabular text-[10px] opacity-80 shrink-0">
                 {String(queue.items.length)}
               </span>
             ) : null}
@@ -799,7 +806,7 @@ export function FullscreenPlayer({
             onClick={() => {
               togglePanelTab('effects');
             }}
-            className={`inline-flex items-center justify-center gap-1.5 min-h-11 rounded-2xl px-3 text-xs font-semibold transition cursor-pointer ${
+            className={`inline-flex items-center justify-center gap-1.5 min-h-11 min-w-0 rounded-2xl px-2 sm:px-3 text-xs font-semibold transition cursor-pointer ${
               sheetTab === 'effects'
                 ? 'bg-brand text-[var(--sn-accent-contrast)] shadow-md shadow-brand/25'
                 : activeEffectBadge

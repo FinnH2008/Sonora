@@ -549,18 +549,73 @@ export async function scanLibrary(
       }
 
       if (skeletonBatch.length > 0) {
-        const batchRes = repos.catalog.ingestSkeletonTracksBatch(skeletonBatch);
-        stats.tracksAdded += batchRes.added;
-        stats.tracksUpdated += batchRes.updated;
-        for (const t of batchRes.tracks) {
-          activeSeenTrackIds.add(t.id);
-          if (!batchExistingActivePaths.has(t.filePath)) {
-            newlyAddedTrackIds.add(t.id);
+        let batchRes: ReturnType<
+          typeof repos.catalog.ingestSkeletonTracksBatch
+        > | null = null;
+        let lastBatchErr: unknown = null;
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          try {
+            batchRes = repos.catalog.ingestSkeletonTracksBatch(skeletonBatch);
+            lastBatchErr = null;
+            break;
+          } catch (err) {
+            lastBatchErr = err;
+            const msg = err instanceof Error ? err.message : String(err);
+            const isBusy =
+              /SQLITE_BUSY|database is locked|database table is locked/i.test(
+                msg,
+              );
+            if (!isBusy) {
+              break;
+            }
+            await new Promise<void>((resolve) => {
+              setTimeout(resolve, 150 * (attempt + 1));
+            });
+          }
+        }
+
+        if (batchRes) {
+          stats.tracksAdded += batchRes.added;
+          stats.tracksUpdated += batchRes.updated;
+          for (const t of batchRes.tracks) {
+            activeSeenTrackIds.add(t.id);
+            if (!batchExistingActivePaths.has(t.filePath)) {
+              newlyAddedTrackIds.add(t.id);
+            }
+          }
+        } else if (lastBatchErr !== null) {
+          // Isolate any single bad record instead of failing the entire scan run
+          for (const singleItem of skeletonBatch) {
+            try {
+              const singleRes = repos.catalog.ingestSkeletonTracksBatch([
+                singleItem,
+              ]);
+              stats.tracksAdded += singleRes.added;
+              stats.tracksUpdated += singleRes.updated;
+              for (const t of singleRes.tracks) {
+                activeSeenTrackIds.add(t.id);
+                if (!batchExistingActivePaths.has(t.filePath)) {
+                  newlyAddedTrackIds.add(t.id);
+                }
+              }
+            } catch (singleErr) {
+              stats.errors.push({
+                filePath: singleItem.filePath,
+                error:
+                  singleErr instanceof Error
+                    ? singleErr.message
+                    : String(singleErr),
+              });
+            }
           }
         }
       }
 
-      repos.scanRuns.updateProgress(scanRun.id, stats);
+      try {
+        repos.scanRuns.updateProgress(scanRun.id, stats);
+      } catch {
+        // Non-fatal progress tick error — next batch will update progress
+      }
       emitProgress('running');
       await yieldEventLoop();
     }
