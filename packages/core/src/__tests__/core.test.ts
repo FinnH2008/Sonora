@@ -117,4 +117,58 @@ describe('@sonora/core', () => {
       ValidationError,
     );
   });
+
+  it('classifies Devialet Phantom, Teufel Radio, Yamaha Receiver, and generic UPnP renderers accurately', async () => {
+    const {
+      classifyUpnpRendererProfile,
+      UpnpCastRequestSchema,
+      UpnpCommandRequestSchema,
+    } = await import('../index.js');
+
+    expect(
+      classifyUpnpRendererProfile({
+        manufacturer: 'Devialet',
+        modelName: 'Phantom II 98 dB',
+      }),
+    ).toBe('devialet-phantom');
+    expect(
+      classifyUpnpRendererProfile({
+        manufacturer: 'Lautsprecher Teufel GmbH',
+        modelName: 'Radio 3sixty',
+      }),
+    ).toBe('teufel-radio');
+    expect(
+      classifyUpnpRendererProfile({
+        manufacturer: 'Yamaha Corporation',
+        modelName: 'RX-V6A',
+      }),
+    ).toBe('yamaha-avr');
+    expect(
+      classifyUpnpRendererProfile({
+        friendlyName: 'Wohnzimmer MusicCast R-N803D',
+      }),
+    ).toBe('yamaha-avr');
+    expect(
+      classifyUpnpRendererProfile({
+        manufacturer: 'Linkplay',
+        modelName: 'WiiM Pro Plus',
+      }),
+    ).toBe('generic-hifi');
+
+    expect(UpnpCastRequestSchema.safeParse({ trackId: 't1' }).success).toBe(
+      true,
+    );
+    expect(
+      UpnpCastRequestSchema.safeParse({ radioStationId: 'r1' }).success,
+    ).toBe(true);
+    expect(UpnpCastRequestSchema.safeParse({}).success).toBe(false);
+    expect(
+      UpnpCastRequestSchema.safeParse({ trackId: 't1', radioStationId: 'r1' })
+        .success,
+    ).toBe(false);
+    expect(
+      UpnpCommandRequestSchema.safeParse({ command: 'volume', volume: 42 })
+        .success,
+    ).toBe(true);
+  });
 });

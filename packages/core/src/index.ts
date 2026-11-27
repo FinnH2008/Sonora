@@ -471,6 +471,25 @@ export {
   parseExtraMediaRoots,
 } from './schemas.js';
 export {
+  classifyUpnpRendererProfile,
+  getUpnpRendererProfileLabel,
+  type UpnpCastRequest,
+  UpnpCastRequestSchema,
+  type UpnpCommandRequest,
+  UpnpCommandRequestSchema,
+  type UpnpRendererDevice,
+  UpnpRendererDeviceSchema,
+  type UpnpRendererFingerprintInput,
+  type UpnpRendererProfile,
+  UpnpRendererProfileSchema,
+  type UpnpRenderersListResponse,
+  UpnpRenderersListResponseSchema,
+  type UpnpRendererStatus,
+  UpnpRendererStatusSchema,
+  type UpnpRendererTransportState,
+  UpnpRendererTransportStateSchema,
+} from './upnp-remote.js';
+export {
   isCloudMetadataHost,
   isPrivateOrReservedIpAddress,
   type ValidateExternalUrlOptions,

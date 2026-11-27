@@ -2591,6 +2591,88 @@ export function buildOpenApiV1Spec(
           },
         },
       },
+      '/api/v1/upnp/renderers': {
+        get: {
+          operationId: 'listUpnpRenderers',
+          summary:
+            'List discovered LAN UPnP/DLNA MediaRenderers with detected hardware UI profile (Devialet Phantom, Teufel Radio, Yamaha Receiver, Generic Hi-Fi)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          responses: {
+            '200': { description: 'Discovered LAN UPnP renderers' },
+          },
+        },
+      },
+      '/api/v1/upnp/renderers/discover': {
+        post: {
+          operationId: 'discoverUpnpRenderers',
+          summary:
+            'Trigger an active LAN SSDP M-SEARCH scan for UPnP/DLNA MediaRenderers',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          responses: {
+            '200': { description: 'Updated list of discovered UPnP renderers' },
+          },
+        },
+      },
+      '/api/v1/upnp/renderers/{id}/status': {
+        get: {
+          operationId: 'getUpnpRendererStatus',
+          summary:
+            'Fetch live AVTransport and RenderingControl status (transport state, volume, mute, position, current track) from a LAN UPnP renderer',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'Live renderer status' },
+            '404': { description: 'Renderer not found' },
+          },
+        },
+      },
+      '/api/v1/upnp/renderers/{id}/cast': {
+        post: {
+          operationId: 'castToUpnpRenderer',
+          summary:
+            'Cast a Sonora track or Internet Radio station directly to a LAN UPnP MediaRenderer via SetAVTransportURI + Play',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'Updated renderer status after cast' },
+            '404': { description: 'Renderer, track, or station not found' },
+          },
+        },
+      },
+      '/api/v1/upnp/renderers/{id}/command': {
+        post: {
+          operationId: 'sendUpnpRendererCommand',
+          summary:
+            'Send a remote control command (play, pause, stop, next, previous, seek, volume, mute) to a LAN UPnP MediaRenderer',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'Updated renderer status after command' },
+            '404': { description: 'Renderer not found' },
+          },
+        },
+      },
       '/api/v1/radio-stations': {
         get: {
           operationId: 'listRadioStations',
