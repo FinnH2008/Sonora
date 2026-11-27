@@ -8,6 +8,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+---
+
+## [1.0.0-beta.1] - 2026-11-27
+
+### Added
+
+- **Hardware-Themed UPnP Cast Everywhere, Queue Casting & 3 New Hardware Skins (`@sonora/{core,server,web}`)**:
+  - Expanded UPnP MediaRenderer fingerprinting & bespoke hardware skins to 7 profiles: **Devialet Phantom**, **Teufel Radio**, **Yamaha Receiver**, **WiiM Streamer** (`wiim-streamer`, anodized Space-Gray + glowing Cyan OLED), **Denon / Marantz HEOS** (`denon-heos`, brushed Champagne-Graphite + Ice-Blue FL-display), **Sonos** (`sonos-speaker`, Nordic Stone + perforated acoustic grille), and **Studio Deck** (`generic-hifi`).
+  - Added centralized `remoteThemes.ts`, global `UpnpCastContext`, and hardware-themed `<HardwareThemedCastButton />` + `UpnpCastDrawer` (live mini-remote + manual LAN URL registration) across `MiniPlayer`, `FullscreenPlayer`, `AlbumsView`, and `StandardPlaylistsTab` — every Cast pill, device card, and drawer dynamically adopts the active hardware device's full aesthetic.
+  - Added `POST /api/v1/upnp/renderers/:id/cast-queue` (`SetAVTransportURI` + gapless `SetNextAVTransportURI` + `Play`) and `POST /api/v1/upnp/renderers/register` (strictly RFC1918 LAN-only SSRF-guarded manual registration for Docker bridge/VLAN setups).
+- **Custom Cover/Portrait Upload, Interactive MusicBrainz Search & Library Quality Inspector (`@sonora/{core,db,scanner,server,web}`)**:
+  - Added `POST /api/v1/albums/:id/artwork` and `POST /api/v1/artists/:id/artwork` (Base64 JPEG/PNG/WebP <= 8 MB or SSRF-validated HTTPS URL cached via `cacheCoverImageBytes`, auto-locking `coverArtPath` / `imagePath`), plus interactive `POST /api/v1/admin/metadata/search` (MusicBrainz + Cover Art Archive candidates with 1-click apply inside `MetadataEditorModal`).
+  - Added `GET /api/v1/admin/inspector` and `LibraryInspectorSection` in Admin Studio listing Missing Cover Albums, Fake-Lossless Suspects, Duplicate Track Groups, and Unmatched Tracks (without MBID).
+- **Real Device File & Zero-Dependency Streaming ZIP Downloads (`@sonora/{server,web}`)**:
+  - Added pure-TypeScript streaming STORE ZIP writer (`packages/server/src/zip-stream.ts`, IEEE CRC32 + UTF-8 data descriptors, bounded to 200 files / 4 GB) and authenticated `GET /api/v1/tracks/:id/download`, `GET /api/v1/albums/:id/download`, and `GET /api/v1/playlists/:id/download` (`Content-Disposition: attachment` with RFC 5987 UTF-8 filenames), wired directly into `TrackActionSheet`, `AlbumsView`, and `StandardPlaylistsTab`.
+- **Server-Side SQL Filtering & Pagination for `TitlesView` (`@sonora/{core,db,server,web}`)**:
+  - Extended `GET /api/v1/tracks` and `catalog.listActiveTracks` / `countFilteredActiveTracks` with SQL `quality` (`lossless` | `hires`), `favoritesOnly`, and exact `total` count, and switched `TitlesView` to `useInfiniteQuery` cursor pagination for 50k+ track scalability.
+- **Hardware-Adaptive UPnP/DLNA Remote Control (`@sonora/{core,server,web}`)**:
+  - Added UPnP MediaRenderer schemas and hardware fingerprinting (`classifyUpnpRendererProfile`) in `@sonora/core` detecting **Devialet Phantom**, **Teufel Radio**, **Yamaha Receiver / MusicCast**, **WiiM**, **Denon / Marantz HEOS**, **Sonos**, and generic UPnP Hi-Fi renderers.
+  - Added a zero-dependency, LAN-only SSRF-guarded UPnP Control Point (`packages/server/src/upnp-control-point.ts`) with active SSDP `M-SEARCH` discovery, SOAP `AVTransport:1` / `RenderingControl:1` control, and authenticated `/api/v1/upnp/renderers/*` REST endpoints (synced to OpenAPI & `docs/api/openapi.v1.json`).
+  - Added **UPnP-Fernbedienung** (`UpnpRemoteView`) in `@sonora/web` with 7 bespoke hardware interfaces, live preview/profile switcher, and 1-click track/radio/queue casting.
+
 ### Fixed
 
 - **UPnP/DLNA Internet Radio Hardening for mconnect & Devialet Phantom II (`@sonora/server`)**:
@@ -16,13 +38,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Made `WebAudioEffectsController` lazy so `AudioContext` / `createMediaElementSource()` is never created while DSP effects, 10-band EQ, and ReplayGain are off — keeping `<audio playsInline>` on iOS's direct CoreAudio path for reliable lock-screen background playback, and resuming iOS WebKit's `'interrupted'` state on return to foreground.
   - Kept iOS and background track transitions on the active `<audio>` element synchronously inside `ended` (skipping standby-deck switches and background crossfade) and upgraded `navigator.mediaSession` with explicit `play`/`pause` handlers, `seekbackward`/`seekforward`, `setPositionState()`, and absolute cover artwork URLs.
   - Reordered the mobile bottom chrome to standard iOS Music ergonomics: docked `.sn-bottom-tabs` at `bottom: 0` (with `safe-area-inset-bottom` and 44px touch targets), floated `.sn-mini-player` cleanly above the tab bar and hid its idle standby state on `<1024px` screens, added iOS PWA standalone/status-bar meta tags + safe-area-top topbar offset, prevented iOS Safari input auto-zoom (`16px` mobile inputs), and redesigned `FullscreenPlayer` with blurred cover-art backdrop, minimal header, corner stage toggle, iOS-aware volume hiding, and a 3-button bottom action dock (_Lyrics · Warteschlange · Klang & EQ_).
-
-### Added
-
-- **Hardware-Adaptive UPnP/DLNA Remote Control (`@sonora/{core,server,web}`)**:
-  - Added UPnP MediaRenderer schemas and hardware fingerprinting (`classifyUpnpRendererProfile`) in `@sonora/core` detecting **Devialet Phantom**, **Teufel Radio**, **Yamaha Receiver / MusicCast**, and generic UPnP Hi-Fi renderers.
-  - Added a zero-dependency, LAN-only SSRF-guarded UPnP Control Point (`packages/server/src/upnp-control-point.ts`) with active SSDP `M-SEARCH` discovery, SOAP `AVTransport:1` / `RenderingControl:1` control, and authenticated `/api/v1/upnp/renderers/*` REST endpoints (synced to OpenAPI & `docs/api/openapi.v1.json`).
-  - Added **UPnP-Fernbedienung** (`UpnpRemoteView`) in `@sonora/web` with 4 bespoke hardware interfaces that morph layout, display, and controls to match the detected device: **Devialet Phantom** (sculptural obsidian/gold aesthetic, animated HBI bass-dome silhouette, interactive circular Touch-Wheel), **Teufel Radio** (charcoal/red tabletop radio with OLED dot-matrix display, physical 1–5 station preset keys, rotary dial), **Yamaha Receiver** (brushed aluminum AVR faceplate with 2-line VFD segment display, dB attenuation readout, L/R level meter, dual machined knobs), and **Studio Deck** fallback — plus live preview/profile switcher and 1-click track/radio casting.
 - **Reliable Catalog Filters & Everyday Player Features (`@sonora/{db,web}`)**:
   - Upgraded track, album, and artist search filters to multi-word AND matching with NFD diacritic normalization (`"beyonce eple"`, `"pink wall"`, `"royksopp hi-res"`).
   - Added combinable quick-filter chips in `TitlesView` (_Lossless_, _Hi-Res_, _Favoriten_, _Offline verfügbar_) with active filter reset and persisted sort preferences across Titles, Albums, and Artists (`localStorage`).

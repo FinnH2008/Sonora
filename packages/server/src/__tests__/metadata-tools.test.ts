@@ -5,7 +5,8 @@ import { parseEnvConfig } from '@sonora/core';
 import { createDatabase, runMigrations, type SqliteDatabase } from '@sonora/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildServer } from '../app.js';
-import { SESSION_COOKIE_NAME, TEST_ARGON2ID_PARAMS } from '../auth.js';
+import { SESSION_COOKIE_NAME } from '../auth.js';
+import { TEST_ARGON2ID_PARAMS } from '../crypto.js';
 
 // Minimal valid 1x1 PNG (67 bytes)
 const TINY_PNG_BASE64 =

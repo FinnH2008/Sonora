@@ -159,7 +159,7 @@ export function registerDownloadRoutes(ctx: ApiV1RouteContext): void {
       if (
         !playlist.isPublic &&
         playlist.ownerUserId !== authCtx.user.id &&
-        authCtx.user.role !== 'admin'
+        authCtx.user.roleName !== 'admin'
       ) {
         throw new ForbiddenError('Kein Zugriff auf diese Playlist');
       }

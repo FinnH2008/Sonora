@@ -11,7 +11,8 @@ import {
 import { scanLibrary, writeSyntheticAudioFile } from '@sonora/scanner';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildServer } from '../app.js';
-import { SESSION_COOKIE_NAME, TEST_ARGON2ID_PARAMS } from '../auth.js';
+import { SESSION_COOKIE_NAME } from '../auth.js';
+import { TEST_ARGON2ID_PARAMS } from '../crypto.js';
 
 function extractCookieValue(
   setCookie: string | string[] | undefined,
@@ -51,17 +52,17 @@ describe('Real Device File & Streaming ZIP Downloads (/api/v1/*/download)', () =
 
     await writeSyntheticAudioFile(path.join(musicDir, '01-intro.wav'), {
       title: 'Klangreise Eins',
-      artist: 'Sonora Ensemble',
+      artists: ['Sonora Ensemble'],
       album: 'Hörprobe Deluxe',
       trackNumber: 1,
-      durationSec: 1,
+      durationMs: 1000,
     });
     await writeSyntheticAudioFile(path.join(musicDir, '02-finale.wav'), {
       title: 'Klangreise Zwei',
-      artist: 'Sonora Ensemble',
+      artists: ['Sonora Ensemble'],
       album: 'Hörprobe Deluxe',
       trackNumber: 2,
-      durationSec: 1,
+      durationMs: 1000,
     });
 
     db = createDatabase(':memory:');

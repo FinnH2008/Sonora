@@ -482,7 +482,7 @@ describe('Phase 10 & 11: First-Run Onboarding E2E, Admin Area, Security Hardenin
     };
 
     expect(pkgJson.license).toBe('AGPL-3.0-only');
-    expect(pkgJson.version).toBe('1.0.0');
+    expect(pkgJson.version).toBe('1.0.0-beta.1');
     expect(pkgJson.private).toBe(true);
 
     const depSet = new Set<string>([
