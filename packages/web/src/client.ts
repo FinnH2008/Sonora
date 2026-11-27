@@ -109,12 +109,16 @@ import type {
   UpdateUserLibraryAccessRequest,
   UpdateUserScrobbleSettingsRequest,
   UpdateWebhookRequest,
+  LibraryInspectorResponse,
+  OnlineMetadataSearchRequest,
+  OnlineMetadataSearchResponse,
   UpnpCastQueueRequest,
   UpnpCastRequest,
   UpnpCommandRequest,
   UpnpRendererDevice,
   UpnpRenderersListResponse,
   UpnpRendererStatus,
+  UploadArtworkRequest,
   UserLibraryAccessMode,
   UserLibraryAccessResponse,
   UserPlayQueueState,
@@ -1879,6 +1883,50 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
           method: 'POST',
           body: JSON.stringify(body),
         },
+      );
+    },
+
+    uploadAlbumArtwork(
+      albumId: string,
+      body: UploadArtworkRequest,
+    ): Promise<{ album: Album }> {
+      return requestJson<{ album: Album }>(
+        `/api/v1/albums/${encodeURIComponent(albumId)}/artwork`,
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+        },
+      );
+    },
+
+    uploadArtistArtwork(
+      artistId: string,
+      body: UploadArtworkRequest,
+    ): Promise<{ artist: Artist }> {
+      return requestJson<{ artist: Artist }>(
+        `/api/v1/artists/${encodeURIComponent(artistId)}/artwork`,
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+        },
+      );
+    },
+
+    searchOnlineMetadata(
+      body: OnlineMetadataSearchRequest,
+    ): Promise<OnlineMetadataSearchResponse> {
+      return requestJson<OnlineMetadataSearchResponse>(
+        '/api/v1/admin/metadata/search',
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+        },
+      );
+    },
+
+    getLibraryInspector(limit = 40): Promise<LibraryInspectorResponse> {
+      return requestJson<LibraryInspectorResponse>(
+        `/api/v1/admin/inspector?limit=${String(limit)}`,
       );
     },
   };

@@ -27,6 +27,7 @@ import { AdminApiKeysSection } from '../features/admin/AdminApiKeysSection.js';
 import { AudioAnalysisSection } from '../features/admin/AudioAnalysisSection.js';
 import { AuditLogSection } from '../features/admin/AuditLogSection.js';
 import { DlnaSection } from '../features/admin/DlnaSection.js';
+import { LibraryInspectorSection } from '../features/admin/LibraryInspectorSection.js';
 import { ScanRunsSection } from '../features/admin/ScanRunsSection.js';
 import { ServerSettingsSection } from '../features/admin/ServerSettingsSection.js';
 import { UsersAndInvitesSection } from '../features/admin/UsersAndInvitesSection.js';
@@ -1281,6 +1282,7 @@ export function AdminConsoleView() {
               onPause={handlePauseAnalysis}
             />
           )}
+          <LibraryInspectorSection />
         </div>
       ) : adminTab === 'users' ? (
         <UsersAndInvitesSection

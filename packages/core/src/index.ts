@@ -471,6 +471,22 @@ export {
   parseExtraMediaRoots,
 } from './schemas.js';
 export {
+  type LibraryInspectorResponse,
+  LibraryInspectorResponseSchema,
+  type OnlineAlbumCandidate,
+  OnlineAlbumCandidateSchema,
+  type OnlineArtistCandidate,
+  OnlineArtistCandidateSchema,
+  type OnlineMetadataCandidate,
+  OnlineMetadataCandidateSchema,
+  type OnlineMetadataSearchRequest,
+  OnlineMetadataSearchRequestSchema,
+  type OnlineMetadataSearchResponse,
+  OnlineMetadataSearchResponseSchema,
+  type UploadArtworkRequest,
+  UploadArtworkRequestSchema,
+} from './metadata-tools.js';
+export {
   classifyUpnpRendererProfile,
   getUpnpRendererProfileLabel,
   type UpnpCastQueueRequest,

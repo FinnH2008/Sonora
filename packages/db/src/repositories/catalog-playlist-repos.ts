@@ -13,6 +13,7 @@ import {
   type FolderBrowseResponse,
   type FolderEntry,
   type Genre,
+  type LibraryInspectorResponse,
   type LibraryPublicSummary,
   normalizeCatalogKey,
   NotFoundError,
@@ -4653,6 +4654,284 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       });
 
       return tx();
+    },
+
+    setAlbumCustomCover(albumId: string, coverArtPath: string): Album {
+      const tx = db.transaction((): Album => {
+        const albumRow = stmtCache
+          .prepare<[string], AlbumRow>('SELECT * FROM albums WHERE id = ?')
+          .get(albumId);
+        if (!albumRow) {
+          throw new NotFoundError(`Album ${albumId} not found`);
+        }
+        const now = nowIso();
+        const lockedSet = new Set(
+          parseStringArrayJson(albumRow.metadata_locked_fields_json ?? '[]'),
+        );
+        lockedSet.add('coverArtPath');
+        stmtCache
+          .prepare<[string, string, string, string]>(
+            `UPDATE albums
+             SET cover_art_path = ?,
+                 metadata_locked_fields_json = ?,
+                 updated_at = ?
+             WHERE id = ?`,
+          )
+          .run(
+            coverArtPath,
+            JSON.stringify(Array.from(lockedSet)),
+            now,
+            albumId,
+          );
+
+        stmtCache
+          .prepare<[string, string, string]>(
+            `UPDATE tracks
+             SET cover_art_path = ?,
+                 updated_at = ?
+             WHERE album_id = ? AND deleted_at IS NULL`,
+          )
+          .run(coverArtPath, now, albumId);
+
+        return this.getAlbumById(albumId);
+      });
+      return tx();
+    },
+
+    setArtistCustomImage(
+      artistId: string,
+      imagePath: string,
+      attribution?: string | null,
+    ): Artist {
+      const tx = db.transaction((): Artist => {
+        const artistRow = stmtCache
+          .prepare<[string], ArtistRow>('SELECT * FROM artists WHERE id = ?')
+          .get(artistId);
+        if (!artistRow) {
+          throw new NotFoundError(`Artist ${artistId} not found`);
+        }
+        const now = nowIso();
+        const lockedSet = new Set(
+          parseStringArrayJson(artistRow.metadata_locked_fields_json ?? '[]'),
+        );
+        lockedSet.add('imagePath');
+        stmtCache
+          .prepare<[string, string | null, string, string, string]>(
+            `UPDATE artists
+             SET image_path = ?,
+                 image_attribution = ?,
+                 metadata_locked_fields_json = ?,
+                 updated_at = ?
+             WHERE id = ?`,
+          )
+          .run(
+            imagePath,
+            attribution ?? null,
+            JSON.stringify(Array.from(lockedSet)),
+            now,
+            artistId,
+          );
+        return this.getArtistById(artistId);
+      });
+      return tx();
+    },
+
+    getLibraryQualityInspection(limit = 40): LibraryInspectorResponse {
+      const safeLimit = Math.max(1, Math.min(100, limit));
+
+      const missingCoverTotal =
+        stmtCache
+          .prepare<[], { total: number }>(
+            `SELECT COUNT(DISTINCT al.id) AS total
+             FROM albums al
+             JOIN tracks t ON t.album_id = al.id AND t.deleted_at IS NULL
+             WHERE al.cover_art_path IS NULL`,
+          )
+          .get()?.total ?? 0;
+
+      const missingCoverAlbums = stmtCache
+        .prepare<
+          [number],
+          {
+            id: string;
+            title: string;
+            release_year: number | null;
+            track_count: number;
+          }
+        >(
+          `SELECT al.id, al.title, al.release_year, COUNT(t.id) AS track_count
+           FROM albums al
+           JOIN tracks t ON t.album_id = al.id AND t.deleted_at IS NULL
+           WHERE al.cover_art_path IS NULL
+           GROUP BY al.id
+           ORDER BY track_count DESC, al.title COLLATE NOCASE ASC
+           LIMIT ?`,
+        )
+        .all(safeLimit)
+        .map((row) => ({
+          id: row.id,
+          title: row.title,
+          releaseYear: row.release_year,
+          trackCount: row.track_count,
+        }));
+
+      const fakeLosslessTotal =
+        stmtCache
+          .prepare<[], { total: number }>(
+            `SELECT COUNT(*) AS total
+             FROM track_audio_features f
+             JOIN tracks t ON t.id = f.track_id AND t.deleted_at IS NULL
+             WHERE f.is_upsampled_suspect = 1`,
+          )
+          .get()?.total ?? 0;
+
+      const fakeLosslessTracks = stmtCache
+        .prepare<
+          [number],
+          {
+            id: string;
+            title: string;
+            album_id: string | null;
+            codec: string;
+            sample_rate_hz: number | null;
+            cutoff_hz: number | null;
+          }
+        >(
+          `SELECT t.id, t.title, t.album_id, t.codec, t.sample_rate_hz,
+                  f.spectral_cutoff_hz AS cutoff_hz
+           FROM track_audio_features f
+           JOIN tracks t ON t.id = f.track_id AND t.deleted_at IS NULL
+           WHERE f.is_upsampled_suspect = 1
+           ORDER BY t.title COLLATE NOCASE ASC
+           LIMIT ?`,
+        )
+        .all(safeLimit)
+        .map((row) => ({
+          id: row.id,
+          title: row.title,
+          albumId: row.album_id,
+          codec: row.codec,
+          sampleRateHz: row.sample_rate_hz,
+          cutoffHz: row.cutoff_hz,
+        }));
+
+      const unmatchedTotal =
+        stmtCache
+          .prepare<[], { total: number }>(
+            `SELECT COUNT(*) AS total
+             FROM tracks
+             WHERE deleted_at IS NULL AND mbid IS NULL`,
+          )
+          .get()?.total ?? 0;
+
+      const unmatchedTracks = stmtCache
+        .prepare<
+          [number],
+          {
+            id: string;
+            title: string;
+            album_id: string | null;
+            file_path: string;
+          }
+        >(
+          `SELECT id, title, album_id, file_path
+           FROM tracks
+           WHERE deleted_at IS NULL AND mbid IS NULL
+           ORDER BY updated_at DESC
+           LIMIT ?`,
+        )
+        .all(safeLimit)
+        .map((row) => ({
+          id: row.id,
+          title: row.title,
+          albumId: row.album_id,
+          filePath: row.file_path,
+        }));
+
+      const dupKeys = stmtCache
+        .prepare<
+          [number],
+          {
+            dup_key: string;
+            sample_title: string;
+            cnt: number;
+          }
+        >(
+          `SELECT
+             LOWER(TRIM(title)) || '|' || COALESCE(primary_artist_id, '') || '|' || CAST(duration_ms / 2000 AS TEXT) AS dup_key,
+             MIN(title) AS sample_title,
+             COUNT(*) AS cnt
+           FROM tracks
+           WHERE deleted_at IS NULL
+           GROUP BY dup_key
+           HAVING COUNT(*) > 1
+           ORDER BY cnt DESC, sample_title COLLATE NOCASE ASC
+           LIMIT ?`,
+        )
+        .all(safeLimit);
+
+      const dupTotal =
+        stmtCache
+          .prepare<[], { total: number }>(
+            `SELECT COUNT(*) AS total FROM (
+               SELECT 1
+               FROM tracks
+               WHERE deleted_at IS NULL
+               GROUP BY LOWER(TRIM(title)) || '|' || COALESCE(primary_artist_id, '') || '|' || CAST(duration_ms / 2000 AS TEXT)
+               HAVING COUNT(*) > 1
+             )`,
+          )
+          .get()?.total ?? 0;
+
+      const duplicateGroups = dupKeys.map((grp) => {
+        const tracks = stmtCache
+          .prepare<
+            [string],
+            {
+              id: string;
+              title: string;
+              codec: string;
+              bitrate_kbps: number | null;
+              file_size_bytes: number;
+              file_path: string;
+            }
+          >(
+            `SELECT id, title, codec, bitrate_kbps, file_size_bytes, file_path
+             FROM tracks
+             WHERE deleted_at IS NULL
+               AND (LOWER(TRIM(title)) || '|' || COALESCE(primary_artist_id, '') || '|' || CAST(duration_ms / 2000 AS TEXT)) = ?
+             ORDER BY file_size_bytes DESC
+             LIMIT 10`,
+          )
+          .all(grp.dup_key)
+          .map((t) => ({
+            id: t.id,
+            title: t.title,
+            codec: t.codec,
+            bitrateKbps: t.bitrate_kbps,
+            fileSizeBytes: t.file_size_bytes,
+            filePath: t.file_path,
+          }));
+        return {
+          key: grp.dup_key,
+          title: grp.sample_title,
+          count: grp.cnt,
+          tracks,
+        };
+      });
+
+      return {
+        summary: {
+          missingCoverAlbums: missingCoverTotal,
+          fakeLosslessTracks: fakeLosslessTotal,
+          unmatchedTracks: unmatchedTotal,
+          duplicateGroups: dupTotal,
+        },
+        missingCoverAlbums,
+        fakeLosslessTracks,
+        unmatchedTracks,
+        duplicateGroups,
+      };
     },
 
     getArtistCoverArtMap(

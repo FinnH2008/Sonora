@@ -2707,6 +2707,75 @@ export function buildOpenApiV1Spec(
           },
         },
       },
+      '/api/v1/albums/{id}/artwork': {
+        post: {
+          operationId: 'uploadAlbumArtwork',
+          summary:
+            'Upload a custom album cover image (Base64 data URL or SSRF-validated HTTPS URL) and lock coverArtPath against overwrites (admin only)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'Updated album with cached cover art' },
+            '400': { description: 'Invalid image payload or URL' },
+            '403': { description: 'Admin role required' },
+            '404': { description: 'Album not found' },
+          },
+        },
+      },
+      '/api/v1/artists/{id}/artwork': {
+        post: {
+          operationId: 'uploadArtistArtwork',
+          summary:
+            'Upload a custom artist portrait image (Base64 data URL or SSRF-validated HTTPS URL) and lock imagePath against overwrites (admin only)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'Updated artist with cached portrait image' },
+            '400': { description: 'Invalid image payload or URL' },
+            '403': { description: 'Admin role required' },
+            '404': { description: 'Artist not found' },
+          },
+        },
+      },
+      '/api/v1/admin/metadata/search': {
+        post: {
+          operationId: 'searchOnlineMetadata',
+          summary:
+            'Search MusicBrainz and Cover Art Archive for album or artist metadata candidates (admin only)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          responses: {
+            '200': { description: 'Matching online metadata candidates' },
+            '400': { description: 'Invalid search query' },
+            '403': { description: 'Admin role required' },
+          },
+        },
+      },
+      '/api/v1/admin/inspector': {
+        get: {
+          operationId: 'getLibraryInspector',
+          summary:
+            'Inspect library quality: missing cover albums, fake-lossless suspects, unmatched tracks, and duplicate track groups (admin only)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          responses: {
+            '200': { description: 'Library quality inspection report' },
+            '403': { description: 'Admin role required' },
+          },
+        },
+      },
       '/api/v1/radio-stations': {
         get: {
           operationId: 'listRadioStations',

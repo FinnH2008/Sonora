@@ -1,6 +1,8 @@
 import {
   type AlbumReleaseType,
   NotFoundError,
+  type OnlineAlbumCandidate,
+  type OnlineArtistCandidate,
   validateExternalServiceUrl,
 } from '@sonora/core';
 
@@ -90,6 +92,21 @@ export interface OnlineMetadataClient {
   lookupArtistImage(
     params: LookupArtistBioParams,
   ): Promise<OnlineArtistImageResult | null>;
+  searchReleaseCandidates(params: {
+    query: string;
+    artist?: string | undefined;
+    limit?: number | undefined;
+    signal?: AbortSignal | undefined;
+  }): Promise<OnlineAlbumCandidate[]>;
+  searchArtistCandidates(params: {
+    query: string;
+    limit?: number | undefined;
+    signal?: AbortSignal | undefined;
+  }): Promise<OnlineArtistCandidate[]>;
+  downloadImageUrl(
+    imageUrl: string,
+    signal?: AbortSignal,
+  ): Promise<OnlineCoverArtResult | null>;
 }
 
 interface MusicBrainzTag {
@@ -108,7 +125,9 @@ interface MusicBrainzRelease {
   title?: string;
   date?: string;
   status?: string;
+  country?: string;
   score?: number;
+  'artist-credit'?: Array<{ name?: string; artist?: { name?: string } }>;
   'release-group'?: MusicBrainzReleaseGroup;
   tags?: MusicBrainzTag[];
 }
@@ -131,6 +150,7 @@ interface MusicBrainzRecordingSearchResponse {
 interface MusicBrainzArtist {
   id?: string;
   name?: string;
+  'sort-name'?: string;
   type?: string;
   country?: string;
   disambiguation?: string;
@@ -971,6 +991,116 @@ export function createOnlineMetadataClient(
         }
       }
       return null;
+    },
+
+    async searchReleaseCandidates({
+      query,
+      artist,
+      limit = 6,
+      signal,
+    }): Promise<OnlineAlbumCandidate[]> {
+      const safeQuery = escapeLucenePhrase(query.trim());
+      if (!safeQuery) return [];
+      const luceneParts = [`release:"${safeQuery}"`];
+      if (artist && artist.trim().length > 0) {
+        luceneParts.push(`artist:"${escapeLucenePhrase(artist.trim())}"`);
+      }
+      const clampedLimit = Math.max(1, Math.min(10, limit));
+      const url = `${mbBase}/ws/2/release?query=${encodeURIComponent(luceneParts.join(' AND '))}&fmt=json&limit=${String(clampedLimit)}`;
+      const data = await fetchJsonSafely<{ releases?: MusicBrainzRelease[] }>(
+        url,
+        signal,
+        true,
+      );
+      const releases = data?.releases ?? [];
+      const seen = new Set<string>();
+      const results: OnlineAlbumCandidate[] = [];
+      for (const rel of releases) {
+        if (!rel.id || !rel.title) continue;
+        const rgId = rel['release-group']?.id ?? null;
+        const dedupeKey = rgId ?? rel.id;
+        if (seen.has(dedupeKey)) continue;
+        seen.add(dedupeKey);
+        const artistName =
+          rel['artist-credit']
+            ?.map((c) => c.name ?? c.artist?.name ?? '')
+            .filter(Boolean)
+            .join(', ') || null;
+        results.push({
+          kind: 'album',
+          mbid: rel.id,
+          releaseGroupId: rgId,
+          title: rel.title,
+          artistName,
+          releaseYear: parseReleaseYear(rel.date),
+          releaseType: mapReleaseGroupType(rel['release-group']),
+          country: rel.country ?? null,
+          coverPreviewUrl: `${caaBase}/release/${encodeURIComponent(rel.id)}/front-250`,
+          genres: extractTopTags(rel.tags, 4),
+        });
+      }
+      return results;
+    },
+
+    async searchArtistCandidates({
+      query,
+      limit = 6,
+      signal,
+    }): Promise<OnlineArtistCandidate[]> {
+      const safeQuery = escapeLucenePhrase(query.trim());
+      if (!safeQuery) return [];
+      const clampedLimit = Math.max(1, Math.min(10, limit));
+      const url = `${mbBase}/ws/2/artist?query=${encodeURIComponent(`artist:"${safeQuery}"`)}&fmt=json&limit=${String(clampedLimit)}`;
+      const data = await fetchJsonSafely<{ artists?: MusicBrainzArtist[] }>(
+        url,
+        signal,
+        true,
+      );
+      const artists = data?.artists ?? [];
+      return artists
+        .filter(
+          (a): a is MusicBrainzArtist & { id: string; name: string } =>
+            typeof a.id === 'string' && typeof a.name === 'string',
+        )
+        .map((a) => ({
+          kind: 'artist' as const,
+          mbid: a.id,
+          name: a.name,
+          sortName: a['sort-name'] ?? null,
+          disambiguation: a.disambiguation ?? null,
+          country: a.country ?? null,
+          bio: formatMusicBrainzArtistBio(a),
+          imageUrl: null,
+          imageAttribution: null,
+        }));
+    },
+
+    async downloadImageUrl(
+      imageUrl: string,
+      signal?: AbortSignal,
+    ): Promise<OnlineCoverArtResult | null> {
+      const response = await ssrfSafeFetch(
+        imageUrl,
+        'image/jpeg, image/png, image/webp',
+        signal,
+        false,
+      );
+      if (!response || !response.ok) {
+        return null;
+      }
+      const declaredLen = Number(response.headers.get('content-length') ?? 0);
+      if (Number.isFinite(declaredLen) && declaredLen > MAX_COVER_IMAGE_BYTES) {
+        return null;
+      }
+      const buf = new Uint8Array(await response.arrayBuffer());
+      if (buf.byteLength === 0 || buf.byteLength > MAX_COVER_IMAGE_BYTES) {
+        return null;
+      }
+      const ext = detectImageExtFromBytes(buf);
+      if (!ext) {
+        return null;
+      }
+      return { imageBytes: buf, ext };
     },
   };
 }
