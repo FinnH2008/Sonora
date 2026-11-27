@@ -1198,7 +1198,8 @@ describe('@sonora/web api client, design system & playback engine', () => {
         onToggleMute: () => {},
       }),
     );
-    expect(miniHtml).toContain('min-h-[3.875rem] sm:min-h-20');
+    expect(miniHtml).toContain('sn-mini-player');
+    expect(miniHtml).toContain('hidden lg:flex');
 
     // StudioTopbar exposes Admin Studio inside the mobile profile menu (lg:hidden) for admins
     const topbarAdminHtml = renderToStaticMarkup(

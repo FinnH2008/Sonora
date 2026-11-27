@@ -342,21 +342,26 @@ body {
   min-height: 100dvh;
   background-color: var(--sn-bg-canvas);
   color: var(--sn-text-primary);
-  padding-top: var(--sn-safe-top);
-  padding-bottom: var(--sn-safe-bottom);
   transition:
     background-color var(--sn-duration-normal) var(--sn-ease-out),
     color var(--sn-duration-normal) var(--sn-ease-out);
 }
 
-.sn-main-scroll {
-  padding-bottom: calc(7.75rem + var(--sn-safe-bottom));
+.sn-stage-offset {
+  padding-top: calc(3.5rem + var(--sn-safe-top));
 }
 
-@media (min-width: 640px) {
-  .sn-main-scroll {
-    padding-bottom: calc(9rem + var(--sn-safe-bottom));
+/* Prevent iOS Safari automatic page zoom when focusing inputs/selects */
+@media (max-width: 767px) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  select,
+  textarea {
+    font-size: 16px;
   }
+}
+
+.sn-main-scroll {
+  padding-bottom: calc(8.5rem + var(--sn-safe-bottom));
 }
 
 @media (min-width: 1024px) {
@@ -814,29 +819,41 @@ select.sn-input optgroup {
 /* Apple Music Liquid-Glass Bottom Player Bar */
 .sn-mini-player {
   position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 50;
-  min-height: calc(3.875rem + var(--sn-safe-bottom));
-  padding-bottom: var(--sn-safe-bottom);
-  background-color: rgba(20, 20, 24, 0.84);
-  backdrop-filter: blur(50px) saturate(200%);
-  -webkit-backdrop-filter: blur(50px) saturate(200%);
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 0;
+  left: 0.5rem;
+  right: 0.5rem;
+  bottom: calc(3.875rem + var(--sn-safe-bottom));
+  z-index: 49;
+  min-height: 3.625rem;
+  padding-bottom: 0;
+  background-color: rgba(20, 20, 24, 0.9);
+  backdrop-filter: blur(40px) saturate(200%);
+  -webkit-backdrop-filter: blur(40px) saturate(200%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 0.875rem;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.38);
+  overflow: hidden;
 }
 
-@media (min-width: 640px) {
+@media (min-width: 1024px) {
   .sn-mini-player {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 50;
     min-height: calc(5rem + var(--sn-safe-bottom));
+    padding-bottom: var(--sn-safe-bottom);
     background-color: rgba(20, 20, 24, 0.78);
+    border: 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 0;
+    box-shadow: none;
+    overflow: visible;
   }
 }
 
 [data-theme='light'] .sn-mini-player {
-  background-color: rgba(255, 255, 255, 0.88);
-  border-top-color: rgba(0, 0, 0, 0.08);
+  background-color: rgba(255, 255, 255, 0.92);
+  border-color: rgba(0, 0, 0, 0.1);
 }
 
 .sn-sheet-backdrop {
@@ -1145,6 +1162,8 @@ select.sn-input optgroup {
 }
 
 .sn-topbar-luxury {
+  height: calc(3.5rem + var(--sn-safe-top));
+  padding-top: var(--sn-safe-top);
   background: linear-gradient(
     180deg,
     rgba(18, 18, 22, 0.84) 0%,
@@ -1410,27 +1429,20 @@ select.sn-input optgroup {
   border-color: transparent;
 }
 
-/* Mobile bottom tab bar — sits directly above the compact mobile mini player */
+/* Mobile bottom tab bar — docked at very bottom with iOS home-indicator safe-area */
 .sn-bottom-tabs {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: calc(3.875rem + var(--sn-safe-bottom));
-  z-index: 49;
+  bottom: 0;
+  z-index: 50;
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  padding: 0.1875rem 0.25rem;
+  padding: 0.25rem 0.25rem max(0.375rem, var(--sn-safe-bottom));
   background-color: var(--sn-bg-glass);
   backdrop-filter: blur(30px) saturate(180%);
   -webkit-backdrop-filter: blur(30px) saturate(180%);
   border-top: 1px solid var(--sn-border-subtle);
-}
-
-@media (min-width: 640px) {
-  .sn-bottom-tabs {
-    bottom: calc(5rem + var(--sn-safe-bottom));
-    padding: 0.25rem 0.5rem;
-  }
 }
 
 @media (min-width: 1024px) {
@@ -1445,7 +1457,7 @@ select.sn-input optgroup {
   align-items: center;
   justify-content: center;
   gap: 0.125rem;
-  min-height: 2.5rem;
+  min-height: 2.75rem;
   border-radius: var(--sn-radius-md);
   font-size: 0.625rem;
   font-weight: 600;

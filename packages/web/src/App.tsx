@@ -1340,7 +1340,7 @@ function StudioShellFrame({
       />
 
       {/* 3. MAIN APPLE MUSIC STAGE WITH FAST VIEW TRANSITIONS */}
-      <div className="relative z-10 flex flex-1 pt-14">
+      <div className="relative z-10 flex flex-1 sn-stage-offset">
         <main
           className={`${
             isSidebarCollapsed ? 'lg:ml-20' : 'lg:ml-[264px]'

@@ -161,10 +161,14 @@ export function MiniPlayer({
       ? activeRadioStation.faviconUrl
       : null;
 
+  const hasActiveMedia = Boolean(activeRadioStation || currentItem);
+
   return (
     <footer
       aria-label="Kompakt-Audioplayer"
-      className="sn-mini-player fixed bottom-0 left-0 right-0 min-h-[3.875rem] sm:min-h-20 z-50 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4"
+      className={`sn-mini-player px-3 sm:px-6 items-center justify-between gap-2 sm:gap-4 ${
+        hasActiveMedia ? 'flex' : 'hidden lg:flex'
+      }`}
       data-art-tint={artworkTint}
     >
       {/* 2px Top-Edge Mobile Progress Hairline */}

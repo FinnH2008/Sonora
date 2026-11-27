@@ -8,6 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- **iOS PWA Background Playback & Mobile UI (`@sonora/web`)**:
+  - Made `WebAudioEffectsController` lazy so `AudioContext` / `createMediaElementSource()` is never created while DSP effects, 10-band EQ, and ReplayGain are off — keeping `<audio playsInline>` on iOS's direct CoreAudio path for reliable lock-screen background playback, and resuming iOS WebKit's `'interrupted'` state on return to foreground.
+  - Kept iOS and background track transitions on the active `<audio>` element synchronously inside `ended` (skipping standby-deck switches and background crossfade) and upgraded `navigator.mediaSession` with explicit `play`/`pause` handlers, `seekbackward`/`seekforward`, `setPositionState()`, and absolute cover artwork URLs.
+  - Reordered the mobile bottom chrome to standard iOS Music ergonomics: docked `.sn-bottom-tabs` at `bottom: 0` (with `safe-area-inset-bottom` and 44px touch targets), floated `.sn-mini-player` cleanly above the tab bar and hid its idle standby state on `<1024px` screens, added iOS PWA standalone/status-bar meta tags + safe-area-top topbar offset, prevented iOS Safari input auto-zoom (`16px` mobile inputs), and added a mobile grabber pill in `FullscreenPlayer`.
+
 ### Added
 
 - **Internet Radio, Live Relay & UPnP `7. Internet-Radio` Category (`@sonora/{core,db,server,web}`)**:

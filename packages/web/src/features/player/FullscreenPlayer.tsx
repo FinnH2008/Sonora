@@ -323,7 +323,11 @@ export function FullscreenPlayer({
       </div>
 
       {/* Unified Glass Top Header with Single Signal Path Pill */}
-      <header className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 px-3 sm:px-10 py-2 sm:h-16 shrink-0 border-b border-[var(--sn-border-subtle)]">
+      <header className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 px-3 sm:px-10 pt-2 pb-2.5 sm:py-2 sm:h-16 shrink-0 border-b border-[var(--sn-border-subtle)]">
+        <div
+          aria-hidden="true"
+          className="sm:hidden mx-auto w-9 h-1 rounded-full bg-[var(--sn-border-strong)]"
+        />
         <div className="flex items-center justify-between sm:justify-start gap-2.5 w-full sm:w-auto">
           <button
             type="button"
