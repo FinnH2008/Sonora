@@ -4,6 +4,7 @@ import {
   ChevronDownIcon,
   ChevronUpIcon,
   CloseIcon,
+  PlusIcon,
   RepeatIcon,
   ShuffleIcon,
 } from '../../components/StudioIcons.js';
@@ -12,6 +13,7 @@ import {
   ConfirmDialog,
   Cover,
   IconButton,
+  useToast,
 } from '../../design-system/components.js';
 import { formatDurationSeconds } from '../../design-system/theme.js';
 import type { QueueItem, QueueState } from '../../player/queue.js';
@@ -39,7 +41,56 @@ export function QueuePanel({
   onToggleShuffle,
   onCycleRepeat,
 }: QueuePanelProps) {
+  const { pushToast } = useToast();
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [isSavingPlaylist, setIsSavingPlaylist] = useState(false);
+
+  const upcomingItems =
+    queue.currentIndex >= 0 ? queue.items.slice(queue.currentIndex + 1) : [];
+
+  async function handleSaveQueueAsPlaylist() {
+    if (queue.items.length === 0 || isSavingPlaylist) return;
+    setIsSavingPlaylist(true);
+    try {
+      const dateLabel = new Date().toLocaleDateString('de-DE');
+      const name = `Warteschlange · ${dateLabel}`;
+      const { playlist } = await sonoraApi.createPlaylist({
+        name,
+        isPublic: false,
+      });
+      const seen = new Set<string>();
+      let added = 0;
+      for (const item of queue.items) {
+        if (seen.has(item.track.id)) continue;
+        seen.add(item.track.id);
+        await sonoraApi.addPlaylistTrack(playlist.id, item.track.id);
+        added += 1;
+      }
+      pushToast(
+        `Playlist „${playlist.name}“ gespeichert (${String(added)} Titel)`,
+        'success',
+      );
+    } catch (err) {
+      pushToast(
+        err instanceof Error
+          ? err.message
+          : 'Warteschlange konnte nicht als Playlist gespeichert werden',
+        'danger',
+      );
+    } finally {
+      setIsSavingPlaylist(false);
+    }
+  }
+
+  function handleClearUpcoming() {
+    for (const item of upcomingItems) {
+      onRemoveItem(item.queueItemId);
+    }
+    pushToast(
+      `${String(upcomingItems.length)} kommende Titel aus der Warteschlange entfernt`,
+      'info',
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -56,7 +107,7 @@ export function QueuePanel({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             aria-pressed={queue.shuffle}
@@ -89,6 +140,21 @@ export function QueuePanel({
                   : 'Wiederholen'}
             </span>
           </button>
+          <Button
+            variant="secondary"
+            disabled={queue.items.length === 0 || isSavingPlaylist}
+            onClick={() => {
+              void handleSaveQueueAsPlaylist();
+            }}
+          >
+            <PlusIcon className="w-3.5 h-3.5 shrink-0" />
+            <span>{isSavingPlaylist ? 'Speichere…' : 'Als Playlist'}</span>
+          </Button>
+          {upcomingItems.length > 0 ? (
+            <Button variant="ghost" onClick={handleClearUpcoming}>
+              Danach leeren
+            </Button>
+          ) : null}
           <Button
             variant="ghost"
             disabled={queue.items.length === 0}

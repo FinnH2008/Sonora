@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { sonoraApi } from '../../client.js';
 import {
   ChevronRightIcon,
+  ClockIcon,
   RadioIcon,
   SparklesIcon,
 } from '../../components/StudioIcons.js';
@@ -16,14 +17,23 @@ import {
   List,
   SectionHeader,
   Skeleton,
+  Tabs,
   TrackRow,
   useToast,
 } from '../../design-system/components.js';
 import { resolveArtworkTintFromString } from '../../design-system/theme.js';
 import { usePlayer } from '../../player/PlayerContext.js';
+import {
+  addRecentSearch,
+  clearRecentSearches,
+  loadRecentSearches,
+  removeRecentSearch,
+} from '../../prefs.js';
 import { localizeCatalogLabel } from '../../utils/i18n.js';
 import type { CatalogSharedProps } from './catalogTypes.js';
 import { useCatalogLookup } from './useCatalogLookup.js';
+
+type SearchResultTab = 'all' | 'tracks' | 'albums' | 'artists';
 
 export function SearchCatalogView(
   props: CatalogSharedProps & {
@@ -36,6 +46,10 @@ export function SearchCatalogView(
   const { genres, metaByTrackId } = useCatalogLookup(props.libraryId);
   const [localQuery, setLocalQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [resultTab, setResultTab] = useState<SearchResultTab>('all');
+  const [recentSearches, setRecentSearches] = useState<string[]>(() =>
+    loadRecentSearches(),
+  );
   const [actionTrack, setActionTrack] = useState<Track | null>(null);
   const [activeGenreIdLoading, setActiveGenreIdLoading] = useState<
     string | null
@@ -64,6 +78,18 @@ export function SearchCatalogView(
     queryFn: () => sonoraApi.search(debouncedQuery, 30, props.libraryId),
     enabled: debouncedQuery.length > 0,
   });
+
+  // Record successful searches in local history
+  useEffect(() => {
+    const data = searchQuery.data;
+    if (
+      debouncedQuery.length >= 2 &&
+      data &&
+      data.tracks.length + data.albums.length + data.artists.length > 0
+    ) {
+      setRecentSearches(addRecentSearch(debouncedQuery));
+    }
+  }, [debouncedQuery, searchQuery.data]);
 
   const discoveryQuery = useQuery({
     queryKey: ['catalog', 'discover', 'hubs', props.libraryId ?? 'all'],
@@ -124,6 +150,56 @@ export function SearchCatalogView(
 
       {trimmed.length === 0 ? (
         <div className="space-y-8">
+          {/* Letzte Suchanfragen */}
+          {recentSearches.length > 0 ? (
+            <section className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="sn-headline inline-flex items-center gap-1.5">
+                  <ClockIcon className="w-4 h-4 text-brand" />
+                  <span>Letzte Suchen</span>
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRecentSearches(clearRecentSearches());
+                  }}
+                  className="text-xs font-medium sn-text-muted hover:sn-text-primary transition cursor-pointer"
+                >
+                  Verlauf leeren
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {recentSearches.map((term) => (
+                  <div
+                    key={term}
+                    className="sn-chip inline-flex items-center gap-1.5 pr-1.5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuery(term);
+                        setResultTab('all');
+                      }}
+                      className="hover:text-brand transition cursor-pointer"
+                    >
+                      {term}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Suchbegriff „${term}“ aus Verlauf entfernen`}
+                      onClick={() => {
+                        setRecentSearches(removeRecentSearch(term));
+                      }}
+                      className="ml-0.5 rounded-full px-1 sn-text-muted hover:sn-text-primary cursor-pointer"
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ) : null}
+
           {/* Stimmungs-Entdeckungskacheln */}
           {moodHubs.length > 0 ? (
             <section className="space-y-4">
@@ -257,164 +333,208 @@ export function SearchCatalogView(
           />
         ) : (
           <div className="space-y-6">
-            <section className="space-y-3">
-              <h2 className="sn-headline">
-                Gefundene Titel ({String(results.tracks.length)})
-              </h2>
-              {results.tracks.length === 0 ? (
-                <p className="sn-text-muted text-xs">Keine passenden Titel.</p>
-              ) : (
-                <List ariaLabel="Gefundene Titel">
-                  {results.tracks.map((track, idx) => (
-                    <TrackRow
-                      key={track.id}
-                      index={idx + 1}
-                      title={track.title}
-                      artist={localizeCatalogLabel(
-                        metaByTrackId[track.id]?.artistCredit ??
-                          'Sonora Künstler',
-                      )}
-                      album={
-                        metaByTrackId[track.id]?.albumTitle
-                          ? localizeCatalogLabel(
-                              metaByTrackId[track.id]?.albumTitle ?? '',
-                            )
-                          : undefined
-                      }
-                      coverSrc={
-                        track.coverArtPath
-                          ? sonoraApi.getCoverUrl(
-                              track.albumId ?? track.id,
-                              '128',
-                            )
-                          : null
-                      }
-                      durationSeconds={Math.max(
-                        1,
-                        Math.round(track.durationMs / 1000),
-                      )}
-                      codec={track.codec}
-                      sampleRateHz={track.sampleRateHz}
-                      bitsPerSample={track.bitsPerSample}
-                      showInlineQualityBadge={false}
-                      showFormatChip={false}
-                      isPlaying={player.currentItem?.track.id === track.id}
-                      isFavorite={props.favoriteTrackIds.has(track.id)}
-                      onPlay={() => {
-                        player.playTrackList(
-                          results.tracks,
-                          idx,
-                          metaByTrackId,
-                        );
-                      }}
-                      onToggleFavorite={() => {
-                        props.onToggleFavorite('track', track.id);
-                      }}
-                      onAddToQueue={() => {
-                        player.enqueue(track, metaByTrackId[track.id]);
-                      }}
-                      onOpenMenu={() => {
-                        setActionTrack(track);
-                      }}
-                    />
-                  ))}
-                </List>
-              )}
-            </section>
+            <Tabs
+              ariaLabel="Suchergebnisse filtern"
+              activeId={resultTab}
+              onChange={(id) => {
+                setResultTab(id as SearchResultTab);
+              }}
+              items={[
+                {
+                  id: 'all',
+                  label: 'Alle',
+                  badge: String(
+                    results.tracks.length +
+                      results.albums.length +
+                      results.artists.length,
+                  ),
+                },
+                {
+                  id: 'tracks',
+                  label: 'Titel',
+                  badge: String(results.tracks.length),
+                },
+                {
+                  id: 'albums',
+                  label: 'Alben',
+                  badge: String(results.albums.length),
+                },
+                {
+                  id: 'artists',
+                  label: 'Künstler',
+                  badge: String(results.artists.length),
+                },
+              ]}
+            />
 
-            <section className="space-y-3">
-              <h2 className="sn-headline">
-                Gefundene Alben ({String(results.albums.length)})
-              </h2>
-              {results.albums.length === 0 ? (
-                <p className="sn-text-muted text-xs">Keine passenden Alben.</p>
-              ) : (
-                <div className="sn-grid-tiles gap-3">
-                  {results.albums.map((al) => {
-                    const displayTitle = localizeCatalogLabel(al.title);
-                    return (
-                      <button
-                        key={al.id}
-                        type="button"
-                        onClick={() => {
-                          props.onSelectAlbum(al.id);
+            {resultTab === 'all' || resultTab === 'tracks' ? (
+              <section className="space-y-3">
+                <h2 className="sn-headline">
+                  Gefundene Titel ({String(results.tracks.length)})
+                </h2>
+                {results.tracks.length === 0 ? (
+                  <p className="sn-text-muted text-xs">
+                    Keine passenden Titel.
+                  </p>
+                ) : (
+                  <List ariaLabel="Gefundene Titel">
+                    {results.tracks.map((track, idx) => (
+                      <TrackRow
+                        key={track.id}
+                        index={idx + 1}
+                        title={track.title}
+                        artist={localizeCatalogLabel(
+                          metaByTrackId[track.id]?.artistCredit ??
+                            'Sonora Künstler',
+                        )}
+                        album={
+                          metaByTrackId[track.id]?.albumTitle
+                            ? localizeCatalogLabel(
+                                metaByTrackId[track.id]?.albumTitle ?? '',
+                              )
+                            : undefined
+                        }
+                        coverSrc={
+                          track.coverArtPath
+                            ? sonoraApi.getCoverUrl(
+                                track.albumId ?? track.id,
+                                '128',
+                              )
+                            : null
+                        }
+                        durationSeconds={Math.max(
+                          1,
+                          Math.round(track.durationMs / 1000),
+                        )}
+                        codec={track.codec}
+                        sampleRateHz={track.sampleRateHz}
+                        bitsPerSample={track.bitsPerSample}
+                        showInlineQualityBadge={false}
+                        showFormatChip={false}
+                        isPlaying={player.currentItem?.track.id === track.id}
+                        isFavorite={props.favoriteTrackIds.has(track.id)}
+                        onPlay={() => {
+                          player.playTrackList(
+                            results.tracks,
+                            idx,
+                            metaByTrackId,
+                          );
                         }}
-                        className="sn-surface-interactive flex items-center justify-between gap-3 p-3.5 text-left hover:border-brand/40 transition cursor-pointer"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <Cover
-                            title={displayTitle}
-                            src={
-                              al.coverArtPath
-                                ? sonoraApi.getCoverUrl(al.id, '128')
-                                : null
-                            }
-                            tint={resolveArtworkTintFromString(displayTitle)}
-                            size="sm"
-                          />
-                          <div className="min-w-0">
-                            <p className="sn-text-primary truncate text-sm font-semibold">
-                              {displayTitle}
-                            </p>
-                            <p className="sn-text-muted text-xs">
-                              {al.releaseYear
-                                ? `Album · ${String(al.releaseYear)}`
-                                : 'Album'}
-                            </p>
-                          </div>
-                        </div>
-                        <ChevronRightIcon className="w-4 h-4 shrink-0 sn-text-muted" />
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
+                        onToggleFavorite={() => {
+                          props.onToggleFavorite('track', track.id);
+                        }}
+                        onAddToQueue={() => {
+                          player.enqueue(track, metaByTrackId[track.id]);
+                        }}
+                        onOpenMenu={() => {
+                          setActionTrack(track);
+                        }}
+                      />
+                    ))}
+                  </List>
+                )}
+              </section>
+            ) : null}
 
-            <section className="space-y-3">
-              <h2 className="sn-headline">
-                Gefundene Künstler ({String(results.artists.length)})
-              </h2>
-              {results.artists.length === 0 ? (
-                <p className="sn-text-muted text-xs">
-                  Keine passenden Künstler.
-                </p>
-              ) : (
-                <div className="sn-grid-tiles gap-3">
-                  {results.artists.map((ar) => {
-                    const displayName = localizeCatalogLabel(ar.name);
-                    return (
-                      <button
-                        key={ar.id}
-                        type="button"
-                        onClick={() => {
-                          props.onSelectArtist(ar.id);
-                        }}
-                        className="sn-surface-interactive flex items-center justify-between gap-3 p-3.5 text-left hover:border-brand/40 transition cursor-pointer"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <Cover
-                            title={displayName}
-                            subtitle="Künstler"
-                            src={sonoraApi.getCoverUrl(ar.id, '128')}
-                            tint={resolveArtworkTintFromString(displayName)}
-                            size="sm"
-                            className="rounded-full"
-                          />
-                          <div className="min-w-0">
-                            <p className="sn-text-primary truncate text-sm font-semibold">
-                              {displayName}
-                            </p>
-                            <p className="sn-text-muted text-xs">Künstler</p>
+            {resultTab === 'all' || resultTab === 'albums' ? (
+              <section className="space-y-3">
+                <h2 className="sn-headline">
+                  Gefundene Alben ({String(results.albums.length)})
+                </h2>
+                {results.albums.length === 0 ? (
+                  <p className="sn-text-muted text-xs">
+                    Keine passenden Alben.
+                  </p>
+                ) : (
+                  <div className="sn-grid-tiles gap-3">
+                    {results.albums.map((al) => {
+                      const displayTitle = localizeCatalogLabel(al.title);
+                      return (
+                        <button
+                          key={al.id}
+                          type="button"
+                          onClick={() => {
+                            props.onSelectAlbum(al.id);
+                          }}
+                          className="sn-surface-interactive flex items-center justify-between gap-3 p-3.5 text-left hover:border-brand/40 transition cursor-pointer"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <Cover
+                              title={displayTitle}
+                              src={
+                                al.coverArtPath
+                                  ? sonoraApi.getCoverUrl(al.id, '128')
+                                  : null
+                              }
+                              tint={resolveArtworkTintFromString(displayTitle)}
+                              size="sm"
+                            />
+                            <div className="min-w-0">
+                              <p className="sn-text-primary truncate text-sm font-semibold">
+                                {displayTitle}
+                              </p>
+                              <p className="sn-text-muted text-xs">
+                                {al.releaseYear
+                                  ? `Album · ${String(al.releaseYear)}`
+                                  : 'Album'}
+                              </p>
+                            </div>
                           </div>
-                        </div>
-                        <ChevronRightIcon className="w-4 h-4 shrink-0 sn-text-muted" />
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
+                          <ChevronRightIcon className="w-4 h-4 shrink-0 sn-text-muted" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            ) : null}
+
+            {resultTab === 'all' || resultTab === 'artists' ? (
+              <section className="space-y-3">
+                <h2 className="sn-headline">
+                  Gefundene Künstler ({String(results.artists.length)})
+                </h2>
+                {results.artists.length === 0 ? (
+                  <p className="sn-text-muted text-xs">
+                    Keine passenden Künstler.
+                  </p>
+                ) : (
+                  <div className="sn-grid-tiles gap-3">
+                    {results.artists.map((ar) => {
+                      const displayName = localizeCatalogLabel(ar.name);
+                      return (
+                        <button
+                          key={ar.id}
+                          type="button"
+                          onClick={() => {
+                            props.onSelectArtist(ar.id);
+                          }}
+                          className="sn-surface-interactive flex items-center justify-between gap-3 p-3.5 text-left hover:border-brand/40 transition cursor-pointer"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <Cover
+                              title={displayName}
+                              subtitle="Künstler"
+                              src={sonoraApi.getCoverUrl(ar.id, '128')}
+                              tint={resolveArtworkTintFromString(displayName)}
+                              size="sm"
+                              className="rounded-full"
+                            />
+                            <div className="min-w-0">
+                              <p className="sn-text-primary truncate text-sm font-semibold">
+                                {displayName}
+                              </p>
+                              <p className="sn-text-muted text-xs">Künstler</p>
+                            </div>
+                          </div>
+                          <ChevronRightIcon className="w-4 h-4 shrink-0 sn-text-muted" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            ) : null}
           </div>
         )
       ) : null}

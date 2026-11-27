@@ -10,12 +10,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **UPnP/DLNA Internet Radio Hardening for mconnect & Devialet Phantom II (`@sonora/server`)**:
+  - Switched `radio-relay.ts` to immediate hijacked raw streaming (`writeHead` + `flushHeaders`, `socket.setTimeout(0)`, `socket.setNoDelay(true)`), preferred real upstream audio MIME types (`audio/aacp`, `audio/mpeg`, `audio/flac`), forwarded `icy-name`, added automatic `ffmpeg` 320 kbps MP3 live transcoding (`DLNA.ORG_CI=1`) for UPnP-incompatible `ogg`/`opus` broadcasts, and enriched DIDL-Lite radio items with `<upnp:artist>`, `<upnp:album>`, and `audio/aacp:*` / `audio/mpeg:*` `SourceProtocolInfo`.
 - **iOS PWA Background Playback & Mobile UI (`@sonora/web`)**:
   - Made `WebAudioEffectsController` lazy so `AudioContext` / `createMediaElementSource()` is never created while DSP effects, 10-band EQ, and ReplayGain are off — keeping `<audio playsInline>` on iOS's direct CoreAudio path for reliable lock-screen background playback, and resuming iOS WebKit's `'interrupted'` state on return to foreground.
   - Kept iOS and background track transitions on the active `<audio>` element synchronously inside `ended` (skipping standby-deck switches and background crossfade) and upgraded `navigator.mediaSession` with explicit `play`/`pause` handlers, `seekbackward`/`seekforward`, `setPositionState()`, and absolute cover artwork URLs.
-  - Reordered the mobile bottom chrome to standard iOS Music ergonomics: docked `.sn-bottom-tabs` at `bottom: 0` (with `safe-area-inset-bottom` and 44px touch targets), floated `.sn-mini-player` cleanly above the tab bar and hid its idle standby state on `<1024px` screens, added iOS PWA standalone/status-bar meta tags + safe-area-top topbar offset, prevented iOS Safari input auto-zoom (`16px` mobile inputs), and added a mobile grabber pill in `FullscreenPlayer`.
+  - Reordered the mobile bottom chrome to standard iOS Music ergonomics: docked `.sn-bottom-tabs` at `bottom: 0` (with `safe-area-inset-bottom` and 44px touch targets), floated `.sn-mini-player` cleanly above the tab bar and hid its idle standby state on `<1024px` screens, added iOS PWA standalone/status-bar meta tags + safe-area-top topbar offset, prevented iOS Safari input auto-zoom (`16px` mobile inputs), and redesigned `FullscreenPlayer` with blurred cover-art backdrop, minimal header, corner stage toggle, iOS-aware volume hiding, and a 3-button bottom action dock (_Lyrics · Warteschlange · Klang & EQ_).
 
 ### Added
+
+- **Reliable Catalog Filters & Everyday Player Features (`@sonora/{db,web}`)**:
+  - Upgraded track, album, and artist search filters to multi-word AND matching with NFD diacritic normalization (`"beyonce eple"`, `"pink wall"`, `"royksopp hi-res"`).
+  - Added combinable quick-filter chips in `TitlesView` (_Lossless_, _Hi-Res_, _Favoriten_, _Offline verfügbar_) with active filter reset and persisted sort preferences across Titles, Albums, and Artists (`localStorage`).
+  - Added local recent search history (_Letzte Suchen_) and category result tabs (_Alle · Titel · Alben · Künstler_) in `SearchCatalogView`, plus _„Als Playlist“_ (save queue as playlist) and _„Danach leeren“_ (clear upcoming tracks) in `QueuePanel`.
 
 - **Internet Radio, Live Relay & UPnP `7. Internet-Radio` Category (`@sonora/{core,db,server,web}`)**:
   - Added SQLite migration `013_internet_radio.sql` (`internet_radio_stations` table and favorite/genre/codec indexes), `@sonora/core` radio schemas (`RadioStreamCodec`, `InternetRadioStation`, `RadioDirectoryStation`), and `repos.radioStations` CRUD/filter/genre repository in `@sonora/db`.
