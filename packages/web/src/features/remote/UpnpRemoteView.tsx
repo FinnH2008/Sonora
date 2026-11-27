@@ -9,10 +9,14 @@ import { sonoraApi } from '../../client.js';
 import { RefreshIcon } from '../../components/StudioIcons.js';
 import { Button, Tabs, useToast } from '../../design-system/components.js';
 import { usePlayer } from '../../player/PlayerContext.js';
+import { DenonHeosRemote } from './DenonHeosRemote.js';
 import { DevialetPhantomRemote } from './DevialetPhantomRemote.js';
 import { GenericHiFiRemote } from './GenericHiFiRemote.js';
+import { getHardwareRemoteTheme } from './remoteThemes.js';
+import { SonosSpeakerRemote } from './SonosSpeakerRemote.js';
 import { TeufelRadioRemote } from './TeufelRadioRemote.js';
 import type { ActiveSonoraMediaSummary, HardwareRemoteProps } from './types.js';
+import { WiimStreamerRemote } from './WiimStreamerRemote.js';
 import { YamahaReceiverRemote } from './YamahaReceiverRemote.js';
 
 type ProfileOverride = 'auto' | UpnpRendererProfile;
@@ -69,6 +73,57 @@ const PREVIEW_DEVICES: Record<UpnpRendererProfile, UpnpRendererDevice> = {
     iconUrl: null,
     lastSeenAt: new Date(0).toISOString(),
   },
+  'wiim-streamer': {
+    id: 'preview-wiim',
+    udn: 'uuid:preview-wiim-ultra',
+    friendlyName: 'WiiM Ultra (Vorschau)',
+    manufacturer: 'Linkplay Technology',
+    modelName: 'WiiM Ultra',
+    modelDescription: 'Hi-Res Network Streamer',
+    modelNumber: 'ASR004',
+    ipAddress: '192.168.178.46',
+    profile: 'wiim-streamer',
+    profileLabel: 'WiiM Streamer',
+    supportsVolume: true,
+    supportsMute: true,
+    supportsSeek: true,
+    iconUrl: null,
+    lastSeenAt: new Date(0).toISOString(),
+  },
+  'denon-heos': {
+    id: 'preview-denon',
+    udn: 'uuid:preview-denon-heos',
+    friendlyName: 'Denon AVR-X3800H (Vorschau)',
+    manufacturer: 'Denon',
+    modelName: 'AVR-X3800H HEOS',
+    modelDescription: 'AV Surround Receiver',
+    modelNumber: 'AVR-X3800H',
+    ipAddress: '192.168.178.47',
+    profile: 'denon-heos',
+    profileLabel: 'Denon / Marantz HEOS',
+    supportsVolume: true,
+    supportsMute: true,
+    supportsSeek: true,
+    iconUrl: null,
+    lastSeenAt: new Date(0).toISOString(),
+  },
+  'sonos-speaker': {
+    id: 'preview-sonos',
+    udn: 'uuid:preview-sonos-era',
+    friendlyName: 'Sonos Era 300 (Vorschau)',
+    manufacturer: 'Sonos, Inc.',
+    modelName: 'Sonos Era 300',
+    modelDescription: 'Spatial Audio Speaker',
+    modelNumber: 'S38',
+    ipAddress: '192.168.178.48',
+    profile: 'sonos-speaker',
+    profileLabel: 'Sonos',
+    supportsVolume: true,
+    supportsMute: true,
+    supportsSeek: true,
+    iconUrl: null,
+    lastSeenAt: new Date(0).toISOString(),
+  },
   'generic-hifi': {
     id: 'preview-generic',
     udn: 'uuid:preview-generic-hifi',
@@ -99,6 +154,12 @@ export function renderHardwareRemoteForProfile(
       return <TeufelRadioRemote {...props} />;
     case 'yamaha-avr':
       return <YamahaReceiverRemote {...props} />;
+    case 'wiim-streamer':
+      return <WiimStreamerRemote {...props} />;
+    case 'denon-heos':
+      return <DenonHeosRemote {...props} />;
+    case 'sonos-speaker':
+      return <SonosSpeakerRemote {...props} />;
     case 'generic-hifi':
     default:
       return <GenericHiFiRemote {...props} />;
@@ -284,8 +345,8 @@ export function UpnpRemoteView() {
         <div>
           <h1 className="sn-title-lg">UPnP-Fernbedienung</h1>
           <p className="sn-text-secondary text-xs mt-0.5">
-            Erkennt Devialet Phantom, Teufel Radio, Yamaha Receiver &amp; UPnP
-            Hi-Fi-Geräte im LAN und passt die Oberfläche automatisch an
+            Erkennt Devialet Phantom, Teufel Radio, Yamaha Receiver, WiiM, Denon
+            HEOS &amp; Sonos im LAN und passt die Oberfläche automatisch an
           </p>
         </div>
 
@@ -307,7 +368,7 @@ export function UpnpRemoteView() {
         </Button>
       </div>
 
-      {/* Discovered Devices Strip */}
+      {/* Discovered Devices Strip (Individually Hardware-Themed) */}
       {renderers.length > 0 ? (
         <div
           role="group"
@@ -316,6 +377,7 @@ export function UpnpRemoteView() {
         >
           {renderers.map((device) => {
             const active = selectedRenderer?.id === device.id;
+            const deviceTheme = getHardwareRemoteTheme(device.profile);
             return (
               <button
                 key={device.id}
@@ -325,17 +387,29 @@ export function UpnpRemoteView() {
                   setSelectedRendererId(device.id);
                   setProfileOverride('auto');
                 }}
-                className={`inline-flex items-center gap-2 rounded-2xl border px-3.5 py-2 text-left transition cursor-pointer ${
-                  active
-                    ? 'border-brand bg-brand/15 sn-text-primary shadow-sm'
-                    : 'border-[var(--sn-border)] bg-[var(--sn-bg-surface)] sn-text-secondary hover:border-[var(--sn-border-strong)]'
-                }`}
+                style={{
+                  borderColor: active
+                    ? deviceTheme.accent
+                    : deviceTheme.borderColor,
+                  background: active
+                    ? deviceTheme.surfaceGradient
+                    : deviceTheme.cardBg,
+                  color: deviceTheme.textPrimary,
+                  boxShadow: active ? deviceTheme.glowShadow : 'none',
+                }}
+                className="inline-flex items-center gap-2 rounded-2xl border px-3.5 py-2 text-left transition cursor-pointer"
               >
-                <span className="h-2 w-2 rounded-full bg-brand shrink-0" />
+                <span
+                  className="h-2 w-2 rounded-full shrink-0"
+                  style={{ background: deviceTheme.accent }}
+                />
                 <span className="text-xs font-semibold">
                   {device.friendlyName}
                 </span>
-                <span className="text-[10px] sn-text-muted">
+                <span
+                  className="text-[10px]"
+                  style={{ color: deviceTheme.accent }}
+                >
                   {device.profileLabel}
                 </span>
               </button>
@@ -347,7 +421,7 @@ export function UpnpRemoteView() {
           <span>
             Noch kein aktives UPnP-Gerät im LAN gefunden — du siehst unten die
             interaktive Design-Vorschau. Klicke auf „Geräte suchen“, sobald dein
-            Phantom, Teufel oder Yamaha eingeschaltet ist.
+            Phantom, Teufel, Yamaha, WiiM, Denon oder Sonos eingeschaltet ist.
           </span>
         </div>
       )}
@@ -371,6 +445,9 @@ export function UpnpRemoteView() {
             { id: 'devialet-phantom', label: 'Devialet Phantom' },
             { id: 'teufel-radio', label: 'Teufel Radio' },
             { id: 'yamaha-avr', label: 'Yamaha Receiver' },
+            { id: 'wiim-streamer', label: 'WiiM Streamer' },
+            { id: 'denon-heos', label: 'Denon HEOS' },
+            { id: 'sonos-speaker', label: 'Sonos' },
             { id: 'generic-hifi', label: 'Studio Deck' },
           ]}
         />

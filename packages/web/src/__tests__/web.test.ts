@@ -1389,13 +1389,52 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(yamahaHtml).toContain('PURE DIRECT');
     expect(yamahaHtml).toContain('MASTER VOLUME');
 
+    const wiimHtml = renderToStaticMarkup(
+      renderHardwareRemoteForProfile('wiim-streamer', {
+        ...baseProps,
+        device: {
+          ...baseDevice,
+          profile: 'wiim-streamer',
+          modelName: 'WiiM Ultra',
+        },
+      }),
+    );
+    expect(wiimHtml).toContain('remote-skin-wiim-streamer');
+    expect(wiimHtml).toContain('HI-RES 24-BIT / 192 kHz');
+
+    const denonHtml = renderToStaticMarkup(
+      renderHardwareRemoteForProfile('denon-heos', {
+        ...baseProps,
+        device: {
+          ...baseDevice,
+          profile: 'denon-heos',
+          modelName: 'AVR-X3800H',
+        },
+      }),
+    );
+    expect(denonHtml).toContain('remote-skin-denon-heos');
+    expect(denonHtml).toContain('DENON · MARANTZ · HEOS');
+
+    const sonosHtml = renderToStaticMarkup(
+      renderHardwareRemoteForProfile('sonos-speaker', {
+        ...baseProps,
+        device: {
+          ...baseDevice,
+          profile: 'sonos-speaker',
+          modelName: 'Sonos Era 300',
+        },
+      }),
+    );
+    expect(sonosHtml).toContain('remote-skin-sonos-speaker');
+    expect(sonosHtml).toContain('SONOS');
+
     const genericHtml = renderToStaticMarkup(
       renderHardwareRemoteForProfile('generic-hifi', {
         ...baseProps,
         device: {
           ...baseDevice,
           profile: 'generic-hifi',
-          modelName: 'WiiM Pro',
+          modelName: 'Generic Renderer',
         },
       }),
     );

@@ -13,6 +13,7 @@ import {
   useState,
 } from 'react';
 import { sonoraApi } from '../../client.js';
+import { HardwareThemedCastButton } from '../remote/UpnpCastDrawer.js';
 import {
   ChevronDownIcon,
   DiscIcon,
@@ -377,42 +378,54 @@ export function FullscreenPlayer({
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={onOpenSignalPath}
-            aria-label="Signalpfad, Qualität und Schlaf-Timer öffnen"
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11px] font-semibold tracking-wide transition-all cursor-pointer shrink-0 ${
-              isHiResPlaying
-                ? 'sn-hires-active sn-hires-badge--active'
-                : 'sn-topbar-dock text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
-            }`}
-          >
-            <WaveIcon
-              className={`w-3.5 h-3.5 ${isHiResPlaying ? 'sn-hires-wave' : 'text-brand'}`}
+          <div className="flex items-center gap-2 shrink-0">
+            <HardwareThemedCastButton
+              compact
+              target={{
+                kind: 'track',
+                trackId: currentItem.track.id,
+                label: currentItem.track.title,
+              }}
             />
-            <span className="hidden md:inline">
-              {streamFormat === 'raw'
-                ? `Lossless · ${currentItem.track.codec.toUpperCase()} ${
-                    currentItem.track.sampleRateHz
-                      ? `${String(Math.round(currentItem.track.sampleRateHz / 100) / 10)} kHz`
-                      : '24-Bit'
-                  }`
-                : streamFormat === 'opus'
-                  ? 'Studio Opus · 512 kbps'
-                  : `${streamFormat.toUpperCase()} · 320 kbps`}
-            </span>
-            <span className="md:hidden">
-              {streamFormat === 'raw' ? 'Lossless' : streamFormat.toUpperCase()}
-            </span>
-            {sleepActive ? (
-              <span className="inline-flex items-center gap-1 pl-1.5 border-l border-current/25 sn-tabular text-brand">
-                <MoonIcon className="w-3 h-3" />
-                {sleepTimerRemainingSec !== null
-                  ? formatDurationSeconds(sleepTimerRemainingSec)
-                  : 'Ende'}
+            <button
+              type="button"
+              onClick={onOpenSignalPath}
+              aria-label="Signalpfad, Qualität und Schlaf-Timer öffnen"
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11px] font-semibold tracking-wide transition-all cursor-pointer shrink-0 ${
+                isHiResPlaying
+                  ? 'sn-hires-active sn-hires-badge--active'
+                  : 'sn-topbar-dock text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
+              }`}
+            >
+              <WaveIcon
+                className={`w-3.5 h-3.5 ${isHiResPlaying ? 'sn-hires-wave' : 'text-brand'}`}
+              />
+              <span className="hidden md:inline">
+                {streamFormat === 'raw'
+                  ? `Lossless · ${currentItem.track.codec.toUpperCase()} ${
+                      currentItem.track.sampleRateHz
+                        ? `${String(Math.round(currentItem.track.sampleRateHz / 100) / 10)} kHz`
+                        : '24-Bit'
+                    }`
+                  : streamFormat === 'opus'
+                    ? 'Studio Opus · 512 kbps'
+                    : `${streamFormat.toUpperCase()} · 320 kbps`}
               </span>
-            ) : null}
-          </button>
+              <span className="md:hidden">
+                {streamFormat === 'raw'
+                  ? 'Lossless'
+                  : streamFormat.toUpperCase()}
+              </span>
+              {sleepActive ? (
+                <span className="inline-flex items-center gap-1 pl-1.5 border-l border-current/25 sn-tabular text-brand">
+                  <MoonIcon className="w-3 h-3" />
+                  {sleepTimerRemainingSec !== null
+                    ? formatDurationSeconds(sleepTimerRemainingSec)
+                    : 'Ende'}
+                </span>
+              ) : null}
+            </button>
+          </div>
         </div>
       </header>
 

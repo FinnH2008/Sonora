@@ -74,6 +74,7 @@ describe('UPnP Control Point & Hardware-Adaptive Remote API (/api/v1/upnp/*)', (
     let volume = 35;
     let muted = false;
     let currentUri = '';
+    let nextUri = '';
     let currentMeta = '';
 
     mockRenderer = http.createServer((req, res) => {
@@ -134,6 +135,14 @@ describe('UPnP Control Point & Hardware-Adaptive Remote API (/api/v1/upnp/*)', (
           transportState = 'PAUSED_PLAYBACK';
           res.end(
             '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:PauseResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"/></s:Body></s:Envelope>',
+          );
+          return;
+        }
+        if (soapAction.includes('#SetNextAVTransportURI')) {
+          const uriMatch = /<NextURI>([^<]*)<\/NextURI>/i.exec(body);
+          nextUri = uriMatch?.[1] ?? '';
+          res.end(
+            '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:SetNextAVTransportURIResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"/></s:Body></s:Envelope>',
           );
           return;
         }
@@ -310,6 +319,93 @@ describe('UPnP Control Point & Hardware-Adaptive Remote API (/api/v1/upnp/*)', (
       expect(pauseRes.json<{ transportState: string }>().transportState).toBe(
         'PAUSED_PLAYBACK',
       );
+
+      // Manual registration rejects public Internet URLs (SSRF guard)
+      const badRegRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/upnp/renderers/register',
+        headers: authHeaders,
+        payload: { descriptionUrl: 'http://8.8.8.8/device.xml' },
+      });
+      expect(badRegRes.statusCode).toBe(400);
+
+      // Manual registration accepts LAN/loopback device.xml URL
+      const okRegRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/upnp/renderers/register',
+        headers: authHeaders,
+        payload: { descriptionUrl: locationUrl },
+      });
+      expect(okRegRes.statusCode).toBe(200);
+      expect(
+        okRegRes.json<{ renderer: { profile: string } }>().renderer.profile,
+      ).toBe('devialet-phantom');
+
+      // Seed 2 tracks and cast as a queue (SetAVTransportURI + SetNextAVTransportURI + Play)
+      const nowIso = new Date().toISOString();
+      db.prepare(
+        `INSERT INTO libraries (id, name, root_path, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
+      ).run('lib-upnp', 'HiFi', '/music', nowIso, nowIso);
+      db.prepare(
+        `INSERT INTO tracks (id, library_id, file_path, file_size_bytes, file_mtime_ms, file_hash_sha256, title, duration_ms, codec, container, bitrate_kbps, sample_rate_hz, bits_per_sample, channels, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        'trk-q1',
+        'lib-upnp',
+        '/music/01.flac',
+        1024,
+        1,
+        'hash-q1',
+        'Track Eins',
+        180_000,
+        'flac',
+        'FLAC',
+        900,
+        44_100,
+        16,
+        2,
+        nowIso,
+        nowIso,
+      );
+      db.prepare(
+        `INSERT INTO tracks (id, library_id, file_path, file_size_bytes, file_mtime_ms, file_hash_sha256, title, duration_ms, codec, container, bitrate_kbps, sample_rate_hz, bits_per_sample, channels, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        'trk-q2',
+        'lib-upnp',
+        '/music/02.flac',
+        1024,
+        1,
+        'hash-q2',
+        'Track Zwei',
+        200_000,
+        'flac',
+        'FLAC',
+        900,
+        44_100,
+        16,
+        2,
+        nowIso,
+        nowIso,
+      );
+
+      const queueRes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/upnp/renderers/${rendererId}/cast-queue`,
+        headers: authHeaders,
+        payload: { trackIds: ['trk-q1', 'trk-q2'], startIndex: 0 },
+      });
+      expect(queueRes.statusCode).toBe(200);
+      const queueBody = queueRes.json<{
+        queuedCount: number;
+        nextQueued: boolean;
+        status: { transportState: string; currentUri: string | null };
+      }>();
+      expect(queueBody.queuedCount).toBe(2);
+      expect(queueBody.nextQueued).toBe(true);
+      expect(queueBody.status.transportState).toBe('PLAYING');
+      expect(queueBody.status.currentUri).toContain('/dlna/stream/trk-q1.flac');
+      expect(nextUri).toContain('/dlna/stream/trk-q2.flac');
     } finally {
       await app.close();
     }

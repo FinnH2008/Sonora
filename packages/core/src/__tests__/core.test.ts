@@ -153,6 +153,24 @@ describe('@sonora/core', () => {
         manufacturer: 'Linkplay',
         modelName: 'WiiM Pro Plus',
       }),
+    ).toBe('wiim-streamer');
+    expect(
+      classifyUpnpRendererProfile({
+        manufacturer: 'Denon',
+        modelName: 'AVR-X3800H HEOS',
+      }),
+    ).toBe('denon-heos');
+    expect(
+      classifyUpnpRendererProfile({
+        manufacturer: 'Sonos, Inc.',
+        modelName: 'Sonos Era 300',
+      }),
+    ).toBe('sonos-speaker');
+    expect(
+      classifyUpnpRendererProfile({
+        manufacturer: 'Custom Audio Lab',
+        modelName: 'Generic Renderer',
+      }),
     ).toBe('generic-hifi');
 
     expect(UpnpCastRequestSchema.safeParse({ trackId: 't1' }).success).toBe(

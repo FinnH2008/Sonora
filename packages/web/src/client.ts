@@ -109,8 +109,10 @@ import type {
   UpdateUserLibraryAccessRequest,
   UpdateUserScrobbleSettingsRequest,
   UpdateWebhookRequest,
+  UpnpCastQueueRequest,
   UpnpCastRequest,
   UpnpCommandRequest,
+  UpnpRendererDevice,
   UpnpRenderersListResponse,
   UpnpRendererStatus,
   UserLibraryAccessMode,
@@ -1815,6 +1817,18 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       );
     },
 
+    registerUpnpRenderer(
+      descriptionUrl: string,
+    ): Promise<{ renderer: UpnpRendererDevice }> {
+      return requestJson<{ renderer: UpnpRendererDevice }>(
+        '/api/v1/upnp/renderers/register',
+        {
+          method: 'POST',
+          body: JSON.stringify({ descriptionUrl }),
+        },
+      );
+    },
+
     getUpnpRendererStatus(rendererId: string): Promise<UpnpRendererStatus> {
       return requestJson<UpnpRendererStatus>(
         `/api/v1/upnp/renderers/${encodeURIComponent(rendererId)}/status`,
@@ -1827,6 +1841,27 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
     ): Promise<UpnpRendererStatus> {
       return requestJson<UpnpRendererStatus>(
         `/api/v1/upnp/renderers/${encodeURIComponent(rendererId)}/cast`,
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+        },
+      );
+    },
+
+    castQueueToUpnpRenderer(
+      rendererId: string,
+      body: UpnpCastQueueRequest,
+    ): Promise<{
+      status: UpnpRendererStatus;
+      queuedCount: number;
+      nextQueued: boolean;
+    }> {
+      return requestJson<{
+        status: UpnpRendererStatus;
+        queuedCount: number;
+        nextQueued: boolean;
+      }>(
+        `/api/v1/upnp/renderers/${encodeURIComponent(rendererId)}/cast-queue`,
         {
           method: 'POST',
           body: JSON.stringify(body),

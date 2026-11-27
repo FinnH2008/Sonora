@@ -1,7 +1,9 @@
 import path from 'node:path';
 import {
+  UpnpCastQueueRequestSchema,
   UpnpCastRequestSchema,
   UpnpCommandRequestSchema,
+  UpnpRegisterRendererRequestSchema,
   ValidationError,
 } from '@sonora/core';
 import {
@@ -11,6 +13,7 @@ import {
   shouldTranscodeRadioForDlna,
 } from '../radio-relay.js';
 import { resolveAudioContentType } from '../stream.js';
+import type { UpnpCastMediaPayload } from '../upnp-control-point.js';
 import {
   type ApiV1RouteContext,
   assertTrackLibraryAccess,
@@ -42,6 +45,54 @@ function buildTrackDlnaContentFeatures(mime: string): string {
   return `DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=${flags}`;
 }
 
+function buildTrackCastPayload(
+  repos: ApiV1RouteContext['repos'],
+  baseUrl: string,
+  trackId: string,
+  allowedLibraryIds: string[] | null,
+  autoPlay: boolean,
+): UpnpCastMediaPayload {
+  const track = repos.catalog.getTrackById(trackId);
+  assertTrackLibraryAccess(allowedLibraryIds, track.libraryId);
+
+  const ext = path.extname(track.filePath).toLowerCase() || '.flac';
+  const mimeType = resolveAudioContentType(track.codec, track.filePath);
+  const streamUrl = `${baseUrl}/dlna/stream/${encodeURIComponent(track.id)}${ext}`;
+  const artist = track.primaryArtistId
+    ? (() => {
+        try {
+          return repos.catalog.getArtistById(track.primaryArtistId).name;
+        } catch {
+          return null;
+        }
+      })()
+    : null;
+  const album = track.albumId
+    ? (() => {
+        try {
+          return repos.catalog.getAlbumById(track.albumId).title;
+        } catch {
+          return null;
+        }
+      })()
+    : null;
+  const artUrl = track.coverArtPath
+    ? `${baseUrl}/dlna/cover/${encodeURIComponent(track.albumId ?? track.id)}`
+    : null;
+
+  return {
+    streamUrl,
+    mimeType,
+    contentFeatures: buildTrackDlnaContentFeatures(mimeType),
+    title: track.title,
+    artist,
+    album,
+    artUrl,
+    isLiveRadio: false,
+    autoPlay,
+  };
+}
+
 export function registerUpnpRemoteRoutes(ctx: ApiV1RouteContext): void {
   const { app, repos, authenticateRequest, requireAuth, upnpControlPoint } =
     ctx;
@@ -60,6 +111,31 @@ export function registerUpnpRemoteRoutes(ctx: ApiV1RouteContext): void {
     async (_request, reply) => {
       const discovered = await upnpControlPoint.discoverRenderers();
       return reply.status(200).send(discovered);
+    },
+  );
+
+  app.post(
+    '/api/v1/upnp/renderers/register',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const parsed = UpnpRegisterRendererRequestSchema.safeParse(
+        request.body ?? {},
+      );
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues[0]?.message ??
+            'Ungültige Geräte-URL für UPnP-Registrierung',
+        );
+      }
+      const renderer = await upnpControlPoint.registerRendererByLocation(
+        parsed.data.descriptionUrl,
+      );
+      if (!renderer) {
+        throw new ValidationError(
+          'Unter dieser LAN-URL wurde kein kompatibler UPnP-MediaRenderer gefunden',
+        );
+      }
+      return reply.status(200).send({ renderer });
     },
   );
 
@@ -132,46 +208,61 @@ export function registerUpnpRemoteRoutes(ctx: ApiV1RouteContext): void {
         throw new ValidationError('trackId oder radioStationId erforderlich');
       }
       const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
-      const track = repos.catalog.getTrackById(trackId);
-      assertTrackLibraryAccess(allowedLibraryIds, track.libraryId);
+      const payload = buildTrackCastPayload(
+        repos,
+        baseUrl,
+        trackId,
+        allowedLibraryIds,
+        parsed.data.autoPlay,
+      );
 
-      const ext = path.extname(track.filePath).toLowerCase() || '.flac';
-      const mimeType = resolveAudioContentType(track.codec, track.filePath);
-      const streamUrl = `${baseUrl}/dlna/stream/${encodeURIComponent(track.id)}${ext}`;
-      const artist = track.primaryArtistId
-        ? (() => {
-            try {
-              return repos.catalog.getArtistById(track.primaryArtistId).name;
-            } catch {
-              return null;
-            }
-          })()
-        : null;
-      const album = track.albumId
-        ? (() => {
-            try {
-              return repos.catalog.getAlbumById(track.albumId).title;
-            } catch {
-              return null;
-            }
-          })()
-        : null;
-      const artUrl = track.coverArtPath
-        ? `${baseUrl}/dlna/cover/${encodeURIComponent(track.albumId ?? track.id)}`
-        : null;
-
-      const status = await upnpControlPoint.castMedia(request.params.id, {
-        streamUrl,
-        mimeType,
-        contentFeatures: buildTrackDlnaContentFeatures(mimeType),
-        title: track.title,
-        artist,
-        album,
-        artUrl,
-        isLiveRadio: false,
-        autoPlay: parsed.data.autoPlay,
-      });
+      const status = await upnpControlPoint.castMedia(
+        request.params.id,
+        payload,
+      );
       return reply.status(200).send(status);
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/upnp/renderers/:id/cast-queue',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const parsed = UpnpCastQueueRequestSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues[0]?.message ?? 'Ungültige Queue-Cast-Anfrage',
+        );
+      }
+
+      const baseUrl = resolveCastBaseUrl(
+        ctx,
+        request.headers.host,
+        request.protocol,
+      );
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
+      const startIndex = Math.min(
+        parsed.data.startIndex,
+        parsed.data.trackIds.length - 1,
+      );
+      const orderedTrackIds = parsed.data.trackIds.slice(startIndex);
+      const payloads = orderedTrackIds.map((trackId) =>
+        buildTrackCastPayload(
+          repos,
+          baseUrl,
+          trackId,
+          allowedLibraryIds,
+          parsed.data.autoPlay,
+        ),
+      );
+
+      const result = await upnpControlPoint.castQueue(
+        request.params.id,
+        payloads,
+        parsed.data.autoPlay,
+      );
+      return reply.status(200).send(result);
     },
   );
 

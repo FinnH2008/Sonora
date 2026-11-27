@@ -82,6 +82,15 @@ export interface UpnpControlPoint {
     rendererId: string,
     payload: UpnpCastMediaPayload,
   ): Promise<UpnpRendererStatus>;
+  castQueue(
+    rendererId: string,
+    items: UpnpCastMediaPayload[],
+    autoPlay?: boolean,
+  ): Promise<{
+    status: UpnpRendererStatus;
+    queuedCount: number;
+    nextQueued: boolean;
+  }>;
   sendCommand(
     rendererId: string,
     command: UpnpCommandRequest,
@@ -712,6 +721,69 @@ export function createUpnpControlPoint(
       }
 
       return getStatus(rendererId);
+    },
+
+    async castQueue(rendererId, items, autoPlay = true) {
+      const renderer = getRendererOrThrow(rendererId);
+      if (!renderer.avTransportControlUrl) {
+        throw new ValidationError(
+          'Dieses UPnP-Gerät unterstützt keinen AVTransport-Dienst',
+        );
+      }
+      const first = items[0];
+      if (!first) {
+        throw new ValidationError('Mindestens ein Titel ist erforderlich');
+      }
+
+      const firstDidl = buildDidlMetadataXml(first);
+      await sendSoapAction(
+        renderer.avTransportControlUrl,
+        AV_TRANSPORT_SERVICE,
+        'SetAVTransportURI',
+        [
+          '<InstanceID>0</InstanceID>',
+          `<CurrentURI>${escapeXml(first.streamUrl)}</CurrentURI>`,
+          `<CurrentURIMetaData>${escapeXml(firstDidl)}</CurrentURIMetaData>`,
+        ].join(''),
+      );
+
+      let nextQueued = false;
+      const second = items[1];
+      if (second) {
+        try {
+          const nextDidl = buildDidlMetadataXml(second);
+          await sendSoapAction(
+            renderer.avTransportControlUrl,
+            AV_TRANSPORT_SERVICE,
+            'SetNextAVTransportURI',
+            [
+              '<InstanceID>0</InstanceID>',
+              `<NextURI>${escapeXml(second.streamUrl)}</NextURI>`,
+              `<NextURIMetaData>${escapeXml(nextDidl)}</NextURIMetaData>`,
+            ].join(''),
+          );
+          nextQueued = true;
+        } catch {
+          // Some UPnP renderers do not implement SetNextAVTransportURI — continue cleanly
+          nextQueued = false;
+        }
+      }
+
+      if (autoPlay) {
+        await sendSoapAction(
+          renderer.avTransportControlUrl,
+          AV_TRANSPORT_SERVICE,
+          'Play',
+          '<InstanceID>0</InstanceID><Speed>1</Speed>',
+        );
+      }
+
+      const status = await getStatus(rendererId);
+      return {
+        status,
+        queuedCount: items.length,
+        nextQueued,
+      };
     },
 
     async sendCommand(rendererId, cmd) {

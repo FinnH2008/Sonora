@@ -11,6 +11,7 @@ import {
   MetadataEditorModal,
   type MetadataEditorTarget,
 } from '../../components/MetadataEditorModal.js';
+import { HardwareThemedCastButton } from '../remote/UpnpCastDrawer.js';
 import {
   CheckCircleIcon,
   ChevronLeftIcon,
@@ -461,6 +462,17 @@ export function AlbumsView(
                   <RadioIcon className="w-4 h-4 shrink-0" />
                   <span>Album-Radio</span>
                 </Button>
+
+                {tracks.length > 0 && (
+                  <HardwareThemedCastButton
+                    target={{
+                      kind: 'queue',
+                      trackIds: tracks.map((t) => t.id),
+                      startIndex: 0,
+                      label: `Album: ${album.title}`,
+                    }}
+                  />
+                )}
 
                 <Button
                   variant="secondary"

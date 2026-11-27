@@ -4,6 +4,9 @@ export const UpnpRendererProfileSchema = z.enum([
   'devialet-phantom',
   'teufel-radio',
   'yamaha-avr',
+  'wiim-streamer',
+  'denon-heos',
+  'sonos-speaker',
   'generic-hifi',
 ]);
 export type UpnpRendererProfile = z.infer<typeof UpnpRendererProfileSchema>;
@@ -75,6 +78,20 @@ export const UpnpCastRequestSchema = z
   );
 export type UpnpCastRequest = z.infer<typeof UpnpCastRequestSchema>;
 
+export const UpnpCastQueueRequestSchema = z.object({
+  trackIds: z.array(z.string().min(1)).min(1).max(200),
+  startIndex: z.number().int().min(0).optional().default(0),
+  autoPlay: z.boolean().optional().default(true),
+});
+export type UpnpCastQueueRequest = z.infer<typeof UpnpCastQueueRequestSchema>;
+
+export const UpnpRegisterRendererRequestSchema = z.object({
+  descriptionUrl: z.string().url().max(512),
+});
+export type UpnpRegisterRendererRequest = z.infer<
+  typeof UpnpRegisterRendererRequestSchema
+>;
+
 export const UpnpCommandRequestSchema = z.discriminatedUnion('command', [
   z.object({ command: z.literal('play') }),
   z.object({ command: z.literal('pause') }),
@@ -109,6 +126,9 @@ const PROFILE_LABELS: Record<UpnpRendererProfile, string> = {
   'devialet-phantom': 'Devialet Phantom',
   'teufel-radio': 'Teufel Radio',
   'yamaha-avr': 'Yamaha Receiver',
+  'wiim-streamer': 'WiiM Streamer',
+  'denon-heos': 'Denon / Marantz HEOS',
+  'sonos-speaker': 'Sonos',
   'generic-hifi': 'UPnP Hi-Fi Renderer',
 };
 
@@ -164,6 +184,23 @@ export function classifyUpnpRendererProfile(
     /\b(?:rx-[vas]|r-n|wx[ca]-|htr-|cx-a|tsr-)\d/i.test(combined)
   ) {
     return 'yamaha-avr';
+  }
+
+  if (/\bwiim\b/.test(combined) || /\blinkplay\b/.test(combined)) {
+    return 'wiim-streamer';
+  }
+
+  if (
+    /\bdenon\b/.test(combined) ||
+    /\bmarantz\b/.test(combined) ||
+    /\bheos\b/.test(combined) ||
+    /\bavr-[xs]\d/i.test(combined)
+  ) {
+    return 'denon-heos';
+  }
+
+  if (/\bsonos\b/.test(combined) || /\bplay:(?:1|3|5)\b/.test(combined)) {
+    return 'sonos-speaker';
   }
 
   return 'generic-hifi';

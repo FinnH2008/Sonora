@@ -37,6 +37,8 @@ import {
   StudioSidebar,
   StudioTopbar,
 } from './features/shell/StudioShellChrome.js';
+import { UpnpCastProvider } from './features/remote/UpnpCastContext.js';
+import { UpnpCastDrawer } from './features/remote/UpnpCastDrawer.js';
 import { PlayerProvider, usePlayer } from './player/PlayerContext.js';
 import { loadUiPrefs, saveUiPrefs } from './prefs.js';
 import { resolvePlayerShortcut } from './shortcuts.js';
@@ -588,32 +590,34 @@ function AuthenticatedStudioApp({
         void queryClient.invalidateQueries({ queryKey: ['scrobbling'] });
       }}
     >
-      <StudioShellFrame
-        user={user}
-        brandName={brandName}
-        onRefetchHealth={onRefetchHealth}
-        theme={theme}
-        onToggleTheme={onToggleTheme}
-        onJoinPartyCode={onJoinPartyCode}
-        onSignedOut={onSignedOut}
-        activeNav={activeNav}
-        setActiveNav={setActiveNav}
-        selectedArtistId={selectedArtistId}
-        setSelectedArtistId={setSelectedArtistId}
-        selectedAlbumId={selectedAlbumId}
-        setSelectedAlbumId={setSelectedAlbumId}
-        favoriteTrackIds={favoriteTrackIds}
-        favoriteAlbumIds={favoriteAlbumIds}
-        favoriteArtistIds={favoriteArtistIds}
-        favoritesData={favoritesQuery.data}
-        playlists={playlists}
-        onToggleFavorite={(entityType, entityId) => {
-          void handleToggleFavorite(entityType, entityId);
-        }}
-        onAddTrackToPlaylist={(playlistId, trackId) => {
-          void handleAddTrackToPlaylist(playlistId, trackId);
-        }}
-      />
+      <UpnpCastProvider enabled={true}>
+        <StudioShellFrame
+          user={user}
+          brandName={brandName}
+          onRefetchHealth={onRefetchHealth}
+          theme={theme}
+          onToggleTheme={onToggleTheme}
+          onJoinPartyCode={onJoinPartyCode}
+          onSignedOut={onSignedOut}
+          activeNav={activeNav}
+          setActiveNav={setActiveNav}
+          selectedArtistId={selectedArtistId}
+          setSelectedArtistId={setSelectedArtistId}
+          selectedAlbumId={selectedAlbumId}
+          setSelectedAlbumId={setSelectedAlbumId}
+          favoriteTrackIds={favoriteTrackIds}
+          favoriteAlbumIds={favoriteAlbumIds}
+          favoriteArtistIds={favoriteArtistIds}
+          favoritesData={favoritesQuery.data}
+          playlists={playlists}
+          onToggleFavorite={(entityType, entityId) => {
+            void handleToggleFavorite(entityType, entityId);
+          }}
+          onAddTrackToPlaylist={(playlistId, trackId) => {
+            void handleAddTrackToPlaylist(playlistId, trackId);
+          }}
+        />
+      </UpnpCastProvider>
     </PlayerProvider>
   );
 }
@@ -1559,6 +1563,16 @@ function StudioShellFrame({
         open={shortcutsHelpOpen}
         onClose={() => {
           setShortcutsHelpOpen(false);
+        }}
+      />
+
+      <UpnpCastDrawer
+        currentTrackId={player.currentItem?.track.id ?? null}
+        currentTrackTitle={player.currentItem?.track.title ?? null}
+        currentQueueTrackIds={player.queue.items.map((item) => item.track.id)}
+        onOpenFullRemote={() => {
+          player.setPlayerSheetOpen(false);
+          navigateTo('upnp-remote');
         }}
       />
     </div>

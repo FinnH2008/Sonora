@@ -2595,7 +2595,7 @@ export function buildOpenApiV1Spec(
         get: {
           operationId: 'listUpnpRenderers',
           summary:
-            'List discovered LAN UPnP/DLNA MediaRenderers with detected hardware UI profile (Devialet Phantom, Teufel Radio, Yamaha Receiver, Generic Hi-Fi)',
+            'List discovered LAN UPnP/DLNA MediaRenderers with detected hardware UI profile (Devialet Phantom, Teufel Radio, Yamaha Receiver, WiiM Streamer, Denon/Marantz HEOS, Sonos, Generic Hi-Fi)',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
           responses: {
             '200': { description: 'Discovered LAN UPnP renderers' },
@@ -2610,6 +2610,18 @@ export function buildOpenApiV1Spec(
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
           responses: {
             '200': { description: 'Updated list of discovered UPnP renderers' },
+          },
+        },
+      },
+      '/api/v1/upnp/renderers/register': {
+        post: {
+          operationId: 'registerUpnpRenderer',
+          summary:
+            'Manually register a LAN UPnP/DLNA MediaRenderer by its RFC1918 device description XML URL (for Docker bridge/VLAN setups where multicast SSDP is blocked)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          responses: {
+            '200': { description: 'Registered UPnP renderer device' },
+            '400': { description: 'Invalid or non-LAN description URL' },
           },
         },
       },
@@ -2650,6 +2662,28 @@ export function buildOpenApiV1Spec(
           responses: {
             '200': { description: 'Updated renderer status after cast' },
             '404': { description: 'Renderer, track, or station not found' },
+          },
+        },
+      },
+      '/api/v1/upnp/renderers/{id}/cast-queue': {
+        post: {
+          operationId: 'castQueueToUpnpRenderer',
+          summary:
+            'Cast an album, playlist, or track queue directly to a LAN UPnP MediaRenderer via SetAVTransportURI + SetNextAVTransportURI + Play',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Updated renderer status and queued track count',
+            },
+            '404': { description: 'Renderer or tracks not found' },
           },
         },
       },

@@ -36,6 +36,7 @@ import type {
 } from '../../player/queue.js';
 import { getLocalizedAudioPresetMeta } from '../../utils/i18n.js';
 import type { FullscreenStageTab, SleepTimerMode } from './types.js';
+import { HardwareThemedCastButton } from '../remote/UpnpCastDrawer.js';
 import { WaveformSeekbar } from './WaveformSeekbar.js';
 
 export interface MiniPlayerProps {
@@ -457,6 +458,15 @@ export function MiniPlayer({
                 </span>
               ) : null}
             </button>
+
+            <HardwareThemedCastButton
+              compact
+              target={{
+                kind: 'track',
+                trackId: currentItem.track.id,
+                label: currentItem.track.title,
+              }}
+            />
 
             <div className="hidden sm:flex items-center gap-0.5">
               <IconButton
