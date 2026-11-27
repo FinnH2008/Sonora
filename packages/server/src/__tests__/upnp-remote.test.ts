@@ -1,0 +1,317 @@
+import http from 'node:http';
+import { afterEach, describe, expect, it } from 'vitest';
+import { parseEnvConfig, ValidationError } from '@sonora/core';
+import { createDatabase, runMigrations, type SqliteDatabase } from '@sonora/db';
+import { buildServer } from '../app.js';
+import { SESSION_COOKIE_NAME } from '../auth.js';
+import { TEST_ARGON2ID_PARAMS } from '../crypto.js';
+import {
+  assertLanUpnpUrl,
+  createUpnpControlPoint,
+  isPrivateLanIpv4,
+} from '../upnp-control-point.js';
+
+function extractCookieValue(
+  setCookieHeader: string | string[] | undefined,
+  cookieName: string,
+): string | null {
+  if (!setCookieHeader) return null;
+  const list = Array.isArray(setCookieHeader)
+    ? setCookieHeader
+    : [setCookieHeader];
+  for (const header of list) {
+    const prefix = `${cookieName}=`;
+    if (header.startsWith(prefix)) {
+      const semiIdx = header.indexOf(';');
+      return semiIdx === -1
+        ? header.slice(prefix.length)
+        : header.slice(prefix.length, semiIdx);
+    }
+  }
+  return null;
+}
+
+describe('UPnP Control Point & Hardware-Adaptive Remote API (/api/v1/upnp/*)', () => {
+  let db: SqliteDatabase | null = null;
+  let mockRenderer: http.Server | null = null;
+
+  afterEach(async () => {
+    if (mockRenderer) {
+      await new Promise<void>((resolve) => {
+        mockRenderer?.close(() => resolve());
+      });
+      mockRenderer = null;
+    }
+    if (db) {
+      db.close();
+      db = null;
+    }
+  });
+
+  it('enforces strict RFC1918 LAN-only IPv4 validation to prevent SSRF', () => {
+    expect(isPrivateLanIpv4('192.168.1.42')).toBe(true);
+    expect(isPrivateLanIpv4('10.0.0.15')).toBe(true);
+    expect(isPrivateLanIpv4('172.16.5.9')).toBe(true);
+
+    expect(isPrivateLanIpv4('8.8.8.8')).toBe(false);
+    expect(isPrivateLanIpv4('169.254.169.254')).toBe(false);
+    expect(isPrivateLanIpv4('127.0.0.1', false)).toBe(false);
+    expect(isPrivateLanIpv4('127.0.0.1', true)).toBe(true);
+
+    expect(() =>
+      assertLanUpnpUrl('http://169.254.169.254/latest/meta-data'),
+    ).toThrow(ValidationError);
+    expect(() => assertLanUpnpUrl('http://example.com/device.xml')).toThrow(
+      ValidationError,
+    );
+    expect(
+      assertLanUpnpUrl('http://192.168.178.50:1400/device.xml').hostname,
+    ).toBe('192.168.178.50');
+  });
+
+  it('discovers a Devialet Phantom II mock renderer, casts radio, and controls volume/mute/playback via REST v1', async () => {
+    let transportState = 'STOPPED';
+    let volume = 35;
+    let muted = false;
+    let currentUri = '';
+    let currentMeta = '';
+
+    mockRenderer = http.createServer((req, res) => {
+      if (req.method === 'GET' && req.url === '/device.xml') {
+        res.writeHead(200, { 'Content-Type': 'text/xml; charset=utf-8' });
+        res.end(`<?xml version="1.0" encoding="utf-8"?>
+<root xmlns="urn:schemas-upnp-org:device-1-0">
+  <device>
+    <deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType>
+    <friendlyName>Wohnzimmer Phantom II</friendlyName>
+    <manufacturer>Devialet</manufacturer>
+    <modelName>Phantom II 98 dB</modelName>
+    <modelDescription>Devialet DOS 2 Wireless Speaker</modelDescription>
+    <UDN>uuid:devialet-phantom-ii-test-001</UDN>
+    <serviceList>
+      <service>
+        <serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType>
+        <serviceId>urn:upnp-org:serviceId:AVTransport</serviceId>
+        <controlURL>/upnp/control/avtransport</controlURL>
+      </service>
+      <service>
+        <serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType>
+        <serviceId>urn:upnp-org:serviceId:RenderingControl</serviceId>
+        <controlURL>/upnp/control/renderingcontrol</controlURL>
+      </service>
+    </serviceList>
+  </device>
+</root>`);
+        return;
+      }
+
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      req.on('end', () => {
+        const body = Buffer.concat(chunks).toString('utf8');
+        const soapAction = String(req.headers.soapaction ?? '');
+
+        res.writeHead(200, { 'Content-Type': 'text/xml; charset="utf-8"' });
+        if (soapAction.includes('#SetAVTransportURI')) {
+          const uriMatch = /<CurrentURI>([\s\S]*?)<\/CurrentURI>/i.exec(body);
+          const metaMatch =
+            /<CurrentURIMetaData>([\s\S]*?)<\/CurrentURIMetaData>/i.exec(body);
+          currentUri = uriMatch?.[1] ?? '';
+          currentMeta = metaMatch?.[1] ?? '';
+          res.end(
+            '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:SetAVTransportURIResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"/></s:Body></s:Envelope>',
+          );
+          return;
+        }
+        if (soapAction.includes('#Play')) {
+          transportState = 'PLAYING';
+          res.end(
+            '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:PlayResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"/></s:Body></s:Envelope>',
+          );
+          return;
+        }
+        if (soapAction.includes('#Pause')) {
+          transportState = 'PAUSED_PLAYBACK';
+          res.end(
+            '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:PauseResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"/></s:Body></s:Envelope>',
+          );
+          return;
+        }
+        if (soapAction.includes('#SetVolume')) {
+          const vMatch = /<DesiredVolume>(\d+)<\/DesiredVolume>/i.exec(body);
+          volume = Number(vMatch?.[1] ?? volume);
+          res.end(
+            '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:SetVolumeResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"/></s:Body></s:Envelope>',
+          );
+          return;
+        }
+        if (soapAction.includes('#SetMute')) {
+          const mMatch = /<DesiredMute>(\d+)<\/DesiredMute>/i.exec(body);
+          muted = mMatch?.[1] === '1';
+          res.end(
+            '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:SetMuteResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"/></s:Body></s:Envelope>',
+          );
+          return;
+        }
+        if (soapAction.includes('#GetTransportInfo')) {
+          res.end(
+            `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:GetTransportInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><CurrentTransportState>${transportState}</CurrentTransportState></u:GetTransportInfoResponse></s:Body></s:Envelope>`,
+          );
+          return;
+        }
+        if (soapAction.includes('#GetPositionInfo')) {
+          res.end(
+            `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:GetPositionInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><TrackDuration>00:04:00</TrackDuration><RelTime>00:00:42</RelTime><TrackURI>${currentUri}</TrackURI><TrackMetaData>${currentMeta}</TrackMetaData></u:GetPositionInfoResponse></s:Body></s:Envelope>`,
+          );
+          return;
+        }
+        if (soapAction.includes('#GetVolume')) {
+          res.end(
+            `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:GetVolumeResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><CurrentVolume>${String(volume)}</CurrentVolume></u:GetVolumeResponse></s:Body></s:Envelope>`,
+          );
+          return;
+        }
+        if (soapAction.includes('#GetMute')) {
+          res.end(
+            `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:GetMuteResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><CurrentMute>${muted ? '1' : '0'}</CurrentMute></u:GetMuteResponse></s:Body></s:Envelope>`,
+          );
+          return;
+        }
+        res.end('<ok/>');
+      });
+    });
+
+    await new Promise<void>((resolve) => {
+      mockRenderer?.listen(0, '127.0.0.1', () => resolve());
+    });
+    const addr = mockRenderer.address();
+    if (!addr || typeof addr === 'string') {
+      throw new Error('Failed to bind mock renderer');
+    }
+    const locationUrl = `http://127.0.0.1:${String(addr.port)}/device.xml`;
+
+    db = createDatabase(':memory:');
+    runMigrations(db);
+    const upnpControlPoint = createUpnpControlPoint({ allowLoopback: true });
+    const device =
+      await upnpControlPoint.registerRendererByLocation(locationUrl);
+    expect(device?.profile).toBe('devialet-phantom');
+    expect(device?.friendlyName).toBe('Wohnzimmer Phantom II');
+
+    const config = parseEnvConfig({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_PATH: ':memory:',
+      AUDIO_ANALYSIS_ENABLED: 'false',
+      DLNA_ENABLED: 'false',
+    });
+
+    const app = await buildServer({
+      config,
+      db,
+      argon2Params: TEST_ARGON2ID_PARAMS,
+      upnpControlPoint,
+    });
+
+    try {
+      // Setup admin user & session
+      const setupRes = await app.inject({
+        method: 'POST',
+        url: '/api/setup',
+        payload: {
+          username: 'admin',
+          password: 'SuperSecurePassword123!',
+          displayName: 'Admin',
+        },
+      });
+      expect(setupRes.statusCode).toBe(201);
+      const sessionCookie = extractCookieValue(
+        setupRes.headers['set-cookie'],
+        SESSION_COOKIE_NAME,
+      );
+      expect(sessionCookie).toBeTruthy();
+      const authHeaders = {
+        cookie: `${SESSION_COOKIE_NAME}=${sessionCookie ?? ''}`,
+      };
+
+      // Create a radio station to cast
+      const stationRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/radio-stations',
+        headers: authHeaders,
+        payload: {
+          name: 'Radio Paradise FLAC',
+          streamUrl: 'https://stream.radioparadise.com/flac',
+          codec: 'flac',
+          genre: 'Eclectic',
+          country: 'USA',
+        },
+      });
+      expect(stationRes.statusCode).toBe(201);
+      const { station } = stationRes.json<{ station: { id: string } }>();
+
+      // List renderers
+      const listRes = await app.inject({
+        method: 'GET',
+        url: '/api/v1/upnp/renderers',
+        headers: authHeaders,
+      });
+      expect(listRes.statusCode).toBe(200);
+      const listBody = listRes.json<{
+        renderers: Array<{ id: string; profile: string }>;
+      }>();
+      expect(listBody.renderers).toHaveLength(1);
+      const rendererId = listBody.renderers[0]?.id ?? '';
+      expect(listBody.renderers[0]?.profile).toBe('devialet-phantom');
+
+      // Cast radio station to Devialet Phantom II
+      const castRes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/upnp/renderers/${rendererId}/cast`,
+        headers: authHeaders,
+        payload: { radioStationId: station.id },
+      });
+      expect(castRes.statusCode).toBe(200);
+      const castStatus = castRes.json<{
+        transportState: string;
+        currentTitle: string | null;
+        currentUri: string | null;
+      }>();
+      expect(castStatus.transportState).toBe('PLAYING');
+      expect(castStatus.currentTitle).toBe('Radio Paradise FLAC');
+      expect(castStatus.currentUri).toContain(`/dlna/radio/${station.id}.flac`);
+
+      // Control volume, mute, pause
+      const volRes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/upnp/renderers/${rendererId}/command`,
+        headers: authHeaders,
+        payload: { command: 'volume', volume: 64 },
+      });
+      expect(volRes.statusCode).toBe(200);
+      expect(volRes.json<{ volume: number }>().volume).toBe(64);
+
+      const muteRes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/upnp/renderers/${rendererId}/command`,
+        headers: authHeaders,
+        payload: { command: 'mute', muted: true },
+      });
+      expect(muteRes.statusCode).toBe(200);
+      expect(muteRes.json<{ muted: boolean }>().muted).toBe(true);
+
+      const pauseRes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/upnp/renderers/${rendererId}/command`,
+        headers: authHeaders,
+        payload: { command: 'pause' },
+      });
+      expect(pauseRes.statusCode).toBe(200);
+      expect(pauseRes.json<{ transportState: string }>().transportState).toBe(
+        'PAUSED_PLAYBACK',
+      );
+    } finally {
+      await app.close();
+    }
+  });
+});

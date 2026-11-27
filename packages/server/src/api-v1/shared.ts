@@ -21,6 +21,7 @@ import type { DlnaServerController } from '../dlna.js';
 import type { JamSessionManager } from '../jam.js';
 import type { LibrarySyncService } from '../library-sync.js';
 import type { RadioRelayManager } from '../radio-relay.js';
+import type { UpnpControlPoint } from '../upnp-control-point.js';
 import type { WebhookDispatcher } from '../webhooks.js';
 
 export { resolveCoverVariantPath };
@@ -40,6 +41,7 @@ export interface RegisterApiV1RoutesOptions {
   webhookDispatcher?: WebhookDispatcher;
   dlnaController?: DlnaServerController;
   radioRelayManager?: RadioRelayManager;
+  upnpControlPoint?: UpnpControlPoint;
 }
 
 export interface ApiV1RouteContext {
@@ -57,6 +59,7 @@ export interface ApiV1RouteContext {
   webhookDispatcher: WebhookDispatcher;
   dlnaController?: DlnaServerController | undefined;
   radioRelayManager: RadioRelayManager;
+  upnpControlPoint: UpnpControlPoint;
   ensureCatalogAnalyzedIfIdle: () => void;
 }
 

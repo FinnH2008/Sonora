@@ -42,6 +42,11 @@ import type {
 import type { AsyncSemaphore, TranscodeCache } from './transcode.js';
 import type { LibrarySyncService } from './library-sync.js';
 
+import {
+  createUpnpControlPoint,
+  type UpnpControlPoint,
+} from './upnp-control-point.js';
+
 export interface BuildServerOptions {
   config: EnvConfig;
   db: SqliteDatabase;
@@ -60,6 +65,7 @@ export interface BuildServerOptions {
   librarySync?: LibrarySyncService;
   webhookDispatcher?: WebhookDispatcher;
   radioRelayManager?: RadioRelayManager;
+  upnpControlPoint?: UpnpControlPoint;
 }
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
@@ -334,6 +340,9 @@ export async function buildServer(
     dlnaOptions,
   );
 
+  const upnpControlPoint =
+    options.upnpControlPoint ?? createUpnpControlPoint({ logger: app.log });
+
   const apiV1Options: Parameters<typeof registerApiV1Routes>[1] = {
     config,
     db,
@@ -347,6 +356,7 @@ export async function buildServer(
     webhookDispatcher,
     dlnaController,
     radioRelayManager,
+    upnpControlPoint,
   };
   if (options.librarySync !== undefined) {
     apiV1Options.librarySync = options.librarySync;
@@ -367,6 +377,7 @@ export async function buildServer(
   app.addHook('onClose', async () => {
     stopScrobbleRetries();
     radioRelayManager.close();
+    upnpControlPoint.close();
     await Promise.allSettled([
       dlnaController.stop(),
       webhookDispatcher.close(),

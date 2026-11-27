@@ -15,6 +15,8 @@ import {
   type RegisterApiV1RoutesOptions,
   resolveCoverVariantPath,
 } from './api-v1/shared.js';
+import { registerUpnpRemoteRoutes } from './api-v1/upnp-remote-routes.js';
+import { createUpnpControlPoint } from './upnp-control-point.js';
 import { registerUserMediaRoutes } from './api-v1/user-media-routes.js';
 import { JamSessionManager } from './jam.js';
 import { createRadioRelayManager } from './radio-relay.js';
@@ -130,6 +132,9 @@ export function registerApiV1Routes(
     }
   }
 
+  const upnpControlPoint =
+    options.upnpControlPoint ?? createUpnpControlPoint({ logger: app.log });
+
   const ctx: ApiV1RouteContext = {
     app,
     config,
@@ -149,6 +154,7 @@ export function registerApiV1Routes(
       ? { dlnaController: options.dlnaController }
       : {}),
     radioRelayManager,
+    upnpControlPoint,
     ensureCatalogAnalyzedIfIdle,
   };
 
@@ -158,6 +164,7 @@ export function registerApiV1Routes(
   registerUserMediaRoutes(ctx);
   registerJamAndPartyRoutes(ctx);
   registerRadioRoutes(ctx);
+  registerUpnpRemoteRoutes(ctx);
   registerAdminRoutes(ctx);
 
   return {
