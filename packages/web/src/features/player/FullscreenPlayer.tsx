@@ -15,14 +15,18 @@ import {
 import { sonoraApi } from '../../client.js';
 import {
   ChevronDownIcon,
+  DiscIcon,
   HeartIcon,
   MoonIcon,
+  MusicNoteIcon,
   PauseIcon,
   PlayIcon,
+  QueueListIcon,
   RepeatIcon,
   ShuffleIcon,
   SkipBackIcon,
   SkipForwardIcon,
+  SlidersIcon,
   VolumeMutedIcon,
   VolumeOnIcon,
   WaveIcon,
@@ -31,7 +35,6 @@ import {
   Cover,
   IconButton,
   isTrackHiRes,
-  Tabs,
 } from '../../design-system/components.js';
 import {
   type ArtworkTintPreset,
@@ -283,6 +286,23 @@ export function FullscreenPlayer({
       } as CSSProperties)
     : undefined;
 
+  const nextStageViewMode: ArtworkStageViewMode =
+    stageViewMode === 'cover'
+      ? 'turntable'
+      : stageViewMode === 'turntable'
+        ? 'spectrum'
+        : 'cover';
+  const stageViewLabel =
+    stageViewMode === 'cover'
+      ? 'Cover'
+      : stageViewMode === 'turntable'
+        ? 'Plattenspieler'
+        : 'Spektrum';
+  const togglePanelTab = (panel: 'lyrics' | 'queue' | 'effects') => {
+    onChangeSheetTab(sheetTab === panel ? 'now-playing' : panel);
+  };
+  const showVolumeControl = !platformCaps.backgroundAudioContextRisk;
+
   return (
     <div
       ref={dialogRef}
@@ -294,56 +314,74 @@ export function FullscreenPlayer({
       style={dynamicMeshStyle}
       className="sn-fullscreen-enter sn-fullscreen-shell fixed inset-0 z-[70] flex flex-col overflow-hidden focus:outline-none"
     >
-      {/* Zero-Filter GPU-Light Dynamic Mesh Ambient Background */}
+      {/* Atmospheric Blurred Cover-Art + Ambient Mesh Backdrop */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 overflow-hidden z-0"
       >
+        {coverSrc512 ? (
+          <img
+            src={coverSrc512}
+            alt=""
+            className="absolute inset-0 h-full w-full scale-125 object-cover blur-3xl opacity-35 saturate-150 transition-opacity duration-700"
+          />
+        ) : null}
         <div
-          className="sn-orb-float absolute -top-24 -left-16 w-[44rem] h-[44rem] opacity-25"
+          className="sn-orb-float absolute -top-24 -left-16 w-[40rem] h-[40rem] opacity-25"
           style={{
             background:
               'radial-gradient(circle, var(--sn-mesh-1) 0%, transparent 65%)',
           }}
         />
         <div
-          className="sn-orb-float-slow absolute -bottom-28 -right-16 w-[42rem] h-[42rem] opacity-22"
+          className="sn-orb-float-slow absolute -bottom-28 -right-16 w-[38rem] h-[38rem] opacity-22"
           style={{
             background:
               'radial-gradient(circle, var(--sn-mesh-2) 0%, transparent 66%)',
           }}
         />
         <div
-          className="sn-orb-float absolute top-1/3 left-1/3 w-[32rem] h-[32rem] opacity-15"
+          className="absolute inset-0"
           style={{
             background:
-              'radial-gradient(circle, var(--sn-mesh-3) 0%, transparent 68%)',
+              'linear-gradient(180deg, color-mix(in srgb, var(--sn-bg-canvas) 62%, transparent) 0%, color-mix(in srgb, var(--sn-bg-canvas) 82%, transparent) 55%, color-mix(in srgb, var(--sn-bg-canvas) 95%, transparent) 100%)',
           }}
         />
       </div>
 
-      {/* Unified Glass Top Header with Single Signal Path Pill */}
-      <header className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 px-3 sm:px-10 pt-2 pb-2.5 sm:py-2 sm:h-16 shrink-0 border-b border-[var(--sn-border-subtle)]">
+      {/* Minimal, Calm Top Bar */}
+      <header className="relative z-10 flex flex-col gap-1.5 px-4 sm:px-8 pt-2 pb-2 sm:py-3 shrink-0">
         <div
           aria-hidden="true"
           className="sm:hidden mx-auto w-9 h-1 rounded-full bg-[var(--sn-border-strong)]"
         />
-        <div className="flex items-center justify-between sm:justify-start gap-2.5 w-full sm:w-auto">
+        <div className="flex items-center justify-between gap-3">
           <button
             type="button"
             aria-label="Vollbild minimieren"
             onClick={onClose}
-            className="sn-topbar-dock inline-flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-full hover:bg-white/[0.12] active:scale-95 text-xs font-semibold text-[var(--sn-text-primary)] transition-all cursor-pointer"
+            className="sn-topbar-dock inline-flex items-center justify-center sm:gap-1.5 min-h-10 min-w-10 sm:px-3.5 sm:py-2 rounded-full hover:bg-white/[0.12] active:scale-95 text-xs font-semibold text-[var(--sn-text-primary)] transition-all cursor-pointer shrink-0"
           >
-            <ChevronDownIcon className="w-4 h-4 text-[var(--sn-text-muted)]" />
+            <ChevronDownIcon className="w-5 h-5 text-[var(--sn-text-primary)]" />
             <span className="hidden sm:inline">Minimieren</span>
           </button>
+
+          <div className="min-w-0 flex-1 text-center px-1">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--sn-text-muted)]">
+              Aktuelle Wiedergabe
+            </p>
+            <p className="text-xs font-medium text-[var(--sn-text-secondary)] truncate">
+              {currentItem.albumTitle ??
+                currentItem.artistCredit ??
+                'Sonora Studio'}
+            </p>
+          </div>
 
           <button
             type="button"
             onClick={onOpenSignalPath}
             aria-label="Signalpfad, Qualität und Schlaf-Timer öffnen"
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11px] font-semibold tracking-wide transition-all cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11px] font-semibold tracking-wide transition-all cursor-pointer shrink-0 ${
               isHiResPlaying
                 ? 'sn-hires-active sn-hires-badge--active'
                 : 'sn-topbar-dock text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
@@ -376,43 +414,19 @@ export function FullscreenPlayer({
             ) : null}
           </button>
         </div>
-
-        <Tabs
-          ariaLabel="Vollbild-Ansicht"
-          activeId={sheetTab}
-          onChange={(id) => {
-            onChangeSheetTab(id as FullscreenStageTab);
-          }}
-          items={[
-            { id: 'now-playing', label: 'Bühne' },
-            {
-              id: 'lyrics',
-              label: 'Lyrics',
-              badge:
-                trackLyrics && trackLyrics.source !== 'none'
-                  ? trackLyrics.isSynced
-                    ? 'Live'
-                    : 'Text'
-                  : undefined,
-            },
-            {
-              id: 'queue',
-              label: 'Als Nächstes',
-              badge: String(queue.items.length),
-            },
-            {
-              id: 'effects',
-              label: 'Klang & EQ',
-              badge: activeEffectBadge,
-            },
-          ]}
-        />
       </header>
 
       {/* Compact Mobile Transport Bar when side panel is active on <lg screens */}
       {stage.hasSidePanel ? (
-        <div className="relative z-10 flex lg:hidden items-center justify-between gap-3 px-4 py-2 border-b border-[var(--sn-border-subtle)] bg-[var(--sn-bg-glass)]">
-          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+        <div className="relative z-10 flex lg:hidden items-center justify-between gap-3 px-4 py-2 border-y border-[var(--sn-border-subtle)] bg-[var(--sn-bg-glass)]">
+          <button
+            type="button"
+            onClick={() => {
+              onChangeSheetTab('now-playing');
+            }}
+            className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+            aria-label="Zurück zur Cover-Ansicht"
+          >
             <Cover
               title={currentItem.track.title}
               subtitle={currentItem.artistCredit ?? 'Sonora Studio'}
@@ -433,7 +447,7 @@ export function FullscreenPlayer({
                 {currentItem.artistCredit ?? 'Künstler'}
               </p>
             </div>
-          </div>
+          </button>
           <div className="flex items-center gap-1 shrink-0">
             <IconButton label="Vorheriger Titel" onClick={onPrevTrack}>
               <SkipBackIcon className="w-5 h-5" />
@@ -458,32 +472,32 @@ export function FullscreenPlayer({
       ) : null}
 
       {/* Main Split-Stage Viewport */}
-      <div className="relative z-10 flex-1 overflow-y-auto px-4 sm:px-10 py-3 sm:py-8">
+      <div className="relative z-10 flex-1 overflow-y-auto px-5 sm:px-10 py-2 sm:py-5 flex flex-col">
         <div
-          className={`mx-auto w-full max-w-6xl min-h-[calc(100dvh-10rem)] sm:min-h-[calc(100dvh-8.5rem)] items-center ${
+          className={`mx-auto w-full flex-1 flex ${
             stage.hasSidePanel
-              ? 'grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-12'
-              : 'flex flex-col justify-center max-w-xl'
+              ? 'max-w-6xl lg:grid lg:grid-cols-12 lg:gap-12 items-stretch lg:items-center'
+              : 'max-w-[26rem] sm:max-w-[29rem] flex-col justify-center'
           }`}
         >
-          {/* LEFT STAGE: Artwork & Main Transport */}
+          {/* LEFT / CENTER STAGE: Artwork & Main Transport */}
           <div
             className={`${
               stage.hasSidePanel
                 ? 'hidden lg:flex lg:col-span-5'
                 : 'flex w-full'
-            } flex-col justify-center space-y-3.5 sm:space-y-5`}
+            } flex-col justify-center space-y-5 sm:space-y-6`}
           >
             {/* Switchable Artwork / Vinyl Turntable / Live Spectrum Stage */}
-            <div className="flex flex-col items-center justify-center gap-2.5 sm:gap-3">
+            <div className="flex flex-col items-center justify-center">
               <div
-                className={`relative ${
+                className={`relative group ${
                   stage.hasSidePanel
-                    ? 'w-56 h-56 xl:w-80 xl:h-80'
-                    : 'w-56 h-56 sm:w-80 sm:h-80 lg:w-96 lg:h-96'
-                } rounded-[24px] sm:rounded-[28px] overflow-hidden shadow-[0_28px_80px_rgba(0,0,0,0.48)] ring-1 ring-[var(--sn-border-strong)] transition-all duration-500 ease-out ${
+                    ? 'w-64 h-64 xl:w-80 xl:h-80'
+                    : 'w-[min(76vw,19.5rem)] h-[min(76vw,19.5rem)] sm:w-80 sm:h-80 lg:w-[22rem] lg:h-[22rem]'
+                } rounded-[22px] sm:rounded-[26px] overflow-hidden shadow-[0_24px_70px_rgba(0,0,0,0.52)] ring-1 ring-white/15 transition-transform duration-500 ease-out ${
                   stageViewMode === 'cover' && !isPlaying
-                    ? 'scale-[0.94] opacity-85'
+                    ? 'scale-[0.94]'
                     : 'scale-100'
                 }`}
               >
@@ -515,31 +529,30 @@ export function FullscreenPlayer({
                     secondaryHex={coverPalette?.mesh2Hex}
                   />
                 )}
-              </div>
 
-              <Tabs
-                ariaLabel="Bühnendarstellung"
-                activeId={stageViewMode}
-                onChange={(id) => {
-                  setStageViewMode(id as ArtworkStageViewMode);
-                }}
-                items={[
-                  { id: 'cover', label: 'Cover' },
-                  { id: 'turntable', label: 'Plattenspieler' },
-                  { id: 'spectrum', label: 'Live-Spektrum' },
-                ]}
-              />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStageViewMode(nextStageViewMode);
+                  }}
+                  aria-label={`Bühnendarstellung wechseln (aktuell: ${stageViewLabel})`}
+                  title={`Darstellung: ${stageViewLabel} — tippen zum Wechseln`}
+                  className="absolute bottom-3 right-3 z-20 inline-flex items-center gap-1.5 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md border border-white/15 px-2.5 py-1 text-[11px] font-medium text-white/90 transition cursor-pointer"
+                >
+                  <DiscIcon className="w-3.5 h-3.5 text-brand" />
+                  <span>{stageViewLabel}</span>
+                </button>
+              </div>
             </div>
 
             {/* Track Identity & Favorite */}
-            <div className="flex items-start justify-between gap-3 sm:gap-4 pt-0.5 sm:pt-1">
+            <div className="flex items-center justify-between gap-3">
               <div className="min-w-0 flex-1">
-                <h2 className="text-xl sm:text-3xl font-bold text-[var(--sn-text-primary)] tracking-tight truncate">
+                <h2 className="text-xl sm:text-2xl font-bold text-[var(--sn-text-primary)] tracking-tight truncate">
                   {currentItem.track.title}
                 </h2>
-                <p className="text-sm sm:text-lg font-medium text-[var(--sn-text-secondary)] truncate mt-0.5">
+                <p className="text-sm sm:text-base font-medium text-[var(--sn-text-secondary)] truncate mt-0.5">
                   {currentItem.artistCredit ?? 'Künstler'}
-                  {currentItem.albumTitle ? ` — ${currentItem.albumTitle}` : ''}
                 </p>
               </div>
 
@@ -554,7 +567,7 @@ export function FullscreenPlayer({
                 onClick={() => {
                   onToggleFavoriteTrack(currentItem.track.id);
                 }}
-                className={`min-h-10 min-w-10 sm:min-h-11 sm:min-w-11 p-2 sm:p-2.5 rounded-full transition shrink-0 flex items-center justify-center cursor-pointer ${
+                className={`min-h-11 min-w-11 rounded-full transition shrink-0 flex items-center justify-center cursor-pointer ${
                   isCurrentStarred
                     ? 'bg-brand text-[var(--sn-accent-contrast)] shadow-lg shadow-brand/30'
                     : 'sn-topbar-dock text-[var(--sn-text-muted)] hover:text-[var(--sn-text-primary)]'
@@ -565,7 +578,7 @@ export function FullscreenPlayer({
             </div>
 
             {/* Interactive 64-Bin Waveform Seekbar */}
-            <div className="space-y-1 sm:space-y-1.5">
+            <div className="space-y-1.5">
               <WaveformSeekbar
                 positionSec={positionSec}
                 durationSec={durationSec}
@@ -579,7 +592,7 @@ export function FullscreenPlayer({
             </div>
 
             {/* 5-Button Transport Row */}
-            <div className="flex items-center justify-between px-1 sm:px-2">
+            <div className="flex items-center justify-between px-1">
               <IconButton
                 label="Zufallswiedergabe umschalten"
                 active={queue.shuffle}
@@ -596,12 +609,12 @@ export function FullscreenPlayer({
                 type="button"
                 aria-label={isPlaying ? 'Pause' : 'Wiedergabe'}
                 onClick={onTogglePlayPause}
-                className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[var(--sn-text-primary)] text-[var(--sn-bg-canvas)] hover:scale-105 active:scale-95 transition flex items-center justify-center shadow-2xl cursor-pointer"
+                className="w-16 h-16 rounded-full bg-[var(--sn-text-primary)] text-[var(--sn-bg-canvas)] hover:scale-105 active:scale-95 transition flex items-center justify-center shadow-2xl cursor-pointer"
               >
                 {isPlaying ? (
-                  <PauseIcon className="w-6 h-6 sm:w-7 sm:h-7" />
+                  <PauseIcon className="w-7 h-7" />
                 ) : (
-                  <PlayIcon className="w-6 h-6 sm:w-7 sm:h-7 ml-0.5" />
+                  <PlayIcon className="w-7 h-7 ml-0.5" />
                 )}
               </button>
 
@@ -628,45 +641,47 @@ export function FullscreenPlayer({
               </div>
             </div>
 
-            {/* Sleek Volume Bar */}
-            <div className="flex items-center gap-2.5 sm:gap-3">
-              <IconButton
-                label={isMuted ? 'Ton einschalten' : 'Stummschalten'}
-                active={isMuted}
-                onClick={onToggleMute}
-              >
-                {isMuted || volumePercent === 0 ? (
-                  <VolumeMutedIcon className="w-4 h-4" />
-                ) : (
-                  <VolumeOnIcon className="w-4 h-4" />
-                )}
-              </IconButton>
-              <input
-                type="range"
-                aria-label="Lautstärke"
-                min={0}
-                max={100}
-                step={1}
-                value={isMuted ? 0 : volumePercent}
-                onChange={(e) => {
-                  onSetVolumePercent(Number(e.target.value));
-                }}
-                className="sn-slider flex-1"
-              />
-              <span className="text-xs font-medium sn-tabular text-[var(--sn-text-muted)] w-9 text-right">
-                {isMuted ? '0%' : `${String(volumePercent)}%`}
-              </span>
-            </div>
+            {/* Sleek Volume Bar (hidden on iOS where hardware buttons control volume) */}
+            {showVolumeControl ? (
+              <div className="flex items-center gap-2.5 sm:gap-3 pt-1">
+                <IconButton
+                  label={isMuted ? 'Ton einschalten' : 'Stummschalten'}
+                  active={isMuted}
+                  onClick={onToggleMute}
+                >
+                  {isMuted || volumePercent === 0 ? (
+                    <VolumeMutedIcon className="w-4 h-4" />
+                  ) : (
+                    <VolumeOnIcon className="w-4 h-4" />
+                  )}
+                </IconButton>
+                <input
+                  type="range"
+                  aria-label="Lautstärke"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={isMuted ? 0 : volumePercent}
+                  onChange={(e) => {
+                    onSetVolumePercent(Number(e.target.value));
+                  }}
+                  className="sn-slider flex-1"
+                />
+                <span className="text-xs font-medium sn-tabular text-[var(--sn-text-muted)] w-9 text-right">
+                  {isMuted ? '0%' : `${String(volumePercent)}%`}
+                </span>
+              </div>
+            ) : null}
           </div>
 
           {/* RIGHT STAGE: Contextual Side Panel */}
           {stage.hasSidePanel ? (
             <div
               key={stage.activePanel}
-              className={`sn-page-enter lg:col-span-7 ${
+              className={`sn-page-enter w-full lg:col-span-7 ${
                 stage.activePanel === 'lyrics'
-                  ? 'relative flex flex-col max-h-[calc(100dvh-10.5rem)] lg:max-h-[calc(100dvh-8.5rem)]'
-                  : 'sn-fullscreen-panel p-4 sm:p-7 max-h-[calc(100dvh-10.5rem)] lg:max-h-[calc(100dvh-8.5rem)] overflow-y-auto'
+                  ? 'relative flex flex-col max-h-[calc(100dvh-13rem)] lg:max-h-[calc(100dvh-10.5rem)]'
+                  : 'sn-fullscreen-panel p-4 sm:p-6 max-h-[calc(100dvh-13rem)] lg:max-h-[calc(100dvh-10.5rem)] overflow-y-auto'
               }`}
             >
               {stage.activePanel === 'lyrics' ? (
@@ -724,6 +739,66 @@ export function FullscreenPlayer({
           ) : null}
         </div>
       </div>
+
+      {/* Bottom Action Dock: Lyrics · Warteschlange · Klang & EQ */}
+      <footer className="relative z-10 shrink-0 px-4 sm:px-8 pt-2 pb-3 sm:py-3 border-t border-[var(--sn-border-subtle)] bg-[color-mix(in_srgb,var(--sn-bg-canvas)_55%,transparent)] backdrop-blur-xl">
+        <div className="mx-auto max-w-md grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            aria-pressed={sheetTab === 'lyrics'}
+            onClick={() => {
+              togglePanelTab('lyrics');
+            }}
+            className={`inline-flex items-center justify-center gap-1.5 min-h-11 rounded-2xl px-3 text-xs font-semibold transition cursor-pointer ${
+              sheetTab === 'lyrics'
+                ? 'bg-brand text-[var(--sn-accent-contrast)] shadow-md shadow-brand/25'
+                : 'bg-white/[0.06] text-[var(--sn-text-secondary)] hover:bg-white/[0.11] hover:text-[var(--sn-text-primary)]'
+            }`}
+          >
+            <MusicNoteIcon className="w-4 h-4 shrink-0" />
+            <span>Lyrics</span>
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={sheetTab === 'queue'}
+            onClick={() => {
+              togglePanelTab('queue');
+            }}
+            className={`inline-flex items-center justify-center gap-1.5 min-h-11 rounded-2xl px-3 text-xs font-semibold transition cursor-pointer ${
+              sheetTab === 'queue'
+                ? 'bg-brand text-[var(--sn-accent-contrast)] shadow-md shadow-brand/25'
+                : 'bg-white/[0.06] text-[var(--sn-text-secondary)] hover:bg-white/[0.11] hover:text-[var(--sn-text-primary)]'
+            }`}
+          >
+            <QueueListIcon className="w-4 h-4 shrink-0" />
+            <span>Warteschlange</span>
+            {queue.items.length > 0 ? (
+              <span className="sn-tabular text-[10px] opacity-80">
+                {String(queue.items.length)}
+              </span>
+            ) : null}
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={sheetTab === 'effects'}
+            onClick={() => {
+              togglePanelTab('effects');
+            }}
+            className={`inline-flex items-center justify-center gap-1.5 min-h-11 rounded-2xl px-3 text-xs font-semibold transition cursor-pointer ${
+              sheetTab === 'effects'
+                ? 'bg-brand text-[var(--sn-accent-contrast)] shadow-md shadow-brand/25'
+                : activeEffectBadge
+                  ? 'bg-brand/15 text-brand border border-brand/35 hover:bg-brand/25'
+                  : 'bg-white/[0.06] text-[var(--sn-text-secondary)] hover:bg-white/[0.11] hover:text-[var(--sn-text-primary)]'
+            }`}
+          >
+            <SlidersIcon className="w-4 h-4 shrink-0" />
+            <span className="truncate">Klang &amp; EQ</span>
+          </button>
+        </div>
+      </footer>
     </div>
   );
 }
