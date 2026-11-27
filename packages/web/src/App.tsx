@@ -94,6 +94,10 @@ function ViewFallback() {
   );
 }
 
+const UpnpRemoteView = lazy(async () => ({
+  default: (await import('./features/remote/UpnpRemoteView.js')).UpnpRemoteView,
+}));
+
 export type StudioNavSection =
   | 'overview'
   | 'search'
@@ -104,6 +108,7 @@ export type StudioNavSection =
   | 'folders'
   | 'playlists'
   | 'jam'
+  | 'upnp-remote'
   | 'favorites'
   | 'history'
   | 'account'
@@ -179,6 +184,11 @@ const SECTION_META: Record<
     category: 'Live & Studio',
     label: 'Party & Remote',
     subtitle: 'QR-Code Gästeliste, Song-Wünsche & Studio-Fernbedienung',
+  },
+  'upnp-remote': {
+    category: 'Live & Studio',
+    label: 'UPnP-Fernbedienung',
+    subtitle: 'Devialet Phantom, Teufel Radio, Yamaha Receiver & Hi-Fi im LAN',
   },
   account: {
     category: 'Konto',
@@ -1130,6 +1140,28 @@ function StudioShellFrame({
 
   const studioLiveNavItems: StudioNavDescriptor[] = [
     {
+      id: 'upnp-remote',
+      label: 'UPnP-Fernbedienung',
+      badge: 'Hi-Fi',
+      isAccentBadge: true,
+      icon: (active) => (
+        <svg
+          className={`w-[18px] h-[18px] shrink-0 ${active ? 'text-brand' : 'text-studio-muted'}`}
+          fill="none"
+          stroke="currentColor"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth="1.9"
+            d="M8.5 16.5a5 5 0 017 0M5 13a10 10 0 0114 0M12 20h.01M7 4h10a2 2 0 012 2v2a2 2 0 01-2 2H7a2 2 0 01-2-2V6a2 2 0 012-2z"
+          />
+        </svg>
+      ),
+    },
+    {
       id: 'jam',
       label: 'Party & Remote',
       badge: 'QR',
@@ -1435,6 +1467,8 @@ function StudioShellFrame({
                         onToggleFavorite('track', trackId);
                       }}
                     />
+                  ) : activeNav === 'upnp-remote' ? (
+                    <UpnpRemoteView />
                   ) : activeNav === 'jam' ? (
                     <JamView currentUser={user} />
                   ) : activeNav === 'favorites' ? (

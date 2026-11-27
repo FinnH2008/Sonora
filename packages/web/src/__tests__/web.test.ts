@@ -1310,4 +1310,95 @@ describe('@sonora/web api client, design system & playback engine', () => {
       'Fehlende Cover &amp; Künstlerbilder jetzt nachladen',
     );
   });
+
+  it('renders bespoke hardware-adaptive UPnP remote UIs for Devialet Phantom, Teufel Radio, Yamaha Receiver, and Generic Hi-Fi', async () => {
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { renderHardwareRemoteForProfile } =
+      await import('../features/remote/UpnpRemoteView.js');
+    const baseDevice = {
+      id: 'dev-1',
+      udn: 'uuid:dev-1',
+      friendlyName: 'Wohnzimmer',
+      manufacturer: 'Devialet',
+      modelName: 'Phantom II 98 dB',
+      modelDescription: null,
+      modelNumber: null,
+      ipAddress: '192.168.178.42',
+      profile: 'devialet-phantom' as const,
+      profileLabel: 'Devialet Phantom',
+      supportsVolume: true,
+      supportsMute: true,
+      supportsSeek: true,
+      iconUrl: null,
+      lastSeenAt: '2026-11-27T00:00:00.000Z',
+    };
+    const baseProps = {
+      device: baseDevice,
+      status: {
+        rendererId: 'dev-1',
+        transportState: 'PLAYING' as const,
+        volume: 60,
+        muted: false,
+        positionSec: 42,
+        durationSec: 240,
+        currentTitle: 'Test Track',
+        currentArtist: 'Test Artist',
+        currentAlbum: null,
+        currentArtUrl: null,
+        currentUri: null,
+        updatedAt: '2026-11-27T00:00:00.000Z',
+      },
+      isBusy: false,
+      isPreviewMode: false,
+      radioStations: [],
+      activeSonoraMedia: null,
+      onCommand: () => {},
+      onCastTrack: () => {},
+      onCastRadio: () => {},
+    };
+
+    const phantomHtml = renderToStaticMarkup(
+      renderHardwareRemoteForProfile('devialet-phantom', baseProps),
+    );
+    expect(phantomHtml).toContain('data-remote-profile="devialet-phantom"');
+    expect(phantomHtml).toContain('DEVIALET · PHANTOM');
+    expect(phantomHtml).toContain('Devialet Phantom Lautstärkerad');
+
+    const teufelHtml = renderToStaticMarkup(
+      renderHardwareRemoteForProfile('teufel-radio', {
+        ...baseProps,
+        device: {
+          ...baseDevice,
+          profile: 'teufel-radio',
+          modelName: 'Radio 3sixty',
+        },
+      }),
+    );
+    expect(teufelHtml).toContain('data-remote-profile="teufel-radio"');
+    expect(teufelHtml).toContain('TEUFEL AUDIO · BERLIN');
+    expect(teufelHtml).toContain('Stationstasten 1 – 5');
+
+    const yamahaHtml = renderToStaticMarkup(
+      renderHardwareRemoteForProfile('yamaha-avr', {
+        ...baseProps,
+        device: { ...baseDevice, profile: 'yamaha-avr', modelName: 'RX-V6A' },
+      }),
+    );
+    expect(yamahaHtml).toContain('data-remote-profile="yamaha-avr"');
+    expect(yamahaHtml).toContain('YAMAHA');
+    expect(yamahaHtml).toContain('PURE DIRECT');
+    expect(yamahaHtml).toContain('MASTER VOLUME');
+
+    const genericHtml = renderToStaticMarkup(
+      renderHardwareRemoteForProfile('generic-hifi', {
+        ...baseProps,
+        device: {
+          ...baseDevice,
+          profile: 'generic-hifi',
+          modelName: 'WiiM Pro',
+        },
+      }),
+    );
+    expect(genericHtml).toContain('data-remote-profile="generic-hifi"');
+  });
 });

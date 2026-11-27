@@ -109,6 +109,10 @@ import type {
   UpdateUserLibraryAccessRequest,
   UpdateUserScrobbleSettingsRequest,
   UpdateWebhookRequest,
+  UpnpCastRequest,
+  UpnpCommandRequest,
+  UpnpRenderersListResponse,
+  UpnpRendererStatus,
   UserLibraryAccessMode,
   UserLibraryAccessResponse,
   UserPlayQueueState,
@@ -1798,6 +1802,49 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
         sessionToken: getActiveSessionToken(),
       });
       return `${baseUrl}/api/v1/radio-stations/${encodeURIComponent(stationId)}/stream${qs}`;
+    },
+
+    listUpnpRenderers(): Promise<UpnpRenderersListResponse> {
+      return requestJson<UpnpRenderersListResponse>('/api/v1/upnp/renderers');
+    },
+
+    discoverUpnpRenderers(): Promise<UpnpRenderersListResponse> {
+      return requestJson<UpnpRenderersListResponse>(
+        '/api/v1/upnp/renderers/discover',
+        { method: 'POST' },
+      );
+    },
+
+    getUpnpRendererStatus(rendererId: string): Promise<UpnpRendererStatus> {
+      return requestJson<UpnpRendererStatus>(
+        `/api/v1/upnp/renderers/${encodeURIComponent(rendererId)}/status`,
+      );
+    },
+
+    castToUpnpRenderer(
+      rendererId: string,
+      body: UpnpCastRequest,
+    ): Promise<UpnpRendererStatus> {
+      return requestJson<UpnpRendererStatus>(
+        `/api/v1/upnp/renderers/${encodeURIComponent(rendererId)}/cast`,
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+        },
+      );
+    },
+
+    sendUpnpRendererCommand(
+      rendererId: string,
+      body: UpnpCommandRequest,
+    ): Promise<UpnpRendererStatus> {
+      return requestJson<UpnpRendererStatus>(
+        `/api/v1/upnp/renderers/${encodeURIComponent(rendererId)}/command`,
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+        },
+      );
     },
   };
 }

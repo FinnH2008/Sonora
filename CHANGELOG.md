@@ -19,6 +19,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Hardware-Adaptive UPnP/DLNA Remote Control (`@sonora/{core,server,web}`)**:
+  - Added UPnP MediaRenderer schemas and hardware fingerprinting (`classifyUpnpRendererProfile`) in `@sonora/core` detecting **Devialet Phantom**, **Teufel Radio**, **Yamaha Receiver / MusicCast**, and generic UPnP Hi-Fi renderers.
+  - Added a zero-dependency, LAN-only SSRF-guarded UPnP Control Point (`packages/server/src/upnp-control-point.ts`) with active SSDP `M-SEARCH` discovery, SOAP `AVTransport:1` / `RenderingControl:1` control, and authenticated `/api/v1/upnp/renderers/*` REST endpoints (synced to OpenAPI & `docs/api/openapi.v1.json`).
+  - Added **UPnP-Fernbedienung** (`UpnpRemoteView`) in `@sonora/web` with 4 bespoke hardware interfaces that morph layout, display, and controls to match the detected device: **Devialet Phantom** (sculptural obsidian/gold aesthetic, animated HBI bass-dome silhouette, interactive circular Touch-Wheel), **Teufel Radio** (charcoal/red tabletop radio with OLED dot-matrix display, physical 1–5 station preset keys, rotary dial), **Yamaha Receiver** (brushed aluminum AVR faceplate with 2-line VFD segment display, dB attenuation readout, L/R level meter, dual machined knobs), and **Studio Deck** fallback — plus live preview/profile switcher and 1-click track/radio casting.
 - **Reliable Catalog Filters & Everyday Player Features (`@sonora/{db,web}`)**:
   - Upgraded track, album, and artist search filters to multi-word AND matching with NFD diacritic normalization (`"beyonce eple"`, `"pink wall"`, `"royksopp hi-res"`).
   - Added combinable quick-filter chips in `TitlesView` (_Lossless_, _Hi-Res_, _Favoriten_, _Offline verfügbar_) with active filter reset and persisted sort preferences across Titles, Albums, and Artists (`localStorage`).
