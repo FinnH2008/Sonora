@@ -15,6 +15,7 @@ import { HardwareThemedCastButton } from '../remote/UpnpCastDrawer.js';
 import {
   CheckCircleIcon,
   ChevronLeftIcon,
+  DownloadIcon,
   EditIcon,
   FilterIcon,
   HeartIcon,
@@ -472,6 +473,17 @@ export function AlbumsView(
                       label: `Album: ${album.title}`,
                     }}
                   />
+                )}
+
+                {tracks.length > 0 && (
+                  <a
+                    href={sonoraApi.getAlbumDownloadUrl(album.id)}
+                    download={`${album.title}.zip`}
+                    className="sn-btn sn-btn-secondary"
+                  >
+                    <DownloadIcon className="w-4 h-4 shrink-0" />
+                    <span>ZIP laden</span>
+                  </a>
                 )}
 
                 <Button

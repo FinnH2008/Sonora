@@ -1203,9 +1203,15 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
     },
 
     getDownloadUrl(trackId: string): string {
-      const streamUrl = this.getStreamUrl(trackId);
-      const separator = streamUrl.includes('?') ? '&' : '?';
-      return `${streamUrl}${separator}download=1`;
+      return `${baseUrl}/api/v1/tracks/${encodeURIComponent(trackId)}/download`;
+    },
+
+    getAlbumDownloadUrl(albumId: string): string {
+      return `${baseUrl}/api/v1/albums/${encodeURIComponent(albumId)}/download`;
+    },
+
+    getPlaylistDownloadUrl(playlistId: string): string {
+      return `${baseUrl}/api/v1/playlists/${encodeURIComponent(playlistId)}/download`;
     },
 
     async getIngestStatus(): Promise<

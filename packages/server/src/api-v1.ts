@@ -15,6 +15,7 @@ import {
   type RegisterApiV1RoutesOptions,
   resolveCoverVariantPath,
 } from './api-v1/shared.js';
+import { registerDownloadRoutes } from './api-v1/download-routes.js';
 import { registerMetadataToolsRoutes } from './api-v1/metadata-tools-routes.js';
 import { registerUpnpRemoteRoutes } from './api-v1/upnp-remote-routes.js';
 import { createUpnpControlPoint } from './upnp-control-point.js';
@@ -167,6 +168,7 @@ export function registerApiV1Routes(
   registerRadioRoutes(ctx);
   registerUpnpRemoteRoutes(ctx);
   registerMetadataToolsRoutes(ctx);
+  registerDownloadRoutes(ctx);
   registerAdminRoutes(ctx);
 
   return {

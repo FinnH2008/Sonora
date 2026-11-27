@@ -9,6 +9,7 @@ import {
   useState,
 } from 'react';
 import { sonoraApi } from '../../client.js';
+import { HardwareThemedCastButton } from '../remote/UpnpCastDrawer.js';
 import {
   ChevronDownIcon,
   ChevronUpIcon,
@@ -965,6 +966,28 @@ export function StandardPlaylistsTab({
                   <DownloadIcon className="w-4 h-4" />
                   <span>M3U8 Export</span>
                 </a>
+                {playlistTracks.length > 0 && (
+                  <>
+                    <a
+                      href={sonoraApi.getPlaylistDownloadUrl(
+                        activeDetail.playlist.id,
+                      )}
+                      download={`${activeDetail.playlist.name}.zip`}
+                      className="sn-btn sn-btn--secondary"
+                    >
+                      <DownloadIcon className="w-4 h-4" />
+                      <span>ZIP laden</span>
+                    </a>
+                    <HardwareThemedCastButton
+                      target={{
+                        kind: 'queue',
+                        trackIds: playlistTracks.map((t) => t.id),
+                        startIndex: 0,
+                        label: `Playlist: ${activeDetail.playlist.name}`,
+                      }}
+                    />
+                  </>
+                )}
                 {isOwner ? (
                   <>
                     {activeDetail.entries.length >= 3 ? (

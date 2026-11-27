@@ -39,9 +39,7 @@ function detectImageExt(bytes: Uint8Array): '.jpg' | '.png' | '.webp' | null {
   return null;
 }
 
-async function resolveArtworkPayload(
-  body: unknown,
-): Promise<{
+async function resolveArtworkPayload(body: unknown): Promise<{
   imageBytes: Uint8Array;
   ext: '.jpg' | '.png' | '.webp';
   attribution: string | null;

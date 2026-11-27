@@ -4614,6 +4614,111 @@
         }
       }
     },
+    "/api/v1/tracks/{id}/download": {
+      "get": {
+        "operationId": "downloadTrackFile",
+        "summary": "Download the original audio file directly to the user device (Content-Disposition: attachment with RFC 5987 UTF-8 filename)",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Original audio file attachment stream"
+          },
+          "403": {
+            "description": "Library access denied"
+          },
+          "404": {
+            "description": "Track or file not found"
+          }
+        }
+      }
+    },
+    "/api/v1/albums/{id}/download": {
+      "get": {
+        "operationId": "downloadAlbumZip",
+        "summary": "Download all tracks of an album as a streaming STORE ZIP archive directly to the user device (max 200 files / 4 GB)",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Streaming ZIP archive attachment"
+          },
+          "403": {
+            "description": "Library access denied"
+          },
+          "404": {
+            "description": "Album not found"
+          }
+        }
+      }
+    },
+    "/api/v1/playlists/{id}/download": {
+      "get": {
+        "operationId": "downloadPlaylistZip",
+        "summary": "Download all tracks of a playlist as a streaming STORE ZIP archive directly to the user device (max 200 files / 4 GB)",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Streaming ZIP archive attachment"
+          },
+          "403": {
+            "description": "Playlist or library access denied"
+          },
+          "404": {
+            "description": "Playlist not found"
+          }
+        }
+      }
+    },
     "/api/v1/radio-stations": {
       "get": {
         "operationId": "listRadioStations",
