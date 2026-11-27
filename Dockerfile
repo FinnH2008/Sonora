@@ -13,7 +13,7 @@ COPY packages/server/package.json ./packages/server/
 COPY packages/web/package.json ./packages/web/
 RUN pnpm install --frozen-lockfile
 
-# Stage 2: Production-only dependencies (no devDependencies in runtime image)
+# Stage 2: Production-only backend dependencies (no devDependencies or frontend libs in runtime image)
 FROM node:22-bookworm-slim AS prod-deps
 WORKDIR /app
 RUN corepack enable
@@ -24,7 +24,7 @@ COPY packages/scanner/package.json ./packages/scanner/
 COPY packages/subsonic/package.json ./packages/subsonic/
 COPY packages/server/package.json ./packages/server/
 COPY packages/web/package.json ./packages/web/
-RUN pnpm install --prod --frozen-lockfile
+RUN pnpm install --prod --frozen-lockfile --filter "!@sonora/web"
 
 # Stage 3: Build web PWA
 FROM deps AS build-web
@@ -91,6 +91,6 @@ USER node
 EXPOSE 3000
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:3000/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || '3000') + '/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 
 CMD ["node", "packages/server/dist/bin.js"]

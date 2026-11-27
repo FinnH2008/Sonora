@@ -49,10 +49,12 @@ services:
       METRICS_ENABLED: ${METRICS_ENABLED:-false}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       TRUST_PROXY: ${TRUST_PROXY:-false}
+      FORCE_HTTPS: ${FORCE_HTTPS:-false}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
       # Set ALLOW_INSECURE_LAN_COOKIES=true only when accessing via plain HTTP in a private LAN (e.g. CasaOS/Portainer without HTTPS reverse proxy)
       ALLOW_INSECURE_LAN_COOKIES: ${ALLOW_INSECURE_LAN_COOKIES:-false}
     volumes:
-      - '${MUSIC_HOST_PATH:-/mnt/media/Musik Full Quality}:/music:ro'
+      - '${MUSIC_HOST_PATH:-./music}:/music:ro'
       # Optionale zusätzliche Volumes / NAS-Ordner (werden unter /media und /mnt automatisch erkannt):
       # - /pfad/zu/flac:/media/flac:ro
       # - /mnt/hoerbuecher:/mnt/hoerbuecher:ro

@@ -38,8 +38,8 @@ mkdir -p music data
    In `docker-compose.yml` kannst du beliebig viele Host-/NAS-Pfade schreibgeschützt (`:ro`) unter `/media/*` oder `/mnt/*` einbinden oder über `EXTRA_MEDIA_ROOTS` (kommagetrennt) bekanntmachen. Sonora erkennt lesbare Mounts und direkt darin liegende Audiodateien automatisch im Onboarding und in der Admin-Konsole (`GET /api/v1/admin/fs/roots`).
 
 > [!IMPORTANT]
-> **Betrieb im Heimnetz (Portainer / CasaOS per HTTP) vs. HTTPS Reverse-Proxy:**
-> Im Standard-Produktionsbetrieb setzt Sonora das `Secure`-Cookie-Attribut sowie `Strict-Transport-Security` (nur HTTPS). Wenn du Sonora direkt im lokalen Heimnetz per **HTTP** (`http://<DEINE-LAN-IP>:3000`, z. B. über Portainer Stack) ohne TLS-Reverse-Proxy aufrufst, setze `ALLOW_INSECURE_LAN_COOKIES="true"`. Hinter einem HTTPS-Reverse-Proxy belasse `ALLOW_INSECURE_LAN_COOKIES="false"` und setze `TRUST_PROXY="true"`.
+> **Betrieb im Heimnetz (Portainer / CasaOS per HTTP) vs. HTTPS Reverse-Proxy / Tailscale:**
+> Im Standard-Produktionsbetrieb setzt Sonora das `Secure`-Cookie-Attribut sowie `Strict-Transport-Security` (nur HTTPS). Wenn du Sonora direkt im lokalen Heimnetz per **HTTP** (`http://<DEINE-LAN-IP>:3000`, z. B. über Portainer Stack) ohne TLS-Reverse-Proxy aufrufst, setze `ALLOW_INSECURE_LAN_COOKIES="true"`. Hinter einem HTTPS-Reverse-Proxy oder **Tailscale Serve** (`docker-compose.tailscale.yml`) belasse `ALLOW_INSECURE_LAN_COOKIES="false"` und setze `TRUST_PROXY="true"`, `FORCE_HTTPS="true"` sowie `PUBLIC_BASE_URL="https://<host>.<tailnet>.ts.net"` (`/dlna/*` und `/healthz` bleiben dabei automatisch im lokalen Heimnetz per HTTP für UPnP/DLNA-Lautsprecher wie Devialet, Yamaha oder Teufel erreichbar).
 
 ### Schritt 2: Container starten
 
@@ -130,7 +130,9 @@ Alle Umgebungsvariablen werden beim Start durch `EnvConfigSchema` in `@sonora/co
 | `NODE_ENV`                    | `"development"`                  | `development`, `production` oder `test` (`production` aktiviert `Secure`-Cookies & `HSTS`).                                                      |
 | `HOST`                        | `"0.0.0.0"`                      | HTTP-Bind-Adresse.                                                                                                                               |
 | `PORT`                        | `3000`                           | HTTP-Port.                                                                                                                                       |
-| `TRUST_PROXY`                 | `"false"`                        | Auf `"true"` setzen, wenn Sonora hinter einem Reverse-Proxy (Caddy, Nginx, Traefik) läuft.                                                       |
+| `TRUST_PROXY`                 | `"false"`                        | Auf `"true"` setzen, wenn Sonora hinter einem Reverse-Proxy (Tailscale Serve, Caddy, Nginx, Traefik) läuft.                                      |
+| `FORCE_HTTPS`                 | `"false"`                        | Erzwingt HTTPS (`308`-Redirect auf `PUBLIC_BASE_URL` bzw. `426 Upgrade Required` + `HSTS`); lässt `/dlna/*` und `/healthz` für LAN-Geräte frei.  |
+| `PUBLIC_BASE_URL`             | `""`                             | Kanonische HTTPS-Basis-URL (z. B. `"https://sonora.tailnet.ts.net"`) für sichere `FORCE_HTTPS`-Weiterleitungen ohne Host-Header-Manipulation.    |
 | `ALLOW_INSECURE_LAN_COOKIES`  | `"false"`                        | Opt-in für HTTP-LAN-Betrieb (z. B. Portainer `http://<LAN-IP>:3000`); deaktiviert `Secure` & `HSTS`.                                             |
 | `DATABASE_PATH`               | `"./data/sonora.db"`             | Pfad zur SQLite-Datenbankdatei (in Docker: `/data/sonora.db`).                                                                                   |
 | `MEDIA_ROOT`                  | `"./music"`                      | Wurzelverzeichnis für Musikdateien (in Docker: `/music`).                                                                                        |

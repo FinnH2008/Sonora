@@ -8,6 +8,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- **Tailscale HTTPS -> LAN UPnP/DLNA Hardware Casting (`@sonora/server`)**:
+  - `resolveCastBaseUrl` now ignores HTTPS / `*.ts.net` / `localhost` client request origins when building UPnP `SetAVTransportURI` stream URLs and resolves Sonora's private RFC1918 LAN HTTP address (`DLNA_ADVERTISE_HOST` / `pickBestLanIpv4()`), auto-enabling DLNA streaming on first cast when unconfigured so LAN speakers (Devialet Phantom II, Yamaha MusicCast/RX-V, Teufel 3sixty) can pull `/dlna/stream/*` and `/dlna/radio/*` reliably even when controlled from an iPhone over Tailscale HTTPS.
+  - Added `setTransportUriResilient` in `upnp-control-point.ts` (best-effort `Stop` before `SetAVTransportURI` + automatic fallback with empty `<CurrentURIMetaData>` when strict hardware renderers reject DIDL-Lite XML), `12 s` SOAP transport timeout, `xmlns:dlna` / `duration` / `size` DIDL attributes, and namespaced XML service/icon matching.
+- **Mobile iOS PWA Overlays, CSS Tokens & 10x Faster Catalog Navigation (`@sonora/web`)**:
+  - Portaled `UpnpCastDrawer`, `Sheet`, `SignalPathPopover`, `CommandPalette`, and `ShortcutsHelpDialog` to `document.body` with pinned headers, single `env(safe-area-inset-bottom)` / Dynamic Island `env(safe-area-inset-top)` padding, `dvh` sizing, and topmost `[aria-modal="true"]` `Escape`/focus-trap guards; raised `StudioTopbar` z-index when the profile menu is open and switched outside-dismissal to `pointerdown`.
+  - Fixed `--sn-*` CSS design tokens in `generic-hifi` (`remoteThemes.ts`) and `HardwareThemedCastButton`, Light-Mode text contrast (`text-[var(--sn-text-primary)]`) and role-aware `effectiveIsAdmin` in `TrackActionSheet`, and appended `apiKey` / `sessionToken` query auth to `getDownloadUrl`, `getAlbumDownloadUrl`, and `getPlaylistDownloadUrl`.
+  - Added $O(k)$ `buildTrackMetaMap` in `useCatalogLookup` and disabled bulk full-library track downloads across `App`, `HomeCatalogView`, `TitlesView` (SQL-paged mode), `AlbumsView`, `SearchCatalogView`, `FolderBrowserView`, and `FavoritesView`.
+- **SQL Inspector, Scanner Resilience, Gzip Streams & Docker Packaging (`@sonora/{db,scanner,server}`, Docker)**:
+  - Replaced the 102-query N+1 scan in `getLibraryQualityInspection` with a single SQLite CTE + window-function query, hardened `moveTrackPath` against soft-deleted unique path collisions, and prevented transient NAS/SMB directory read errors from soft-deleting existing tracks during scans.
+  - Hardened Fastify's zero-dependency `onSend` gzip hook (`200 OK` without `Content-Range` only, `gzip;q=0` handling, weak `ETag`, bidirectional stream error/close propagation), wired `preClose` / `bin.ts` graceful shutdown for `radioRelayManager`, `upnpControlPoint`, `scanManager`, and `analysisManager`, excluded `@sonora/web` from Docker `prod-deps`, honored custom `PORT` in `Dockerfile` `HEALTHCHECK`, and restored portable `./music` fallback in `docker-compose.yml`.
+
+### Security
+
+- **SSRF, Host-Header Redirect, Cookie & ZIP Concurrency Hardening (`@sonora/{core,scanner,server}`)**:
+  - Added DNS-resolution SSRF checks (`dns.lookup` with 4 s timeout blocking loopback, RFC1918, and cloud metadata IPs across initial requests and redirects) and streaming `8 MB` body caps (`readResponseBytesCapped`) in `online-metadata.ts`.
+  - Restricted `POST /api/v1/upnp/renderers/register` to administrators, pinned UPnP `URLBase`/`controlURL`/`iconUrl` hostnames strictly to `locationUrl.hostname`, capped discovered renderers (`64`) and SOAP/XML payloads (`256 KB`), eliminated Host-header open redirects when `FORCE_HTTPS=true` without `PUBLIC_BASE_URL` (`426 HTTPS_REQUIRED`), enforced `SameSite=Lax` + `Secure` cookies under `FORCE_HTTPS`, and bounded concurrent streaming ZIP downloads (`4` slots, async `fs.promises.realpath`/`stat`).
+
 ---
 
 ## [1.0.0-beta.1] - 2026-11-27
