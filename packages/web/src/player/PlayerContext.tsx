@@ -508,13 +508,18 @@ export function PlayerProvider({
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const onVisibilityChange = () => {
-      setIsBackgrounded(document.visibilityState === 'hidden');
+      const hidden = document.visibilityState === 'hidden';
+      setIsBackgrounded(hidden);
+      const activeEl = getActiveAudioElement();
+      if (!hidden && activeEl && !activeEl.paused) {
+        void effectsControllerRef.current?.resumeOnGesture();
+      }
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, []);
+  }, [getActiveAudioElement]);
 
   const effectiveBypass =
     isEffectBypassed ||
@@ -562,14 +567,21 @@ export function PlayerProvider({
     resolvedEffectSpecRef.current = resolvedEffectSpec;
   }, [activePreset, resolvedEffectSpec]);
 
-  // Attach dual <audio> elements to WebAudioEffectsController and apply DSP graph in commit effect
+  // Lazily attach <audio> elements to WebAudioEffectsController only when DSP/EQ/ReplayGain is active.
+  // Keeping <audio> uncaptured when effects are off guarantees reliable iOS Safari/PWA background playback.
   useEffect(() => {
     const controller = effectsControllerRef.current;
     if (!controller) return;
     const activeEl = getActiveAudioElement();
     const standbyIdx = getStandbyDeckIndex();
     const standbyEl = getDeckElement(standbyIdx);
-    controller.attachMediaElements(activeEl, standbyEl);
+    const requiresDspGraph =
+      !resolvedEffectSpec.bypassed ||
+      resolvedEffectSpec.tenBandEq.enabled ||
+      Math.abs(resolvedEffectSpec.replayGainLinear - 1) > 0.005;
+    if (requiresDspGraph || controller.hasInitializedGraph()) {
+      controller.attachMediaElements(activeEl, standbyEl);
+    }
     controller.applyPreset(
       activePreset,
       {
@@ -604,6 +616,9 @@ export function PlayerProvider({
     replayGainEnabled,
     replayGainMode,
     replayGainPreampDb,
+    resolvedEffectSpec.bypassed,
+    resolvedEffectSpec.replayGainLinear,
+    resolvedEffectSpec.tenBandEq.enabled,
     tenBandEq,
     volumePercent,
   ]);
@@ -811,7 +826,7 @@ export function PlayerProvider({
     streamFormat,
   ]);
 
-  // Preload the predicted next track onto the standby deck (unless radio is playing or crossfade is draining)
+  // Preload the predicted next track onto the standby deck (unless radio is playing, crossfade is draining, or iOS single-deck mode)
   useEffect(() => {
     if (crossfadeInProgressRef.current) return;
     const standbyIdx = getStandbyDeckIndex();
@@ -820,6 +835,7 @@ export function PlayerProvider({
 
     if (
       activeRadioStation ||
+      platformCaps.backgroundAudioContextRisk ||
       !nextItem ||
       queue.repeat === 'one' ||
       (currentItem && nextItem.queueItemId === currentItem.queueItemId)
@@ -853,6 +869,7 @@ export function PlayerProvider({
     getDeckElement,
     getStandbyDeckIndex,
     nextItem,
+    platformCaps.backgroundAudioContextRisk,
     queue.repeat,
     streamFormat,
   ]);
@@ -1357,47 +1374,57 @@ export function PlayerProvider({
     [pushToast],
   );
 
-  const togglePlayPause = useCallback(() => {
+  const playCurrent = useCallback(() => {
     const audio = getActiveAudioElement();
     const activeIdx = activeDeckIndexRef.current;
     const radioStation = activeRadioStationRef.current;
     if (radioStation) {
       if (!audio) return;
-      if (isPlaying) {
-        cancelActiveCrossfade();
-        audio.pause();
-        audio.removeAttribute('src');
-        audio.load();
-        deckLoadedKeysRef.current[activeIdx] = null;
-        setIsPlaying(false);
-      } else {
-        void effectsControllerRef.current?.resumeOnGesture();
-        const radioUrl = sonoraApi.getRadioStreamUrl(radioStation.id);
-        deckLoadedKeysRef.current[activeIdx] =
-          `radio:${radioStation.id}:${radioUrl}`;
+      void effectsControllerRef.current?.resumeOnGesture();
+      const radioUrl = sonoraApi.getRadioStreamUrl(radioStation.id);
+      const nextLoadKey = `radio:${radioStation.id}:${radioUrl}`;
+      if (deckLoadedKeysRef.current[activeIdx] !== nextLoadKey) {
+        deckLoadedKeysRef.current[activeIdx] = nextLoadKey;
         audio.src = radioUrl;
         audio.load();
-        setIsPlaying(true);
-        void audio.play().catch(() => {
-          setIsPlaying(false);
-        });
       }
-      return;
-    }
-
-    if (!currentItemRef.current || !audio) return;
-    if (isPlaying) {
-      cancelActiveCrossfade();
-      audio.pause();
-      setIsPlaying(false);
-    } else {
-      void effectsControllerRef.current?.resumeOnGesture();
       setIsPlaying(true);
       void audio.play().catch(() => {
         setIsPlaying(false);
       });
+      return;
     }
-  }, [cancelActiveCrossfade, getActiveAudioElement, isPlaying]);
+
+    if (!currentItemRef.current || !audio) return;
+    void effectsControllerRef.current?.resumeOnGesture();
+    setIsPlaying(true);
+    void audio.play().catch(() => {
+      setIsPlaying(false);
+    });
+  }, [getActiveAudioElement]);
+
+  const pauseCurrent = useCallback(() => {
+    const audio = getActiveAudioElement();
+    if (!audio) return;
+    cancelActiveCrossfade();
+    audio.pause();
+    if (activeRadioStationRef.current) {
+      const activeIdx = activeDeckIndexRef.current;
+      audio.removeAttribute('src');
+      audio.load();
+      deckLoadedKeysRef.current[activeIdx] = null;
+    }
+    setIsPlaying(false);
+  }, [cancelActiveCrossfade, getActiveAudioElement]);
+
+  const togglePlayPause = useCallback(() => {
+    if (!activeRadioStationRef.current && !currentItemRef.current) return;
+    if (isPlaying) {
+      pauseCurrent();
+    } else {
+      playCurrent();
+    }
+  }, [isPlaying, pauseCurrent, playCurrent]);
 
   const nextTrack = useCallback(() => {
     cancelActiveCrossfade();
@@ -1799,6 +1826,44 @@ export function PlayerProvider({
     [cancelActiveCrossfade, getActiveAudioElement, setPositionSec],
   );
 
+  // Sync lock-screen scrub bar position via Media Session API
+  const syncMediaSessionPosition = useCallback(
+    (audio?: HTMLAudioElement | null) => {
+      if (
+        typeof navigator === 'undefined' ||
+        !('mediaSession' in navigator) ||
+        typeof navigator.mediaSession.setPositionState !== 'function'
+      ) {
+        return;
+      }
+      const el = audio ?? getActiveAudioElement();
+      const rawDuration =
+        el && Number.isFinite(el.duration) && el.duration > 0
+          ? el.duration
+          : durationSecRef.current;
+      if (!Number.isFinite(rawDuration) || rawDuration <= 0) return;
+      const rawPos =
+        el && Number.isFinite(el.currentTime)
+          ? el.currentTime
+          : positionSecRef.current;
+      const clampedPos = Math.max(0, Math.min(rawPos, rawDuration));
+      const rate =
+        el && Number.isFinite(el.playbackRate) && el.playbackRate > 0
+          ? el.playbackRate
+          : 1;
+      try {
+        navigator.mediaSession.setPositionState({
+          duration: rawDuration,
+          playbackRate: rate,
+          position: clampedPos,
+        });
+      } catch {
+        // Ignore browsers that reject setPositionState transiently
+      }
+    },
+    [getActiveAudioElement],
+  );
+
   // Media Session API integration for lockscreen & hardware controls
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
@@ -1822,10 +1887,10 @@ export function PlayerProvider({
       ms.playbackState = isPlaying ? 'playing' : 'paused';
       try {
         ms.setActionHandler('play', () => {
-          togglePlayPause();
+          playCurrent();
         });
         ms.setActionHandler('pause', () => {
-          togglePlayPause();
+          pauseCurrent();
         });
         ms.setActionHandler('stop', () => {
           stopRadio();
@@ -1842,35 +1907,70 @@ export function PlayerProvider({
       return;
     }
 
-    const coverUrl = currentItem.track.coverArtPath
-      ? sonoraApi.getCoverUrl(currentItem.track.id, '512')
-      : undefined;
+    const resolveAbsoluteUrl = (pathUrl: string): string => {
+      if (typeof window === 'undefined') return pathUrl;
+      try {
+        return new URL(pathUrl, window.location.origin).href;
+      } catch {
+        return pathUrl;
+      }
+    };
+
+    const artwork: MediaImage[] = currentItem.track.coverArtPath
+      ? [
+          {
+            src: resolveAbsoluteUrl(
+              sonoraApi.getCoverUrl(currentItem.track.id, '128'),
+            ),
+            sizes: '128x128',
+            type: 'image/jpeg',
+          },
+          {
+            src: resolveAbsoluteUrl(
+              sonoraApi.getCoverUrl(currentItem.track.id, '512'),
+            ),
+            sizes: '512x512',
+            type: 'image/jpeg',
+          },
+        ]
+      : [];
 
     if (typeof MediaMetadata !== 'undefined') {
       ms.metadata = new MediaMetadata({
         title: currentItem.track.title,
         artist: currentItem.artistCredit ?? 'Sonora Künstler',
         album: currentItem.albumTitle ?? 'Sonora Mediathek',
-        artwork: coverUrl
-          ? [{ src: coverUrl, sizes: '512x512', type: 'image/jpeg' }]
-          : [],
+        artwork,
       });
     }
 
     ms.playbackState = isPlaying ? 'playing' : 'paused';
+    syncMediaSessionPosition();
 
     try {
       ms.setActionHandler('play', () => {
-        togglePlayPause();
+        playCurrent();
       });
       ms.setActionHandler('pause', () => {
-        togglePlayPause();
+        pauseCurrent();
       });
       ms.setActionHandler('previoustrack', () => {
         prevTrack();
       });
       ms.setActionHandler('nexttrack', () => {
         nextTrack();
+      });
+      ms.setActionHandler('seekbackward', (details) => {
+        const offset = details.seekOffset ?? 10;
+        const el = getActiveAudioElement();
+        const current = el ? el.currentTime : positionSecRef.current;
+        seekToSeconds(Math.max(0, current - offset));
+      });
+      ms.setActionHandler('seekforward', (details) => {
+        const offset = details.seekOffset ?? 10;
+        const el = getActiveAudioElement();
+        const current = el ? el.currentTime : positionSecRef.current;
+        seekToSeconds(current + offset);
       });
       ms.setActionHandler('seekto', (details) => {
         if (typeof details.seekTime === 'number') {
@@ -1883,12 +1983,15 @@ export function PlayerProvider({
   }, [
     activeRadioStation,
     currentItem,
+    getActiveAudioElement,
     isPlaying,
     nextTrack,
+    pauseCurrent,
+    playCurrent,
     prevTrack,
     seekToSeconds,
     stopRadio,
-    togglePlayPause,
+    syncMediaSessionPosition,
   ]);
 
   const applyPendingSeekToElement = useCallback(
@@ -2093,8 +2196,13 @@ export function PlayerProvider({
       }
 
       const xfadeSec = crossfadeSecondsRef.current;
+      const isHidden =
+        typeof document !== 'undefined' &&
+        document.visibilityState === 'hidden';
       if (
         xfadeSec > 0 &&
+        !platformCaps.backgroundAudioContextRisk &&
+        !isHidden &&
         !crossfadeInProgressRef.current &&
         !jamSyncActiveRef.current &&
         sleepTimerModeRef.current !== 'end-of-track' &&
@@ -2107,7 +2215,13 @@ export function PlayerProvider({
         }
       }
     },
-    [beginDeckCrossfade, flushPlaybackProgress, recordScrobble, setPositionSec],
+    [
+      beginDeckCrossfade,
+      flushPlaybackProgress,
+      platformCaps.backgroundAudioContextRisk,
+      recordScrobble,
+      setPositionSec,
+    ],
   );
 
   const handleDeckEnded = useCallback(
@@ -2156,6 +2270,31 @@ export function PlayerProvider({
       }
 
       const nextQueued = getCurrentQueueItem(advanceRes.state);
+      const isBackgroundOrIos =
+        platformCaps.backgroundAudioContextRisk ||
+        (typeof document !== 'undefined' &&
+          document.visibilityState === 'hidden');
+
+      if (nextQueued && isBackgroundOrIos) {
+        // On iOS Safari/PWA or when backgrounded, switching to a second <audio> element
+        // fails without a foreground gesture. Reuse the active element synchronously inside `ended`.
+        const nextUrl = buildTrackStreamUrl(
+          nextQueued.track.id,
+          streamFormatRef.current,
+        );
+        const nextLoadKey = `${nextQueued.queueItemId}:${nextUrl}`;
+        deckLoadedKeysRef.current[deckIndex] = nextLoadKey;
+        el.src = nextUrl;
+        el.load();
+        setPositionSec(0);
+        setQueue(advanceRes.state);
+        setIsPlaying(true);
+        void el.play().catch(() => {
+          setIsPlaying(false);
+        });
+        return;
+      }
+
       const standbyIdx = getStandbyDeckIndex(deckIndex);
       const standbyEl = getDeckElement(standbyIdx);
 
@@ -2189,6 +2328,7 @@ export function PlayerProvider({
       flushPlaybackProgress,
       getDeckElement,
       getStandbyDeckIndex,
+      platformCaps.backgroundAudioContextRisk,
       pushToast,
       recordScrobble,
       setPositionSec,
@@ -2200,6 +2340,7 @@ export function PlayerProvider({
     <audio
       ref={deckIndex === 0 ? deck0Ref : deck1Ref}
       preload="auto"
+      playsInline
       className="hidden"
       onTimeUpdate={(e) => {
         handleDeckTimeUpdate(deckIndex, e.currentTarget);
@@ -2212,21 +2353,24 @@ export function PlayerProvider({
           setDurationSec(Math.max(1, Math.round(el.duration)));
         }
         applyPendingSeekToElement(el);
+        syncMediaSessionPosition(el);
       }}
       onCanPlay={(e) => {
         if (deckIndex !== activeDeckIndexRef.current) return;
         if (activeRadioStationRef.current) return;
         applyPendingSeekToElement(e.currentTarget);
       }}
-      onPlay={() => {
+      onPlay={(e) => {
         if (deckIndex !== activeDeckIndexRef.current) return;
         setIsPlaying(true);
+        syncMediaSessionPosition(e.currentTarget);
       }}
       onPause={(e) => {
         if (deckIndex !== activeDeckIndexRef.current) return;
         if (crossfadeInProgressRef.current) return;
         setIsPlaying(false);
         if (activeRadioStationRef.current) return;
+        syncMediaSessionPosition(e.currentTarget);
         const cur = currentItemRef.current;
         if (cur && !jamSyncActiveRef.current) {
           const posMs = Math.max(

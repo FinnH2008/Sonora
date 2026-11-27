@@ -27,13 +27,15 @@ Before implementing real-time Web Audio API effect presets in `@sonora/web`, we 
 
 To ensure Sonora **never fails silently** on iOS / iPadOS devices:
 
-1. **Platform & Visibility Detection (`detectAudioPlatformCapabilities` in `@sonora/web`)**:
-   - Detects iOS/iPadOS WebKit (`isIosWebKit`) and standalone Home Screen PWA mode (`isStandalonePwa`).
-   - Listens to `document.addEventListener('visibilitychange')`.
-2. **Foreground-Only Effects Fallback**:
-   - When `iOS Lock-Screen Fallback` is enabled (default `Auto`), locking the screen or backgrounding the app on iOS WebKit automatically engages click-free bypass to the dry signal path and keeps `HTMLMediaElement` playback properties (`playbackRate` and `preservesPitch`) active directly on the media element.
-3. **Explicit In-App Notice**:
-   - The **Audio FX** panel displays a clear, permanent compatibility notice explaining that iOS WebKit suspends `AudioContext` DSP graphs when the screen locks in an installed PWA and that foreground-only fallback prevents silent playback drops.
+1. **Lazy Web Audio Graph Attachment (`WebAudioEffectsController` + `PlayerContext`)**:
+   - Sonora keeps `<audio playsInline>` on the direct CoreAudio media path without calling `createMediaElementSource()` as long as DSP effects (`presetId === 'off'`), 10-band EQ, and ReplayGain are disabled.
+   - `AudioContext` is lazily created only when the user actively enables DSP/EQ/ReplayGain, and `resumeOnGesture()` handles both `'suspended'` and iOS WebKit's `'interrupted'` state when returning to the foreground.
+2. **Single-Element Lock-Screen Track Transitions**:
+   - On iOS WebKit (and whenever `document.visibilityState === 'hidden'`), Sonora avoids preloading or switching to a second `<audio>` deck and instead reuses the active `<audio>` element synchronously inside `ended`, keeping the iOS audio session alive across tracks.
+3. **Complete `navigator.mediaSession` Integration**:
+   - Explicit `play` and `pause` handlers (never toggled), `previoustrack`, `nexttrack`, `seekbackward`, `seekforward`, `seekto`, `setPositionState()`, and absolute cover artwork URLs.
+4. **Platform & Visibility Detection + Foreground-Only Effects Fallback**:
+   - Detects iOS/iPadOS WebKit (`isIosWebKit`) and standalone Home Screen PWA mode (`isStandalonePwa`), listens to `visibilitychange`, and displays a clear in-app notice in **Klang & EQ** when DSP is enabled on iOS.
 
 ---
 

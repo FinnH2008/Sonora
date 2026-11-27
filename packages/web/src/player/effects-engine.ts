@@ -1922,14 +1922,19 @@ export class WebAudioEffectsController {
     }
   }
 
+  public hasInitializedGraph(): boolean {
+    return this.ctx !== null;
+  }
+
   public async resumeOnGesture(): Promise<void> {
     if (this.idleSuspendTimer) {
       clearTimeout(this.idleSuspendTimer);
       this.idleSuspendTimer = null;
     }
-    const ctx = this.ensureGraph();
+    const ctx = this.ctx;
     if (!ctx) return;
-    if (ctx.state === 'suspended') {
+    const state = ctx.state as string;
+    if (state === 'suspended' || state === 'interrupted') {
       try {
         await ctx.resume();
       } catch {
@@ -1967,6 +1972,17 @@ export class WebAudioEffectsController {
           spec.preservesPitch,
         );
       }
+    }
+
+    const requiresDspGraph =
+      !spec.bypassed ||
+      spec.tenBandEq.enabled ||
+      Math.abs(spec.replayGainLinear - 1) > 0.005;
+
+    // Keep native <audio> uncaptured until DSP/EQ/ReplayGain is actually needed
+    // so iOS Safari/PWA lock-screen background playback stays rock-solid.
+    if (!this.ctx && !requiresDspGraph) {
+      return spec;
     }
 
     const ctx = this.ensureGraph();

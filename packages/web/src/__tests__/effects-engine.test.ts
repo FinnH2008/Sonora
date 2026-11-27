@@ -667,4 +667,142 @@ describe('Web Audio Effect Presets & OfflineAudioContext DSP Engine', () => {
       }
     }
   });
+
+  it('keeps AudioContext uninitialized when DSP/EQ/ReplayGain are off and resumes iOS interrupted state', async () => {
+    const originalWindow = (globalThis as { window?: unknown }).window;
+    let ctxCreations = 0;
+    let resumeCalls = 0;
+    const fakeState: { current: string } = { current: 'interrupted' };
+
+    const makeGain = () => ({
+      gain: {
+        value: 1,
+        setTargetAtTime: () => {},
+        cancelScheduledValues: () => {},
+      },
+      connect: () => {},
+      disconnect: () => {},
+    });
+    const makeFilter = () => ({
+      type: 'peaking',
+      frequency: { value: 1000, setTargetAtTime: () => {} },
+      Q: { value: 1, setTargetAtTime: () => {} },
+      gain: { value: 0, setTargetAtTime: () => {} },
+      connect: () => {},
+      disconnect: () => {},
+    });
+
+    const fakeCtx = {
+      get state() {
+        return fakeState.current;
+      },
+      currentTime: 0,
+      sampleRate: 44100,
+      destination: {},
+      resume: () => {
+        resumeCalls += 1;
+        fakeState.current = 'running';
+        return Promise.resolve();
+      },
+      suspend: () => Promise.resolve(),
+      createGain: makeGain,
+      createBiquadFilter: makeFilter,
+      createDelay: () => ({
+        delayTime: { value: 0, setTargetAtTime: () => {} },
+        connect: () => {},
+      }),
+      createConvolver: () => ({ buffer: null, connect: () => {} }),
+      createWaveShaper: () => ({
+        curve: null,
+        oversample: 'none',
+        connect: () => {},
+      }),
+      createDynamicsCompressor: () => ({
+        threshold: { value: 0, setTargetAtTime: () => {} },
+        knee: { value: 0, setTargetAtTime: () => {} },
+        ratio: { value: 1, setTargetAtTime: () => {} },
+        attack: { value: 0, setTargetAtTime: () => {} },
+        release: { value: 0, setTargetAtTime: () => {} },
+        connect: () => {},
+      }),
+      createStereoPanner: () => ({
+        pan: { value: 0, setTargetAtTime: () => {} },
+        connect: () => {},
+      }),
+      createAnalyser: () => ({
+        fftSize: 1024,
+        frequencyBinCount: 512,
+        smoothingTimeConstant: 0.72,
+        connect: () => {},
+        getByteFrequencyData: () => {},
+        getByteTimeDomainData: () => {},
+      }),
+      createBuffer: (_channels: number, length: number) => {
+        const buf = new Float32Array(length);
+        return { getChannelData: () => buf };
+      },
+      createBufferSource: () => ({
+        buffer: null,
+        loop: false,
+        connect: () => {},
+        start: () => {},
+      }),
+      createOscillator: () => ({
+        type: 'sine',
+        frequency: { value: 0.25, setTargetAtTime: () => {} },
+        connect: () => {},
+        start: () => {},
+      }),
+      createMediaElementSource: () => ({ connect: () => {} }),
+    };
+
+    try {
+      (globalThis as { window?: unknown }).window = {
+        AudioContext: function LazySpyAudioContext() {
+          ctxCreations += 1;
+          return fakeCtx;
+        },
+      };
+
+      const controller = new WebAudioEffectsController();
+      const deck = {
+        playbackRate: 1,
+        preservesPitch: true,
+      } as HTMLAudioElement;
+      const offDef = getBuiltInAudioPresetEntry('off').defaultDefinition;
+
+      // With DSP, EQ, and ReplayGain off, AudioContext must stay uninitialized for iOS background playback
+      controller.applyPreset(
+        offDef,
+        { intensity: 1, bypass: false, masterVolume: 0.9 },
+        [deck],
+      );
+      await controller.resumeOnGesture();
+      expect(ctxCreations).toBe(0);
+      expect(controller.hasInitializedGraph()).toBe(false);
+      expect(controller.getAudioContextState()).toBe('uninitialized');
+
+      // Enabling a DSP preset lazily initializes AudioContext
+      const slowedDef =
+        getBuiltInAudioPresetEntry('slowed-reverb').defaultDefinition;
+      controller.applyPreset(
+        slowedDef,
+        { intensity: 0.8, bypass: false, masterVolume: 0.9 },
+        [deck],
+      );
+      expect(ctxCreations).toBe(1);
+      expect(controller.hasInitializedGraph()).toBe(true);
+
+      // Resuming handles iOS WebKit's 'interrupted' state
+      await controller.resumeOnGesture();
+      expect(resumeCalls).toBe(1);
+      expect(controller.getAudioContextState()).toBe('running');
+    } finally {
+      if (originalWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = originalWindow;
+      }
+    }
+  });
 });
