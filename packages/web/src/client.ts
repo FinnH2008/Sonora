@@ -549,6 +549,8 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       genreId?: string | undefined;
       libraryId?: string | undefined;
       codec?: AudioCodec | undefined;
+      quality?: 'lossless' | 'hires' | undefined;
+      favoritesOnly?: boolean | undefined;
       q?: string | undefined;
       sortBy?: CatalogSortBy | undefined;
     }): Promise<PaginatedResponse<Track>> {
@@ -560,6 +562,8 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
         genreId: params?.genreId,
         libraryId: params?.libraryId,
         codec: params?.codec,
+        quality: params?.quality,
+        favoritesOnly: params?.favoritesOnly ? 'true' : undefined,
         q: params?.q,
         sortBy: params?.sortBy,
       });

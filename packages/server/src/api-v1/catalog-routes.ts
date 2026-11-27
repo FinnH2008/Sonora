@@ -473,22 +473,30 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
       );
       const offset = parseSqlOffsetCursor(parsed.data.cursor);
       const limit = parsed.data.limit;
-      const rows = repos.catalog.listActiveTracks({
+      const filterOpts = {
         albumId: parsed.data.albumId,
         artistId: parsed.data.artistId,
         genreId: parsed.data.genreId,
         libraryId: parsed.data.libraryId,
         allowedLibraryIds,
         codec: parsed.data.codec,
+        quality: parsed.data.quality,
+        favoritesOnly: parsed.data.favoritesOnly,
+        userId: authCtx.user.id,
         q: parsed.data.q,
         sortBy: parsed.data.sortBy,
+      };
+      const rows = repos.catalog.listActiveTracks({
+        ...filterOpts,
         limit: limit + 1,
         offset,
       });
+      const total = repos.catalog.countFilteredActiveTracks(filterOpts);
 
-      return reply
-        .status(200)
-        .send(buildOffsetPaginatedResult(rows, offset, limit));
+      return reply.status(200).send({
+        ...buildOffsetPaginatedResult(rows, offset, limit),
+        total,
+      });
     },
   );
 

@@ -2,10 +2,12 @@ import type {
   Album,
   Artist,
   AudioCodec,
+  CatalogSortBy,
   FavoriteEntityType,
   Playlist,
   Track,
 } from '@sonora/core';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import {
   lazy,
   Suspense,
@@ -181,7 +183,56 @@ export function TitlesView({
     setVisibleCount(PAGE_SIZE);
   };
 
-  const visibleTracks = useMemo(() => {
+  const serverSortBy: CatalogSortBy | null =
+    sortKey === 'title'
+      ? 'alphabetical'
+      : sortKey === 'quality'
+        ? 'quality'
+        : sortKey === 'album'
+          ? 'default'
+          : null;
+  const useServerPaging =
+    tab === 'all' && qualityFilter !== 'offline' && serverSortBy !== null;
+
+  const serverTracksQuery = useInfiniteQuery({
+    queryKey: [
+      'catalog',
+      'tracks',
+      'sql-paged',
+      libraryId ?? 'all',
+      selectedCodec,
+      qualityFilter,
+      deferredQuery.trim(),
+      serverSortBy ?? 'default',
+    ],
+    initialPageParam: undefined as string | undefined,
+    enabled: useServerPaging,
+    queryFn: ({ pageParam }) =>
+      sonoraApi.listTracks({
+        libraryId,
+        cursor: pageParam,
+        limit: PAGE_SIZE,
+        codec: selectedCodec === 'all' ? undefined : selectedCodec,
+        quality:
+          qualityFilter === 'lossless' || qualityFilter === 'hires'
+            ? qualityFilter
+            : undefined,
+        favoritesOnly: qualityFilter === 'favorites' ? true : undefined,
+        q: deferredQuery.trim() || undefined,
+        sortBy: serverSortBy ?? 'default',
+      }),
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+  });
+
+  const serverTracks = useMemo(
+    () => serverTracksQuery.data?.pages.flatMap((p) => p.items) ?? [],
+    [serverTracksQuery.data],
+  );
+  const serverTotal =
+    serverTracksQuery.data?.pages[0]?.total ?? serverTracks.length;
+
+  const localVisibleTracks = useMemo(() => {
+    if (useServerPaging) return [];
     const scoped = tracks.filter((t) => {
       if (selectedCodec !== 'all' && t.codec !== selectedCodec) return false;
       if (qualityFilter === 'lossless') return isTrackLossless(t);
@@ -196,6 +247,7 @@ export function TitlesView({
       metaByTrackId,
     );
   }, [
+    useServerPaging,
     tracks,
     selectedCodec,
     qualityFilter,
@@ -205,7 +257,14 @@ export function TitlesView({
     sortKey,
     metaByTrackId,
   ]);
-  const shown = visibleTracks.slice(0, visibleCount);
+
+  const visibleTracks = useServerPaging ? serverTracks : localVisibleTracks;
+  const shown = useServerPaging
+    ? serverTracks
+    : localVisibleTracks.slice(0, visibleCount);
+  const totalMatchingCount = useServerPaging
+    ? serverTotal
+    : localVisibleTracks.length;
 
   return (
     <div className="space-y-6">
@@ -215,8 +274,8 @@ export function TitlesView({
           <p className="sn-text-secondary text-xs mt-0.5">
             {tab === 'all'
               ? hasActiveFilters
-                ? `${String(visibleTracks.length)} von ${String(tracks.length)} Titeln`
-                : `${String(tracks.length)} Titel in der Mediathek`
+                ? `${String(totalMatchingCount)} Treffer`
+                : `${String(totalMatchingCount || tracks.length)} Titel in der Mediathek`
               : `${String(favoriteTracks.length)} gespeicherte Titel`}
           </p>
         </div>
@@ -496,7 +555,23 @@ export function TitlesView({
                   );
                 })}
               </List>
-              {visibleCount < visibleTracks.length ? (
+              {useServerPaging ? (
+                serverTracksQuery.hasNextPage ? (
+                  <div className="flex justify-center">
+                    <Button
+                      variant="secondary"
+                      disabled={serverTracksQuery.isFetchingNextPage}
+                      onClick={() => {
+                        void serverTracksQuery.fetchNextPage();
+                      }}
+                    >
+                      {serverTracksQuery.isFetchingNextPage
+                        ? 'Lade weitere Titel…'
+                        : `Mehr laden (${String(Math.max(0, totalMatchingCount - shown.length))} weitere)`}
+                    </Button>
+                  </div>
+                ) : null
+              ) : visibleCount < visibleTracks.length ? (
                 <div className="flex justify-center">
                   <Button
                     variant="secondary"

@@ -1816,6 +1816,23 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         params.push(options.codec);
       }
 
+      if (options?.quality === 'lossless') {
+        whereClauses.push(
+          "(t.codec IN ('flac', 'wav') OR UPPER(t.container) IN ('ALAC', 'DSF', 'DFF', 'DSD'))",
+        );
+      } else if (options?.quality === 'hires') {
+        whereClauses.push(
+          "((t.codec IN ('flac', 'wav') OR UPPER(t.container) IN ('ALAC', 'DSF', 'DFF', 'DSD')) AND (COALESCE(t.sample_rate_hz, 0) > 48000 OR COALESCE(t.bits_per_sample, 0) >= 24 OR UPPER(t.container) IN ('DSF', 'DFF', 'DSD')))",
+        );
+      }
+
+      if (options?.favoritesOnly && options.userId) {
+        whereClauses.push(
+          "EXISTS (SELECT 1 FROM favorites f WHERE f.user_id = ? AND f.entity_type = 'track' AND f.entity_id = t.id)",
+        );
+        params.push(options.userId);
+      }
+
       const scopeFrag = buildTrackScopeFilterFragment('t', options);
       if (scopeFrag.sql) {
         whereClauses.push(scopeFrag.sql.slice(' AND '.length));
@@ -1882,6 +1899,86 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         )
         .all(...params);
       return rows.map(mapTrackRow);
+    },
+
+    countFilteredActiveTracks(options?: TrackListFilterOptions): number {
+      const params: Array<string | number> = [];
+      const whereClauses: string[] = [
+        't.deleted_at IS NULL',
+        'l.is_enabled = 1',
+      ];
+      const allowedFrag = buildAllowedLibrariesFragment(
+        't.library_id',
+        options?.allowedLibraryIds,
+      );
+      if (allowedFrag.sql) {
+        whereClauses.push(allowedFrag.sql.slice(' AND '.length));
+        params.push(...allowedFrag.params);
+      }
+      if (options?.libraryId) {
+        whereClauses.push('t.library_id = ?');
+        params.push(options.libraryId);
+      }
+      if (options?.albumId) {
+        whereClauses.push('t.album_id = ?');
+        params.push(options.albumId);
+      }
+      if (options?.artistId) {
+        whereClauses.push(
+          `(t.primary_artist_id = ? OR EXISTS (SELECT 1 FROM track_artists ta WHERE ta.track_id = t.id AND ta.artist_id = ?))`,
+        );
+        params.push(options.artistId, options.artistId);
+      }
+      if (options?.genreId) {
+        whereClauses.push(
+          `EXISTS (SELECT 1 FROM track_genres tg JOIN genres g ON g.id = tg.genre_id WHERE tg.track_id = t.id AND (g.id = ? OR LOWER(g.name) = LOWER(?)))`,
+        );
+        params.push(options.genreId, options.genreId);
+      }
+      if (options?.codec !== undefined) {
+        whereClauses.push('t.codec = ?');
+        params.push(options.codec);
+      }
+      if (options?.quality === 'lossless') {
+        whereClauses.push(
+          "(t.codec IN ('flac', 'wav') OR UPPER(t.container) IN ('ALAC', 'DSF', 'DFF', 'DSD'))",
+        );
+      } else if (options?.quality === 'hires') {
+        whereClauses.push(
+          "((t.codec IN ('flac', 'wav') OR UPPER(t.container) IN ('ALAC', 'DSF', 'DFF', 'DSD')) AND (COALESCE(t.sample_rate_hz, 0) > 48000 OR COALESCE(t.bits_per_sample, 0) >= 24 OR UPPER(t.container) IN ('DSF', 'DFF', 'DSD')))",
+        );
+      }
+      if (options?.favoritesOnly && options.userId) {
+        whereClauses.push(
+          "EXISTS (SELECT 1 FROM favorites f WHERE f.user_id = ? AND f.entity_type = 'track' AND f.entity_id = t.id)",
+        );
+        params.push(options.userId);
+      }
+      const scopeFrag = buildTrackScopeFilterFragment('t', options);
+      if (scopeFrag.sql) {
+        whereClauses.push(scopeFrag.sql.slice(' AND '.length));
+        params.push(...scopeFrag.params);
+      }
+      const rawQ = options?.q?.trim();
+      if (rawQ) {
+        const ftsQuery = buildFtsPrefixQuery(rawQ);
+        if (!ftsQuery) {
+          return 0;
+        }
+        whereClauses.push(
+          't.id IN (SELECT track_id FROM tracks_fts WHERE tracks_fts MATCH ?)',
+        );
+        params.push(ftsQuery);
+      }
+      const row = db
+        .prepare<Array<string | number>, { total: number }>(
+          `SELECT COUNT(*) AS total
+           FROM tracks t
+           JOIN libraries l ON l.id = t.library_id
+           WHERE ${whereClauses.join(' AND ')}`,
+        )
+        .get(...params);
+      return row?.total ?? 0;
     },
 
     listTracksForLibrary(libraryId: string, includeDeleted = false): Track[] {

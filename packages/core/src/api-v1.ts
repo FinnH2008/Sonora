@@ -128,6 +128,11 @@ export const TracksListQuerySchema = CursorPaginationQuerySchema.extend({
   libraryId: z.string().trim().min(1).optional(),
   q: z.string().trim().max(200).optional(),
   codec: AudioCodecSchema.optional(),
+  quality: z.enum(['lossless', 'hires']).optional(),
+  favoritesOnly: z
+    .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])
+    .transform((v) => v === true || v === 'true' || v === '1')
+    .optional(),
   sortBy: CatalogSortBySchema.optional().default('default'),
 });
 export type TracksListQuery = z.infer<typeof TracksListQuerySchema>;
@@ -135,6 +140,7 @@ export type TracksListQuery = z.infer<typeof TracksListQuerySchema>;
 export interface PaginatedResponse<T> {
   items: T[];
   nextCursor: string | null;
+  total?: number | undefined;
 }
 
 export const GenreSummarySchema = GenreSchema.extend({

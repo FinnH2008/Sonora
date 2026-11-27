@@ -860,6 +860,9 @@ export interface TrackListFilterOptions extends CatalogScopeFilterOptions {
   genreId?: string | undefined;
   q?: string | undefined;
   codec?: AudioCodec | undefined;
+  quality?: 'lossless' | 'hires' | undefined;
+  favoritesOnly?: boolean | undefined;
+  userId?: string | undefined;
   sortBy?: ExtendedCatalogSortBy | undefined;
   limit?: number | undefined;
   offset?: number | undefined;
