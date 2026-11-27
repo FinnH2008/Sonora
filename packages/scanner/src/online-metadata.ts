@@ -1,9 +1,14 @@
+import dns from 'node:dns/promises';
+import net from 'node:net';
 import {
   type AlbumReleaseType,
+  isCloudMetadataHost,
+  isPrivateOrReservedIpAddress,
   NotFoundError,
   type OnlineAlbumCandidate,
   type OnlineArtistCandidate,
   validateExternalServiceUrl,
+  ValidationError,
 } from '@sonora/core';
 
 export const DEFAULT_MUSICBRAINZ_BASE_URL = 'https://musicbrainz.org';
@@ -15,7 +20,7 @@ export const SONORA_METADATA_USER_AGENT =
 
 const REQUEST_TIMEOUT_MS = 8_000;
 const DEFAULT_MIN_INTERVAL_MS = 1_100;
-const MAX_COVER_IMAGE_BYTES = 10 * 1024 * 1024;
+const MAX_COVER_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_REDIRECT_HOPS = 6;
 
 export interface OnlineCoverArtResult {
@@ -390,15 +395,104 @@ export function createOnlineMetadataClient(
     }
   }
 
+  const skipDnsLookup = options.fetchImpl !== undefined;
+
+  async function validateAndResolveMetadataUrl(
+    rawUrl: string,
+    label: string,
+  ): Promise<string> {
+    const validated = validateExternalServiceUrl(rawUrl, { label });
+    if (skipDnsLookup) {
+      return validated;
+    }
+    const parsed = new URL(validated);
+    const bareHost = parsed.hostname.replace(/^\[|\]$/g, '');
+    if (net.isIP(bareHost) !== 0) {
+      return validated;
+    }
+    let records: Array<{ address: string; family: number }>;
+    try {
+      records = await Promise.race([
+        dns.lookup(bareHost, { all: true, verbatim: true }),
+        new Promise<never>((_, reject) => {
+          const timer = setTimeout(
+            () => reject(new Error('DNS lookup timeout')),
+            4_000,
+          );
+          timer.unref();
+        }),
+      ]);
+    } catch {
+      throw new ValidationError(`${label} hostname could not be resolved`);
+    }
+    for (const record of records) {
+      if (isCloudMetadataHost(record.address)) {
+        throw new ValidationError(
+          `${label} resolved to a restricted link-local or metadata address`,
+        );
+      }
+      if (isPrivateOrReservedIpAddress(record.address)) {
+        throw new ValidationError(
+          `${label} resolved to a restricted private or loopback network address`,
+        );
+      }
+    }
+    return validated;
+  }
+
+  async function readResponseBytesCapped(
+    response: Response,
+    maxBytes: number,
+  ): Promise<Uint8Array | null> {
+    const declaredLen = Number(response.headers.get('content-length') ?? 0);
+    if (Number.isFinite(declaredLen) && declaredLen > maxBytes) {
+      await response.body?.cancel().catch(() => undefined);
+      return null;
+    }
+    if (!response.body) {
+      const buf = new Uint8Array(await response.arrayBuffer());
+      return buf.byteLength > 0 && buf.byteLength <= maxBytes ? buf : null;
+    }
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value && value.byteLength > 0) {
+          total += value.byteLength;
+          if (total > maxBytes) {
+            await reader.cancel().catch(() => undefined);
+            return null;
+          }
+          chunks.push(value);
+        }
+      }
+    } catch {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    if (total === 0) return null;
+    const out = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      out.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return out;
+  }
+
   async function ssrfSafeFetch(
     rawUrl: string,
     acceptHeader: string,
     signal?: AbortSignal,
     rateLimitMusicBrainz = false,
   ): Promise<Response | null> {
-    let currentUrl = validateExternalServiceUrl(rawUrl, {
-      label: 'Online Metadata URL',
-    });
+    let currentUrl = await validateAndResolveMetadataUrl(
+      rawUrl,
+      'Online Metadata URL',
+    );
 
     for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop += 1) {
       if (signal?.aborted) {
@@ -433,14 +527,16 @@ export function createOnlineMetadataClient(
         response.status === 307 ||
         response.status === 308
       ) {
+        await response.body?.cancel().catch(() => undefined);
         const location = response.headers.get('location');
         if (!location) {
           return null;
         }
         const resolved = new URL(location, currentUrl).toString();
-        currentUrl = validateExternalServiceUrl(resolved, {
-          label: 'Online Metadata Redirect URL',
-        });
+        currentUrl = await validateAndResolveMetadataUrl(
+          resolved,
+          'Online Metadata Redirect URL',
+        );
         continue;
       }
 
@@ -526,15 +622,11 @@ export function createOnlineMetadataClient(
         if (!response || !response.ok) {
           continue;
         }
-        const declaredLen = Number(response.headers.get('content-length') ?? 0);
-        if (
-          Number.isFinite(declaredLen) &&
-          declaredLen > MAX_COVER_IMAGE_BYTES
-        ) {
-          continue;
-        }
-        const buf = new Uint8Array(await response.arrayBuffer());
-        if (buf.byteLength === 0 || buf.byteLength > MAX_COVER_IMAGE_BYTES) {
+        const buf = await readResponseBytesCapped(
+          response,
+          MAX_COVER_IMAGE_BYTES,
+        );
+        if (!buf) {
           continue;
         }
         const ext = detectImageExtFromBytes(buf);
@@ -960,17 +1052,11 @@ export function createOnlineMetadataClient(
           if (!response || !response.ok) {
             continue;
           }
-          const declaredLen = Number(
-            response.headers.get('content-length') ?? 0,
+          const buf = await readResponseBytesCapped(
+            response,
+            MAX_COVER_IMAGE_BYTES,
           );
-          if (
-            Number.isFinite(declaredLen) &&
-            declaredLen > MAX_COVER_IMAGE_BYTES
-          ) {
-            continue;
-          }
-          const buf = new Uint8Array(await response.arrayBuffer());
-          if (buf.byteLength === 0 || buf.byteLength > MAX_COVER_IMAGE_BYTES) {
+          if (!buf) {
             continue;
           }
           const ext = detectImageExtFromBytes(buf);
@@ -1079,28 +1165,34 @@ export function createOnlineMetadataClient(
       imageUrl: string,
       signal?: AbortSignal,
     ): Promise<OnlineCoverArtResult | null> {
-      const response = await ssrfSafeFetch(
-        imageUrl,
-        'image/jpeg, image/png, image/webp',
-        signal,
-        false,
-      );
-      if (!response || !response.ok) {
+      try {
+        const response = await ssrfSafeFetch(
+          imageUrl,
+          'image/jpeg, image/png, image/webp',
+          signal,
+          false,
+        );
+        if (!response || !response.ok) {
+          return null;
+        }
+        const buf = await readResponseBytesCapped(
+          response,
+          MAX_COVER_IMAGE_BYTES,
+        );
+        if (!buf) {
+          return null;
+        }
+        const ext = detectImageExtFromBytes(buf);
+        if (!ext) {
+          return null;
+        }
+        return { imageBytes: buf, ext };
+      } catch (err) {
+        if (err instanceof ValidationError) {
+          throw err;
+        }
         return null;
       }
-      const declaredLen = Number(response.headers.get('content-length') ?? 0);
-      if (Number.isFinite(declaredLen) && declaredLen > MAX_COVER_IMAGE_BYTES) {
-        return null;
-      }
-      const buf = new Uint8Array(await response.arrayBuffer());
-      if (buf.byteLength === 0 || buf.byteLength > MAX_COVER_IMAGE_BYTES) {
-        return null;
-      }
-      const ext = detectImageExtFromBytes(buf);
-      if (!ext) {
-        return null;
-      }
-      return { imageBytes: buf, ext };
     },
   };
 }

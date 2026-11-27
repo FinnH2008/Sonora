@@ -1,13 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { ForbiddenError, NotFoundError, type Track } from '@sonora/core';
 import {
-  resolveAudioContentType,
-  verifySafeLibraryFilePath,
-} from '../stream.js';
+  ForbiddenError,
+  NotFoundError,
+  RateLimitError,
+  type Track,
+  ValidationError,
+} from '@sonora/core';
+import { resolveAudioContentType } from '../stream.js';
 import {
   buildContentDispositionAttachment,
   createStreamingZipArchive,
+  MAX_ZIP_FILES,
   sanitizeArchiveFilename,
   type ZipFileEntry,
 } from '../zip-stream.js';
@@ -17,11 +21,45 @@ import {
   resolveAllowedLibraries,
 } from './shared.js';
 
-function buildUniqueArchiveEntries(
+const MAX_CONCURRENT_ZIP_DOWNLOADS = 4;
+
+async function verifySafeLibraryFilePathAsync(
+  filePath: string,
+  libraryRootPath: string,
+): Promise<string> {
+  let realLibraryRoot: string;
+  try {
+    realLibraryRoot = await fs.promises.realpath(libraryRootPath);
+  } catch {
+    throw new ForbiddenError('Bibliotheks-Stammverzeichnis nicht zugänglich');
+  }
+  const candidate = path.isAbsolute(filePath)
+    ? filePath
+    : path.resolve(realLibraryRoot, filePath);
+  let realFile: string;
+  try {
+    realFile = await fs.promises.realpath(candidate);
+  } catch {
+    throw new NotFoundError('Audiodatei auf dem Datenträger nicht gefunden');
+  }
+  const rel = path.relative(realLibraryRoot, realFile);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+    throw new ForbiddenError('Dateipfad liegt außerhalb der Bibliothek');
+  }
+  return realFile;
+}
+
+async function buildUniqueArchiveEntriesAsync(
   repos: ApiV1RouteContext['repos'],
   tracks: readonly Track[],
   allowedLibraryIds: string[] | null,
-): ZipFileEntry[] {
+): Promise<ZipFileEntry[]> {
+  if (tracks.length > MAX_ZIP_FILES) {
+    throw new ValidationError(
+      `Maximal ${String(MAX_ZIP_FILES)} Dateien pro ZIP-Download erlaubt`,
+    );
+  }
+
   const entries: ZipFileEntry[] = [];
   const usedNames = new Set<string>();
   const libraryRoots = new Map<string, string>();
@@ -41,8 +79,8 @@ function buildUniqueArchiveEntries(
     let safePath: string;
     let stat: fs.Stats;
     try {
-      safePath = verifySafeLibraryFilePath(track.filePath, rootPath);
-      stat = fs.statSync(safePath);
+      safePath = await verifySafeLibraryFilePathAsync(track.filePath, rootPath);
+      stat = await fs.promises.stat(safePath);
       if (!stat.isFile()) continue;
     } catch {
       continue;
@@ -74,6 +112,21 @@ function buildUniqueArchiveEntries(
 
 export function registerDownloadRoutes(ctx: ApiV1RouteContext): void {
   const { app, repos, authenticateRequest, requireAuth } = ctx;
+  let activeZipDownloads = 0;
+
+  function acquireZipSlot(onDone: { released?: boolean }): () => void {
+    if (activeZipDownloads >= MAX_CONCURRENT_ZIP_DOWNLOADS) {
+      throw new RateLimitError(
+        'Zu viele gleichzeitige ZIP-Downloads aktiv — bitte einen Moment warten.',
+      );
+    }
+    activeZipDownloads += 1;
+    return () => {
+      if (onDone.released) return;
+      onDone.released = true;
+      activeZipDownloads = Math.max(0, activeZipDownloads - 1);
+    };
+  }
 
   app.get<{ Params: { id: string } }>(
     '/api/v1/tracks/:id/download',
@@ -81,20 +134,27 @@ export function registerDownloadRoutes(ctx: ApiV1RouteContext): void {
     async (request, reply) => {
       const authCtx = authenticateRequest(request);
       const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
-      const track = repos.catalog.getTrackById(request.params.id);
+      const track = repos.catalog.getActiveEnabledTrackById(request.params.id);
       assertTrackLibraryAccess(allowedLibraryIds, track.libraryId);
 
       const library = repos.libraries.getLibraryById(track.libraryId);
-      const safePath = verifySafeLibraryFilePath(
+      const safePath = await verifySafeLibraryFilePathAsync(
         track.filePath,
         library.rootPath,
       );
-      if (!fs.existsSync(safePath)) {
+      let stat: fs.Stats;
+      try {
+        stat = await fs.promises.stat(safePath);
+      } catch {
         throw new NotFoundError(
           'Audiodatei auf dem Datenträger nicht gefunden',
         );
       }
-      const stat = fs.statSync(safePath);
+      if (!stat.isFile()) {
+        throw new NotFoundError(
+          'Audiodatei auf dem Datenträger nicht gefunden',
+        );
+      }
       const ext = path.extname(safePath) || '.flac';
       const prefix = track.trackNumber
         ? `${String(track.trackNumber).padStart(2, '0')} - `
@@ -122,30 +182,51 @@ export function registerDownloadRoutes(ctx: ApiV1RouteContext): void {
       const authCtx = authenticateRequest(request);
       const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const album = repos.catalog.getAlbumById(request.params.id);
-      const tracks = repos.catalog.listActiveTracks({
+      const allAlbumTracks = repos.catalog.listActiveTracks({
         albumId: album.id,
-        allowedLibraryIds: allowedLibraryIds ?? undefined,
-        limit: 250,
+        limit: MAX_ZIP_FILES + 1,
         offset: 0,
       });
+      if (allAlbumTracks.length === 0) {
+        throw new NotFoundError('Album enthält keine verfügbaren Titel');
+      }
+      const tracks =
+        allowedLibraryIds === null
+          ? allAlbumTracks
+          : allAlbumTracks.filter((t) =>
+              allowedLibraryIds.includes(t.libraryId),
+            );
+      if (tracks.length === 0) {
+        throw new ForbiddenError('Kein Zugriff auf dieses Album');
+      }
 
-      const entries = buildUniqueArchiveEntries(
-        repos,
-        tracks,
-        allowedLibraryIds,
-      );
-      const zipStream = createStreamingZipArchive(entries);
-      const filename = `${sanitizeArchiveFilename(album.title)}.zip`;
+      const slotState = { released: false };
+      const releaseSlot = acquireZipSlot(slotState);
+      try {
+        const entries = await buildUniqueArchiveEntriesAsync(
+          repos,
+          tracks,
+          allowedLibraryIds,
+        );
+        const zipStream = createStreamingZipArchive(entries);
+        zipStream.once('close', releaseSlot);
+        zipStream.once('end', releaseSlot);
+        zipStream.once('error', releaseSlot);
 
-      reply.header('Content-Type', 'application/zip');
-      reply.header(
-        'Content-Disposition',
-        buildContentDispositionAttachment(filename),
-      );
-      reply.header('X-Content-Type-Options', 'nosniff');
-      reply.header('Cache-Control', 'private, no-store');
+        const filename = `${sanitizeArchiveFilename(album.title)}.zip`;
+        reply.header('Content-Type', 'application/zip');
+        reply.header(
+          'Content-Disposition',
+          buildContentDispositionAttachment(filename),
+        );
+        reply.header('X-Content-Type-Options', 'nosniff');
+        reply.header('Cache-Control', 'private, no-store');
 
-      return reply.send(zipStream);
+        return reply.send(zipStream);
+      } catch (err) {
+        releaseSlot();
+        throw err;
+      }
     },
   );
 
@@ -165,6 +246,11 @@ export function registerDownloadRoutes(ctx: ApiV1RouteContext): void {
       }
 
       const rawEntries = repos.playlists.listEntries(playlist.id);
+      if (rawEntries.length > MAX_ZIP_FILES) {
+        throw new ValidationError(
+          `Maximal ${String(MAX_ZIP_FILES)} Dateien pro ZIP-Download erlaubt`,
+        );
+      }
       const tracksById = repos.catalog.getActiveEnabledTracksByIds(
         rawEntries.map((entry) => entry.trackId),
       );
@@ -175,23 +261,34 @@ export function registerDownloadRoutes(ctx: ApiV1RouteContext): void {
           tracks.push(track);
         }
       }
-      const entries = buildUniqueArchiveEntries(
-        repos,
-        tracks,
-        allowedLibraryIds,
-      );
-      const zipStream = createStreamingZipArchive(entries);
-      const filename = `${sanitizeArchiveFilename(playlist.name)}.zip`;
 
-      reply.header('Content-Type', 'application/zip');
-      reply.header(
-        'Content-Disposition',
-        buildContentDispositionAttachment(filename),
-      );
-      reply.header('X-Content-Type-Options', 'nosniff');
-      reply.header('Cache-Control', 'private, no-store');
+      const slotState = { released: false };
+      const releaseSlot = acquireZipSlot(slotState);
+      try {
+        const entries = await buildUniqueArchiveEntriesAsync(
+          repos,
+          tracks,
+          allowedLibraryIds,
+        );
+        const zipStream = createStreamingZipArchive(entries);
+        zipStream.once('close', releaseSlot);
+        zipStream.once('end', releaseSlot);
+        zipStream.once('error', releaseSlot);
 
-      return reply.send(zipStream);
+        const filename = `${sanitizeArchiveFilename(playlist.name)}.zip`;
+        reply.header('Content-Type', 'application/zip');
+        reply.header(
+          'Content-Disposition',
+          buildContentDispositionAttachment(filename),
+        );
+        reply.header('X-Content-Type-Options', 'nosniff');
+        reply.header('Cache-Control', 'private, no-store');
+
+        return reply.send(zipStream);
+      } catch (err) {
+        releaseSlot();
+        throw err;
+      }
     },
   );
 }

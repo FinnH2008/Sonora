@@ -24,9 +24,28 @@ async function main(): Promise<void> {
     'Interrupted by previous server shutdown',
   );
   const webhookDispatcher = createWebhookDispatcher({ db });
+  const analysisManager = new BackgroundAnalysisManager(repos, {
+    enabled: config.AUDIO_ANALYSIS_ENABLED,
+    throttleMs: config.AUDIO_ANALYSIS_THROTTLE_MS,
+    essentiaBinaryPath: config.ESSENTIA_BINARY_PATH,
+  });
+  let appLogger: { warn: (obj: unknown, msg: string) => void } | null = null;
   const enrichmentManager = new BackgroundEnrichmentManager({
     db,
     coverCacheDir: config.COVER_CACHE_DIR,
+    onLibraryEnriched: () => {
+      if (
+        analysisManager.isEnabled() &&
+        repos.audioFeatures.getCounts().pendingTracks > 0
+      ) {
+        void analysisManager.start().catch((err: unknown) => {
+          appLogger?.warn(
+            { err },
+            'Post-enrichment background audio analysis failed',
+          );
+        });
+      }
+    },
   });
   const scanManager = new BackgroundScanManager(repos, {
     coverCacheDir: config.COVER_CACHE_DIR,
@@ -34,11 +53,6 @@ async function main(): Promise<void> {
     onScanCompleted: (run) => {
       webhookDispatcher.dispatch('scan.completed', { scanRun: run });
     },
-  });
-  const analysisManager = new BackgroundAnalysisManager(repos, {
-    enabled: config.AUDIO_ANALYSIS_ENABLED,
-    throttleMs: config.AUDIO_ANALYSIS_THROTTLE_MS,
-    essentiaBinaryPath: config.ESSENTIA_BINARY_PATH,
   });
 
   const librarySync = new LibrarySyncService({
@@ -58,6 +72,7 @@ async function main(): Promise<void> {
     librarySync,
     webhookDispatcher,
   });
+  appLogger = app.log;
 
   if (appliedMigrations.length > 0) {
     app.log.info(
@@ -187,6 +202,8 @@ async function main(): Promise<void> {
       app.log.error({ err }, 'Error during graceful shutdown');
     } finally {
       await Promise.allSettled([
+        scanManager.shutdown(),
+        analysisManager.shutdown(),
         enrichmentManager.close(),
         webhookDispatcher.close(),
       ]);

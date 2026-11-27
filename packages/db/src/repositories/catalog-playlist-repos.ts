@@ -1728,19 +1728,29 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       newFilePath: string,
       newMtimeMs: number,
     ): Track {
-      const now = nowIso();
-      db.prepare(
-        `UPDATE tracks
-         SET file_path = ?,
-             file_mtime_ms = ?,
-             deleted_at = NULL,
-             updated_at = ?
-         WHERE id = ?`,
-      ).run(newFilePath, newMtimeMs, now, trackId);
-      db.prepare('DELETE FROM track_lyrics_cache WHERE track_id = ?').run(
-        trackId,
-      );
-      syncTrackFts(trackId);
+      const tx = db.transaction(() => {
+        const now = nowIso();
+        db.prepare(
+          `DELETE FROM tracks
+           WHERE id != ?
+             AND deleted_at IS NOT NULL
+             AND file_path = ?
+             AND library_id = (SELECT library_id FROM tracks WHERE id = ?)`,
+        ).run(trackId, newFilePath, trackId);
+        db.prepare(
+          `UPDATE tracks
+           SET file_path = ?,
+               file_mtime_ms = ?,
+               deleted_at = NULL,
+               updated_at = ?
+           WHERE id = ?`,
+        ).run(newFilePath, newMtimeMs, now, trackId);
+        db.prepare('DELETE FROM track_lyrics_cache WHERE track_id = ?').run(
+          trackId,
+        );
+        syncTrackFts(trackId);
+      });
+      tx();
       return this.getTrackById(trackId);
     },
 
@@ -4945,77 +4955,102 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
           filePath: row.file_path,
         }));
 
-      const dupKeys = stmtCache
+      const dupRows = stmtCache
         .prepare<
           [number],
           {
             dup_key: string;
             sample_title: string;
             cnt: number;
+            total_groups: number;
+            id: string;
+            title: string;
+            codec: string;
+            bitrate_kbps: number | null;
+            file_size_bytes: number;
+            file_path: string;
           }
         >(
-          `SELECT
-             LOWER(TRIM(title)) || '|' || COALESCE(primary_artist_id, '') || '|' || CAST(duration_ms / 2000 AS TEXT) AS dup_key,
-             MIN(title) AS sample_title,
-             COUNT(*) AS cnt
-           FROM tracks
-           WHERE deleted_at IS NULL
-           GROUP BY dup_key
-           HAVING COUNT(*) > 1
-           ORDER BY cnt DESC, sample_title COLLATE NOCASE ASC
-           LIMIT ?`,
+          `WITH keyed AS (
+             SELECT
+               LOWER(TRIM(title)) || '|' || COALESCE(primary_artist_id, '') || '|' || CAST(duration_ms / 2000 AS TEXT) AS dup_key,
+               id, title, codec, bitrate_kbps, file_size_bytes, file_path
+             FROM tracks
+             WHERE deleted_at IS NULL
+           ),
+           grouped AS (
+             SELECT
+               dup_key,
+               MIN(title) AS sample_title,
+               COUNT(*) AS cnt,
+               COUNT(*) OVER () AS total_groups
+             FROM keyed
+             GROUP BY dup_key
+             HAVING COUNT(*) > 1
+             ORDER BY cnt DESC, sample_title COLLATE NOCASE ASC
+             LIMIT ?
+           ),
+           ranked_tracks AS (
+             SELECT
+               g.dup_key,
+               g.sample_title,
+               g.cnt,
+               g.total_groups,
+               k.id,
+               k.title,
+               k.codec,
+               k.bitrate_kbps,
+               k.file_size_bytes,
+               k.file_path,
+               ROW_NUMBER() OVER (PARTITION BY g.dup_key ORDER BY k.file_size_bytes DESC) AS rn
+             FROM grouped g
+             JOIN keyed k ON k.dup_key = g.dup_key
+           )
+           SELECT dup_key, sample_title, cnt, total_groups, id, title, codec, bitrate_kbps, file_size_bytes, file_path
+           FROM ranked_tracks
+           WHERE rn <= 10
+           ORDER BY cnt DESC, sample_title COLLATE NOCASE ASC, rn ASC`,
         )
         .all(safeLimit);
 
-      const dupTotal =
-        stmtCache
-          .prepare<[], { total: number }>(
-            `SELECT COUNT(*) AS total FROM (
-               SELECT 1
-               FROM tracks
-               WHERE deleted_at IS NULL
-               GROUP BY LOWER(TRIM(title)) || '|' || COALESCE(primary_artist_id, '') || '|' || CAST(duration_ms / 2000 AS TEXT)
-               HAVING COUNT(*) > 1
-             )`,
-          )
-          .get()?.total ?? 0;
-
-      const duplicateGroups = dupKeys.map((grp) => {
-        const tracks = stmtCache
-          .prepare<
-            [string],
-            {
-              id: string;
-              title: string;
-              codec: string;
-              bitrate_kbps: number | null;
-              file_size_bytes: number;
-              file_path: string;
-            }
-          >(
-            `SELECT id, title, codec, bitrate_kbps, file_size_bytes, file_path
-             FROM tracks
-             WHERE deleted_at IS NULL
-               AND (LOWER(TRIM(title)) || '|' || COALESCE(primary_artist_id, '') || '|' || CAST(duration_ms / 2000 AS TEXT)) = ?
-             ORDER BY file_size_bytes DESC
-             LIMIT 10`,
-          )
-          .all(grp.dup_key)
-          .map((t) => ({
-            id: t.id,
-            title: t.title,
-            codec: t.codec,
-            bitrateKbps: t.bitrate_kbps,
-            fileSizeBytes: t.file_size_bytes,
-            filePath: t.file_path,
-          }));
-        return {
-          key: grp.dup_key,
-          title: grp.sample_title,
-          count: grp.cnt,
-          tracks,
-        };
-      });
+      const dupTotal = dupRows[0]?.total_groups ?? 0;
+      const groupMap = new Map<
+        string,
+        {
+          key: string;
+          title: string;
+          count: number;
+          tracks: Array<{
+            id: string;
+            title: string;
+            codec: string;
+            bitrateKbps: number | null;
+            fileSizeBytes: number;
+            filePath: string;
+          }>;
+        }
+      >();
+      for (const row of dupRows) {
+        let grp = groupMap.get(row.dup_key);
+        if (!grp) {
+          grp = {
+            key: row.dup_key,
+            title: row.sample_title,
+            count: row.cnt,
+            tracks: [],
+          };
+          groupMap.set(row.dup_key, grp);
+        }
+        grp.tracks.push({
+          id: row.id,
+          title: row.title,
+          codec: row.codec,
+          bitrateKbps: row.bitrate_kbps,
+          fileSizeBytes: row.file_size_bytes,
+          filePath: row.file_path,
+        });
+      }
+      const duplicateGroups = Array.from(groupMap.values());
 
       return {
         summary: {

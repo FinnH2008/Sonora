@@ -36,11 +36,15 @@ const VIRTUAL_IFACE_PREFIXES = [
   'cni',
 ];
 
+const MAX_RENDERERS = 64;
+
 interface InternalUpnpRenderer {
   device: UpnpRendererDevice;
   locationUrl: string;
   avTransportControlUrl: string | null;
+  avTransportServiceType: string;
   renderingControlUrl: string | null;
+  renderingControlServiceType: string;
 }
 
 export interface UpnpCastMediaPayload {
@@ -51,6 +55,8 @@ export interface UpnpCastMediaPayload {
   artist?: string | null | undefined;
   album?: string | null | undefined;
   artUrl?: string | null | undefined;
+  durationSec?: number | null | undefined;
+  sizeBytes?: number | null | undefined;
   isLiveRadio?: boolean | undefined;
   autoPlay?: boolean | undefined;
 }
@@ -130,6 +136,11 @@ export function assertLanUpnpUrl(rawUrl: string, allowLoopback = false): URL {
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new ValidationError('UPnP-URL muss HTTP oder HTTPS verwenden');
   }
+  if (parsed.username || parsed.password) {
+    throw new ValidationError(
+      'UPnP-URL darf keine eingebetteten Zugangsdaten enthalten',
+    );
+  }
   if (!isPrivateLanIpv4(parsed.hostname, allowLoopback)) {
     throw new ValidationError(
       'UPnP-Steuerung ist aus Sicherheitsgründen nur für private LAN-IPs erlaubt',
@@ -138,13 +149,29 @@ export function assertLanUpnpUrl(rawUrl: string, allowLoopback = false): URL {
   return parsed;
 }
 
+function stripXmlControlChars(value: string): string {
+  return Array.from(value)
+    .filter((ch) => {
+      const code = ch.charCodeAt(0);
+      return code === 0x09 || code === 0x0a || code === 0x0d || code >= 0x20;
+    })
+    .join('');
+}
+
 function escapeXml(value: string): string {
-  return value
+  return stripXmlControlChars(value)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
+}
+
+function escapeXmlElementText(value: string): string {
+  return stripXmlControlChars(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
 }
 
 function decodeXmlEntities(value: string): string {
@@ -224,30 +251,53 @@ function listRealLanIpv4Addresses(): string[] {
   return result;
 }
 
+export function pickBestLanIpv4(): string | null {
+  return listRealLanIpv4Addresses()[0] ?? null;
+}
+
 function buildDidlMetadataXml(payload: UpnpCastMediaPayload): string {
   const upnpClass = payload.isLiveRadio
     ? 'object.item.audioItem.audioBroadcast'
     : 'object.item.audioItem.musicTrack';
   const parts: string[] = [
-    '<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">',
+    '<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" xmlns:dlna="urn:schemas-dlna-org:metadata-1-0/">',
     '<item id="sonora-cast" parentID="0" restricted="1">',
-    `<dc:title>${escapeXml(payload.title)}</dc:title>`,
+    `<dc:title>${escapeXmlElementText(payload.title)}</dc:title>`,
     `<upnp:class>${upnpClass}</upnp:class>`,
   ];
   if (payload.artist) {
-    parts.push(`<upnp:artist>${escapeXml(payload.artist)}</upnp:artist>`);
+    parts.push(
+      `<upnp:artist>${escapeXmlElementText(payload.artist)}</upnp:artist>`,
+    );
   }
   if (payload.album) {
-    parts.push(`<upnp:album>${escapeXml(payload.album)}</upnp:album>`);
+    parts.push(
+      `<upnp:album>${escapeXmlElementText(payload.album)}</upnp:album>`,
+    );
   }
   if (payload.artUrl) {
     parts.push(
-      `<upnp:albumArtURI>${escapeXml(payload.artUrl)}</upnp:albumArtURI>`,
+      `<upnp:albumArtURI>${escapeXmlElementText(payload.artUrl)}</upnp:albumArtURI>`,
     );
   }
   const protocolInfo = `http-get:*:${payload.mimeType}:${payload.contentFeatures}`;
+  const resAttrs = [`protocolInfo="${escapeXml(protocolInfo)}"`];
+  if (
+    !payload.isLiveRadio &&
+    typeof payload.durationSec === 'number' &&
+    payload.durationSec > 0
+  ) {
+    resAttrs.push(`duration="${formatSecondsToHms(payload.durationSec)}"`);
+  }
+  if (
+    !payload.isLiveRadio &&
+    typeof payload.sizeBytes === 'number' &&
+    payload.sizeBytes > 0
+  ) {
+    resAttrs.push(`size="${String(Math.floor(payload.sizeBytes))}"`);
+  }
   parts.push(
-    `<res protocolInfo="${escapeXml(protocolInfo)}">${escapeXml(payload.streamUrl)}</res>`,
+    `<res ${resAttrs.join(' ')}>${escapeXmlElementText(payload.streamUrl)}</res>`,
   );
   parts.push('</item>');
   parts.push('</DIDL-Lite>');
@@ -281,7 +331,10 @@ function parseDeviceXml(
   const baseUrl = urlBaseRaw
     ? (() => {
         try {
-          return assertLanUpnpUrl(urlBaseRaw, allowLoopback);
+          const parsedBase = assertLanUpnpUrl(urlBaseRaw, allowLoopback);
+          return parsedBase.hostname === locationUrl.hostname
+            ? parsedBase
+            : locationUrl;
         } catch {
           return locationUrl;
         }
@@ -289,10 +342,12 @@ function parseDeviceXml(
     : locationUrl;
 
   let avTransportControlUrl: string | null = null;
+  let avTransportServiceType = AV_TRANSPORT_SERVICE;
   let renderingControlUrl: string | null = null;
+  let renderingControlServiceType = RENDERING_CONTROL_SERVICE;
 
   const serviceMatches = xml.matchAll(
-    /<service\b[^>]*>([\s\S]*?)<\/service>/gi,
+    /<(?:[a-zA-Z0-9_-]+:)?service\b[^>]*>([\s\S]*?)<\/(?:[a-zA-Z0-9_-]+:)?service>/gi,
   );
   for (const match of serviceMatches) {
     const block = match[1] ?? '';
@@ -302,16 +357,22 @@ function parseDeviceXml(
     try {
       const resolved = new URL(controlUrlRaw, baseUrl);
       assertLanUpnpUrl(resolved.toString(), allowLoopback);
+      if (resolved.hostname !== locationUrl.hostname) {
+        continue;
+      }
       if (
         !avTransportControlUrl &&
         serviceType.toLowerCase().includes('avtransport:')
       ) {
         avTransportControlUrl = resolved.toString();
+        avTransportServiceType = serviceType.trim() || AV_TRANSPORT_SERVICE;
       } else if (
         !renderingControlUrl &&
         serviceType.toLowerCase().includes('renderingcontrol:')
       ) {
         renderingControlUrl = resolved.toString();
+        renderingControlServiceType =
+          serviceType.trim() || RENDERING_CONTROL_SERVICE;
       }
     } catch {
       // Skip non-LAN or malformed control URLs
@@ -334,14 +395,19 @@ function parseDeviceXml(
   const modelNumber = extractXmlTag(xml, 'modelNumber');
 
   let iconUrl: string | null = null;
-  const iconMatch = /<icon\b[^>]*>([\s\S]*?)<\/icon>/i.exec(xml);
+  const iconMatch =
+    /<(?:[a-zA-Z0-9_-]+:)?icon\b[^>]*>([\s\S]*?)<\/(?:[a-zA-Z0-9_-]+:)?icon>/i.exec(
+      xml,
+    );
   if (iconMatch?.[1]) {
     const rawIcon = extractXmlTag(iconMatch[1], 'url');
     if (rawIcon) {
       try {
         const resolvedIcon = new URL(rawIcon, baseUrl);
         assertLanUpnpUrl(resolvedIcon.toString(), allowLoopback);
-        iconUrl = resolvedIcon.toString();
+        if (resolvedIcon.hostname === locationUrl.hostname) {
+          iconUrl = resolvedIcon.toString();
+        }
       } catch {
         iconUrl = null;
       }
@@ -379,7 +445,9 @@ function parseDeviceXml(
     },
     locationUrl: locationUrl.toString(),
     avTransportControlUrl,
+    avTransportServiceType,
     renderingControlUrl,
+    renderingControlServiceType,
   };
 }
 
@@ -397,6 +465,42 @@ export function createUpnpControlPoint(
   let activeScanPromise: Promise<void> | null = null;
   let closed = false;
 
+  async function readTextCapped(
+    response: Response,
+    maxBytes: number,
+  ): Promise<string | null> {
+    const declaredLen = Number(response.headers.get('content-length') ?? 0);
+    if (Number.isFinite(declaredLen) && declaredLen > maxBytes) {
+      await response.body?.cancel().catch(() => undefined);
+      return null;
+    }
+    if (!response.body) {
+      const text = await response.text();
+      return Buffer.byteLength(text, 'utf8') <= maxBytes ? text : null;
+    }
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value && value.byteLength > 0) {
+          total += value.byteLength;
+          if (total > maxBytes) {
+            await reader.cancel().catch(() => undefined);
+            return null;
+          }
+          chunks.push(value);
+        }
+      }
+    } catch {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    return Buffer.concat(chunks.map((c) => Buffer.from(c))).toString('utf8');
+  }
+
   async function fetchTextCapped(
     url: string,
     init: RequestInit,
@@ -412,8 +516,7 @@ export function createUpnpControlPoint(
         signal: controller.signal,
       });
       if (!response.ok) return null;
-      const text = await response.text();
-      return text.slice(0, MAX_DEVICE_XML_BYTES);
+      return await readTextCapped(response, MAX_DEVICE_XML_BYTES);
     } catch {
       return null;
     } finally {
@@ -434,6 +537,12 @@ export function createUpnpControlPoint(
     if (!xml) return null;
     const parsed = parseDeviceXml(xml, safeUrl, serverHeader, allowLoopback);
     if (!parsed) return null;
+    if (!renderers.has(parsed.device.id) && renderers.size >= MAX_RENDERERS) {
+      const oldestKey = renderers.keys().next().value;
+      if (oldestKey) {
+        renderers.delete(oldestKey);
+      }
+    }
     renderers.set(parsed.device.id, parsed);
     return parsed.device;
   }
@@ -466,10 +575,11 @@ export function createUpnpControlPoint(
         headers: {
           'Content-Type': 'text/xml; charset="utf-8"',
           SOAPACTION: `"${serviceType}#${action}"`,
+          Connection: 'close',
         },
         body,
       });
-      const text = await response.text();
+      const text = (await readTextCapped(response, MAX_DEVICE_XML_BYTES)) ?? '';
       if (!response.ok) {
         const fault =
           extractXmlTag(text, 'errorDescription') ??
@@ -602,7 +712,7 @@ export function createUpnpControlPoint(
       renderer.avTransportControlUrl
         ? sendSoapAction(
             renderer.avTransportControlUrl,
-            AV_TRANSPORT_SERVICE,
+            renderer.avTransportServiceType,
             'GetTransportInfo',
             '<InstanceID>0</InstanceID>',
           ).catch(() => null)
@@ -610,7 +720,7 @@ export function createUpnpControlPoint(
       renderer.avTransportControlUrl
         ? sendSoapAction(
             renderer.avTransportControlUrl,
-            AV_TRANSPORT_SERVICE,
+            renderer.avTransportServiceType,
             'GetPositionInfo',
             '<InstanceID>0</InstanceID>',
           ).catch(() => null)
@@ -618,7 +728,7 @@ export function createUpnpControlPoint(
       renderer.renderingControlUrl
         ? sendSoapAction(
             renderer.renderingControlUrl,
-            RENDERING_CONTROL_SERVICE,
+            renderer.renderingControlServiceType,
             'GetVolume',
             '<InstanceID>0</InstanceID><Channel>Master</Channel>',
           ).catch(() => null)
@@ -626,7 +736,7 @@ export function createUpnpControlPoint(
       renderer.renderingControlUrl
         ? sendSoapAction(
             renderer.renderingControlUrl,
-            RENDERING_CONTROL_SERVICE,
+            renderer.renderingControlServiceType,
             'GetMute',
             '<InstanceID>0</InstanceID><Channel>Master</Channel>',
           ).catch(() => null)
@@ -687,6 +797,51 @@ export function createUpnpControlPoint(
     };
   }
 
+  async function setTransportUriResilient(
+    renderer: InternalUpnpRenderer,
+    payload: UpnpCastMediaPayload,
+  ): Promise<void> {
+    if (!renderer.avTransportControlUrl) {
+      throw new ValidationError(
+        'Dieses UPnP-Gerät unterstützt keinen AVTransport-Dienst',
+      );
+    }
+    // Yamaha MusicCast & Frontier Silicon (Teufel) often reject SetAVTransportURI while PLAYING unless stopped first
+    await sendSoapAction(
+      renderer.avTransportControlUrl,
+      renderer.avTransportServiceType,
+      'Stop',
+      '<InstanceID>0</InstanceID>',
+      3_000,
+    ).catch(() => undefined);
+
+    const didlXml = buildDidlMetadataXml(payload);
+    try {
+      await sendSoapAction(
+        renderer.avTransportControlUrl,
+        renderer.avTransportServiceType,
+        'SetAVTransportURI',
+        [
+          '<InstanceID>0</InstanceID>',
+          `<CurrentURI>${escapeXml(payload.streamUrl)}</CurrentURI>`,
+          `<CurrentURIMetaData>${escapeXmlElementText(didlXml)}</CurrentURIMetaData>`,
+        ].join(''),
+      );
+    } catch {
+      // Fallback for strict UPnP stacks that reject DIDL-Lite metadata (714/402/501)
+      await sendSoapAction(
+        renderer.avTransportControlUrl,
+        renderer.avTransportServiceType,
+        'SetAVTransportURI',
+        [
+          '<InstanceID>0</InstanceID>',
+          `<CurrentURI>${escapeXml(payload.streamUrl)}</CurrentURI>`,
+          '<CurrentURIMetaData></CurrentURIMetaData>',
+        ].join(''),
+      );
+    }
+  }
+
   return {
     listRenderers() {
       return {
@@ -719,22 +874,12 @@ export function createUpnpControlPoint(
         );
       }
 
-      const didlXml = buildDidlMetadataXml(payload);
-      await sendSoapAction(
-        renderer.avTransportControlUrl,
-        AV_TRANSPORT_SERVICE,
-        'SetAVTransportURI',
-        [
-          '<InstanceID>0</InstanceID>',
-          `<CurrentURI>${escapeXml(payload.streamUrl)}</CurrentURI>`,
-          `<CurrentURIMetaData>${escapeXml(didlXml)}</CurrentURIMetaData>`,
-        ].join(''),
-      );
+      await setTransportUriResilient(renderer, payload);
 
       if (payload.autoPlay !== false) {
         await sendSoapAction(
           renderer.avTransportControlUrl,
-          AV_TRANSPORT_SERVICE,
+          renderer.avTransportServiceType,
           'Play',
           '<InstanceID>0</InstanceID><Speed>1</Speed>',
         );
@@ -755,17 +900,7 @@ export function createUpnpControlPoint(
         throw new ValidationError('Mindestens ein Titel ist erforderlich');
       }
 
-      const firstDidl = buildDidlMetadataXml(first);
-      await sendSoapAction(
-        renderer.avTransportControlUrl,
-        AV_TRANSPORT_SERVICE,
-        'SetAVTransportURI',
-        [
-          '<InstanceID>0</InstanceID>',
-          `<CurrentURI>${escapeXml(first.streamUrl)}</CurrentURI>`,
-          `<CurrentURIMetaData>${escapeXml(firstDidl)}</CurrentURIMetaData>`,
-        ].join(''),
-      );
+      await setTransportUriResilient(renderer, first);
 
       let nextQueued = false;
       const second = items[1];
@@ -774,12 +909,12 @@ export function createUpnpControlPoint(
           const nextDidl = buildDidlMetadataXml(second);
           await sendSoapAction(
             renderer.avTransportControlUrl,
-            AV_TRANSPORT_SERVICE,
+            renderer.avTransportServiceType,
             'SetNextAVTransportURI',
             [
               '<InstanceID>0</InstanceID>',
               `<NextURI>${escapeXml(second.streamUrl)}</NextURI>`,
-              `<NextURIMetaData>${escapeXml(nextDidl)}</NextURIMetaData>`,
+              `<NextURIMetaData>${escapeXmlElementText(nextDidl)}</NextURIMetaData>`,
             ].join(''),
           );
           nextQueued = true;
@@ -792,7 +927,7 @@ export function createUpnpControlPoint(
       if (autoPlay) {
         await sendSoapAction(
           renderer.avTransportControlUrl,
-          AV_TRANSPORT_SERVICE,
+          renderer.avTransportServiceType,
           'Play',
           '<InstanceID>0</InstanceID><Speed>1</Speed>',
         );
@@ -816,7 +951,7 @@ export function createUpnpControlPoint(
           }
           await sendSoapAction(
             renderer.avTransportControlUrl,
-            AV_TRANSPORT_SERVICE,
+            renderer.avTransportServiceType,
             'Play',
             '<InstanceID>0</InstanceID><Speed>1</Speed>',
           );
@@ -828,7 +963,7 @@ export function createUpnpControlPoint(
           }
           await sendSoapAction(
             renderer.avTransportControlUrl,
-            AV_TRANSPORT_SERVICE,
+            renderer.avTransportServiceType,
             'Pause',
             '<InstanceID>0</InstanceID>',
           );
@@ -840,7 +975,7 @@ export function createUpnpControlPoint(
           }
           await sendSoapAction(
             renderer.avTransportControlUrl,
-            AV_TRANSPORT_SERVICE,
+            renderer.avTransportServiceType,
             'Stop',
             '<InstanceID>0</InstanceID>',
           );
@@ -852,7 +987,7 @@ export function createUpnpControlPoint(
           }
           await sendSoapAction(
             renderer.avTransportControlUrl,
-            AV_TRANSPORT_SERVICE,
+            renderer.avTransportServiceType,
             'Next',
             '<InstanceID>0</InstanceID>',
           );
@@ -864,7 +999,7 @@ export function createUpnpControlPoint(
           }
           await sendSoapAction(
             renderer.avTransportControlUrl,
-            AV_TRANSPORT_SERVICE,
+            renderer.avTransportServiceType,
             'Previous',
             '<InstanceID>0</InstanceID>',
           );
@@ -876,7 +1011,7 @@ export function createUpnpControlPoint(
           }
           await sendSoapAction(
             renderer.avTransportControlUrl,
-            AV_TRANSPORT_SERVICE,
+            renderer.avTransportServiceType,
             'Seek',
             `<InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>${formatSecondsToHms(cmd.positionSec)}</Target>`,
           );
@@ -890,7 +1025,7 @@ export function createUpnpControlPoint(
           }
           await sendSoapAction(
             renderer.renderingControlUrl,
-            RENDERING_CONTROL_SERVICE,
+            renderer.renderingControlServiceType,
             'SetVolume',
             `<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>${String(cmd.volume)}</DesiredVolume>`,
           );
@@ -902,7 +1037,7 @@ export function createUpnpControlPoint(
           }
           await sendSoapAction(
             renderer.renderingControlUrl,
-            RENDERING_CONTROL_SERVICE,
+            renderer.renderingControlServiceType,
             'SetMute',
             `<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredMute>${cmd.muted ? '1' : '0'}</DesiredMute>`,
           );

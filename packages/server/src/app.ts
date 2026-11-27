@@ -168,19 +168,20 @@ export async function buildServer(
       if (request.protocol === 'https') {
         return;
       }
+      const safePath =
+        request.url.startsWith('/') && !request.url.startsWith('//')
+          ? request.url
+          : '/';
       if (normalizedPublicOrigin) {
         return reply
           .status(308)
-          .redirect(`${normalizedPublicOrigin}${request.url}`);
-      }
-      const rawHost = request.headers.host;
-      if (rawHost && /^[a-zA-Z0-9.-]+(?::\d{1,5})?$/.test(rawHost)) {
-        return reply.status(308).redirect(`https://${rawHost}${request.url}`);
+          .redirect(`${normalizedPublicOrigin}${safePath}`);
       }
       return reply.status(426).send({
         error: {
           code: 'HTTPS_REQUIRED',
-          message: 'HTTPS ist für diese Sonora-Instanz erforderlich',
+          message:
+            'HTTPS ist für diese Sonora-Instanz erforderlich (bitte PUBLIC_BASE_URL setzen oder über HTTPS zugreifen)',
         },
       });
     });
@@ -227,21 +228,35 @@ export async function buildServer(
       (httpRequestCounts.get(metricKey) ?? 0) + 1,
     );
 
-    // Zero-dependency gzip compression for JSON & static web assets (JS/CSS/HTML/SVG)
+    // Zero-dependency gzip compression for HTTP 200 JSON & static web assets (JS/CSS/HTML/SVG)
     const acceptEncoding = String(request.headers['accept-encoding'] ?? '');
     const contentType = String(reply.getHeader('content-type') ?? '');
     const isCompressible =
       /(?:application\/json|application\/javascript|text\/javascript|text\/css|text\/html|image\/svg\+xml)/i.test(
         contentType,
       );
+    const acceptsGzip =
+      /\bgzip\b/i.test(acceptEncoding) &&
+      !/\bgzip\s*;\s*q\s*=\s*0(?:\.0+)?\b/i.test(acceptEncoding);
+
     if (
       isCompressible &&
-      /\bgzip\b/i.test(acceptEncoding) &&
+      acceptsGzip &&
       !reply.hasHeader('content-encoding') &&
-      reply.statusCode >= 200 &&
-      reply.statusCode < 300 &&
+      !reply.hasHeader('content-range') &&
+      reply.statusCode === 200 &&
       request.method !== 'HEAD'
     ) {
+      const existingEtag = reply.getHeader('etag');
+      const weakenEtag = () => {
+        if (
+          typeof existingEtag === 'string' &&
+          !existingEtag.startsWith('W/')
+        ) {
+          reply.header('ETag', `W/${existingEtag}`);
+        }
+      };
+
       if (typeof payload === 'string' || Buffer.isBuffer(payload)) {
         const buf = Buffer.isBuffer(payload)
           ? payload
@@ -251,13 +266,24 @@ export async function buildServer(
           reply.header('Content-Encoding', 'gzip');
           reply.header('Vary', 'Accept-Encoding');
           reply.removeHeader('Content-Length');
+          weakenEtag();
           return compressed;
         }
       } else if (payload instanceof Readable) {
+        const gzipStream = zlib.createGzip({ level: 6 });
+        payload.on('error', (err) => {
+          gzipStream.destroy(err);
+        });
+        gzipStream.on('close', () => {
+          if (!payload.destroyed) {
+            payload.destroy();
+          }
+        });
         reply.header('Content-Encoding', 'gzip');
         reply.header('Vary', 'Accept-Encoding');
         reply.removeHeader('Content-Length');
-        return payload.pipe(zlib.createGzip({ level: 6 }));
+        weakenEtag();
+        return payload.pipe(gzipStream);
       }
     }
 
@@ -456,6 +482,11 @@ export async function buildServer(
 
   app.addHook('onListen', async () => {
     await dlnaController.start();
+  });
+
+  app.addHook('preClose', async () => {
+    radioRelayManager.close();
+    upnpControlPoint.close();
   });
 
   app.addHook('onClose', async () => {

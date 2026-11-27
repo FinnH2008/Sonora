@@ -1,5 +1,6 @@
 import path from 'node:path';
 import {
+  NotFoundError,
   UpnpCastQueueRequestSchema,
   UpnpCastRequestSchema,
   UpnpCommandRequestSchema,
@@ -13,28 +14,75 @@ import {
   shouldTranscodeRadioForDlna,
 } from '../radio-relay.js';
 import { resolveAudioContentType } from '../stream.js';
-import type { UpnpCastMediaPayload } from '../upnp-control-point.js';
+import {
+  isPrivateLanIpv4,
+  pickBestLanIpv4,
+  type UpnpCastMediaPayload,
+} from '../upnp-control-point.js';
 import {
   type ApiV1RouteContext,
   assertTrackLibraryAccess,
   resolveAllowedLibraries,
 } from './shared.js';
 
-function resolveCastBaseUrl(
+async function resolveCastBaseUrl(
   ctx: ApiV1RouteContext,
   requestHost: string | undefined,
   protocol: string,
-): string {
-  const origin = requestHost ? `${protocol}://${requestHost}` : undefined;
-  const dlnaBase = ctx.dlnaController?.getStatus(origin).deviceDescriptionUrl;
-  if (dlnaBase) {
+  actorUserId: string,
+): Promise<string> {
+  // Only forward requestOrigin to DLNA status if the client is already on plain HTTP
+  // over a private RFC1918 LAN IPv4. Never send Tailscale (*.ts.net), HTTPS, or localhost
+  // URLs to LAN hardware speakers (Devialet Phantom, Yamaha, Teufel) that cannot reach them!
+  let lanRequestOrigin: string | undefined;
+  if (protocol === 'http' && requestHost) {
     try {
-      return new URL(dlnaBase).origin;
+      const candidate = new URL(`http://${requestHost}`);
+      if (isPrivateLanIpv4(candidate.hostname, false)) {
+        lanRequestOrigin = candidate.origin;
+      }
+    } catch {
+      lanRequestOrigin = undefined;
+    }
+  }
+
+  let dlnaStatus = ctx.dlnaController?.getStatus(lanRequestOrigin);
+  if (ctx.dlnaController && dlnaStatus && !dlnaStatus.enabled) {
+    let explicitlyDisabled = false;
+    try {
+      explicitlyDisabled =
+        ctx.repos.settings.getSetting('dlna.enabled').value === false;
+    } catch (err) {
+      if (!(err instanceof NotFoundError)) {
+        throw err;
+      }
+    }
+    if (explicitlyDisabled) {
+      throw new ValidationError(
+        'DLNA/UPnP-Streaming ist in den Server-Einstellungen deaktiviert — bitte im Admin-Bereich unter DLNA aktivieren.',
+      );
+    }
+    if (ctx.config.NODE_ENV !== 'test') {
+      await ctx.dlnaController.updateSettings({ enabled: true }, actorUserId);
+      dlnaStatus = ctx.dlnaController.getStatus(lanRequestOrigin);
+    }
+  }
+  if (dlnaStatus?.deviceDescriptionUrl) {
+    try {
+      return new URL(dlnaStatus.deviceDescriptionUrl).origin;
     } catch {
       // fall through
     }
   }
-  return origin ?? `http://127.0.0.1:${String(ctx.config.PORT)}`;
+
+  if (lanRequestOrigin) {
+    return lanRequestOrigin;
+  }
+  const detectedLanIp = pickBestLanIpv4();
+  if (detectedLanIp) {
+    return `http://${detectedLanIp}:${String(ctx.config.PORT)}`;
+  }
+  return `http://127.0.0.1:${String(ctx.config.PORT)}`;
 }
 
 function buildTrackDlnaContentFeatures(mime: string): string {
@@ -52,7 +100,7 @@ function buildTrackCastPayload(
   allowedLibraryIds: string[] | null,
   autoPlay: boolean,
 ): UpnpCastMediaPayload {
-  const track = repos.catalog.getTrackById(trackId);
+  const track = repos.catalog.getActiveEnabledTrackById(trackId);
   assertTrackLibraryAccess(allowedLibraryIds, track.libraryId);
 
   const ext = path.extname(track.filePath).toLowerCase() || '.flac';
@@ -77,7 +125,7 @@ function buildTrackCastPayload(
       })()
     : null;
   const artUrl = track.coverArtPath
-    ? `${baseUrl}/dlna/cover/${encodeURIComponent(track.albumId ?? track.id)}`
+    ? `${baseUrl}/dlna/cover/${encodeURIComponent(track.albumId ?? track.id)}.jpg`
     : null;
 
   return {
@@ -88,14 +136,25 @@ function buildTrackCastPayload(
     artist,
     album,
     artUrl,
+    durationSec:
+      track.durationMs > 0
+        ? Math.max(1, Math.round(track.durationMs / 1000))
+        : null,
+    sizeBytes: track.fileSizeBytes > 0 ? track.fileSizeBytes : null,
     isLiveRadio: false,
     autoPlay,
   };
 }
 
 export function registerUpnpRemoteRoutes(ctx: ApiV1RouteContext): void {
-  const { app, repos, authenticateRequest, requireAuth, upnpControlPoint } =
-    ctx;
+  const {
+    app,
+    repos,
+    authenticateRequest,
+    requireAuth,
+    requireAdmin,
+    upnpControlPoint,
+  } = ctx;
 
   app.get(
     '/api/v1/upnp/renderers',
@@ -116,7 +175,7 @@ export function registerUpnpRemoteRoutes(ctx: ApiV1RouteContext): void {
 
   app.post(
     '/api/v1/upnp/renderers/register',
-    { preHandler: requireAuth },
+    { preHandler: requireAdmin },
     async (request, reply) => {
       const parsed = UpnpRegisterRendererRequestSchema.safeParse(
         request.body ?? {},
@@ -160,10 +219,11 @@ export function registerUpnpRemoteRoutes(ctx: ApiV1RouteContext): void {
         );
       }
 
-      const baseUrl = resolveCastBaseUrl(
+      const baseUrl = await resolveCastBaseUrl(
         ctx,
         request.headers.host,
         request.protocol,
+        authCtx.user.id,
       );
 
       if (parsed.data.radioStationId) {
@@ -236,10 +296,11 @@ export function registerUpnpRemoteRoutes(ctx: ApiV1RouteContext): void {
         );
       }
 
-      const baseUrl = resolveCastBaseUrl(
+      const baseUrl = await resolveCastBaseUrl(
         ctx,
         request.headers.host,
         request.protocol,
+        authCtx.user.id,
       );
       const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const startIndex = Math.min(

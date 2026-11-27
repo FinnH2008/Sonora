@@ -174,7 +174,16 @@ export async function* streamLibraryAudioFiles(
         current.relDir === ''
           ? entry.name
           : path.posix.join(current.relDir, entry.name);
-      const safeFullPath = resolveSafeMediaPath(resolvedRoot, entryRelPath);
+      let safeFullPath: string;
+      try {
+        safeFullPath = resolveSafeMediaPath(resolvedRoot, entryRelPath);
+      } catch (err) {
+        options.onError?.({
+          filePath: entryRelPath,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        continue;
+      }
 
       if (entry.isDirectory()) {
         subDirs.push({ relDir: entryRelPath, fullDir: safeFullPath });
@@ -633,13 +642,22 @@ export async function scanLibrary(
       return repos.scanRuns.finishScanRun(scanRun.id, 'failed', stats);
     }
 
+    const erroredDirPrefixes = walkErrors
+      .map((e) => e.filePath.replace(/\/+$/, ''))
+      .filter((p) => p.length > 0 && p !== '.');
+    const isUnderErroredDir = (relPath: string): boolean =>
+      erroredDirPrefixes.some(
+        (prefix) => relPath === prefix || relPath.startsWith(`${prefix}/`),
+      );
+
     // Soft-delete any previously active track that is no longer present and was not moved
     const toSoftDeleteIds: string[] = [];
     for (const track of scanIndex) {
       if (
         track.deletedAt === null &&
         !activeSeenTrackIds.has(track.id) &&
-        !claimedMoveTrackIds.has(track.id)
+        !claimedMoveTrackIds.has(track.id) &&
+        !isUnderErroredDir(track.filePath)
       ) {
         toSoftDeleteIds.push(track.id);
       }

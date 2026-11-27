@@ -273,11 +273,15 @@ describe('UPnP Control Point & Hardware-Adaptive Remote API (/api/v1/upnp/*)', (
       const rendererId = listBody.renderers[0]?.id ?? '';
       expect(listBody.renderers[0]?.profile).toBe('devialet-phantom');
 
-      // Cast radio station to Devialet Phantom II
+      // Cast radio station to Devialet Phantom II from a Tailscale HTTPS client (*.ts.net)
       const castRes = await app.inject({
         method: 'POST',
         url: `/api/v1/upnp/renderers/${rendererId}/cast`,
-        headers: authHeaders,
+        headers: {
+          ...authHeaders,
+          host: 'sonora.demo-tailnet.ts.net',
+          'x-forwarded-proto': 'https',
+        },
         payload: { radioStationId: station.id },
       });
       expect(castRes.statusCode).toBe(200);
@@ -289,6 +293,8 @@ describe('UPnP Control Point & Hardware-Adaptive Remote API (/api/v1/upnp/*)', (
       expect(castStatus.transportState).toBe('PLAYING');
       expect(castStatus.currentTitle).toBe('Radio Paradise FLAC');
       expect(castStatus.currentUri).toContain(`/dlna/radio/${station.id}.flac`);
+      expect(castStatus.currentUri).toMatch(/^http:\/\//);
+      expect(castStatus.currentUri).not.toContain('ts.net');
 
       // Control volume, mute, pause
       const volRes = await app.inject({

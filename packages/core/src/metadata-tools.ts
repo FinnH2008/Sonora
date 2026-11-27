@@ -5,11 +5,11 @@ export const UploadArtworkRequestSchema = z
   .object({
     imageDataUrl: z
       .string()
+      .max(12_000_000, 'Bilddatei ist zu groß (maximal 8 MB)')
       .regex(
         /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=\s]+$/i,
         'Nur JPEG, PNG oder WebP Data-URLs sind erlaubt',
       )
-      .max(12_000_000, 'Bilddatei ist zu groß (maximal 8 MB)')
       .optional(),
     imageUrl: z.string().url().max(1024).optional(),
     attribution: z.string().max(400).nullable().optional(),

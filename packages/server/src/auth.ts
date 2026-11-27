@@ -270,17 +270,14 @@ export function registerAuthAndSetupRoutes(
     request?: FastifyRequest,
   ): void {
     const maxAgeSeconds = config.SESSION_TTL_HOURS * 3600;
-    const useCrossSiteCookie =
-      config.NODE_ENV !== 'production' &&
-      !config.ALLOW_INSECURE_LAN_COOKIES &&
-      isTrustedForwardedHttps(request);
     const secureCookie =
-      (config.NODE_ENV === 'production' || useCrossSiteCookie) &&
-      !config.ALLOW_INSECURE_LAN_COOKIES;
+      config.FORCE_HTTPS ||
+      ((config.NODE_ENV === 'production' || isTrustedForwardedHttps(request)) &&
+        !config.ALLOW_INSECURE_LAN_COOKIES);
     reply.setCookie(SESSION_COOKIE_NAME, rawToken, {
       path: '/',
       httpOnly: true,
-      sameSite: useCrossSiteCookie ? 'none' : 'lax',
+      sameSite: 'lax',
       secure: secureCookie,
       maxAge: maxAgeSeconds,
     });
@@ -291,17 +288,14 @@ export function registerAuthAndSetupRoutes(
     reply: FastifyReply,
     request?: FastifyRequest,
   ): void {
-    const useCrossSiteCookie =
-      config.NODE_ENV !== 'production' &&
-      !config.ALLOW_INSECURE_LAN_COOKIES &&
-      isTrustedForwardedHttps(request);
     const secureCookie =
-      (config.NODE_ENV === 'production' || useCrossSiteCookie) &&
-      !config.ALLOW_INSECURE_LAN_COOKIES;
+      config.FORCE_HTTPS ||
+      ((config.NODE_ENV === 'production' || isTrustedForwardedHttps(request)) &&
+        !config.ALLOW_INSECURE_LAN_COOKIES);
     reply.clearCookie(SESSION_COOKIE_NAME, {
       path: '/',
       httpOnly: true,
-      sameSite: useCrossSiteCookie ? 'none' : 'lax',
+      sameSite: 'lax',
       secure: secureCookie,
     });
   }

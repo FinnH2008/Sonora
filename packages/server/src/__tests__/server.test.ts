@@ -221,5 +221,29 @@ describe('@sonora/server HTTP integration', () => {
     expect(httpsRes.headers['content-encoding']).toBe('gzip');
 
     await app.close();
+
+    // 4. Without PUBLIC_BASE_URL, plain HTTP returns 426 (never reflects untrusted Host header)
+    const noOriginConfig = parseEnvConfig({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_PATH: ':memory:',
+      TRUST_PROXY: 'true',
+      FORCE_HTTPS: 'true',
+      AUDIO_ANALYSIS_ENABLED: 'false',
+      DLNA_ENABLED: 'false',
+    });
+    const appNoOrigin = await buildServer({
+      config: noOriginConfig,
+      db: activeDb,
+      staticDir: '/non-existent-static-dir',
+    });
+    const upgradeRes = await appNoOrigin.inject({
+      method: 'GET',
+      url: '/api/v1/system/info',
+      headers: { host: 'evil.attacker.example' },
+    });
+    expect(upgradeRes.statusCode).toBe(426);
+    expect(upgradeRes.headers.location).toBeUndefined();
+    await appNoOrigin.close();
   });
 });

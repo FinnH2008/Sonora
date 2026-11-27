@@ -681,11 +681,11 @@ describe('@sonora/scanner two-phase ingest & enrichment', () => {
       durationMs: 220,
     });
 
-    repos.settings.setSetting('metadata.lookup_enabled', true, null);
     await scanLibrary(repos, library.id, {
       coverCacheDir,
       enrichInline: true,
     });
+    repos.settings.setSetting('metadata.lookup_enabled', true, null);
 
     const pngBytes = createSyntheticPngBuffer();
     fs.writeFileSync(path.join(albumDir, 'cover.jpg'), pngBytes);

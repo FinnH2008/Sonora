@@ -3,14 +3,15 @@ import { PassThrough, type Readable } from 'node:stream';
 import { ValidationError } from '@sonora/core';
 
 export const MAX_ZIP_FILES = 200;
-export const MAX_ZIP_TOTAL_BYTES = 4 * 1024 * 1024 * 1024 - 1; // 4 GiB - 1 (classic 32-bit ZIP limit)
+// Reserve 64 MiB below the 4 GiB 32-bit ZIP offset ceiling for local/central headers
+export const MAX_ZIP_TOTAL_BYTES = (4 * 1024 - 64) * 1024 * 1024;
 
 export interface ZipFileEntry {
   /** Clean filename inside the ZIP archive (UTF-8, no path traversal). */
   archiveName: string;
   /** Canonical, verified absolute path on disk. */
   filePath: string;
-  /** Exact file size in bytes (from fs.statSync). */
+  /** Exact file size in bytes (from fs.stat). */
   sizeBytes: number;
   /** File modification time. */
   mtime: Date;
@@ -65,7 +66,10 @@ export function buildContentDispositionAttachment(filename: string): string {
   const safeUtf8 = sanitizeArchiveFilename(filename);
   const asciiFallback =
     safeUtf8.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, "'") || 'download';
-  const encoded = encodeURIComponent(safeUtf8);
+  const encoded = encodeURIComponent(safeUtf8).replace(
+    /['()*!]/g,
+    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
   return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encoded}`;
 }
 
@@ -73,8 +77,16 @@ async function writeChunk(stream: PassThrough, chunk: Buffer): Promise<void> {
   if (stream.destroyed) return;
   if (!stream.write(chunk)) {
     await new Promise<void>((resolve) => {
-      stream.once('drain', resolve);
-      stream.once('close', resolve);
+      const onDrain = () => {
+        stream.off('close', onClose);
+        resolve();
+      };
+      const onClose = () => {
+        stream.off('drain', onDrain);
+        resolve();
+      };
+      stream.once('drain', onDrain);
+      stream.once('close', onClose);
     });
   }
 }
