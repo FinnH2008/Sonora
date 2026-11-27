@@ -956,6 +956,10 @@ export function Sheet({
     sheetRef.current?.focus();
 
     function onKeyDown(e: globalThis.KeyboardEvent) {
+      const modals = document.querySelectorAll('[aria-modal="true"]');
+      if (modals.length > 0 && modals[modals.length - 1] !== sheetRef.current) {
+        return;
+      }
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();

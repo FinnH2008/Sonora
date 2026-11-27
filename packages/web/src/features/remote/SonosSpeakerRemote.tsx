@@ -217,7 +217,7 @@ export function SonosSpeakerRemote({
             </button>
             <button
               type="button"
-              aria-label={isPlaying ? 'Pause' : 'Play'}
+              aria-label={isPlaying ? 'Pause' : 'Wiedergabe'}
               disabled={isBusy || isPreviewMode}
               onClick={() =>
                 onCommand({ command: isPlaying ? 'pause' : 'play' })

@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   CloseIcon,
@@ -57,11 +57,11 @@ export function HardwareThemedCastButton({
         borderRadius: '999px',
         border: activeRenderer
           ? `1px solid ${activeTheme.borderColor}`
-          : '1px solid var(--border)',
+          : '1px solid var(--sn-border-strong)',
         background: activeRenderer
           ? activeTheme.surfaceGradient
-          : 'var(--surface-raised)',
-        color: activeRenderer ? activeTheme.accent : 'var(--text)',
+          : 'var(--sn-bg-elevated)',
+        color: activeRenderer ? activeTheme.accent : 'var(--sn-text-primary)',
         boxShadow: isCasting ? activeTheme.glowShadow : 'none',
         fontSize: '0.8rem',
         fontWeight: 700,
@@ -119,6 +119,32 @@ export function UpnpCastDrawer({
   } = useUpnpCast();
 
   const [manualUrl, setManualUrl] = useState('');
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const closeRef = useRef(closeCastDrawer);
+  closeRef.current = closeCastDrawer;
+
+  useEffect(() => {
+    if (!isDrawerOpen || typeof window === 'undefined') return;
+    function onKeyDown(e: globalThis.KeyboardEvent) {
+      if (e.key === 'Escape') {
+        const modals = document.querySelectorAll('[aria-modal="true"]');
+        if (
+          modals.length > 0 &&
+          modals[modals.length - 1] !== dialogRef.current
+        ) {
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        closeRef.current();
+      }
+    }
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [isDrawerOpen]);
 
   if (!isDrawerOpen) return null;
 
@@ -166,6 +192,7 @@ export function UpnpCastDrawer({
 
   const drawerNode = (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label="UPnP Hi-Fi Wiedergabe & Fernbedienung"
@@ -175,13 +202,13 @@ export function UpnpCastDrawer({
       style={{
         position: 'fixed',
         inset: 0,
-        zIndex: 120,
+        zIndex: 85,
         background: 'rgba(5, 7, 10, 0.78)',
         backdropFilter: 'blur(10px)',
         display: 'flex',
         justifyContent: 'center',
         alignItems: 'flex-end',
-        padding: '12px 10px calc(10px + env(safe-area-inset-bottom, 0px)) 10px',
+        padding: 'max(12px, env(safe-area-inset-top, 0px)) 10px 10px 10px',
       }}
     >
       <div
@@ -471,7 +498,7 @@ export function UpnpCastDrawer({
                 </button>
                 <button
                   type="button"
-                  aria-label={isPlaying ? 'Pause' : 'Play'}
+                  aria-label={isPlaying ? 'Pause' : 'Wiedergabe'}
                   disabled={isBusy}
                   onClick={() => void handleSmartPlayPause()}
                   style={{

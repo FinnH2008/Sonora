@@ -1,4 +1,4 @@
-import type { Album, Artist } from '@sonora/core';
+import type { Album, Artist, Track } from '@sonora/core';
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
 import { sonoraApi } from '../../client.js';
@@ -96,6 +96,33 @@ export function useCatalogLookup(
     return out;
   }, [albumById, artistById, tracksQuery.data]);
 
+  const buildTrackMetaMap = useCallback(
+    (
+      list: readonly Pick<Track, 'id' | 'albumId' | 'primaryArtistId'>[],
+    ): Record<string, { artistCredit?: string; albumTitle?: string }> => {
+      const out: Record<
+        string,
+        { artistCredit?: string; albumTitle?: string }
+      > = {};
+      for (const t of list) {
+        const existing = metaByTrackId[t.id];
+        if (existing) {
+          out[t.id] = existing;
+          continue;
+        }
+        const album = t.albumId ? albumById.get(t.albumId) : undefined;
+        const artistId = t.primaryArtistId ?? album?.albumArtistId ?? null;
+        const artist = artistId ? artistById.get(artistId) : undefined;
+        out[t.id] = {
+          artistCredit: artist?.name ?? 'Unbekannter Künstler',
+          albumTitle: album?.title ?? 'Unbekanntes Album',
+        };
+      }
+      return out;
+    },
+    [metaByTrackId, albumById, artistById],
+  );
+
   const ratingsQuery = useQuery({
     queryKey: ['ratings'],
     staleTime: 60_000,
@@ -141,6 +168,7 @@ export function useCatalogLookup(
     albumById,
     artistById,
     metaByTrackId,
+    buildTrackMetaMap,
     ratingByTrackId,
   };
 }

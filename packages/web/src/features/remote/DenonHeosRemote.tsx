@@ -193,7 +193,7 @@ export function DenonHeosRemote({
           </button>
           <button
             type="button"
-            aria-label={isPlaying ? 'Pause' : 'Play'}
+            aria-label={isPlaying ? 'Pause' : 'Wiedergabe'}
             disabled={isBusy || isPreviewMode}
             onClick={() => onCommand({ command: isPlaying ? 'pause' : 'play' })}
             style={{

@@ -47,9 +47,15 @@ export function FolderBrowserView(props: CatalogSharedProps) {
 
   const activeLibraryId =
     foldersQuery.data?.selectedLibrary?.id ?? effectiveQueryLibId;
-  const { metaByTrackId } = useCatalogLookup(activeLibraryId);
+  const { buildTrackMetaMap } = useCatalogLookup(activeLibraryId, {
+    includeTracks: false,
+  });
 
   const data = foldersQuery.data;
+  const metaByTrackId = useMemo(
+    () => buildTrackMetaMap(data?.tracks ?? []),
+    [buildTrackMetaMap, data?.tracks],
+  );
   const pathSegments = useMemo(
     () =>
       data?.currentPath

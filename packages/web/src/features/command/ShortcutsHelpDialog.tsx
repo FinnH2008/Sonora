@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { CloseIcon, KeyboardIcon } from '../../components/StudioIcons.js';
 import { IconButton } from '../../design-system/components.js';
 
@@ -111,6 +112,13 @@ export function ShortcutsHelpDialog({
     }, 0);
 
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      const modals = document.querySelectorAll('[aria-modal="true"]');
+      if (
+        modals.length > 0 &&
+        modals[modals.length - 1] !== dialogRef.current
+      ) {
+        return;
+      }
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
@@ -143,7 +151,7 @@ export function ShortcutsHelpDialog({
 
   if (!open) return null;
 
-  return (
+  const dialogNode = (
     <div
       className="fixed inset-0 z-[85] flex items-center justify-center bg-black/65 backdrop-blur-md p-4"
       onClick={(e) => {
@@ -182,7 +190,7 @@ export function ShortcutsHelpDialog({
           </IconButton>
         </div>
 
-        <div className="max-h-[65vh] overflow-y-auto space-y-5 pr-1">
+        <div className="max-h-[65dvh] overflow-y-auto space-y-5 pr-1">
           {SHORTCUT_GROUPS.map((group) => (
             <section key={group.title} className="space-y-2.5">
               <h3 className="sn-eyebrow">{group.title}</h3>
@@ -214,4 +222,8 @@ export function ShortcutsHelpDialog({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined'
+    ? createPortal(dialogNode, document.body)
+    : dialogNode;
 }

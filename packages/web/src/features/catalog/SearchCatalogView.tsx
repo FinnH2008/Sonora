@@ -1,6 +1,6 @@
 import type { GenreSummary, Track } from '@sonora/core';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { sonoraApi } from '../../client.js';
 import {
   ChevronRightIcon,
@@ -43,7 +43,9 @@ export function SearchCatalogView(
 ) {
   const player = usePlayer();
   const { pushToast } = useToast();
-  const { genres, metaByTrackId } = useCatalogLookup(props.libraryId);
+  const { genres, buildTrackMetaMap } = useCatalogLookup(props.libraryId, {
+    includeTracks: false,
+  });
   const [localQuery, setLocalQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [resultTab, setResultTab] = useState<SearchResultTab>('all');
@@ -97,13 +99,25 @@ export function SearchCatalogView(
     enabled: trimmed.length === 0,
   });
 
+  const metaByTrackId = useMemo(() => {
+    const combined: Track[] = [...(searchQuery.data?.tracks ?? [])];
+    for (const hub of discoveryQuery.data?.moodHubs ?? []) {
+      combined.push(...hub.tracks);
+    }
+    return buildTrackMetaMap(combined);
+  }, [
+    buildTrackMetaMap,
+    searchQuery.data?.tracks,
+    discoveryQuery.data?.moodHubs,
+  ]);
+
   async function handleLaunchGenreRadio(genre: GenreSummary) {
     setActiveGenreIdLoading(genre.id);
     try {
       const res = await sonoraApi.getGenreRadio(genre.id, 25);
       const radioTracks = res.items.map((it) => it.track);
       if (radioTracks.length > 0) {
-        player.playTrackList(radioTracks, 0, metaByTrackId);
+        player.playTrackList(radioTracks, 0, buildTrackMetaMap(radioTracks));
         pushToast(
           `Genre-Radio „${genre.name}“ gestartet (${String(radioTracks.length)} Titel)`,
           'success',

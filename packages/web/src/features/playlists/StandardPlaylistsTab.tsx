@@ -961,7 +961,7 @@ export function StandardPlaylistsTab({
                     activeDetail.playlist.id,
                   )}
                   download={`${activeDetail.playlist.name}.m3u8`}
-                  className="sn-btn sn-btn--secondary"
+                  className="sn-btn sn-btn-secondary"
                 >
                   <DownloadIcon className="w-4 h-4" />
                   <span>M3U8 Export</span>
@@ -973,7 +973,7 @@ export function StandardPlaylistsTab({
                         activeDetail.playlist.id,
                       )}
                       download={`${activeDetail.playlist.name}.zip`}
-                      className="sn-btn sn-btn--secondary"
+                      className="sn-btn sn-btn-secondary"
                     >
                       <DownloadIcon className="w-4 h-4" />
                       <span>ZIP laden</span>

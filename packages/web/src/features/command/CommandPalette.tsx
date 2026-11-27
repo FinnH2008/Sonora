@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { createPortal } from 'react-dom';
 import type { StudioNavSection } from '../../App.js';
 import { sonoraApi } from '../../client.js';
 import {
@@ -206,6 +207,13 @@ export function CommandPalette({
     }, 0);
 
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      const modals = document.querySelectorAll('[aria-modal="true"]');
+      if (
+        modals.length > 0 &&
+        modals[modals.length - 1] !== dialogRef.current
+      ) {
+        return;
+      }
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
@@ -768,9 +776,12 @@ export function CommandPalette({
     }
   }
 
-  return (
+  const paletteNode = (
     <div
-      className="fixed inset-0 z-[80] flex items-start justify-center bg-black/65 backdrop-blur-md p-4 pt-12 sm:pt-20"
+      className="fixed inset-0 z-[80] flex items-start justify-center bg-black/65 backdrop-blur-md p-4 sm:pt-20"
+      style={{
+        paddingTop: 'max(1rem, calc(0.75rem + env(safe-area-inset-top, 0px)))',
+      }}
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -796,7 +807,7 @@ export function CommandPalette({
             }}
             onKeyDown={handleInputKeyDown}
             placeholder="Suche Titel, Alben, Klangprofile (z. B. Lo-Fi) oder ?party=CODE…"
-            className="w-full bg-transparent text-sm text-[var(--sn-text-primary)] placeholder:text-[var(--sn-text-muted)] focus:outline-none"
+            className="w-full bg-transparent text-base sm:text-sm text-[var(--sn-text-primary)] placeholder:text-[var(--sn-text-muted)] focus:outline-none"
           />
           {query ? (
             <button
@@ -821,7 +832,7 @@ export function CommandPalette({
           </button>
         </div>
 
-        <div className="max-h-[min(62vh,28rem)] overflow-y-auto p-2">
+        <div className="max-h-[min(58dvh,28rem)] overflow-y-auto p-2">
           {items.length === 0 ? (
             <div className="py-10 text-center space-y-1.5">
               <p className="text-sm font-semibold text-[var(--sn-text-primary)]">
@@ -883,11 +894,15 @@ export function CommandPalette({
           )}
         </div>
 
-        <div className="sn-hairline-t flex flex-wrap items-center justify-between gap-2 bg-[var(--sn-bg-surface)] px-4 py-2.5 text-[11px] text-[var(--sn-text-muted)]">
+        <div className="sn-hairline-t hidden sm:flex flex-wrap items-center justify-between gap-2 bg-[var(--sn-bg-surface)] px-4 py-2.5 text-[11px] text-[var(--sn-text-muted)]">
           <span>↑ ↓ Navigieren · Eingabe Ausführen · Esc Schließen</span>
           <span>⌘K / Strg+K</span>
         </div>
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined'
+    ? createPortal(paletteNode, document.body)
+    : paletteNode;
 }

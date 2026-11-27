@@ -223,7 +223,7 @@ export function YamahaReceiverRemote({
               onClick={() => {
                 onCommand({ command: 'play' });
               }}
-              aria-label="Play"
+              aria-label="Wiedergabe"
               className={`h-10 px-4 rounded border flex items-center justify-center transition cursor-pointer disabled:opacity-40 ${
                 isPlaying
                   ? 'border-sky-400 bg-sky-400/20 text-sky-200'

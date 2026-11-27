@@ -703,7 +703,7 @@ function StudioShellFrame({
 
   const { albums, artists, tracks, albumById, artistById, metaByTrackId } =
     useCatalogLookup(selectedLibraryId, {
-      includeTracks: commandPaletteOpen,
+      includeTracks: false,
     });
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(
     () => loadUiPrefs().isSidebarCollapsed,
@@ -733,6 +733,8 @@ function StudioShellFrame({
         : false;
     },
   });
+  const totalTracksCount =
+    ingestStatusQuery.data?.totalActiveTracks ?? tracks.length;
 
   const ingestBatchSignature = ingestStatusQuery.data
     ? `${String(ingestStatusQuery.data.scanRunning)}:${String(ingestStatusQuery.data.running)}:${String(Math.floor(ingestStatusQuery.data.enrichedCount / 25))}:${String(ingestStatusQuery.data.discoveredCount === 0)}`
@@ -854,10 +856,10 @@ function StudioShellFrame({
       }
     }
     window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('pointerdown', onPointerDown);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('pointerdown', onPointerDown);
     };
   }, []);
 
@@ -1077,7 +1079,7 @@ function StudioShellFrame({
     {
       id: 'favorites',
       label: 'Titel',
-      badge: tracks.length > 0 ? String(tracks.length) : undefined,
+      badge: totalTracksCount > 0 ? String(totalTracksCount) : undefined,
       icon: (active) => (
         <svg
           className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
@@ -1325,7 +1327,7 @@ function StudioShellFrame({
         discoverNavItems={discoverNavItems}
         libraryNavItems={libraryNavItems}
         studioLiveNavItems={studioLiveNavItems}
-        tracksCount={tracks.length}
+        tracksCount={totalTracksCount}
         albumsCount={albums.length}
         artistsCount={artists.length}
       />

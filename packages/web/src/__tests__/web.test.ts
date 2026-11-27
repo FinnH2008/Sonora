@@ -1440,4 +1440,29 @@ describe('@sonora/web api client, design system & playback engine', () => {
     );
     expect(genericHtml).toContain('data-remote-profile="generic-hifi"');
   });
+
+  it('appends auth tokens to direct device download URLs and maps generic-hifi remote theme to valid --sn-* tokens', async () => {
+    const { getHardwareRemoteTheme } =
+      await import('../features/remote/remoteThemes.js');
+    const theme = getHardwareRemoteTheme('generic-hifi');
+    expect(theme.accent).toBe('var(--sn-accent)');
+    expect(theme.surfaceBg).toBe('var(--sn-bg-elevated)');
+    expect(theme.borderColor).toBe('var(--sn-border-strong)');
+    expect(theme.textPrimary).toBe('var(--sn-text-primary)');
+
+    const { createSonoraApiClient } = await import('../client.js');
+    const client = createSonoraApiClient({
+      baseUrl: 'https://sonora.example.ts.net',
+      apiKey: 'son_key_abc',
+    });
+    expect(client.getDownloadUrl('trk-1')).toBe(
+      'https://sonora.example.ts.net/api/v1/tracks/trk-1/download?apiKey=son_key_abc',
+    );
+    expect(client.getAlbumDownloadUrl('alb-2')).toBe(
+      'https://sonora.example.ts.net/api/v1/albums/alb-2/download?apiKey=son_key_abc',
+    );
+    expect(client.getPlaylistDownloadUrl('pl-3')).toBe(
+      'https://sonora.example.ts.net/api/v1/playlists/pl-3/download?apiKey=son_key_abc',
+    );
+  });
 });

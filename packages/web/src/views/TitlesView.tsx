@@ -115,8 +115,6 @@ export function TitlesView({
   onSelectArtist: (artistId: string) => void;
 }) {
   const player = usePlayer();
-  const { tracks, metaByTrackId, isLoading, isError, error, refetch } =
-    useCatalogLookup(libraryId);
   const [tab, setTab] = useState<TitlesTab>('all');
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query);
@@ -131,6 +129,27 @@ export function TitlesView({
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [actionTrack, setActionTrack] = useState<Track | null>(null);
 
+  const serverSortBy: CatalogSortBy | null =
+    sortKey === 'title'
+      ? 'alphabetical'
+      : sortKey === 'quality'
+        ? 'quality'
+        : sortKey === 'album'
+          ? 'default'
+          : null;
+  const useServerPaging =
+    tab === 'all' && qualityFilter !== 'offline' && serverSortBy !== null;
+
+  const {
+    tracks,
+    metaByTrackId: catalogMetaByTrackId,
+    buildTrackMetaMap,
+    isLoading: isCatalogLoading,
+    isError: isCatalogError,
+    error: catalogError,
+    refetch: refetchCatalog,
+  } = useCatalogLookup(libraryId, { includeTracks: !useServerPaging });
+
   useEffect(() => {
     let active = true;
     void listOfflineTrackIds()
@@ -141,23 +160,31 @@ export function TitlesView({
     return () => {
       active = false;
     };
-  }, [tracks.length]);
+  }, [tracks.length, tab]);
 
   const qualityCounts = useMemo(() => {
     let lossless = 0;
     let hires = 0;
-    let favorites = 0;
-    let offline = 0;
     for (const track of tracks) {
       if (isTrackLossless(track)) lossless += 1;
       if (isTrackHiResQuality(track)) hires += 1;
-      if (favoriteTrackIds.has(track.id)) favorites += 1;
-      if (offlineTrackIds.has(track.id)) offline += 1;
     }
-    return { lossless, hires, favorites, offline };
+    return {
+      lossless,
+      hires,
+      favorites: favoriteTrackIds.size,
+      offline: offlineTrackIds.size,
+    };
   }, [tracks, favoriteTrackIds, offlineTrackIds]);
 
   const availableCodecs = useMemo(() => {
+    if (useServerPaging) {
+      return CODEC_ORDER.map((codec) => ({
+        codec,
+        label: CODEC_LABELS[codec],
+        count: 0,
+      }));
+    }
     const counts = new Map<AudioCodec, number>();
     for (const track of tracks) {
       counts.set(track.codec, (counts.get(track.codec) ?? 0) + 1);
@@ -169,7 +196,7 @@ export function TitlesView({
         count: counts.get(codec) ?? 0,
       }),
     );
-  }, [tracks]);
+  }, [tracks, useServerPaging]);
 
   const hasActiveFilters =
     query.trim().length > 0 ||
@@ -182,17 +209,6 @@ export function TitlesView({
     setQualityFilter('all');
     setVisibleCount(PAGE_SIZE);
   };
-
-  const serverSortBy: CatalogSortBy | null =
-    sortKey === 'title'
-      ? 'alphabetical'
-      : sortKey === 'quality'
-        ? 'quality'
-        : sortKey === 'album'
-          ? 'default'
-          : null;
-  const useServerPaging =
-    tab === 'all' && qualityFilter !== 'offline' && serverSortBy !== null;
 
   const serverTracksQuery = useInfiniteQuery({
     queryKey: [
@@ -231,6 +247,12 @@ export function TitlesView({
   const serverTotal =
     serverTracksQuery.data?.pages[0]?.total ?? serverTracks.length;
 
+  const metaByTrackId = useMemo(
+    () =>
+      useServerPaging ? buildTrackMetaMap(serverTracks) : catalogMetaByTrackId,
+    [useServerPaging, buildTrackMetaMap, serverTracks, catalogMetaByTrackId],
+  );
+
   const localVisibleTracks = useMemo(() => {
     if (useServerPaging) return [];
     const scoped = tracks.filter((t) => {
@@ -265,6 +287,18 @@ export function TitlesView({
   const totalMatchingCount = useServerPaging
     ? serverTotal
     : localVisibleTracks.length;
+  const isError = useServerPaging ? serverTracksQuery.isError : isCatalogError;
+  const error = useServerPaging ? serverTracksQuery.error : catalogError;
+  const isLoading = useServerPaging
+    ? serverTracksQuery.isLoading
+    : isCatalogLoading;
+  const refetch = () => {
+    if (useServerPaging) {
+      void serverTracksQuery.refetch();
+    } else {
+      refetchCatalog();
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -350,28 +384,46 @@ export function TitlesView({
           >
             {(
               [
-                { id: 'all', label: 'Alle', count: tracks.length },
+                {
+                  id: 'all',
+                  label: 'Alle',
+                  count:
+                    useServerPaging && !hasActiveFilters
+                      ? serverTotal
+                      : tracks.length,
+                  showCount: !useServerPaging || !hasActiveFilters,
+                },
                 {
                   id: 'lossless',
                   label: 'Lossless',
                   count: qualityCounts.lossless,
+                  showCount: !useServerPaging,
                 },
-                { id: 'hires', label: 'Hi-Res', count: qualityCounts.hires },
+                {
+                  id: 'hires',
+                  label: 'Hi-Res',
+                  count: qualityCounts.hires,
+                  showCount: !useServerPaging,
+                },
                 {
                   id: 'favorites',
                   label: 'Favoriten',
                   count: qualityCounts.favorites,
+                  showCount: true,
                 },
                 {
                   id: 'offline',
                   label: 'Offline verfügbar',
                   count: qualityCounts.offline,
+                  showCount: true,
                 },
               ] as const
             )
               .filter(
                 (chip) =>
                   chip.id === 'all' ||
+                  chip.id === 'lossless' ||
+                  chip.id === 'hires' ||
                   chip.count > 0 ||
                   qualityFilter === chip.id,
               )
@@ -392,7 +444,9 @@ export function TitlesView({
                         : 'hover:border-[var(--sn-border-strong)]'
                     }`}
                   >
-                    {chip.label} ({String(chip.count)})
+                    {chip.showCount && chip.count > 0
+                      ? `${chip.label} (${String(chip.count)})`
+                      : chip.label}
                   </button>
                 );
               })}
@@ -427,7 +481,9 @@ export function TitlesView({
                     : 'hover:border-[var(--sn-border-strong)]'
                 }`}
               >
-                Alle Formate ({String(tracks.length)})
+                {useServerPaging
+                  ? 'Alle Formate'
+                  : `Alle Formate (${String(tracks.length)})`}
               </button>
               {availableCodecs.map((item) => {
                 const active = selectedCodec === item.codec;
@@ -446,7 +502,9 @@ export function TitlesView({
                         : 'hover:border-[var(--sn-border-strong)]'
                     }`}
                   >
-                    {item.label} ({String(item.count)})
+                    {item.count > 0
+                      ? `${item.label} (${String(item.count)})`
+                      : item.label}
                   </button>
                 );
               })}
@@ -475,23 +533,23 @@ export function TitlesView({
             </Button>
           </div>
 
-          {isError && tracks.length === 0 ? (
+          {isError && visibleTracks.length === 0 ? (
             <ErrorState
               title="Titel konnten nicht geladen werden"
               message={error instanceof Error ? error.message : undefined}
               onRetry={refetch}
             />
-          ) : isLoading && tracks.length === 0 ? (
+          ) : isLoading && visibleTracks.length === 0 ? (
             <Skeleton variant="row" count={8} />
           ) : visibleTracks.length === 0 ? (
             <EmptyState
               title={
-                tracks.length === 0
+                !hasActiveFilters
                   ? 'Noch keine Titel in dieser Mediathek'
                   : 'Keine passenden Titel gefunden'
               }
               description={
-                tracks.length === 0
+                !hasActiveFilters
                   ? 'Starte einen Scan im Admin Studio oder wechsle oben auf eine andere Mediathek.'
                   : 'Passe den Suchfilter an, um weitere Titel anzuzeigen.'
               }

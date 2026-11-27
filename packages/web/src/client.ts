@@ -1207,15 +1207,27 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
     },
 
     getDownloadUrl(trackId: string): string {
-      return `${baseUrl}/api/v1/tracks/${encodeURIComponent(trackId)}/download`;
+      const qs = buildQuery({
+        apiKey: options.apiKey,
+        sessionToken: getActiveSessionToken(),
+      });
+      return `${baseUrl}/api/v1/tracks/${encodeURIComponent(trackId)}/download${qs}`;
     },
 
     getAlbumDownloadUrl(albumId: string): string {
-      return `${baseUrl}/api/v1/albums/${encodeURIComponent(albumId)}/download`;
+      const qs = buildQuery({
+        apiKey: options.apiKey,
+        sessionToken: getActiveSessionToken(),
+      });
+      return `${baseUrl}/api/v1/albums/${encodeURIComponent(albumId)}/download${qs}`;
     },
 
     getPlaylistDownloadUrl(playlistId: string): string {
-      return `${baseUrl}/api/v1/playlists/${encodeURIComponent(playlistId)}/download`;
+      const qs = buildQuery({
+        apiKey: options.apiKey,
+        sessionToken: getActiveSessionToken(),
+      });
+      return `${baseUrl}/api/v1/playlists/${encodeURIComponent(playlistId)}/download${qs}`;
     },
 
     async getIngestStatus(): Promise<

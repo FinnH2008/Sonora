@@ -106,8 +106,8 @@ export function AlbumsView(
     error: catalogError,
     refetch: refetchCatalog,
     artistById,
-    metaByTrackId,
-  } = useCatalogLookup(props.libraryId);
+    buildTrackMetaMap,
+  } = useCatalogLookup(props.libraryId, { includeTracks: false });
 
   const [selectedGenre, setSelectedGenre] = useState<string>('');
   const [albumSearch, setAlbumSearch] = useState('');
@@ -154,7 +154,7 @@ export function AlbumsView(
       const radio = await sonoraApi.getAlbumRadio(album.id, 25);
       const radioTracks = radio.items.map((it) => it.track);
       if (radioTracks.length > 0) {
-        player.playTrackList(radioTracks, 0, metaByTrackId);
+        player.playTrackList(radioTracks, 0, buildTrackMetaMap(radioTracks));
         pushToast(
           `Album-Radio gestartet: „${localizeCatalogLabel(album.title)}“ (${String(radioTracks.length)} Titel)`,
           'success',
@@ -309,6 +309,7 @@ export function AlbumsView(
 
   if (props.selectedAlbumId && albumDetailQuery.data) {
     const { album, artists, tracks } = albumDetailQuery.data;
+    const metaByTrackId = buildTrackMetaMap(tracks);
     const displayAlbumTitle = localizeCatalogLabel(album.title);
     const tint = resolveArtworkTintFromString(displayAlbumTitle);
     const isFav = props.favoriteAlbumIds.has(album.id);
@@ -987,7 +988,7 @@ export function AlbumsView(
                             player.playTrackList(
                               detail.tracks,
                               0,
-                              metaByTrackId,
+                              buildTrackMetaMap(detail.tracks),
                             );
                           } else {
                             props.onSelectAlbum(album.id);

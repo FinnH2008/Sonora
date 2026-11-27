@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { CloseIcon, MoonIcon, WaveIcon } from '../../components/StudioIcons.js';
 import { Button, IconButton, Slider } from '../../design-system/components.js';
 import {
@@ -116,6 +117,13 @@ export function SignalPathPopover({
 
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
       if (e.key === 'Escape') {
+        const modals = document.querySelectorAll('[aria-modal="true"]');
+        if (
+          modals.length > 0 &&
+          modals[modals.length - 1] !== panelRef.current
+        ) {
+          return;
+        }
         e.preventDefault();
         e.stopPropagation();
         e.stopImmediatePropagation();
@@ -152,7 +160,7 @@ export function SignalPathPopover({
       ? (track?.replaygainAlbumGain ?? track?.replaygainTrackGain ?? null)
       : (track?.replaygainTrackGain ?? track?.replaygainAlbumGain ?? null);
 
-  return (
+  const popoverNode = (
     <div
       className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-md p-0 sm:p-4"
       onClick={(e) => {
@@ -167,10 +175,10 @@ export function SignalPathPopover({
         aria-modal="true"
         aria-label="Signalpfad, Qualität & Schlaf-Timer"
         tabIndex={-1}
-        className="w-full max-w-xl max-h-[88dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-[var(--sn-border-strong)] bg-[var(--sn-bg-elevated)] p-5 sm:p-6 shadow-2xl space-y-5 focus:outline-none"
+        className="w-full max-w-xl max-h-[88dvh] flex flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl border border-[var(--sn-border-strong)] bg-[var(--sn-bg-elevated)] shadow-2xl focus:outline-none"
       >
-        {/* Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-[var(--sn-border-subtle)] pb-3.5">
+        {/* Pinned Header */}
+        <div className="shrink-0 flex items-start justify-between gap-3 border-b border-[var(--sn-border-subtle)] px-5 pt-4 pb-3.5 sm:px-6 sm:pt-5">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <WaveIcon className="w-4 h-4 text-brand shrink-0" />
@@ -189,343 +197,357 @@ export function SignalPathPopover({
           </IconButton>
         </div>
 
-        {/* Signal Chain Visualization */}
-        {track ? (
-          <section
-            aria-label="Aktiver Signalpfad"
-            className="rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] p-4 space-y-3"
-          >
+        <div
+          className="flex-1 min-h-0 overflow-y-auto px-5 pt-4 sm:px-6 space-y-5"
+          style={{
+            paddingBottom: 'calc(1.25rem + env(safe-area-inset-bottom, 0px))',
+          }}
+        >
+          {/* Signal Chain Visualization */}
+          {track ? (
+            <section
+              aria-label="Aktiver Signalpfad"
+              className="rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] p-4 space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--sn-text-muted)]">
+                  Signal-Kette
+                </span>
+                <span className="sn-chip sn-chip--accent">
+                  {streamFormat === 'raw'
+                    ? 'Lossless Bitstream'
+                    : streamFormat === 'opus'
+                      ? 'Opus 512 kbps'
+                      : `${streamFormat.toUpperCase()} 320 kbps`}
+                </span>
+              </div>
+
+              <ol className="space-y-2">
+                <li className="flex items-center justify-between gap-3 rounded-xl border border-[var(--sn-border-subtle)] px-3 py-2 text-xs">
+                  <span className="font-semibold text-[var(--sn-text-secondary)]">
+                    1. Quelle
+                  </span>
+                  <span className="sn-tabular font-semibold text-[var(--sn-text-primary)] text-right">
+                    {track.codec.toUpperCase()}
+                    {track.sampleRateHz
+                      ? ` · ${String(Math.round(track.sampleRateHz / 100) / 10)} kHz`
+                      : ''}
+                    {track.bitsPerSample
+                      ? ` · ${String(track.bitsPerSample)} Bit`
+                      : ''}
+                    {track.bitrateKbps
+                      ? ` · ${String(Math.round(track.bitrateKbps))} kbps`
+                      : ''}
+                  </span>
+                </li>
+
+                <li className="flex items-center justify-between gap-3 rounded-xl border border-[var(--sn-border-subtle)] px-3 py-2 text-xs">
+                  <span className="font-semibold text-[var(--sn-text-secondary)]">
+                    2. ReplayGain (
+                    {effectiveRgMode === 'album'
+                      ? 'Album'
+                      : effectiveRgMode === 'track'
+                        ? 'Titel'
+                        : 'Aus'}
+                    )
+                  </span>
+                  <span className="sn-tabular font-semibold text-[var(--sn-text-primary)] text-right">
+                    {effectiveRgMode !== 'off'
+                      ? activeGainDb !== null && activeGainDb !== undefined
+                        ? `${activeGainDb >= 0 ? '+' : ''}${activeGainDb.toFixed(1)} dB (${resolvedEffectSpec.replayGainLinear.toFixed(2)}×)`
+                        : 'Aktiv (Kein Tag im Titel)'
+                      : 'Ausgeschaltet (1,00×)'}
+                  </span>
+                </li>
+
+                <li className="flex items-center justify-between gap-3 rounded-xl border border-[var(--sn-border-subtle)] px-3 py-2 text-xs">
+                  <span className="font-semibold text-[var(--sn-text-secondary)]">
+                    3. Web Audio DSP
+                  </span>
+                  <span className="font-semibold text-[var(--sn-text-primary)] text-right truncate max-w-[16rem]">
+                    {presetLabel}
+                    {!resolvedEffectSpec.bypassed
+                      ? ` (${String(Math.round(resolvedEffectSpec.intensity * 100))} %)`
+                      : ''}
+                  </span>
+                </li>
+
+                <li className="flex items-center justify-between gap-3 rounded-xl border border-[var(--sn-border-subtle)] px-3 py-2 text-xs">
+                  <span className="font-semibold text-[var(--sn-text-secondary)]">
+                    4. Ausgang &amp; Übergang
+                  </span>
+                  <span className="font-semibold text-[var(--sn-text-primary)] text-right">
+                    {outputLabel} ·{' '}
+                    {crossfadeSeconds > 0
+                      ? `${String(crossfadeSeconds)}s Crossfade`
+                      : 'Gapless'}
+                  </span>
+                </li>
+              </ol>
+            </section>
+          ) : null}
+
+          {/* Streaming Quality Tiers */}
+          <section className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--sn-text-muted)]">
-                Signal-Kette
+              <span className="text-xs font-semibold uppercase tracking-wider text-[var(--sn-text-muted)]">
+                Streaming-Qualität
               </span>
-              <span className="sn-chip sn-chip--accent">
+              <span className="text-xs font-semibold text-brand sn-tabular">
                 {streamFormat === 'raw'
-                  ? 'Lossless Bitstream'
+                  ? 'Lossless Original'
                   : streamFormat === 'opus'
-                    ? 'Opus 512 kbps'
-                    : `${streamFormat.toUpperCase()} 320 kbps`}
+                    ? '512 kbps Studio Opus'
+                    : '320 kbps'}
               </span>
             </div>
-
-            <ol className="space-y-2">
-              <li className="flex items-center justify-between gap-3 rounded-xl border border-[var(--sn-border-subtle)] px-3 py-2 text-xs">
-                <span className="font-semibold text-[var(--sn-text-secondary)]">
-                  1. Quelle
-                </span>
-                <span className="sn-tabular font-semibold text-[var(--sn-text-primary)] text-right">
-                  {track.codec.toUpperCase()}
-                  {track.sampleRateHz
-                    ? ` · ${String(Math.round(track.sampleRateHz / 100) / 10)} kHz`
-                    : ''}
-                  {track.bitsPerSample
-                    ? ` · ${String(track.bitsPerSample)} Bit`
-                    : ''}
-                  {track.bitrateKbps
-                    ? ` · ${String(Math.round(track.bitrateKbps))} kbps`
-                    : ''}
-                </span>
-              </li>
-
-              <li className="flex items-center justify-between gap-3 rounded-xl border border-[var(--sn-border-subtle)] px-3 py-2 text-xs">
-                <span className="font-semibold text-[var(--sn-text-secondary)]">
-                  2. ReplayGain (
-                  {effectiveRgMode === 'album'
-                    ? 'Album'
-                    : effectiveRgMode === 'track'
-                      ? 'Titel'
-                      : 'Aus'}
-                  )
-                </span>
-                <span className="sn-tabular font-semibold text-[var(--sn-text-primary)] text-right">
-                  {effectiveRgMode !== 'off'
-                    ? activeGainDb !== null && activeGainDb !== undefined
-                      ? `${activeGainDb >= 0 ? '+' : ''}${activeGainDb.toFixed(1)} dB (${resolvedEffectSpec.replayGainLinear.toFixed(2)}×)`
-                      : 'Aktiv (Kein Tag im Titel)'
-                    : 'Ausgeschaltet (1,00×)'}
-                </span>
-              </li>
-
-              <li className="flex items-center justify-between gap-3 rounded-xl border border-[var(--sn-border-subtle)] px-3 py-2 text-xs">
-                <span className="font-semibold text-[var(--sn-text-secondary)]">
-                  3. Web Audio DSP
-                </span>
-                <span className="font-semibold text-[var(--sn-text-primary)] text-right truncate max-w-[16rem]">
-                  {presetLabel}
-                  {!resolvedEffectSpec.bypassed
-                    ? ` (${String(Math.round(resolvedEffectSpec.intensity * 100))} %)`
-                    : ''}
-                </span>
-              </li>
-
-              <li className="flex items-center justify-between gap-3 rounded-xl border border-[var(--sn-border-subtle)] px-3 py-2 text-xs">
-                <span className="font-semibold text-[var(--sn-text-secondary)]">
-                  4. Ausgang &amp; Übergang
-                </span>
-                <span className="font-semibold text-[var(--sn-text-primary)] text-right">
-                  {outputLabel} ·{' '}
-                  {crossfadeSeconds > 0
-                    ? `${String(crossfadeSeconds)}s Crossfade`
-                    : 'Gapless'}
-                </span>
-              </li>
-            </ol>
-          </section>
-        ) : null}
-
-        {/* Streaming Quality Tiers */}
-        <section className="space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-[var(--sn-text-muted)]">
-              Streaming-Qualität
-            </span>
-            <span className="text-xs font-semibold text-brand sn-tabular">
-              {streamFormat === 'raw'
-                ? 'Lossless Original'
-                : streamFormat === 'opus'
-                  ? '512 kbps Studio Opus'
-                  : '320 kbps'}
-            </span>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {STREAM_TIERS.map((tier) => {
-              const active = streamFormat === tier.id;
-              return (
-                <button
-                  key={tier.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => {
-                    onChangeStreamFormat(tier.id);
-                  }}
-                  className={`rounded-xl border px-3 py-2.5 text-left transition cursor-pointer ${
-                    active
-                      ? 'border-brand bg-brand/15 text-[var(--sn-text-primary)]'
-                      : 'border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
-                  }`}
-                >
-                  <p className="text-xs font-bold">{tier.title}</p>
-                  <p className="text-[11px] text-[var(--sn-text-muted)] sn-tabular">
-                    {tier.sub}
-                  </p>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* ReplayGain-Modus (Aus | Titel | Album + Pre-Amp dB) & Crossfade */}
-        <section className="space-y-3 border-t border-[var(--sn-border-subtle)] pt-4">
-          <div className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] p-3.5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-[var(--sn-text-primary)]">
-                  ReplayGain-Modus
-                </p>
-                <p className="text-[11px] text-[var(--sn-text-muted)]">
-                  Lautstärke-Normalisierung nach Titel oder Album
-                </p>
-              </div>
-              <div
-                className="inline-flex rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-0.5"
-                role="group"
-                aria-label="ReplayGain-Modus"
-              >
-                {REPLAY_GAIN_MODES.map((m) => {
-                  const selected = effectiveRgMode === m.id;
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      aria-pressed={selected}
-                      onClick={() => {
-                        if (onChangeReplayGainMode) {
-                          onChangeReplayGainMode(m.id);
-                        } else {
-                          onToggleReplayGain();
-                        }
-                      }}
-                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                        selected
-                          ? 'bg-brand text-[var(--sn-accent-contrast)]'
-                          : 'text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
-                      }`}
-                    >
-                      {m.label}
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {STREAM_TIERS.map((tier) => {
+                const active = streamFormat === tier.id;
+                return (
+                  <button
+                    key={tier.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      onChangeStreamFormat(tier.id);
+                    }}
+                    className={`rounded-xl border px-3 py-2.5 text-left transition cursor-pointer ${
+                      active
+                        ? 'border-brand bg-brand/15 text-[var(--sn-text-primary)]'
+                        : 'border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
+                    }`}
+                  >
+                    <p className="text-xs font-bold">{tier.title}</p>
+                    <p className="text-[11px] text-[var(--sn-text-muted)] sn-tabular">
+                      {tier.sub}
+                    </p>
+                  </button>
+                );
+              })}
             </div>
+          </section>
 
-            {effectiveRgMode !== 'off' && onChangeReplayGainPreampDb ? (
-              <div className="space-y-1 border-t border-[var(--sn-border-subtle)] pt-2.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-[var(--sn-text-secondary)]">
-                    ReplayGain Vorverstärkung (Pre-Amp)
-                  </span>
-                  <span className="sn-tabular font-semibold text-brand">
-                    {replayGainPreampDb > 0 ? '+' : ''}
-                    {replayGainPreampDb.toFixed(1)} dB
-                  </span>
+          {/* ReplayGain-Modus (Aus | Titel | Album + Pre-Amp dB) & Crossfade */}
+          <section className="space-y-3 border-t border-[var(--sn-border-subtle)] pt-4">
+            <div className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-[var(--sn-text-primary)]">
+                    ReplayGain-Modus
+                  </p>
+                  <p className="text-[11px] text-[var(--sn-text-muted)]">
+                    Lautstärke-Normalisierung nach Titel oder Album
+                  </p>
                 </div>
-                <Slider
-                  label="ReplayGain Pre-Amp"
-                  value={replayGainPreampDb}
-                  min={-12}
-                  max={12}
-                  step={0.5}
-                  ariaValueText={`${replayGainPreampDb > 0 ? '+' : ''}${replayGainPreampDb.toFixed(1)} dB`}
-                  onChange={(val) => {
-                    onChangeReplayGainPreampDb(clampSliderValue(val, -12, 12));
-                  }}
-                />
+                <div
+                  className="inline-flex rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-0.5"
+                  role="group"
+                  aria-label="ReplayGain-Modus"
+                >
+                  {REPLAY_GAIN_MODES.map((m) => {
+                    const selected = effectiveRgMode === m.id;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => {
+                          if (onChangeReplayGainMode) {
+                            onChangeReplayGainMode(m.id);
+                          } else {
+                            onToggleReplayGain();
+                          }
+                        }}
+                        className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                          selected
+                            ? 'bg-brand text-[var(--sn-accent-contrast)]'
+                            : 'text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            ) : null}
-          </div>
 
-          {/* Wiedergabegeschwindigkeit (0.75×..2.0×) + −15s/+30s Skip */}
-          <div className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] p-3.5 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="text-xs font-bold text-[var(--sn-text-primary)]">
-                  Wiedergabegeschwindigkeit &amp; Zeitsprung
-                </p>
-                <p className="text-[11px] text-[var(--sn-text-muted)]">
-                  Tonhöhenstabiles Tempo ({playbackSpeed.toFixed(2)}×) &amp;
-                  Schnellsprung
-                </p>
-              </div>
-              {onSkipSeconds ? (
-                <div className="flex items-center gap-1.5">
-                  <Button
-                    variant="secondary"
-                    onClick={() => {
-                      onSkipSeconds(-15);
+              {effectiveRgMode !== 'off' && onChangeReplayGainPreampDb ? (
+                <div className="space-y-1 border-t border-[var(--sn-border-subtle)] pt-2.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-[var(--sn-text-secondary)]">
+                      ReplayGain Vorverstärkung (Pre-Amp)
+                    </span>
+                    <span className="sn-tabular font-semibold text-brand">
+                      {replayGainPreampDb > 0 ? '+' : ''}
+                      {replayGainPreampDb.toFixed(1)} dB
+                    </span>
+                  </div>
+                  <Slider
+                    label="ReplayGain Pre-Amp"
+                    value={replayGainPreampDb}
+                    min={-12}
+                    max={12}
+                    step={0.5}
+                    ariaValueText={`${replayGainPreampDb > 0 ? '+' : ''}${replayGainPreampDb.toFixed(1)} dB`}
+                    onChange={(val) => {
+                      onChangeReplayGainPreampDb(
+                        clampSliderValue(val, -12, 12),
+                      );
                     }}
-                  >
-                    −15s
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    onClick={() => {
-                      onSkipSeconds(30);
-                    }}
-                  >
-                    +30s
-                  </Button>
+                  />
                 </div>
               ) : null}
             </div>
 
-            {onChangePlaybackSpeed ? (
-              <div
-                className="flex flex-wrap gap-1.5"
-                role="group"
-                aria-label="Wiedergabegeschwindigkeit"
-              >
-                {PLAYBACK_SPEED_PRESETS.map((spd) => {
-                  const selected = Math.abs(playbackSpeed - spd) < 0.02;
-                  return (
-                    <button
-                      key={spd}
-                      type="button"
-                      aria-pressed={selected}
+            {/* Wiedergabegeschwindigkeit (0.75×..2.0×) + −15s/+30s Skip */}
+            <div className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold text-[var(--sn-text-primary)]">
+                    Wiedergabegeschwindigkeit &amp; Zeitsprung
+                  </p>
+                  <p className="text-[11px] text-[var(--sn-text-muted)]">
+                    Tonhöhenstabiles Tempo ({playbackSpeed.toFixed(2)}×) &amp;
+                    Schnellsprung
+                  </p>
+                </div>
+                {onSkipSeconds ? (
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      variant="secondary"
                       onClick={() => {
-                        onChangePlaybackSpeed(spd);
+                        onSkipSeconds(-15);
                       }}
-                      className={`rounded-full px-3 py-1 text-xs font-semibold sn-tabular transition cursor-pointer ${
-                        selected
-                          ? 'bg-brand text-[var(--sn-accent-contrast)]'
-                          : 'border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
-                      }`}
                     >
-                      {String(spd)}×
-                    </button>
-                  );
-                })}
+                      −15s
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      onClick={() => {
+                        onSkipSeconds(30);
+                      }}
+                    >
+                      +30s
+                    </Button>
+                  </div>
+                ) : null}
               </div>
-            ) : null}
-          </div>
 
-          <div className="space-y-1.5 rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] px-3.5 py-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-[var(--sn-text-primary)]">
-                Equal-Power Crossfade
-              </span>
-              <span className="text-xs font-semibold text-brand sn-tabular">
-                {crossfadeSeconds === 0
-                  ? 'Aus (Gapless)'
-                  : `${String(crossfadeSeconds)} Sekunden`}
-              </span>
-            </div>
-            <Slider
-              label="Crossfade-Übergang"
-              value={crossfadeSeconds}
-              min={0}
-              max={8}
-              step={1}
-              ariaValueText={
-                crossfadeSeconds === 0
-                  ? 'Gapless ohne Überblendung'
-                  : `${String(crossfadeSeconds)} Sekunden Crossfade`
-              }
-              onChange={(val) => {
-                onChangeCrossfadeSeconds(clampSliderValue(val, 0, 8));
-              }}
-            />
-          </div>
-        </section>
-
-        {/* Sleep Timer */}
-        <section className="space-y-2.5 border-t border-[var(--sn-border-subtle)] pt-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
-              <MoonIcon className="w-4 h-4 text-brand" />
-              <span className="text-xs font-semibold uppercase tracking-wider text-[var(--sn-text-muted)]">
-                Schlaf-Timer
-              </span>
-            </div>
-            <span className="text-xs font-semibold text-[var(--sn-text-primary)] sn-tabular">
-              {sleepTimerMode === 'end-of-track'
-                ? 'Stoppt nach Titelende'
-                : sleepTimerMode === 'timed' && sleepTimerRemainingSec !== null
-                  ? `Noch ${formatDurationSeconds(sleepTimerRemainingSec)}`
-                  : 'Aus'}
-            </span>
-          </div>
-
-          <div className="flex flex-wrap gap-1.5">
-            {SLEEP_OPTIONS.map((opt) => {
-              const selected =
-                (opt.id === 'off' && sleepTimerMode === 'off') ||
-                (opt.id === 'end-of-track' &&
-                  sleepTimerMode === 'end-of-track') ||
-                (typeof opt.id === 'number' &&
-                  sleepTimerMode === 'timed' &&
-                  sleepTimerRemainingSec !== null &&
-                  Math.abs(sleepTimerRemainingSec - opt.id * 60) <= 60);
-              return (
-                <button
-                  key={String(opt.id)}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => {
-                    onSetSleepTimer(opt.id);
-                  }}
-                  className={`rounded-full px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                    selected
-                      ? 'bg-brand text-[var(--sn-accent-contrast)]'
-                      : 'border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
-                  }`}
+              {onChangePlaybackSpeed ? (
+                <div
+                  className="flex flex-wrap gap-1.5"
+                  role="group"
+                  aria-label="Wiedergabegeschwindigkeit"
                 >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-        </section>
+                  {PLAYBACK_SPEED_PRESETS.map((spd) => {
+                    const selected = Math.abs(playbackSpeed - spd) < 0.02;
+                    return (
+                      <button
+                        key={spd}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => {
+                          onChangePlaybackSpeed(spd);
+                        }}
+                        className={`rounded-full px-3 py-1 text-xs font-semibold sn-tabular transition cursor-pointer ${
+                          selected
+                            ? 'bg-brand text-[var(--sn-accent-contrast)]'
+                            : 'border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
+                        }`}
+                      >
+                        {String(spd)}×
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </div>
+
+            <div className="space-y-1.5 rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] px-3.5 py-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-[var(--sn-text-primary)]">
+                  Equal-Power Crossfade
+                </span>
+                <span className="text-xs font-semibold text-brand sn-tabular">
+                  {crossfadeSeconds === 0
+                    ? 'Aus (Gapless)'
+                    : `${String(crossfadeSeconds)} Sekunden`}
+                </span>
+              </div>
+              <Slider
+                label="Crossfade-Übergang"
+                value={crossfadeSeconds}
+                min={0}
+                max={8}
+                step={1}
+                ariaValueText={
+                  crossfadeSeconds === 0
+                    ? 'Gapless ohne Überblendung'
+                    : `${String(crossfadeSeconds)} Sekunden Crossfade`
+                }
+                onChange={(val) => {
+                  onChangeCrossfadeSeconds(clampSliderValue(val, 0, 8));
+                }}
+              />
+            </div>
+          </section>
+
+          {/* Sleep Timer */}
+          <section className="space-y-2.5 border-t border-[var(--sn-border-subtle)] pt-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <MoonIcon className="w-4 h-4 text-brand" />
+                <span className="text-xs font-semibold uppercase tracking-wider text-[var(--sn-text-muted)]">
+                  Schlaf-Timer
+                </span>
+              </div>
+              <span className="text-xs font-semibold text-[var(--sn-text-primary)] sn-tabular">
+                {sleepTimerMode === 'end-of-track'
+                  ? 'Stoppt nach Titelende'
+                  : sleepTimerMode === 'timed' &&
+                      sleepTimerRemainingSec !== null
+                    ? `Noch ${formatDurationSeconds(sleepTimerRemainingSec)}`
+                    : 'Aus'}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {SLEEP_OPTIONS.map((opt) => {
+                const selected =
+                  (opt.id === 'off' && sleepTimerMode === 'off') ||
+                  (opt.id === 'end-of-track' &&
+                    sleepTimerMode === 'end-of-track') ||
+                  (typeof opt.id === 'number' &&
+                    sleepTimerMode === 'timed' &&
+                    sleepTimerRemainingSec !== null &&
+                    Math.abs(sleepTimerRemainingSec - opt.id * 60) <= 60);
+                return (
+                  <button
+                    key={String(opt.id)}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => {
+                      onSetSleepTimer(opt.id);
+                    }}
+                    className={`rounded-full px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                      selected
+                        ? 'bg-brand text-[var(--sn-accent-contrast)]'
+                        : 'border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        </div>
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined'
+    ? createPortal(popoverNode, document.body)
+    : popoverNode;
 }

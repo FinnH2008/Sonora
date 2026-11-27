@@ -383,7 +383,9 @@ export function StudioTopbar({
     <header
       className={`sn-topbar-luxury fixed top-0 left-0 ${
         isSidebarCollapsed ? 'lg:left-20' : 'lg:left-[264px]'
-      } right-0 z-30 px-3 sm:px-8 flex items-center justify-between gap-2 sm:gap-3 transition-[left] duration-300 ease-out`}
+      } right-0 ${
+        profileMenuOpen ? 'z-[55]' : 'z-30'
+      } px-3 sm:px-8 flex items-center justify-between gap-2 sm:gap-3 transition-[left] duration-300 ease-out`}
     >
       <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
         <button

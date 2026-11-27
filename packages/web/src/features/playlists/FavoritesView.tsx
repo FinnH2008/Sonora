@@ -47,7 +47,13 @@ export function FavoritesView({
   onSelectArtist,
 }: FavoritesViewProps) {
   const player = usePlayer();
-  const { metaByTrackId } = useCatalogLookup(libraryId);
+  const { buildTrackMetaMap } = useCatalogLookup(libraryId, {
+    includeTracks: false,
+  });
+  const metaByTrackId = useMemo(
+    () => buildTrackMetaMap(tracks),
+    [buildTrackMetaMap, tracks],
+  );
   const [actionTrack, setActionTrack] = useState<Track | null>(null);
   const [filterQuery, setFilterQuery] = useState('');
   const deferredQuery = useDeferredValue(filterQuery);
