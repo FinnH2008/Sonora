@@ -151,3 +151,119 @@ export function saveUiPrefs(
   const current = parseUiPrefs(readJsonRecord(storage, UI_PREFS_KEY));
   writeJson(storage, UI_PREFS_KEY, { ...current, ...prefs });
 }
+
+export const CATALOG_SORT_PREFS_KEY = 'sonora.catalog.sort.v1';
+export const RECENT_SEARCHES_KEY = 'sonora.search.recent.v1';
+
+export type PersistedCatalogSort =
+  'alphabetical' | 'recent' | 'year' | 'most_played' | 'quality' | 'default';
+export type PersistedTrackSort =
+  'title' | 'artist' | 'album' | 'duration' | 'quality';
+
+export interface CatalogSortPrefs {
+  tracksSort: PersistedTrackSort;
+  albumsSort: PersistedCatalogSort;
+  artistsSort: PersistedCatalogSort;
+}
+
+export const DEFAULT_CATALOG_SORT_PREFS: CatalogSortPrefs = {
+  tracksSort: 'title',
+  albumsSort: 'alphabetical',
+  artistsSort: 'alphabetical',
+};
+
+function isCatalogSort(value: unknown): value is PersistedCatalogSort {
+  return (
+    value === 'alphabetical' ||
+    value === 'recent' ||
+    value === 'year' ||
+    value === 'most_played' ||
+    value === 'quality' ||
+    value === 'default'
+  );
+}
+
+function isTrackSort(value: unknown): value is PersistedTrackSort {
+  return (
+    value === 'title' ||
+    value === 'artist' ||
+    value === 'album' ||
+    value === 'duration' ||
+    value === 'quality'
+  );
+}
+
+export function loadCatalogSortPrefs(
+  storage: StorageLike | null = getBrowserStorage(),
+): CatalogSortPrefs {
+  const rec = readJsonRecord(storage, CATALOG_SORT_PREFS_KEY);
+  return {
+    tracksSort: isTrackSort(rec['tracksSort'])
+      ? rec['tracksSort']
+      : DEFAULT_CATALOG_SORT_PREFS.tracksSort,
+    albumsSort: isCatalogSort(rec['albumsSort'])
+      ? rec['albumsSort']
+      : DEFAULT_CATALOG_SORT_PREFS.albumsSort,
+    artistsSort: isCatalogSort(rec['artistsSort'])
+      ? rec['artistsSort']
+      : DEFAULT_CATALOG_SORT_PREFS.artistsSort,
+  };
+}
+
+export function saveCatalogSortPrefs(
+  prefs: Partial<CatalogSortPrefs>,
+  storage: StorageLike | null = getBrowserStorage(),
+): void {
+  const current = loadCatalogSortPrefs(storage);
+  writeJson(storage, CATALOG_SORT_PREFS_KEY, { ...current, ...prefs });
+}
+
+const MAX_RECENT_SEARCHES = 8;
+
+export function loadRecentSearches(
+  storage: StorageLike | null = getBrowserStorage(),
+): string[] {
+  const rec = readJsonRecord(storage, RECENT_SEARCHES_KEY);
+  const raw = rec['items'];
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is string => typeof item === 'string')
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0)
+    .slice(0, MAX_RECENT_SEARCHES);
+}
+
+export function addRecentSearch(
+  query: string,
+  storage: StorageLike | null = getBrowserStorage(),
+): string[] {
+  const clean = query.trim();
+  if (clean.length < 2) return loadRecentSearches(storage);
+  const existing = loadRecentSearches(storage);
+  const lower = clean.toLocaleLowerCase();
+  const next = [
+    clean,
+    ...existing.filter((item) => item.toLocaleLowerCase() !== lower),
+  ].slice(0, MAX_RECENT_SEARCHES);
+  writeJson(storage, RECENT_SEARCHES_KEY, { items: next });
+  return next;
+}
+
+export function removeRecentSearch(
+  query: string,
+  storage: StorageLike | null = getBrowserStorage(),
+): string[] {
+  const lower = query.trim().toLocaleLowerCase();
+  const next = loadRecentSearches(storage).filter(
+    (item) => item.toLocaleLowerCase() !== lower,
+  );
+  writeJson(storage, RECENT_SEARCHES_KEY, { items: next });
+  return next;
+}
+
+export function clearRecentSearches(
+  storage: StorageLike | null = getBrowserStorage(),
+): string[] {
+  writeJson(storage, RECENT_SEARCHES_KEY, { items: [] });
+  return [];
+}

@@ -44,6 +44,7 @@ import {
   isOfflineCacheSupported,
 } from '../../player/offline-cache.js';
 import { usePlayer } from '../../player/PlayerContext.js';
+import { loadCatalogSortPrefs, saveCatalogSortPrefs } from '../../prefs.js';
 import { localizeCatalogLabel } from '../../utils/i18n.js';
 import { fetchAllPaginated } from '../../utils/pagination.js';
 import type { CatalogSharedProps } from './catalogTypes.js';
@@ -109,7 +110,9 @@ export function AlbumsView(
   const [selectedGenre, setSelectedGenre] = useState<string>('');
   const [albumSearch, setAlbumSearch] = useState('');
   const [debouncedAlbumSearch, setDebouncedAlbumSearch] = useState('');
-  const [albumSortBy, setAlbumSortBy] = useState<CatalogSortBy>('alphabetical');
+  const [albumSortBy, setAlbumSortBy] = useState<CatalogSortBy>(
+    () => loadCatalogSortPrefs().albumsSort,
+  );
   const [selectedYear, setSelectedYear] = useState<string>('');
   const [selectedReleaseType, setSelectedReleaseType] = useState<
     '' | AlbumReleaseType
@@ -662,7 +665,9 @@ export function AlbumsView(
               aria-label="Alben sortieren"
               value={albumSortBy}
               onChange={(e) => {
-                setAlbumSortBy(e.target.value as CatalogSortBy);
+                const next = e.target.value as CatalogSortBy;
+                setAlbumSortBy(next);
+                saveCatalogSortPrefs({ albumsSort: next });
               }}
               className="sn-input min-h-[2.5rem] text-sm"
             >

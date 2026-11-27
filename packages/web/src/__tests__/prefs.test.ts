@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addRecentSearch,
+  clearRecentSearches,
   CROSSFADE_PREFS_KEY,
+  DEFAULT_CATALOG_SORT_PREFS,
   DEFAULT_PLAYER_PREFS,
   DEFAULT_UI_PREFS,
+  loadCatalogSortPrefs,
   loadCrossfadeSeconds,
   loadPlayerPrefs,
+  loadRecentSearches,
   loadUiPrefs,
   PLAYER_PREFS_KEY,
+  removeRecentSearch,
+  saveCatalogSortPrefs,
   saveCrossfadeSeconds,
   savePlayerPrefs,
   saveUiPrefs,
@@ -103,5 +110,35 @@ describe('ui preferences', () => {
       theme: 'light',
       isSidebarCollapsed: true,
     });
+  });
+});
+
+describe('catalog sort & recent search preferences', () => {
+  it('persists catalog sort choices independently with safe defaults', () => {
+    const storage = createMemoryStorage();
+    expect(loadCatalogSortPrefs(storage)).toEqual(DEFAULT_CATALOG_SORT_PREFS);
+    saveCatalogSortPrefs(
+      { tracksSort: 'quality', albumsSort: 'year' },
+      storage,
+    );
+    expect(loadCatalogSortPrefs(storage)).toEqual({
+      tracksSort: 'quality',
+      albumsSort: 'year',
+      artistsSort: 'alphabetical',
+    });
+  });
+
+  it('deduplicates, caps, removes, and clears recent searches', () => {
+    const storage = createMemoryStorage();
+    addRecentSearch('Daft Punk', storage);
+    addRecentSearch('Pink Floyd', storage);
+    addRecentSearch('daft punk', storage);
+    expect(loadRecentSearches(storage)).toEqual(['daft punk', 'Pink Floyd']);
+
+    removeRecentSearch('Pink Floyd', storage);
+    expect(loadRecentSearches(storage)).toEqual(['daft punk']);
+
+    clearRecentSearches(storage);
+    expect(loadRecentSearches(storage)).toEqual([]);
   });
 });

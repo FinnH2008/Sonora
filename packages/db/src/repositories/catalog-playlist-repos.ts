@@ -250,13 +250,16 @@ function buildArtistWhereClause(options?: ArtistListFilterOptions): {
 
   const rawQ = options?.q?.trim();
   if (rawQ) {
-    const norm = normalizeCatalogKey(rawQ);
-    const normPat = `%${escapeSqlLike(norm || rawQ.toLowerCase())}%`;
-    const rawPat = `%${escapeSqlLike(rawQ)}%`;
-    whereClauses.push(
-      "(a.normalized_name LIKE ? ESCAPE '\\' OR LOWER(a.name) LIKE LOWER(?) ESCAPE '\\')",
-    );
-    params.push(normPat, rawPat);
+    const tokens = rawQ.split(/\s+/).filter(Boolean).slice(0, 6);
+    for (const token of tokens) {
+      const norm = normalizeCatalogKey(token);
+      const normPat = `%${escapeSqlLike(norm || token.toLowerCase())}%`;
+      const rawPat = `%${escapeSqlLike(token)}%`;
+      whereClauses.push(
+        "(a.normalized_name LIKE ? ESCAPE '\\' OR LOWER(a.name) LIKE LOWER(?) ESCAPE '\\')",
+      );
+      params.push(normPat, rawPat);
+    }
   }
 
   return {
@@ -1034,21 +1037,24 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
 
       const rawQ = options?.q?.trim();
       if (rawQ) {
-        const norm = normalizeCatalogKey(rawQ);
-        const normPat = `%${escapeSqlLike(norm || rawQ.toLowerCase())}%`;
-        const rawPat = `%${escapeSqlLike(rawQ)}%`;
-        whereClauses.push(
-          `(
-            al.normalized_title LIKE ? ESCAPE '\\'
-            OR LOWER(al.title) LIKE LOWER(?) ESCAPE '\\'
-            OR EXISTS (
-              SELECT 1 FROM artists ar
-              WHERE ar.id = al.album_artist_id
-                AND LOWER(ar.name) LIKE LOWER(?) ESCAPE '\\'
-            )
-          )`,
-        );
-        params.push(normPat, rawPat, rawPat);
+        const tokens = rawQ.split(/\s+/).filter(Boolean).slice(0, 6);
+        for (const token of tokens) {
+          const norm = normalizeCatalogKey(token);
+          const normPat = `%${escapeSqlLike(norm || token.toLowerCase())}%`;
+          const rawPat = `%${escapeSqlLike(token)}%`;
+          whereClauses.push(
+            `(
+              al.normalized_title LIKE ? ESCAPE '\\'
+              OR LOWER(al.title) LIKE LOWER(?) ESCAPE '\\'
+              OR EXISTS (
+                SELECT 1 FROM artists ar
+                WHERE ar.id = al.album_artist_id
+                  AND (ar.normalized_name LIKE ? ESCAPE '\\' OR LOWER(ar.name) LIKE LOWER(?) ESCAPE '\\')
+              )
+            )`,
+          );
+          params.push(normPat, rawPat, normPat, rawPat);
+        }
       }
 
       let orderByClause =

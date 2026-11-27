@@ -75,4 +75,32 @@ describe('sortTracks', () => {
     sortTracks(tracks, 'duration', meta);
     expect(tracks.map((t) => t.id)).toEqual(before);
   });
+
+  it('supports multi-word AND queries, diacritic normalization, and quality keywords', () => {
+    const baseTrack = tracks[1];
+    if (!baseTrack) throw new Error('Expected base track');
+    const accentedTrack = {
+      ...baseTrack,
+      id: 'd',
+      title: 'Eple (Röyksopp Mix)',
+      codec: 'flac' as const,
+      bitsPerSample: 24,
+      sampleRateHz: 96000,
+    };
+    const accentedMeta = {
+      ...meta,
+      d: { artistCredit: 'Beyoncé & Röyksopp', albumTitle: 'Melody A.M.' },
+    };
+    const list = [...tracks, accentedTrack];
+
+    expect(
+      filterTracks(list, 'beyonce eple', accentedMeta).map((t) => t.id),
+    ).toEqual(['d']);
+    expect(
+      filterTracks(list, 'royksopp hi-res', accentedMeta).map((t) => t.id),
+    ).toEqual(['d']);
+    expect(
+      filterTracks(list, 'melody flac', accentedMeta).map((t) => t.id),
+    ).toEqual(['d']);
+  });
 });

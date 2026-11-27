@@ -6,7 +6,14 @@ import type {
   Playlist,
   Track,
 } from '@sonora/core';
-import { lazy, Suspense, useDeferredValue, useMemo, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import { sonoraApi } from '../client.js';
 import { PlayIcon } from '../components/StudioIcons.js';
 import { TrackActionSheet } from '../components/TrackActionSheet.js';
@@ -20,10 +27,15 @@ import {
   Tabs,
   TrackRow,
 } from '../design-system/components.js';
+import { listOfflineTrackIds } from '../player/offline-cache.js';
 import { usePlayer } from '../player/PlayerContext.js';
+import { loadCatalogSortPrefs, saveCatalogSortPrefs } from '../prefs.js';
 import {
   filterTracks,
+  isTrackHiResQuality,
+  isTrackLossless,
   sortTracks,
+  type TrackQualityFilter,
   type TrackSortKey,
 } from '../track-library.js';
 import { useCatalogLookup } from './CatalogViews.js';
@@ -107,9 +119,41 @@ export function TitlesView({
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query);
   const [selectedCodec, setSelectedCodec] = useState<AudioCodec | 'all'>('all');
-  const [sortKey, setSortKey] = useState<TrackSortKey>('title');
+  const [qualityFilter, setQualityFilter] = useState<TrackQualityFilter>('all');
+  const [offlineTrackIds, setOfflineTrackIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [sortKey, setSortKey] = useState<TrackSortKey>(
+    () => loadCatalogSortPrefs().tracksSort,
+  );
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [actionTrack, setActionTrack] = useState<Track | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void listOfflineTrackIds()
+      .then((ids) => {
+        if (active) setOfflineTrackIds(ids);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [tracks.length]);
+
+  const qualityCounts = useMemo(() => {
+    let lossless = 0;
+    let hires = 0;
+    let favorites = 0;
+    let offline = 0;
+    for (const track of tracks) {
+      if (isTrackLossless(track)) lossless += 1;
+      if (isTrackHiResQuality(track)) hires += 1;
+      if (favoriteTrackIds.has(track.id)) favorites += 1;
+      if (offlineTrackIds.has(track.id)) offline += 1;
+    }
+    return { lossless, hires, favorites, offline };
+  }, [tracks, favoriteTrackIds, offlineTrackIds]);
 
   const availableCodecs = useMemo(() => {
     const counts = new Map<AudioCodec, number>();
@@ -125,17 +169,42 @@ export function TitlesView({
     );
   }, [tracks]);
 
+  const hasActiveFilters =
+    query.trim().length > 0 ||
+    selectedCodec !== 'all' ||
+    qualityFilter !== 'all';
+
+  const resetFilters = () => {
+    setQuery('');
+    setSelectedCodec('all');
+    setQualityFilter('all');
+    setVisibleCount(PAGE_SIZE);
+  };
+
   const visibleTracks = useMemo(() => {
-    const codecFiltered =
-      selectedCodec === 'all'
-        ? tracks
-        : tracks.filter((t) => t.codec === selectedCodec);
+    const scoped = tracks.filter((t) => {
+      if (selectedCodec !== 'all' && t.codec !== selectedCodec) return false;
+      if (qualityFilter === 'lossless') return isTrackLossless(t);
+      if (qualityFilter === 'hires') return isTrackHiResQuality(t);
+      if (qualityFilter === 'favorites') return favoriteTrackIds.has(t.id);
+      if (qualityFilter === 'offline') return offlineTrackIds.has(t.id);
+      return true;
+    });
     return sortTracks(
-      filterTracks(codecFiltered, deferredQuery, metaByTrackId),
+      filterTracks(scoped, deferredQuery, metaByTrackId),
       sortKey,
       metaByTrackId,
     );
-  }, [tracks, selectedCodec, deferredQuery, sortKey, metaByTrackId]);
+  }, [
+    tracks,
+    selectedCodec,
+    qualityFilter,
+    favoriteTrackIds,
+    offlineTrackIds,
+    deferredQuery,
+    sortKey,
+    metaByTrackId,
+  ]);
   const shown = visibleTracks.slice(0, visibleCount);
 
   return (
@@ -145,7 +214,9 @@ export function TitlesView({
           <h1 className="sn-title-lg">Titel</h1>
           <p className="sn-text-secondary text-xs mt-0.5">
             {tab === 'all'
-              ? `${String(tracks.length)} Titel in der Mediathek`
+              ? hasActiveFilters
+                ? `${String(visibleTracks.length)} von ${String(tracks.length)} Titeln`
+                : `${String(tracks.length)} Titel in der Mediathek`
               : `${String(favoriteTracks.length)} gespeicherte Titel`}
           </p>
         </div>
@@ -182,7 +253,7 @@ export function TitlesView({
             <Input
               label="Titel filtern"
               type="search"
-              placeholder="Titel, Künstler, Album oder Codec"
+              placeholder="z. B. Künstler Titel, Album, FLAC oder Hi-Res"
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
@@ -197,7 +268,10 @@ export function TitlesView({
                   const next = SORT_OPTIONS.find(
                     (o) => o.id === e.target.value,
                   );
-                  if (next) setSortKey(next.id);
+                  if (next) {
+                    setSortKey(next.id);
+                    saveCatalogSortPrefs({ tracksSort: next.id });
+                  }
                 }}
                 className="sn-input"
               >
@@ -208,6 +282,71 @@ export function TitlesView({
                 ))}
               </select>
             </label>
+          </div>
+
+          <div
+            role="group"
+            aria-label="Schnellfilter"
+            className="flex flex-wrap items-center gap-1.5"
+          >
+            {(
+              [
+                { id: 'all', label: 'Alle', count: tracks.length },
+                {
+                  id: 'lossless',
+                  label: 'Lossless',
+                  count: qualityCounts.lossless,
+                },
+                { id: 'hires', label: 'Hi-Res', count: qualityCounts.hires },
+                {
+                  id: 'favorites',
+                  label: 'Favoriten',
+                  count: qualityCounts.favorites,
+                },
+                {
+                  id: 'offline',
+                  label: 'Offline verfügbar',
+                  count: qualityCounts.offline,
+                },
+              ] as const
+            )
+              .filter(
+                (chip) =>
+                  chip.id === 'all' ||
+                  chip.count > 0 ||
+                  qualityFilter === chip.id,
+              )
+              .map((chip) => {
+                const active = qualityFilter === chip.id;
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => {
+                      setQualityFilter(chip.id);
+                      setVisibleCount(PAGE_SIZE);
+                    }}
+                    aria-pressed={active}
+                    className={`sn-chip cursor-pointer transition-colors ${
+                      active
+                        ? 'border-[var(--sn-accent)] bg-[var(--sn-accent)]/15 sn-text-primary font-semibold'
+                        : 'hover:border-[var(--sn-border-strong)]'
+                    }`}
+                  >
+                    {chip.label} ({String(chip.count)})
+                  </button>
+                );
+              })}
+
+            {hasActiveFilters ? (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="sn-chip cursor-pointer border-brand/40 text-brand hover:bg-brand/10 transition-colors"
+              >
+                Filter zurücksetzen ×
+              </button>
+            ) : null}
           </div>
 
           {availableCodecs.length > 1 ? (

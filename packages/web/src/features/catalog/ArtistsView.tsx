@@ -29,6 +29,7 @@ import {
 } from '../../design-system/components.js';
 import { resolveArtworkTintFromString } from '../../design-system/theme.js';
 import { usePlayer } from '../../player/PlayerContext.js';
+import { loadCatalogSortPrefs, saveCatalogSortPrefs } from '../../prefs.js';
 import { localizeCatalogLabel } from '../../utils/i18n.js';
 import { fetchAllPaginated } from '../../utils/pagination.js';
 import type { CatalogSharedProps } from './catalogTypes.js';
@@ -56,7 +57,10 @@ export function ArtistsView(
   const [artistSearch, setArtistSearch] = useState('');
   const [debouncedArtistSearch, setDebouncedArtistSearch] = useState('');
   const [artistSortBy, setArtistSortBy] = useState<'alphabetical' | 'recent'>(
-    'alphabetical',
+    () =>
+      loadCatalogSortPrefs().artistsSort === 'recent'
+        ? 'recent'
+        : 'alphabetical',
   );
   const [actionTrack, setActionTrack] = useState<Track | null>(null);
   const [isLaunchingRadio, setIsLaunchingRadio] = useState(false);
@@ -597,9 +601,10 @@ export function ArtistsView(
               aria-label="Künstler sortieren"
               value={artistSortBy}
               onChange={(e) => {
-                setArtistSortBy(
-                  e.target.value === 'recent' ? 'recent' : 'alphabetical',
-                );
+                const next =
+                  e.target.value === 'recent' ? 'recent' : 'alphabetical';
+                setArtistSortBy(next);
+                saveCatalogSortPrefs({ artistsSort: next });
               }}
               className="sn-input min-h-[2.5rem] text-sm"
             >

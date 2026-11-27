@@ -15,21 +15,67 @@ const collator = new Intl.Collator(undefined, {
   numeric: true,
 });
 
-/** Case-insensitive match on title, artist, album and codec; empty query keeps all tracks. */
+export type TrackQualityFilter =
+  'all' | 'lossless' | 'hires' | 'favorites' | 'offline';
+
+export function normalizeSearchText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLocaleLowerCase()
+    .trim();
+}
+
+function isTrackDsdContainer(track: Track): boolean {
+  const containerUpper = (track.container ?? '').toUpperCase();
+  return (
+    containerUpper === 'DSF' ||
+    containerUpper === 'DFF' ||
+    containerUpper === 'DSD'
+  );
+}
+
+export function isTrackLossless(track: Track): boolean {
+  const containerUpper = (track.container ?? '').toUpperCase();
+  return (
+    track.codec === 'flac' ||
+    track.codec === 'wav' ||
+    containerUpper === 'ALAC' ||
+    isTrackDsdContainer(track)
+  );
+}
+
+export function isTrackHiResQuality(track: Track): boolean {
+  return (
+    isTrackDsdContainer(track) ||
+    (isTrackLossless(track) &&
+      ((track.bitsPerSample ?? 0) >= 24 || (track.sampleRateHz ?? 0) >= 88200))
+  );
+}
+
+/**
+ * Diacritic- and case-insensitive multi-word AND filter across title, artist,
+ * album, codec, and quality keywords (e.g. "daft luck", "beyonce flac", "hires").
+ */
 export function filterTracks(
   tracks: readonly Track[],
   query: string,
   meta: TrackMetaLookup,
 ): Track[] {
-  const needle = query.trim().toLocaleLowerCase();
-  if (!needle) return [...tracks];
+  const tokens = normalizeSearchText(query).split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return [...tracks];
   return tracks.filter((track) => {
     const m = meta[track.id];
-    const haystack = [track.title, m?.artistCredit, m?.albumTitle, track.codec]
-      .filter((part): part is string => typeof part === 'string')
-      .join('\u0000')
-      .toLocaleLowerCase();
-    return haystack.includes(needle);
+    const qualityTags: string[] = [];
+    if (isTrackLossless(track)) qualityTags.push('lossless');
+    if (isTrackHiResQuality(track)) qualityTags.push('hires', 'hi-res');
+    if (isTrackDsdContainer(track)) qualityTags.push('dsd', 'dsf', 'dff');
+    const haystack = normalizeSearchText(
+      [track.title, m?.artistCredit, m?.albumTitle, track.codec, ...qualityTags]
+        .filter((part): part is string => typeof part === 'string')
+        .join(' '),
+    );
+    return tokens.every((token) => haystack.includes(token));
   });
 }
 
