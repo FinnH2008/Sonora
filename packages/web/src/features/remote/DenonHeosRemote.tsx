@@ -178,8 +178,8 @@ export function DenonHeosRemote({
             disabled={isBusy || isPreviewMode}
             onClick={() => onCommand({ command: 'previous' })}
             style={{
-              width: '42px',
-              height: '42px',
+              width: '44px',
+              height: '44px',
               borderRadius: '10px',
               border: `1px solid ${theme.borderColor}`,
               background: '#1E1C1B',
@@ -197,8 +197,8 @@ export function DenonHeosRemote({
             disabled={isBusy || isPreviewMode}
             onClick={() => onCommand({ command: isPlaying ? 'pause' : 'play' })}
             style={{
-              width: '52px',
-              height: '42px',
+              width: '54px',
+              height: '44px',
               borderRadius: '10px',
               border: 'none',
               background: theme.accent,
@@ -216,8 +216,8 @@ export function DenonHeosRemote({
             disabled={isBusy || isPreviewMode}
             onClick={() => onCommand({ command: 'stop' })}
             style={{
-              width: '42px',
-              height: '42px',
+              width: '44px',
+              height: '44px',
               borderRadius: '10px',
               border: `1px solid ${theme.borderColor}`,
               background: '#1E1C1B',
@@ -235,8 +235,8 @@ export function DenonHeosRemote({
             disabled={isBusy || isPreviewMode}
             onClick={() => onCommand({ command: 'next' })}
             style={{
-              width: '42px',
-              height: '42px',
+              width: '44px',
+              height: '44px',
               borderRadius: '10px',
               border: `1px solid ${theme.borderColor}`,
               background: '#1E1C1B',

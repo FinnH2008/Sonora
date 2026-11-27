@@ -202,8 +202,8 @@ export function SonosSpeakerRemote({
               disabled={isBusy || isPreviewMode}
               onClick={() => onCommand({ command: 'previous' })}
               style={{
-                width: '40px',
-                height: '40px',
+                width: '44px',
+                height: '44px',
                 borderRadius: '999px',
                 border: `1px solid ${theme.borderColor}`,
                 background: 'transparent',
@@ -223,8 +223,8 @@ export function SonosSpeakerRemote({
                 onCommand({ command: isPlaying ? 'pause' : 'play' })
               }
               style={{
-                width: '50px',
-                height: '50px',
+                width: '52px',
+                height: '52px',
                 borderRadius: '999px',
                 border: 'none',
                 background: theme.accent,
@@ -242,8 +242,8 @@ export function SonosSpeakerRemote({
               disabled={isBusy || isPreviewMode}
               onClick={() => onCommand({ command: 'next' })}
               style={{
-                width: '40px',
-                height: '40px',
+                width: '44px',
+                height: '44px',
                 borderRadius: '999px',
                 border: `1px solid ${theme.borderColor}`,
                 background: 'transparent',

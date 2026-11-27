@@ -48,8 +48,11 @@ export function HardwareThemedCastButton({
       style={{
         display: 'inline-flex',
         alignItems: 'center',
+        justifyContent: 'center',
         gap: '6px',
-        padding: compact ? '6px 9px' : '7px 12px',
+        minHeight: compact ? '40px' : '42px',
+        minWidth: compact ? '40px' : undefined,
+        padding: compact ? '8px 10px' : '8px 14px',
         borderRadius: '999px',
         border: activeRenderer
           ? `1px solid ${activeTheme.borderColor}`
@@ -59,7 +62,7 @@ export function HardwareThemedCastButton({
           : 'var(--surface-raised)',
         color: activeRenderer ? activeTheme.accent : 'var(--text)',
         boxShadow: isCasting ? activeTheme.glowShadow : 'none',
-        fontSize: '0.78rem',
+        fontSize: '0.8rem',
         fontWeight: 700,
         cursor: 'pointer',
         whiteSpace: 'nowrap',
@@ -161,7 +164,7 @@ export function UpnpCastDrawer({
         display: 'flex',
         justifyContent: 'flex-end',
         alignItems: 'flex-end',
-        padding: '12px',
+        padding: '12px 10px calc(12px + env(safe-area-inset-bottom, 0px)) 10px',
       }}
     >
       <div
@@ -170,16 +173,29 @@ export function UpnpCastDrawer({
           width: 'min(440px, 100%)',
           maxHeight: '88dvh',
           overflowY: 'auto',
+          WebkitOverflowScrolling: 'touch',
           borderRadius: '24px',
           background: activeTheme.surfaceGradient,
           border: `1px solid ${activeTheme.borderColor}`,
           boxShadow: activeTheme.glowShadow,
           color: activeTheme.textPrimary,
-          padding: '20px',
+          padding: '14px 18px calc(20px + env(safe-area-inset-bottom, 0px))',
           display: 'grid',
           gap: '16px',
         }}
       >
+        {/* Mobile Bottom-Sheet Drag Pill */}
+        <div
+          aria-hidden="true"
+          style={{
+            width: '40px',
+            height: '4px',
+            borderRadius: '999px',
+            background: activeTheme.borderColor,
+            justifySelf: 'center',
+          }}
+        />
+
         {/* Hardware-Themed Header */}
         <div
           style={{
@@ -189,7 +205,7 @@ export function UpnpCastDrawer({
             gap: '12px',
           }}
         >
-          <div>
+          <div style={{ minWidth: 0 }}>
             <div
               style={{
                 fontSize: '0.7rem',
@@ -204,7 +220,15 @@ export function UpnpCastDrawer({
                 ? `${activeTheme.shortBrand} · ${activeTheme.tagline}`
                 : 'UPnP / DLNA HI-FI CAST'}
             </div>
-            <h3 style={{ margin: '2px 0 0', fontSize: '1.12rem' }}>
+            <h3
+              style={{
+                margin: '2px 0 0',
+                fontSize: '1.12rem',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
               {activeRenderer
                 ? activeRenderer.friendlyName
                 : 'Wiedergabegerät wählen'}
@@ -215,8 +239,8 @@ export function UpnpCastDrawer({
             aria-label="Schließen"
             onClick={closeCastDrawer}
             style={{
-              width: '36px',
-              height: '36px',
+              width: '44px',
+              height: '44px',
               borderRadius: '999px',
               border: `1px solid ${activeTheme.borderColor}`,
               background: activeTheme.cardBg,
@@ -224,6 +248,7 @@ export function UpnpCastDrawer({
               display: 'grid',
               placeItems: 'center',
               cursor: 'pointer',
+              flexShrink: 0,
             }}
           >
             <CloseIcon />
@@ -500,8 +525,8 @@ export function UpnpCastDrawer({
                 disabled={isBusy}
                 onClick={() => void sendCommand({ command: 'previous' })}
                 style={{
-                  width: '38px',
-                  height: '38px',
+                  width: '44px',
+                  height: '44px',
                   borderRadius: '999px',
                   border: `1px solid ${activeTheme.borderColor}`,
                   background: 'transparent',
@@ -521,8 +546,8 @@ export function UpnpCastDrawer({
                   void sendCommand({ command: isPlaying ? 'pause' : 'play' })
                 }
                 style={{
-                  width: '46px',
-                  height: '46px',
+                  width: '52px',
+                  height: '52px',
                   borderRadius: '999px',
                   border: 'none',
                   background: activeTheme.accent,
@@ -540,8 +565,8 @@ export function UpnpCastDrawer({
                 disabled={isBusy}
                 onClick={() => void sendCommand({ command: 'next' })}
                 style={{
-                  width: '38px',
-                  height: '38px',
+                  width: '44px',
+                  height: '44px',
                   borderRadius: '999px',
                   border: `1px solid ${activeTheme.borderColor}`,
                   background: 'transparent',
@@ -666,7 +691,7 @@ export function UpnpCastDrawer({
           >
             Manuelle LAN-Geräte-URL (Docker / VLAN)
           </label>
-          <div style={{ display: 'flex', gap: '8px' }}>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <input
               id="upnp-manual-url"
               type="url"
@@ -674,27 +699,29 @@ export function UpnpCastDrawer({
               onChange={(e) => setManualUrl(e.target.value)}
               placeholder="http://192.168.178.50:1400/xml/device_description.xml"
               style={{
-                flex: 1,
+                flex: '1 1 200px',
                 minWidth: 0,
-                padding: '9px 12px',
+                minHeight: '44px',
+                padding: '10px 12px',
                 borderRadius: '12px',
                 border: `1px solid ${activeTheme.borderColor}`,
                 background: 'rgba(0,0,0,0.32)',
                 color: activeTheme.textPrimary,
-                fontSize: '0.85rem',
+                fontSize: '16px',
               }}
             />
             <button
               type="submit"
               disabled={isBusy || manualUrl.trim().length === 0}
               style={{
-                padding: '9px 14px',
+                minHeight: '44px',
+                padding: '10px 16px',
                 borderRadius: '12px',
                 border: 'none',
                 background: activeTheme.accent,
                 color: activeTheme.onAccentText,
                 fontWeight: 700,
-                fontSize: '0.82rem',
+                fontSize: '0.88rem',
                 cursor: 'pointer',
               }}
             >

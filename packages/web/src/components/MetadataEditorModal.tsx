@@ -606,7 +606,7 @@ export function MetadataEditorModal({
                   value={artworkUrlInput}
                   onChange={(e) => setArtworkUrlInput(e.target.value)}
                   placeholder="https://… Bild-URL einfügen"
-                  className="sn-input flex-1 text-xs"
+                  className="sn-input flex-1 text-base sm:text-xs"
                 />
                 <Button
                   type="button"
@@ -675,7 +675,7 @@ export function MetadataEditorModal({
                   ? 'Künstlername suchen…'
                   : 'Albumtitel suchen…'
               }
-              className="sn-input flex-1 text-xs"
+              className="sn-input flex-1 text-base sm:text-xs"
             />
             <Button
               type="button"
