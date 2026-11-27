@@ -443,13 +443,21 @@ export function createUpnpControlPoint(
     serviceType: string,
     action: string,
     argsXml: string,
+    timeoutOverrideMs?: number,
   ): Promise<string> {
     assertLanUpnpUrl(controlUrl, allowLoopback);
     const body = buildSoapEnvelope(serviceType, action, argsXml);
+    const isSlowTransportAction =
+      action === 'SetAVTransportURI' ||
+      action === 'SetNextAVTransportURI' ||
+      action === 'Play';
+    const effectiveTimeoutMs =
+      timeoutOverrideMs ??
+      (isSlowTransportAction ? Math.max(httpTimeoutMs, 12_000) : httpTimeoutMs);
     const controller = new AbortController();
     const timer = setTimeout(() => {
       controller.abort();
-    }, httpTimeoutMs);
+    }, effectiveTimeoutMs);
     try {
       const response = await fetchFn(controlUrl, {
         method: 'POST',
@@ -467,6 +475,11 @@ export function createUpnpControlPoint(
           extractXmlTag(text, 'errorDescription') ??
           extractXmlTag(text, 'faultstring') ??
           `HTTP ${String(response.status)}`;
+        if (/transition not available/i.test(fault)) {
+          throw new ValidationError(
+            'Auf diesem Gerät ist aktuell kein Medium geladen — sende zuerst einen Titel oder Radiosender.',
+          );
+        }
         throw new ValidationError(
           `UPnP-Befehl ${action} fehlgeschlagen: ${fault}`,
         );
@@ -474,9 +487,16 @@ export function createUpnpControlPoint(
       return text;
     } catch (err) {
       if (err instanceof ValidationError) throw err;
-      throw new ValidationError(`UPnP-Gerät nicht erreichbar (${action})`, {
-        cause: err,
-      });
+      const reason =
+        err instanceof Error && err.name === 'AbortError'
+          ? 'Zeitüberschreitung'
+          : 'nicht erreichbar';
+      throw new ValidationError(
+        `UPnP-Gerät ${reason} (${action}) — prüfe, ob Gerät und Server im selben LAN sind`,
+        {
+          cause: err,
+        },
+      );
     } finally {
       clearTimeout(timer);
     }

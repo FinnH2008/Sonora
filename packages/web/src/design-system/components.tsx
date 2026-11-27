@@ -1003,9 +1003,9 @@ export function Sheet({
         aria-label={title}
         tabIndex={-1}
         data-art-tint={tint}
-        className="sn-sheet p-5 sm:p-7 focus:outline-none"
+        className="sn-sheet flex flex-col overflow-hidden focus:outline-none"
       >
-        <div className="sn-hairline-b flex items-center justify-between gap-4 pb-4">
+        <div className="sn-hairline-b shrink-0 flex items-center justify-between gap-3 px-5 pt-4 pb-3.5 sm:px-7 sm:pt-6 sm:pb-4">
           <div className="min-w-0">
             {eyebrow ? (
               <p className="sn-text-muted text-xs truncate">{eyebrow}</p>
@@ -1022,7 +1022,14 @@ export function Sheet({
             Schließen
           </Button>
         </div>
-        <div className="mt-6">{children}</div>
+        <div
+          className="flex-1 min-h-0 overflow-y-auto px-5 pt-4 sm:px-7 sm:pt-5"
+          style={{
+            paddingBottom: 'calc(1.5rem + env(safe-area-inset-bottom, 0px))',
+          }}
+        >
+          {children}
+        </div>
       </div>
     </div>
   );
