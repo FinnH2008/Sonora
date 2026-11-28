@@ -92,6 +92,22 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
       lines: LyricsLine[];
     }): TrackLyrics {
       const now = nowIso();
+      const exists = db
+        .prepare<[string], { ok: number }>(
+          'SELECT 1 AS ok FROM tracks WHERE id = ?',
+        )
+        .get(input.trackId);
+      if (!exists) {
+        return {
+          trackId: input.trackId,
+          source: input.source,
+          isSynced: input.isSynced,
+          instrumental: Boolean(input.instrumental),
+          rawLyrics: input.rawLyrics,
+          lines: input.lines,
+          fetchedAt: now,
+        };
+      }
       const linesJson = JSON.stringify(input.lines);
       db.prepare(
         `INSERT INTO track_lyrics_cache (

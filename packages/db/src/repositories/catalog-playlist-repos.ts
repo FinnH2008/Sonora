@@ -47,6 +47,7 @@ import {
   mapArtistRow,
   mapAlbumRow,
   mapTrackRow,
+  trackSelectColumns,
   mapPlaylistRow,
   mapPlaylistTrackRow,
   mapFavoriteRow,
@@ -1333,7 +1334,9 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
 
     getTrackById(id: string): Track {
       const row = stmtCache
-        .prepare<[string], TrackRow>('SELECT * FROM tracks WHERE id = ?')
+        .prepare<[string], TrackRow>(
+          `SELECT ${trackSelectColumns('t')} FROM tracks t WHERE t.id = ?`,
+        )
         .get(id);
       if (!row) {
         throw new NotFoundError(`Track ${id} not found`);
@@ -1344,7 +1347,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
     getActiveEnabledTrackById(id: string): Track {
       const row = stmtCache
         .prepare<[string], TrackRow>(
-          `SELECT t.*
+          `SELECT ${trackSelectColumns('t')}
            FROM tracks t
            JOIN libraries l ON l.id = t.library_id
            WHERE t.id = ?
@@ -1372,7 +1375,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         const placeholders = chunk.map(() => '?').join(', ');
         const rows = db
           .prepare<string[], TrackRow>(
-            `SELECT t.*
+            `SELECT ${trackSelectColumns('t')}
              FROM tracks t
              JOIN libraries l ON l.id = t.library_id
              WHERE t.id IN (${placeholders})
@@ -1838,7 +1841,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
 
       if (options?.favoritesOnly && options.userId) {
         whereClauses.push(
-          "EXISTS (SELECT 1 FROM favorites f WHERE f.user_id = ? AND f.entity_type = 'track' AND f.entity_id = t.id)",
+          "EXISTS (SELECT 1 FROM favorites f WHERE f.user_id = ? AND f.entity_type = 'track' AND f.track_id = t.id)",
         );
         params.push(options.userId);
       }
@@ -1900,7 +1903,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
 
       const rows = db
         .prepare<Array<string | number>, TrackRow>(
-          `SELECT t.*
+          `SELECT ${trackSelectColumns('t')}
            FROM tracks t
            JOIN libraries l ON l.id = t.library_id
            LEFT JOIN albums al ON al.id = t.album_id${extraJoinSql}
@@ -1960,7 +1963,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       }
       if (options?.favoritesOnly && options.userId) {
         whereClauses.push(
-          "EXISTS (SELECT 1 FROM favorites f WHERE f.user_id = ? AND f.entity_type = 'track' AND f.entity_id = t.id)",
+          "EXISTS (SELECT 1 FROM favorites f WHERE f.user_id = ? AND f.entity_type = 'track' AND f.track_id = t.id)",
         );
         params.push(options.userId);
       }
@@ -1993,8 +1996,8 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
 
     listTracksForLibrary(libraryId: string, includeDeleted = false): Track[] {
       const sql = includeDeleted
-        ? 'SELECT * FROM tracks WHERE library_id = ? ORDER BY file_path ASC'
-        : 'SELECT * FROM tracks WHERE library_id = ? AND deleted_at IS NULL ORDER BY file_path ASC';
+        ? `SELECT ${trackSelectColumns('t')} FROM tracks t WHERE t.library_id = ? ORDER BY t.file_path ASC`
+        : `SELECT ${trackSelectColumns('t')} FROM tracks t WHERE t.library_id = ? AND t.deleted_at IS NULL ORDER BY t.file_path ASC`;
       const rows = db.prepare<[string], TrackRow>(sql).all(libraryId);
       return rows.map(mapTrackRow);
     },
@@ -2028,7 +2031,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
 
       const rows = db
         .prepare<Array<string | number>, TrackRow>(
-          `SELECT t.*
+          `SELECT ${trackSelectColumns('t')}
            FROM tracks_fts fts
            JOIN tracks t ON t.id = fts.track_id
            JOIN libraries l ON l.id = t.library_id
@@ -2338,7 +2341,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       }
       const rows = db
         .prepare<string[], TrackRow>(
-          `SELECT t.*
+          `SELECT ${trackSelectColumns('t')}
            FROM tracks t
            JOIN libraries l ON l.id = t.library_id
            WHERE t.album_id = ?
@@ -2371,7 +2374,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       }
       const rows = db
         .prepare<string[], TrackRow>(
-          `SELECT DISTINCT t.*
+          `SELECT DISTINCT ${trackSelectColumns('t')}
            FROM tracks t
            JOIN libraries l ON l.id = t.library_id
            LEFT JOIN track_artists ta ON ta.track_id = t.id
@@ -2436,7 +2439,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
 
       const rows = db
         .prepare<Array<string | number>, TrackRow>(
-          `SELECT t.*
+          `SELECT ${trackSelectColumns('t')}
            FROM tracks t
            JOIN libraries l ON l.id = t.library_id
            LEFT JOIN albums al ON al.id = t.album_id
@@ -2452,7 +2455,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       const clampedLimit = Math.max(1, Math.min(100, limit));
       const rows = db
         .prepare<[string, string, number], TrackRow>(
-          `SELECT t.*
+          `SELECT ${trackSelectColumns('t')}
            FROM tracks t
            JOIN libraries l ON l.id = t.library_id
            WHERE t.deleted_at IS NULL
@@ -2957,6 +2960,60 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
           };
 
           for (const item of items) {
+            const existing = selectExistingTrackStmt.get(
+              item.libraryId,
+              item.filePath,
+            );
+
+            if (existing && existing.metadata_status === 'enriched') {
+              stmtCache
+                .prepare<
+                  [
+                    number,
+                    number,
+                    string,
+                    string,
+                    string,
+                    number,
+                    string | null,
+                    string,
+                    string,
+                  ]
+                >(
+                  `UPDATE tracks
+                 SET file_size_bytes = ?,
+                     file_mtime_ms = ?,
+                     file_hash_sha256 = ?,
+                     codec = ?,
+                     container = ?,
+                     is_dj_remix = ?,
+                     set_tag = ?,
+                     metadata_status = 'discovered',
+                     metadata_error = NULL,
+                     deleted_at = NULL,
+                     updated_at = ?
+                 WHERE id = ?`,
+                )
+                .run(
+                  item.fileSizeBytes,
+                  item.fileMtimeMs,
+                  item.fileHashSha256,
+                  item.codec,
+                  item.container,
+                  item.isDjRemix ? 1 : 0,
+                  item.setTag ?? null,
+                  now,
+                  existing.id,
+                );
+              if (existing.deleted_at === null) {
+                updated += 1;
+              } else {
+                added += 1;
+              }
+              touchedTrackIds.push(existing.id);
+              continue;
+            }
+
             const trackArtist = getOrCreateArtist(item.artistName);
             const albumArtist = item.albumArtistName?.trim()
               ? getOrCreateArtist(item.albumArtistName)
@@ -2966,11 +3023,6 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
               albumArtist.id,
               item.releaseYear ?? null,
               item.coverArtPath ?? null,
-            );
-
-            const existing = selectExistingTrackStmt.get(
-              item.libraryId,
-              item.filePath,
             );
 
             if (existing) {
@@ -3491,47 +3543,61 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
               nextBio !== existing.bio ||
               nextImagePath !== existing.image_path
             ) {
-              stmtCache
-                .prepare<
-                  [
-                    string,
-                    string | null,
-                    string | null,
-                    string | null,
-                    string | null,
-                    string,
-                    string,
-                  ]
-                >(
-                  `UPDATE artists
-                   SET name = ?,
-                       sort_name = ?,
-                       mbid = ?,
-                       bio = ?,
-                       image_path = ?,
-                       updated_at = ?
-                   WHERE id = ?`,
-                )
-                .run(
-                  nextName,
-                  nextSortName,
-                  nextMbid,
-                  nextBio,
-                  nextImagePath,
-                  now,
-                  existing.id,
+              try {
+                stmtCache
+                  .prepare<
+                    [
+                      string,
+                      string | null,
+                      string | null,
+                      string | null,
+                      string | null,
+                      string,
+                      string,
+                    ]
+                  >(
+                    `UPDATE artists
+                     SET name = ?,
+                         sort_name = ?,
+                         mbid = ?,
+                         bio = ?,
+                         image_path = ?,
+                         updated_at = ?
+                     WHERE id = ?`,
+                  )
+                  .run(
+                    nextName,
+                    nextSortName,
+                    nextMbid,
+                    nextBio,
+                    nextImagePath,
+                    now,
+                    existing.id,
+                  );
+                existing = {
+                  ...existing,
+                  name: nextName,
+                  sort_name: nextSortName,
+                  mbid: nextMbid,
+                  bio: nextBio,
+                  image_path: nextImagePath,
+                  updated_at: now,
+                };
+              } catch {
+                const exact = selectArtistExactStmt.get(
+                  normalized,
+                  nextMbid ?? '',
                 );
-              existing = {
-                ...existing,
-                name: nextName,
-                sort_name: nextSortName,
-                mbid: nextMbid,
-                bio: nextBio,
-                image_path: nextImagePath,
-                updated_at: now,
-              };
+                if (exact) {
+                  existing = exact;
+                }
+              }
             }
             artistCacheByKey.set(cacheKey, existing);
+            artistCacheByKey.set(`${normalized}\0`, existing);
+            if (existing.mbid) {
+              artistCacheByKey.set(`${normalized}\0${existing.mbid}`, existing);
+            }
             artistCacheById.set(existing.id, existing);
             return existing;
           }
@@ -3824,71 +3890,93 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
               const nextAlbumPeak =
                 item.replaygainAlbumPeak ?? existingAlbum.replaygain_album_peak;
 
-              stmtCache
-                .prepare<
-                  [
-                    string,
-                    string,
-                    string | null,
-                    number | null,
-                    number,
-                    string,
-                    string | null,
-                    string | null,
-                    string | null,
-                    number | null,
-                    number | null,
-                    string,
-                    string,
-                  ]
-                >(
-                  `UPDATE albums
-                   SET title = ?,
-                       normalized_title = ?,
-                       sort_title = ?,
-                       release_year = ?,
-                       is_compilation = ?,
-                       release_type = ?,
-                       mbid = ?,
-                       mb_release_group_id = ?,
-                       cover_art_path = ?,
-                       replaygain_album_gain = ?,
-                       replaygain_album_peak = ?,
-                       updated_at = ?
-                   WHERE id = ?`,
-                )
-                .run(
-                  nextAlbumTitle,
-                  nextNormalizedAlbumTitle,
-                  nextSortTitle,
-                  nextReleaseYear,
-                  nextIsCompilation,
-                  nextReleaseType,
-                  nextAlbumMbid,
-                  nextReleaseGroupId,
-                  nextAlbumCover,
-                  nextAlbumGain,
-                  nextAlbumPeak,
-                  now,
-                  existingAlbum.id,
-                );
+              let updatedAlbum: AlbumRow = existingAlbum;
+              try {
+                stmtCache
+                  .prepare<
+                    [
+                      string,
+                      string,
+                      string | null,
+                      number | null,
+                      number,
+                      string,
+                      string | null,
+                      string | null,
+                      string | null,
+                      number | null,
+                      number | null,
+                      string,
+                      string,
+                    ]
+                  >(
+                    `UPDATE albums
+                     SET title = ?,
+                         normalized_title = ?,
+                         sort_title = ?,
+                         release_year = ?,
+                         is_compilation = ?,
+                         release_type = ?,
+                         mbid = ?,
+                         mb_release_group_id = ?,
+                         cover_art_path = ?,
+                         replaygain_album_gain = ?,
+                         replaygain_album_peak = ?,
+                         updated_at = ?
+                     WHERE id = ?`,
+                  )
+                  .run(
+                    nextAlbumTitle,
+                    nextNormalizedAlbumTitle,
+                    nextSortTitle,
+                    nextReleaseYear,
+                    nextIsCompilation,
+                    nextReleaseType,
+                    nextAlbumMbid,
+                    nextReleaseGroupId,
+                    nextAlbumCover,
+                    nextAlbumGain,
+                    nextAlbumPeak,
+                    now,
+                    existingAlbum.id,
+                  );
 
-              const updatedAlbum: AlbumRow = {
-                ...existingAlbum,
-                title: nextAlbumTitle,
-                normalized_title: nextNormalizedAlbumTitle,
-                sort_title: nextSortTitle,
-                release_year: nextReleaseYear,
-                is_compilation: nextIsCompilation,
-                release_type: nextReleaseType,
-                mbid: nextAlbumMbid,
-                mb_release_group_id: nextReleaseGroupId,
-                cover_art_path: nextAlbumCover,
-                replaygain_album_gain: nextAlbumGain,
-                replaygain_album_peak: nextAlbumPeak,
-                updated_at: now,
-              };
+                updatedAlbum = {
+                  ...existingAlbum,
+                  title: nextAlbumTitle,
+                  normalized_title: nextNormalizedAlbumTitle,
+                  sort_title: nextSortTitle,
+                  release_year: nextReleaseYear,
+                  is_compilation: nextIsCompilation,
+                  release_type: nextReleaseType,
+                  mbid: nextAlbumMbid,
+                  mb_release_group_id: nextReleaseGroupId,
+                  cover_art_path: nextAlbumCover,
+                  replaygain_album_gain: nextAlbumGain,
+                  replaygain_album_peak: nextAlbumPeak,
+                  updated_at: now,
+                };
+              } catch {
+                const exact = selectAlbumExactStmt.get(
+                  nextNormalizedAlbumTitle,
+                  albumArtistId ?? '',
+                  nextAlbumMbid ?? '',
+                );
+                if (exact) {
+                  updatedAlbum = exact;
+                }
+              }
               albumCacheByKey.set(albumCacheKey, updatedAlbum);
+              albumCacheByKey.set(
+                `${updatedAlbum.normalized_title}\0${albumArtistId ?? ''}\0`,
+                updatedAlbum,
+              );
+              if (updatedAlbum.mbid) {
+                albumCacheByKey.set(
+                  `${updatedAlbum.normalized_title}\0${albumArtistId ?? ''}\0${updatedAlbum.mbid}`,
+                  updatedAlbum,
+                );
+              }
               resolvedAlbumId = updatedAlbum.id;
               effectiveAlbumTitle = updatedAlbum.title;
               effectiveAlbumCoverArtPath = updatedAlbum.cover_art_path;
@@ -6084,7 +6172,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       const rows = stmtCache
         .prepare<[string, number], ContinueListeningJoinedRow>(
           `SELECT
-             t.*,
+             ${trackSelectColumns('t')},
              p.user_id AS progress_user_id,
              p.track_id AS progress_track_id,
              p.position_ms AS progress_position_ms,

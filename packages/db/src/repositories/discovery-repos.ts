@@ -147,6 +147,36 @@ export function createDiscoveryRepositories(
       const status = input.status ?? 'completed';
       const analyzedAt = status === 'completed' ? now : null;
       const embeddingJson = JSON.stringify(input.embedding ?? []);
+      const exists = db
+        .prepare<[string], { ok: number }>(
+          'SELECT 1 AS ok FROM tracks WHERE id = ?',
+        )
+        .get(input.trackId);
+      if (!exists) {
+        return {
+          trackId: input.trackId,
+          fileHashSha256: input.fileHashSha256,
+          status,
+          analyzerBackend: input.analyzerBackend ?? 'sonora-dsp-v1',
+          bpm: input.bpm ?? null,
+          musicalKey: input.musicalKey ?? null,
+          musicalScale: input.musicalScale ?? null,
+          keyStrength: input.keyStrength ?? null,
+          loudnessLufs: input.loudnessLufs ?? null,
+          dynamicRangeDb: input.dynamicRangeDb ?? null,
+          danceability: input.danceability ?? null,
+          energy: input.energy ?? null,
+          valence: input.valence ?? null,
+          acousticness: input.acousticness ?? null,
+          spectralCentroidHz: input.spectralCentroidHz ?? null,
+          spectralCutoffHz: input.spectralCutoffHz ?? null,
+          isUpsampledSuspect: Boolean(input.isUpsampledSuspect),
+          embedding: input.embedding ?? [],
+          errorMessage: input.errorMessage ?? null,
+          analyzedAt,
+          updatedAt: now,
+        };
+      }
 
       db.prepare(
         `INSERT INTO track_audio_features (

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   type AdminAnalysisStatus,
+  ForbiddenError,
   type MusicalKey,
   MusicalKeySchema,
   type MusicalScale,
@@ -13,7 +14,6 @@ import {
   ValidationError,
 } from '@sonora/core';
 import type { SonoraRepositories } from '@sonora/db';
-import { resolveRealMediaPath } from './metadata-utils.js';
 
 export interface AudioFeatureTagHints {
   bpm?: number | string | null | undefined;
@@ -1286,7 +1286,15 @@ export class BackgroundAnalysisManager {
   ): Promise<TrackAudioFeatures> {
     const track = this.repos.catalog.getTrackById(trackId);
     const library = this.repos.libraries.getLibraryById(track.libraryId);
-    const fullFilePath = resolveRealMediaPath(library.rootPath, track.filePath);
+    const [realRoot, realTarget] = await Promise.all([
+      fs.promises.realpath(library.rootPath),
+      fs.promises.realpath(path.resolve(library.rootPath, track.filePath)),
+    ]);
+    const rel = path.relative(realRoot, realTarget);
+    if (rel.startsWith('..') || path.isAbsolute(rel)) {
+      throw new ForbiddenError('Track path escapes library root');
+    }
+    const fullFilePath = realTarget;
 
     try {
       const rawBpm = track.rawTags.bpm;

@@ -226,6 +226,8 @@ export interface TrackRow {
   waveform_peaks_json: string;
   is_dj_remix?: number;
   set_tag?: string | null;
+  artist_name?: string | null;
+  album_title?: string | null;
   deleted_at: string | null;
   created_at: string;
   updated_at: string;
@@ -411,12 +413,48 @@ export function mapAlbumRow(row: AlbumRow): Album {
   };
 }
 
+export function trackSelectColumns(alias = 't'): string {
+  return `${alias}.*, COALESCE((SELECT ar.name FROM artists ar WHERE ar.id = ${alias}.primary_artist_id), (SELECT ar2.name FROM albums al2 JOIN artists ar2 ON ar2.id = al2.album_artist_id WHERE al2.id = ${alias}.album_id)) AS artist_name, (SELECT al3.title FROM albums al3 WHERE al3.id = ${alias}.album_id) AS album_title`;
+}
+
 export function mapTrackRow(row: TrackRow): Track {
+  const rawTags = parseJsonObject(row.raw_tags_json);
+  const rawArtist =
+    typeof rawTags.artist === 'string' && rawTags.artist.trim().length > 0
+      ? rawTags.artist.trim()
+      : Array.isArray(rawTags.artists) &&
+          typeof rawTags.artists[0] === 'string' &&
+          rawTags.artists[0].trim().length > 0
+        ? rawTags.artists[0].trim()
+        : null;
+  const rawAlbum =
+    typeof rawTags.album === 'string' && rawTags.album.trim().length > 0
+      ? rawTags.album.trim()
+      : null;
+  const joinedArtist =
+    typeof row.artist_name === 'string' && row.artist_name.trim().length > 0
+      ? row.artist_name.trim()
+      : null;
+  const joinedAlbum =
+    typeof row.album_title === 'string' && row.album_title.trim().length > 0
+      ? row.album_title.trim()
+      : null;
+  const artistName =
+    joinedArtist && joinedArtist !== 'Unknown Artist'
+      ? joinedArtist
+      : (rawArtist ?? joinedArtist);
+  const albumTitle =
+    joinedAlbum && joinedAlbum !== 'Unknown Album'
+      ? joinedAlbum
+      : (rawAlbum ?? joinedAlbum);
+
   return {
     id: row.id,
     libraryId: row.library_id,
     albumId: row.album_id,
     primaryArtistId: row.primary_artist_id,
+    artistName: artistName ?? null,
+    albumTitle: albumTitle ?? null,
     title: row.title,
     trackNumber: row.track_number,
     discNumber: row.disc_number,
@@ -437,7 +475,7 @@ export function mapTrackRow(row: TrackRow): Track {
     replaygainTrackPeak: row.replaygain_track_peak,
     replaygainAlbumGain: row.replaygain_album_gain,
     replaygainAlbumPeak: row.replaygain_album_peak,
-    rawTags: parseJsonObject(row.raw_tags_json),
+    rawTags,
     coverArtPath: row.cover_art_path,
     metadataStatus: row.metadata_status ?? 'enriched',
     metadataError: row.metadata_error ?? null,

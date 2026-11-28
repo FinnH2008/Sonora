@@ -1716,11 +1716,20 @@ export async function parseAudioFileResilient(
   options: { skipCovers?: boolean; signal?: AbortSignal } = {},
 ): Promise<IAudioMetadata> {
   const skipCovers = options.skipCovers ?? false;
+  const parseWithTimeout = async (duration: boolean): Promise<IAudioMetadata> =>
+    Promise.race([
+      parseFile(fullPath, { duration, skipCovers }),
+      new Promise<never>((_, reject) => {
+        const timer = setTimeout(
+          () => reject(new Error('Audio tag parse timeout (15s)')),
+          15_000,
+        );
+        timer.unref();
+      }),
+    ]);
+
   try {
-    const primary = await parseFile(fullPath, {
-      duration: true,
-      skipCovers,
-    });
+    const primary = await parseWithTimeout(true);
     if (
       (!primary.format.duration || primary.format.duration <= 0) &&
       !options.signal?.aborted
@@ -1736,10 +1745,7 @@ export async function parseAudioFileResilient(
       throw primaryErr;
     }
     try {
-      const fastMeta = await parseFile(fullPath, {
-        duration: false,
-        skipCovers,
-      });
+      const fastMeta = await parseWithTimeout(false);
       const needsFfprobe =
         !fastMeta.format.duration ||
         fastMeta.format.duration <= 0 ||

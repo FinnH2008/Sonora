@@ -219,6 +219,8 @@ export function buildOpenApiV1Spec(
             libraryId: { type: 'string' },
             albumId: { type: ['string', 'null'] },
             primaryArtistId: { type: ['string', 'null'] },
+            artistName: { type: ['string', 'null'] },
+            albumTitle: { type: ['string', 'null'] },
             title: { type: 'string' },
             trackNumber: { type: ['integer', 'null'] },
             discNumber: { type: 'integer' },

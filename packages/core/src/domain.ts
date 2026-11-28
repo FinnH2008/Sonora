@@ -173,6 +173,8 @@ export const TrackSchema = z.object({
   libraryId: z.string().min(1),
   albumId: z.string().nullable(),
   primaryArtistId: z.string().nullable(),
+  artistName: z.string().nullable().optional(),
+  albumTitle: z.string().nullable().optional(),
   title: z.string().min(1),
   trackNumber: z.number().int().nullable(),
   discNumber: z.number().int().min(1),

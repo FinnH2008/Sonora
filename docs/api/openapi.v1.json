@@ -287,6 +287,12 @@
           "primaryArtistId": {
             "type": ["string", "null"]
           },
+          "artistName": {
+            "type": ["string", "null"]
+          },
+          "albumTitle": {
+            "type": ["string", "null"]
+          },
           "title": {
             "type": "string"
           },

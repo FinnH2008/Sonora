@@ -325,14 +325,37 @@ export async function scanLibrary(
   libraryId: string,
   options: ScanLibraryOptions = {},
 ): Promise<ScanRun> {
-  const library = repos.libraries.getLibraryById(libraryId);
+  const retryDbWrite = async <T>(fn: () => T): Promise<T> => {
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      try {
+        return fn();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        const isBusy =
+          /SQLITE_BUSY|database is locked|database table is locked/i.test(msg);
+        if (!isBusy || attempt === 3) {
+          throw err;
+        }
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 120 * (attempt + 1));
+        });
+      }
+    }
+    return fn();
+  };
+
+  const library = await retryDbWrite(() =>
+    repos.libraries.getLibraryById(libraryId),
+  );
   const coverCacheDir = options.coverCacheDir ?? path.resolve('./data/covers');
   const enrichInline = options.enrichInline ?? true;
 
-  const scanRun = repos.scanRuns.startScanRun({
-    libraryId,
-    triggeredByUserId: options.triggeredByUserId ?? null,
-  });
+  const scanRun = await retryDbWrite(() =>
+    repos.scanRuns.startScanRun({
+      libraryId,
+      triggeredByUserId: options.triggeredByUserId ?? null,
+    }),
+  );
 
   const stats = {
     filesScanned: 0,
@@ -365,13 +388,28 @@ export async function scanLibrary(
     }
   };
 
+  const safeFinishScanRun = async (
+    status: 'completed' | 'failed',
+  ): Promise<ScanRun> => {
+    return retryDbWrite(() =>
+      repos.scanRuns.finishScanRun(scanRun.id, status, stats),
+    );
+  };
+
   try {
-    const scanIndex = repos.catalog.listTrackScanIndex(libraryId);
+    const scanIndex = await retryDbWrite(() =>
+      repos.catalog.listTrackScanIndex(libraryId),
+    );
     const existingByPath = new Map<string, TrackScanIndexEntry>();
+    const existingByFoldedPath = new Map<string, TrackScanIndexEntry>();
     const existingBySize = new Map<number, TrackScanIndexEntry[]>();
 
     for (const entry of scanIndex) {
       existingByPath.set(entry.filePath, entry);
+      const folded = entry.filePath.normalize('NFC').toLowerCase();
+      if (!existingByFoldedPath.has(folded) || entry.deletedAt === null) {
+        existingByFoldedPath.set(folded, entry);
+      }
       const bucket = existingBySize.get(entry.fileSizeBytes);
       if (bucket) {
         bucket.push(entry);
@@ -435,7 +473,7 @@ export async function scanLibrary(
           filePath: '.',
           error: 'Scan aborted due to server shutdown',
         });
-        return repos.scanRuns.finishScanRun(scanRun.id, 'failed', stats);
+        return await safeFinishScanRun('failed');
       }
 
       totalDiscoveredSoFar += batch.length;
@@ -448,18 +486,64 @@ export async function scanLibrary(
             filePath: '.',
             error: 'Scan aborted due to server shutdown',
           });
-          return repos.scanRuns.finishScanRun(scanRun.id, 'failed', stats);
+          return await safeFinishScanRun('failed');
         }
 
         stats.filesScanned += 1;
         seenRelativePaths.add(file.relativePath);
 
         try {
+          const existingAtPath = existingByPath.get(file.relativePath);
+          if (existingAtPath && existingAtPath.deletedAt === null) {
+            activeSeenTrackIds.add(existingAtPath.id);
+          }
+
           if (file.sizeBytes === 0) {
             throw new ValidationError('Audio file is empty (0 bytes)');
           }
 
-          const existingAtPath = existingByPath.get(file.relativePath);
+          // Case-insensitive / NFD-vs-NFC path normalization check on SMB/NTFS/APFS shares
+          if (!existingAtPath) {
+            const foldedCandidate = existingByFoldedPath.get(
+              file.relativePath.normalize('NFC').toLowerCase(),
+            );
+            if (
+              foldedCandidate &&
+              !claimedMoveTrackIds.has(foldedCandidate.id) &&
+              !activeSeenTrackIds.has(foldedCandidate.id) &&
+              foldedCandidate.fileSizeBytes === file.sizeBytes
+            ) {
+              let sameUnderlyingFile = foldedCandidate.deletedAt !== null;
+              if (!sameUnderlyingFile) {
+                try {
+                  const oldAbs = path.resolve(
+                    library.rootPath,
+                    foldedCandidate.filePath,
+                  );
+                  const [oldReal, newReal] = await Promise.all([
+                    fs.promises.realpath(oldAbs),
+                    fs.promises.realpath(file.fullPath),
+                  ]);
+                  sameUnderlyingFile = oldReal === newReal;
+                } catch {
+                  sameUnderlyingFile = true;
+                }
+              }
+              if (sameUnderlyingFile) {
+                claimedMoveTrackIds.add(foldedCandidate.id);
+                activeSeenTrackIds.add(foldedCandidate.id);
+                await retryDbWrite(() =>
+                  repos.catalog.moveTrackPath(
+                    foldedCandidate.id,
+                    file.relativePath,
+                    file.mtimeMs,
+                  ),
+                );
+                stats.tracksMoved += 1;
+                continue;
+              }
+            }
+          }
 
           // Fast incremental skip check BEFORE inferPathMetadataFallback
           if (
@@ -469,17 +553,21 @@ export async function scanLibrary(
             existingAtPath.fileMtimeMs === file.mtimeMs &&
             !options.forceRescan
           ) {
-            if (existingAtPath.metadataStatus === 'enriched') {
-              activeSeenTrackIds.add(existingAtPath.id);
-              continue;
-            }
-            if (existingAtPath.metadataStatus === 'discovered') {
-              activeSeenTrackIds.add(existingAtPath.id);
+            if (
+              existingAtPath.metadataStatus === 'enriched' ||
+              existingAtPath.metadataStatus === 'discovered'
+            ) {
               continue;
             }
           }
 
-          let fileHashSha256 = `pending:${String(file.sizeBytes)}:${String(file.mtimeMs)}`;
+          let fileHashSha256 =
+            existingAtPath &&
+            !existingAtPath.fileHashSha256.startsWith('pending:') &&
+            existingAtPath.fileSizeBytes === file.sizeBytes &&
+            existingAtPath.fileMtimeMs === file.mtimeMs
+              ? existingAtPath.fileHashSha256
+              : `pending:${String(file.sizeBytes)}:${String(file.mtimeMs)}`;
 
           // Move detection: compute full SHA-256 ONLY when !existingAtPath AND a missing/soft-deleted track shares the exact fileSizeBytes
           if (!existingAtPath) {
@@ -497,18 +585,22 @@ export async function scanLibrary(
                   file.fullPath,
                   options.signal,
                 );
+                const pendingKey = `pending:${String(file.sizeBytes)}:${String(file.mtimeMs)}`;
                 const movedCandidate = missingCandidates.find(
                   (candidate) =>
-                    candidate.fileHashSha256 === fileHashSha256 &&
-                    !claimedMoveTrackIds.has(candidate.id),
+                    !claimedMoveTrackIds.has(candidate.id) &&
+                    (candidate.fileHashSha256 === fileHashSha256 ||
+                      candidate.fileHashSha256 === pendingKey),
                 );
                 if (movedCandidate) {
                   claimedMoveTrackIds.add(movedCandidate.id);
                   activeSeenTrackIds.add(movedCandidate.id);
-                  repos.catalog.moveTrackPath(
-                    movedCandidate.id,
-                    file.relativePath,
-                    file.mtimeMs,
+                  await retryDbWrite(() =>
+                    repos.catalog.moveTrackPath(
+                      movedCandidate.id,
+                      file.relativePath,
+                      file.mtimeMs,
+                    ),
                   );
                   stats.tracksMoved += 1;
                   continue;
@@ -596,9 +688,9 @@ export async function scanLibrary(
           // Isolate any single bad record instead of failing the entire scan run
           for (const singleItem of skeletonBatch) {
             try {
-              const singleRes = repos.catalog.ingestSkeletonTracksBatch([
-                singleItem,
-              ]);
+              const singleRes = await retryDbWrite(() =>
+                repos.catalog.ingestSkeletonTracksBatch([singleItem]),
+              );
               stats.tracksAdded += singleRes.added;
               stats.tracksUpdated += singleRes.updated;
               for (const t of singleRes.tracks) {
@@ -616,6 +708,7 @@ export async function scanLibrary(
                     : String(singleErr),
               });
             }
+            await yieldEventLoop();
           }
         }
       }
@@ -634,12 +727,25 @@ export async function scanLibrary(
         filePath: '.',
         error: 'Scan aborted due to server shutdown',
       });
-      return repos.scanRuns.finishScanRun(scanRun.id, 'failed', stats);
+      return await safeFinishScanRun('failed');
     }
 
+    const activeExistingCount = scanIndex.reduce(
+      (sum, t) => (t.deletedAt === null ? sum + 1 : sum),
+      0,
+    );
     if (totalDiscoveredSoFar === 0 && walkErrors.length > 0) {
       emitProgress('failed');
-      return repos.scanRuns.finishScanRun(scanRun.id, 'failed', stats);
+      return await safeFinishScanRun('failed');
+    }
+    if (totalDiscoveredSoFar === 0 && activeExistingCount >= 10) {
+      stats.errors.push({
+        filePath: '.',
+        error:
+          'Medienordner enthält aktuell 0 Audiodateien bei aktiver Mediathek (Schutz vor getrenntem NAS-/Volume-Mount — keine Titel gelöscht)',
+      });
+      emitProgress('failed');
+      return await safeFinishScanRun('failed');
     }
 
     const erroredDirPrefixes = walkErrors
@@ -664,8 +770,9 @@ export async function scanLibrary(
     }
 
     if (toSoftDeleteIds.length > 0) {
-      stats.tracksSoftDeleted +=
-        repos.catalog.softDeleteTracksBatch(toSoftDeleteIds);
+      stats.tracksSoftDeleted += await retryDbWrite(() =>
+        repos.catalog.softDeleteTracksBatch(toSoftDeleteIds),
+      );
     }
 
     let prunedOrphans = false;
@@ -686,15 +793,15 @@ export async function scanLibrary(
             if (stats.tracksAdded > 0) {
               stats.tracksAdded -= 1;
             }
-          } else {
-            repos.catalog.markTrackEnrichmentFailed(track.id, errorMessage);
           }
         },
       });
 
       if (failedNewIds.length > 0) {
-        repos.catalog.softDeleteTracksBatch(failedNewIds);
-        repos.catalog.pruneOrphanedEntities();
+        await retryDbWrite(() =>
+          repos.catalog.softDeleteTracksBatch(failedNewIds),
+        );
+        await retryDbWrite(() => repos.catalog.pruneOrphanedEntities());
         prunedOrphans = true;
       }
     }
@@ -704,19 +811,15 @@ export async function scanLibrary(
         filePath: '.',
         error: 'Scan aborted due to server shutdown',
       });
-      return repos.scanRuns.finishScanRun(scanRun.id, 'failed', stats);
+      return await safeFinishScanRun('failed');
     }
 
     if (!prunedOrphans && stats.tracksSoftDeleted > 0) {
-      repos.catalog.pruneOrphanedEntities();
+      await retryDbWrite(() => repos.catalog.pruneOrphanedEntities());
     }
 
-    repos.libraries.markScanned(libraryId);
-    const finished = repos.scanRuns.finishScanRun(
-      scanRun.id,
-      'completed',
-      stats,
-    );
+    await retryDbWrite(() => repos.libraries.markScanned(libraryId));
+    const finished = await safeFinishScanRun('completed');
 
     emitProgress('completed');
     return finished;
@@ -725,7 +828,11 @@ export async function scanLibrary(
       filePath: '.',
       error: err instanceof Error ? err.message : String(err),
     });
-    return repos.scanRuns.finishScanRun(scanRun.id, 'failed', stats);
+    try {
+      return await safeFinishScanRun('failed');
+    } catch {
+      throw err;
+    }
   }
 }
 
@@ -740,6 +847,7 @@ export class BackgroundScanManager {
   private readonly enrichmentManager: BackgroundEnrichmentManager | undefined;
   private readonly onScanCompleted: ((run: ScanRun) => void) | undefined;
   private readonly activeScans = new Map<string, Promise<ScanRun>>();
+  private readonly pendingForceRescans = new Set<string>();
   private readonly abortControllers = new Map<string, AbortController>();
   private readonly latestProgress = new Map<string, ScanProgressSnapshot>();
 
@@ -778,6 +886,7 @@ export class BackgroundScanManager {
   }
 
   public stopAll(): void {
+    this.pendingForceRescans.clear();
     for (const controller of this.abortControllers.values()) {
       controller.abort();
     }
@@ -804,9 +913,16 @@ export class BackgroundScanManager {
   ): Promise<ScanRun> {
     const existing = this.activeScans.get(libraryId);
     if (existing) {
+      if (options?.forceRescan) {
+        this.pendingForceRescans.add(libraryId);
+        return existing.then(() =>
+          this.triggerScan(libraryId, triggeredByUserId, options),
+        );
+      }
       return existing;
     }
 
+    this.pendingForceRescans.delete(libraryId);
     const controller = new AbortController();
     this.abortControllers.set(libraryId, controller);
     const enrichInline = Boolean(options?.waitForCompletion);

@@ -922,7 +922,10 @@ export class BackgroundEnrichmentManager {
 
     const requestedLocalOnly = options?.localOnly ?? false;
     if (this.loopPromise) {
-      if (requestedLocalOnly !== this.activeRunLocalOnly) {
+      if (
+        requestedLocalOnly !== this.activeRunLocalOnly ||
+        this.abortController?.signal.aborted
+      ) {
         this.pendingRunLocalOnly = requestedLocalOnly;
         this.abortController?.abort();
       }
@@ -990,7 +993,10 @@ export class BackgroundEnrichmentManager {
       this.priorityQueue.splice(existingIdx, 1);
     }
     this.priorityQueue.unshift(trackId);
-    this.start();
+    this.start(
+      undefined,
+      this.loopPromise ? { localOnly: this.activeRunLocalOnly } : undefined,
+    );
   }
 
   public getStatus(): EnrichmentStatusSnapshot {
@@ -1249,12 +1255,42 @@ export class BackgroundEnrichmentManager {
         return 0;
       }
 
-      const enrichedCount = commitEnrichmentBatch(
-        this.db,
-        this.repos,
-        validPrepared,
-      );
-      this.safeNotifyBatchCompleted(libraryId, enrichedCount);
+      let enrichedCount = 0;
+      try {
+        enrichedCount = commitEnrichmentBatch(
+          this.db,
+          this.repos,
+          validPrepared,
+        );
+      } catch (batchCommitErr) {
+        this.logger?.warn?.(
+          { err: batchCommitErr, libraryId, batchSize: validPrepared.length },
+          'Enrichment batch commit failed; retrying tracks individually',
+        );
+        for (const single of validPrepared) {
+          try {
+            enrichedCount += commitEnrichmentBatch(this.db, this.repos, [
+              single,
+            ]);
+          } catch (singleErr) {
+            try {
+              const msg =
+                singleErr instanceof Error
+                  ? singleErr.message
+                  : String(singleErr);
+              this.repos.catalog.markTrackEnrichmentFailed(
+                single.track.id,
+                msg,
+              );
+            } catch {
+              // Ignore secondary markFailed DB errors
+            }
+          }
+        }
+      }
+      if (enrichedCount > 0) {
+        this.safeNotifyBatchCompleted(libraryId, enrichedCount);
+      }
       return enrichedCount;
     } finally {
       for (const t of batch) {
@@ -1310,7 +1346,11 @@ export class BackgroundEnrichmentManager {
     } catch (err) {
       if (!this.paused && !this.closed && !signal?.aborted) {
         const msg = err instanceof Error ? err.message : String(err);
-        this.repos.catalog.markTrackEnrichmentFailed(track.id, msg);
+        try {
+          this.repos.catalog.markTrackEnrichmentFailed(track.id, msg);
+        } catch {
+          // Ignore secondary markFailed DB errors
+        }
         this.logger?.warn?.(
           { err, trackId: track.id, filePath: track.filePath },
           'Priority track enrichment failed',
@@ -1331,6 +1371,17 @@ export class BackgroundEnrichmentManager {
     const completedLibrariesNotified = new Set<string>();
 
     while (!this.paused && !this.closed && !signal.aborted && this.db.open) {
+      if (caches.onlineAlbumCoverCache.size > 24) {
+        caches.onlineAlbumCoverCache.clear();
+      }
+      if (caches.onlineAlbumCache.size > 64) {
+        caches.onlineAlbumCache.clear();
+      }
+      if (caches.folderCoverCache.size > 128) {
+        caches.folderCoverCache.clear();
+        caches.folderEntriesCache.clear();
+      }
+
       // 1. Drain any prioritized tracks immediately
       if (this.priorityQueue.length > 0) {
         const nextPrioId = this.priorityQueue.shift();
