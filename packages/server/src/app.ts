@@ -432,6 +432,9 @@ export async function buildServer(
   const radioRelayManager =
     options.radioRelayManager ?? createRadioRelayManager({ logger: app.log });
 
+  const upnpControlPoint =
+    options.upnpControlPoint ?? createUpnpControlPoint({ logger: app.log });
+
   const dlnaOptions: Parameters<typeof registerDlnaRoutes>[1] = {
     config,
     repos,
@@ -441,6 +444,11 @@ export async function buildServer(
     enrichmentManager,
     radioRelayManager,
     logger: app.log,
+    onSsdpAliveRenderer: (loc, srv) => {
+      void upnpControlPoint
+        .registerRendererByLocation(loc, srv)
+        .catch(() => undefined);
+    },
   };
   if (options.ffmpegBinary !== undefined) {
     dlnaOptions.ffmpegBinary = options.ffmpegBinary;
@@ -449,9 +457,6 @@ export async function buildServer(
     app,
     dlnaOptions,
   );
-
-  const upnpControlPoint =
-    options.upnpControlPoint ?? createUpnpControlPoint({ logger: app.log });
 
   const apiV1Options: Parameters<typeof registerApiV1Routes>[1] = {
     config,
@@ -584,17 +589,38 @@ export async function buildServer(
       root: staticDir,
       prefix: '/',
       wildcard: false,
+      setHeaders(reply, filePath) {
+        const normalized = filePath.replace(/\\/g, '/');
+        if (normalized.includes('/assets/')) {
+          reply.header('Cache-Control', 'public, max-age=31536000, immutable');
+        } else if (
+          normalized.endsWith('/index.html') ||
+          normalized.endsWith('/sw.js') ||
+          normalized.endsWith('/manifest.webmanifest')
+        ) {
+          reply.header('Cache-Control', 'no-cache, no-store, must-revalidate');
+        }
+      },
     });
 
     app.setNotFoundHandler((request, reply) => {
+      const pathname = request.url.split('?')[0] ?? request.url;
+      const isStaticAssetRequest =
+        pathname.startsWith('/assets/') ||
+        pathname.startsWith('/icons/') ||
+        pathname === '/sw.js' ||
+        pathname === '/manifest.webmanifest' ||
+        /\.[a-z0-9]{2,8}$/i.test(pathname);
       if (
         request.method === 'GET' &&
-        !request.url.startsWith('/api/') &&
-        !request.url.startsWith('/rest/') &&
-        !request.url.startsWith('/dlna/') &&
-        !request.url.startsWith('/healthz') &&
-        !request.url.startsWith('/metrics')
+        !isStaticAssetRequest &&
+        !pathname.startsWith('/api/') &&
+        !pathname.startsWith('/rest/') &&
+        !pathname.startsWith('/dlna/') &&
+        !pathname.startsWith('/healthz') &&
+        !pathname.startsWith('/metrics')
       ) {
+        reply.header('Cache-Control', 'no-cache, no-store, must-revalidate');
         return reply.sendFile('index.html');
       }
       throw new NotFoundError(

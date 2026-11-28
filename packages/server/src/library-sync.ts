@@ -903,9 +903,16 @@ export class LibrarySyncService {
       const intervalMs = scheduleMinutes * 60_000;
       this.scheduleTimer = setInterval(() => {
         if (this.closed) return;
-        const libs = this.options.repos.libraries.listEnabledLibraries();
-        for (const lib of libs) {
-          void this.runLibraryScanAndAnalysis(lib.id);
+        try {
+          const libs = this.options.repos.libraries.listEnabledLibraries();
+          for (const lib of libs) {
+            void this.runLibraryScanAndAnalysis(lib.id);
+          }
+        } catch (err) {
+          this.options.logger?.warn(
+            { err },
+            'Scheduled library sync check failed',
+          );
         }
       }, intervalMs);
       this.scheduleTimer.unref();
@@ -989,17 +996,18 @@ export class LibrarySyncService {
           break;
         }
 
+        if (this.options.analysisManager?.getStatus().running) {
+          this.options.analysisManager.pause();
+        }
+
         const run = await this.options.scanManager.triggerScan(libraryId);
         if (this.closed) {
           break;
         }
 
-        let enrichedCount = 0;
         if (this.options.enrichmentManager && run.status === 'completed') {
-          enrichedCount =
-            await this.options.enrichmentManager.enrichLibraryPending(
-              libraryId,
-            );
+          this.options.enrichmentManager.start(libraryId);
+          await this.options.enrichmentManager.waitForIdle();
         }
 
         if (
@@ -1007,7 +1015,6 @@ export class LibrarySyncService {
           this.options.analysisManager?.isEnabled() &&
           (run.tracksAdded > 0 ||
             run.tracksUpdated > 0 ||
-            enrichedCount > 0 ||
             this.options.repos.audioFeatures.getCounts().pendingTracks > 0)
         ) {
           void this.options.analysisManager.start().catch((err: unknown) => {

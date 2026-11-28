@@ -92,6 +92,10 @@ export function triggerLibraryScanPipeline(
     triggerOptions.waitForCompletion = true;
   }
 
+  if (params.analysisManager?.getStatus().running) {
+    params.analysisManager.pause();
+  }
+
   const scanPromise = params.scanManager.triggerScan(
     params.libraryId,
     params.triggeredByUserId ?? null,
@@ -105,6 +109,7 @@ export function triggerLibraryScanPipeline(
       }
       if (!params.waitForCompletion && params.enrichmentManager) {
         params.enrichmentManager.start(params.libraryId);
+        await params.enrichmentManager.waitForIdle();
       }
       if (
         !params.isShuttingDown?.() &&

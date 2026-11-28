@@ -1,4 +1,7 @@
+import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parseEnvConfig, ValidationError } from '@sonora/core';
 import { createDatabase, runMigrations, type SqliteDatabase } from '@sonora/db';
@@ -76,6 +79,7 @@ describe('UPnP Control Point & Hardware-Adaptive Remote API (/api/v1/upnp/*)', (
     let currentUri = '';
     let nextUri = '';
     let currentMeta = '';
+    let playAttempts = 0;
 
     mockRenderer = http.createServer((req, res) => {
       if (req.method === 'GET' && req.url === '/device.xml') {
@@ -112,6 +116,23 @@ describe('UPnP Control Point & Hardware-Adaptive Remote API (/api/v1/upnp/*)', (
         const body = Buffer.concat(chunks).toString('utf8');
         const soapAction = String(req.headers.soapaction ?? '');
 
+        if (soapAction.includes('#Play')) {
+          playAttempts += 1;
+          if (playAttempts === 1) {
+            res.writeHead(500, { 'Content-Type': 'text/xml; charset="utf-8"' });
+            res.end(
+              '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>701</errorCode><errorDescription>Transition not available</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>',
+            );
+            return;
+          }
+          res.writeHead(200, { 'Content-Type': 'text/xml; charset="utf-8"' });
+          transportState = 'PLAYING';
+          res.end(
+            '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:PlayResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"/></s:Body></s:Envelope>',
+          );
+          return;
+        }
+
         res.writeHead(200, { 'Content-Type': 'text/xml; charset="utf-8"' });
         if (soapAction.includes('#SetAVTransportURI')) {
           const uriMatch = /<CurrentURI>([\s\S]*?)<\/CurrentURI>/i.exec(body);
@@ -121,13 +142,6 @@ describe('UPnP Control Point & Hardware-Adaptive Remote API (/api/v1/upnp/*)', (
           currentMeta = metaMatch?.[1] ?? '';
           res.end(
             '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:SetAVTransportURIResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"/></s:Body></s:Envelope>',
-          );
-          return;
-        }
-        if (soapAction.includes('#Play')) {
-          transportState = 'PLAYING';
-          res.end(
-            '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:PlayResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"/></s:Body></s:Envelope>',
           );
           return;
         }
@@ -412,8 +426,72 @@ describe('UPnP Control Point & Hardware-Adaptive Remote API (/api/v1/upnp/*)', (
       expect(queueBody.status.transportState).toBe('PLAYING');
       expect(queueBody.status.currentUri).toContain('/dlna/stream/trk-q1.flac');
       expect(nextUri).toContain('/dlna/stream/trk-q2.flac');
+      expect(playAttempts).toBe(3);
     } finally {
       await app.close();
+    }
+  });
+
+  it('returns 404 for missing /assets/* JS chunks while serving SPA index.html with no-store for client routes', async () => {
+    const tmpStatic = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'sonora-static-spa-'),
+    );
+    fs.mkdirSync(path.join(tmpStatic, 'assets'), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmpStatic, 'index.html'),
+      '<!doctype html><html lang="de"><body>Sonora</body></html>',
+    );
+    fs.writeFileSync(
+      path.join(tmpStatic, 'assets', 'app-abc123.js'),
+      'export const ok = true;\n',
+    );
+
+    db = createDatabase(':memory:');
+    runMigrations(db);
+    const config = parseEnvConfig({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_PATH: ':memory:',
+      DLNA_ENABLED: 'false',
+      AUDIO_ANALYSIS_ENABLED: 'false',
+    });
+
+    const app = await buildServer({
+      config,
+      db,
+      staticDir: tmpStatic,
+      argon2Params: TEST_ARGON2ID_PARAMS,
+    });
+
+    try {
+      const existingChunk = await app.inject({
+        method: 'GET',
+        url: '/assets/app-abc123.js',
+      });
+      expect(existingChunk.statusCode).toBe(200);
+      expect(existingChunk.headers['cache-control']).toContain('immutable');
+
+      const missingChunk = await app.inject({
+        method: 'GET',
+        url: '/assets/stale-oldhash.js',
+      });
+      expect(missingChunk.statusCode).toBe(404);
+      expect(String(missingChunk.headers['content-type'] ?? '')).not.toContain(
+        'text/html',
+      );
+
+      const spaRoute = await app.inject({
+        method: 'GET',
+        url: '/radio',
+      });
+      expect(spaRoute.statusCode).toBe(200);
+      expect(String(spaRoute.headers['content-type'] ?? '')).toContain(
+        'text/html',
+      );
+      expect(spaRoute.headers['cache-control']).toContain('no-store');
+    } finally {
+      await app.close();
+      fs.rmSync(tmpStatic, { recursive: true, force: true });
     }
   });
 });

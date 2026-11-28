@@ -255,6 +255,53 @@ export function pickBestLanIpv4(): string | null {
   return listRealLanIpv4Addresses()[0] ?? null;
 }
 
+/**
+ * Performs a zero-packet Linux kernel FIB routing lookup (`udp4.connect`) to
+ * determine the exact local LAN IPv4 address used to reach `targetIp`.
+ */
+export async function resolveOutboundLanIpv4(
+  targetIp: string,
+): Promise<string | null> {
+  if (!net.isIPv4(targetIp) || targetIp === '127.0.0.1') {
+    return null;
+  }
+  return new Promise<string | null>((resolve) => {
+    const sock = dgram.createSocket('udp4');
+    let settled = false;
+    const finish = (addr: string | null) => {
+      if (settled) return;
+      settled = true;
+      try {
+        sock.close();
+      } catch {
+        // Ignore close error
+      }
+      resolve(addr);
+    };
+    sock.once('error', () => finish(null));
+    try {
+      sock.connect(SSDP_PORT, targetIp, () => {
+        try {
+          const local = sock.address();
+          if (
+            typeof local === 'object' &&
+            local.address &&
+            isPrivateLanIpv4(local.address, false)
+          ) {
+            finish(local.address);
+          } else {
+            finish(null);
+          }
+        } catch {
+          finish(null);
+        }
+      });
+    } catch {
+      finish(null);
+    }
+  });
+}
+
 function buildDidlMetadataXml(payload: UpnpCastMediaPayload): string {
   const upnpClass = payload.isLiveRadio
     ? 'object.item.audioItem.audioBroadcast'
@@ -669,29 +716,63 @@ export function createUpnpControlPoint(
               }
             });
 
+            let burstTimer: ReturnType<typeof setTimeout> | null = null;
             socket.bind(0, bindAddr, () => {
+              try {
+                socket.setMulticastTTL(4);
+              } catch {
+                // Ignore if platform socket lacks multicast TTL option
+              }
+              if (bindAddr !== '0.0.0.0' && bindAddr !== '127.0.0.1') {
+                try {
+                  socket.setMulticastInterface(bindAddr);
+                } catch {
+                  // Ignore if interface does not support multicast bind
+                }
+              }
+
               const searchTargets = [
                 'urn:schemas-upnp-org:device:MediaRenderer:1',
+                'urn:schemas-upnp-org:device:MediaRenderer:2',
                 AV_TRANSPORT_SERVICE,
+                'urn:schemas-upnp-org:service:AVTransport:2',
+                'ssdp:all',
               ];
-              for (const st of searchTargets) {
-                const packet = Buffer.from(
-                  [
-                    'M-SEARCH * HTTP/1.1',
-                    `HOST: ${SSDP_MULTICAST_ADDR}:${String(SSDP_PORT)}`,
-                    'MAN: "ssdp:discover"',
-                    'MX: 1',
-                    `ST: ${st}`,
-                    '',
-                    '',
-                  ].join('\r\n'),
-                  'utf8',
-                );
-                socket.send(packet, SSDP_PORT, SSDP_MULTICAST_ADDR, () => {
-                  // Ignore transient send errors on unroutable interfaces
-                });
-              }
-              const timer = setTimeout(finish, discoveryTimeoutMs);
+              const sendBurst = (): void => {
+                if (done) return;
+                for (const st of searchTargets) {
+                  const packet = Buffer.from(
+                    [
+                      'M-SEARCH * HTTP/1.1',
+                      `HOST: ${SSDP_MULTICAST_ADDR}:${String(SSDP_PORT)}`,
+                      'MAN: "ssdp:discover"',
+                      'MX: 2',
+                      `ST: ${st}`,
+                      '',
+                      '',
+                    ].join('\r\n'),
+                    'utf8',
+                  );
+                  socket.send(packet, SSDP_PORT, SSDP_MULTICAST_ADDR, () => {
+                    // Ignore transient send errors on unroutable interfaces
+                  });
+                }
+              };
+
+              sendBurst();
+              burstTimer = setTimeout(
+                sendBurst,
+                Math.min(260, Math.floor(discoveryTimeoutMs / 2)),
+              );
+              burstTimer.unref();
+
+              const timer = setTimeout(() => {
+                if (burstTimer) {
+                  clearTimeout(burstTimer);
+                  burstTimer = null;
+                }
+                finish();
+              }, discoveryTimeoutMs);
               timer.unref();
             });
           }),
@@ -842,6 +923,45 @@ export function createUpnpControlPoint(
     }
   }
 
+  async function playTransportResilient(
+    renderer: InternalUpnpRenderer,
+  ): Promise<void> {
+    if (!renderer.avTransportControlUrl) {
+      throw new ValidationError('Gerät unterstützt kein Play');
+    }
+    const retryDelaysMs = [0, 260, 480, 750];
+    let lastErr: unknown;
+    for (const delayMs of retryDelaysMs) {
+      if (delayMs > 0) {
+        await new Promise<void>((resolve) => {
+          const t = setTimeout(resolve, delayMs);
+          t.unref();
+        });
+      }
+      try {
+        await sendSoapAction(
+          renderer.avTransportControlUrl,
+          renderer.avTransportServiceType,
+          'Play',
+          '<InstanceID>0</InstanceID><Speed>1</Speed>',
+        );
+        return;
+      } catch (err) {
+        lastErr = err;
+        const msg = err instanceof Error ? err.message : String(err);
+        if (
+          !msg.includes('701') &&
+          !msg.includes('705') &&
+          !msg.includes('kein Medium geladen') &&
+          !/transition not available/i.test(msg)
+        ) {
+          throw err;
+        }
+      }
+    }
+    throw lastErr;
+  }
+
   return {
     listRenderers() {
       return {
@@ -877,12 +997,7 @@ export function createUpnpControlPoint(
       await setTransportUriResilient(renderer, payload);
 
       if (payload.autoPlay !== false) {
-        await sendSoapAction(
-          renderer.avTransportControlUrl,
-          renderer.avTransportServiceType,
-          'Play',
-          '<InstanceID>0</InstanceID><Speed>1</Speed>',
-        );
+        await playTransportResilient(renderer);
       }
 
       return getStatus(rendererId);
@@ -925,12 +1040,7 @@ export function createUpnpControlPoint(
       }
 
       if (autoPlay) {
-        await sendSoapAction(
-          renderer.avTransportControlUrl,
-          renderer.avTransportServiceType,
-          'Play',
-          '<InstanceID>0</InstanceID><Speed>1</Speed>',
-        );
+        await playTransportResilient(renderer);
       }
 
       const status = await getStatus(rendererId);
@@ -946,15 +1056,7 @@ export function createUpnpControlPoint(
 
       switch (cmd.command) {
         case 'play': {
-          if (!renderer.avTransportControlUrl) {
-            throw new ValidationError('Gerät unterstützt kein Play');
-          }
-          await sendSoapAction(
-            renderer.avTransportControlUrl,
-            renderer.avTransportServiceType,
-            'Play',
-            '<InstanceID>0</InstanceID><Speed>1</Speed>',
-          );
+          await playTransportResilient(renderer);
           break;
         }
         case 'pause': {

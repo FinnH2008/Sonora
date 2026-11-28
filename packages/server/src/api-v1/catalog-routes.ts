@@ -786,6 +786,28 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
 
   app.get<{ Params: { id: string } }>(
     '/api/v1/cover/:id',
+    { preHandler: requireAuth, exposeHeadRoute: false },
+    async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
+      const parsedQuery = CoverQuerySchema.safeParse(request.query ?? {});
+      if (!parsedQuery.success) {
+        throw new ValidationError('Invalid cover art size parameter');
+      }
+
+      return serveCoverArtReply({
+        request,
+        reply,
+        repos,
+        coverCacheDir: config.COVER_CACHE_DIR,
+        entityId: request.params.id,
+        size: parsedQuery.data.size,
+        allowedLibraryIds,
+      });
+    },
+  );
+  app.head<{ Params: { id: string } }>(
+    '/api/v1/cover/:id',
     { preHandler: requireAuth },
     async (request, reply) => {
       const authCtx = authenticateRequest(request);

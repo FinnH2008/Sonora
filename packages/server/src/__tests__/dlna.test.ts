@@ -549,7 +549,7 @@ describe('DLNA / UPnP MediaServer & File-Type Filtering Tests', () => {
       expect(searchParsed.didl).toContain('Pure Sine');
       expect(searchParsed.didl).not.toContain('Analog Pulse');
 
-      // 11. Direct DLNA audio stream (FLAC 200 + WAV 206 Byte Range) & cover
+      // 11. Direct DLNA audio stream (HEAD + FLAC 200 + WAV 206 Byte Range) & cover
       const flacStreamRes = await app.inject({
         method: 'GET',
         url: `/dlna/stream/${flacTrack.id}.flac`,
@@ -560,6 +560,21 @@ describe('DLNA / UPnP MediaServer & File-Type Filtering Tests', () => {
         String(flacStreamRes.headers['contentfeatures.dlna.org'] ?? ''),
       ).toContain('DLNA.ORG_OP=01');
       expect(flacStreamRes.headers['content-type']).toContain('audio/flac');
+
+      const flacHeadRes = await app.inject({
+        method: 'HEAD',
+        url: `/dlna/stream/${flacTrack.id}.flac`,
+      });
+      expect(flacHeadRes.statusCode).toBe(200);
+      expect(flacHeadRes.headers['accept-ranges']).toBe('bytes');
+      expect(flacHeadRes.headers['transfermode.dlna.org']).toBe('Streaming');
+      expect(Number(flacHeadRes.headers['content-length'] ?? '0')).toBe(
+        flacStreamRes.rawPayload.length,
+      );
+      expect(
+        Number(flacHeadRes.headers['content-length'] ?? '0'),
+      ).toBeGreaterThan(0);
+      expect(flacHeadRes.rawPayload.length).toBe(0);
 
       const wavRangeRes = await app.inject({
         method: 'GET',
@@ -578,6 +593,16 @@ describe('DLNA / UPnP MediaServer & File-Type Filtering Tests', () => {
       expect(String(coverRes.headers['content-type'] ?? '')).toMatch(
         /^image\/(jpeg|webp|png)/,
       );
+
+      const coverHeadRes = await app.inject({
+        method: 'HEAD',
+        url: `/dlna/cover/${flacTrack.albumId}.jpg`,
+      });
+      expect(coverHeadRes.statusCode).toBe(200);
+      expect(Number(coverHeadRes.headers['content-length'] ?? '0')).toBe(
+        coverRes.rawPayload.length,
+      );
+      expect(coverHeadRes.rawPayload.length).toBe(0);
 
       // 12. LAN-only client guard rejects public IPv4 clients
       const wanBlockedRes = await app.inject({

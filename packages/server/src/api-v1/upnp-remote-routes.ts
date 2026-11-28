@@ -5,8 +5,11 @@ import {
   UpnpCastRequestSchema,
   UpnpCommandRequestSchema,
   UpnpRegisterRendererRequestSchema,
+  type UpnpRendererDevice,
+  type UpnpRendererProfile,
   ValidationError,
 } from '@sonora/core';
+import { detectLanIpv4ForPeer } from '../dlna.js';
 import {
   resolveRadioContentType,
   resolveRadioDlnaContentFeatures,
@@ -15,8 +18,8 @@ import {
 } from '../radio-relay.js';
 import { resolveAudioContentType } from '../stream.js';
 import {
-  isPrivateLanIpv4,
   pickBestLanIpv4,
+  resolveOutboundLanIpv4,
   type UpnpCastMediaPayload,
 } from '../upnp-control-point.js';
 import {
@@ -27,26 +30,10 @@ import {
 
 async function resolveCastBaseUrl(
   ctx: ApiV1RouteContext,
-  requestHost: string | undefined,
-  protocol: string,
   actorUserId: string,
+  targetRenderer?: UpnpRendererDevice,
 ): Promise<string> {
-  // Only forward requestOrigin to DLNA status if the client is already on plain HTTP
-  // over a private RFC1918 LAN IPv4. Never send Tailscale (*.ts.net), HTTPS, or localhost
-  // URLs to LAN hardware speakers (Devialet Phantom, Yamaha, Teufel) that cannot reach them!
-  let lanRequestOrigin: string | undefined;
-  if (protocol === 'http' && requestHost) {
-    try {
-      const candidate = new URL(`http://${requestHost}`);
-      if (isPrivateLanIpv4(candidate.hostname, false)) {
-        lanRequestOrigin = candidate.origin;
-      }
-    } catch {
-      lanRequestOrigin = undefined;
-    }
-  }
-
-  let dlnaStatus = ctx.dlnaController?.getStatus(lanRequestOrigin);
+  let dlnaStatus = ctx.dlnaController?.getStatus();
   if (ctx.dlnaController && dlnaStatus && !dlnaStatus.enabled) {
     let explicitlyDisabled = false;
     try {
@@ -64,9 +51,41 @@ async function resolveCastBaseUrl(
     }
     if (ctx.config.NODE_ENV !== 'test') {
       await ctx.dlnaController.updateSettings({ enabled: true }, actorUserId);
-      dlnaStatus = ctx.dlnaController.getStatus(lanRequestOrigin);
+      dlnaStatus = ctx.dlnaController.getStatus();
     }
   }
+
+  let dlnaPort = ctx.config.PORT;
+  if (dlnaStatus?.deviceDescriptionUrl) {
+    try {
+      const parsedDesc = new URL(dlnaStatus.deviceDescriptionUrl);
+      if (parsedDesc.port) {
+        dlnaPort = Number(parsedDesc.port) || ctx.config.PORT;
+      }
+      // Honor explicit admin advertiseHost override directly
+      if (
+        dlnaStatus.advertiseHost &&
+        dlnaStatus.advertiseHost.trim().length > 0
+      ) {
+        return parsedDesc.origin;
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  const targetIp = targetRenderer?.ipAddress;
+  if (targetIp && targetIp !== '127.0.0.1') {
+    const routedIp = await resolveOutboundLanIpv4(targetIp);
+    if (routedIp) {
+      return `http://${routedIp}:${String(dlnaPort)}`;
+    }
+    const peerMatchedIp = detectLanIpv4ForPeer(targetIp);
+    if (peerMatchedIp && peerMatchedIp !== '127.0.0.1') {
+      return `http://${peerMatchedIp}:${String(dlnaPort)}`;
+    }
+  }
+
   if (dlnaStatus?.deviceDescriptionUrl) {
     try {
       return new URL(dlnaStatus.deviceDescriptionUrl).origin;
@@ -75,22 +94,58 @@ async function resolveCastBaseUrl(
     }
   }
 
-  if (lanRequestOrigin) {
-    return lanRequestOrigin;
-  }
   const detectedLanIp = pickBestLanIpv4();
   if (detectedLanIp) {
-    return `http://${detectedLanIp}:${String(ctx.config.PORT)}`;
+    return `http://${detectedLanIp}:${String(dlnaPort)}`;
   }
-  return `http://127.0.0.1:${String(ctx.config.PORT)}`;
+  return `http://127.0.0.1:${String(dlnaPort)}`;
 }
 
-function buildTrackDlnaContentFeatures(mime: string): string {
+function buildTrackDlnaContentFeatures(
+  mime: string,
+  container: string,
+  transcodedMp3: boolean,
+): string {
   const flags = '01700000000000000000000000000000';
+  if (transcodedMp3) {
+    return `DLNA.ORG_PN=MP3;DLNA.ORG_OP=00;DLNA.ORG_CI=1;DLNA.ORG_FLAGS=${flags}`;
+  }
   if (mime === 'audio/mpeg') {
     return `DLNA.ORG_PN=MP3;DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=${flags}`;
   }
+  if (mime === 'audio/mp4' && container.toUpperCase() !== 'ALAC') {
+    return `DLNA.ORG_PN=AAC_ISO;DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=${flags}`;
+  }
   return `DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=${flags}`;
+}
+
+function shouldTranscodeTrackForUpnp(
+  ext: string,
+  container: string,
+  sampleRateHz: number | null,
+  channels: number | null,
+  profile?: UpnpRendererProfile,
+): boolean {
+  if (
+    ext === '.opus' ||
+    ext === '.ogg' ||
+    ext === '.wv' ||
+    ext === '.aiff' ||
+    ext === '.aif' ||
+    ext === '.dsf' ||
+    ext === '.dff' ||
+    (channels !== null && channels > 2)
+  ) {
+    return true;
+  }
+  if (
+    profile === 'teufel-radio' &&
+    ((sampleRateHz !== null && sampleRateHz > 48_000) ||
+      container.toUpperCase() === 'ALAC')
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function buildTrackCastPayload(
@@ -99,39 +154,60 @@ function buildTrackCastPayload(
   trackId: string,
   allowedLibraryIds: string[] | null,
   autoPlay: boolean,
+  profile?: UpnpRendererProfile,
 ): UpnpCastMediaPayload {
   const track = repos.catalog.getActiveEnabledTrackById(trackId);
   assertTrackLibraryAccess(allowedLibraryIds, track.libraryId);
 
-  const ext = path.extname(track.filePath).toLowerCase() || '.flac';
-  const mimeType = resolveAudioContentType(track.codec, track.filePath);
-  const streamUrl = `${baseUrl}/dlna/stream/${encodeURIComponent(track.id)}${ext}`;
-  const artist = track.primaryArtistId
+  const rawExt = path.extname(track.filePath).toLowerCase() || '.flac';
+  const transcodeMp3 = shouldTranscodeTrackForUpnp(
+    rawExt,
+    track.container,
+    track.sampleRateHz,
+    track.channels,
+    profile,
+  );
+  const mimeType = transcodeMp3
+    ? 'audio/mpeg'
+    : resolveAudioContentType(track.codec, track.filePath);
+  const streamUrl = transcodeMp3
+    ? `${baseUrl}/dlna/stream/${encodeURIComponent(track.id)}.mp3?format=mp3`
+    : `${baseUrl}/dlna/stream/${encodeURIComponent(track.id)}${rawExt}`;
+
+  const albumRow = track.albumId
     ? (() => {
         try {
-          return repos.catalog.getArtistById(track.primaryArtistId).name;
+          return repos.catalog.getAlbumById(track.albumId);
         } catch {
           return null;
         }
       })()
     : null;
-  const album = track.albumId
-    ? (() => {
-        try {
-          return repos.catalog.getAlbumById(track.albumId).title;
-        } catch {
-          return null;
-        }
-      })()
-    : null;
-  const artUrl = track.coverArtPath
+  const artist =
+    track.artistName ??
+    (track.primaryArtistId
+      ? (() => {
+          try {
+            return repos.catalog.getArtistById(track.primaryArtistId).name;
+          } catch {
+            return null;
+          }
+        })()
+      : null);
+  const album = track.albumTitle ?? albumRow?.title ?? null;
+  const hasCover = Boolean(track.coverArtPath || albumRow?.coverArtPath);
+  const artUrl = hasCover
     ? `${baseUrl}/dlna/cover/${encodeURIComponent(track.albumId ?? track.id)}.jpg`
     : null;
 
   return {
     streamUrl,
     mimeType,
-    contentFeatures: buildTrackDlnaContentFeatures(mimeType),
+    contentFeatures: buildTrackDlnaContentFeatures(
+      mimeType,
+      track.container,
+      transcodeMp3,
+    ),
     title: track.title,
     artist,
     album,
@@ -140,7 +216,8 @@ function buildTrackCastPayload(
       track.durationMs > 0
         ? Math.max(1, Math.round(track.durationMs / 1000))
         : null,
-    sizeBytes: track.fileSizeBytes > 0 ? track.fileSizeBytes : null,
+    sizeBytes:
+      !transcodeMp3 && track.fileSizeBytes > 0 ? track.fileSizeBytes : null,
     isLiveRadio: false,
     autoPlay,
   };
@@ -219,11 +296,13 @@ export function registerUpnpRemoteRoutes(ctx: ApiV1RouteContext): void {
         );
       }
 
+      const targetRenderer = upnpControlPoint
+        .listRenderers()
+        .renderers.find((r) => r.id === request.params.id);
       const baseUrl = await resolveCastBaseUrl(
         ctx,
-        request.headers.host,
-        request.protocol,
         authCtx.user.id,
+        targetRenderer,
       );
 
       if (parsed.data.radioStationId) {
@@ -274,6 +353,7 @@ export function registerUpnpRemoteRoutes(ctx: ApiV1RouteContext): void {
         trackId,
         allowedLibraryIds,
         parsed.data.autoPlay,
+        targetRenderer?.profile,
       );
 
       const status = await upnpControlPoint.castMedia(
@@ -296,11 +376,13 @@ export function registerUpnpRemoteRoutes(ctx: ApiV1RouteContext): void {
         );
       }
 
+      const targetRenderer = upnpControlPoint
+        .listRenderers()
+        .renderers.find((r) => r.id === request.params.id);
       const baseUrl = await resolveCastBaseUrl(
         ctx,
-        request.headers.host,
-        request.protocol,
         authCtx.user.id,
+        targetRenderer,
       );
       const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const startIndex = Math.min(
@@ -315,6 +397,7 @@ export function registerUpnpRemoteRoutes(ctx: ApiV1RouteContext): void {
           trackId,
           allowedLibraryIds,
           parsed.data.autoPlay,
+          targetRenderer?.profile,
         ),
       );
 

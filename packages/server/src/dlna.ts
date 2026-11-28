@@ -71,7 +71,7 @@ const FALLBACK_DLNA_ICON_PNG = Buffer.from(
 );
 
 const VIRTUAL_INTERFACE_REGEX =
-  /^(lo|docker\d*|br-|veth|virbr|tailscale|wg\d*|tun\d*|tap\d*|utun\d*|cni\d*|flannel|podman|kube|vethernet|vboxnet|vmnet)/i;
+  /^(lo|docker\d*|br-|veth|virbr|tailscale|wg\d*|tun\d*|tap\d*|utun\d*|cni\d*|flannel|podman|kube|vethernet|vboxnet|vmnet|hassio|lxcbr\d*|incusbr\d*|cali|ovs|zt)/i;
 const PHYSICAL_LAN_INTERFACE_REGEX = /^(eth|en|eno|enp|ens|wl|wlan|em)\w*/i;
 
 const SETTING_DLNA_UDN = 'dlna.udn';
@@ -118,6 +118,7 @@ const PROTOCOL_INFO_SOURCE_LIST = [
   'http-get:*:audio/mpeg:DLNA.ORG_PN=MP3',
   'http-get:*:audio/mpeg:*',
   'http-get:*:audio/mp4:DLNA.ORG_PN=AAC_ISO',
+  'http-get:*:audio/mp4:*',
   'http-get:*:audio/aac:DLNA.ORG_PN=AAC_ADTS',
   'http-get:*:audio/aacp:*',
   'http-get:*:audio/ogg:*',
@@ -147,6 +148,8 @@ export interface RegisterDlnaOptions {
   activeLiveTranscodes: Set<LiveTranscodeHandle>;
   enrichmentManager?: BackgroundEnrichmentManager | undefined;
   radioRelayManager?: RadioRelayManager | undefined;
+  onSsdpAliveRenderer?:
+    ((locationUrl: string, serverHeader?: string) => void) | undefined;
   logger?: FastifyBaseLogger | undefined;
 }
 
@@ -339,7 +342,7 @@ export function detectPrimaryLanIpv4(
   return ranked[0]?.address ?? '127.0.0.1';
 }
 
-function detectLanIpv4ForPeer(
+export function detectLanIpv4ForPeer(
   peerIp?: string,
   interfacesMap: NodeJS.Dict<
     os.NetworkInterfaceInfo[]
@@ -408,18 +411,26 @@ function stripKnownExtension(
   return rawValue;
 }
 
-function resolveContentFeaturesValue(codec: AudioCodec): string {
+function resolveContentFeaturesValue(
+  codec: AudioCodec,
+  container?: string,
+): string {
+  const isAlac = container?.toUpperCase() === 'ALAC';
   const pnPrefix =
     codec === 'mp3'
       ? 'DLNA.ORG_PN=MP3;'
-      : codec === 'aac'
+      : codec === 'aac' && !isAlac
         ? 'DLNA.ORG_PN=AAC_ISO;'
         : '';
   return `${pnPrefix}DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=${DLNA_ORG_FLAGS}`;
 }
 
-function resolveDidlProtocolInfo(codec: AudioCodec, mimeType: string): string {
-  return `http-get:*:${mimeType}:${resolveContentFeaturesValue(codec)}`;
+function resolveDidlProtocolInfo(
+  codec: AudioCodec,
+  mimeType: string,
+  container?: string,
+): string {
+  return `http-get:*:${mimeType}:${resolveContentFeaturesValue(codec, container)}`;
 }
 
 function formatDlnaDuration(durationMs: number): string {
@@ -2922,7 +2933,28 @@ export function registerDlnaRoutes(
   }
 
   function handleSsdpSearch(message: string, rinfo: dgram.RemoteInfo): void {
-    if (!ssdpSocket || !/^M-SEARCH\b/i.test(message)) {
+    if (!ssdpSocket) {
+      return;
+    }
+    if (/^NOTIFY\b/i.test(message) && options.onSsdpAliveRenderer) {
+      const ntsMatch = /^NTS:\s*(.+)$/im.exec(message);
+      const ntMatch = /^NT:\s*(.+)$/im.exec(message);
+      const locMatch = /^LOCATION:\s*(.+)$/im.exec(message);
+      const srvMatch = /^SERVER:\s*(.+)$/im.exec(message);
+      const nts = ntsMatch?.[1]?.trim().toLowerCase() ?? '';
+      const nt = ntMatch?.[1]?.trim() ?? '';
+      const loc = locMatch?.[1]?.trim();
+      if (
+        nts === 'ssdp:alive' &&
+        loc &&
+        /MediaRenderer|AVTransport/i.test(nt) &&
+        isAllowedLanClientIp(rinfo.address)
+      ) {
+        options.onSsdpAliveRenderer(loc, srvMatch?.[1]?.trim());
+      }
+      return;
+    }
+    if (!/^M-SEARCH\b/i.test(message)) {
       return;
     }
     const settings = getEffectiveSettings();
@@ -3740,19 +3772,35 @@ export function registerDlnaRoutes(
         library.rootPath,
       );
 
-      reply.header('transferMode.dlna.org', 'Streaming');
-      reply.header(
-        'contentFeatures.dlna.org',
-        resolveContentFeaturesValue(track.codec),
-      );
-      reply.header('Accept-Ranges', 'bytes');
-
       const requestedFormat =
         typeof request.query?.format === 'string' && request.query.format
           ? request.query.format
           : 'raw';
       const download =
         request.query?.download === '1' || request.query?.download === 'true';
+
+      const requestedTransferMode = String(
+        request.headers['transfermode.dlna.org'] ?? '',
+      ).trim();
+      reply.header('SERVER', 'Sonora/1.0 UPnP/1.0 DLNADOC/1.50');
+      reply.header(
+        'transferMode.dlna.org',
+        requestedTransferMode.toLowerCase() === 'background'
+          ? 'Background'
+          : 'Streaming',
+      );
+      if (requestedFormat !== 'raw') {
+        reply.header(
+          'contentFeatures.dlna.org',
+          `DLNA.ORG_PN=MP3;DLNA.ORG_OP=00;DLNA.ORG_CI=1;DLNA.ORG_FLAGS=${DLNA_ORG_FLAGS}`,
+        );
+      } else {
+        reply.header(
+          'contentFeatures.dlna.org',
+          resolveContentFeaturesValue(track.codec, track.container),
+        );
+        reply.header('Accept-Ranges', 'bytes');
+      }
 
       return serveTrackStream({
         request,
@@ -3769,7 +3817,12 @@ export function registerDlnaRoutes(
       });
     };
 
-    dlnaScope.get('/dlna/stream/:trackIdOrFile', handleDlnaStream);
+    dlnaScope.get(
+      '/dlna/stream/:trackIdOrFile',
+      { exposeHeadRoute: false },
+      handleDlnaStream,
+    );
+    dlnaScope.head('/dlna/stream/:trackIdOrFile', handleDlnaStream);
 
     const handleDlnaCover = async (
       request: FastifyRequest<{ Params: { entityId: string } }>,
@@ -3784,6 +3837,13 @@ export function registerDlnaRoutes(
         throw new ValidationError('Cover entity ID is required');
       }
 
+      reply.header('SERVER', 'Sonora/1.0 UPnP/1.0 DLNADOC/1.50');
+      reply.header('transferMode.dlna.org', 'Interactive');
+      reply.header(
+        'contentFeatures.dlna.org',
+        `DLNA.ORG_PN=JPEG_MED;DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=00f00000000000000000000000000000`,
+      );
+
       return serveCoverArtReply({
         request,
         reply,
@@ -3794,28 +3854,40 @@ export function registerDlnaRoutes(
       });
     };
 
-    dlnaScope.get('/dlna/cover/:entityId', handleDlnaCover);
-
-    dlnaScope.get<{ Params: { stationIdOrFile: string } }>(
-      '/dlna/radio/:stationIdOrFile',
-      async (request, reply) => {
-        assertDlnaRequestAllowed(request);
-        const stationId = stripKnownExtension(
-          request.params.stationIdOrFile,
-          KNOWN_RADIO_EXTENSIONS,
-        );
-        if (!stationId) {
-          throw new ValidationError('Radio station ID is required');
-        }
-        const station = repos.radioStations.getById(stationId);
-        return radioRelayManager.streamRadioStation({
-          request,
-          reply,
-          station,
-          includeDlnaHeaders: true,
-        });
-      },
+    dlnaScope.get(
+      '/dlna/cover/:entityId',
+      { exposeHeadRoute: false },
+      handleDlnaCover,
     );
+    dlnaScope.head('/dlna/cover/:entityId', handleDlnaCover);
+
+    const handleDlnaRadio = async (
+      request: FastifyRequest<{ Params: { stationIdOrFile: string } }>,
+      reply: FastifyReply,
+    ) => {
+      assertDlnaRequestAllowed(request);
+      const stationId = stripKnownExtension(
+        request.params.stationIdOrFile,
+        KNOWN_RADIO_EXTENSIONS,
+      );
+      if (!stationId) {
+        throw new ValidationError('Radio station ID is required');
+      }
+      const station = repos.radioStations.getById(stationId);
+      return radioRelayManager.streamRadioStation({
+        request,
+        reply,
+        station,
+        includeDlnaHeaders: true,
+      });
+    };
+
+    dlnaScope.get(
+      '/dlna/radio/:stationIdOrFile',
+      { exposeHeadRoute: false },
+      handleDlnaRadio,
+    );
+    dlnaScope.head('/dlna/radio/:stationIdOrFile', handleDlnaRadio);
   });
 
   return {

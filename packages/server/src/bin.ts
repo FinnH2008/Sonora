@@ -176,6 +176,8 @@ async function main(): Promise<void> {
         analysisManager,
         isShuttingDown: () => shuttingDown,
         logger: app.log,
+      }).catch((err: unknown) => {
+        app.log.warn({ err }, 'Initial background scan failed');
       });
     }
   }

@@ -173,10 +173,17 @@ function sendSeekableFileWithStat(
   const lastModifiedDate = new Date(Math.floor(mtimeMs));
   const lastModifiedHttp = lastModifiedDate.toUTCString();
 
+  if (typeof request.raw.socket?.setTimeout === 'function') {
+    request.raw.socket.setTimeout(0);
+  }
+  if (typeof request.raw.socket?.setNoDelay === 'function') {
+    request.raw.socket.setNoDelay(true);
+  }
+
   reply.header('Accept-Ranges', 'bytes');
   reply.header('ETag', etagValue);
   reply.header('Last-Modified', lastModifiedHttp);
-  reply.header('Cache-Control', 'private, max-age=0, must-revalidate');
+  reply.header('Cache-Control', 'private, max-age=3600');
 
   const rangeHeader = request.headers.range;
 

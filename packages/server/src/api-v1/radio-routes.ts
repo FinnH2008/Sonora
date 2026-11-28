@@ -196,6 +196,19 @@ export function registerRadioRoutes(ctx: ApiV1RouteContext): void {
 
   app.get<{ Params: { id: string } }>(
     '/api/v1/radio-stations/:id/stream',
+    { preHandler: requireAuth, exposeHeadRoute: false },
+    async (request, reply) => {
+      const station = repos.radioStations.getById(request.params.id);
+      return radioRelayManager.streamRadioStation({
+        request,
+        reply,
+        station,
+        includeDlnaHeaders: false,
+      });
+    },
+  );
+  app.head<{ Params: { id: string } }>(
+    '/api/v1/radio-stations/:id/stream',
     { preHandler: requireAuth },
     async (request, reply) => {
       const station = repos.radioStations.getById(request.params.id);
