@@ -499,7 +499,7 @@ export function FullscreenPlayer({
               stage.hasSidePanel
                 ? 'hidden lg:flex lg:col-span-5'
                 : 'flex w-full'
-            } flex-col justify-center space-y-5 sm:space-y-6`}
+            } flex-col justify-center space-y-4 sm:space-y-6`}
           >
             {/* Switchable Artwork / Vinyl Turntable / Live Spectrum Stage */}
             <div className="flex flex-col items-center justify-center">
@@ -507,7 +507,7 @@ export function FullscreenPlayer({
                 className={`relative group ${
                   stage.hasSidePanel
                     ? 'w-64 h-64 xl:w-80 xl:h-80'
-                    : 'w-[min(76vw,19.5rem)] h-[min(76vw,19.5rem)] sm:w-80 sm:h-80 lg:w-[22rem] lg:h-[22rem]'
+                    : 'w-[min(68vw,17.25rem)] h-[min(68vw,17.25rem)] sm:w-80 sm:h-80 lg:w-[22rem] lg:h-[22rem]'
                 } rounded-[22px] sm:rounded-[26px] overflow-hidden shadow-[0_24px_70px_rgba(0,0,0,0.52)] ring-1 ring-white/15 transition-transform duration-500 ease-out ${
                   stageViewMode === 'cover' && !isPlaying
                     ? 'scale-[0.94]'
@@ -767,13 +767,13 @@ export function FullscreenPlayer({
             onClick={() => {
               togglePanelTab('lyrics');
             }}
-            className={`inline-flex items-center justify-center gap-1.5 min-h-11 min-w-0 rounded-2xl px-2 sm:px-3 text-xs font-semibold transition cursor-pointer ${
+            className={`inline-flex items-center justify-center gap-1.5 min-h-11 min-w-0 rounded-2xl px-2 sm:px-3 text-[11px] sm:text-xs font-semibold transition cursor-pointer overflow-hidden ${
               sheetTab === 'lyrics'
                 ? 'bg-brand text-[var(--sn-accent-contrast)] shadow-md shadow-brand/25'
                 : 'bg-white/[0.06] text-[var(--sn-text-secondary)] hover:bg-white/[0.11] hover:text-[var(--sn-text-primary)]'
             }`}
           >
-            <MusicNoteIcon className="w-4 h-4 shrink-0" />
+            <MusicNoteIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
             <span className="truncate">Lyrics</span>
           </button>
 
@@ -784,17 +784,17 @@ export function FullscreenPlayer({
             onClick={() => {
               togglePanelTab('queue');
             }}
-            className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 min-h-11 min-w-0 rounded-2xl px-2 sm:px-3 text-xs font-semibold transition cursor-pointer ${
+            className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 min-h-11 min-w-0 rounded-2xl px-2 sm:px-3 text-[11px] sm:text-xs font-semibold transition cursor-pointer overflow-hidden ${
               sheetTab === 'queue'
                 ? 'bg-brand text-[var(--sn-accent-contrast)] shadow-md shadow-brand/25'
                 : 'bg-white/[0.06] text-[var(--sn-text-secondary)] hover:bg-white/[0.11] hover:text-[var(--sn-text-primary)]'
             }`}
           >
-            <QueueListIcon className="w-4 h-4 shrink-0" />
+            <QueueListIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
             <span className="sm:hidden truncate">Liste</span>
             <span className="hidden sm:inline truncate">Warteschlange</span>
             {queue.items.length > 0 ? (
-              <span className="sn-tabular text-[10px] opacity-80 shrink-0">
+              <span className="sn-tabular rounded-full bg-black/20 px-1.5 py-0.5 text-[10px] leading-none opacity-90 shrink-0">
                 {String(queue.items.length)}
               </span>
             ) : null}
@@ -806,7 +806,7 @@ export function FullscreenPlayer({
             onClick={() => {
               togglePanelTab('effects');
             }}
-            className={`inline-flex items-center justify-center gap-1.5 min-h-11 min-w-0 rounded-2xl px-2 sm:px-3 text-xs font-semibold transition cursor-pointer ${
+            className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 min-h-11 min-w-0 rounded-2xl px-2 sm:px-3 text-[11px] sm:text-xs font-semibold transition cursor-pointer overflow-hidden ${
               sheetTab === 'effects'
                 ? 'bg-brand text-[var(--sn-accent-contrast)] shadow-md shadow-brand/25'
                 : activeEffectBadge
@@ -814,7 +814,7 @@ export function FullscreenPlayer({
                   : 'bg-white/[0.06] text-[var(--sn-text-secondary)] hover:bg-white/[0.11] hover:text-[var(--sn-text-primary)]'
             }`}
           >
-            <SlidersIcon className="w-4 h-4 shrink-0" />
+            <SlidersIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
             <span className="truncate">Klang &amp; EQ</span>
           </button>
         </div>

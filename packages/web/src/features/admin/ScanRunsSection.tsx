@@ -248,113 +248,227 @@ export function ScanRunsSection({
             description="Sobald du unter „Volumes & Ordner“ einen Scan startest, erscheinen hier Status und Diagnose."
           />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="sn-hairline-b sn-text-muted uppercase">
-                  <th className="py-2 pr-3">Status</th>
-                  <th className="py-2 pr-3">Geprüft</th>
-                  <th className="py-2 pr-3">Neu</th>
-                  <th className="py-2 pr-3">Aktualisiert</th>
-                  <th className="py-2 pr-3">Entfernt</th>
-                  <th className="py-2 pr-3">Fehler</th>
-                  <th className="py-2 pr-3">Gestartet</th>
-                  <th className="py-2">Diagnose</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--sn-border-subtle)]">
-                {scanRuns.slice(0, 12).map((run) => {
-                  const isExpanded = expandedScanRunId === run.id;
-                  return (
-                    <Fragment key={run.id}>
-                      <tr className="sn-tabular">
-                        <td
-                          className={`py-2.5 pr-3 font-semibold ${
-                            run.status === 'failed'
+          <>
+            {/* Mobile Card List (<768px) — zero horizontal clipping */}
+            <div className="space-y-2.5 md:hidden">
+              {scanRuns.slice(0, 12).map((run) => {
+                const isExpanded = expandedScanRunId === run.id;
+                return (
+                  <div
+                    key={run.id}
+                    className="rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-3.5 text-xs space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`font-semibold ${
+                          run.status === 'failed'
+                            ? 'sn-text-danger'
+                            : run.status === 'running'
+                              ? 'sn-text-accent'
+                              : 'sn-text-primary'
+                        }`}
+                      >
+                        {translateScanStatus(run.status)}
+                      </span>
+                      <span className="sn-tabular sn-text-muted">
+                        {new Date(run.startedAt).toLocaleTimeString('de-DE')}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 sn-tabular">
+                      <div>
+                        <span className="sn-text-muted block text-[11px]">
+                          Geprüft
+                        </span>
+                        <span className="font-semibold sn-text-primary">
+                          {String(run.filesScanned)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="sn-text-muted block text-[11px]">
+                          Neu / Akt.
+                        </span>
+                        <span className="font-semibold sn-text-primary">
+                          +{String(run.tracksAdded)} /{' '}
+                          {String(run.tracksUpdated)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="sn-text-muted block text-[11px]">
+                          Entf. / Fehler
+                        </span>
+                        <span
+                          className={`font-semibold ${
+                            run.errorCount > 0
                               ? 'sn-text-danger'
-                              : run.status === 'running'
-                                ? 'sn-text-accent'
-                                : 'sn-text-primary'
+                              : 'sn-text-primary'
                           }`}
                         >
-                          {translateScanStatus(run.status)}
-                        </td>
-                        <td className="py-2.5 pr-3">
-                          {String(run.filesScanned)}
-                        </td>
-                        <td className="py-2.5 pr-3">
-                          +{String(run.tracksAdded)}
-                        </td>
-                        <td className="py-2.5 pr-3">
-                          {String(run.tracksUpdated)}
-                        </td>
-                        <td className="py-2.5 pr-3">
-                          {String(run.tracksSoftDeleted)}
-                        </td>
-                        <td className="py-2.5 pr-3">
+                          {String(run.tracksSoftDeleted)} /{' '}
                           {String(run.errorCount)}
-                        </td>
-                        <td className="py-2.5 pr-3">
-                          {new Date(run.startedAt).toLocaleTimeString('de-DE')}
-                        </td>
-                        <td className="py-2.5">
-                          <Button
-                            variant="ghost"
-                            onClick={() => {
-                              setExpandedScanRunId(isExpanded ? null : run.id);
-                            }}
-                          >
-                            {isExpanded
-                              ? 'Ausblenden'
-                              : `Fehlerliste (${String(run.errors.length)})`}
-                          </Button>
-                        </td>
-                      </tr>
-                      {isExpanded ? (
-                        <tr>
-                          <td colSpan={8} className="py-3 px-2">
-                            <div
-                              role="region"
-                              aria-label="Fehlerdiagnose des Scan-Laufs"
-                              className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-3.5 text-xs"
-                            >
-                              {run.errors.length === 0 ? (
-                                <p className="sn-text-secondary">
-                                  0 Dateifehler für Scan-Lauf{' '}
-                                  <code className="sn-tabular">
-                                    {run.id.slice(0, 8)}
-                                  </code>
-                                  . Alle Audiodateien wurden sauber eingelesen.
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex justify-end">
+                      <Button
+                        variant="ghost"
+                        onClick={() => {
+                          setExpandedScanRunId(isExpanded ? null : run.id);
+                        }}
+                      >
+                        {isExpanded
+                          ? 'Ausblenden'
+                          : `Fehlerliste (${String(run.errors.length)})`}
+                      </Button>
+                    </div>
+                    {isExpanded ? (
+                      <div
+                        role="region"
+                        aria-label="Fehlerdiagnose des Scan-Laufs"
+                        className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-canvas)] p-3 text-xs"
+                      >
+                        {run.errors.length === 0 ? (
+                          <p className="sn-text-secondary">
+                            0 Dateifehler für Scan-Lauf{' '}
+                            <code className="sn-tabular">
+                              {run.id.slice(0, 8)}
+                            </code>
+                            . Alle Audiodateien wurden sauber eingelesen.
+                          </p>
+                        ) : (
+                          <ul className="divide-y divide-[var(--sn-border-subtle)]">
+                            {run.errors.map((errItem, idx) => (
+                              <li key={idx} className="py-2">
+                                <p className="sn-tabular font-semibold sn-text-primary break-all">
+                                  {errItem.filePath}
                                 </p>
-                              ) : (
-                                <div className="space-y-2">
-                                  <p className="font-semibold sn-text-primary">
-                                    Dateifehler ({String(run.errors.length)})
-                                  </p>
-                                  <ul className="divide-y divide-[var(--sn-border-subtle)]">
-                                    {run.errors.map((errItem, idx) => (
-                                      <li key={idx} className="py-2">
-                                        <p className="sn-tabular font-semibold sn-text-primary break-all">
-                                          {errItem.filePath}
-                                        </p>
-                                        <p className="sn-text-danger mt-0.5">
-                                          {errItem.error}
-                                        </p>
-                                      </li>
-                                    ))}
-                                  </ul>
-                                </div>
-                              )}
-                            </div>
+                                <p className="sn-text-danger mt-0.5">
+                                  {errItem.error}
+                                </p>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Table (>=768px) */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="sn-hairline-b sn-text-muted uppercase">
+                    <th className="py-2 pr-3">Status</th>
+                    <th className="py-2 pr-3">Geprüft</th>
+                    <th className="py-2 pr-3">Neu</th>
+                    <th className="py-2 pr-3">Aktualisiert</th>
+                    <th className="py-2 pr-3">Entfernt</th>
+                    <th className="py-2 pr-3">Fehler</th>
+                    <th className="py-2 pr-3">Gestartet</th>
+                    <th className="py-2">Diagnose</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--sn-border-subtle)]">
+                  {scanRuns.slice(0, 12).map((run) => {
+                    const isExpanded = expandedScanRunId === run.id;
+                    return (
+                      <Fragment key={run.id}>
+                        <tr className="sn-tabular">
+                          <td
+                            className={`py-2.5 pr-3 font-semibold ${
+                              run.status === 'failed'
+                                ? 'sn-text-danger'
+                                : run.status === 'running'
+                                  ? 'sn-text-accent'
+                                  : 'sn-text-primary'
+                            }`}
+                          >
+                            {translateScanStatus(run.status)}
+                          </td>
+                          <td className="py-2.5 pr-3">
+                            {String(run.filesScanned)}
+                          </td>
+                          <td className="py-2.5 pr-3">
+                            +{String(run.tracksAdded)}
+                          </td>
+                          <td className="py-2.5 pr-3">
+                            {String(run.tracksUpdated)}
+                          </td>
+                          <td className="py-2.5 pr-3">
+                            {String(run.tracksSoftDeleted)}
+                          </td>
+                          <td className="py-2.5 pr-3">
+                            {String(run.errorCount)}
+                          </td>
+                          <td className="py-2.5 pr-3">
+                            {new Date(run.startedAt).toLocaleTimeString(
+                              'de-DE',
+                            )}
+                          </td>
+                          <td className="py-2.5">
+                            <Button
+                              variant="ghost"
+                              onClick={() => {
+                                setExpandedScanRunId(
+                                  isExpanded ? null : run.id,
+                                );
+                              }}
+                            >
+                              {isExpanded
+                                ? 'Ausblenden'
+                                : `Fehlerliste (${String(run.errors.length)})`}
+                            </Button>
                           </td>
                         </tr>
-                      ) : null}
-                    </Fragment>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                        {isExpanded ? (
+                          <tr>
+                            <td colSpan={8} className="py-3 px-2">
+                              <div
+                                role="region"
+                                aria-label="Fehlerdiagnose des Scan-Laufs"
+                                className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-3.5 text-xs"
+                              >
+                                {run.errors.length === 0 ? (
+                                  <p className="sn-text-secondary">
+                                    0 Dateifehler für Scan-Lauf{' '}
+                                    <code className="sn-tabular">
+                                      {run.id.slice(0, 8)}
+                                    </code>
+                                    . Alle Audiodateien wurden sauber
+                                    eingelesen.
+                                  </p>
+                                ) : (
+                                  <div className="space-y-2">
+                                    <p className="font-semibold sn-text-primary">
+                                      Dateifehler ({String(run.errors.length)})
+                                    </p>
+                                    <ul className="divide-y divide-[var(--sn-border-subtle)]">
+                                      {run.errors.map((errItem, idx) => (
+                                        <li key={idx} className="py-2">
+                                          <p className="sn-tabular font-semibold sn-text-primary break-all">
+                                            {errItem.filePath}
+                                          </p>
+                                          <p className="sn-text-danger mt-0.5">
+                                            {errItem.error}
+                                          </p>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        ) : null}
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </section>
     </div>

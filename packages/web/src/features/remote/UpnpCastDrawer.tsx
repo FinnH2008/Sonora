@@ -53,6 +53,7 @@ export function HardwareThemedCastButton({
         gap: '6px',
         minHeight: compact ? '40px' : '42px',
         minWidth: compact ? '40px' : undefined,
+        maxWidth: compact ? undefined : '13rem',
         padding: compact ? '8px 10px' : '8px 14px',
         borderRadius: '999px',
         border: activeRenderer
@@ -67,11 +68,18 @@ export function HardwareThemedCastButton({
         fontWeight: 700,
         cursor: 'pointer',
         whiteSpace: 'nowrap',
+        overflow: 'hidden',
       }}
     >
-      <RadioIcon />
+      <RadioIcon className="shrink-0" />
       {!compact && (
-        <span>
+        <span
+          style={{
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+        >
           {label ??
             (activeRenderer
               ? `${activeTheme.shortBrand} · ${activeRenderer.friendlyName}`
@@ -119,9 +127,23 @@ export function UpnpCastDrawer({
   } = useUpnpCast();
 
   const [manualUrl, setManualUrl] = useState('');
+  const [volumeDraft, setVolumeDraft] = useState<number | null>(null);
+  const volumeDebounceRef = useRef<number | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const closeRef = useRef(closeCastDrawer);
   closeRef.current = closeCastDrawer;
+
+  useEffect(() => {
+    setVolumeDraft(null);
+  }, [activeRenderer?.id, status?.volume]);
+
+  useEffect(() => {
+    return () => {
+      if (volumeDebounceRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(volumeDebounceRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!isDrawerOpen || typeof window === 'undefined') return;
@@ -150,8 +172,21 @@ export function UpnpCastDrawer({
 
   const isPlaying = status?.transportState === 'PLAYING';
   const hasLoadedMedia = Boolean(status?.currentTitle || status?.currentUri);
-  const volume = status?.volume ?? 50;
+  const volume = volumeDraft ?? status?.volume ?? 50;
   const muted = status?.muted ?? false;
+
+  function handleVolumeSliderChange(nextVal: number) {
+    const clamped = Math.max(0, Math.min(100, Math.round(nextVal)));
+    setVolumeDraft(clamped);
+    if (typeof window === 'undefined') return;
+    if (volumeDebounceRef.current !== null) {
+      window.clearTimeout(volumeDebounceRef.current);
+    }
+    volumeDebounceRef.current = window.setTimeout(() => {
+      volumeDebounceRef.current = null;
+      void sendCommand({ command: 'volume', volume: clamped });
+    }, 180);
+  }
 
   async function handleManualSubmit(e: FormEvent) {
     e.preventDefault();
@@ -190,6 +225,368 @@ export function UpnpCastDrawer({
     await sendCommand({ command: 'play' });
   }
 
+  const miniRemoteSection = activeRenderer ? (
+    <div
+      style={{
+        padding: '14px',
+        borderRadius: '18px',
+        background: activeTheme.cardBg,
+        border: `1px solid ${activeTheme.borderColor}`,
+        display: 'grid',
+        gap: '12px',
+      }}
+    >
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: '8px',
+        }}
+      >
+        <div style={{ minWidth: 0 }}>
+          <div
+            style={{
+              fontSize: '0.88rem',
+              fontWeight: 700,
+              fontFamily: activeTheme.displayFont,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {status?.currentTitle ?? 'Bereit auf Gerät'}
+          </div>
+          <div
+            style={{
+              fontSize: '0.75rem',
+              color: activeTheme.textMuted,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {status?.currentArtist ?? activeRenderer.profileLabel}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            closeCastDrawer();
+            onOpenFullRemote();
+          }}
+          style={{
+            minHeight: '36px',
+            padding: '6px 12px',
+            borderRadius: '999px',
+            border: `1px solid ${activeTheme.borderColor}`,
+            background: activeTheme.accentSoft,
+            color: activeTheme.accent,
+            fontSize: '0.75rem',
+            fontWeight: 700,
+            cursor: 'pointer',
+            whiteSpace: 'nowrap',
+            flexShrink: 0,
+          }}
+        >
+          Voll-Remote
+        </button>
+      </div>
+
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: '12px',
+        }}
+      >
+        <button
+          type="button"
+          aria-label="Zurück"
+          disabled={isBusy}
+          onClick={() => void sendCommand({ command: 'previous' })}
+          style={{
+            width: '44px',
+            height: '44px',
+            borderRadius: '999px',
+            border: `1px solid ${activeTheme.borderColor}`,
+            background: 'transparent',
+            color: activeTheme.textPrimary,
+            display: 'grid',
+            placeItems: 'center',
+            cursor: 'pointer',
+          }}
+        >
+          <SkipBackIcon />
+        </button>
+        <button
+          type="button"
+          aria-label={isPlaying ? 'Pause' : 'Wiedergabe'}
+          disabled={isBusy}
+          onClick={() => void handleSmartPlayPause()}
+          style={{
+            width: '52px',
+            height: '52px',
+            borderRadius: '999px',
+            border: 'none',
+            background: activeTheme.accent,
+            color: activeTheme.onAccentText,
+            display: 'grid',
+            placeItems: 'center',
+            cursor: 'pointer',
+          }}
+        >
+          {isPlaying ? <PauseIcon /> : <PlayIcon />}
+        </button>
+        <button
+          type="button"
+          aria-label="Weiter"
+          disabled={isBusy}
+          onClick={() => void sendCommand({ command: 'next' })}
+          style={{
+            width: '44px',
+            height: '44px',
+            borderRadius: '999px',
+            border: `1px solid ${activeTheme.borderColor}`,
+            background: 'transparent',
+            color: activeTheme.textPrimary,
+            display: 'grid',
+            placeItems: 'center',
+            cursor: 'pointer',
+          }}
+        >
+          <SkipForwardIcon />
+        </button>
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <button
+          type="button"
+          aria-label={muted ? 'Stumm aufheben' : 'Stumm'}
+          disabled={isBusy}
+          onClick={() => void sendCommand({ command: 'mute', muted: !muted })}
+          style={{
+            minWidth: '36px',
+            minHeight: '36px',
+            background: 'transparent',
+            border: 'none',
+            color: muted ? '#F87171' : activeTheme.accent,
+            display: 'grid',
+            placeItems: 'center',
+            cursor: 'pointer',
+          }}
+        >
+          {muted ? <VolumeMutedIcon /> : <VolumeOnIcon />}
+        </button>
+        <input
+          type="range"
+          aria-label="Geräte-Lautstärke"
+          min={0}
+          max={100}
+          value={muted ? 0 : volume}
+          onChange={(e) => handleVolumeSliderChange(Number(e.target.value))}
+          style={{ flex: 1, accentColor: activeTheme.accent }}
+        />
+        <span
+          style={{
+            fontSize: '0.76rem',
+            fontFamily: activeTheme.displayFont,
+            color: activeTheme.accent,
+            minWidth: '36px',
+            textAlign: 'right',
+          }}
+        >
+          {String(volume)}%
+        </span>
+      </div>
+
+      {/* Quick Cast Current Track or Queue */}
+      {(currentTrackId || currentQueueTrackIds.length > 0) && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+          {currentTrackId && (
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => void castTrack(currentTrackId)}
+              style={{
+                flex: '1 1 160px',
+                minHeight: '42px',
+                padding: '8px 12px',
+                borderRadius: '12px',
+                border: `1px solid ${activeTheme.accent}`,
+                background: activeTheme.accentSoft,
+                color: activeTheme.accent,
+                fontWeight: 700,
+                fontSize: '0.78rem',
+                cursor: 'pointer',
+              }}
+            >
+              {currentTrackTitle
+                ? `Senden: ${currentTrackTitle.slice(0, 22)}`
+                : 'Aktuellen Titel senden'}
+            </button>
+          )}
+          {currentQueueTrackIds.length > 1 && (
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => void castQueue(currentQueueTrackIds, 0)}
+              style={{
+                minHeight: '42px',
+                padding: '8px 12px',
+                borderRadius: '12px',
+                border: `1px solid ${activeTheme.borderColor}`,
+                background: 'transparent',
+                color: activeTheme.textPrimary,
+                fontWeight: 600,
+                fontSize: '0.78rem',
+                cursor: 'pointer',
+              }}
+            >
+              Liste ({String(currentQueueTrackIds.length)})
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  ) : null;
+
+  const devicesListSection = (
+    <div style={{ display: 'grid', gap: '8px' }}>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '8px',
+        }}
+      >
+        <span
+          style={{
+            fontSize: '0.74rem',
+            textTransform: 'uppercase',
+            letterSpacing: '0.12em',
+            color: activeTheme.textMuted,
+          }}
+        >
+          Geräte im Heimnetz ({String(renderers.length)})
+        </span>
+        <button
+          type="button"
+          disabled={isScanning}
+          onClick={() => void discoverRenderers()}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            minHeight: '36px',
+            padding: '6px 12px',
+            borderRadius: '999px',
+            border: `1px solid ${activeTheme.borderColor}`,
+            background: activeTheme.cardBg,
+            color: activeTheme.accent,
+            fontSize: '0.75rem',
+            fontWeight: 700,
+            cursor: 'pointer',
+          }}
+        >
+          <RefreshIcon />
+          {isScanning ? 'Suche…' : 'Scannen'}
+        </button>
+      </div>
+
+      {renderers.length === 0 ? (
+        <div
+          style={{
+            padding: '13px',
+            borderRadius: '14px',
+            background: activeTheme.cardBg,
+            border: `1px solid ${activeTheme.borderColor}`,
+            fontSize: '0.82rem',
+            color: activeTheme.textMuted,
+          }}
+        >
+          Noch keine UPnP-Lautsprecher erkannt. Tippe auf „Scannen“ oder trage
+          unten eine LAN-Geräte-URL ein.
+        </div>
+      ) : (
+        renderers.map((device) => {
+          const deviceTheme = getHardwareRemoteTheme(device.profile);
+          const isSelected = activeRenderer?.id === device.id;
+          return (
+            <button
+              key={device.id}
+              type="button"
+              onClick={() => selectRenderer(device.id)}
+              style={{
+                textAlign: 'left',
+                padding: '11px 14px',
+                borderRadius: '16px',
+                backgroundColor: deviceTheme.surfaceBg,
+                backgroundImage: isSelected
+                  ? deviceTheme.surfaceGradient
+                  : undefined,
+                border: isSelected
+                  ? `2px solid ${deviceTheme.accent}`
+                  : `1px solid ${deviceTheme.borderColor}`,
+                color: deviceTheme.textPrimary,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '10px',
+                cursor: 'pointer',
+              }}
+            >
+              <div style={{ minWidth: 0 }}>
+                <div
+                  style={{
+                    fontSize: '0.66rem',
+                    letterSpacing: '0.15em',
+                    color: deviceTheme.accent,
+                    fontWeight: 800,
+                    fontFamily: deviceTheme.displayFont,
+                  }}
+                >
+                  {deviceTheme.shortBrand} · {device.profileLabel}
+                </div>
+                <div
+                  style={{
+                    fontSize: '0.92rem',
+                    fontWeight: 700,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {device.friendlyName}
+                </div>
+                <div
+                  style={{
+                    fontSize: '0.72rem',
+                    color: deviceTheme.textMuted,
+                  }}
+                >
+                  {device.ipAddress}
+                </div>
+              </div>
+              <span
+                style={{
+                  width: '12px',
+                  height: '12px',
+                  borderRadius: '999px',
+                  background: isSelected ? deviceTheme.accent : 'transparent',
+                  border: `2px solid ${deviceTheme.accent}`,
+                  flexShrink: 0,
+                }}
+              />
+            </button>
+          );
+        })
+      )}
+    </div>
+  );
+
   const drawerNode = (
     <div
       ref={dialogRef}
@@ -208,7 +605,8 @@ export function UpnpCastDrawer({
         display: 'flex',
         justifyContent: 'center',
         alignItems: 'flex-end',
-        padding: 'max(12px, env(safe-area-inset-top, 0px)) 10px 10px 10px',
+        padding:
+          'max(12px, env(safe-area-inset-top, 0px)) 10px calc(10px + env(safe-area-inset-bottom, 0px)) 10px',
       }}
     >
       <div
@@ -310,535 +708,179 @@ export function UpnpCastDrawer({
           </div>
         </div>
 
-        {/* Scrollable Drawer Body */}
+        {/* Scrollable Drawer Body (block overflowY + inner flex-col avoids WebKit grid scroll clipping) */}
         <div
           style={{
             flex: 1,
             minHeight: 0,
             overflowY: 'auto',
             WebkitOverflowScrolling: 'touch',
-            padding: '14px 16px calc(18px + env(safe-area-inset-bottom, 0px))',
-            display: 'grid',
-            gap: '14px',
-            alignContent: 'start',
+            padding: '14px 16px 18px',
           }}
         >
-          {/* Feedback Banner (Visible immediately without scrolling down) */}
-          {feedback && (
-            <div
-              style={{
-                fontSize: '0.8rem',
-                color: activeTheme.accent,
-                background: activeTheme.accentSoft,
-                border: `1px solid ${activeTheme.borderColor}`,
-                borderRadius: '12px',
-                padding: '9px 12px',
-              }}
-            >
-              {feedback}
-            </div>
-          )}
-
-          {/* Pending Cast Banner */}
-          {pendingTarget && activeRenderer && (
-            <div
-              style={{
-                padding: '11px 13px',
-                borderRadius: '14px',
-                background: activeTheme.accentSoft,
-                border: `1px solid ${activeTheme.borderColor}`,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '10px',
-              }}
-            >
-              <div style={{ minWidth: 0 }}>
-                <div
-                  style={{
-                    fontSize: '0.68rem',
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.1em',
-                    color: activeTheme.accent,
-                    fontWeight: 700,
-                  }}
-                >
-                  Bereit zum Senden
-                </div>
-                <div
-                  style={{
-                    fontSize: '0.86rem',
-                    fontWeight: 600,
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {pendingTarget.label}
-                </div>
-              </div>
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={() => void handleExecutePending(activeRenderer.id)}
-                style={{
-                  minHeight: '40px',
-                  padding: '8px 14px',
-                  borderRadius: '999px',
-                  border: 'none',
-                  background: activeTheme.accent,
-                  color: activeTheme.onAccentText,
-                  fontWeight: 800,
-                  fontSize: '0.8rem',
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap',
-                  flexShrink: 0,
-                }}
-              >
-                Jetzt senden
-              </button>
-            </div>
-          )}
-
-          {/* Live Hardware-Themed Mini-Remote for Active Device */}
-          {activeRenderer && (
-            <div
-              style={{
-                padding: '14px',
-                borderRadius: '18px',
-                background: activeTheme.cardBg,
-                border: `1px solid ${activeTheme.borderColor}`,
-                display: 'grid',
-                gap: '12px',
-              }}
-            >
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '14px',
+            }}
+          >
+            {/* Feedback Banner */}
+            {feedback && (
               <div
                 style={{
+                  fontSize: '0.8rem',
+                  color: activeTheme.accent,
+                  background: activeTheme.accentSoft,
+                  border: `1px solid ${activeTheme.borderColor}`,
+                  borderRadius: '12px',
+                  padding: '9px 12px',
+                }}
+              >
+                {feedback}
+              </div>
+            )}
+
+            {/* Pending Cast Banner */}
+            {pendingTarget && activeRenderer && (
+              <div
+                style={{
+                  padding: '11px 13px',
+                  borderRadius: '14px',
+                  background: activeTheme.accentSoft,
+                  border: `1px solid ${activeTheme.borderColor}`,
                   display: 'flex',
-                  justifyContent: 'space-between',
                   alignItems: 'center',
-                  gap: '8px',
+                  justifyContent: 'space-between',
+                  gap: '10px',
                 }}
               >
                 <div style={{ minWidth: 0 }}>
                   <div
                     style={{
-                      fontSize: '0.88rem',
+                      fontSize: '0.68rem',
+                      textTransform: 'uppercase',
+                      letterSpacing: '0.1em',
+                      color: activeTheme.accent,
                       fontWeight: 700,
-                      fontFamily: activeTheme.displayFont,
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
                     }}
                   >
-                    {status?.currentTitle ?? 'Bereit auf Gerät'}
+                    Bereit zum Senden
                   </div>
                   <div
                     style={{
-                      fontSize: '0.75rem',
-                      color: activeTheme.textMuted,
+                      fontSize: '0.86rem',
+                      fontWeight: 600,
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
                       whiteSpace: 'nowrap',
                     }}
                   >
-                    {status?.currentArtist ?? activeRenderer.profileLabel}
+                    {pendingTarget.label}
                   </div>
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    closeCastDrawer();
-                    onOpenFullRemote();
-                  }}
+                  disabled={isBusy}
+                  onClick={() => void handleExecutePending(activeRenderer.id)}
                   style={{
-                    minHeight: '36px',
-                    padding: '6px 12px',
+                    minHeight: '40px',
+                    padding: '8px 14px',
                     borderRadius: '999px',
-                    border: `1px solid ${activeTheme.borderColor}`,
-                    background: activeTheme.accentSoft,
-                    color: activeTheme.accent,
-                    fontSize: '0.75rem',
-                    fontWeight: 700,
+                    border: 'none',
+                    background: activeTheme.accent,
+                    color: activeTheme.onAccentText,
+                    fontWeight: 800,
+                    fontSize: '0.8rem',
                     cursor: 'pointer',
                     whiteSpace: 'nowrap',
                     flexShrink: 0,
                   }}
                 >
-                  Voll-Remote
+                  Jetzt senden
                 </button>
               </div>
+            )}
 
-              <div
+            {/* Show Discovered Speakers FIRST unless activeRenderer is actively playing */}
+            {isPlaying ? (
+              <>
+                {miniRemoteSection}
+                {devicesListSection}
+              </>
+            ) : (
+              <>
+                {devicesListSection}
+                {miniRemoteSection}
+              </>
+            )}
+
+            {/* Collapsible Manual LAN Device Registration (saves mobile vertical space) */}
+            <details
+              style={{
+                borderRadius: '14px',
+                border: `1px solid ${activeTheme.borderColor}`,
+                background: activeTheme.cardBg,
+                padding: '10px 12px',
+              }}
+            >
+              <summary
                 style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '12px',
+                  fontSize: '0.76rem',
+                  color: activeTheme.textMuted,
+                  cursor: 'pointer',
+                  fontWeight: 600,
                 }}
               >
-                <button
-                  type="button"
-                  aria-label="Zurück"
-                  disabled={isBusy}
-                  onClick={() => void sendCommand({ command: 'previous' })}
+                Gerät manuell per LAN-URL verbinden (Docker / VLAN)
+              </summary>
+              <form
+                onSubmit={(e) => void handleManualSubmit(e)}
+                style={{
+                  display: 'flex',
+                  gap: '8px',
+                  flexWrap: 'wrap',
+                  marginTop: '10px',
+                }}
+              >
+                <input
+                  id="upnp-manual-url"
+                  type="url"
+                  value={manualUrl}
+                  onChange={(e) => setManualUrl(e.target.value)}
+                  placeholder="http://192.168.178.50:1400/xml/device_description.xml"
                   style={{
-                    width: '44px',
-                    height: '44px',
-                    borderRadius: '999px',
+                    flex: '1 1 200px',
+                    minWidth: 0,
+                    minHeight: '44px',
+                    padding: '10px 12px',
+                    borderRadius: '12px',
                     border: `1px solid ${activeTheme.borderColor}`,
-                    background: 'transparent',
+                    background: 'rgba(0,0,0,0.42)',
                     color: activeTheme.textPrimary,
-                    display: 'grid',
-                    placeItems: 'center',
-                    cursor: 'pointer',
+                    fontSize: '16px',
                   }}
-                >
-                  <SkipBackIcon />
-                </button>
+                />
                 <button
-                  type="button"
-                  aria-label={isPlaying ? 'Pause' : 'Wiedergabe'}
-                  disabled={isBusy}
-                  onClick={() => void handleSmartPlayPause()}
+                  type="submit"
+                  disabled={isBusy || manualUrl.trim().length === 0}
                   style={{
-                    width: '52px',
-                    height: '52px',
-                    borderRadius: '999px',
+                    minHeight: '44px',
+                    padding: '10px 16px',
+                    borderRadius: '12px',
                     border: 'none',
                     background: activeTheme.accent,
                     color: activeTheme.onAccentText,
-                    display: 'grid',
-                    placeItems: 'center',
+                    fontWeight: 700,
+                    fontSize: '0.88rem',
                     cursor: 'pointer',
                   }}
                 >
-                  {isPlaying ? <PauseIcon /> : <PlayIcon />}
+                  Verbinden
                 </button>
-                <button
-                  type="button"
-                  aria-label="Weiter"
-                  disabled={isBusy}
-                  onClick={() => void sendCommand({ command: 'next' })}
-                  style={{
-                    width: '44px',
-                    height: '44px',
-                    borderRadius: '999px',
-                    border: `1px solid ${activeTheme.borderColor}`,
-                    background: 'transparent',
-                    color: activeTheme.textPrimary,
-                    display: 'grid',
-                    placeItems: 'center',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <SkipForwardIcon />
-                </button>
-              </div>
-
-              <div
-                style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
-              >
-                <button
-                  type="button"
-                  aria-label={muted ? 'Stumm aufheben' : 'Stumm'}
-                  disabled={isBusy}
-                  onClick={() =>
-                    void sendCommand({ command: 'mute', muted: !muted })
-                  }
-                  style={{
-                    minWidth: '36px',
-                    minHeight: '36px',
-                    background: 'transparent',
-                    border: 'none',
-                    color: muted ? '#F87171' : activeTheme.accent,
-                    display: 'grid',
-                    placeItems: 'center',
-                    cursor: 'pointer',
-                  }}
-                >
-                  {muted ? <VolumeMutedIcon /> : <VolumeOnIcon />}
-                </button>
-                <input
-                  type="range"
-                  aria-label="Geräte-Lautstärke"
-                  min={0}
-                  max={100}
-                  value={muted ? 0 : volume}
-                  disabled={isBusy}
-                  onChange={(e) =>
-                    void sendCommand({
-                      command: 'volume',
-                      volume: Number(e.target.value),
-                    })
-                  }
-                  style={{ flex: 1, accentColor: activeTheme.accent }}
-                />
-                <span
-                  style={{
-                    fontSize: '0.76rem',
-                    fontFamily: activeTheme.displayFont,
-                    color: activeTheme.accent,
-                    minWidth: '36px',
-                    textAlign: 'right',
-                  }}
-                >
-                  {String(volume)}%
-                </span>
-              </div>
-
-              {/* Quick Cast Current Track or Queue */}
-              {(currentTrackId || currentQueueTrackIds.length > 0) && (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                  {currentTrackId && (
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => void castTrack(currentTrackId)}
-                      style={{
-                        flex: '1 1 160px',
-                        minHeight: '42px',
-                        padding: '8px 12px',
-                        borderRadius: '12px',
-                        border: `1px solid ${activeTheme.accent}`,
-                        background: activeTheme.accentSoft,
-                        color: activeTheme.accent,
-                        fontWeight: 700,
-                        fontSize: '0.78rem',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {currentTrackTitle
-                        ? `Senden: ${currentTrackTitle.slice(0, 22)}`
-                        : 'Aktuellen Titel senden'}
-                    </button>
-                  )}
-                  {currentQueueTrackIds.length > 1 && (
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => void castQueue(currentQueueTrackIds, 0)}
-                      style={{
-                        minHeight: '42px',
-                        padding: '8px 12px',
-                        borderRadius: '12px',
-                        border: `1px solid ${activeTheme.borderColor}`,
-                        background: 'transparent',
-                        color: activeTheme.textPrimary,
-                        fontWeight: 600,
-                        fontSize: '0.78rem',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      Liste ({String(currentQueueTrackIds.length)})
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Discovered Devices List (Each Device Card Individually Hardware-Themed!) */}
-          <div style={{ display: 'grid', gap: '8px' }}>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '8px',
-              }}
-            >
-              <span
-                style={{
-                  fontSize: '0.74rem',
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.12em',
-                  color: activeTheme.textMuted,
-                }}
-              >
-                Geräte im Heimnetz ({String(renderers.length)})
-              </span>
-              <button
-                type="button"
-                disabled={isScanning}
-                onClick={() => void discoverRenderers()}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  minHeight: '34px',
-                  padding: '5px 11px',
-                  borderRadius: '999px',
-                  border: `1px solid ${activeTheme.borderColor}`,
-                  background: activeTheme.cardBg,
-                  color: activeTheme.accent,
-                  fontSize: '0.75rem',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-              >
-                <RefreshIcon />
-                {isScanning ? 'Suche…' : 'Scannen'}
-              </button>
-            </div>
-
-            {renderers.length === 0 ? (
-              <div
-                style={{
-                  padding: '13px',
-                  borderRadius: '14px',
-                  background: activeTheme.cardBg,
-                  border: `1px solid ${activeTheme.borderColor}`,
-                  fontSize: '0.82rem',
-                  color: activeTheme.textMuted,
-                }}
-              >
-                Noch keine UPnP-Lautsprecher erkannt. Tippe auf „Scannen“ oder
-                trage unten eine LAN-Geräte-URL ein.
-              </div>
-            ) : (
-              renderers.map((device) => {
-                const deviceTheme = getHardwareRemoteTheme(device.profile);
-                const isSelected = activeRenderer?.id === device.id;
-                return (
-                  <button
-                    key={device.id}
-                    type="button"
-                    onClick={() => selectRenderer(device.id)}
-                    style={{
-                      textAlign: 'left',
-                      padding: '11px 14px',
-                      borderRadius: '16px',
-                      backgroundColor: deviceTheme.surfaceBg,
-                      backgroundImage: isSelected
-                        ? deviceTheme.surfaceGradient
-                        : undefined,
-                      border: isSelected
-                        ? `2px solid ${deviceTheme.accent}`
-                        : `1px solid ${deviceTheme.borderColor}`,
-                      color: deviceTheme.textPrimary,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '10px',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <div style={{ minWidth: 0 }}>
-                      <div
-                        style={{
-                          fontSize: '0.66rem',
-                          letterSpacing: '0.15em',
-                          color: deviceTheme.accent,
-                          fontWeight: 800,
-                          fontFamily: deviceTheme.displayFont,
-                        }}
-                      >
-                        {deviceTheme.shortBrand} · {device.profileLabel}
-                      </div>
-                      <div
-                        style={{
-                          fontSize: '0.92rem',
-                          fontWeight: 700,
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {device.friendlyName}
-                      </div>
-                      <div
-                        style={{
-                          fontSize: '0.72rem',
-                          color: deviceTheme.textMuted,
-                        }}
-                      >
-                        {device.ipAddress}
-                      </div>
-                    </div>
-                    <span
-                      style={{
-                        width: '12px',
-                        height: '12px',
-                        borderRadius: '999px',
-                        background: isSelected
-                          ? deviceTheme.accent
-                          : 'transparent',
-                        border: `2px solid ${deviceTheme.accent}`,
-                        flexShrink: 0,
-                      }}
-                    />
-                  </button>
-                );
-              })
-            )}
+              </form>
+            </details>
           </div>
-
-          {/* Collapsible Manual LAN Device Registration (saves mobile vertical space) */}
-          <details
-            style={{
-              borderRadius: '14px',
-              border: `1px solid ${activeTheme.borderColor}`,
-              background: activeTheme.cardBg,
-              padding: '10px 12px',
-            }}
-          >
-            <summary
-              style={{
-                fontSize: '0.76rem',
-                color: activeTheme.textMuted,
-                cursor: 'pointer',
-                fontWeight: 600,
-              }}
-            >
-              Gerät manuell per LAN-URL verbinden (Docker / VLAN)
-            </summary>
-            <form
-              onSubmit={(e) => void handleManualSubmit(e)}
-              style={{
-                display: 'flex',
-                gap: '8px',
-                flexWrap: 'wrap',
-                marginTop: '10px',
-              }}
-            >
-              <input
-                id="upnp-manual-url"
-                type="url"
-                value={manualUrl}
-                onChange={(e) => setManualUrl(e.target.value)}
-                placeholder="http://192.168.178.50:1400/xml/device_description.xml"
-                style={{
-                  flex: '1 1 200px',
-                  minWidth: 0,
-                  minHeight: '44px',
-                  padding: '10px 12px',
-                  borderRadius: '12px',
-                  border: `1px solid ${activeTheme.borderColor}`,
-                  background: 'rgba(0,0,0,0.42)',
-                  color: activeTheme.textPrimary,
-                  fontSize: '16px',
-                }}
-              />
-              <button
-                type="submit"
-                disabled={isBusy || manualUrl.trim().length === 0}
-                style={{
-                  minHeight: '44px',
-                  padding: '10px 16px',
-                  borderRadius: '12px',
-                  border: 'none',
-                  background: activeTheme.accent,
-                  color: activeTheme.onAccentText,
-                  fontWeight: 700,
-                  fontSize: '0.88rem',
-                  cursor: 'pointer',
-                }}
-              >
-                Verbinden
-              </button>
-            </form>
-          </details>
         </div>
       </div>
     </div>

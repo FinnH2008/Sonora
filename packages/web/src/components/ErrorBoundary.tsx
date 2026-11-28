@@ -13,6 +13,13 @@ interface ErrorBoundaryState {
   errorMessage: string | null;
 }
 
+function isStaleChunkLoadError(message: string | null): boolean {
+  if (!message) return false;
+  return /failed to fetch dynamically imported module|importing a module script failed|error loading dynamically imported module|not a valid javascript mime type|chunkloaderror/i.test(
+    message,
+  );
+}
+
 /**
  * Catches unexpected rendering or lazy-chunk load errors inside views/roots so
  * a single view crash never leaves the user on a blank white screen.
@@ -47,11 +54,31 @@ export class ErrorBoundary extends Component<
     }
   }
 
-  override componentDidCatch(_error: unknown, _info: ErrorInfo): void {
-    // Error details are captured in state for user recovery; avoid noisy logs.
+  override componentDidCatch(error: unknown, _info: ErrorInfo): void {
+    const msg = error instanceof Error ? error.message : String(error ?? '');
+    if (isStaleChunkLoadError(msg) && typeof window !== 'undefined') {
+      try {
+        const key = 'sonora:chunk-reload-ts';
+        const last = Number(window.sessionStorage.getItem(key) ?? '0');
+        const now = Date.now();
+        if (!Number.isFinite(last) || now - last > 15_000) {
+          window.sessionStorage.setItem(key, String(now));
+          window.location.reload();
+        }
+      } catch {
+        // Ignore sessionStorage restrictions in private mode
+      }
+    }
   }
 
   private handleReset = (): void => {
+    if (
+      isStaleChunkLoadError(this.state.errorMessage) &&
+      typeof window !== 'undefined'
+    ) {
+      window.location.reload();
+      return;
+    }
     this.setState({ hasError: false, errorMessage: null });
     this.props.onReset?.();
   };

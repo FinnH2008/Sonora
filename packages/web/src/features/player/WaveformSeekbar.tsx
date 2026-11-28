@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   clampSliderValue,
   formatDurationAccessible,
@@ -54,8 +54,18 @@ export function WaveformSeekbar({
 }: WaveformSeekbarProps) {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const draggingSeekRef = useRef(false);
+  const hoverRafRef = useRef<number | null>(null);
+  const pendingClientXRef = useRef<number | null>(null);
   const [draftSeekSec, setDraftSeekSec] = useState<number | null>(null);
   const [hoverNorm, setHoverNorm] = useState<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (hoverRafRef.current !== null && typeof window !== 'undefined') {
+        window.cancelAnimationFrame(hoverRafRef.current);
+      }
+    };
+  }, []);
 
   const safeDuration = Math.max(1, durationSec);
   const displayedPosSec = clampSliderValue(
@@ -86,12 +96,19 @@ export function WaveformSeekbar({
   );
 
   const updateHoverFromClientX = useCallback((clientX: number) => {
-    const el = trackRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    const norm = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    setHoverNorm(norm);
+    pendingClientXRef.current = clientX;
+    if (typeof window === 'undefined') return;
+    if (hoverRafRef.current !== null) return;
+    hoverRafRef.current = window.requestAnimationFrame(() => {
+      hoverRafRef.current = null;
+      const latestX = pendingClientXRef.current;
+      const el = trackRef.current;
+      if (latestX === null || !el) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const norm = Math.max(0, Math.min(1, (latestX - rect.left) / rect.width));
+      setHoverNorm(norm);
+    });
   }, []);
 
   const hoverPreviewSec =
@@ -104,9 +121,15 @@ export function WaveformSeekbar({
     <div
       ref={trackRef}
       onPointerMove={(e) => {
-        updateHoverFromClientX(e.clientX);
+        if (e.pointerType === 'mouse' || draggingSeekRef.current) {
+          updateHoverFromClientX(e.clientX);
+        }
       }}
       onPointerLeave={() => {
+        if (hoverRafRef.current !== null && typeof window !== 'undefined') {
+          window.cancelAnimationFrame(hoverRafRef.current);
+          hoverRafRef.current = null;
+        }
         setHoverNorm(null);
       }}
       className={`group relative flex w-full items-center select-none ${

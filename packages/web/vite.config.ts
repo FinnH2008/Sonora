@@ -1,14 +1,29 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 
+function stampServiceWorkerBuildId(): Plugin {
+  return {
+    name: 'sonora-stamp-sw-build-id',
+    apply: 'build',
+    closeBundle() {
+      const swPath = path.resolve(currentDir, 'dist/sw.js');
+      if (!fs.existsSync(swPath)) return;
+      const raw = fs.readFileSync(swPath, 'utf8');
+      const stamped = raw.replace(/__BUILD_ID__/g, String(Date.now()));
+      fs.writeFileSync(swPath, stamped, 'utf8');
+    },
+  };
+}
+
 export default defineConfig({
   root: currentDir,
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), stampServiceWorkerBuildId()],
   resolve: {
     alias: {
       '@sonora/core': path.resolve(currentDir, '../core/src/index.ts'),

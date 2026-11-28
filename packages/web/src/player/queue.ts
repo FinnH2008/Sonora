@@ -1,4 +1,5 @@
 import type { Track } from '@sonora/core';
+import { localizeCatalogLabel } from '../utils/i18n.js';
 
 export type RepeatMode = 'off' | 'all' | 'one';
 export type StreamFormatProfile = 'raw' | 'opus' | 'mp3' | 'aac';
@@ -25,11 +26,19 @@ export function createQueueItem(
   meta?: { artistCredit?: string; albumTitle?: string },
 ): QueueItem {
   queueItemCounter += 1;
+  const fallbackArtist =
+    typeof track.artistName === 'string' && track.artistName.trim().length > 0
+      ? localizeCatalogLabel(track.artistName)
+      : undefined;
+  const fallbackAlbum =
+    typeof track.albumTitle === 'string' && track.albumTitle.trim().length > 0
+      ? localizeCatalogLabel(track.albumTitle)
+      : undefined;
   return {
     queueItemId: `qi-${track.id}-${String(queueItemCounter)}`,
     track,
-    artistCredit: meta?.artistCredit,
-    albumTitle: meta?.albumTitle,
+    artistCredit: meta?.artistCredit ?? fallbackArtist,
+    albumTitle: meta?.albumTitle ?? fallbackAlbum,
   };
 }
 

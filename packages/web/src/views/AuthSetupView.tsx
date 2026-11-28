@@ -726,6 +726,10 @@ export function AuthSetupView({
   return (
     <div
       className="sn-app-shell min-h-[100dvh] flex items-center justify-center p-4 sm:p-8 relative overflow-x-hidden"
+      style={{
+        paddingTop: 'max(1rem, env(safe-area-inset-top, 0px))',
+        paddingBottom: 'max(1rem, env(safe-area-inset-bottom, 0px))',
+      }}
       data-theme={theme}
       data-art-tint="rose"
     >

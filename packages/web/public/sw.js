@@ -1,9 +1,11 @@
-/* global self, caches, fetch, URL */
+/* global self, caches, fetch, URL, navigator */
 
-const CACHE_NAME = 'sonora-shell-v2';
+const BUILD_STAMP = '__BUILD_ID__';
+const CACHE_NAME = BUILD_STAMP.includes('BUILD_ID')
+  ? 'sonora-shell-v3'
+  : `sonora-shell-${BUILD_STAMP}`;
 const OFFLINE_AUDIO_CACHE = 'sonora-offline-audio-v1';
 const SHELL_ASSETS = [
-  '/',
   '/manifest.webmanifest',
   '/favicon.png',
   '/icon-192.png',
@@ -56,18 +58,29 @@ self.addEventListener('fetch', (event) => {
       return;
     }
     event.respondWith(
-      caches
-        .open(OFFLINE_AUDIO_CACHE)
-        .then(async (cache) => {
+      (async () => {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          const cache = await caches.open(OFFLINE_AUDIO_CACHE);
           const cached =
             (await cache.match(request)) ??
             (await cache.match(url.pathname, { ignoreSearch: true }));
           if (cached) {
             return cached;
           }
-          return fetch(request);
-        })
-        .catch(() => fetch(request)),
+        }
+        try {
+          return await fetch(request);
+        } catch (err) {
+          const cache = await caches.open(OFFLINE_AUDIO_CACHE);
+          const cached =
+            (await cache.match(request)) ??
+            (await cache.match(url.pathname, { ignoreSearch: true }));
+          if (cached) {
+            return cached;
+          }
+          throw err;
+        }
+      })(),
     );
     return;
   }
@@ -79,6 +92,7 @@ self.addEventListener('fetch', (event) => {
   if (
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/rest/') ||
+    url.pathname.startsWith('/dlna/') ||
     url.pathname === '/healthz' ||
     url.pathname === '/metrics'
   ) {
@@ -87,9 +101,12 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-store' })
         .then((response) => {
-          if (response.ok) {
+          if (
+            response.ok &&
+            (response.headers.get('content-type') ?? '').includes('text/html')
+          ) {
             const copy = response.clone();
             void caches.open(CACHE_NAME).then((cache) => cache.put('/', copy));
           }
@@ -109,9 +126,20 @@ self.addEventListener('fetch', (event) => {
   ) {
     event.respondWith(
       caches.match(request).then(async (cached) => {
+        if (
+          cached &&
+          url.pathname.startsWith('/assets/') &&
+          (cached.headers.get('content-type') ?? '').includes('text/html')
+        ) {
+          void caches.open(CACHE_NAME).then((c) => c.delete(request));
+          return fetch(request, { cache: 'reload' });
+        }
         const networkPromise = fetch(request)
           .then((response) => {
-            if (response.ok) {
+            const ct = response.headers.get('content-type') ?? '';
+            const isPoisonedHtmlForAsset =
+              url.pathname.startsWith('/assets/') && ct.includes('text/html');
+            if (response.ok && !isPoisonedHtmlForAsset) {
               const copy = response.clone();
               void caches
                 .open(CACHE_NAME)

@@ -118,7 +118,13 @@ export function detectAudioPlatformCapabilities(
     : false,
 ): PlatformAudioCapabilities {
   const ua = userAgent || '';
+  const isIpadDesktopMode =
+    !userAgent &&
+    typeof navigator !== 'undefined' &&
+    navigator.platform === 'MacIntel' &&
+    navigator.maxTouchPoints > 1;
   const isIosDevice =
+    isIpadDesktopMode ||
     /iPad|iPhone|iPod/i.test(ua) ||
     (/Macintosh/i.test(ua) && /Mobile/i.test(ua));
   const isWebKit =

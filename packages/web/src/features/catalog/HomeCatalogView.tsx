@@ -65,8 +65,8 @@ export function HomeCatalogView(props: CatalogSharedProps) {
     isError,
     error,
     refetch,
-    albumById,
     artistById,
+    buildTrackMetaMap,
   } = useCatalogLookup(props.libraryId, { includeTracks: false });
 
   const recentTracksQuery = useQuery({
@@ -86,20 +86,6 @@ export function HomeCatalogView(props: CatalogSharedProps) {
   );
   const isLoading = isCatalogLoading && albums.length === 0;
 
-  const metaByTrackId = useMemo(() => {
-    const out: Record<string, { artistCredit?: string; albumTitle?: string }> =
-      {};
-    for (const t of tracks) {
-      const album = t.albumId ? albumById.get(t.albumId) : undefined;
-      const artistId = t.primaryArtistId ?? album?.albumArtistId ?? null;
-      const artist = artistId ? artistById.get(artistId) : undefined;
-      out[t.id] = {
-        artistCredit: artist?.name ?? 'Unbekannter Künstler',
-        albumTitle: album?.title ?? 'Unbekanntes Album',
-      };
-    }
-    return out;
-  }, [tracks, albumById, artistById]);
   const [showAllTracks, setShowAllTracks] = useState(false);
   const [actionTrack, setActionTrack] = useState<Track | null>(null);
   const [activeDecadeLoading, setActiveDecadeLoading] = useState<number | null>(
@@ -130,6 +116,33 @@ export function HomeCatalogView(props: CatalogSharedProps) {
       .filter((item) => item.track.libraryId === props.libraryId)
       .slice(0, 4);
   }, [continueListeningQuery.data, props.libraryId]);
+
+  const metaByTrackId = useMemo(() => {
+    const allKnownTracks: Track[] = [...tracks];
+    if (player.currentItem?.track) {
+      allKnownTracks.push(player.currentItem.track);
+    }
+    for (const item of scopedContinueItems) {
+      allKnownTracks.push(item.track);
+    }
+    if (discoveryQuery.data) {
+      for (const hub of discoveryQuery.data.moodHubs) {
+        for (const t of hub.tracks) {
+          allKnownTracks.push(t);
+        }
+      }
+      for (const gem of discoveryQuery.data.forgottenGems) {
+        allKnownTracks.push(gem);
+      }
+    }
+    return buildTrackMetaMap(allKnownTracks);
+  }, [
+    tracks,
+    player.currentItem?.track,
+    scopedContinueItems,
+    discoveryQuery.data,
+    buildTrackMetaMap,
+  ]);
 
   const resume = useMemo(
     () => buildResumeEntries(historyQuery.data?.items ?? [], tracks, 4),
@@ -180,7 +193,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
           idx,
           title: localizeCatalogLabel(meta?.albumTitle ?? track.title),
           subtitle: localizeCatalogLabel(
-            meta?.artistCredit ?? 'Sonora Künstler',
+            meta?.artistCredit ?? track.artistName ?? 'Unbekannter Künstler',
           ),
           tint: resolveArtworkTintFromString(meta?.albumTitle ?? track.title),
           isActiveTrack,
@@ -202,7 +215,9 @@ export function HomeCatalogView(props: CatalogSharedProps) {
         track,
         idx,
         title: localizeCatalogLabel(meta?.albumTitle ?? track.title),
-        subtitle: localizeCatalogLabel(meta?.artistCredit ?? 'Sonora Künstler'),
+        subtitle: localizeCatalogLabel(
+          meta?.artistCredit ?? track.artistName ?? 'Unbekannter Künstler',
+        ),
         tint: resolveArtworkTintFromString(meta?.albumTitle ?? track.title),
         isActiveTrack,
         isPlayingNow,
@@ -223,13 +238,21 @@ export function HomeCatalogView(props: CatalogSharedProps) {
   async function handleQuickPlayAlbum(albumId: string) {
     const localAlbumTracks = tracks.filter((t) => t.albumId === albumId);
     if (localAlbumTracks.length > 0) {
-      player.playTrackList(localAlbumTracks, 0, metaByTrackId);
+      player.playTrackList(
+        localAlbumTracks,
+        0,
+        buildTrackMetaMap(localAlbumTracks),
+      );
       return;
     }
     try {
       const detail = await sonoraApi.getAlbum(albumId);
       if (detail.tracks.length > 0) {
-        player.playTrackList(detail.tracks, 0, metaByTrackId);
+        player.playTrackList(
+          detail.tracks,
+          0,
+          buildTrackMetaMap(detail.tracks),
+        );
       }
     } catch {
       props.onSelectAlbum(albumId);
@@ -242,7 +265,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
       const res = await sonoraApi.getDecadeRadio(decade, 25);
       const radioTracks = res.items.map((it) => it.track);
       if (radioTracks.length > 0) {
-        player.playTrackList(radioTracks, 0, metaByTrackId);
+        player.playTrackList(radioTracks, 0, buildTrackMetaMap(radioTracks));
         pushToast(
           `Dekaden-Radio ${String(decade)}er gestartet (${String(radioTracks.length)} Titel)`,
           'success',
@@ -286,7 +309,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
         }
       }
       if (colTracks.length > 0) {
-        player.playTrackList(colTracks, 0, metaByTrackId);
+        player.playTrackList(colTracks, 0, buildTrackMetaMap(colTracks));
         pushToast(`Sammlung „${collectionName}“ gestartet`, 'success');
       } else if (detail.items[0]?.album) {
         props.onSelectAlbum(detail.items[0].album.id);

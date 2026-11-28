@@ -456,9 +456,7 @@ export function RadioView() {
               <RadioIcon className="w-3.5 h-3.5 text-brand" />
               <span>Live-Audiostreams &amp; UPnP-Radio</span>
             </p>
-            <h1 className="sn-hero text-2xl sm:text-3xl font-bold tracking-tight">
-              Internet-Radio
-            </h1>
+            <h1 className="sn-title-lg">Internet-Radio</h1>
             <p className="text-sm sn-text-secondary max-w-3xl leading-relaxed">
               Spiele Live-Streams direkt im Studio-Player (inkl. Equalizer) ab
               oder streame deine gespeicherten Sender automatisch über deine

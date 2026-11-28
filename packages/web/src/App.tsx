@@ -745,6 +745,19 @@ function StudioShellFrame({
     void queryClient.invalidateQueries({ queryKey: ['catalog'] });
   }, [ingestBatchSignature, queryClient]);
 
+  function scrollViewportToTop() {
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.scrollTo === 'function'
+    ) {
+      try {
+        window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+      } catch {
+        window.scrollTo(0, 0);
+      }
+    }
+  }
+
   function navigateTo(
     next: StudioNavSection,
     detail?: {
@@ -767,6 +780,7 @@ function StudioShellFrame({
       setHistoryIdx(nextState.index);
       return nextState.history;
     });
+    scrollViewportToTop();
   }
 
   function handleHistoryBack() {
@@ -778,6 +792,7 @@ function StudioShellFrame({
         setActiveNav(target.section);
         setSelectedAlbumId(target.selectedAlbumId);
         setSelectedArtistId(target.selectedArtistId);
+        scrollViewportToTop();
       }
     }
   }
@@ -791,6 +806,7 @@ function StudioShellFrame({
         setActiveNav(target.section);
         setSelectedAlbumId(target.selectedAlbumId);
         setSelectedArtistId(target.selectedArtistId);
+        scrollViewportToTop();
       }
     }
   }

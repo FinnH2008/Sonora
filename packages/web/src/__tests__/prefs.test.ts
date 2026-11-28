@@ -50,7 +50,7 @@ describe('player preferences', () => {
       volumePercent: 40,
       isMuted: true,
       streamFormat: 'opus',
-      replayGainEnabled: true,
+      replayGainEnabled: false,
     });
   });
 

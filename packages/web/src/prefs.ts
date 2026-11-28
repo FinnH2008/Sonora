@@ -24,7 +24,7 @@ export const DEFAULT_PLAYER_PREFS: PlayerPrefs = {
   volumePercent: 85,
   isMuted: false,
   streamFormat: 'raw',
-  replayGainEnabled: true,
+  replayGainEnabled: false,
 };
 
 export const DEFAULT_UI_PREFS: UiPrefs = {

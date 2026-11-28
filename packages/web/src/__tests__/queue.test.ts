@@ -103,4 +103,20 @@ describe('playback queue deterministic shuffle preload and mutations', () => {
     expect(cycleRepeatMode('all')).toBe('one');
     expect(cycleRepeatMode('one')).toBe('off');
   });
+
+  it('populates artistCredit and albumTitle from SQL-joined Track fields when metaByTrackId is omitted', () => {
+    const trackWithJoinedLabels: Track = {
+      ...makeTrack('t-sql', 'Veridis Quo'),
+      artistName: 'Daft Punk',
+      albumTitle: 'Discovery',
+    };
+    const q = setQueueTracks(
+      createEmptyQueueState(),
+      [trackWithJoinedLabels],
+      0,
+    );
+    const current = getCurrentQueueItem(q);
+    expect(current?.artistCredit).toBe('Daft Punk');
+    expect(current?.albumTitle).toBe('Discovery');
+  });
 });

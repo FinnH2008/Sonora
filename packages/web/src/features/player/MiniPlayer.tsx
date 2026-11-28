@@ -1,5 +1,5 @@
 import type { BuiltInAudioPresetId, InternetRadioStation } from '@sonora/core';
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { sonoraApi } from '../../client.js';
 import {
   HeartIcon,
@@ -71,7 +71,7 @@ export interface MiniPlayerProps {
   onToggleMute: () => void;
 }
 
-export function MiniPlayer({
+export const MiniPlayer = memo(function MiniPlayer({
   currentItem,
   activeRadioStation = null,
   queue,
@@ -591,4 +591,4 @@ export function MiniPlayer({
       )}
     </footer>
   );
-}
+});

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { sonoraApi } from '../../client.js';
 import {
   ChevronDownIcon,
@@ -30,7 +30,7 @@ export interface QueuePanelProps {
   onCycleRepeat: () => void;
 }
 
-export function QueuePanel({
+export const QueuePanel = memo(function QueuePanel({
   queue,
   nextItem,
   crossfadeSeconds,
@@ -278,4 +278,4 @@ export function QueuePanel({
       />
     </div>
   );
-}
+});

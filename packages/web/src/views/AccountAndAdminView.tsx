@@ -541,7 +541,7 @@ export function AdminConsoleView() {
   });
 
   const enrichmentSignature = enrichmentQuery.data
-    ? `${String(enrichmentQuery.data.running)}:${String(enrichmentQuery.data.enrichedCount)}:${String(enrichmentQuery.data.discoveredCount)}`
+    ? `${String(enrichmentQuery.data.running)}:${String(Math.floor(enrichmentQuery.data.enrichedCount / 25))}:${String(enrichmentQuery.data.discoveredCount === 0)}`
     : '';
 
   useEffect(() => {
@@ -554,7 +554,7 @@ export function AdminConsoleView() {
   )
     .map(
       (p) =>
-        `${p.libraryId}:${p.status}:${String(Math.floor(p.filesScanned / 50))}:${String(p.tracksAdded)}:${String(p.tracksUpdated)}`,
+        `${p.libraryId}:${p.status}:${String(Math.floor(p.filesScanned / 50))}:${String(Math.floor(p.tracksAdded / 25))}:${String(Math.floor(p.tracksUpdated / 25))}`,
     )
     .join('|');
 
@@ -640,7 +640,6 @@ export function AdminConsoleView() {
         isEnabled: true,
         autoScan: true,
       });
-      await sonoraApi.adminTriggerScan(libRes.library.id, false);
       await queryClient.invalidateQueries({ queryKey: ['admin'] });
       await queryClient.invalidateQueries({ queryKey: ['catalog'] });
       pushToast(

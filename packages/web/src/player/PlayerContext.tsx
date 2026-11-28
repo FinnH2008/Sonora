@@ -271,6 +271,11 @@ export function PlayerProvider({
   activeRadioStationRef.current = activeRadioStation;
 
   const [isPlaying, setIsPlaying] = useState(false);
+  const isPlayingRef = useRef(isPlaying);
+  isPlayingRef.current = isPlaying;
+  const fallbackTranscodeAttemptedRef = useRef<string | null>(null);
+  const activeDeckReadyRef = useRef(false);
+  const [activeDeckReadyVersion, setActiveDeckReadyVersion] = useState(0);
   const [positionSec, setPositionSecState] = useState(0);
   const [durationSec, setDurationSec] = useState(0);
   const positionSecRef = useRef(0);
@@ -578,7 +583,8 @@ export function PlayerProvider({
     const requiresDspGraph =
       !resolvedEffectSpec.bypassed ||
       resolvedEffectSpec.tenBandEq.enabled ||
-      Math.abs(resolvedEffectSpec.replayGainLinear - 1) > 0.005;
+      (!platformCaps.backgroundAudioContextRisk &&
+        Math.abs(resolvedEffectSpec.replayGainLinear - 1) > 0.005);
     if (requiresDspGraph || controller.hasInitializedGraph()) {
       controller.attachMediaElements(activeEl, standbyEl);
     }
@@ -612,6 +618,7 @@ export function PlayerProvider({
     getDeckElement,
     getStandbyDeckIndex,
     isMuted,
+    platformCaps.backgroundAudioContextRisk,
     playbackSpeed,
     replayGainEnabled,
     replayGainMode,
@@ -704,11 +711,42 @@ export function PlayerProvider({
   }, []);
 
   const buildTrackStreamUrl = useCallback(
-    (trackId: string, format: StreamFormatProfile): string => {
+    (
+      trackId: string,
+      format: StreamFormatProfile,
+      trackMeta?: Pick<Track, 'codec' | 'filePath'>,
+    ): string => {
       if (format === 'raw') {
+        const isAppleWebKit =
+          platformCaps.isIosWebKit ||
+          (typeof navigator !== 'undefined' &&
+            /AppleWebKit/i.test(navigator.userAgent) &&
+            !/Chrome|Chromium|Edg|OPR|Firefox/i.test(navigator.userAgent));
+        if (isAppleWebKit && trackMeta) {
+          const codecLower = (trackMeta.codec ?? '').toLowerCase();
+          const pathLower = trackMeta.filePath.toLowerCase();
+          if (
+            codecLower === 'vorbis' ||
+            codecLower === 'opus' ||
+            codecLower === 'wavpack' ||
+            codecLower === 'dsd' ||
+            /\.(ogg|opus|wv|dsf|dff|wma|ape)$/i.test(pathLower)
+          ) {
+            return sonoraApi.getStreamUrl(trackId, {
+              format: 'aac',
+              maxBitrate: 320,
+            });
+          }
+        }
         return sonoraApi.getStreamUrl(trackId, {
           format: 'raw',
           maxBitrate: 9216,
+        });
+      }
+      if (format === 'opus' && platformCaps.isIosWebKit) {
+        return sonoraApi.getStreamUrl(trackId, {
+          format: 'aac',
+          maxBitrate: 320,
         });
       }
       const defaultBitrate = format === 'opus' ? 512 : 320;
@@ -717,7 +755,7 @@ export function PlayerProvider({
         maxBitrate: defaultBitrate,
       });
     },
-    [],
+    [platformCaps.isIosWebKit],
   );
 
   // Sync active deck source ONLY when activeRadioStation, currentItem or streamFormat changes
@@ -728,6 +766,7 @@ export function PlayerProvider({
 
     if (activeRadioStation) {
       cancelActiveCrossfade();
+      activeDeckReadyRef.current = false;
       const standbyIdx = getStandbyDeckIndex(activeIdx);
       const standbyEl = getDeckElement(standbyIdx);
       if (standbyEl) {
@@ -758,6 +797,7 @@ export function PlayerProvider({
 
     if (!currentItem) {
       cancelActiveCrossfade();
+      activeDeckReadyRef.current = false;
       deckLoadedKeysRef.current = [null, null];
       for (const deck of [deck0Ref.current, deck1Ref.current]) {
         if (deck) {
@@ -777,7 +817,11 @@ export function PlayerProvider({
     );
     setDurationSec(fallbackDuration);
 
-    const streamUrl = buildTrackStreamUrl(currentItem.track.id, streamFormat);
+    const streamUrl = buildTrackStreamUrl(
+      currentItem.track.id,
+      streamFormat,
+      currentItem.track,
+    );
     const loadKey = `${currentItem.queueItemId}:${streamUrl}`;
     const targetHref =
       typeof window !== 'undefined'
@@ -788,6 +832,7 @@ export function PlayerProvider({
       deckLoadedKeysRef.current[activeIdx] !== loadKey ||
       audio.src !== targetHref
     ) {
+      activeDeckReadyRef.current = false;
       deckLoadedKeysRef.current[activeIdx] = loadKey;
       setPositionSec(Math.floor(pendingSeekSecRef.current ?? 0));
       audio.src = streamUrl;
@@ -826,7 +871,7 @@ export function PlayerProvider({
     streamFormat,
   ]);
 
-  // Preload the predicted next track onto the standby deck (unless radio is playing, crossfade is draining, or iOS single-deck mode)
+  // Preload the predicted next track onto the standby deck only after the active deck has buffered enough
   useEffect(() => {
     if (crossfadeInProgressRef.current) return;
     const standbyIdx = getStandbyDeckIndex();
@@ -846,7 +891,15 @@ export function PlayerProvider({
       return;
     }
 
-    const nextUrl = buildTrackStreamUrl(nextItem.track.id, streamFormat);
+    if (!activeDeckReadyRef.current) {
+      return;
+    }
+
+    const nextUrl = buildTrackStreamUrl(
+      nextItem.track.id,
+      streamFormat,
+      nextItem.track,
+    );
     const loadKey = `${nextItem.queueItemId}:${nextUrl}`;
     const targetHref =
       typeof window !== 'undefined'
@@ -862,6 +915,7 @@ export function PlayerProvider({
       preload.load();
     }
   }, [
+    activeDeckReadyVersion,
     activeRadioStation,
     buildTrackStreamUrl,
     crossfadeVersion,
@@ -2359,6 +2413,35 @@ export function PlayerProvider({
         if (deckIndex !== activeDeckIndexRef.current) return;
         if (activeRadioStationRef.current) return;
         applyPendingSeekToElement(e.currentTarget);
+        if (!activeDeckReadyRef.current) {
+          activeDeckReadyRef.current = true;
+          setActiveDeckReadyVersion((v) => v + 1);
+        }
+      }}
+      onError={(e) => {
+        if (deckIndex !== activeDeckIndexRef.current) return;
+        if (activeRadioStationRef.current) return;
+        const cur = currentItemRef.current;
+        if (!cur) return;
+        const el = e.currentTarget;
+        if (
+          el.src.includes('format=raw') &&
+          fallbackTranscodeAttemptedRef.current !== cur.queueItemId
+        ) {
+          fallbackTranscodeAttemptedRef.current = cur.queueItemId;
+          const aacUrl = sonoraApi.getStreamUrl(cur.track.id, {
+            format: 'aac',
+            maxBitrate: 320,
+          });
+          deckLoadedKeysRef.current[deckIndex] = `${cur.queueItemId}:${aacUrl}`;
+          el.src = aacUrl;
+          el.load();
+          if (isPlayingRef.current) {
+            void el.play().catch(() => {
+              setIsPlaying(false);
+            });
+          }
+        }
       }}
       onPlay={(e) => {
         if (deckIndex !== activeDeckIndexRef.current) return;
@@ -2538,6 +2621,13 @@ export function PlayerProvider({
     ? (customPresets.find((c) => c.id === activeCustomPresetId)?.name ?? null)
     : null;
 
+  const handleOpenFullscreen = useCallback(() => {
+    setPlayerSheetOpen(true);
+  }, []);
+  const handleOpenSignalPath = useCallback(() => {
+    setSignalPathOpen(true);
+  }, []);
+
   return (
     <PlayerContext.Provider value={value}>
       <PlayerTimeContext.Provider value={timeValue}>
@@ -2563,13 +2653,9 @@ export function PlayerProvider({
           isEffectBypassed={isEffectBypassed}
           sleepTimerMode={sleepTimerMode}
           sleepTimerRemainingSec={sleepTimerRemainingSec}
-          onOpenFullscreen={() => {
-            setPlayerSheetOpen(true);
-          }}
+          onOpenFullscreen={handleOpenFullscreen}
           onOpenFullscreenAtTab={openFullscreenAtTab}
-          onOpenSignalPath={() => {
-            setSignalPathOpen(true);
-          }}
+          onOpenSignalPath={handleOpenSignalPath}
           onToggleFavoriteTrack={onToggleFavoriteTrack}
           onTogglePlayPause={togglePlayPause}
           onStopRadio={stopRadio}
@@ -2582,7 +2668,7 @@ export function PlayerProvider({
           onToggleMute={toggleMute}
         />
 
-        {currentItem && !activeRadioStation ? (
+        {isPlayerSheetOpen && currentItem && !activeRadioStation ? (
           <FullscreenPlayer
             open={isPlayerSheetOpen}
             onClose={() => {

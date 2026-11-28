@@ -88,9 +88,17 @@ export function useCatalogLookup(
       const album = t.albumId ? albumById.get(t.albumId) : undefined;
       const artistId = t.primaryArtistId ?? album?.albumArtistId ?? null;
       const artist = artistId ? artistById.get(artistId) : undefined;
+      const sqlArtist =
+        typeof t.artistName === 'string' && t.artistName.trim().length > 0
+          ? localizeCatalogLabel(t.artistName)
+          : undefined;
+      const sqlAlbum =
+        typeof t.albumTitle === 'string' && t.albumTitle.trim().length > 0
+          ? localizeCatalogLabel(t.albumTitle)
+          : undefined;
       out[t.id] = {
-        artistCredit: artist?.name ?? 'Unbekannter Künstler',
-        albumTitle: album?.title ?? 'Unbekanntes Album',
+        artistCredit: sqlArtist ?? artist?.name ?? 'Unbekannter Künstler',
+        albumTitle: sqlAlbum ?? album?.title ?? 'Unbekanntes Album',
       };
     }
     return out;
@@ -98,7 +106,10 @@ export function useCatalogLookup(
 
   const buildTrackMetaMap = useCallback(
     (
-      list: readonly Pick<Track, 'id' | 'albumId' | 'primaryArtistId'>[],
+      list: readonly Pick<
+        Track,
+        'id' | 'albumId' | 'primaryArtistId' | 'artistName' | 'albumTitle'
+      >[],
     ): Record<string, { artistCredit?: string; albumTitle?: string }> => {
       const out: Record<
         string,
@@ -113,9 +124,17 @@ export function useCatalogLookup(
         const album = t.albumId ? albumById.get(t.albumId) : undefined;
         const artistId = t.primaryArtistId ?? album?.albumArtistId ?? null;
         const artist = artistId ? artistById.get(artistId) : undefined;
+        const sqlArtist =
+          typeof t.artistName === 'string' && t.artistName.trim().length > 0
+            ? localizeCatalogLabel(t.artistName)
+            : undefined;
+        const sqlAlbum =
+          typeof t.albumTitle === 'string' && t.albumTitle.trim().length > 0
+            ? localizeCatalogLabel(t.albumTitle)
+            : undefined;
         out[t.id] = {
-          artistCredit: artist?.name ?? 'Unbekannter Künstler',
-          albumTitle: album?.title ?? 'Unbekanntes Album',
+          artistCredit: sqlArtist ?? artist?.name ?? 'Unbekannter Künstler',
+          albumTitle: sqlAlbum ?? album?.title ?? 'Unbekanntes Album',
         };
       }
       return out;
