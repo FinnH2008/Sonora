@@ -932,22 +932,32 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
 
     createJamSession(
       body: CreateJamSessionRequest,
-    ): Promise<{ session: JamSession }> {
-      return requestJson<{ session: JamSession }>('/api/v1/jams', {
-        method: 'POST',
-        body: JSON.stringify(body),
-      });
+    ): Promise<{ session: JamSession; lanBaseUrl?: string | null }> {
+      return requestJson<{ session: JamSession; lanBaseUrl?: string | null }>(
+        '/api/v1/jams',
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+        },
+      );
     },
 
-    joinJamByCode(inviteCode: string): Promise<{ session: JamSession }> {
-      return requestJson<{ session: JamSession }>('/api/v1/jams/join', {
-        method: 'POST',
-        body: JSON.stringify({ inviteCode }),
-      });
+    joinJamByCode(
+      inviteCode: string,
+    ): Promise<{ session: JamSession; lanBaseUrl?: string | null }> {
+      return requestJson<{ session: JamSession; lanBaseUrl?: string | null }>(
+        '/api/v1/jams/join',
+        {
+          method: 'POST',
+          body: JSON.stringify({ inviteCode }),
+        },
+      );
     },
 
-    getJamSession(sessionId: string): Promise<{ session: JamSession }> {
-      return requestJson<{ session: JamSession }>(
+    getJamSession(
+      sessionId: string,
+    ): Promise<{ session: JamSession; lanBaseUrl?: string | null }> {
+      return requestJson<{ session: JamSession; lanBaseUrl?: string | null }>(
         `/api/v1/jams/${encodeURIComponent(sessionId)}`,
       );
     },

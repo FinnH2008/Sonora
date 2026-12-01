@@ -17,12 +17,20 @@ import {
   ValidationError,
 } from '@sonora/core';
 import { serveCoverArtReply } from '../cover-http.js';
+import { detectPrimaryLanIpv4 } from '../dlna.js';
 import { SlidingWindowRateLimiter } from '../rate-limit.js';
 import type { ApiV1RouteContext } from './shared.js';
 
 export function registerJamAndPartyRoutes(ctx: ApiV1RouteContext): void {
   const { app, config, repos, authenticateRequest, requireAuth, jamManager } =
     ctx;
+  const resolveLanBaseUrl = (): string | null => {
+    const lanIp = detectPrimaryLanIpv4();
+    if (!lanIp || lanIp === '127.0.0.1') {
+      return null;
+    }
+    return `http://${lanIp}:${String(config.PORT)}`;
+  };
   const partyJoinLimiter = new SlidingWindowRateLimiter(
     20,
     60_000,
@@ -46,7 +54,7 @@ export function registerJamAndPartyRoutes(ctx: ApiV1RouteContext): void {
     async (request, reply) => {
       const authCtx = authenticateRequest(request);
       const items = jamManager.listSessionsForUser(authCtx.user.id);
-      return reply.status(200).send({ items });
+      return reply.status(200).send({ items, lanBaseUrl: resolveLanBaseUrl() });
     },
   );
 
@@ -75,7 +83,9 @@ export function registerJamAndPartyRoutes(ctx: ApiV1RouteContext): void {
         partyPermissions: parsed.data.partyPermissions,
       });
 
-      return reply.status(201).send({ session });
+      return reply
+        .status(201)
+        .send({ session, lanBaseUrl: resolveLanBaseUrl() });
     },
   );
 
@@ -96,7 +106,9 @@ export function registerJamAndPartyRoutes(ctx: ApiV1RouteContext): void {
         inviteCode: parsed.data.inviteCode,
       });
 
-      return reply.status(200).send({ session });
+      return reply
+        .status(200)
+        .send({ session, lanBaseUrl: resolveLanBaseUrl() });
     },
   );
 
@@ -109,7 +121,9 @@ export function registerJamAndPartyRoutes(ctx: ApiV1RouteContext): void {
         request.params.id,
         authCtx.user.id,
       );
-      return reply.status(200).send({ session });
+      return reply
+        .status(200)
+        .send({ session, lanBaseUrl: resolveLanBaseUrl() });
     },
   );
 

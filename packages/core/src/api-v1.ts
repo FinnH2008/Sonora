@@ -880,6 +880,7 @@ export type JamSessionSummary = z.infer<typeof JamSessionSummarySchema>;
 
 export const JamSessionsListResponseSchema = z.object({
   items: z.array(JamSessionSummarySchema),
+  lanBaseUrl: z.string().nullable().optional(),
 });
 export type JamSessionsListResponse = z.infer<
   typeof JamSessionsListResponseSchema

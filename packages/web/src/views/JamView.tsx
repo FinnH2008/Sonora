@@ -630,6 +630,7 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
         currentUser={currentUser}
         isRemoteMode={isRemoteMode}
         liveSession={liveSession}
+        lanBaseUrl={jamsQuery.data?.lanBaseUrl ?? null}
         activeTab={activeTab}
         onTabChange={setActiveTab}
         sseConnected={sseConnected}

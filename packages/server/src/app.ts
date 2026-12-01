@@ -156,6 +156,31 @@ export async function buildServer(
     }
   }
 
+  const isPrivateLanIpv4Host = (hostname: string | undefined): boolean => {
+    if (!hostname) return false;
+    const clean = hostname
+      .trim()
+      .toLowerCase()
+      .replace(/^\[|\]$/g, '');
+    if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(clean)) return true;
+    if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(clean)) return true;
+    const match172 = /^172\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(clean);
+    if (match172) {
+      const secondOctet = Number(match172[1]);
+      return secondOctet >= 16 && secondOctet <= 31;
+    }
+    return false;
+  };
+
+  const isLanPartyGuestUrl = (url: string): boolean =>
+    url.startsWith('/api/v1/party/') ||
+    url.startsWith('/?party=') ||
+    url.startsWith('/assets/') ||
+    url === '/manifest.webmanifest' ||
+    url === '/sw.js' ||
+    url.startsWith('/icon-') ||
+    url.startsWith('/favicon');
+
   if (config.FORCE_HTTPS) {
     app.addHook('onRequest', async (request, reply) => {
       if (
@@ -166,6 +191,13 @@ export async function buildServer(
         return;
       }
       if (request.protocol === 'https') {
+        return;
+      }
+      // Allow direct RFC-1918 LAN IPv4 HTTP requests strictly for Party QR guests & static PWA shell
+      if (
+        isPrivateLanIpv4Host(request.hostname) &&
+        isLanPartyGuestUrl(request.url)
+      ) {
         return;
       }
       const safePath =
@@ -189,6 +221,10 @@ export async function buildServer(
 
   app.addHook('onSend', async (request, reply, payload) => {
     if (!request.url.startsWith('/dlna/')) {
+      const isPlainHttpLanParty =
+        request.protocol !== 'https' &&
+        isPrivateLanIpv4Host(request.hostname) &&
+        isLanPartyGuestUrl(request.url);
       reply.header('X-Content-Type-Options', 'nosniff');
       if (config.NODE_ENV === 'production') {
         reply.header('X-Frame-Options', 'SAMEORIGIN');
@@ -202,7 +238,8 @@ export async function buildServer(
         const frameAncestors =
           config.NODE_ENV === 'production' ? "'self'" : '*';
         const upgradeDirective =
-          config.FORCE_HTTPS || request.protocol === 'https'
+          !isPlainHttpLanParty &&
+          (config.FORCE_HTTPS || request.protocol === 'https')
             ? '; upgrade-insecure-requests'
             : '';
         reply.header(
@@ -211,8 +248,10 @@ export async function buildServer(
         );
       }
       if (
-        config.FORCE_HTTPS ||
-        (config.NODE_ENV === 'production' && !config.ALLOW_INSECURE_LAN_COOKIES)
+        !isPlainHttpLanParty &&
+        (config.FORCE_HTTPS ||
+          (config.NODE_ENV === 'production' &&
+            !config.ALLOW_INSECURE_LAN_COOKIES))
       ) {
         reply.header(
           'Strict-Transport-Security',

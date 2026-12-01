@@ -91,12 +91,14 @@ export interface HostSessionCockpitProps {
   onCloseSession: () => Promise<void>;
   onOpenGuestPreview: (inviteCode: string) => void;
   onForceResync: () => void;
+  lanBaseUrl?: string | null | undefined;
 }
 
 export function HostSessionCockpit({
   currentUser,
   isRemoteMode,
   liveSession,
+  lanBaseUrl,
   activeTab,
   onTabChange,
   sseConnected,
@@ -218,7 +220,11 @@ export function HostSessionCockpit({
     .slice(queueWindowStart, queueWindowEnd)
     .map((track, offset) => ({ track, idx: queueWindowStart + offset }));
 
-  const partyJoinUrl = `${window.location.origin}/?party=${liveSession.inviteCode}`;
+  const partyOrigin = (lanBaseUrl?.trim() || window.location.origin).replace(
+    /\/+$/,
+    '',
+  );
+  const partyJoinUrl = `${partyOrigin}/?party=${liveSession.inviteCode}`;
   const durationSec = Math.max(
     1,
     Math.floor((liveSession.currentTrack?.durationMs ?? 180_000) / 1000),

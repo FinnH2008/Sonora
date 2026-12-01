@@ -1205,4 +1205,100 @@ describe('Prompt 16: Shared Listening Sessions (Jam)', () => {
       db.close();
     }
   });
+
+  it('exposes lanBaseUrl on Jam responses and allows direct RFC-1918 LAN HTTP Party access under FORCE_HTTPS=true', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sonora-jam-lan-'));
+    const mediaRoot = path.join(dir, 'music');
+    const coverCacheDir = path.join(dir, 'covers');
+    const transcodeCacheDir = path.join(dir, 'transcode');
+    fs.mkdirSync(mediaRoot, { recursive: true });
+    fs.mkdirSync(coverCacheDir, { recursive: true });
+    fs.mkdirSync(transcodeCacheDir, { recursive: true });
+
+    const db = createDatabase(':memory:');
+    runMigrations(db);
+    const config = parseEnvConfig({
+      NODE_ENV: 'test',
+      PORT: '3000',
+      HOST: '127.0.0.1',
+      LOG_LEVEL: 'silent',
+      DATABASE_PATH: ':memory:',
+      MEDIA_ROOT: mediaRoot,
+      COVER_CACHE_DIR: coverCacheDir,
+      TRANSCODE_CACHE_DIR: transcodeCacheDir,
+      SETUP_TOKEN_REQUIRED: 'false',
+      AUDIO_ANALYSIS_ENABLED: 'false',
+      TRUST_PROXY: 'true',
+      FORCE_HTTPS: 'true',
+      PUBLIC_BASE_URL: 'https://sonora.tailnet.ts.net',
+    });
+
+    const app = await buildServer({
+      config,
+      db,
+      argon2Params: TEST_ARGON2ID_PARAMS,
+    });
+    try {
+      const setupRes = await app.inject({
+        method: 'POST',
+        url: '/api/setup',
+        headers: { 'x-forwarded-proto': 'https' },
+        payload: {
+          username: 'lanhost',
+          password: 'LanHostPassword123!',
+        },
+      });
+      expect(setupRes.statusCode).toBe(201);
+      const rawCookie = setupRes.headers['set-cookie'];
+      const hostCookie = Array.isArray(rawCookie)
+        ? (rawCookie[0] ?? '')
+        : (rawCookie ?? '');
+
+      const createRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/jams',
+        headers: {
+          cookie: hostCookie,
+          'x-forwarded-proto': 'https',
+        },
+        payload: { name: 'LAN QR Party' },
+      });
+      expect(createRes.statusCode).toBe(201);
+      const body = createRes.json() as {
+        session: JamSession;
+        lanBaseUrl: string | null;
+      };
+      expect('lanBaseUrl' in body).toBe(true);
+      if (body.lanBaseUrl !== null) {
+        expect(body.lanBaseUrl).toMatch(/^http:\/\/\d+\.\d+\.\d+\.\d+:\d+$/);
+      }
+
+      // Direct LAN IPv4 guest request over plain HTTP must succeed (no 308 redirect to Tailscale, no HSTS)
+      const lanGuestRes = await app.inject({
+        method: 'GET',
+        url: `/api/v1/party/${body.session.inviteCode}/state`,
+        headers: { host: '192.168.178.42:3000' },
+      });
+      expect(lanGuestRes.statusCode).toBe(200);
+      expect(lanGuestRes.headers['strict-transport-security']).toBeUndefined();
+      expect(
+        String(lanGuestRes.headers['content-security-policy'] ?? ''),
+      ).not.toContain('upgrade-insecure-requests');
+
+      // Public / non-LAN HTTP host must still redirect to PUBLIC_BASE_URL under FORCE_HTTPS=true
+      const publicHttpRes = await app.inject({
+        method: 'GET',
+        url: `/api/v1/party/${body.session.inviteCode}/state`,
+        headers: { host: 'sonora.tailnet.ts.net' },
+      });
+      expect(publicHttpRes.statusCode).toBe(308);
+      expect(publicHttpRes.headers.location).toBe(
+        `https://sonora.tailnet.ts.net/api/v1/party/${body.session.inviteCode}/state`,
+      );
+    } finally {
+      await app.close().catch(() => undefined);
+      db.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
