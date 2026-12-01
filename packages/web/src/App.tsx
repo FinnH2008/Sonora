@@ -719,6 +719,18 @@ function StudioShellFrame({
     void queryClient.invalidateQueries({ queryKey: ['catalog'] });
   }, [ingestBatchSignature, queryClient]);
 
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    root.style.setProperty(
+      '--sn-desktop-stage-left',
+      isSidebarCollapsed ? '6.25rem' : '17.75rem',
+    );
+    return () => {
+      root.style.removeProperty('--sn-desktop-stage-left');
+    };
+  }, [isSidebarCollapsed]);
+
   function scrollViewportToTop() {
     if (
       typeof window !== 'undefined' &&
@@ -925,7 +937,9 @@ function StudioShellFrame({
       icon: (active) => (
         <svg
           className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active ? 'text-[var(--sn-accent-contrast)] scale-105' : 'text-brand'
+            active
+              ? 'text-brand scale-105'
+              : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
           }`}
           fill="none"
           stroke="currentColor"
@@ -947,7 +961,9 @@ function StudioShellFrame({
       icon: (active) => (
         <svg
           className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active ? 'text-[var(--sn-accent-contrast)] scale-105' : 'text-brand'
+            active
+              ? 'text-brand scale-105'
+              : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
           }`}
           fill="none"
           stroke="currentColor"
@@ -971,7 +987,9 @@ function StudioShellFrame({
       icon: (active) => (
         <RadioIcon
           className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active ? 'text-[var(--sn-accent-contrast)] scale-105' : 'text-brand'
+            active
+              ? 'text-brand scale-105'
+              : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
           }`}
         />
       ),
@@ -986,7 +1004,9 @@ function StudioShellFrame({
       icon: (active) => (
         <svg
           className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active ? 'text-[var(--sn-accent-contrast)] scale-105' : 'text-brand'
+            active
+              ? 'text-brand scale-105'
+              : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
           }`}
           fill="none"
           stroke="currentColor"
@@ -1005,7 +1025,9 @@ function StudioShellFrame({
       icon: (active) => (
         <svg
           className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active ? 'text-[var(--sn-accent-contrast)] scale-105' : 'text-brand'
+            active
+              ? 'text-brand scale-105'
+              : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
           }`}
           fill="none"
           stroke="currentColor"
@@ -1027,7 +1049,9 @@ function StudioShellFrame({
       icon: (active) => (
         <svg
           className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active ? 'text-[var(--sn-accent-contrast)] scale-105' : 'text-brand'
+            active
+              ? 'text-brand scale-105'
+              : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
           }`}
           fill="none"
           stroke="currentColor"
@@ -1050,7 +1074,9 @@ function StudioShellFrame({
       icon: (active) => (
         <svg
           className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active ? 'text-[var(--sn-accent-contrast)] scale-105' : 'text-brand'
+            active
+              ? 'text-brand scale-105'
+              : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
           }`}
           fill="none"
           stroke="currentColor"
@@ -1073,7 +1099,9 @@ function StudioShellFrame({
       icon: (active) => (
         <svg
           className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active ? 'text-[var(--sn-accent-contrast)] scale-105' : 'text-brand'
+            active
+              ? 'text-brand scale-105'
+              : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
           }`}
           fill="none"
           stroke="currentColor"
@@ -1096,7 +1124,9 @@ function StudioShellFrame({
       icon: (active) => (
         <svg
           className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active ? 'text-[var(--sn-accent-contrast)] scale-105' : 'text-brand'
+            active
+              ? 'text-brand scale-105'
+              : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
           }`}
           fill="none"
           stroke="currentColor"
@@ -1118,7 +1148,9 @@ function StudioShellFrame({
       icon: (active) => (
         <svg
           className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active ? 'text-[var(--sn-accent-contrast)] scale-105' : 'text-brand'
+            active
+              ? 'text-brand scale-105'
+              : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
           }`}
           fill="none"
           stroke="currentColor"
@@ -1167,7 +1199,9 @@ function StudioShellFrame({
       icon: (active) => (
         <svg
           className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active ? 'text-[var(--sn-accent-contrast)] scale-105' : 'text-brand'
+            active
+              ? 'text-brand scale-105'
+              : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
           }`}
           fill="none"
           stroke="currentColor"
@@ -1192,8 +1226,8 @@ function StudioShellFrame({
               <svg
                 className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
                   active
-                    ? 'text-[var(--sn-accent-contrast)] scale-105'
-                    : 'text-brand'
+                    ? 'text-brand scale-105'
+                    : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
                 }`}
                 fill="none"
                 stroke="currentColor"
@@ -1301,6 +1335,7 @@ function StudioShellFrame({
 
       <StudioSidebar
         brandName={brandName}
+        user={user}
         isCollapsed={isSidebarCollapsed}
         onToggleCollapse={() => {
           setIsSidebarCollapsed((prev) => !prev);
@@ -1372,7 +1407,7 @@ function StudioShellFrame({
       <div className="relative z-10 flex flex-1 sn-stage-offset">
         <main
           className={`${
-            isSidebarCollapsed ? 'lg:ml-20' : 'lg:ml-[264px]'
+            isSidebarCollapsed ? 'lg:ml-[100px]' : 'lg:ml-[284px]'
           } sn-main-scroll flex-1 min-w-0 px-3.5 sm:px-8 lg:px-10 py-4 sm:py-6 w-full transition-[margin-left] duration-300 ease-out`}
         >
           {/* Mobile library sub-navigation (only inside Mediathek sections, excluding Playlists which has its own mobile tab) */}

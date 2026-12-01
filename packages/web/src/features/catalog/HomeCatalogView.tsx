@@ -14,6 +14,8 @@ import {
   Button,
   Cover,
   ErrorState,
+  formatTrackHiResBadge,
+  isTrackHiRes,
   List,
   SectionHeader,
   Skeleton,
@@ -379,80 +381,144 @@ export function HomeCatalogView(props: CatalogSharedProps) {
         />
       ) : null}
 
-      {/* Calm Spotlight Hero Card */}
+      {/* Full-Bleed Editorial Cover Spotlight Hero */}
       {heroTrack ? (
         <section
-          className="sn-hero p-4 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4 sm:gap-6"
+          className="sn-hero-editorial relative overflow-hidden rounded-[26px] border border-white/[0.12] bg-[#0e0e14] min-h-[212px] sm:min-h-[252px] flex items-end shadow-[0_24px_56px_-18px_rgba(0,0,0,0.72)]"
           data-art-tint={heroTint}
         >
-          <div className="flex flex-row items-center gap-3.5 sm:gap-5 min-w-0 flex-1">
-            <Cover
-              title={localizeCatalogLabel(
-                heroMeta?.albumTitle ?? heroTrack.title,
+          {/* Blurred Full-Bleed Artwork Backdrop */}
+          {heroTrack.coverArtPath ? (
+            <img
+              src={sonoraApi.getCoverUrl(
+                heroTrack.albumId ?? heroTrack.id,
+                '512',
               )}
-              subtitle={localizeCatalogLabel(
-                heroMeta?.artistCredit ?? 'Sonora Künstler',
-              )}
-              src={
-                heroTrack.coverArtPath
-                  ? sonoraApi.getCoverUrl(
-                      heroTrack.albumId ?? heroTrack.id,
-                      '512',
-                    )
-                  : null
-              }
-              tint={heroTint}
-              size="lg"
-              className="w-20 h-20 sm:w-36 sm:h-36 rounded-xl sm:rounded-2xl shadow-2xl shrink-0"
+              alt=""
+              aria-hidden="true"
+              className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover scale-115 blur-2xl opacity-55"
             />
-            <div className="space-y-1 sm:space-y-1.5 min-w-0 flex-1">
-              <span className="sn-eyebrow">Heute im Fokus</span>
-              <h2 className="sn-title truncate">{heroTrack.title}</h2>
-              <p className="sn-body truncate text-sm sm:text-[0.9375rem]">
-                {localizeCatalogLabel(
-                  heroMeta?.artistCredit ?? 'Sonora Künstler',
-                )}{' '}
-                · {localizeCatalogLabel(heroMeta?.albumTitle ?? 'Album')}
-              </p>
-            </div>
-          </div>
+          ) : (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-gradient-to-br from-brand/25 via-[#181822] to-[#0a0a0f]"
+            />
+          )}
+          {/* Editorial Vignette Scrim for Guaranteed Contrast */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-r from-black/84 via-black/58 to-black/36"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/88 via-black/24 to-black/10"
+          />
 
-          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0">
-            <Button
-              variant="primary"
-              onClick={() => {
-                if (isHeroTrackCurrent) {
-                  player.togglePlayPause();
-                } else {
-                  player.playTrack(heroTrack, heroMeta);
+          <div className="relative z-10 w-full p-5 sm:p-7 flex flex-col sm:flex-row sm:items-end justify-between gap-5">
+            <div className="flex flex-row items-center sm:items-end gap-4 sm:gap-6 min-w-0 flex-1">
+              <Cover
+                title={localizeCatalogLabel(
+                  heroMeta?.albumTitle ?? heroTrack.title,
+                )}
+                subtitle={localizeCatalogLabel(
+                  heroMeta?.artistCredit ?? 'Sonora Künstler',
+                )}
+                src={
+                  heroTrack.coverArtPath
+                    ? sonoraApi.getCoverUrl(
+                        heroTrack.albumId ?? heroTrack.id,
+                        '512',
+                      )
+                    : null
                 }
-              }}
-            >
-              {isHeroPlaying ? (
-                <PauseIcon className="w-3.5 h-3.5 shrink-0" />
-              ) : (
-                <PlayIcon className="w-3.5 h-3.5 shrink-0" />
-              )}
-              <span>
-                {isHeroPlaying
-                  ? 'Pausieren'
-                  : isHeroTrackCurrent
-                    ? 'Weiterspielen'
-                    : 'Sofort abspielen'}
-              </span>
-            </Button>
-            {heroTrack.albumId ? (
-              <Button
-                variant="secondary"
+                tint={heroTint}
+                size="lg"
+                className="w-24 h-24 sm:w-36 sm:h-36 rounded-2xl shadow-[0_20px_48px_rgba(0,0,0,0.65)] ring-1 ring-white/20 shrink-0"
+              />
+              <div className="space-y-1.5 sm:space-y-2 min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center rounded-full bg-white/[0.12] backdrop-blur-md border border-white/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.08em] text-white/90">
+                    Heute im Fokus
+                  </span>
+                  {(() => {
+                    const badge = formatTrackHiResBadge(heroTrack);
+                    if (!badge) return null;
+                    const hiRes = isTrackHiRes(heroTrack);
+                    return (
+                      <span
+                        className={`inline-flex items-center rounded-full backdrop-blur-md px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.06em] ${
+                          hiRes
+                            ? 'bg-brand/25 border border-brand/45 text-white'
+                            : 'bg-white/[0.1] border border-white/15 text-white/80'
+                        }`}
+                      >
+                        {badge}
+                      </span>
+                    );
+                  })()}
+                </div>
+
+                <h2 className="text-xl sm:text-[32px] font-extrabold tracking-tight leading-[1.08] text-white truncate">
+                  {heroTrack.title}
+                </h2>
+                <p className="text-sm sm:text-[15px] text-white/75 font-medium truncate">
+                  {localizeCatalogLabel(
+                    heroMeta?.artistCredit ?? 'Sonora Künstler',
+                  )}{' '}
+                  · {localizeCatalogLabel(heroMeta?.albumTitle ?? 'Album')}
+                </p>
+
+                {heroTrack.albumId ? (
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (heroTrack.albumId) {
+                          props.onSelectAlbum(heroTrack.albumId);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.12] hover:bg-white/[0.2] border border-white/15 backdrop-blur-md px-3.5 py-1.5 text-xs font-semibold text-white transition-all active:scale-95 cursor-pointer"
+                    >
+                      Album öffnen
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-3 shrink-0">
+              <button
+                type="button"
+                aria-label={
+                  isHeroPlaying
+                    ? `${heroTrack.title} pausieren`
+                    : isHeroTrackCurrent
+                      ? `${heroTrack.title} weiterspielen`
+                      : `${heroTrack.title} sofort abspielen`
+                }
+                title={
+                  isHeroPlaying
+                    ? 'Pausieren'
+                    : isHeroTrackCurrent
+                      ? 'Weiterspielen'
+                      : 'Sofort abspielen'
+                }
                 onClick={() => {
-                  if (heroTrack.albumId) {
-                    props.onSelectAlbum(heroTrack.albumId);
+                  if (isHeroTrackCurrent) {
+                    player.togglePlayPause();
+                  } else {
+                    player.playTrack(heroTrack, heroMeta);
                   }
                 }}
+                className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-brand hover:bg-brand-hover text-white flex items-center justify-center shadow-[0_14px_34px_rgba(250,36,60,0.48)] hover:scale-105 active:scale-95 transition-all cursor-pointer"
               >
-                Album öffnen
-              </Button>
-            ) : null}
+                {isHeroPlaying ? (
+                  <PauseIcon className="w-6 h-6 shrink-0" />
+                ) : (
+                  <PlayIcon className="w-6 h-6 ml-0.5 shrink-0" />
+                )}
+              </button>
+            </div>
           </div>
         </section>
       ) : null}
@@ -508,12 +574,12 @@ export function HomeCatalogView(props: CatalogSharedProps) {
         </div>
       ) : null}
 
-      {/* SECTION 1: WEITERSPIELEN */}
+      {/* SECTION 1: WEITERSPIELEN (Compact Horizontal Liquid Glass Quick-Resume Pills) */}
       {resumeCards.length > 0 ? (
-        <section className="space-y-4">
+        <section className="space-y-3.5">
           <SectionHeader title="Weiterspielen" />
 
-          <div className="sn-grid-cards">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {resumeCards.map((card, cardIdx) => {
               const handleActivateCard = () => {
                 if (card.isActiveTrack) {
@@ -542,56 +608,60 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                       : `${card.track.title} weiterspielen`
                   }
                   onClick={handleActivateCard}
-                  className="sn-card-enter sn-card-interactive sn-cover-card group text-left"
+                  className={`sn-card-enter group flex items-center gap-3.5 rounded-[18px] p-2.5 pr-3.5 text-left border transition-all duration-200 cursor-pointer ${
+                    card.isActiveTrack
+                      ? 'bg-brand/[0.08] border-brand/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]'
+                      : 'bg-white/[0.04] hover:bg-white/[0.08] border-[var(--sn-border-subtle)] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+                  }`}
                 >
-                  <div className="sn-cover-frame w-full bg-studio-elevated">
-                    <Cover
-                      title={card.title}
-                      subtitle={card.subtitle}
-                      src={
-                        card.track.coverArtPath
-                          ? sonoraApi.getCoverUrl(
-                              card.track.albumId ?? card.track.id,
-                              '512',
-                            )
-                          : null
-                      }
-                      tint={card.tint}
-                      size="fill"
-                      className="rounded-none transition-transform duration-500 ease-out group-hover:scale-[1.03]"
-                    />
-
-                    <span
-                      aria-hidden="true"
-                      className={
-                        card.isActiveTrack
-                          ? 'sn-playing-glow absolute bottom-3 right-3 w-10 h-10 rounded-full bg-brand text-white flex items-center justify-center shadow-lg transition-all duration-300'
-                          : 'sn-hover-reveal absolute bottom-3 right-3 w-10 h-10 rounded-full bg-black/75 text-white flex items-center justify-center opacity-0 translate-y-1.5 group-hover:opacity-100 group-hover:translate-y-0 group-focus-visible:opacity-100 group-focus-visible:translate-y-0 transition-all duration-300 shadow-lg'
-                      }
-                    >
-                      {card.isPlayingNow ? (
-                        <PauseIcon className="w-4 h-4" />
-                      ) : (
-                        <PlayIcon className="w-4 h-4 ml-0.5" />
-                      )}
-                    </span>
-                  </div>
-
-                  {/* Leaf Progress Bar component isolating usePlayerTime() */}
-                  <ResumeProgressBar
-                    isActiveTrack={card.isActiveTrack}
-                    storedPct={card.storedPct}
+                  <Cover
+                    title={card.title}
+                    subtitle={card.subtitle}
+                    src={
+                      card.track.coverArtPath
+                        ? sonoraApi.getCoverUrl(
+                            card.track.albumId ?? card.track.id,
+                            '256',
+                          )
+                        : null
+                    }
+                    tint={card.tint}
+                    size="sm"
+                    className="w-12 h-12 rounded-xl shadow-md shrink-0 transition-transform duration-300 group-hover:scale-[1.03]"
                   />
 
-                  <div className="min-w-0">
-                    <h3 className="sn-text-primary font-medium text-[14px] leading-snug truncate">
-                      {card.track.title}
-                    </h3>
-                    <p className="sn-text-muted text-[13px] truncate">
-                      {card.subtitle}
-                      {card.remainingLabel ? ` · ${card.remainingLabel}` : ''}
-                    </p>
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="min-w-0">
+                      <h3 className="sn-text-primary font-semibold text-[13.5px] leading-tight truncate">
+                        {card.track.title}
+                      </h3>
+                      <p className="sn-text-muted text-[11.5px] leading-tight truncate mt-0.5">
+                        {card.subtitle}
+                        {card.remainingLabel ? ` · ${card.remainingLabel}` : ''}
+                      </p>
+                    </div>
+
+                    {/* Leaf Progress Bar component isolating usePlayerTime() */}
+                    <ResumeProgressBar
+                      isActiveTrack={card.isActiveTrack}
+                      storedPct={card.storedPct}
+                    />
                   </div>
+
+                  <span
+                    aria-hidden="true"
+                    className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-all duration-200 ${
+                      card.isActiveTrack
+                        ? 'bg-brand text-white shadow-md'
+                        : 'bg-white/[0.07] text-[var(--sn-text-secondary)] group-hover:bg-brand group-hover:text-white'
+                    }`}
+                  >
+                    {card.isPlayingNow ? (
+                      <PauseIcon className="w-3.5 h-3.5" />
+                    ) : (
+                      <PlayIcon className="w-3.5 h-3.5 ml-0.5" />
+                    )}
+                  </span>
                 </button>
               );
             })}

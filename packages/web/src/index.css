@@ -132,7 +132,7 @@
     .bg-black\/60,
     .sn-btn-primary,
     .sn-btn-danger,
-    .sn-sidebar-active-pill,
+    .sn-hero-editorial,
     .sn-cover-fallback
   ) {
   --color-white: #ffffff;
@@ -372,7 +372,7 @@ body {
 
 @media (min-width: 1024px) {
   .sn-main-scroll {
-    padding-bottom: calc(6.5rem + var(--sn-safe-bottom));
+    padding-bottom: calc(7.5rem + var(--sn-safe-bottom));
   }
 }
 
@@ -843,24 +843,39 @@ input[type='checkbox']:focus-visible,
 
 @media (min-width: 1024px) {
   .sn-mini-player {
-    left: 0;
-    right: 0;
-    bottom: 0;
+    left: var(--sn-desktop-stage-left, 17.75rem);
+    right: 1.5rem;
+    bottom: 0.85rem;
     z-index: 50;
-    min-height: calc(5rem + var(--sn-safe-bottom));
-    padding-bottom: var(--sn-safe-bottom);
-    background-color: rgba(20, 20, 24, 0.78);
-    border: 0;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 0;
-    box-shadow: none;
+    min-height: 4.5rem;
+    padding-bottom: 0;
+    background: linear-gradient(
+      180deg,
+      rgba(34, 34, 42, 0.72) 0%,
+      rgba(20, 20, 26, 0.84) 100%
+    );
+    backdrop-filter: blur(40px) saturate(210%);
+    -webkit-backdrop-filter: blur(40px) saturate(210%);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 1.375rem;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.2),
+      0 20px 44px rgba(0, 0, 0, 0.58);
     overflow: visible;
+    transition: left 300ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 }
 
 [data-theme='light'] .sn-mini-player {
-  background-color: rgba(255, 255, 255, 0.92);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.88) 0%,
+    rgba(245, 245, 248, 0.94) 100%
+  );
   border-color: rgba(0, 0, 0, 0.1);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 14px 36px rgba(0, 0, 0, 0.12);
 }
 
 .sn-sheet-backdrop {
@@ -1139,34 +1154,45 @@ input[type='checkbox']:focus-visible,
 .sn-sidebar-luxury {
   background: linear-gradient(
     180deg,
-    rgba(22, 22, 27, 0.88) 0%,
-    rgba(13, 13, 16, 0.92) 100%
+    rgba(30, 30, 36, 0.72) 0%,
+    rgba(16, 16, 20, 0.84) 100%
   );
-  backdrop-filter: blur(24px) saturate(185%);
-  -webkit-backdrop-filter: blur(24px) saturate(185%);
+  backdrop-filter: blur(36px) saturate(210%);
+  -webkit-backdrop-filter: blur(36px) saturate(210%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow:
-    inset -1px 0 0 rgba(255, 255, 255, 0.06),
-    12px 0 40px -16px rgba(0, 0, 0, 0.55);
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 24px 56px -12px rgba(0, 0, 0, 0.65);
 }
 
 [data-theme='light'] .sn-sidebar-luxury {
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.9) 0%,
-    rgba(245, 245, 248, 0.94) 100%
+    rgba(255, 255, 255, 0.84) 0%,
+    rgba(244, 244, 248, 0.9) 100%
   );
+  border: 1px solid rgba(0, 0, 0, 0.08);
   box-shadow:
-    inset -1px 0 0 rgba(0, 0, 0, 0.07),
-    8px 0 32px -12px rgba(0, 0, 0, 0.06);
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 16px 38px -10px rgba(0, 0, 0, 0.1);
 }
 
 .sn-sidebar-active-pill {
-  background: linear-gradient(135deg, #fa243c 0%, #e01b32 55%, #c8142b 100%);
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(255, 255, 255, 0.07) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.18);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.32),
-    0 8px 22px -4px rgba(250, 36, 60, 0.48),
-    0 2px 6px rgba(0, 0, 0, 0.3);
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 4px 16px rgba(0, 0, 0, 0.35);
+}
+
+[data-theme='light'] .sn-sidebar-active-pill {
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.08);
 }
 
 .sn-topbar-luxury {
@@ -1174,25 +1200,21 @@ input[type='checkbox']:focus-visible,
   padding-top: var(--sn-safe-top);
   background: linear-gradient(
     180deg,
-    rgba(18, 18, 22, 0.84) 0%,
-    rgba(14, 14, 18, 0.76) 100%
+    rgba(0, 0, 0, 0.78) 0%,
+    rgba(0, 0, 0, 0.38) 70%,
+    rgba(0, 0, 0, 0) 100%
   );
-  backdrop-filter: blur(24px) saturate(185%);
-  -webkit-backdrop-filter: blur(24px) saturate(185%);
-  box-shadow:
-    inset 0 -1px 0 rgba(255, 255, 255, 0.06),
-    0 8px 32px -12px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(18px) saturate(180%);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
 }
 
 [data-theme='light'] .sn-topbar-luxury {
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.86) 0%,
-    rgba(248, 248, 250, 0.78) 100%
+    rgba(245, 245, 247, 0.88) 0%,
+    rgba(245, 245, 247, 0.5) 70%,
+    rgba(245, 245, 247, 0) 100%
   );
-  box-shadow:
-    inset 0 -1px 0 rgba(0, 0, 0, 0.07),
-    0 8px 28px -12px rgba(0, 0, 0, 0.06);
 }
 
 .sn-topbar-dock {
@@ -1860,12 +1882,14 @@ input[type='range'].sn-glass-range::-moz-range-thumb {
   --color-brand-soft: rgba(212, 175, 55, 0.16);
   --color-brand-border: rgba(212, 175, 55, 0.4);
 }
-[data-device-theme='devialet'] .sn-tab-lens {
+[data-device-theme='devialet'] .sn-tab-lens,
+[data-device-theme='devialet'] .sn-sidebar-active-pill {
   background: linear-gradient(
     180deg,
     rgba(212, 175, 55, 0.24),
     rgba(212, 175, 55, 0.08)
   );
+  border-color: rgba(212, 175, 55, 0.34);
   box-shadow:
     inset 0 1px 0 rgba(212, 175, 55, 0.42),
     0 2px 10px rgba(0, 0, 0, 0.35);
@@ -1882,12 +1906,14 @@ input[type='range'].sn-glass-range::-moz-range-thumb {
   --color-brand-soft: rgba(245, 158, 11, 0.16);
   --color-brand-border: rgba(245, 158, 11, 0.4);
 }
-[data-device-theme='yamaha'] .sn-tab-lens {
+[data-device-theme='yamaha'] .sn-tab-lens,
+[data-device-theme='yamaha'] .sn-sidebar-active-pill {
   background: linear-gradient(
     180deg,
     rgba(245, 158, 11, 0.24),
     rgba(245, 158, 11, 0.08)
   );
+  border-color: rgba(245, 158, 11, 0.34);
   box-shadow:
     inset 0 1px 0 rgba(245, 158, 11, 0.45),
     0 2px 10px rgba(0, 0, 0, 0.35);
@@ -1904,12 +1930,14 @@ input[type='range'].sn-glass-range::-moz-range-thumb {
   --color-brand-soft: rgba(227, 6, 19, 0.18);
   --color-brand-border: rgba(227, 6, 19, 0.42);
 }
-[data-device-theme='teufel'] .sn-tab-lens {
+[data-device-theme='teufel'] .sn-tab-lens,
+[data-device-theme='teufel'] .sn-sidebar-active-pill {
   background: linear-gradient(
     180deg,
     rgba(227, 6, 19, 0.28),
     rgba(227, 6, 19, 0.1)
   );
+  border-color: rgba(255, 90, 100, 0.34);
   box-shadow:
     inset 0 1px 0 rgba(255, 90, 100, 0.45),
     0 2px 10px rgba(0, 0, 0, 0.35);

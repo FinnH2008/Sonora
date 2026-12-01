@@ -1453,4 +1453,92 @@ describe('@sonora/web api client, design system & playback engine', () => {
       'https://sonora.example.ts.net/api/v1/playlists/pl-3/download?apiKey=son_key_abc',
     );
   });
+
+  it('renders floating iOS 26 Liquid Glass desktop StudioSidebar with frosted active lens, ⌘K trigger, and user profile footer', async () => {
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { StudioSidebar, StudioTopbar } =
+      await import('../features/shell/StudioShellChrome.js');
+    const mockUser = {
+      id: 'u-desktop',
+      username: 'finn',
+      roleName: 'admin' as const,
+      libraryAccessMode: 'all' as const,
+      isActive: true,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+
+    const sidebarHtml = renderToStaticMarkup(
+      createElement(StudioSidebar, {
+        brandName: 'Sonora',
+        user: mockUser,
+        isCollapsed: false,
+        onToggleCollapse: () => {},
+        activeNav: 'overview',
+        onNavigate: () => {},
+        onOpenCommandPalette: () => {},
+        discoverNavItems: [
+          {
+            id: 'overview',
+            label: 'Start',
+            icon: () => createElement('span', null, 'icon'),
+          },
+        ],
+        libraryNavItems: [
+          {
+            id: 'albums',
+            label: 'Alben',
+            badge: '12',
+            icon: () => createElement('span', null, 'icon'),
+          },
+        ],
+        studioLiveNavItems: [],
+        tracksCount: 42,
+        albumsCount: 12,
+        artistsCount: 8,
+      }),
+    );
+
+    expect(sidebarHtml).toContain('rounded-[26px]');
+    expect(sidebarHtml).toContain('left-3 top-3 bottom-3');
+    expect(sidebarHtml).toContain('sn-sidebar-active-pill');
+    expect(sidebarHtml).toContain('text-brand font-semibold');
+    expect(sidebarHtml).toContain('⌘K');
+    expect(sidebarHtml).toContain('finn');
+    expect(sidebarHtml).toContain('12 Alben');
+
+    const topbarHtml = renderToStaticMarkup(
+      createElement(StudioTopbar, {
+        brandName: 'Sonora',
+        user: mockUser,
+        isAdmin: true,
+        isSidebarCollapsed: false,
+        activeNav: 'overview',
+        breadcrumb: {
+          category: 'Entdecken',
+          sectionLabel: 'Start',
+          detailLabel: null,
+        },
+        historyIdx: 0,
+        historyLength: 1,
+        onHistoryBack: () => {},
+        onHistoryForward: () => {},
+        onNavigate: () => {},
+        onClearDetailSelection: () => {},
+        onOpenCommandPalette: () => {},
+        onOpenShortcutsHelp: () => {},
+        theme: 'dark',
+        onToggleTheme: () => {},
+        profileMenuRef: { current: null },
+        profileMenuOpen: false,
+        onToggleProfileMenu: () => {},
+        onCloseProfileMenu: () => {},
+        isSyncingLibrary: false,
+        onQuickSync: () => {},
+        onLogout: () => {},
+      }),
+    );
+    expect(topbarHtml).toContain('lg:left-[284px]');
+  });
 });

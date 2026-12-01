@@ -30,6 +30,7 @@ export interface StudioNavDescriptor {
 
 export interface StudioSidebarProps {
   brandName: string;
+  user?: PublicUserDto | undefined;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
   activeNav: StudioNavSection;
@@ -45,6 +46,7 @@ export interface StudioSidebarProps {
 
 export function StudioSidebar({
   brandName,
+  user,
   isCollapsed,
   onToggleCollapse,
   activeNav,
@@ -57,6 +59,8 @@ export function StudioSidebar({
   albumsCount,
   artistsCount,
 }: StudioSidebarProps) {
+  const userInitials = user ? user.username.slice(0, 2).toUpperCase() : 'SN';
+
   function renderSidebarNavButton(item: StudioNavDescriptor) {
     const isActive = activeNav === item.id;
 
@@ -74,9 +78,9 @@ export function StudioSidebar({
           isCollapsed
             ? 'justify-center px-2 py-2.5'
             : 'justify-between px-3 py-2.5'
-        } rounded-xl text-[13px] cursor-pointer group select-none ${
+        } rounded-[14px] text-[13px] cursor-pointer group select-none ${
           isActive
-            ? 'text-[var(--sn-accent-contrast)] font-semibold'
+            ? 'text-brand font-semibold'
             : 'text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] hover:bg-white/[0.06] font-medium'
         }`}
       >
@@ -84,7 +88,7 @@ export function StudioSidebar({
           <motion.span
             layoutId="sn-sidebar-active-pill"
             aria-hidden="true"
-            className="sn-sidebar-active-pill pointer-events-none absolute inset-0 rounded-xl"
+            className="sn-sidebar-active-pill pointer-events-none absolute inset-0 rounded-[14px]"
             transition={{
               type: 'spring',
               stiffness: 380,
@@ -109,14 +113,10 @@ export function StudioSidebar({
           <span
             className={`relative z-10 sn-tabular shrink-0 ${
               item.isAccentBadge
-                ? `rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
-                    isActive
-                      ? 'bg-white/20 text-[var(--sn-accent-contrast)]'
-                      : 'bg-brand/20 text-brand'
-                  }`
+                ? 'rounded-md px-1.5 py-0.5 text-[10px] font-bold bg-brand/15 text-brand'
                 : `text-[11px] ${
                     isActive
-                      ? 'text-[var(--sn-accent-contrast)]/85'
+                      ? 'text-brand/85 font-semibold'
                       : 'text-studio-muted'
                   }`
             }`}
@@ -132,19 +132,19 @@ export function StudioSidebar({
     <motion.aside
       aria-label="Studio-Seitenleiste"
       initial={false}
-      animate={{ width: isCollapsed ? 80 : 264 }}
+      animate={{ width: isCollapsed ? 76 : 256 }}
       transition={{
         type: 'spring',
         stiffness: 360,
         damping: 34,
         mass: 0.85,
       }}
-      className="sn-sidebar-luxury fixed left-0 top-0 bottom-20 z-40 hidden lg:flex flex-col justify-between py-4 px-3 select-none overflow-y-auto overflow-x-hidden"
+      className="sn-sidebar-luxury fixed left-3 top-3 bottom-3 z-40 hidden lg:flex flex-col justify-between rounded-[26px] py-4 px-3 select-none overflow-y-auto overflow-x-hidden"
     >
       <div className="space-y-4">
         <div
           className={`flex items-center ${
-            isCollapsed ? 'justify-center' : 'justify-between px-1.5'
+            isCollapsed ? 'justify-center' : 'justify-between gap-2 px-1'
           } pt-0.5`}
         >
           <button
@@ -153,7 +153,7 @@ export function StudioSidebar({
               onNavigate('overview');
             }}
             title={brandName}
-            className="group flex items-center gap-3 py-1 cursor-pointer text-left min-w-0"
+            className="group flex items-center gap-2.5 py-1 cursor-pointer text-left min-w-0"
           >
             <div className="relative shrink-0">
               <img
@@ -168,7 +168,7 @@ export function StudioSidebar({
             </div>
             {!isCollapsed ? (
               <div className="min-w-0">
-                <span className="block font-bold text-[16px] leading-tight tracking-tight text-[var(--sn-text-primary)] truncate">
+                <span className="block font-bold text-[15px] leading-tight tracking-tight text-[var(--sn-text-primary)] truncate">
                   {brandName}
                 </span>
                 <span className="block text-[10px] font-medium tracking-wide text-studio-muted/85 truncate">
@@ -179,33 +179,54 @@ export function StudioSidebar({
           </button>
 
           {!isCollapsed ? (
-            <button
-              type="button"
-              onClick={onToggleCollapse}
-              aria-label="Seitenleiste einklappen"
-              title="Seitenleiste einklappen (⌘B)"
-              className="p-1.5 rounded-lg text-studio-muted hover:text-[var(--sn-text-primary)] hover:bg-white/[0.07] active:scale-95 transition-all cursor-pointer shrink-0"
-            >
-              <svg
-                className="w-4 h-4"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={onOpenCommandPalette}
+                aria-label="Befehlspalette öffnen (⌘K)"
+                title="Schnellsuche, Klangprofile & Befehle (⌘K)"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-[var(--sn-border-subtle)] text-[10px] font-mono font-semibold text-studio-muted hover:text-[var(--sn-text-primary)] active:scale-95 transition-all cursor-pointer"
               >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="2"
-                  d="M11 19l-7-7 7-7m8 14l-7-7 7-7"
-                />
-              </svg>
-            </button>
+                <SearchIcon className="w-3 h-3 text-studio-muted" />
+                <span>⌘K</span>
+              </button>
+              <button
+                type="button"
+                onClick={onToggleCollapse}
+                aria-label="Seitenleiste einklappen"
+                title="Seitenleiste einklappen (⌘B)"
+                className="p-1.5 rounded-lg text-studio-muted hover:text-[var(--sn-text-primary)] hover:bg-white/[0.07] active:scale-95 transition-all cursor-pointer shrink-0"
+              >
+                <svg
+                  className="w-4 h-4"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth="2"
+                    d="M11 19l-7-7 7-7m8 14l-7-7 7-7"
+                  />
+                </svg>
+              </button>
+            </div>
           ) : null}
         </div>
 
         {isCollapsed ? (
-          <div className="flex flex-col items-center gap-2">
+          <div className="flex flex-col items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onOpenCommandPalette}
+              aria-label="Befehlspalette öffnen (⌘K)"
+              title="Schnellsuche & Befehle (⌘K)"
+              className="p-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.11] border border-[var(--sn-border-subtle)] text-studio-muted hover:text-[var(--sn-text-primary)] active:scale-95 transition-all cursor-pointer"
+            >
+              <SearchIcon className="w-3.5 h-3.5" />
+            </button>
             <button
               type="button"
               onClick={onToggleCollapse}
@@ -229,31 +250,13 @@ export function StudioSidebar({
               </svg>
             </button>
           </div>
-        ) : (
-          <div className="px-0.5">
-            <button
-              type="button"
-              onClick={onOpenCommandPalette}
-              aria-label="Befehlspalette öffnen (⌘K)"
-              title="Schnellsuche, Klangprofile & Befehle (⌘K)"
-              className="w-full flex items-center justify-between gap-2 px-3 py-2 bg-white/[0.055] hover:bg-white/[0.09] border border-[var(--sn-border-subtle)] hover:border-brand/45 rounded-xl text-[13px] text-[var(--sn-text-muted)] hover:text-[var(--sn-text-primary)] transition-all duration-200 cursor-pointer"
-            >
-              <span className="flex items-center gap-2.5 min-w-0">
-                <SearchIcon className="w-3.5 h-3.5 text-brand shrink-0" />
-                <span className="truncate">Schnellsuche &amp; Befehle…</span>
-              </span>
-              <kbd className="shrink-0 px-1.5 py-0.5 text-[10px] font-mono font-medium text-studio-muted bg-white/[0.06] border border-[var(--sn-border-subtle)] rounded-md">
-                ⌘K
-              </kbd>
-            </button>
-          </div>
-        )}
+        ) : null}
 
         <nav className="space-y-4 pt-1" aria-label="Hauptbereiche">
           <div className="space-y-0.5">
             {!isCollapsed ? (
               <div className="pb-1 px-3 flex items-center justify-between">
-                <span className="text-[10px] font-semibold tracking-wider text-studio-muted/75">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-studio-muted/70">
                   Entdecken
                 </span>
               </div>
@@ -264,7 +267,7 @@ export function StudioSidebar({
           <div className="space-y-0.5">
             {!isCollapsed ? (
               <div className="pt-1 pb-1 px-3 flex items-center justify-between">
-                <span className="text-[10px] font-semibold tracking-wider text-studio-muted/75">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-studio-muted/70">
                   Mediathek
                 </span>
               </div>
@@ -277,7 +280,7 @@ export function StudioSidebar({
           <div className="space-y-0.5">
             {!isCollapsed ? (
               <div className="pt-1 pb-1 px-3">
-                <span className="text-[10px] font-semibold tracking-wider text-studio-muted/75">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-studio-muted/70">
                   Live &amp; Studio
                 </span>
               </div>
@@ -289,19 +292,58 @@ export function StudioSidebar({
         </nav>
       </div>
 
-      {!isCollapsed ? (
-        <div className="pt-3 mt-3 border-t border-[var(--sn-border-subtle)]">
-          <div className="rounded-2xl bg-white/[0.035] border border-[var(--sn-border-subtle)] p-2.5">
-            <p className="text-[11px] font-semibold text-[var(--sn-text-primary)] truncate">
-              Studio-Katalog
-            </p>
-            <p className="sn-tabular text-[10px] text-studio-muted truncate">
-              {String(albumsCount)} Alben · {String(artistsCount)} Künstler ·{' '}
-              {String(tracksCount)} Titel
-            </p>
-          </div>
-        </div>
-      ) : null}
+      <div className="pt-3 mt-3 border-t border-[var(--sn-border-subtle)]">
+        {!isCollapsed ? (
+          user ? (
+            <button
+              type="button"
+              onClick={() => {
+                onNavigate('account');
+              }}
+              className={`w-full text-left rounded-[18px] p-2.5 border transition-all duration-200 cursor-pointer flex items-center gap-2.5 ${
+                activeNav === 'account'
+                  ? 'sn-sidebar-active-pill'
+                  : 'bg-white/[0.04] hover:bg-white/[0.08] border-[var(--sn-border-subtle)]'
+              }`}
+            >
+              <span className="w-8 h-8 rounded-full bg-brand/15 border border-brand/30 text-brand text-[11px] font-bold flex items-center justify-center shrink-0">
+                {userInitials}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-[12px] font-semibold text-[var(--sn-text-primary)] truncate">
+                  {user.username}
+                </p>
+                <p className="sn-tabular text-[10px] text-studio-muted truncate">
+                  {String(albumsCount)} Alben · {String(artistsCount)} Künstler
+                  · {String(tracksCount)} Titel
+                </p>
+              </div>
+            </button>
+          ) : (
+            <div className="rounded-[18px] bg-white/[0.04] border border-[var(--sn-border-subtle)] p-2.5">
+              <p className="text-[11px] font-semibold text-[var(--sn-text-primary)] truncate">
+                Studio-Katalog
+              </p>
+              <p className="sn-tabular text-[10px] text-studio-muted truncate">
+                {String(albumsCount)} Alben · {String(artistsCount)} Künstler ·{' '}
+                {String(tracksCount)} Titel
+              </p>
+            </div>
+          )
+        ) : user ? (
+          <button
+            type="button"
+            onClick={() => {
+              onNavigate('account');
+            }}
+            title={`${user.username} · Konto & Einstellungen`}
+            aria-label="Konto & Einstellungen"
+            className="mx-auto w-9 h-9 rounded-full bg-brand/15 border border-brand/30 text-brand text-[11px] font-bold flex items-center justify-center hover:bg-brand/25 transition-colors cursor-pointer"
+          >
+            {userInitials}
+          </button>
+        ) : null}
+      </div>
     </motion.aside>
   );
 }
@@ -385,7 +427,7 @@ export function StudioTopbar({
   return (
     <header
       className={`sn-topbar-luxury fixed top-0 left-0 ${
-        isSidebarCollapsed ? 'lg:left-20' : 'lg:left-[264px]'
+        isSidebarCollapsed ? 'lg:left-[100px]' : 'lg:left-[284px]'
       } right-0 ${
         profileMenuOpen ? 'z-[55]' : 'z-30'
       } px-3 sm:px-8 flex items-center justify-between gap-2 sm:gap-3 transition-[left] duration-300 ease-out`}
