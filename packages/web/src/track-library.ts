@@ -16,7 +16,7 @@ const collator = new Intl.Collator(undefined, {
 });
 
 export type TrackQualityFilter =
-  'all' | 'lossless' | 'hires' | 'favorites' | 'offline';
+  'all' | 'hires' | 'lossless' | 'lossy' | 'favorites' | 'offline';
 
 export function normalizeSearchText(value: string): string {
   return value
@@ -45,6 +45,10 @@ export function isTrackLossless(track: Track): boolean {
   );
 }
 
+export function isTrackLossy(track: Track): boolean {
+  return !isTrackLossless(track);
+}
+
 export function isTrackHiResQuality(track: Track): boolean {
   return (
     isTrackDsdContainer(track) ||
@@ -67,7 +71,11 @@ export function filterTracks(
   return tracks.filter((track) => {
     const m = meta[track.id];
     const qualityTags: string[] = [];
-    if (isTrackLossless(track)) qualityTags.push('lossless');
+    if (isTrackLossless(track)) {
+      qualityTags.push('lossless');
+    } else {
+      qualityTags.push('lossy', 'komprimiert');
+    }
     if (isTrackHiResQuality(track)) qualityTags.push('hires', 'hi-res');
     if (isTrackDsdContainer(track)) qualityTags.push('dsd', 'dsf', 'dff');
     const haystack = normalizeSearchText(

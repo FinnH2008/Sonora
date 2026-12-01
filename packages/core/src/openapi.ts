@@ -29,6 +29,11 @@ const CODEC_FILTER_SCHEMA = {
   enum: ['flac', 'mp3', 'aac', 'vorbis', 'opus', 'wav'],
 } as const;
 
+const QUALITY_FILTER_SCHEMA = {
+  type: 'string',
+  enum: ['hires', 'lossless', 'lossy'],
+} as const;
+
 export function buildOpenApiV1Spec(
   appName: string = DEFAULT_APP_NAME,
 ): OpenApiSpec {
@@ -555,6 +560,7 @@ export function buildOpenApiV1Spec(
             { name: 'libraryId', in: 'query', schema: { type: 'string' } },
             { name: 'q', in: 'query', schema: { type: 'string' } },
             { name: 'codec', in: 'query', schema: CODEC_FILTER_SCHEMA },
+            { name: 'quality', in: 'query', schema: QUALITY_FILTER_SCHEMA },
             {
               name: 'sortBy',
               in: 'query',
@@ -704,6 +710,7 @@ export function buildOpenApiV1Spec(
               },
             },
             { name: 'codec', in: 'query', schema: CODEC_FILTER_SCHEMA },
+            { name: 'quality', in: 'query', schema: QUALITY_FILTER_SCHEMA },
             { name: 'isCompilation', in: 'query', schema: { type: 'boolean' } },
             {
               name: 'sortBy',
@@ -810,6 +817,7 @@ export function buildOpenApiV1Spec(
             { name: 'genreId', in: 'query', schema: { type: 'string' } },
             { name: 'q', in: 'query', schema: { type: 'string' } },
             { name: 'codec', in: 'query', schema: CODEC_FILTER_SCHEMA },
+            { name: 'quality', in: 'query', schema: QUALITY_FILTER_SCHEMA },
             {
               name: 'sortBy',
               in: 'query',

@@ -1,4 +1,4 @@
-import type { GenreSummary, Track } from '@sonora/core';
+import type { AudioQualityFilter, GenreSummary, Track } from '@sonora/core';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { sonoraApi } from '../../client.js';
@@ -29,11 +29,26 @@ import {
   loadRecentSearches,
   removeRecentSearch,
 } from '../../prefs.js';
+import {
+  isTrackHiResQuality,
+  isTrackLossless,
+  isTrackLossy,
+} from '../../track-library.js';
 import { localizeCatalogLabel } from '../../utils/i18n.js';
 import type { CatalogSharedProps } from './catalogTypes.js';
 import { useCatalogLookup } from './useCatalogLookup.js';
 
 type SearchResultTab = 'all' | 'tracks' | 'albums' | 'artists';
+
+const SEARCH_QUALITY_FILTERS: ReadonlyArray<{
+  id: '' | AudioQualityFilter;
+  label: string;
+}> = [
+  { id: '', label: 'Alle Qualitäten' },
+  { id: 'hires', label: 'Hi-Res' },
+  { id: 'lossless', label: 'Lossless' },
+  { id: 'lossy', label: 'Komprimiert' },
+];
 
 export function SearchCatalogView(
   props: CatalogSharedProps & {
@@ -49,6 +64,9 @@ export function SearchCatalogView(
   const [localQuery, setLocalQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [resultTab, setResultTab] = useState<SearchResultTab>('all');
+  const [qualityFilter, setQualityFilter] = useState<'' | AudioQualityFilter>(
+    '',
+  );
   const [recentSearches, setRecentSearches] = useState<string[]>(() =>
     loadRecentSearches(),
   );
@@ -381,74 +399,123 @@ export function SearchCatalogView(
               ]}
             />
 
-            {resultTab === 'all' || resultTab === 'tracks' ? (
-              <section className="space-y-3">
-                <h2 className="sn-headline">
-                  Gefundene Titel ({String(results.tracks.length)})
-                </h2>
-                {results.tracks.length === 0 ? (
-                  <p className="sn-text-muted text-xs">
-                    Keine passenden Titel.
-                  </p>
-                ) : (
-                  <List ariaLabel="Gefundene Titel">
-                    {results.tracks.map((track, idx) => (
-                      <TrackRow
-                        key={track.id}
-                        index={idx + 1}
-                        title={track.title}
-                        artist={localizeCatalogLabel(
-                          metaByTrackId[track.id]?.artistCredit ??
-                            'Sonora Künstler',
-                        )}
-                        album={
-                          metaByTrackId[track.id]?.albumTitle
-                            ? localizeCatalogLabel(
-                                metaByTrackId[track.id]?.albumTitle ?? '',
-                              )
-                            : undefined
-                        }
-                        coverSrc={
-                          track.coverArtPath
-                            ? sonoraApi.getCoverUrl(
-                                track.albumId ?? track.id,
-                                '128',
-                              )
-                            : null
-                        }
-                        durationSeconds={Math.max(
-                          1,
-                          Math.round(track.durationMs / 1000),
-                        )}
-                        codec={track.codec}
-                        sampleRateHz={track.sampleRateHz}
-                        bitsPerSample={track.bitsPerSample}
-                        showInlineQualityBadge={false}
-                        showFormatChip={false}
-                        isPlaying={player.currentItem?.track.id === track.id}
-                        isFavorite={props.favoriteTrackIds.has(track.id)}
-                        onPlay={() => {
-                          player.playTrackList(
-                            results.tracks,
-                            idx,
-                            metaByTrackId,
-                          );
-                        }}
-                        onToggleFavorite={() => {
-                          props.onToggleFavorite('track', track.id);
-                        }}
-                        onAddToQueue={() => {
-                          player.enqueue(track, metaByTrackId[track.id]);
-                        }}
-                        onOpenMenu={() => {
-                          setActionTrack(track);
-                        }}
-                      />
-                    ))}
-                  </List>
-                )}
-              </section>
-            ) : null}
+            {resultTab === 'all' || resultTab === 'tracks'
+              ? (() => {
+                  const filteredSearchTracks = results.tracks.filter(
+                    (track) => {
+                      if (qualityFilter === 'hires')
+                        return isTrackHiResQuality(track);
+                      if (qualityFilter === 'lossless')
+                        return isTrackLossless(track);
+                      if (qualityFilter === 'lossy') return isTrackLossy(track);
+                      return true;
+                    },
+                  );
+                  return (
+                    <section className="space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h2 className="sn-headline">
+                          Gefundene Titel ({String(filteredSearchTracks.length)}
+                          )
+                        </h2>
+                        {results.tracks.length > 0 ? (
+                          <div
+                            className="flex flex-wrap items-center gap-1.5"
+                            role="group"
+                            aria-label="Suchergebnisse nach Audioqualität filtern"
+                          >
+                            {SEARCH_QUALITY_FILTERS.map((chip) => {
+                              const selected = qualityFilter === chip.id;
+                              return (
+                                <button
+                                  key={chip.id || 'all-search-quality'}
+                                  type="button"
+                                  aria-pressed={selected}
+                                  onClick={() => {
+                                    setQualityFilter(chip.id);
+                                  }}
+                                  className={`rounded-full px-3 py-1 text-[11.5px] font-semibold transition cursor-pointer ${
+                                    selected
+                                      ? 'bg-brand text-[var(--sn-accent-contrast)]'
+                                      : 'border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
+                                  }`}
+                                >
+                                  {chip.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : null}
+                      </div>
+                      {filteredSearchTracks.length === 0 ? (
+                        <p className="sn-text-muted text-xs">
+                          {qualityFilter
+                            ? 'Keine passenden Titel in dieser Audioqualität.'
+                            : 'Keine passenden Titel.'}
+                        </p>
+                      ) : (
+                        <List ariaLabel="Gefundene Titel">
+                          {filteredSearchTracks.map((track, idx) => (
+                            <TrackRow
+                              key={track.id}
+                              index={idx + 1}
+                              title={track.title}
+                              artist={localizeCatalogLabel(
+                                metaByTrackId[track.id]?.artistCredit ??
+                                  'Sonora Künstler',
+                              )}
+                              album={
+                                metaByTrackId[track.id]?.albumTitle
+                                  ? localizeCatalogLabel(
+                                      metaByTrackId[track.id]?.albumTitle ?? '',
+                                    )
+                                  : undefined
+                              }
+                              coverSrc={
+                                track.coverArtPath
+                                  ? sonoraApi.getCoverUrl(
+                                      track.albumId ?? track.id,
+                                      '128',
+                                    )
+                                  : null
+                              }
+                              durationSeconds={Math.max(
+                                1,
+                                Math.round(track.durationMs / 1000),
+                              )}
+                              codec={track.codec}
+                              sampleRateHz={track.sampleRateHz}
+                              bitsPerSample={track.bitsPerSample}
+                              showInlineQualityBadge={Boolean(qualityFilter)}
+                              showFormatChip={Boolean(qualityFilter)}
+                              isPlaying={
+                                player.currentItem?.track.id === track.id
+                              }
+                              isFavorite={props.favoriteTrackIds.has(track.id)}
+                              onPlay={() => {
+                                player.playTrackList(
+                                  filteredSearchTracks,
+                                  idx,
+                                  metaByTrackId,
+                                );
+                              }}
+                              onToggleFavorite={() => {
+                                props.onToggleFavorite('track', track.id);
+                              }}
+                              onAddToQueue={() => {
+                                player.enqueue(track, metaByTrackId[track.id]);
+                              }}
+                              onOpenMenu={() => {
+                                setActionTrack(track);
+                              }}
+                            />
+                          ))}
+                        </List>
+                      )}
+                    </section>
+                  );
+                })()
+              : null}
 
             {resultTab === 'all' || resultTab === 'albums' ? (
               <section className="space-y-3">

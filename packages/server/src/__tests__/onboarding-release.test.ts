@@ -540,9 +540,13 @@ describe('Phase 10 & 11: First-Run Onboarding E2E, Admin Area, Security Hardenin
 
     const readmeMd = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
     const expectedScreenshots = [
-      'docs/screenshots/onboarding-wizard.png',
-      'docs/screenshots/studio-player.png',
-      'docs/screenshots/admin-console.png',
+      'docs/screenshots/desktop-studio.png',
+      'docs/screenshots/mobile-home.png',
+      'docs/screenshots/mobile-player.png',
+      'docs/screenshots/mobile-dsp.png',
+      'docs/screenshots/mobile-party-qr.png',
+      'docs/screenshots/mobile-upnp-devialet.png',
+      'docs/screenshots/mobile-upnp-teufel.png',
     ];
     for (const screenshotRelPath of expectedScreenshots) {
       expect(readmeMd).toContain(screenshotRelPath);

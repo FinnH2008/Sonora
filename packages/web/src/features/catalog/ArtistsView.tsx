@@ -1,4 +1,9 @@
-import type { Album, Track } from '@sonora/core';
+import type {
+  Album,
+  AudioCodec,
+  AudioQualityFilter,
+  Track,
+} from '@sonora/core';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { sonoraApi } from '../../client.js';
@@ -35,6 +40,16 @@ import { fetchAllPaginated } from '../../utils/pagination.js';
 import type { CatalogSharedProps } from './catalogTypes.js';
 import { useCatalogLookup } from './useCatalogLookup.js';
 
+const ARTIST_QUALITY_FILTERS: ReadonlyArray<{
+  id: '' | AudioQualityFilter;
+  label: string;
+}> = [
+  { id: '', label: 'Alle Qualitäten' },
+  { id: 'hires', label: 'Hi-Res' },
+  { id: 'lossless', label: 'Lossless' },
+  { id: 'lossy', label: 'Komprimiert' },
+];
+
 export function ArtistsView(
   props: CatalogSharedProps & {
     selectedArtistId: string | null;
@@ -62,10 +77,21 @@ export function ArtistsView(
         ? 'recent'
         : 'alphabetical',
   );
+  const [selectedQuality, setSelectedQuality] = useState<
+    '' | AudioQualityFilter
+  >('');
+  const [selectedCodec, setSelectedCodec] = useState<'' | AudioCodec>('');
   const [actionTrack, setActionTrack] = useState<Track | null>(null);
   const [isLaunchingRadio, setIsLaunchingRadio] = useState(false);
   const [metadataTarget, setMetadataTarget] =
     useState<MetadataEditorTarget | null>(null);
+
+  const codecsQuery = useQuery({
+    queryKey: ['catalog', 'codecs', props.libraryId ?? 'all'],
+    queryFn: () => sonoraApi.listCodecs(props.libraryId),
+    staleTime: 60_000,
+  });
+  const availableCodecs = codecsQuery.data?.codecs ?? [];
 
   // Debounce artistSearch (250ms)
   useEffect(() => {
@@ -99,14 +125,22 @@ export function ArtistsView(
   }, [albums, tracks]);
 
   const isDefaultFilterState =
-    !debouncedArtistSearch && artistSortBy === 'alphabetical';
+    !debouncedArtistSearch &&
+    artistSortBy === 'alphabetical' &&
+    !selectedQuality &&
+    !selectedCodec;
 
   const filteredArtistsQuery = useQuery({
     queryKey: [
       'catalog',
       'artists',
       props.libraryId ?? 'all',
-      { q: debouncedArtistSearch, sortBy: artistSortBy },
+      {
+        q: debouncedArtistSearch,
+        sortBy: artistSortBy,
+        quality: selectedQuality || null,
+        codec: selectedCodec || null,
+      },
     ],
     queryFn: () =>
       fetchAllPaginated((cursor) =>
@@ -115,6 +149,8 @@ export function ArtistsView(
           cursor,
           libraryId: props.libraryId,
           q: debouncedArtistSearch || undefined,
+          quality: selectedQuality || undefined,
+          codec: selectedCodec || undefined,
           sortBy: artistSortBy,
         }),
       ),
@@ -595,6 +631,26 @@ export function ArtistsView(
               setArtistSearch(e.target.value);
             }}
           />
+          {availableCodecs.length > 0 ? (
+            <label className="flex flex-col gap-1 text-xs">
+              <span className="sn-text-secondary font-medium">Audio-Codec</span>
+              <select
+                aria-label="Künstler nach Audio-Codec filtern"
+                value={selectedCodec}
+                onChange={(e) => {
+                  setSelectedCodec(e.target.value as '' | AudioCodec);
+                }}
+                className="sn-input min-h-[2.5rem] text-sm"
+              >
+                <option value="">Alle Codecs</option>
+                {availableCodecs.map((c) => (
+                  <option key={c.codec} value={c.codec}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           <label className="flex flex-col gap-1 text-xs">
             <span className="sn-text-secondary font-medium">Sortierung</span>
             <select
@@ -613,6 +669,47 @@ export function ArtistsView(
             </select>
           </label>
         </div>
+      </div>
+
+      <div
+        className="flex flex-wrap items-center gap-1.5"
+        role="group"
+        aria-label="Künstler nach Audioqualität filtern"
+      >
+        {ARTIST_QUALITY_FILTERS.map((chip) => {
+          const selected = selectedQuality === chip.id;
+          return (
+            <button
+              key={chip.id || 'all-quality'}
+              type="button"
+              aria-pressed={selected}
+              onClick={() => {
+                setSelectedQuality(chip.id);
+              }}
+              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                selected
+                  ? 'bg-brand text-[var(--sn-accent-contrast)]'
+                  : 'border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
+              }`}
+            >
+              {chip.label}
+            </button>
+          );
+        })}
+        {selectedQuality || selectedCodec || debouncedArtistSearch ? (
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedQuality('');
+              setSelectedCodec('');
+              setArtistSearch('');
+              setDebouncedArtistSearch('');
+            }}
+            className="rounded-full px-3 py-1.5 text-xs font-semibold text-brand border border-brand/35 hover:bg-brand/10 transition cursor-pointer"
+          >
+            Zurücksetzen ×
+          </button>
+        ) : null}
       </div>
 
       {isErrorState ? (

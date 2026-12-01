@@ -1524,6 +1524,8 @@
           year: '2024',
           duration: '8:18',
           liked: true,
+          quality: 'hires',
+          formatLabel: 'FLAC 24/96',
           mesh1: '#9f1239',
           mesh2: '#4c1d95',
           mesh3: '#1e3a8a',
@@ -1536,6 +1538,8 @@
           year: '2023',
           duration: '3:28',
           liked: true,
+          quality: 'hires',
+          formatLabel: 'FLAC 24/96',
           mesh1: '#0e7490',
           mesh2: '#1e3a8a',
           mesh3: '#0f172a',
@@ -1548,6 +1552,8 @@
           year: '2022',
           duration: '5:52',
           liked: false,
+          quality: 'lossless',
+          formatLabel: 'FLAC 16/44',
           mesh1: '#b45309',
           mesh2: '#7c2d12',
           mesh3: '#292524',
@@ -1560,6 +1566,8 @@
           year: '2021',
           duration: '6:24',
           liked: true,
+          quality: 'lossy',
+          formatLabel: 'AAC 320k',
           mesh1: '#475569',
           mesh2: '#1e293b',
           mesh3: '#0f172a',
@@ -1601,6 +1609,7 @@
         playerTab: 'cover',
         speakerId: 'devialet',
         searchQuery: '',
+        qualityFilter: 'all',
         onlyFavorites: false,
         moreOpen: false,
         adaptiveDeviceUi: false,
@@ -3272,16 +3281,43 @@
             `;
           } else {
             const cols = state.device === 'desktop' ? 'grid-cols-4' : 'grid-cols-2';
+            const qf = state.qualityFilter || 'all';
+            const filteredAlbums = TRACKS.map((t, i) => ({ t, i })).filter(({ t }) => {
+              if (qf === 'hires') return t.quality === 'hires';
+              if (qf === 'lossless') return t.quality === 'hires' || t.quality === 'lossless';
+              if (qf === 'lossy') return t.quality === 'lossy';
+              return true;
+            });
             el.innerHTML = `
+              <div class="flex flex-wrap items-center gap-1.5 pb-1">
+                ${[
+                  ['all', 'Alle Qualitäten'],
+                  ['hires', 'Hi-Res'],
+                  ['lossless', 'Lossless'],
+                  ['lossy', 'Komprimiert'],
+                ]
+                  .map(
+                    ([id, label]) => `
+                  <button onclick="state.qualityFilter='${id}'; render()" class="px-3 py-1 rounded-full text-[11px] font-semibold transition active:scale-95 ${
+                    qf === id ? 'text-white' : 'liquid-glass-subtle'
+                  }" style="${qf === id ? 'background:var(--sn-accent)' : 'color:var(--sn-text-2)'}">${label}</button>`,
+                  )
+                  .join('')}
+              </div>
               <div class="grid ${cols} gap-x-4 gap-y-5 pt-1">
-                ${TRACKS.map(
-                  (t, i) => `
+                ${filteredAlbums
+                  .map(
+                    ({ t, i }) => `
                   <button onclick="openAlbumDetail(${i})" class="text-left active:scale-[0.98] transition">
-                    <div class="aspect-square rounded-[10px] overflow-hidden artwork-rim mb-2">${t.artSvg}</div>
+                    <div class="relative aspect-square rounded-[10px] overflow-hidden artwork-rim mb-2">
+                      ${t.artSvg}
+                      <span class="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded-md text-[9px] font-bold backdrop-blur-md" style="background:rgba(0,0,0,0.65); color:${t.quality === 'hires' ? '#fbbf24' : 'rgba(255,255,255,0.85)'}">${t.formatLabel}</span>
+                    </div>
                     <div class="text-[14px] font-medium leading-snug truncate">${t.album}</div>
                     <div class="text-[13px] truncate mt-0.5" style="color:var(--sn-text-2)">${t.artist}</div>
                   </button>`,
-                ).join('')}
+                  )
+                  .join('')}
               </div>
             `;
           }

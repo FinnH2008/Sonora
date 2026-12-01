@@ -16,6 +16,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Added `adaptiveDeviceUi` and customizable `swipeRightAction` / `swipeLeftAction` preferences in `prefs.ts` and `Konto & Einstellungen`.
   - Exposed auto-detected RFC-1918 LAN IPv4 `lanBaseUrl` on Jam/Party API responses so Party QR codes work for home Wi-Fi guests without Tailscale, and allowed direct RFC-1918 LAN HTTP requests strictly for Party guest routes (`/?party=`, `/api/v1/party/*`, static PWA assets) even when `FORCE_HTTPS=true`.
   - Added standalone interactive UI preview at `docs/demo/index.html` and linked it in `README.md`.
+- **Catalog-Wide Audio Quality & Codec Filters (`@sonora/{core,db,server,web}`)**:
+  - Added unified `AudioQualityFilterSchema` (`hires`, `lossless`, `lossy`) across `GET /api/v1/tracks`, `GET /api/v1/albums`, and `GET /api/v1/artists` with parameterized SQL filtering (`buildAudioQualitySqlClause`) and synced OpenAPI 3.1 + `docs/api/rest-v1.md`.
+  - Exposed quick audio quality filter pills (`Alle Qualitäten`, `Hi-Res`, `Lossless`, `Komprimiert`) and indexed codec filters across **Alben**, **Künstler**, **Titel**, **Suche**, and the interactive demo (`docs/demo/index.html`).
 
 ### Fixed
 

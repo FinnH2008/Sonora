@@ -102,5 +102,28 @@ describe('sortTracks', () => {
     expect(
       filterTracks(list, 'melody flac', accentedMeta).map((t) => t.id),
     ).toEqual(['d']);
+    expect(
+      filterTracks(list, 'komprimiert', accentedMeta).map((t) => t.id),
+    ).toEqual(['c']);
+  });
+
+  it('classifies hires, lossless, and lossy tracks cleanly', async () => {
+    const { isTrackHiResQuality, isTrackLossless, isTrackLossy } =
+      await import('../track-library.js');
+    const [cdFlac, hiResFlac, mp3Track] = tracks;
+    if (!cdFlac || !hiResFlac || !mp3Track) {
+      throw new Error('Expected 3 fixture tracks');
+    }
+    expect(isTrackLossless(cdFlac)).toBe(true);
+    expect(isTrackHiResQuality(cdFlac)).toBe(false);
+    expect(isTrackLossy(cdFlac)).toBe(false);
+
+    expect(isTrackLossless(hiResFlac)).toBe(true);
+    expect(isTrackHiResQuality(hiResFlac)).toBe(true);
+    expect(isTrackLossy(hiResFlac)).toBe(false);
+
+    expect(isTrackLossless(mp3Track)).toBe(false);
+    expect(isTrackHiResQuality(mp3Track)).toBe(false);
+    expect(isTrackLossy(mp3Track)).toBe(true);
   });
 });

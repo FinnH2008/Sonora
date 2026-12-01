@@ -36,6 +36,7 @@ import {
   filterTracks,
   isTrackHiResQuality,
   isTrackLossless,
+  isTrackLossy,
   sortTracks,
   type TrackQualityFilter,
   type TrackSortKey,
@@ -165,13 +166,19 @@ export function TitlesView({
   const qualityCounts = useMemo(() => {
     let lossless = 0;
     let hires = 0;
+    let lossy = 0;
     for (const track of tracks) {
-      if (isTrackLossless(track)) lossless += 1;
+      if (isTrackLossless(track)) {
+        lossless += 1;
+      } else {
+        lossy += 1;
+      }
       if (isTrackHiResQuality(track)) hires += 1;
     }
     return {
       lossless,
       hires,
+      lossy,
       favorites: favoriteTrackIds.size,
       offline: offlineTrackIds.size,
     };
@@ -230,7 +237,9 @@ export function TitlesView({
         limit: PAGE_SIZE,
         codec: selectedCodec === 'all' ? undefined : selectedCodec,
         quality:
-          qualityFilter === 'lossless' || qualityFilter === 'hires'
+          qualityFilter === 'lossless' ||
+          qualityFilter === 'hires' ||
+          qualityFilter === 'lossy'
             ? qualityFilter
             : undefined,
         favoritesOnly: qualityFilter === 'favorites' ? true : undefined,
@@ -259,6 +268,7 @@ export function TitlesView({
       if (selectedCodec !== 'all' && t.codec !== selectedCodec) return false;
       if (qualityFilter === 'lossless') return isTrackLossless(t);
       if (qualityFilter === 'hires') return isTrackHiResQuality(t);
+      if (qualityFilter === 'lossy') return isTrackLossy(t);
       if (qualityFilter === 'favorites') return favoriteTrackIds.has(t.id);
       if (qualityFilter === 'offline') return offlineTrackIds.has(t.id);
       return true;
@@ -394,15 +404,21 @@ export function TitlesView({
                   showCount: !useServerPaging || !hasActiveFilters,
                 },
                 {
+                  id: 'hires',
+                  label: 'Hi-Res',
+                  count: qualityCounts.hires,
+                  showCount: !useServerPaging,
+                },
+                {
                   id: 'lossless',
                   label: 'Lossless',
                   count: qualityCounts.lossless,
                   showCount: !useServerPaging,
                 },
                 {
-                  id: 'hires',
-                  label: 'Hi-Res',
-                  count: qualityCounts.hires,
+                  id: 'lossy',
+                  label: 'Komprimiert',
+                  count: qualityCounts.lossy,
                   showCount: !useServerPaging,
                 },
                 {
@@ -422,8 +438,9 @@ export function TitlesView({
               .filter(
                 (chip) =>
                   chip.id === 'all' ||
-                  chip.id === 'lossless' ||
                   chip.id === 'hires' ||
+                  chip.id === 'lossless' ||
+                  chip.id === 'lossy' ||
                   chip.count > 0 ||
                   qualityFilter === chip.id,
               )

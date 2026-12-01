@@ -1,6 +1,8 @@
 import type {
   Album,
   AlbumReleaseType,
+  AudioCodec,
+  AudioQualityFilter,
   CatalogSortBy,
   Track,
 } from '@sonora/core';
@@ -53,6 +55,16 @@ import type { CatalogSharedProps } from './catalogTypes.js';
 import { useCatalogLookup } from './useCatalogLookup.js';
 
 const GENRE_PREVIEW_LIMIT = 14;
+
+const QUALITY_FILTERS: ReadonlyArray<{
+  id: '' | AudioQualityFilter;
+  label: string;
+}> = [
+  { id: '', label: 'Alle Qualitäten' },
+  { id: 'hires', label: 'Hi-Res' },
+  { id: 'lossless', label: 'Lossless' },
+  { id: 'lossy', label: 'Komprimiert' },
+];
 
 const RELEASE_TYPE_FILTERS: ReadonlyArray<{
   id: '' | AlbumReleaseType;
@@ -119,6 +131,10 @@ export function AlbumsView(
   const [selectedReleaseType, setSelectedReleaseType] = useState<
     '' | AlbumReleaseType
   >('');
+  const [selectedQuality, setSelectedQuality] = useState<
+    '' | AudioQualityFilter
+  >('');
+  const [selectedCodec, setSelectedCodec] = useState<'' | AudioCodec>('');
   const [compilationFilter, setCompilationFilter] = useState<
     'all' | 'albums' | 'compilations'
   >('all');
@@ -128,6 +144,13 @@ export function AlbumsView(
   const [isSavingAlbumOffline, setIsSavingAlbumOffline] = useState(false);
   const [metadataTarget, setMetadataTarget] =
     useState<MetadataEditorTarget | null>(null);
+
+  const codecsQuery = useQuery({
+    queryKey: ['catalog', 'codecs', props.libraryId ?? 'all'],
+    queryFn: () => sonoraApi.listCodecs(props.libraryId),
+    staleTime: 60_000,
+  });
+  const availableCodecs = codecsQuery.data?.codecs ?? [];
 
   // Debounce albumSearch (250ms)
   useEffect(() => {
@@ -216,6 +239,8 @@ export function AlbumsView(
     albumSortBy === 'alphabetical' &&
     !selectedYear.trim() &&
     !selectedReleaseType &&
+    !selectedQuality &&
+    !selectedCodec &&
     compilationFilter === 'all';
 
   const filteredAlbumsQuery = useQuery({
@@ -229,6 +254,8 @@ export function AlbumsView(
         sortBy: albumSortBy,
         year: parsedYear ?? null,
         releaseType: selectedReleaseType || null,
+        quality: selectedQuality || null,
+        codec: selectedCodec || null,
         compilationFilter,
       },
     ],
@@ -242,6 +269,8 @@ export function AlbumsView(
           q: debouncedAlbumSearch || undefined,
           year: Number.isFinite(parsedYear) ? parsedYear : undefined,
           releaseType: selectedReleaseType || undefined,
+          quality: selectedQuality || undefined,
+          codec: selectedCodec || undefined,
           isCompilation: isCompilationParam,
           sortBy: albumSortBy,
         }),
@@ -644,12 +673,17 @@ export function AlbumsView(
   const secondaryFilterCount =
     (selectedGenre ? 1 : 0) +
     (selectedYear ? 1 : 0) +
+    (selectedCodec ? 1 : 0) +
     (compilationFilter !== 'all' ? 1 : 0);
   const hasActiveFilters =
     secondaryFilterCount > 0 ||
     Boolean(debouncedAlbumSearch) ||
-    Boolean(selectedReleaseType);
-  const hasSecondaryControls = availableYears.length > 0 || genres.length > 0;
+    Boolean(selectedReleaseType) ||
+    Boolean(selectedQuality);
+  const hasSecondaryControls =
+    availableYears.length > 0 ||
+    genres.length > 0 ||
+    availableCodecs.length > 0;
   const displayedGenres = showAllGenres
     ? genres
     : genres.slice(0, GENRE_PREVIEW_LIMIT);
@@ -729,35 +763,82 @@ export function AlbumsView(
         </div>
       </div>
 
-      {/* Release Type Filter Chips */}
-      <div
-        className="flex flex-wrap items-center gap-1.5"
-        role="group"
-        aria-label="Nach Veröffentlichungstyp filtern"
-      >
-        {RELEASE_TYPE_FILTERS.map((chip) => {
-          const selected = selectedReleaseType === chip.id;
-          return (
+      {/* Audio Quality & Release Type Filter Chips */}
+      <div className="space-y-2">
+        <div
+          className="flex flex-wrap items-center gap-1.5"
+          role="group"
+          aria-label="Nach Audioqualität filtern"
+        >
+          {QUALITY_FILTERS.map((chip) => {
+            const selected = selectedQuality === chip.id;
+            return (
+              <button
+                key={chip.id || 'all-quality'}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => {
+                  setSelectedQuality(chip.id);
+                }}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  selected
+                    ? 'bg-brand text-[var(--sn-accent-contrast)]'
+                    : 'border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
+                }`}
+              >
+                {chip.label}
+              </button>
+            );
+          })}
+          {hasActiveFilters ? (
             <button
-              key={chip.id || 'all'}
               type="button"
-              aria-pressed={selected}
               onClick={() => {
-                setSelectedReleaseType(chip.id);
+                setSelectedGenre('');
+                setAlbumSearch('');
+                setDebouncedAlbumSearch('');
+                setSelectedYear('');
+                setSelectedReleaseType('');
+                setSelectedQuality('');
+                setSelectedCodec('');
+                setCompilationFilter('all');
               }}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                selected
-                  ? 'bg-brand text-[var(--sn-accent-contrast)]'
-                  : 'border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
-              }`}
+              className="rounded-full px-3 py-1.5 text-xs font-semibold text-brand border border-brand/35 hover:bg-brand/10 transition cursor-pointer"
             >
-              {chip.label}
+              Zurücksetzen ×
             </button>
-          );
-        })}
+          ) : null}
+        </div>
+
+        <div
+          className="flex flex-wrap items-center gap-1.5"
+          role="group"
+          aria-label="Nach Veröffentlichungstyp filtern"
+        >
+          {RELEASE_TYPE_FILTERS.map((chip) => {
+            const selected = selectedReleaseType === chip.id;
+            return (
+              <button
+                key={chip.id || 'all'}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => {
+                  setSelectedReleaseType(chip.id);
+                }}
+                className={`rounded-full px-3 py-1 text-[11.5px] font-semibold transition cursor-pointer ${
+                  selected
+                    ? 'border border-brand/50 bg-brand/15 text-brand'
+                    : 'border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] text-[var(--sn-text-muted)] hover:text-[var(--sn-text-primary)]'
+                }`}
+              >
+                {chip.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Collapsible Secondary Filter Panel (Year, Format, Genre) */}
+      {/* Collapsible Secondary Filter Panel (Year, Codec, Format, Genre) */}
       {filtersOpen ? (
         <section
           aria-label="Erweiterte Albumfilter"
@@ -765,6 +846,29 @@ export function AlbumsView(
         >
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div className="flex flex-wrap items-end gap-3">
+              {availableCodecs.length > 0 ? (
+                <label className="flex flex-col gap-1 text-xs">
+                  <span className="sn-text-secondary font-medium">
+                    Audio-Codec
+                  </span>
+                  <select
+                    aria-label="Nach Audio-Codec filtern"
+                    value={selectedCodec}
+                    onChange={(e) => {
+                      setSelectedCodec(e.target.value as '' | AudioCodec);
+                    }}
+                    className="sn-input min-h-[2.5rem] text-sm"
+                  >
+                    <option value="">Alle Codecs</option>
+                    {availableCodecs.map((c) => (
+                      <option key={c.codec} value={c.codec}>
+                        {c.label} ({String(c.albumCount)})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
+
               {availableYears.length > 0 ? (
                 <label className="flex flex-col gap-1 text-xs">
                   <span className="sn-text-secondary font-medium">Jahr</span>
@@ -815,6 +919,8 @@ export function AlbumsView(
                   setDebouncedAlbumSearch('');
                   setSelectedYear('');
                   setSelectedReleaseType('');
+                  setSelectedQuality('');
+                  setSelectedCodec('');
                   setCompilationFilter('all');
                 }}
               >

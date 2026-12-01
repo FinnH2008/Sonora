@@ -956,6 +956,14 @@
             }
           },
           {
+            "name": "quality",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["hires", "lossless", "lossy"]
+            }
+          },
+          {
             "name": "sortBy",
             "in": "query",
             "schema": {
@@ -1221,6 +1229,14 @@
             }
           },
           {
+            "name": "quality",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["hires", "lossless", "lossy"]
+            }
+          },
+          {
             "name": "isCompilation",
             "in": "query",
             "schema": {
@@ -1431,6 +1447,14 @@
             "schema": {
               "type": "string",
               "enum": ["flac", "mp3", "aac", "vorbis", "opus", "wav"]
+            }
+          },
+          {
+            "name": "quality",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["hires", "lossless", "lossy"]
             }
           },
           {

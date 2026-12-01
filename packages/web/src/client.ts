@@ -12,6 +12,7 @@ import type {
   ArtistRadioResponse,
   AudioCodec,
   AudioPresetsListResponse,
+  AudioQualityFilter,
   AuditLogEntry,
   BatchTrackFeaturesResponse,
   BuildMixRequest,
@@ -482,6 +483,7 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       limit?: number | undefined;
       libraryId?: string | undefined;
       codec?: AudioCodec | undefined;
+      quality?: AudioQualityFilter | undefined;
       q?: string | undefined;
       sortBy?: CatalogSortBy | undefined;
     }): Promise<PaginatedResponse<Artist>> {
@@ -490,6 +492,7 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
         limit: params?.limit,
         libraryId: params?.libraryId,
         codec: params?.codec,
+        quality: params?.quality,
         q: params?.q,
         sortBy: params?.sortBy,
       });
@@ -509,6 +512,7 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       genreId?: string | undefined;
       libraryId?: string | undefined;
       codec?: AudioCodec | undefined;
+      quality?: AudioQualityFilter | undefined;
       q?: string | undefined;
       year?: number | undefined;
       releaseType?: AlbumReleaseType | undefined;
@@ -522,6 +526,7 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
         genreId: params?.genreId,
         libraryId: params?.libraryId,
         codec: params?.codec,
+        quality: params?.quality,
         q: params?.q,
         year: params?.year,
         releaseType: params?.releaseType,
@@ -550,7 +555,7 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       genreId?: string | undefined;
       libraryId?: string | undefined;
       codec?: AudioCodec | undefined;
-      quality?: 'lossless' | 'hires' | undefined;
+      quality?: AudioQualityFilter | undefined;
       favoritesOnly?: boolean | undefined;
       q?: string | undefined;
       sortBy?: CatalogSortBy | undefined;

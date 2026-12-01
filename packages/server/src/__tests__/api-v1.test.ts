@@ -815,4 +815,157 @@ describe('@sonora/server REST API v1 & OpenAPI 3.1', () => {
 
     await app.close();
   });
+
+  it('filters tracks, albums, and artists by audio quality (hires, lossless, lossy) in SQL', async () => {
+    const libraryDir = makeTempDir('sonora-v1-quality-');
+    const config = parseEnvConfig({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_PATH: ':memory:',
+      MEDIA_ROOT: libraryDir,
+      SETUP_TOKEN_REQUIRED: 'false',
+      AUDIO_ANALYSIS_ENABLED: 'false',
+    });
+    activeDb = createDatabase(':memory:');
+    runMigrations(activeDb);
+
+    const app = await buildServer({
+      config,
+      db: activeDb,
+      staticDir: '/non-existent-static-dir',
+      argon2Params: TEST_ARGON2ID_PARAMS,
+    });
+
+    const setupRes = await app.inject({
+      method: 'POST',
+      url: '/api/setup',
+      payload: { username: 'qualityadmin', password: 'QualityPassword123!' },
+    });
+    expect(setupRes.statusCode).toBe(201);
+    const adminCookie =
+      extractCookieValue(setupRes.headers['set-cookie'], SESSION_COOKIE_NAME) ??
+      '';
+
+    const { createRepositories } = await import('@sonora/db');
+    const repos = createRepositories(activeDb);
+    const lib = repos.libraries.createLibrary({
+      name: 'Quality Lab',
+      rootPath: libraryDir,
+      isEnabled: true,
+    });
+
+    const aHiRes = repos.catalog.upsertArtist({ name: 'HiRes Artist' });
+    const aCd = repos.catalog.upsertArtist({ name: 'CD Lossless Artist' });
+    const aMp3 = repos.catalog.upsertArtist({ name: 'MP3 Artist' });
+
+    const alHiRes = repos.catalog.upsertAlbum({
+      title: 'Studio Master 24/96',
+      albumArtistId: aHiRes.id,
+      releaseYear: 2025,
+    });
+    const alCd = repos.catalog.upsertAlbum({
+      title: 'CD Edition 16/44',
+      albumArtistId: aCd.id,
+      releaseYear: 2024,
+    });
+    const alMp3 = repos.catalog.upsertAlbum({
+      title: 'Portable MP3 Mix',
+      albumArtistId: aMp3.id,
+      releaseYear: 2023,
+    });
+
+    repos.catalog.upsertTrack({
+      libraryId: lib.id,
+      filePath: 'hires/01.flac',
+      fileSizeBytes: 50_000_000,
+      fileMtimeMs: Date.now(),
+      fileHashSha256: 'hash-hires',
+      title: 'Master Track',
+      albumId: alHiRes.id,
+      primaryArtistId: aHiRes.id,
+      durationMs: 240_000,
+      codec: 'flac',
+      container: 'FLAC',
+      sampleRateHz: 96_000,
+      bitsPerSample: 24,
+      bitrateKbps: 2800,
+    });
+    repos.catalog.upsertTrack({
+      libraryId: lib.id,
+      filePath: 'cd/01.flac',
+      fileSizeBytes: 25_000_000,
+      fileMtimeMs: Date.now(),
+      fileHashSha256: 'hash-cd',
+      title: 'CD Track',
+      albumId: alCd.id,
+      primaryArtistId: aCd.id,
+      durationMs: 200_000,
+      codec: 'flac',
+      container: 'FLAC',
+      sampleRateHz: 44_100,
+      bitsPerSample: 16,
+      bitrateKbps: 900,
+    });
+    repos.catalog.upsertTrack({
+      libraryId: lib.id,
+      filePath: 'mp3/01.mp3',
+      fileSizeBytes: 6_000_000,
+      fileMtimeMs: Date.now(),
+      fileHashSha256: 'hash-mp3',
+      title: 'Compressed Track',
+      albumId: alMp3.id,
+      primaryArtistId: aMp3.id,
+      durationMs: 180_000,
+      codec: 'mp3',
+      container: 'MP3',
+      sampleRateHz: 44_100,
+      bitsPerSample: null,
+      bitrateKbps: 320,
+    });
+
+    const check = async (
+      endpoint: string,
+      quality: 'hires' | 'lossless' | 'lossy',
+    ): Promise<string[]> => {
+      const res = await app.inject({
+        method: 'GET',
+        url: `${endpoint}?quality=${quality}`,
+        cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+      });
+      expect(res.statusCode).toBe(200);
+      const body = res.json() as {
+        items: Array<{ title?: string; name?: string }>;
+      };
+      return body.items.map((it) => it.title ?? it.name ?? '').sort();
+    };
+
+    expect(await check('/api/v1/tracks', 'hires')).toEqual(['Master Track']);
+    expect(await check('/api/v1/tracks', 'lossless')).toEqual([
+      'CD Track',
+      'Master Track',
+    ]);
+    expect(await check('/api/v1/tracks', 'lossy')).toEqual([
+      'Compressed Track',
+    ]);
+
+    expect(await check('/api/v1/albums', 'hires')).toEqual([
+      'Studio Master 24/96',
+    ]);
+    expect(await check('/api/v1/albums', 'lossless')).toEqual([
+      'CD Edition 16/44',
+      'Studio Master 24/96',
+    ]);
+    expect(await check('/api/v1/albums', 'lossy')).toEqual([
+      'Portable MP3 Mix',
+    ]);
+
+    expect(await check('/api/v1/artists', 'hires')).toEqual(['HiRes Artist']);
+    expect(await check('/api/v1/artists', 'lossless')).toEqual([
+      'CD Lossless Artist',
+      'HiRes Artist',
+    ]);
+    expect(await check('/api/v1/artists', 'lossy')).toEqual(['MP3 Artist']);
+
+    await app.close();
+  });
 });

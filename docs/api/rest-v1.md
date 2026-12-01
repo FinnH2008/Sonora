@@ -40,16 +40,16 @@ Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/
 - `GET /api/v1/library/ingest-status`: Returns real-time 2-phase ingest and Phase-2 metadata enrichment telemetry (`running`, `scanRunning`, `discoveredCount`, `enrichedCount`, `failedCount`, `totalActiveTracks`, `currentTrackId`, `currentTrackTitle`).
 - `GET /api/v1/folders?libraryId=&path=`: Browses relative directory hierarchies and active tracks for an enabled library (`FolderBrowseResponse`).
 - `GET /api/v1/discover/hubs?libraryId=`: Returns personalized and catalog-wide discovery hubs (`recentlyAddedAlbums`, `mostPlayedTracks`, `forgottenGems`, `moodHubs`, `decades`, `genres`, `collections`).
-- `GET /api/v1/artists`: Paginated list of artists (supports `?libraryId=`, `?codec=flac|mp3|aac|vorbis|opus|wav`, `?q=`, `?sortBy=`).
+- `GET /api/v1/artists`: Paginated list of artists (supports `?libraryId=`, `?codec=flac|mp3|aac|vorbis|opus|wav`, `?quality=hires|lossless|lossy`, `?q=`, `?sortBy=`).
 - `GET /api/v1/artists/:id`: Artist metadata (including `bio`, `imagePath`, `metadataLockedFields`), albums, and tracks.
 - `GET /api/v1/artists/:id/similar?limit=<1..50>`: Finds acoustically and stylistically similar artists using 24-D embedding centroids and shared genre overlap.
 - `GET /api/v1/artists/:id/radio?limit=<1..100>`: Generates an Artist Radio queue blending the seed artist's tracks with acoustically similar catalog tracks.
 - `PATCH /api/v1/artists/:id/metadata`: Admin-only `:ro`-safe artist metadata overlay editor (`name`, `sortName`, `bio`, `lockedFields`) stored in SQLite and preserved across rescans.
-- `GET /api/v1/albums`: Paginated list of albums (optional `?artistId=`, `?genreId=`, `?libraryId=`, `?codec=flac|mp3|aac|vorbis|opus|wav`, `?q=`, `?year=`, `?releaseType=album|ep|single|live|compilation|soundtrack`, `?isCompilation=`, `?sortBy=` filters).
+- `GET /api/v1/albums`: Paginated list of albums (optional `?artistId=`, `?genreId=`, `?libraryId=`, `?codec=flac|mp3|aac|vorbis|opus|wav`, `?quality=hires|lossless|lossy`, `?q=`, `?year=`, `?releaseType=album|ep|single|live|compilation|soundtrack`, `?isCompilation=`, `?sortBy=` filters).
 - `GET /api/v1/albums/:id`: Album metadata (including `releaseType` and `metadataLockedFields`), ordered album-artist credits, and tracks ordered by disc and track number.
 - `PATCH /api/v1/albums/:id/metadata`: Admin-only `:ro`-safe album metadata overlay editor (`title`, `sortTitle`, `releaseYear`, `releaseType`, `isCompilation`, `lockedFields`) preserved across rescans.
 - `GET /api/v1/codecs?libraryId=`: Lists indexed audio codecs (`flac`, `wav`, `mp3`, `aac`, `opus`, `vorbis`) with display labels, active track counts, and album counts.
-- `GET /api/v1/tracks`: Paginated list of active tracks (optional `?albumId=`, `?artistId=`, `?genreId=`, `?libraryId=`, `?codec=flac|mp3|aac|vorbis|opus|wav`, `?q=`, `?sortBy=` filters).
+- `GET /api/v1/tracks`: Paginated list of active tracks (optional `?albumId=`, `?artistId=`, `?genreId=`, `?libraryId=`, `?codec=flac|mp3|aac|vorbis|opus|wav`, `?quality=hires|lossless|lossy`, `?q=`, `?sortBy=` filters).
 - `GET /api/v1/tracks/:id`: Track metadata (including `metadataStatus`, `metadataLockedFields`, and 64-bin `waveformPeaks`), ordered artist credits (`main`, `featured`, `composer`, `remixer`), and genres.
 - `PATCH /api/v1/tracks/:id/metadata`: Admin-only `:ro`-safe track metadata overlay editor (`title`, `albumTitle`, `artistName`, `trackNumber`, `discNumber`, `releaseYear`, `genres`, `lockedFields`) preserved across rescans.
 - `GET /api/v1/tracks/:id/features`: Extracted audio features (`bpm`, `musicalKey`, `musicalScale`, `keyStrength`, `loudnessLufs`, `dynamicRangeDb`, `danceability`, `energy`, `valence`, `acousticness`, `spectralCentroidHz`) and 24-dimensional unit `L2` embedding vector.

@@ -95,10 +95,14 @@ export const CatalogSortBySchema = z.enum([
 ]);
 export type CatalogSortBy = z.infer<typeof CatalogSortBySchema>;
 
+export const AudioQualityFilterSchema = z.enum(['hires', 'lossless', 'lossy']);
+export type AudioQualityFilter = z.infer<typeof AudioQualityFilterSchema>;
+
 export const ArtistsListQuerySchema = CursorPaginationQuerySchema.extend({
   libraryId: z.string().trim().min(1).optional(),
   q: z.string().trim().max(200).optional(),
   codec: AudioCodecSchema.optional(),
+  quality: AudioQualityFilterSchema.optional(),
   sortBy: CatalogSortBySchema.optional().default('alphabetical'),
 });
 export type ArtistsListQuery = z.infer<typeof ArtistsListQuerySchema>;
@@ -111,6 +115,7 @@ export const AlbumsListQuerySchema = CursorPaginationQuerySchema.extend({
   year: z.coerce.number().int().min(1800).max(2100).optional(),
   releaseType: AlbumReleaseTypeSchema.optional(),
   codec: AudioCodecSchema.optional(),
+  quality: AudioQualityFilterSchema.optional(),
   isCompilation: z
     .enum(['true', 'false', '1', '0'])
     .optional()
@@ -128,7 +133,7 @@ export const TracksListQuerySchema = CursorPaginationQuerySchema.extend({
   libraryId: z.string().trim().min(1).optional(),
   q: z.string().trim().max(200).optional(),
   codec: AudioCodecSchema.optional(),
-  quality: z.enum(['lossless', 'hires']).optional(),
+  quality: AudioQualityFilterSchema.optional(),
   favoritesOnly: z
     .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])
     .transform((v) => v === true || v === 'true' || v === '1')

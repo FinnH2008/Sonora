@@ -4,6 +4,7 @@ import {
   type AlbumDetailResponse,
   type Artist,
   type AudioCodec,
+  type AudioQualityFilter,
   type CodecSummary,
   type ContinueListeningItem,
   DatabaseError,
@@ -181,6 +182,20 @@ function buildTrackScopeFilterFragment(
   };
 }
 
+function buildAudioQualitySqlClause(
+  alias: string,
+  quality: AudioQualityFilter,
+): string {
+  const losslessExpr = `(${alias}.codec IN ('flac', 'wav') OR UPPER(${alias}.container) IN ('ALAC', 'DSF', 'DFF', 'DSD'))`;
+  if (quality === 'lossless') {
+    return losslessExpr;
+  }
+  if (quality === 'hires') {
+    return `(${losslessExpr} AND (COALESCE(${alias}.sample_rate_hz, 0) > 48000 OR COALESCE(${alias}.bits_per_sample, 0) >= 24 OR UPPER(${alias}.container) IN ('DSF', 'DFF', 'DSD')))`;
+  }
+  return `NOT ${losslessExpr}`;
+}
+
 function buildArtistWhereClause(options?: ArtistListFilterOptions): {
   whereSql: string;
   params: Array<string | number>;
@@ -203,6 +218,9 @@ function buildArtistWhereClause(options?: ArtistListFilterOptions): {
   if (options?.codec !== undefined) {
     subParts.push(' AND t.codec = ?');
     subParams.push(options.codec);
+  }
+  if (options?.quality !== undefined) {
+    subParts.push(` AND ${buildAudioQualitySqlClause('t', options.quality)}`);
   }
   const scopeFrag = buildTrackScopeFilterFragment('t', options);
   if (scopeFrag.sql) {
@@ -1014,11 +1032,22 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         params.push(options.releaseType);
       }
 
-      if (options?.codec !== undefined) {
+      if (options?.codec !== undefined || options?.quality !== undefined) {
         const tcAllowed = buildAllowedLibrariesFragment(
           'tc.library_id',
           options.allowedLibraryIds,
         );
+        const extraTrackPredicates: string[] = [];
+        const extraTrackParams: Array<string | number> = [...tcAllowed.params];
+        if (options.codec !== undefined) {
+          extraTrackPredicates.push('AND tc.codec = ?');
+          extraTrackParams.push(options.codec);
+        }
+        if (options.quality !== undefined) {
+          extraTrackPredicates.push(
+            `AND ${buildAudioQualitySqlClause('tc', options.quality)}`,
+          );
+        }
         whereClauses.push(
           `EXISTS (
             SELECT 1 FROM tracks tc
@@ -1026,10 +1055,10 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
             WHERE tc.album_id = al.id
               AND tc.deleted_at IS NULL
               AND lc.is_enabled = 1${tcAllowed.sql}
-              AND tc.codec = ?
+              ${extraTrackPredicates.join('\n              ')}
           )`,
         );
-        params.push(...tcAllowed.params, options.codec);
+        params.push(...extraTrackParams);
       }
 
       if (options?.isCompilation !== undefined) {
@@ -1817,14 +1846,8 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         params.push(options.codec);
       }
 
-      if (options?.quality === 'lossless') {
-        whereClauses.push(
-          "(t.codec IN ('flac', 'wav') OR UPPER(t.container) IN ('ALAC', 'DSF', 'DFF', 'DSD'))",
-        );
-      } else if (options?.quality === 'hires') {
-        whereClauses.push(
-          "((t.codec IN ('flac', 'wav') OR UPPER(t.container) IN ('ALAC', 'DSF', 'DFF', 'DSD')) AND (COALESCE(t.sample_rate_hz, 0) > 48000 OR COALESCE(t.bits_per_sample, 0) >= 24 OR UPPER(t.container) IN ('DSF', 'DFF', 'DSD')))",
-        );
+      if (options?.quality !== undefined) {
+        whereClauses.push(buildAudioQualitySqlClause('t', options.quality));
       }
 
       if (options?.favoritesOnly && options.userId) {
@@ -1940,14 +1963,8 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         whereClauses.push('t.codec = ?');
         params.push(options.codec);
       }
-      if (options?.quality === 'lossless') {
-        whereClauses.push(
-          "(t.codec IN ('flac', 'wav') OR UPPER(t.container) IN ('ALAC', 'DSF', 'DFF', 'DSD'))",
-        );
-      } else if (options?.quality === 'hires') {
-        whereClauses.push(
-          "((t.codec IN ('flac', 'wav') OR UPPER(t.container) IN ('ALAC', 'DSF', 'DFF', 'DSD')) AND (COALESCE(t.sample_rate_hz, 0) > 48000 OR COALESCE(t.bits_per_sample, 0) >= 24 OR UPPER(t.container) IN ('DSF', 'DFF', 'DSD')))",
-        );
+      if (options?.quality !== undefined) {
+        whereClauses.push(buildAudioQualitySqlClause('t', options.quality));
       }
       if (options?.favoritesOnly && options.userId) {
         whereClauses.push(

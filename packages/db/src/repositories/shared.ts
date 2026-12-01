@@ -6,6 +6,7 @@ import {
   type Artist,
   type AudioCodec,
   type AudioFeatureAnalysisStatus,
+  type AudioQualityFilter,
   type AuditLogEntry,
   type CatalogSortBy,
   type Collection,
@@ -870,6 +871,7 @@ export interface ArtistListFilterOptions extends CatalogScopeFilterOptions {
   allowedLibraryIds?: readonly string[] | null | undefined;
   q?: string | undefined;
   codec?: AudioCodec | undefined;
+  quality?: AudioQualityFilter | undefined;
   sortBy?: CatalogSortBy | undefined;
   limit?: number | undefined;
   offset?: number | undefined;
@@ -884,6 +886,7 @@ export interface AlbumListFilterOptions extends CatalogScopeFilterOptions {
   year?: number | undefined;
   releaseType?: AlbumReleaseType | undefined;
   codec?: AudioCodec | undefined;
+  quality?: AudioQualityFilter | undefined;
   isCompilation?: boolean | undefined;
   sortBy?: CatalogSortBy | undefined;
   limit?: number | undefined;
@@ -898,7 +901,7 @@ export interface TrackListFilterOptions extends CatalogScopeFilterOptions {
   genreId?: string | undefined;
   q?: string | undefined;
   codec?: AudioCodec | undefined;
-  quality?: 'lossless' | 'hires' | undefined;
+  quality?: AudioQualityFilter | undefined;
   favoritesOnly?: boolean | undefined;
   userId?: string | undefined;
   sortBy?: ExtendedCatalogSortBy | undefined;

@@ -33,6 +33,8 @@ export {
   BuildMixRequestSchema,
   type BuildMixResponse,
   BuildMixResponseSchema,
+  type AudioQualityFilter,
+  AudioQualityFilterSchema,
   type CatalogSortBy,
   CatalogSortBySchema,
   type CodecsListResponse,
