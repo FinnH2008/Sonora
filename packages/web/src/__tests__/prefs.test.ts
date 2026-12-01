@@ -98,17 +98,39 @@ describe('crossfade preferences', () => {
 });
 
 describe('ui preferences', () => {
-  it('defaults to dark theme and expanded sidebar', () => {
+  it('defaults to dark theme, expanded sidebar, opt-in adaptiveDeviceUi=false, and default swipe actions', () => {
     expect(loadUiPrefs(createMemoryStorage())).toEqual(DEFAULT_UI_PREFS);
   });
 
-  it('persists theme and sidebar state independently', () => {
+  it('persists theme, sidebar, adaptiveDeviceUi, and custom swipe shortcuts independently', () => {
     const storage = createMemoryStorage();
     saveUiPrefs({ theme: 'light' }, storage);
     saveUiPrefs({ isSidebarCollapsed: true }, storage);
+    saveUiPrefs({ adaptiveDeviceUi: true }, storage);
+    saveUiPrefs(
+      { swipeRightAction: 'queue_end', swipeLeftAction: 'playlist' },
+      storage,
+    );
     expect(loadUiPrefs(storage)).toEqual({
       theme: 'light',
       isSidebarCollapsed: true,
+      adaptiveDeviceUi: true,
+      swipeRightAction: 'queue_end',
+      swipeLeftAction: 'playlist',
+    });
+  });
+
+  it('falls back safely when untrusted swipe actions are stored', () => {
+    const storage = createMemoryStorage({
+      'sonora.ui.prefs.v1': JSON.stringify({
+        adaptiveDeviceUi: 'yes',
+        swipeRightAction: 'invalid_action',
+        swipeLeftAction: 'off',
+      }),
+    });
+    expect(loadUiPrefs(storage)).toEqual({
+      ...DEFAULT_UI_PREFS,
+      swipeLeftAction: 'off',
     });
   });
 });

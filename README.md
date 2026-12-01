@@ -13,6 +13,11 @@
 └────────────────────────────────────────────────────────────────────────────────┘
 ```
 
+> [!TIP]
+> **Interaktive UI-Vorschau (iOS 26 Liquid Glass Ultra):**
+> Du kannst das komplette Sonora-Interface (iPhone & Desktop, OLED Dark & Alabaster Light, Vollbild-Player mit Beat-Hintergrund, Synced Lyrics, 12 Studio-FX-Filter & 10-Band-EQ, Warteschlange, anpassbare Song-Wischgesten, Party-QR & adaptive UPnP-Geräte-UIs für Devialet, Yamaha & Teufel) direkt im Browser testen:
+> **[Interaktiven Prototyp öffnen (`docs/demo/index.html`)](docs/demo/index.html)** · **[Live via GitHub Pages](https://finnh2008.github.io/Sonora---Audio/demo/)** _(GitHub Pages auf Branch `main` / Ordner `/docs` aktivieren)_.
+
 ---
 
 ## 1. Schnellstart mit Docker (Empfohlen)

@@ -1,6 +1,12 @@
 import type { LibraryPublicSummary } from '@sonora/core';
 import { AnimatePresence, motion } from 'motion/react';
-import type { ReactNode, RefObject } from 'react';
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import type {
   MobileBottomTabConfig,
   StudioBreadcrumbInfo,
@@ -11,6 +17,7 @@ import {
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  CloseIcon,
   KeyboardIcon,
   RefreshIcon,
   SearchIcon,
@@ -791,32 +798,274 @@ export function StudioMobileBottomTabs({
   allMobileNavItems,
   activeNav,
   onNavigate,
+  isAdmin = false,
+  onQuickSearch,
 }: {
   bottomTabs: readonly MobileBottomTabConfig[];
   allMobileNavItems: readonly StudioNavDescriptor[];
   activeNav: StudioNavSection;
   onNavigate: (next: StudioNavSection) => void;
+  isAdmin?: boolean | undefined;
+  onQuickSearch?: ((query: string) => void) | undefined;
 }) {
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [quickSearchOpen, setQuickSearchOpen] = useState(false);
+  const [quickQuery, setQuickQuery] = useState('');
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (quickSearchOpen) {
+      const timer = window.setTimeout(() => {
+        searchInputRef.current?.focus();
+      }, 120);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
+  }, [quickSearchOpen]);
+
+  // Primary 4 tabs: Start · Mediathek · Radio · Mehr (with detached circular Search button on the right)
+  const primaryTabs: readonly {
+    key: 'overview' | 'library' | 'radio' | 'more';
+    label: string;
+    target?: StudioNavSection;
+    isActive: boolean;
+  }[] = [
+    {
+      key: 'overview',
+      label: 'Start',
+      target: 'overview',
+      isActive: activeNav === 'overview' && !moreOpen,
+    },
+    {
+      key: 'library',
+      label: 'Mediathek',
+      target: bottomTabs[1]?.id ?? 'albums',
+      isActive:
+        !moreOpen &&
+        [
+          'albums',
+          'artists',
+          'collections',
+          'folders',
+          'favorites',
+          'playlists',
+          'history',
+        ].includes(activeNav),
+    },
+    {
+      key: 'radio',
+      label: 'Radio',
+      target: 'radio',
+      isActive: activeNav === 'radio' && !moreOpen,
+    },
+    {
+      key: 'more',
+      label: 'Mehr',
+      isActive: moreOpen || activeNav === 'jam' || activeNav === 'admin',
+    },
+  ];
+
+  const activeLensIdx = primaryTabs.findIndex((t) => t.isActive);
+  const moreItems: readonly StudioNavSection[] = isAdmin
+    ? ['jam', 'admin']
+    : ['jam', 'account'];
+
+  const renderTabIcon = (
+    key: 'overview' | 'library' | 'radio' | 'more',
+    isActive: boolean,
+  ) => {
+    if (key === 'more') {
+      return moreOpen ? (
+        <CloseIcon className="w-[19px] h-[19px]" />
+      ) : (
+        <svg
+          className="w-[19px] h-[19px]"
+          viewBox="0 0 24 24"
+          fill="currentColor"
+          aria-hidden="true"
+        >
+          <circle cx="5.5" cy="12" r="1.8" />
+          <circle cx="12" cy="12" r="1.8" />
+          <circle cx="18.5" cy="12" r="1.8" />
+        </svg>
+      );
+    }
+    const lookupId: StudioNavSection =
+      key === 'overview' ? 'overview' : key === 'radio' ? 'radio' : 'albums';
+    const desc = allMobileNavItems.find((item) => item.id === lookupId);
+    return desc ? desc.icon(isActive) : null;
+  };
+
   return (
-    <nav aria-label="Hauptnavigation" className="sn-bottom-tabs lg:hidden">
-      {bottomTabs.map((tab) => {
-        const descriptor = allMobileNavItems.find((item) => item.id === tab.id);
-        const isActive = tab.match.includes(activeNav);
-        return (
-          <button
-            key={tab.id}
-            type="button"
-            aria-current={isActive ? 'page' : undefined}
-            onClick={() => {
-              onNavigate(tab.id);
-            }}
-            className={`sn-bottom-tab ${isActive ? 'sn-bottom-tab-active' : ''}`}
-          >
-            {descriptor ? descriptor.icon(false) : null}
-            <span>{tab.label}</span>
-          </button>
-        );
-      })}
-    </nav>
+    <div
+      className="fixed inset-x-0 bottom-0 z-40 lg:hidden px-3 pt-2 pointer-events-none"
+      style={{
+        paddingBottom: 'max(0.65rem, env(safe-area-inset-bottom))',
+      }}
+    >
+      <div className="pointer-events-auto flex items-end gap-2 max-w-lg mx-auto">
+        <nav
+          aria-label="Hauptnavigation"
+          className="sn-liquid-glass flex-1 rounded-[26px] p-1 text-[10.5px] font-semibold"
+        >
+          {/* Upward-Morphing Inline Mehr Tray */}
+          <div className={`sn-morph-tray ${moreOpen ? 'open' : ''}`}>
+            <div className="sn-morph-tray-inner">
+              <div
+                className="grid grid-cols-2 gap-1 pb-1.5 mb-1 border-b"
+                style={{ borderColor: 'var(--sn-border)' }}
+              >
+                {moreItems.map((id) => {
+                  const desc = allMobileNavItems.find((item) => item.id === id);
+                  const active = activeNav === id;
+                  const label =
+                    id === 'jam'
+                      ? 'Party & Remote'
+                      : id === 'admin'
+                        ? 'Admin Studio'
+                        : (desc?.label ?? 'Konto');
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => {
+                        setMoreOpen(false);
+                        setQuickSearchOpen(false);
+                        onNavigate(id);
+                      }}
+                      className={`py-2 px-2 rounded-2xl flex flex-col items-center gap-1 transition active:scale-95 ${
+                        active ? 'bg-white/10' : 'hover:bg-white/5'
+                      }`}
+                      style={{
+                        color: active
+                          ? 'var(--sn-accent)'
+                          : 'var(--sn-text-secondary)',
+                      }}
+                    >
+                      {desc ? desc.icon(active) : null}
+                      <span className="text-[11px] font-semibold truncate max-w-full">
+                        {label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Upward-Morphing Thumb-First Quick-Search Tray */}
+          <div className={`sn-morph-tray ${quickSearchOpen ? 'open' : ''}`}>
+            <div className="sn-morph-tray-inner">
+              <div
+                className="flex items-center gap-2 px-2.5 py-2 mb-1 border-b"
+                style={{ borderColor: 'var(--sn-border)' }}
+              >
+                <SearchIcon className="w-4 h-4 shrink-0 text-[var(--sn-text-muted)]" />
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  value={quickQuery}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setQuickQuery(next);
+                    onQuickSearch?.(next);
+                    if (activeNav !== 'search' && next.trim().length > 0) {
+                      onNavigate('search');
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      onQuickSearch?.(quickQuery);
+                      onNavigate('search');
+                    } else if (e.key === 'Escape') {
+                      setQuickSearchOpen(false);
+                    }
+                  }}
+                  placeholder="Schnellsuche mit dem Daumen…"
+                  aria-label="Schnellsuche"
+                  className="bg-transparent outline-none w-full font-normal text-[var(--sn-text-primary)] placeholder:text-[var(--sn-text-muted)]"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuickSearchOpen(false);
+                    setQuickQuery('');
+                  }}
+                  className="w-6 h-6 rounded-full flex items-center justify-center shrink-0 bg-white/10 text-[var(--sn-text-secondary)]"
+                  aria-label="Schnellsuche schließen"
+                >
+                  <CloseIcon className="w-3 h-3" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Primary 4 Tabs with Gliding Liquid Glass Lens */}
+          <div className="relative grid grid-cols-4">
+            <span
+              className="sn-tab-lens"
+              style={{
+                opacity: activeLensIdx >= 0 ? 1 : 0,
+                transform: `translateX(${Math.max(0, activeLensIdx) * 100}%)`,
+              }}
+              aria-hidden="true"
+            />
+            {primaryTabs.map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                aria-current={tab.isActive ? 'page' : undefined}
+                aria-expanded={tab.key === 'more' ? moreOpen : undefined}
+                onClick={() => {
+                  if (tab.key === 'more') {
+                    setQuickSearchOpen(false);
+                    setMoreOpen((prev) => !prev);
+                  } else if (tab.target) {
+                    setMoreOpen(false);
+                    setQuickSearchOpen(false);
+                    onNavigate(tab.target);
+                  }
+                }}
+                className={`relative z-10 py-1.5 rounded-full flex flex-col items-center gap-0.5 transition-colors duration-200 ${
+                  tab.isActive ? 'sn-tab-icon-pop' : ''
+                }`}
+                style={{
+                  color: tab.isActive
+                    ? 'var(--sn-accent)'
+                    : 'var(--sn-text-secondary)',
+                }}
+              >
+                {renderTabIcon(tab.key, tab.isActive)}
+                <span>{tab.label}</span>
+              </button>
+            ))}
+          </div>
+        </nav>
+
+        {/* Detached Circular iOS 26 Search Liquid Glass Pill */}
+        <button
+          type="button"
+          onClick={() => {
+            setMoreOpen(false);
+            if (quickSearchOpen) {
+              setQuickSearchOpen(false);
+            } else {
+              setQuickSearchOpen(true);
+            }
+          }}
+          aria-label="Schnellsuche"
+          aria-expanded={quickSearchOpen}
+          className="sn-liquid-glass w-[52px] h-[52px] rounded-full shrink-0 flex items-center justify-center active:scale-90 transition"
+          style={{
+            color:
+              activeNav === 'search' || quickSearchOpen
+                ? 'var(--sn-accent)'
+                : 'var(--sn-text-primary)',
+          }}
+        >
+          <SearchIcon className="w-5 h-5" />
+        </button>
+      </div>
+    </div>
   );
 }

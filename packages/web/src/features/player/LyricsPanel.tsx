@@ -95,7 +95,7 @@ export function LyricsPanel({
             setIsUserScrolledAway(true);
           }
         }}
-        className="sn-lyrics-viewport flex-1 overflow-y-auto px-2 sm:px-6 py-10 sm:py-14"
+        className="sn-lyrics-viewport sn-lyrics-mask flex-1 overflow-y-auto px-2 sm:px-6 py-10 sm:py-14"
         role="region"
         aria-label="Synchronisierte Songtexte"
       >
@@ -129,12 +129,12 @@ export function LyricsPanel({
                   : Math.abs(idx - activeLyricIndex);
               const lineSec = Math.floor(line.timeMs / 1000);
               const depthClass = isActive
-                ? 'sn-lyric-active opacity-100 scale-[1.03]'
+                ? 'sn-lyric-active opacity-100 scale-[1.03] blur-0 transition-all duration-300'
                 : distance === 1
-                  ? 'text-[var(--sn-text-primary)] opacity-55 scale-[0.99] hover:opacity-95 hover:scale-[1.01]'
+                  ? 'text-[var(--sn-text-primary)] opacity-55 scale-[0.99] blur-[0.35px] hover:opacity-95 hover:blur-0 hover:scale-[1.01] transition-all duration-300'
                   : distance === 2
-                    ? 'text-[var(--sn-text-primary)] opacity-35 scale-[0.98] hover:opacity-95 hover:scale-[1.01]'
-                    : 'text-[var(--sn-text-primary)] opacity-25 scale-[0.97] hover:opacity-95 hover:scale-[1.01]';
+                    ? 'text-[var(--sn-text-primary)] opacity-35 scale-[0.98] blur-[0.75px] hover:opacity-95 hover:blur-0 hover:scale-[1.01] transition-all duration-300'
+                    : 'text-[var(--sn-text-primary)] opacity-25 scale-[0.97] blur-[1.1px] hover:opacity-95 hover:blur-0 hover:scale-[1.01] transition-all duration-300';
 
               const isInstrumentalGap = !line.text.trim();
 

@@ -8,6 +8,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **iOS 26 Liquid Glass Ultra UI & Adaptive UPnP Hardware Fullscreen Profiles (`@sonora/web`, `@sonora/server`)**:
+  - Upgraded the dark canvas to pure OLED `#000000`, added `16px` mobile input anti-zoom protection, custom dark-glass range sliders, authentic AirPlay Audio icon, floating Liquid Glass mobile 4-tab pill (`Start · Mediathek · Radio · Mehr`) with gliding spring lens, icon micro-hop, upward-morphing inline `Mehr` tray, and detached thumb-first Quick-Search pill.
+  - Added cover-adaptive, BPM-pulsing 3-orb ambient mesh in `FullscreenPlayer`, centered tap-anywhere-to-dismiss Hi-Res `SignalPathPopover` (no `✕`), Apple Music top/bottom fade mask + blur-to-sharp active focus in `LyricsPanel`, and opt-in **Adaptive UPnP Hardware Fullscreen UIs** (`HardwareBrandPlayerStage`: Devialet Phantom II draggable 360° gold rotary volume ring with 0%/100% end-stops, Yamaha RX-V477 amber VFD + aluminum rotary dial, Teufel 3sixty perforated acoustic grille + draggable 16-segment vertical red LED volume pillar) using strictly real UPnP + Sonora controls.
+  - Added `adaptiveDeviceUi` and customizable `swipeRightAction` / `swipeLeftAction` preferences in `prefs.ts` and `Konto & Einstellungen`.
+  - Exposed auto-detected RFC-1918 LAN IPv4 `lanBaseUrl` on Jam/Party API responses so Party QR codes work for home Wi-Fi guests without Tailscale, and allowed direct RFC-1918 LAN HTTP requests strictly for Party guest routes (`/?party=`, `/api/v1/party/*`, static PWA assets) even when `FORCE_HTTPS=true`.
+  - Added standalone interactive UI preview at `docs/demo/index.html` and linked it in `README.md`.
+
 ### Fixed
 
 - **Tailscale HTTPS -> LAN UPnP/DLNA Hardware Casting & Fastify `HEAD` Fix (`@sonora/server`)**:

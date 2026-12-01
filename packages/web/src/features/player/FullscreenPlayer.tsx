@@ -51,8 +51,12 @@ import type {
   StreamFormatProfile,
 } from '../../player/queue.js';
 import { getLocalizedAudioPresetMeta } from '../../utils/i18n.js';
+import { loadUiPrefs } from '../../prefs.js';
+import { resolveAdaptiveDeviceTheme } from '../remote/remoteThemes.js';
+import { useUpnpCast } from '../remote/UpnpCastContext.js';
 import type { ExtractedCoverPalette } from './cover-colors.js';
 import { EffectsStudioPanel } from './EffectsStudioPanel.js';
+import { HardwareBrandPlayerStage } from './HardwareBrandPlayerStage.js';
 import { LyricsPanel } from './LyricsPanel.js';
 import { QueuePanel } from './QueuePanel.js';
 import { SpectrumCanvas } from './SpectrumCanvas.js';
@@ -277,15 +281,40 @@ export function FullscreenPlayer({
   const coverSrc512 = currentItem.track.coverArtPath
     ? sonoraApi.getCoverUrl(currentItem.track.id, '512')
     : null;
-  const dynamicMeshStyle: CSSProperties | undefined = coverPalette?.fromCanvas
-    ? ({
-        '--sn-mesh-1': coverPalette.mesh1Hex,
-        '--sn-mesh-2': coverPalette.mesh2Hex,
-        '--sn-mesh-3': coverPalette.mesh3Hex,
-        '--sn-art-tint': `color-mix(in srgb, ${coverPalette.accentHex} 20%, transparent)`,
-        '--sn-art-border': `color-mix(in srgb, ${coverPalette.accentHex} 38%, transparent)`,
-      } as CSSProperties)
-    : undefined;
+  const upnpCast = useUpnpCast();
+  const [adaptiveDeviceUi, setAdaptiveDeviceUi] = useState(
+    () => loadUiPrefs().adaptiveDeviceUi,
+  );
+  useEffect(() => {
+    const sync = () => {
+      setAdaptiveDeviceUi(loadUiPrefs().adaptiveDeviceUi);
+    };
+    window.addEventListener('sonora:ui-prefs-changed', sync);
+    return () => {
+      window.removeEventListener('sonora:ui-prefs-changed', sync);
+    };
+  }, []);
+
+  const brandTheme = resolveAdaptiveDeviceTheme(
+    upnpCast.activeRenderer?.profile,
+    adaptiveDeviceUi,
+  );
+
+  const trackBpm = 114;
+  const beatDurationSec = (60 / trackBpm).toFixed(3);
+
+  const dynamicMeshStyle: CSSProperties = {
+    ...(coverPalette?.fromCanvas
+      ? {
+          '--sn-mesh-1': coverPalette.mesh1Hex,
+          '--sn-mesh-2': coverPalette.mesh2Hex,
+          '--sn-mesh-3': coverPalette.mesh3Hex,
+          '--sn-art-tint': `color-mix(in srgb, ${coverPalette.accentHex} 20%, transparent)`,
+          '--sn-art-border': `color-mix(in srgb, ${coverPalette.accentHex} 38%, transparent)`,
+        }
+      : {}),
+    '--sn-beat-dur': `${beatDurationSec}s`,
+  } as CSSProperties;
 
   const nextStageViewMode: ArtworkStageViewMode =
     stageViewMode === 'cover'
@@ -312,40 +341,48 @@ export function FullscreenPlayer({
       aria-label={`${currentItem.track.title} — Wiedergabe`}
       tabIndex={-1}
       data-art-tint={artworkTint}
+      data-device-theme={brandTheme}
       style={dynamicMeshStyle}
       className="sn-fullscreen-enter sn-fullscreen-shell fixed inset-0 z-[70] flex flex-col overflow-hidden focus:outline-none"
     >
-      {/* Atmospheric Blurred Cover-Art + Ambient Mesh Backdrop */}
+      {/* Cover-Adaptive Beat-Pulsing 3-Orb Ambient Mesh Backdrop */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 overflow-hidden z-0"
+        className={`sn-beat-bg ${isPlaying ? 'is-playing' : ''} pointer-events-none absolute inset-0 overflow-hidden z-0`}
       >
         {coverSrc512 ? (
           <img
             src={coverSrc512}
             alt=""
-            className="absolute inset-0 h-full w-full scale-125 object-cover blur-3xl opacity-35 saturate-150 transition-opacity duration-700"
+            className="absolute inset-0 h-full w-full scale-125 object-cover blur-3xl opacity-30 saturate-150 transition-opacity duration-700"
           />
         ) : null}
         <div
-          className="sn-orb-float absolute -top-24 -left-16 w-[40rem] h-[40rem] opacity-25"
+          className="sn-beat-orb sn-beat-orb-1 -top-24 -left-20 w-[34rem] h-[34rem]"
           style={{
             background:
-              'radial-gradient(circle, var(--sn-mesh-1) 0%, transparent 65%)',
+              'radial-gradient(circle, var(--sn-mesh-1) 0%, transparent 70%)',
           }}
         />
         <div
-          className="sn-orb-float-slow absolute -bottom-28 -right-16 w-[38rem] h-[38rem] opacity-22"
+          className="sn-beat-orb sn-beat-orb-2 -bottom-24 -right-20 w-[34rem] h-[34rem]"
           style={{
             background:
-              'radial-gradient(circle, var(--sn-mesh-2) 0%, transparent 66%)',
+              'radial-gradient(circle, var(--sn-mesh-2) 0%, transparent 70%)',
+          }}
+        />
+        <div
+          className="sn-beat-orb sn-beat-orb-3 top-1/3 left-1/4 w-[24rem] h-[24rem]"
+          style={{
+            background:
+              'radial-gradient(circle, var(--sn-mesh-3) 0%, transparent 74%)',
           }}
         />
         <div
           className="absolute inset-0"
           style={{
             background:
-              'linear-gradient(180deg, color-mix(in srgb, var(--sn-bg-canvas) 62%, transparent) 0%, color-mix(in srgb, var(--sn-bg-canvas) 82%, transparent) 55%, color-mix(in srgb, var(--sn-bg-canvas) 95%, transparent) 100%)',
+              'linear-gradient(180deg, color-mix(in srgb, var(--sn-bg-canvas) 54%, transparent) 0%, color-mix(in srgb, var(--sn-bg-canvas) 76%, transparent) 58%, color-mix(in srgb, var(--sn-bg-canvas) 94%, transparent) 100%)',
           }}
         />
       </div>
@@ -486,271 +523,329 @@ export function FullscreenPlayer({
 
       {/* Main Split-Stage Viewport */}
       <div className="relative z-10 flex-1 overflow-y-auto px-5 sm:px-10 py-2 sm:py-5 flex flex-col">
-        <div
-          className={`mx-auto w-full flex-1 flex ${
-            stage.hasSidePanel
-              ? 'max-w-6xl lg:grid lg:grid-cols-12 lg:gap-12 items-stretch lg:items-center'
-              : 'max-w-[26rem] sm:max-w-[29rem] flex-col justify-center'
-          }`}
-        >
-          {/* LEFT / CENTER STAGE: Artwork & Main Transport */}
+        {brandTheme !== 'sonora' && !stage.hasSidePanel ? (
+          <HardwareBrandPlayerStage
+            brand={brandTheme}
+            title={currentItem.track.title}
+            subtitle={
+              currentItem.albumTitle
+                ? `${currentItem.artistCredit ?? 'Sonora Studio'} — ${currentItem.albumTitle}`
+                : (currentItem.artistCredit ?? 'Sonora Studio')
+            }
+            coverFallbackText={currentItem.artistCredit ?? 'Sonora Studio'}
+            coverUrl={coverSrc512}
+            isPlaying={isPlaying}
+            isRadio={false}
+            isFavorite={isCurrentStarred}
+            onToggleFavorite={() => onToggleFavoriteTrack(currentItem.track.id)}
+            qualityLabel={
+              streamFormat === 'raw' ? 'Lossless' : streamFormat.toUpperCase()
+            }
+            onOpenSignalPath={onOpenSignalPath}
+            currentTimeSec={positionSec}
+            durationSec={durationSec}
+            onSeekSeconds={onSeekToSeconds}
+            volumePercent={upnpCast.status?.volume ?? volumePercent}
+            isMuted={upnpCast.status?.muted ?? isMuted}
+            onSetVolumePercent={(pct) => {
+              if (upnpCast.activeRenderer) {
+                void upnpCast.sendCommand({
+                  command: 'volume',
+                  volume: pct,
+                });
+              } else {
+                onSetVolumePercent(pct);
+              }
+            }}
+            onToggleMute={() => {
+              if (upnpCast.activeRenderer) {
+                const nextMuted = !(upnpCast.status?.muted ?? isMuted);
+                void upnpCast.sendCommand({
+                  command: 'mute',
+                  muted: nextMuted,
+                });
+              } else {
+                onToggleMute();
+              }
+            }}
+            onTogglePlay={onTogglePlayPause}
+            onPrevious={onPrevTrack}
+            onNext={onNextTrack}
+            onStop={() => {
+              if (upnpCast.activeRenderer) {
+                void upnpCast.sendCommand({ command: 'stop' });
+              } else if (isPlaying) {
+                onTogglePlayPause();
+              }
+            }}
+          />
+        ) : (
           <div
-            className={`${
+            className={`mx-auto w-full flex-1 flex ${
               stage.hasSidePanel
-                ? 'hidden lg:flex lg:col-span-5'
-                : 'flex w-full'
-            } flex-col justify-center space-y-4 sm:space-y-6`}
+                ? 'max-w-6xl lg:grid lg:grid-cols-12 lg:gap-12 items-stretch lg:items-center'
+                : 'max-w-[26rem] sm:max-w-[29rem] flex-col justify-center'
+            }`}
           >
-            {/* Switchable Artwork / Vinyl Turntable / Live Spectrum Stage */}
-            <div className="flex flex-col items-center justify-center">
-              <div
-                className={`relative group ${
-                  stage.hasSidePanel
-                    ? 'w-64 h-64 xl:w-80 xl:h-80'
-                    : 'w-[min(68vw,17.25rem)] h-[min(68vw,17.25rem)] sm:w-80 sm:h-80 lg:w-[22rem] lg:h-[22rem]'
-                } rounded-[22px] sm:rounded-[26px] overflow-hidden shadow-[0_24px_70px_rgba(0,0,0,0.52)] ring-1 ring-white/15 transition-transform duration-500 ease-out ${
-                  stageViewMode === 'cover' && !isPlaying
-                    ? 'scale-[0.94]'
-                    : 'scale-100'
-                }`}
-              >
-                {stageViewMode === 'cover' ? (
-                  <Cover
-                    title={currentItem.track.title}
-                    subtitle={currentItem.artistCredit ?? 'Sonora Studio'}
-                    src={coverSrc512}
-                    tint={artworkTint}
-                    size="fill"
-                    className="border-0 rounded-none"
-                  />
-                ) : stageViewMode === 'turntable' ? (
-                  <VinylTurntableStage
-                    title={currentItem.track.title}
-                    subtitle={currentItem.artistCredit ?? 'Sonora Studio'}
-                    coverSrc={coverSrc512}
-                    tint={artworkTint}
-                    isPlaying={isPlaying}
-                    accentHex={coverPalette?.accentHex}
-                  />
-                ) : (
-                  <SpectrumCanvas
-                    isPlaying={isPlaying}
-                    title={currentItem.track.title}
-                    sampleSpectrumBars={sampleSpectrumBars}
-                    sampleWaveformData={sampleWaveformData}
-                    accentHex={coverPalette?.mesh1Hex}
-                    secondaryHex={coverPalette?.mesh2Hex}
-                  />
-                )}
+            {/* LEFT / CENTER STAGE: Artwork & Main Transport */}
+            <div
+              className={`${
+                stage.hasSidePanel
+                  ? 'hidden lg:flex lg:col-span-5'
+                  : 'flex w-full'
+              } flex-col justify-center space-y-4 sm:space-y-6`}
+            >
+              {/* Switchable Artwork / Vinyl Turntable / Live Spectrum Stage */}
+              <div className="flex flex-col items-center justify-center">
+                <div
+                  className={`relative group ${
+                    stage.hasSidePanel
+                      ? 'w-64 h-64 xl:w-80 xl:h-80'
+                      : 'w-[min(68vw,17.25rem)] h-[min(68vw,17.25rem)] sm:w-80 sm:h-80 lg:w-[22rem] lg:h-[22rem]'
+                  } rounded-[22px] sm:rounded-[26px] overflow-hidden shadow-[0_24px_70px_rgba(0,0,0,0.52)] ring-1 ring-white/15 transition-transform duration-500 ease-out ${
+                    stageViewMode === 'cover' && !isPlaying
+                      ? 'scale-[0.94]'
+                      : 'scale-100'
+                  }`}
+                >
+                  {stageViewMode === 'cover' ? (
+                    <Cover
+                      title={currentItem.track.title}
+                      subtitle={currentItem.artistCredit ?? 'Sonora Studio'}
+                      src={coverSrc512}
+                      tint={artworkTint}
+                      size="fill"
+                      className="border-0 rounded-none"
+                    />
+                  ) : stageViewMode === 'turntable' ? (
+                    <VinylTurntableStage
+                      title={currentItem.track.title}
+                      subtitle={currentItem.artistCredit ?? 'Sonora Studio'}
+                      coverSrc={coverSrc512}
+                      tint={artworkTint}
+                      isPlaying={isPlaying}
+                      accentHex={coverPalette?.accentHex}
+                    />
+                  ) : (
+                    <SpectrumCanvas
+                      isPlaying={isPlaying}
+                      title={currentItem.track.title}
+                      sampleSpectrumBars={sampleSpectrumBars}
+                      sampleWaveformData={sampleWaveformData}
+                      accentHex={coverPalette?.mesh1Hex}
+                      secondaryHex={coverPalette?.mesh2Hex}
+                    />
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStageViewMode(nextStageViewMode);
+                    }}
+                    aria-label={`Bühnendarstellung wechseln (aktuell: ${stageViewLabel})`}
+                    title={`Darstellung: ${stageViewLabel} — tippen zum Wechseln`}
+                    className="absolute bottom-3 right-3 z-20 inline-flex items-center gap-1.5 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md border border-white/15 px-2.5 py-1 text-[11px] font-medium text-white/90 transition cursor-pointer"
+                  >
+                    <DiscIcon className="w-3.5 h-3.5 text-brand" />
+                    <span>{stageViewLabel}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Track Identity & Favorite */}
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-xl sm:text-2xl font-bold text-[var(--sn-text-primary)] tracking-tight truncate">
+                    {currentItem.track.title}
+                  </h2>
+                  <p className="text-sm sm:text-base font-medium text-[var(--sn-text-secondary)] truncate mt-0.5">
+                    {currentItem.artistCredit ?? 'Künstler'}
+                  </p>
+                </div>
 
                 <button
                   type="button"
+                  aria-label={
+                    isCurrentStarred
+                      ? 'Aus Favoriten entfernen'
+                      : 'Zu Favoriten hinzufügen'
+                  }
+                  aria-pressed={isCurrentStarred}
                   onClick={() => {
-                    setStageViewMode(nextStageViewMode);
+                    onToggleFavoriteTrack(currentItem.track.id);
                   }}
-                  aria-label={`Bühnendarstellung wechseln (aktuell: ${stageViewLabel})`}
-                  title={`Darstellung: ${stageViewLabel} — tippen zum Wechseln`}
-                  className="absolute bottom-3 right-3 z-20 inline-flex items-center gap-1.5 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md border border-white/15 px-2.5 py-1 text-[11px] font-medium text-white/90 transition cursor-pointer"
+                  className={`min-h-11 min-w-11 rounded-full transition shrink-0 flex items-center justify-center cursor-pointer ${
+                    isCurrentStarred
+                      ? 'bg-brand text-[var(--sn-accent-contrast)] shadow-lg shadow-brand/30'
+                      : 'sn-topbar-dock text-[var(--sn-text-muted)] hover:text-[var(--sn-text-primary)]'
+                  }`}
                 >
-                  <DiscIcon className="w-3.5 h-3.5 text-brand" />
-                  <span>{stageViewLabel}</span>
+                  <HeartIcon filled={isCurrentStarred} className="w-5 h-5" />
                 </button>
               </div>
-            </div>
 
-            {/* Track Identity & Favorite */}
-            <div className="flex items-center justify-between gap-3">
-              <div className="min-w-0 flex-1">
-                <h2 className="text-xl sm:text-2xl font-bold text-[var(--sn-text-primary)] tracking-tight truncate">
-                  {currentItem.track.title}
-                </h2>
-                <p className="text-sm sm:text-base font-medium text-[var(--sn-text-secondary)] truncate mt-0.5">
-                  {currentItem.artistCredit ?? 'Künstler'}
-                </p>
+              {/* Interactive 64-Bin Waveform Seekbar */}
+              <div className="space-y-1.5">
+                <WaveformSeekbar
+                  positionSec={positionSec}
+                  durationSec={durationSec}
+                  waveformPeaks={currentItem.track.waveformPeaks}
+                  onSeekToSeconds={onSeekToSeconds}
+                />
+                <div className="flex items-center justify-between text-[11px] font-medium sn-tabular text-[var(--sn-text-muted)]">
+                  <span>{formatDurationSeconds(positionSec)}</span>
+                  <span>−{formatDurationSeconds(remainingSec)}</span>
+                </div>
               </div>
 
-              <button
-                type="button"
-                aria-label={
-                  isCurrentStarred
-                    ? 'Aus Favoriten entfernen'
-                    : 'Zu Favoriten hinzufügen'
-                }
-                aria-pressed={isCurrentStarred}
-                onClick={() => {
-                  onToggleFavoriteTrack(currentItem.track.id);
-                }}
-                className={`min-h-11 min-w-11 rounded-full transition shrink-0 flex items-center justify-center cursor-pointer ${
-                  isCurrentStarred
-                    ? 'bg-brand text-[var(--sn-accent-contrast)] shadow-lg shadow-brand/30'
-                    : 'sn-topbar-dock text-[var(--sn-text-muted)] hover:text-[var(--sn-text-primary)]'
+              {/* 5-Button Transport Row */}
+              <div className="flex items-center justify-between px-1">
+                <IconButton
+                  label="Zufallswiedergabe umschalten"
+                  active={queue.shuffle}
+                  onClick={onToggleShuffle}
+                >
+                  <ShuffleIcon className="w-5 h-5" />
+                </IconButton>
+
+                <IconButton label="Vorheriger Titel" onClick={onPrevTrack}>
+                  <SkipBackIcon className="w-7 h-7 sm:w-8 sm:h-8" />
+                </IconButton>
+
+                <button
+                  type="button"
+                  aria-label={isPlaying ? 'Pause' : 'Wiedergabe'}
+                  onClick={onTogglePlayPause}
+                  className="w-16 h-16 rounded-full bg-[var(--sn-text-primary)] text-[var(--sn-bg-canvas)] hover:scale-105 active:scale-95 transition flex items-center justify-center shadow-2xl cursor-pointer"
+                >
+                  {isPlaying ? (
+                    <PauseIcon className="w-7 h-7" />
+                  ) : (
+                    <PlayIcon className="w-7 h-7 ml-0.5" />
+                  )}
+                </button>
+
+                <IconButton label="Nächster Titel" onClick={onNextTrack}>
+                  <SkipForwardIcon className="w-7 h-7 sm:w-8 sm:h-8" />
+                </IconButton>
+
+                <div className="relative">
+                  <IconButton
+                    label="Wiederholungsmodus wechseln"
+                    active={queue.repeat !== 'off'}
+                    onClick={onCycleRepeat}
+                  >
+                    <RepeatIcon className="w-5 h-5" />
+                  </IconButton>
+                  {queue.repeat === 'one' ? (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-brand text-[var(--sn-accent-contrast)] text-[9px] font-bold flex items-center justify-center"
+                    >
+                      1
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+
+              {/* Sleek Volume Bar (hidden on iOS where hardware buttons control volume) */}
+              {showVolumeControl ? (
+                <div className="flex items-center gap-2.5 sm:gap-3 pt-1">
+                  <IconButton
+                    label={isMuted ? 'Ton einschalten' : 'Stummschalten'}
+                    active={isMuted}
+                    onClick={onToggleMute}
+                  >
+                    {isMuted || volumePercent === 0 ? (
+                      <VolumeMutedIcon className="w-4 h-4" />
+                    ) : (
+                      <VolumeOnIcon className="w-4 h-4" />
+                    )}
+                  </IconButton>
+                  <input
+                    type="range"
+                    aria-label="Lautstärke"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={isMuted ? 0 : volumePercent}
+                    onChange={(e) => {
+                      onSetVolumePercent(Number(e.target.value));
+                    }}
+                    className="sn-slider flex-1"
+                  />
+                  <span className="text-xs font-medium sn-tabular text-[var(--sn-text-muted)] w-9 text-right">
+                    {isMuted ? '0%' : `${String(volumePercent)}%`}
+                  </span>
+                </div>
+              ) : null}
+            </div>
+
+            {/* RIGHT STAGE: Contextual Side Panel */}
+            {stage.hasSidePanel ? (
+              <div
+                key={stage.activePanel}
+                className={`sn-page-enter w-full lg:col-span-7 ${
+                  stage.activePanel === 'lyrics'
+                    ? 'relative flex flex-col max-h-[calc(100dvh-13rem)] lg:max-h-[calc(100dvh-10.5rem)]'
+                    : 'sn-fullscreen-panel p-4 sm:p-6 max-h-[calc(100dvh-13rem)] lg:max-h-[calc(100dvh-10.5rem)] overflow-y-auto'
                 }`}
               >
-                <HeartIcon filled={isCurrentStarred} className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Interactive 64-Bin Waveform Seekbar */}
-            <div className="space-y-1.5">
-              <WaveformSeekbar
-                positionSec={positionSec}
-                durationSec={durationSec}
-                waveformPeaks={currentItem.track.waveformPeaks}
-                onSeekToSeconds={onSeekToSeconds}
-              />
-              <div className="flex items-center justify-between text-[11px] font-medium sn-tabular text-[var(--sn-text-muted)]">
-                <span>{formatDurationSeconds(positionSec)}</span>
-                <span>−{formatDurationSeconds(remainingSec)}</span>
-              </div>
-            </div>
-
-            {/* 5-Button Transport Row */}
-            <div className="flex items-center justify-between px-1">
-              <IconButton
-                label="Zufallswiedergabe umschalten"
-                active={queue.shuffle}
-                onClick={onToggleShuffle}
-              >
-                <ShuffleIcon className="w-5 h-5" />
-              </IconButton>
-
-              <IconButton label="Vorheriger Titel" onClick={onPrevTrack}>
-                <SkipBackIcon className="w-7 h-7 sm:w-8 sm:h-8" />
-              </IconButton>
-
-              <button
-                type="button"
-                aria-label={isPlaying ? 'Pause' : 'Wiedergabe'}
-                onClick={onTogglePlayPause}
-                className="w-16 h-16 rounded-full bg-[var(--sn-text-primary)] text-[var(--sn-bg-canvas)] hover:scale-105 active:scale-95 transition flex items-center justify-center shadow-2xl cursor-pointer"
-              >
-                {isPlaying ? (
-                  <PauseIcon className="w-7 h-7" />
+                {stage.activePanel === 'lyrics' ? (
+                  <LyricsPanel
+                    trackId={currentItem.track.id}
+                    trackTitle={currentItem.track.title}
+                    trackLyrics={trackLyrics}
+                    isLoadingLyrics={isLoadingLyrics}
+                    activeLyricIndex={activeLyricIndex}
+                    activeLyricLineRef={activeLyricLineRef}
+                    onRefreshLyrics={onRefreshLyrics}
+                    onSeekToSeconds={onSeekToSeconds}
+                  />
+                ) : stage.activePanel === 'queue' ? (
+                  <QueuePanel
+                    queue={queue}
+                    nextItem={nextItem}
+                    crossfadeSeconds={crossfadeSeconds}
+                    onSelectIndex={onSelectQueueIndex}
+                    onMoveItem={onMoveQueueItem}
+                    onRemoveItem={onRemoveQueueItem}
+                    onClearQueue={onClearQueue}
+                    onToggleShuffle={onToggleShuffle}
+                    onCycleRepeat={onCycleRepeat}
+                  />
                 ) : (
-                  <PlayIcon className="w-7 h-7 ml-0.5" />
+                  <EffectsStudioPanel
+                    trackId={currentItem.track.id}
+                    isPlaying={isPlaying}
+                    activePreset={activePreset}
+                    activeCustomPresetId={activeCustomPresetId}
+                    customPresets={customPresets}
+                    effectIntensityPercent={effectIntensityPercent}
+                    isEffectBypassed={isEffectBypassed}
+                    resolvedEffectSpec={resolvedEffectSpec}
+                    platformCaps={platformCaps}
+                    sampleSpectrumBars={sampleSpectrumBars}
+                    tenBandEq={tenBandEq}
+                    onSetTenBandEq={onSetTenBandEq}
+                    onApplyTenBandEqPreset={onApplyTenBandEqPreset}
+                    onSelectBuiltInPreset={onSelectBuiltInPreset}
+                    onSelectCustomPreset={onSelectCustomPreset}
+                    onUpdatePresetParameter={onUpdatePresetParameter}
+                    onNudgeEqNode={onNudgeEqNode}
+                    onApplyEqStageNorm={onApplyEqStageNorm}
+                    onResetPresetParameters={onResetPresetParameters}
+                    onSetEffectIntensityPercent={onSetEffectIntensityPercent}
+                    onToggleEffectBypass={onToggleEffectBypass}
+                    onCreateCustomPreset={onCreateCustomPreset}
+                    onUpdateCustomPreset={onUpdateCustomPreset}
+                    onDeleteCustomPreset={onDeleteCustomPreset}
+                  />
                 )}
-              </button>
-
-              <IconButton label="Nächster Titel" onClick={onNextTrack}>
-                <SkipForwardIcon className="w-7 h-7 sm:w-8 sm:h-8" />
-              </IconButton>
-
-              <div className="relative">
-                <IconButton
-                  label="Wiederholungsmodus wechseln"
-                  active={queue.repeat !== 'off'}
-                  onClick={onCycleRepeat}
-                >
-                  <RepeatIcon className="w-5 h-5" />
-                </IconButton>
-                {queue.repeat === 'one' ? (
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-brand text-[var(--sn-accent-contrast)] text-[9px] font-bold flex items-center justify-center"
-                  >
-                    1
-                  </span>
-                ) : null}
-              </div>
-            </div>
-
-            {/* Sleek Volume Bar (hidden on iOS where hardware buttons control volume) */}
-            {showVolumeControl ? (
-              <div className="flex items-center gap-2.5 sm:gap-3 pt-1">
-                <IconButton
-                  label={isMuted ? 'Ton einschalten' : 'Stummschalten'}
-                  active={isMuted}
-                  onClick={onToggleMute}
-                >
-                  {isMuted || volumePercent === 0 ? (
-                    <VolumeMutedIcon className="w-4 h-4" />
-                  ) : (
-                    <VolumeOnIcon className="w-4 h-4" />
-                  )}
-                </IconButton>
-                <input
-                  type="range"
-                  aria-label="Lautstärke"
-                  min={0}
-                  max={100}
-                  step={1}
-                  value={isMuted ? 0 : volumePercent}
-                  onChange={(e) => {
-                    onSetVolumePercent(Number(e.target.value));
-                  }}
-                  className="sn-slider flex-1"
-                />
-                <span className="text-xs font-medium sn-tabular text-[var(--sn-text-muted)] w-9 text-right">
-                  {isMuted ? '0%' : `${String(volumePercent)}%`}
-                </span>
               </div>
             ) : null}
           </div>
-
-          {/* RIGHT STAGE: Contextual Side Panel */}
-          {stage.hasSidePanel ? (
-            <div
-              key={stage.activePanel}
-              className={`sn-page-enter w-full lg:col-span-7 ${
-                stage.activePanel === 'lyrics'
-                  ? 'relative flex flex-col max-h-[calc(100dvh-13rem)] lg:max-h-[calc(100dvh-10.5rem)]'
-                  : 'sn-fullscreen-panel p-4 sm:p-6 max-h-[calc(100dvh-13rem)] lg:max-h-[calc(100dvh-10.5rem)] overflow-y-auto'
-              }`}
-            >
-              {stage.activePanel === 'lyrics' ? (
-                <LyricsPanel
-                  trackId={currentItem.track.id}
-                  trackTitle={currentItem.track.title}
-                  trackLyrics={trackLyrics}
-                  isLoadingLyrics={isLoadingLyrics}
-                  activeLyricIndex={activeLyricIndex}
-                  activeLyricLineRef={activeLyricLineRef}
-                  onRefreshLyrics={onRefreshLyrics}
-                  onSeekToSeconds={onSeekToSeconds}
-                />
-              ) : stage.activePanel === 'queue' ? (
-                <QueuePanel
-                  queue={queue}
-                  nextItem={nextItem}
-                  crossfadeSeconds={crossfadeSeconds}
-                  onSelectIndex={onSelectQueueIndex}
-                  onMoveItem={onMoveQueueItem}
-                  onRemoveItem={onRemoveQueueItem}
-                  onClearQueue={onClearQueue}
-                  onToggleShuffle={onToggleShuffle}
-                  onCycleRepeat={onCycleRepeat}
-                />
-              ) : (
-                <EffectsStudioPanel
-                  trackId={currentItem.track.id}
-                  isPlaying={isPlaying}
-                  activePreset={activePreset}
-                  activeCustomPresetId={activeCustomPresetId}
-                  customPresets={customPresets}
-                  effectIntensityPercent={effectIntensityPercent}
-                  isEffectBypassed={isEffectBypassed}
-                  resolvedEffectSpec={resolvedEffectSpec}
-                  platformCaps={platformCaps}
-                  sampleSpectrumBars={sampleSpectrumBars}
-                  tenBandEq={tenBandEq}
-                  onSetTenBandEq={onSetTenBandEq}
-                  onApplyTenBandEqPreset={onApplyTenBandEqPreset}
-                  onSelectBuiltInPreset={onSelectBuiltInPreset}
-                  onSelectCustomPreset={onSelectCustomPreset}
-                  onUpdatePresetParameter={onUpdatePresetParameter}
-                  onNudgeEqNode={onNudgeEqNode}
-                  onApplyEqStageNorm={onApplyEqStageNorm}
-                  onResetPresetParameters={onResetPresetParameters}
-                  onSetEffectIntensityPercent={onSetEffectIntensityPercent}
-                  onToggleEffectBypass={onToggleEffectBypass}
-                  onCreateCustomPreset={onCreateCustomPreset}
-                  onUpdateCustomPreset={onUpdateCustomPreset}
-                  onDeleteCustomPreset={onDeleteCustomPreset}
-                />
-              )}
-            </div>
-          ) : null}
-        </div>
+        )}
       </div>
 
       {/* Bottom Action Dock: Lyrics · Warteschlange · Klang & EQ */}

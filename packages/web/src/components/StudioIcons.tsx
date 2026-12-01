@@ -883,3 +883,27 @@ export function KeyboardIcon({ className = 'w-4 h-4' }: StudioIconProps) {
     </svg>
   );
 }
+
+export function AirPlayAudioIcon({ className = 'w-4 h-4' }: StudioIconProps) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M5.6 16.4a8.2 8.2 0 1112.8 0" />
+      <path d="M8.5 13.8a4.5 4.5 0 117 0" />
+      <circle cx="12" cy="10.5" r="1.2" fill="currentColor" stroke="none" />
+      <path
+        d="M8.2 20.2h7.6L12 15.2l-3.8 5z"
+        fill="currentColor"
+        stroke="none"
+      />
+    </svg>
+  );
+}

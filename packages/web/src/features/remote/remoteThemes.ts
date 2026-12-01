@@ -161,3 +161,16 @@ export function getHardwareRemoteTheme(
     HARDWARE_REMOTE_THEMES[profile] ?? HARDWARE_REMOTE_THEMES['generic-hifi']
   );
 }
+
+export type AdaptiveDeviceTheme = 'sonora' | 'devialet' | 'yamaha' | 'teufel';
+
+export function resolveAdaptiveDeviceTheme(
+  profile: UpnpRendererProfile | null | undefined,
+  enabled: boolean,
+): AdaptiveDeviceTheme {
+  if (!enabled || !profile) return 'sonora';
+  if (profile === 'devialet-phantom') return 'devialet';
+  if (profile === 'yamaha-avr') return 'yamaha';
+  if (profile === 'teufel-radio') return 'teufel';
+  return 'sonora';
+}

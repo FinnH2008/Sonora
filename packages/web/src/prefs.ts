@@ -15,9 +15,15 @@ export interface PlayerPrefs {
   replayGainEnabled: boolean;
 }
 
+export type TrackSwipeAction =
+  'queue_next' | 'queue_end' | 'favorite' | 'playlist' | 'off';
+
 export interface UiPrefs {
   theme: 'dark' | 'light';
   isSidebarCollapsed: boolean;
+  adaptiveDeviceUi: boolean;
+  swipeRightAction: TrackSwipeAction;
+  swipeLeftAction: TrackSwipeAction;
 }
 
 export const DEFAULT_PLAYER_PREFS: PlayerPrefs = {
@@ -30,7 +36,20 @@ export const DEFAULT_PLAYER_PREFS: PlayerPrefs = {
 export const DEFAULT_UI_PREFS: UiPrefs = {
   theme: 'dark',
   isSidebarCollapsed: false,
+  adaptiveDeviceUi: false,
+  swipeRightAction: 'queue_next',
+  swipeLeftAction: 'favorite',
 };
+
+function isTrackSwipeAction(value: unknown): value is TrackSwipeAction {
+  return (
+    value === 'queue_next' ||
+    value === 'queue_end' ||
+    value === 'favorite' ||
+    value === 'playlist' ||
+    value === 'off'
+  );
+}
 
 function getBrowserStorage(): StorageLike | null {
   try {
@@ -90,7 +109,13 @@ export function parsePlayerPrefs(record: Record<string, unknown>): PlayerPrefs {
 }
 
 export function parseUiPrefs(record: Record<string, unknown>): UiPrefs {
-  const { theme, isSidebarCollapsed } = record;
+  const {
+    theme,
+    isSidebarCollapsed,
+    adaptiveDeviceUi,
+    swipeRightAction,
+    swipeLeftAction,
+  } = record;
   return {
     theme:
       theme === 'dark' || theme === 'light' ? theme : DEFAULT_UI_PREFS.theme,
@@ -98,6 +123,16 @@ export function parseUiPrefs(record: Record<string, unknown>): UiPrefs {
       typeof isSidebarCollapsed === 'boolean'
         ? isSidebarCollapsed
         : DEFAULT_UI_PREFS.isSidebarCollapsed,
+    adaptiveDeviceUi:
+      typeof adaptiveDeviceUi === 'boolean'
+        ? adaptiveDeviceUi
+        : DEFAULT_UI_PREFS.adaptiveDeviceUi,
+    swipeRightAction: isTrackSwipeAction(swipeRightAction)
+      ? swipeRightAction
+      : DEFAULT_UI_PREFS.swipeRightAction,
+    swipeLeftAction: isTrackSwipeAction(swipeLeftAction)
+      ? swipeLeftAction
+      : DEFAULT_UI_PREFS.swipeLeftAction,
   };
 }
 
@@ -150,6 +185,12 @@ export function saveUiPrefs(
 ): void {
   const current = parseUiPrefs(readJsonRecord(storage, UI_PREFS_KEY));
   writeJson(storage, UI_PREFS_KEY, { ...current, ...prefs });
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.dispatchEvent === 'function'
+  ) {
+    window.dispatchEvent(new Event('sonora:ui-prefs-changed'));
+  }
 }
 
 export const CATALOG_SORT_PREFS_KEY = 'sonora.catalog.sort.v1';

@@ -37,7 +37,11 @@ import {
   StudioSidebar,
   StudioTopbar,
 } from './features/shell/StudioShellChrome.js';
-import { UpnpCastProvider } from './features/remote/UpnpCastContext.js';
+import {
+  UpnpCastProvider,
+  useUpnpCast,
+} from './features/remote/UpnpCastContext.js';
+import { resolveAdaptiveDeviceTheme } from './features/remote/remoteThemes.js';
 import { UpnpCastDrawer } from './features/remote/UpnpCastDrawer.js';
 import { PlayerProvider, usePlayer } from './player/PlayerContext.js';
 import { loadUiPrefs, saveUiPrefs } from './prefs.js';
@@ -711,6 +715,30 @@ function StudioShellFrame({
   useEffect(() => {
     saveUiPrefs({ isSidebarCollapsed });
   }, [isSidebarCollapsed]);
+
+  const upnpCast = useUpnpCast();
+  const [adaptiveDeviceUi, setAdaptiveDeviceUi] = useState(
+    () => loadUiPrefs().adaptiveDeviceUi,
+  );
+  useEffect(() => {
+    const syncPrefs = () => {
+      setAdaptiveDeviceUi(loadUiPrefs().adaptiveDeviceUi);
+    };
+    window.addEventListener('sonora:ui-prefs-changed', syncPrefs);
+    return () => {
+      window.removeEventListener('sonora:ui-prefs-changed', syncPrefs);
+    };
+  }, []);
+  useEffect(() => {
+    const nextTheme = resolveAdaptiveDeviceTheme(
+      upnpCast.activeRenderer?.profile,
+      adaptiveDeviceUi,
+    );
+    document.documentElement.dataset.deviceTheme = nextTheme;
+    return () => {
+      document.documentElement.dataset.deviceTheme = 'sonora';
+    };
+  }, [upnpCast.activeRenderer?.profile, adaptiveDeviceUi]);
   const [navHistory, setNavHistory] = useState<StudioHistoryEntry[]>(() => [
     {
       section: activeNav,
@@ -1536,6 +1564,7 @@ function StudioShellFrame({
         bottomTabs={bottomTabs}
         allMobileNavItems={allMobileNavItems}
         activeNav={activeNav}
+        isAdmin={user.roleName === 'admin'}
         onNavigate={(next) => {
           navigateTo(next);
         }}

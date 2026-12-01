@@ -33,6 +33,7 @@ import { ServerSettingsSection } from '../features/admin/ServerSettingsSection.j
 import { UsersAndInvitesSection } from '../features/admin/UsersAndInvitesSection.js';
 import { VolumesAndLibrariesSection } from '../features/admin/VolumesAndLibrariesSection.js';
 import { WebhooksSection } from '../features/admin/WebhooksSection.js';
+import { loadUiPrefs, saveUiPrefs, type TrackSwipeAction } from '../prefs.js';
 import {
   type AdminTranscodeBitrate,
   type AdminTranscodeFormat,
@@ -133,13 +134,33 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
 
   const keys = keysQuery.data?.apiKeys ?? [];
 
+  const [uiPrefs, setUiPrefs] = useState(() => loadUiPrefs());
+  const swipeActionOptions: readonly {
+    value: TrackSwipeAction;
+    label: string;
+  }[] = [
+    { value: 'queue_next', label: 'Als Nächstes abspielen' },
+    { value: 'queue_end', label: 'Ans Ende der Warteschlange' },
+    { value: 'favorite', label: 'Favorit umschalten' },
+    { value: 'playlist', label: 'Zu Playlist hinzufügen' },
+    { value: 'off', label: 'Aus' },
+  ];
+
+  function updateUiPref<K extends keyof typeof uiPrefs>(
+    key: K,
+    value: (typeof uiPrefs)[K],
+  ) {
+    saveUiPrefs({ [key]: value });
+    setUiPrefs((prev) => ({ ...prev, [key]: value }));
+  }
+
   return (
     <div className="space-y-6">
       <div className="sn-hairline-b pb-3.5">
-        <h1 className="sn-title-lg">Konto &amp; API-Schlüssel</h1>
+        <h1 className="sn-title-lg">Konto &amp; Einstellungen</h1>
         <p className="sn-text-secondary text-xs mt-0.5">
-          Profilinformationen, OpenSubsonic-Zugänge und persönliche
-          API-Schlüssel
+          Profilinformationen, Erscheinungsbild, Wischgesten, OpenSubsonic und
+          persönliche API-Schlüssel
         </p>
       </div>
 
@@ -159,6 +180,139 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
             · Mitglied seit{' '}
             {new Date(user.createdAt).toLocaleDateString('de-DE')}
           </p>
+        </div>
+      </section>
+
+      <section className="sn-surface space-y-5 p-6">
+        <div>
+          <h3 className="text-lg font-bold sn-text-primary">
+            Erscheinungsbild &amp; Wischgesten
+          </h3>
+          <p className="sn-text-secondary mt-1 text-xs">
+            Passe das Vollbild-UI für UPnP-Lautsprecher und deine persönlichen
+            Song-Wischgesten an.
+          </p>
+        </div>
+
+        <div
+          className="flex items-center justify-between gap-4 rounded-2xl p-4"
+          style={{
+            background: 'var(--sn-bg-elevated)',
+            border: '0.5px solid var(--sn-border)',
+          }}
+        >
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-semibold sn-text-primary">
+                UI an UPnP-Gerät anpassen
+              </span>
+              <span
+                className="rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                style={{
+                  background: 'var(--sn-accent-soft)',
+                  color: 'var(--sn-accent)',
+                }}
+              >
+                Spielerei
+              </span>
+            </div>
+            <p className="mt-0.5 text-xs sn-text-secondary">
+              Farben der Menüs und komplettes Vollbild-Player-Layout passen sich
+              an Devialet, Yamaha und Teufel an.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={uiPrefs.adaptiveDeviceUi}
+            aria-label="UI an UPnP-Gerät anpassen"
+            onClick={() => {
+              const next = !uiPrefs.adaptiveDeviceUi;
+              updateUiPref('adaptiveDeviceUi', next);
+              pushToast(
+                next
+                  ? 'Adaptive UPnP-Geräte-UIs aktiviert'
+                  : 'Standard Sonora-UI aktiviert',
+                'info',
+              );
+            }}
+            className={`w-12 h-7 rounded-full p-0.5 transition shrink-0 flex items-center cursor-pointer ${
+              uiPrefs.adaptiveDeviceUi ? 'justify-end' : 'justify-start'
+            }`}
+            style={{
+              background: uiPrefs.adaptiveDeviceUi
+                ? 'var(--sn-accent)'
+                : 'var(--sn-border-strong)',
+            }}
+          >
+            <span className="w-6 h-6 rounded-full bg-white shadow" />
+          </button>
+        </div>
+
+        <div className="grid gap-3 md:grid-cols-2">
+          <label
+            className="flex flex-col gap-1.5 rounded-2xl p-4"
+            style={{
+              background: 'var(--sn-bg-elevated)',
+              border: '0.5px solid var(--sn-border)',
+            }}
+          >
+            <span className="text-xs font-semibold sn-text-secondary">
+              Nach rechts wischen (→) auf jedem Song
+            </span>
+            <select
+              value={uiPrefs.swipeRightAction}
+              onChange={(e) => {
+                const next = e.target.value as TrackSwipeAction;
+                updateUiPref('swipeRightAction', next);
+                pushToast('Rechts-Wischgeste gespeichert', 'success');
+              }}
+              className="rounded-xl px-3 py-2 text-sm font-medium outline-none"
+              style={{
+                background: 'var(--sn-bg-surface)',
+                color: 'var(--sn-text-primary)',
+                border: '0.5px solid var(--sn-border-strong)',
+              }}
+            >
+              {swipeActionOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label
+            className="flex flex-col gap-1.5 rounded-2xl p-4"
+            style={{
+              background: 'var(--sn-bg-elevated)',
+              border: '0.5px solid var(--sn-border)',
+            }}
+          >
+            <span className="text-xs font-semibold sn-text-secondary">
+              Nach links wischen (←) auf jedem Song
+            </span>
+            <select
+              value={uiPrefs.swipeLeftAction}
+              onChange={(e) => {
+                const next = e.target.value as TrackSwipeAction;
+                updateUiPref('swipeLeftAction', next);
+                pushToast('Links-Wischgeste gespeichert', 'success');
+              }}
+              className="rounded-xl px-3 py-2 text-sm font-medium outline-none"
+              style={{
+                background: 'var(--sn-bg-surface)',
+                color: 'var(--sn-text-primary)',
+                border: '0.5px solid var(--sn-border-strong)',
+              }}
+            >
+              {swipeActionOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
       </section>
 

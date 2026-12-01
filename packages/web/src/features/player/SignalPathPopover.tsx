@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { CloseIcon, MoonIcon, WaveIcon } from '../../components/StudioIcons.js';
-import { Button, IconButton, Slider } from '../../design-system/components.js';
+import { MoonIcon, WaveIcon } from '../../components/StudioIcons.js';
+import { Button, Slider } from '../../design-system/components.js';
 import {
   clampSliderValue,
   formatDurationSeconds,
@@ -162,7 +162,7 @@ export function SignalPathPopover({
 
   const popoverNode = (
     <div
-      className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-md p-0 sm:p-4"
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 backdrop-blur-md p-4 cursor-pointer"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -175,10 +175,10 @@ export function SignalPathPopover({
         aria-modal="true"
         aria-label="Signalpfad, Qualität & Schlaf-Timer"
         tabIndex={-1}
-        className="w-full max-w-xl max-h-[88dvh] flex flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl border border-[var(--sn-border-strong)] bg-[var(--sn-bg-elevated)] shadow-2xl focus:outline-none"
+        className="sn-liquid-glass w-full max-w-xl max-h-[84dvh] flex flex-col overflow-hidden rounded-[28px] shadow-2xl focus:outline-none cursor-default"
       >
-        {/* Pinned Header */}
-        <div className="shrink-0 flex items-start justify-between gap-3 border-b border-[var(--sn-border-subtle)] px-5 pt-4 pb-3.5 sm:px-6 sm:pt-5">
+        {/* Pinned Header (no X button — tap outside or press Escape to dismiss) */}
+        <div className="shrink-0 flex items-center justify-between gap-3 border-b border-[var(--sn-border-subtle)] px-5 pt-4 pb-3.5 sm:px-6 sm:pt-5">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <WaveIcon className="w-4 h-4 text-brand shrink-0" />
@@ -192,9 +192,9 @@ export function SignalPathPopover({
                 : 'Globale Audio-Einstellungen & Schlaf-Timer'}
             </p>
           </div>
-          <IconButton label="Signalpfad schließen" onClick={onClose}>
-            <CloseIcon className="w-4 h-4" />
-          </IconButton>
+          <span className="text-[10.5px] text-[var(--sn-text-muted)] shrink-0">
+            Außerhalb tippen
+          </span>
         </div>
 
         <div
