@@ -207,112 +207,6 @@ async function checkDirectoryAccessAsync(
   }
 }
 
-export function countAudioFilesDetails(
-  dirPath: string,
-  maxDepth = 6,
-  maxCount = 5000,
-  maxDirs = 600,
-): { directAudioFileCount: number; audioFileCount: number } {
-  let rootReal: string;
-  try {
-    rootReal = fs.realpathSync(dirPath);
-  } catch {
-    return { directAudioFileCount: 0, audioFileCount: 0 };
-  }
-  if (isForbiddenSystemPath(rootReal)) {
-    return { directAudioFileCount: 0, audioFileCount: 0 };
-  }
-
-  const isContainedAllowedRealPath = (targetReal: string): boolean => {
-    if (isForbiddenSystemPath(targetReal)) {
-      return false;
-    }
-    const rel = path.relative(rootReal, targetReal);
-    return (
-      rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)
-    );
-  };
-
-  let directAudioFileCount = 0;
-  let audioFileCount = 0;
-  let visitedDirsCount = 0;
-  const visitedRealDirs = new Set<string>();
-
-  function walk(currentDir: string, depth: number): void {
-    if (
-      depth > maxDepth ||
-      audioFileCount >= maxCount ||
-      visitedDirsCount >= maxDirs
-    ) {
-      return;
-    }
-
-    let realDir: string;
-    try {
-      realDir = fs.realpathSync(currentDir);
-    } catch {
-      return;
-    }
-    if (!isContainedAllowedRealPath(realDir) || visitedRealDirs.has(realDir)) {
-      return;
-    }
-    visitedRealDirs.add(realDir);
-    visitedDirsCount += 1;
-
-    let entries: fs.Dirent[];
-    try {
-      entries = fs.readdirSync(currentDir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-
-    for (const entry of entries) {
-      if (audioFileCount >= maxCount) {
-        return;
-      }
-      if (entry.name.startsWith('.')) {
-        continue;
-      }
-      const entryPath = path.join(currentDir, entry.name);
-      if (entry.isFile()) {
-        const ext = path.extname(entry.name).toLowerCase();
-        if (SUPPORTED_AUDIO_EXTENSIONS.has(ext)) {
-          audioFileCount += 1;
-          if (depth === 0) {
-            directAudioFileCount += 1;
-          }
-        }
-      } else if (entry.isDirectory() && depth < maxDepth) {
-        walk(entryPath, depth + 1);
-      } else if (entry.isSymbolicLink()) {
-        try {
-          const targetReal = fs.realpathSync(entryPath);
-          if (!isContainedAllowedRealPath(targetReal)) {
-            continue;
-          }
-          const stat = fs.statSync(targetReal);
-          if (stat.isFile()) {
-            const ext = path.extname(entry.name).toLowerCase();
-            if (SUPPORTED_AUDIO_EXTENSIONS.has(ext)) {
-              audioFileCount += 1;
-              if (depth === 0) {
-                directAudioFileCount += 1;
-              }
-            }
-          } else if (stat.isDirectory() && depth < maxDepth) {
-            walk(targetReal, depth + 1);
-          }
-        } catch {
-          // Ignore broken symlink
-        }
-      }
-    }
-  }
-
-  walk(dirPath, 0);
-  return { directAudioFileCount, audioFileCount };
-}
-
 export async function countAudioFilesDetailsAsync(
   dirPath: string,
   maxDepth = 6,
@@ -427,15 +321,6 @@ export async function countAudioFilesDetailsAsync(
   return { directAudioFileCount, audioFileCount };
 }
 
-export function countAudioFilesRecursive(
-  dirPath: string,
-  maxDepth = 5,
-  maxCount = 10000,
-): number {
-  return countAudioFilesDetails(dirPath, maxDepth, maxCount, 1000)
-    .audioFileCount;
-}
-
 export async function countAudioFilesRecursiveAsync(
   dirPath: string,
   maxDepth = 5,
@@ -448,154 +333,6 @@ export async function countAudioFilesRecursiveAsync(
     1000,
   );
   return details.audioFileCount;
-}
-
-export function discoverAudioMountCandidates(
-  config: EnvConfig,
-  existingLibraries: readonly Library[],
-): FsMountRoot[] {
-  const roots: FsMountRoot[] = [];
-  const seenKeys = new Set<string>();
-  const registeredByPath = new Map<string, string>();
-
-  for (const lib of existingLibraries) {
-    registeredByPath.set(path.resolve(lib.rootPath), lib.id);
-    try {
-      registeredByPath.set(fs.realpathSync(lib.rootPath), lib.id);
-    } catch {
-      // Ignore missing lib path on disk
-    }
-  }
-
-  const addCandidate = (params: {
-    id?: string;
-    rawPath: string;
-    label: string;
-    source: FsMountRoot['source'];
-    alwaysInclude: boolean;
-  }): void => {
-    const resolvedPath = path.resolve(params.rawPath);
-    if (isForbiddenSystemPath(resolvedPath)) {
-      return;
-    }
-
-    const access = checkDirectoryAccess(resolvedPath);
-    const keyPath = access.canonicalPath ?? resolvedPath;
-    if (isForbiddenSystemPath(keyPath) || seenKeys.has(keyPath)) {
-      return;
-    }
-
-    const counts = access.readable
-      ? countAudioFilesDetails(keyPath)
-      : { directAudioFileCount: 0, audioFileCount: 0 };
-    const alreadyRegisteredLibraryId =
-      registeredByPath.get(keyPath) ??
-      registeredByPath.get(resolvedPath) ??
-      null;
-
-    if (
-      !params.alwaysInclude &&
-      (!access.exists ||
-        (access.readable &&
-          counts.audioFileCount === 0 &&
-          alreadyRegisteredLibraryId === null))
-    ) {
-      return;
-    }
-
-    seenKeys.add(keyPath);
-    const id =
-      params.id ?? `${params.source}_${sha256Hex(keyPath).slice(0, 12)}`;
-
-    roots.push({
-      id,
-      label: params.label,
-      path: keyPath,
-      source: params.source,
-      exists: access.exists,
-      readable: access.readable,
-      errorCode: access.errorCode,
-      directAudioFileCount: counts.directAudioFileCount,
-      audioFileCount: counts.audioFileCount,
-      alreadyRegisteredLibraryId,
-    });
-  };
-
-  // 1. Primary configured MEDIA_ROOT (always shown)
-  addCandidate({
-    id: 'media_root',
-    rawPath: config.MEDIA_ROOT,
-    label: 'Haupt-Medienpfad (MEDIA_ROOT)',
-    source: 'media_root',
-    alwaysInclude: true,
-  });
-
-  // 2. Explicit EXTRA_MEDIA_ROOTS (always shown)
-  for (const extraRoot of parseExtraMediaRoots(config.EXTRA_MEDIA_ROOTS)) {
-    const resolvedExtra = path.resolve(extraRoot);
-    addCandidate({
-      rawPath: resolvedExtra,
-      label: path.basename(resolvedExtra) || resolvedExtra,
-      source: 'extra_media_root',
-      alwaysInclude: true,
-    });
-  }
-
-  // 3. Common system/container mount paths (/music, /media, /mnt + distinct mounted sub-volumes)
-  for (const sysRoot of SYSTEM_MOUNT_CANDIDATES) {
-    const parentAccess = checkDirectoryAccess(sysRoot);
-    if (!parentAccess.exists) {
-      continue;
-    }
-
-    addCandidate({
-      rawPath: sysRoot,
-      label: `Volume (${sysRoot})`,
-      source: 'system_mount',
-      alwaysInclude: false,
-    });
-
-    if ((sysRoot === '/media' || sysRoot === '/mnt') && parentAccess.readable) {
-      try {
-        const parentStat = fs.statSync(sysRoot);
-        const children = fs.readdirSync(sysRoot, { withFileTypes: true });
-        for (const child of children) {
-          if (child.name.startsWith('.')) {
-            continue;
-          }
-          if (!child.isDirectory() && !child.isSymbolicLink()) {
-            continue;
-          }
-          const childPath = path.join(sysRoot, child.name);
-          try {
-            const childStat = fs.statSync(childPath);
-            if (!childStat.isDirectory()) {
-              continue;
-            }
-            if (childStat.dev !== parentStat.dev || child.name.length > 0) {
-              addCandidate({
-                rawPath: childPath,
-                label: `Mount (${childPath})`,
-                source: 'system_mount',
-                alwaysInclude: true,
-              });
-            }
-          } catch {
-            addCandidate({
-              rawPath: childPath,
-              label: `Mount (${childPath})`,
-              source: 'system_mount',
-              alwaysInclude: true,
-            });
-          }
-        }
-      } catch {
-        // Ignore directory listing errors
-      }
-    }
-  }
-
-  return roots;
 }
 
 export async function discoverAudioMountCandidatesAsync(
@@ -745,12 +482,12 @@ export async function discoverAudioMountCandidatesAsync(
   return roots;
 }
 
-export function resolveBrowseRootPath(params: {
+export async function resolveBrowseRootPath(params: {
   config: EnvConfig;
   existingLibraries: readonly Library[];
   rootIdOrPath?: string | undefined;
-}): { rootId: string; rootPath: string } {
-  const candidates = discoverAudioMountCandidates(
+}): Promise<{ rootId: string; rootPath: string }> {
+  const candidates = await discoverAudioMountCandidatesAsync(
     params.config,
     params.existingLibraries,
   );

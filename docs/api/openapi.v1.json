@@ -929,7 +929,7 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 200,
+              "maximum": 500,
               "default": 50
             }
           },
@@ -1156,7 +1156,7 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 200,
+              "maximum": 500,
               "default": 50
             }
           },
@@ -1386,7 +1386,7 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 200,
+              "maximum": 500,
               "default": 50
             }
           },
@@ -1816,6 +1816,44 @@
           },
           "429": {
             "description": "Render job queue is full"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headRenderedTrackWithPreset",
+        "summary": "Probe headers and content length for a rendered track preset without transferring audio bytes",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "preset",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rendered audio metadata headers"
+          },
+          "404": {
+            "description": "Track or custom preset not found"
           }
         }
       }
@@ -3090,7 +3128,7 @@
     "/api/v1/jams": {
       "get": {
         "operationId": "listJamSessions",
-        "summary": "List active Jam shared listening sessions where the user is a member or invited",
+        "summary": "List active Jam shared listening sessions where the user is a member or invited, including optional LAN IPv4 Party QR base URL (lanBaseUrl)",
         "security": [
           {
             "sessionCookie": []
@@ -3101,7 +3139,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Accessible Jam sessions"
+            "description": "Accessible Jam sessions ({ items, lanBaseUrl })"
           }
         }
       },
@@ -3153,7 +3191,7 @@
         },
         "responses": {
           "201": {
-            "description": "Created Jam session"
+            "description": "Created Jam session ({ session, lanBaseUrl })"
           }
         }
       }
@@ -3172,7 +3210,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Joined Jam session state"
+            "description": "Joined Jam session state ({ session, lanBaseUrl })"
           },
           "403": {
             "description": "Invalid invite code"
@@ -3186,7 +3224,7 @@
     "/api/v1/jams/{id}": {
       "get": {
         "operationId": "getJamSession",
-        "summary": "Get authoritative Jam session state, participants, and track suggestions",
+        "summary": "Get authoritative Jam session state, participants, track suggestions, and optional lanBaseUrl",
         "security": [
           {
             "sessionCookie": []
@@ -3207,7 +3245,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Authoritative Jam session state"
+            "description": "Authoritative Jam session state ({ session, lanBaseUrl })"
           },
           "403": {
             "description": "Not authorized for this Jam session"
@@ -3914,6 +3952,36 @@
           },
           "304": {
             "description": "Not Modified"
+          },
+          "404": {
+            "description": "Cover art not found"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headCoverArt",
+        "summary": "Probe headers and ETag for cached cover art",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cover art metadata headers"
           },
           "404": {
             "description": "Cover art not found"
@@ -5008,6 +5076,36 @@
           },
           "429": {
             "description": "Maximum concurrent radio streams reached"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headInternetRadioStationStream",
+        "summary": "Probe headers and content type for a saved Internet Radio station stream",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Radio stream metadata headers"
+          },
+          "404": {
+            "description": "Radio station not found"
           }
         }
       }

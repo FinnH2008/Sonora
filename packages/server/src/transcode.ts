@@ -14,8 +14,6 @@ export const ALLOWED_TRANSCODE_BITRATES = [
   32, 48, 64, 96, 128, 160, 192, 256, 320, 512,
 ] as const;
 
-export const HIRES_LOSSLESS_BITRATES = [1411, 4608, 9216] as const;
-
 export interface TranscodeProfile {
   format: TranscodeFormat;
   contentType: string;

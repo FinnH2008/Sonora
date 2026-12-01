@@ -548,7 +548,7 @@ export function buildOpenApiV1Spec(
               schema: {
                 type: 'integer',
                 minimum: 1,
-                maximum: 200,
+                maximum: 500,
                 default: 50,
               },
             },
@@ -675,7 +675,7 @@ export function buildOpenApiV1Spec(
               schema: {
                 type: 'integer',
                 minimum: 1,
-                maximum: 200,
+                maximum: 500,
                 default: 50,
               },
             },
@@ -800,7 +800,7 @@ export function buildOpenApiV1Spec(
               schema: {
                 type: 'integer',
                 minimum: 1,
-                maximum: 200,
+                maximum: 500,
                 default: 50,
               },
             },
@@ -1055,6 +1055,30 @@ export function buildOpenApiV1Spec(
             '404': { description: 'Track or custom preset not found' },
             '416': { description: 'Range Not Satisfiable' },
             '429': { description: 'Render job queue is full' },
+          },
+        },
+        head: {
+          operationId: 'headRenderedTrackWithPreset',
+          summary:
+            'Probe headers and content length for a rendered track preset without transferring audio bytes',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+            {
+              name: 'preset',
+              in: 'query',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'Rendered audio metadata headers' },
+            '404': { description: 'Track or custom preset not found' },
           },
         },
       },
@@ -1812,10 +1836,12 @@ export function buildOpenApiV1Spec(
         get: {
           operationId: 'listJamSessions',
           summary:
-            'List active Jam shared listening sessions where the user is a member or invited',
+            'List active Jam shared listening sessions where the user is a member or invited, including optional LAN IPv4 Party QR base URL (lanBaseUrl)',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
           responses: {
-            '200': { description: 'Accessible Jam sessions' },
+            '200': {
+              description: 'Accessible Jam sessions ({ items, lanBaseUrl })',
+            },
           },
         },
         post: {
@@ -1846,7 +1872,9 @@ export function buildOpenApiV1Spec(
             },
           },
           responses: {
-            '201': { description: 'Created Jam session' },
+            '201': {
+              description: 'Created Jam session ({ session, lanBaseUrl })',
+            },
           },
         },
       },
@@ -1856,7 +1884,9 @@ export function buildOpenApiV1Spec(
           summary: 'Join an active Jam session using an invite code',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
           responses: {
-            '200': { description: 'Joined Jam session state' },
+            '200': {
+              description: 'Joined Jam session state ({ session, lanBaseUrl })',
+            },
             '403': { description: 'Invalid invite code' },
             '404': { description: 'Jam session not found' },
           },
@@ -1866,7 +1896,7 @@ export function buildOpenApiV1Spec(
         get: {
           operationId: 'getJamSession',
           summary:
-            'Get authoritative Jam session state, participants, and track suggestions',
+            'Get authoritative Jam session state, participants, track suggestions, and optional lanBaseUrl',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
           parameters: [
             {
@@ -1877,7 +1907,10 @@ export function buildOpenApiV1Spec(
             },
           ],
           responses: {
-            '200': { description: 'Authoritative Jam session state' },
+            '200': {
+              description:
+                'Authoritative Jam session state ({ session, lanBaseUrl })',
+            },
             '403': { description: 'Not authorized for this Jam session' },
             '404': { description: 'Jam session not found' },
           },
@@ -2354,6 +2387,23 @@ export function buildOpenApiV1Spec(
           responses: {
             '200': { description: 'Cover image bytes' },
             '304': { description: 'Not Modified' },
+            '404': { description: 'Cover art not found' },
+          },
+        },
+        head: {
+          operationId: 'headCoverArt',
+          summary: 'Probe headers and ETag for cached cover art',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'Cover art metadata headers' },
             '404': { description: 'Cover art not found' },
           },
         },
@@ -3010,6 +3060,24 @@ export function buildOpenApiV1Spec(
             '400': { description: 'Blocked or unsupported upstream stream' },
             '404': { description: 'Radio station not found' },
             '429': { description: 'Maximum concurrent radio streams reached' },
+          },
+        },
+        head: {
+          operationId: 'headInternetRadioStationStream',
+          summary:
+            'Probe headers and content type for a saved Internet Radio station stream',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'Radio stream metadata headers' },
+            '404': { description: 'Radio station not found' },
           },
         },
       },

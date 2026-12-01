@@ -47,5 +47,4 @@ export {
   streamLibraryAudioFiles,
   type StreamLibraryAudioFilesOptions,
   SUPPORTED_AUDIO_EXTENSIONS,
-  walkLibraryAudioFiles,
 } from './scanner.js';

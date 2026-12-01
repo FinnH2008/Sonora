@@ -779,15 +779,6 @@ export function createAuthAndAdminRepositories(db: SqliteDatabase) {
       return mapScanRunRow(row);
     },
 
-    listForLibrary(libraryId: string): ScanRun[] {
-      const rows = db
-        .prepare<[string], ScanRunRow>(
-          'SELECT * FROM scan_runs WHERE library_id = ? ORDER BY started_at DESC',
-        )
-        .all(libraryId);
-      return rows.map(mapScanRunRow);
-    },
-
     listRecent(limit = 50): ScanRun[] {
       const rows = db
         .prepare<[number], ScanRunRow>(

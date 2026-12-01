@@ -19,17 +19,51 @@ import {
 import { serveCoverArtReply } from '../cover-http.js';
 import { detectPrimaryLanIpv4 } from '../dlna.js';
 import { SlidingWindowRateLimiter } from '../rate-limit.js';
+import { isPrivateLanIpv4 } from '../upnp-control-point.js';
 import type { ApiV1RouteContext } from './shared.js';
 
 export function registerJamAndPartyRoutes(ctx: ApiV1RouteContext): void {
   const { app, config, repos, authenticateRequest, requireAuth, jamManager } =
     ctx;
+  let cachedLanIp: string | null = null;
+  let cachedLanIpAtMs = 0;
+
   const resolveLanBaseUrl = (): string | null => {
-    const lanIp = detectPrimaryLanIpv4();
-    if (!lanIp || lanIp === '127.0.0.1') {
+    let dbAdvertiseHost = '';
+    try {
+      const rawDbHost = repos.settings.getSetting('dlna.advertise_host').value;
+      if (typeof rawDbHost === 'string') {
+        dbAdvertiseHost = rawDbHost.trim();
+      }
+    } catch {
+      // Optional setting not present yet
+    }
+    const configuredHost = dbAdvertiseHost || config.DLNA_ADVERTISE_HOST.trim();
+
+    let lanHost: string | null;
+    if (configuredHost && isPrivateLanIpv4(configuredHost)) {
+      lanHost = configuredHost;
+    } else {
+      const now = Date.now();
+      if (now - cachedLanIpAtMs > 15_000) {
+        const detected = detectPrimaryLanIpv4();
+        cachedLanIp = detected && isPrivateLanIpv4(detected) ? detected : null;
+        cachedLanIpAtMs = now;
+      }
+      lanHost = cachedLanIp;
+    }
+    if (!lanHost) {
       return null;
     }
-    return `http://${lanIp}:${String(config.PORT)}`;
+    const addr = app.server.address();
+    const listeningPort =
+      addr && typeof addr === 'object' && addr.port > 0
+        ? addr.port
+        : config.PORT;
+    if (!Number.isInteger(listeningPort) || listeningPort <= 0) {
+      return null;
+    }
+    return `http://${lanHost}:${String(listeningPort)}`;
   };
   const partyJoinLimiter = new SlidingWindowRateLimiter(
     20,

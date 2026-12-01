@@ -114,10 +114,10 @@ Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/
 
 ### Shared Listening Sessions (`Jam` & QR Party Mode)
 
-- `GET /api/v1/jams`: Lists active Jam sessions where the authenticated user is a joined participant or explicitly invited.
-- `POST /api/v1/jams`: Creates a new Jam session (`{ name, initialTrackIds? (max MAX_JAM_QUEUE_ITEMS = 2000), currentTrackId?, invitedUserIds?, isPlaying?, positionMs? }`) with the creator as `host` and an 8-character cryptographic `inviteCode`.
-- `POST /api/v1/jams/join`: Joins an active Jam session using its `inviteCode`.
-- `GET /api/v1/jams/:id`: Returns full authoritative Jam session state (`currentPositionMs` computed from `(isPlaying, basePositionMs, anchorServerTimeMs, playbackRate)` at `serverTimeMs`), participant roster, and track suggestions. Requires session membership or invitation.
+- `GET /api/v1/jams`: Lists active Jam sessions where the authenticated user is a joined participant or explicitly invited, along with optional `lanBaseUrl` (`http://<RFC-1918-IP>:<port>`) for local Wi-Fi Party QR links.
+- `POST /api/v1/jams`: Creates a new Jam session (`{ name, initialTrackIds? (max MAX_JAM_QUEUE_ITEMS = 2000), currentTrackId?, invitedUserIds?, isPlaying?, positionMs? }`) with the creator as `host` and an 8-character cryptographic `inviteCode`; returns `{ session, lanBaseUrl }`.
+- `POST /api/v1/jams/join`: Joins an active Jam session using its `inviteCode`; returns `{ session, lanBaseUrl }`.
+- `GET /api/v1/jams/:id`: Returns `{ session, lanBaseUrl }` with full authoritative Jam session state (`currentPositionMs` computed from `(isPlaying, basePositionMs, anchorServerTimeMs, playbackRate)` at `serverTimeMs`), participant roster, and track suggestions. Requires session membership or invitation.
 - `POST /api/v1/jams/:id/invite`: Host invites a server user by `userId` or `username`.
 - `POST /api/v1/jams/:id/join`: Joins a Jam session as an invited user or by presenting the session's `inviteCode`.
 - `POST /api/v1/jams/:id/leave`: Leaves a Jam session. If the `host` leaves while listeners remain, the earliest-joined participant is automatically promoted to `host`; if no participants remain, the session is closed and torn down.

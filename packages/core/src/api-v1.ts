@@ -886,6 +886,14 @@ export type JamSessionsListResponse = z.infer<
   typeof JamSessionsListResponseSchema
 >;
 
+export const JamSessionDetailResponseSchema = z.object({
+  session: JamSessionSchema,
+  lanBaseUrl: z.string().nullable().optional(),
+});
+export type JamSessionDetailResponse = z.infer<
+  typeof JamSessionDetailResponseSchema
+>;
+
 export const JamEventPayloadSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('jam:init'),

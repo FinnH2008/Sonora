@@ -1696,18 +1696,6 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       return Boolean(row);
     },
 
-    findTrackByLibraryAndPath(
-      libraryId: string,
-      filePath: string,
-    ): Track | null {
-      const row = db
-        .prepare<[string, string], TrackRow>(
-          'SELECT * FROM tracks WHERE library_id = ? AND file_path = ?',
-        )
-        .get(libraryId, filePath);
-      return row ? mapTrackRow(row) : null;
-    },
-
     findTrackByHashAndSize(
       libraryId: string,
       fileSizeBytes: number,
@@ -1992,14 +1980,6 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         )
         .get(...params);
       return row?.total ?? 0;
-    },
-
-    listTracksForLibrary(libraryId: string, includeDeleted = false): Track[] {
-      const sql = includeDeleted
-        ? `SELECT ${trackSelectColumns('t')} FROM tracks t WHERE t.library_id = ? ORDER BY t.file_path ASC`
-        : `SELECT ${trackSelectColumns('t')} FROM tracks t WHERE t.library_id = ? AND t.deleted_at IS NULL ORDER BY t.file_path ASC`;
-      const rows = db.prepare<[string], TrackRow>(sql).all(libraryId);
-      return rows.map(mapTrackRow);
     },
 
     searchTracks(

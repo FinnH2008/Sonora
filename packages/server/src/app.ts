@@ -28,7 +28,11 @@ import {
 import { registerApiV1Routes } from './api-v1.js';
 import { registerAuthAndSetupRoutes } from './auth.js';
 import { type Argon2idParams, generateSetupToken } from './crypto.js';
-import { type DlnaServerController, registerDlnaRoutes } from './dlna.js';
+import {
+  type DlnaServerController,
+  isAllowedLanClientIp,
+  registerDlnaRoutes,
+} from './dlna.js';
 import {
   createRadioRelayManager,
   type RadioRelayManager,
@@ -47,6 +51,7 @@ import type { LibrarySyncService } from './library-sync.js';
 
 import {
   createUpnpControlPoint,
+  isPrivateLanIpv4,
   type UpnpControlPoint,
 } from './upnp-control-point.js';
 
@@ -162,24 +167,37 @@ export async function buildServer(
       .trim()
       .toLowerCase()
       .replace(/^\[|\]$/g, '');
-    if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(clean)) return true;
-    if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(clean)) return true;
-    const match172 = /^172\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(clean);
-    if (match172) {
-      const secondOctet = Number(match172[1]);
-      return secondOctet >= 16 && secondOctet <= 31;
-    }
-    return false;
+    return isPrivateLanIpv4(clean);
   };
 
-  const isLanPartyGuestUrl = (url: string): boolean =>
-    url.startsWith('/api/v1/party/') ||
-    url.startsWith('/?party=') ||
-    url.startsWith('/assets/') ||
-    url === '/manifest.webmanifest' ||
-    url === '/sw.js' ||
-    url.startsWith('/icon-') ||
-    url.startsWith('/favicon');
+  const isLanPartyGuestUrl = (rawUrl: string): boolean => {
+    try {
+      const parsed = new URL(rawUrl, 'http://localhost');
+      const { pathname, searchParams } = parsed;
+      return (
+        pathname.startsWith('/api/v1/party/') ||
+        (pathname === '/' && searchParams.has('party')) ||
+        pathname.startsWith('/assets/') ||
+        pathname === '/manifest.webmanifest' ||
+        pathname === '/sw.js' ||
+        pathname === '/apple-touch-icon.png' ||
+        pathname === '/sonora-logo.png' ||
+        pathname.startsWith('/icon-') ||
+        pathname.startsWith('/favicon')
+      );
+    } catch {
+      return false;
+    }
+  };
+
+  const isDirectLanPartyRequest = (request: {
+    hostname: string | undefined;
+    ip: string;
+    url: string;
+  }): boolean =>
+    isPrivateLanIpv4Host(request.hostname) &&
+    isAllowedLanClientIp(request.ip) &&
+    isLanPartyGuestUrl(request.url);
 
   if (config.FORCE_HTTPS) {
     app.addHook('onRequest', async (request, reply) => {
@@ -194,10 +212,7 @@ export async function buildServer(
         return;
       }
       // Allow direct RFC-1918 LAN IPv4 HTTP requests strictly for Party QR guests & static PWA shell
-      if (
-        isPrivateLanIpv4Host(request.hostname) &&
-        isLanPartyGuestUrl(request.url)
-      ) {
+      if (isDirectLanPartyRequest(request)) {
         return;
       }
       const safePath =
@@ -222,9 +237,7 @@ export async function buildServer(
   app.addHook('onSend', async (request, reply, payload) => {
     if (!request.url.startsWith('/dlna/')) {
       const isPlainHttpLanParty =
-        request.protocol !== 'https' &&
-        isPrivateLanIpv4Host(request.hostname) &&
-        isLanPartyGuestUrl(request.url);
+        request.protocol !== 'https' && isDirectLanPartyRequest(request);
       reply.header('X-Content-Type-Options', 'nosniff');
       if (config.NODE_ENV === 'production') {
         reply.header('X-Frame-Options', 'SAMEORIGIN');

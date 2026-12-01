@@ -138,12 +138,6 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
       }
       return saved;
     },
-
-    deleteCache(trackId: string): void {
-      db.prepare('DELETE FROM track_lyrics_cache WHERE track_id = ?').run(
-        trackId,
-      );
-    },
   };
 
   interface UserScrobbleSettingsRow {

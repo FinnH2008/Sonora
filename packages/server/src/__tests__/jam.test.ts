@@ -1295,6 +1295,23 @@ describe('Prompt 16: Shared Listening Sessions (Jam)', () => {
       expect(publicHttpRes.headers.location).toBe(
         `https://sonora.tailnet.ts.net/api/v1/party/${body.session.inviteCode}/state`,
       );
+
+      // Spoofed LAN Host header from a public remote IP must still be redirected (308)
+      const spoofedClientRes = await app.inject({
+        method: 'GET',
+        url: `/api/v1/party/${body.session.inviteCode}/state`,
+        remoteAddress: '203.0.113.42',
+        headers: { host: '192.168.178.42:3000' },
+      });
+      expect(spoofedClientRes.statusCode).toBe(308);
+
+      // Malformed RFC-1918 octet Host header must be redirected (308)
+      const invalidOctetRes = await app.inject({
+        method: 'GET',
+        url: `/api/v1/party/${body.session.inviteCode}/state`,
+        headers: { host: '192.168.999.1:3000' },
+      });
+      expect(invalidOctetRes.statusCode).toBe(308);
     } finally {
       await app.close().catch(() => undefined);
       db.close();

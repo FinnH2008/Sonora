@@ -107,6 +107,8 @@ export {
   JamControlActionSchema,
   type JamEventPayload,
   JamEventPayloadSchema,
+  type JamSessionDetailResponse,
+  JamSessionDetailResponseSchema,
   type JamSessionsListResponse,
   JamSessionsListResponseSchema,
   type JamSessionSummary,

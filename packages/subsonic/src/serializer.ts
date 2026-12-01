@@ -1,6 +1,5 @@
 export const SUBSONIC_API_VERSION = '1.16.1' as const;
 export const SUBSONIC_XML_NAMESPACE = 'http://subsonic.org/restapi' as const;
-export const OPENSUBSONIC_VERSION = '1.0.0' as const;
 
 export type SubsonicFormat = 'xml' | 'json' | 'jsonp';
 

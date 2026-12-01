@@ -239,39 +239,9 @@ function sendSeekableFileWithStat(
 }
 
 /**
- * Serves an audio file with HTTP Range (206), conditional caching (304),
+ * Serves an audio file asynchronously with HTTP Range (206), conditional caching (304),
  * and HEAD support.
  */
-export function serveSeekableAudioFile(
-  request: FastifyRequest,
-  reply: FastifyReply,
-  filePath: string,
-  contentType: string,
-  etagValue: string,
-  mtimeMs: number,
-  onMissing?: () => never,
-): FastifyReply {
-  let stat: fs.Stats;
-  try {
-    stat = fs.statSync(filePath);
-  } catch {
-    if (onMissing) {
-      onMissing();
-    }
-    throw new NotFoundError('Audio file is missing on disk');
-  }
-
-  return sendSeekableFileWithStat(
-    request,
-    reply,
-    filePath,
-    stat,
-    contentType,
-    etagValue,
-    mtimeMs,
-  );
-}
-
 export async function serveSeekableAudioFileAsync(
   request: FastifyRequest,
   reply: FastifyReply,

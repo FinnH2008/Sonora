@@ -273,31 +273,6 @@ export async function* streamLibraryAudioFiles(
   }
 }
 
-/**
- * Walks a mediaRoot directory asynchronously, enforcing path-traversal and
- * symlink-loop protection via canonical realpath tracking.
- */
-export async function walkLibraryAudioFiles(
-  mediaRoot: string,
-  options: { signal?: AbortSignal } = {},
-): Promise<{ files: DiscoveredAudioFile[]; errors: ScanFileError[] }> {
-  const files: DiscoveredAudioFile[] = [];
-  const errors: ScanFileError[] = [];
-
-  for await (const batch of streamLibraryAudioFiles(mediaRoot, {
-    ...(options.signal ? { signal: options.signal } : {}),
-    onError: (err) => {
-      errors.push(err);
-    },
-  })) {
-    for (const file of batch) {
-      files.push(file);
-    }
-  }
-
-  return { files, errors };
-}
-
 export interface ScanProgressSnapshot {
   scanRunId: string;
   libraryId: string;

@@ -256,7 +256,7 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
       }
 
       const existingLibraries = repos.libraries.listLibraries();
-      const { rootId, rootPath } = resolveBrowseRootPath({
+      const { rootId, rootPath } = await resolveBrowseRootPath({
         config,
         existingLibraries,
         rootIdOrPath: parsed.data.root,

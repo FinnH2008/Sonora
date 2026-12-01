@@ -225,7 +225,7 @@ function cleanIpAddress(rawIp: string): string {
   return clean;
 }
 
-function isAllowedLanClientIp(rawIp: string): boolean {
+export function isAllowedLanClientIp(rawIp: string): boolean {
   const clean = cleanIpAddress(rawIp);
   if (!clean) {
     return false;
