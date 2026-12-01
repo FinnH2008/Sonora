@@ -510,7 +510,6 @@ body {
   /* Comfortable minimum touch target on coarse pointers without inflating chips/inline links. */
   @media (pointer: coarse) {
     .sn-btn,
-    .sn-bottom-tab,
     select.sn-input {
       min-height: 2.5rem;
     }
@@ -1438,49 +1437,6 @@ input[type='checkbox']:focus-visible,
   border-color: transparent;
 }
 
-/* Mobile bottom tab bar — docked at very bottom with iOS home-indicator safe-area */
-.sn-bottom-tabs {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 50;
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  padding: 0.25rem 0.25rem max(0.375rem, var(--sn-safe-bottom));
-  background-color: var(--sn-bg-glass);
-  backdrop-filter: blur(30px) saturate(180%);
-  -webkit-backdrop-filter: blur(30px) saturate(180%);
-  border-top: 1px solid var(--sn-border-subtle);
-}
-
-@media (min-width: 1024px) {
-  .sn-bottom-tabs {
-    display: none;
-  }
-}
-
-.sn-bottom-tab {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.125rem;
-  min-height: 2.75rem;
-  border-radius: var(--sn-radius-md);
-  font-size: 0.625rem;
-  font-weight: 600;
-  color: var(--sn-text-muted);
-  background: none;
-  border: 0;
-  cursor: pointer;
-  transition: color 160ms ease-out;
-}
-
-.sn-bottom-tab-active {
-  color: var(--sn-accent);
-}
-
 /* Light- and dark-mode contrast-safe Hi-Res Studio Badge */
 .sn-hires-badge {
   background-color: rgba(245, 158, 11, 0.14);
@@ -1770,55 +1726,6 @@ input[type='range'].sn-glass-range::-moz-range-thumb {
   overflow: hidden;
 }
 
-/* Live 3-Bar Now-Playing Equalizer */
-.sn-eq-bars {
-  display: inline-flex;
-  align-items: flex-end;
-  gap: 1.5px;
-  height: 11px;
-  width: 11px;
-  flex-shrink: 0;
-}
-.sn-eq-bars span {
-  display: block;
-  width: 2.2px;
-  border-radius: 9999px;
-  background: var(--sn-accent);
-  transform-origin: bottom;
-  animation: snEqBounce 0.85s ease-in-out infinite alternate;
-}
-.sn-eq-bars span:nth-child(1) {
-  height: 65%;
-  animation-delay: 0ms;
-  animation-duration: 0.72s;
-}
-.sn-eq-bars span:nth-child(2) {
-  height: 100%;
-  animation-delay: 180ms;
-  animation-duration: 0.58s;
-}
-.sn-eq-bars span:nth-child(3) {
-  height: 48%;
-  animation-delay: 320ms;
-  animation-duration: 0.84s;
-}
-@keyframes snEqBounce {
-  0% {
-    transform: scaleY(0.26);
-  }
-  100% {
-    transform: scaleY(1);
-  }
-}
-.sn-eq-bars.paused span {
-  animation: none;
-  transform: scaleY(0.24);
-  opacity: 0.55;
-  transition:
-    transform 0.25s ease,
-    opacity 0.25s ease;
-}
-
 /* Beat-Reactive Cover-Adaptive Fullscreen Player Mesh */
 .sn-beat-bg {
   --sn-beat-dur: 0.52s;
@@ -2010,7 +1917,6 @@ input[type='range'].sn-glass-range::-moz-range-thumb {
 
 @media (prefers-reduced-motion: reduce) {
   .sn-beat-orb,
-  .sn-eq-bars span,
   .sn-devialet-ripple,
   .sn-vfd-meter-bar,
   .sn-teufel-pulse {

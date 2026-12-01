@@ -264,6 +264,20 @@ export function FullscreenPlayer({
     };
   }, [open]);
 
+  const upnpCast = useUpnpCast();
+  const [adaptiveDeviceUi, setAdaptiveDeviceUi] = useState(
+    () => loadUiPrefs().adaptiveDeviceUi,
+  );
+  useEffect(() => {
+    const sync = () => {
+      setAdaptiveDeviceUi(loadUiPrefs().adaptiveDeviceUi);
+    };
+    window.addEventListener('sonora:ui-prefs-changed', sync);
+    return () => {
+      window.removeEventListener('sonora:ui-prefs-changed', sync);
+    };
+  }, []);
+
   if (!open) return null;
 
   const stage = resolveFullscreenStageLayout(sheetTab);
@@ -281,27 +295,18 @@ export function FullscreenPlayer({
   const coverSrc512 = currentItem.track.coverArtPath
     ? sonoraApi.getCoverUrl(currentItem.track.id, '512')
     : null;
-  const upnpCast = useUpnpCast();
-  const [adaptiveDeviceUi, setAdaptiveDeviceUi] = useState(
-    () => loadUiPrefs().adaptiveDeviceUi,
-  );
-  useEffect(() => {
-    const sync = () => {
-      setAdaptiveDeviceUi(loadUiPrefs().adaptiveDeviceUi);
-    };
-    window.addEventListener('sonora:ui-prefs-changed', sync);
-    return () => {
-      window.removeEventListener('sonora:ui-prefs-changed', sync);
-    };
-  }, []);
 
   const brandTheme = resolveAdaptiveDeviceTheme(
     upnpCast.activeRenderer?.profile,
     adaptiveDeviceUi,
   );
+  const isUpnpActivelyCasting = Boolean(
+    upnpCast.activeRenderer &&
+    (upnpCast.status?.transportState === 'PLAYING' ||
+      upnpCast.status?.transportState === 'PAUSED_PLAYBACK'),
+  );
 
-  const trackBpm = 114;
-  const beatDurationSec = (60 / trackBpm).toFixed(3);
+  const beatDurationSec = '0.526';
 
   const dynamicMeshStyle: CSSProperties = {
     ...(coverPalette?.fromCanvas
@@ -535,7 +540,6 @@ export function FullscreenPlayer({
             coverFallbackText={currentItem.artistCredit ?? 'Sonora Studio'}
             coverUrl={coverSrc512}
             isPlaying={isPlaying}
-            isRadio={false}
             isFavorite={isCurrentStarred}
             onToggleFavorite={() => onToggleFavoriteTrack(currentItem.track.id)}
             qualityLabel={
@@ -545,10 +549,18 @@ export function FullscreenPlayer({
             currentTimeSec={positionSec}
             durationSec={durationSec}
             onSeekSeconds={onSeekToSeconds}
-            volumePercent={upnpCast.status?.volume ?? volumePercent}
-            isMuted={upnpCast.status?.muted ?? isMuted}
+            volumePercent={
+              isUpnpActivelyCasting
+                ? (upnpCast.status?.volume ?? volumePercent)
+                : volumePercent
+            }
+            isMuted={
+              isUpnpActivelyCasting
+                ? (upnpCast.status?.muted ?? isMuted)
+                : isMuted
+            }
             onSetVolumePercent={(pct) => {
-              if (upnpCast.activeRenderer) {
+              if (isUpnpActivelyCasting) {
                 void upnpCast.sendCommand({
                   command: 'volume',
                   volume: pct,
@@ -558,7 +570,7 @@ export function FullscreenPlayer({
               }
             }}
             onToggleMute={() => {
-              if (upnpCast.activeRenderer) {
+              if (isUpnpActivelyCasting) {
                 const nextMuted = !(upnpCast.status?.muted ?? isMuted);
                 void upnpCast.sendCommand({
                   command: 'mute',
@@ -572,7 +584,7 @@ export function FullscreenPlayer({
             onPrevious={onPrevTrack}
             onNext={onNextTrack}
             onStop={() => {
-              if (upnpCast.activeRenderer) {
+              if (isUpnpActivelyCasting) {
                 void upnpCast.sendCommand({ command: 'stop' });
               } else if (isPlaying) {
                 onTogglePlayPause();

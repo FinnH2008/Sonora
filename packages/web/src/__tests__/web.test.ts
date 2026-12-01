@@ -230,7 +230,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
   });
 
   it('resolves contextual breadcrumbs and manages navigation history stack', async () => {
-    const { resolveStudioBreadcrumb, pushNavigationHistory } =
+    const { resolveStudioBreadcrumb, pushStudioHistoryEntry } =
       await import('../App.js');
     expect(resolveStudioBreadcrumb('overview')).toEqual({
       category: 'Entdecken',
@@ -267,45 +267,45 @@ describe('@sonora/web api client, design system & playback engine', () => {
       detailLabel: null,
     });
 
-    const step1 = pushNavigationHistory(['overview'], 0, 'albums');
-    expect(step1).toEqual({
-      history: ['overview', 'albums'],
-      index: 1,
+    const initial = [
+      {
+        section: 'overview' as const,
+        selectedAlbumId: null,
+        selectedArtistId: null,
+      },
+    ];
+    const step1 = pushStudioHistoryEntry(initial, 0, {
+      section: 'albums',
+      selectedAlbumId: null,
+      selectedArtistId: null,
     });
-    // Navigating to the same section does not duplicate the tail entry
-    const stepSame = pushNavigationHistory(
-      step1.history,
-      step1.index,
-      'albums',
-    );
-    expect(stepSame).toEqual({
-      history: ['overview', 'albums'],
-      index: 1,
+    expect(step1.index).toBe(1);
+    expect(step1.history.map((e) => e.section)).toEqual(['overview', 'albums']);
+    // Navigating to the same entry does not duplicate the tail entry
+    const stepSame = pushStudioHistoryEntry(step1.history, step1.index, {
+      section: 'albums',
+      selectedAlbumId: null,
+      selectedArtistId: null,
     });
+    expect(stepSame.index).toBe(1);
+    expect(stepSame.history).toHaveLength(2);
     // Navigating after going back truncates forward history
-    const stepBranch = pushNavigationHistory(step1.history, 0, 'artists');
-    expect(stepBranch).toEqual({
-      history: ['overview', 'artists'],
-      index: 1,
+    const stepBranch = pushStudioHistoryEntry(step1.history, 0, {
+      section: 'artists',
+      selectedAlbumId: null,
+      selectedArtistId: null,
     });
+    expect(stepBranch.index).toBe(1);
+    expect(stepBranch.history.map((e) => e.section)).toEqual([
+      'overview',
+      'artists',
+    ]);
   });
 
-  it('shows onboarding wizard only when setup is required or in progress and keeps profile menu focused', async () => {
-    const { resolveProfileMenuItems } = await import('../App.js');
+  it('shows onboarding wizard only when setup is required or in progress', () => {
     expect(shouldShowOnboardingWizard(false, false)).toBe(false);
     expect(shouldShowOnboardingWizard(true, false)).toBe(true);
     expect(shouldShowOnboardingWizard(false, true)).toBe(true);
-
-    expect(resolveProfileMenuItems(false)).toEqual([
-      'account',
-      'shortcuts',
-      'logout',
-    ]);
-    expect(resolveProfileMenuItems(true)).toEqual([
-      'account',
-      'shortcuts',
-      'logout',
-    ]);
   });
 
   it('resolves Apple Music split-stage fullscreen player layout across tabs', async () => {
@@ -517,9 +517,8 @@ describe('@sonora/web api client, design system & playback engine', () => {
     });
   });
 
-  it('hides global library switcher when only 0 or 1 library exists and exposes 5 clean mobile tabs including Playlists', async () => {
-    const { shouldShowLibrarySwitcherBar, resolveMobileBottomTabs } =
-      await import('../App.js');
+  it('hides global library switcher when only 0 or 1 library exists', async () => {
+    const { shouldShowLibrarySwitcherBar } = await import('../App.js');
     expect(shouldShowLibrarySwitcherBar(0, 'overview')).toBe(false);
     expect(shouldShowLibrarySwitcherBar(1, 'overview')).toBe(false);
     expect(shouldShowLibrarySwitcherBar(1, 'albums')).toBe(false);
@@ -527,17 +526,6 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(shouldShowLibrarySwitcherBar(2, 'playlists')).toBe(true);
     expect(shouldShowLibrarySwitcherBar(2, 'radio')).toBe(false);
     expect(shouldShowLibrarySwitcherBar(2, 'admin')).toBe(false);
-
-    const tabs = resolveMobileBottomTabs();
-    expect(tabs.map((t) => t.id)).toEqual([
-      'overview',
-      'search',
-      'albums',
-      'playlists',
-      'jam',
-    ]);
-    const partyTab = tabs.find((t) => t.id === 'jam');
-    expect(partyTab?.match).toEqual(['jam']);
   });
 
   it('localizes audio presets, parameters, scan/invite statuses, and musical keys into German', async () => {

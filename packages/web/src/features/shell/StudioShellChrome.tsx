@@ -7,11 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import type {
-  MobileBottomTabConfig,
-  StudioBreadcrumbInfo,
-  StudioNavSection,
-} from '../../App.js';
+import type { StudioBreadcrumbInfo, StudioNavSection } from '../../App.js';
 import type { PublicUserDto } from '../../client.js';
 import {
   ChevronDownIcon,
@@ -794,14 +790,12 @@ export function LibrarySwitcherBar({
 }
 
 export function StudioMobileBottomTabs({
-  bottomTabs,
   allMobileNavItems,
   activeNav,
   onNavigate,
   isAdmin = false,
   onQuickSearch,
 }: {
-  bottomTabs: readonly MobileBottomTabConfig[];
   allMobileNavItems: readonly StudioNavDescriptor[];
   activeNav: StudioNavSection;
   onNavigate: (next: StudioNavSection) => void;
@@ -839,7 +833,7 @@ export function StudioMobileBottomTabs({
     {
       key: 'library',
       label: 'Mediathek',
-      target: bottomTabs[1]?.id ?? 'albums',
+      target: 'albums',
       isActive:
         !moreOpen &&
         [
@@ -861,7 +855,11 @@ export function StudioMobileBottomTabs({
     {
       key: 'more',
       label: 'Mehr',
-      isActive: moreOpen || activeNav === 'jam' || activeNav === 'admin',
+      isActive:
+        moreOpen ||
+        activeNav === 'jam' ||
+        activeNav === 'admin' ||
+        activeNav === 'account',
     },
   ];
 
@@ -898,7 +896,7 @@ export function StudioMobileBottomTabs({
 
   return (
     <div
-      className="fixed inset-x-0 bottom-0 z-40 lg:hidden px-3 pt-2 pointer-events-none"
+      className="fixed inset-x-0 bottom-0 z-[51] lg:hidden px-3 pt-2 pointer-events-none"
       style={{
         paddingBottom: 'max(0.65rem, env(safe-area-inset-bottom))',
       }}
@@ -990,6 +988,7 @@ export function StudioMobileBottomTabs({
                   onClick={() => {
                     setQuickSearchOpen(false);
                     setQuickQuery('');
+                    onQuickSearch?.('');
                   }}
                   className="w-6 h-6 rounded-full flex items-center justify-center shrink-0 bg-white/10 text-[var(--sn-text-secondary)]"
                   aria-label="Schnellsuche schließen"

@@ -50,6 +50,7 @@ import type {
   InviteJamUserRequest,
   JamControlAction,
   JamSession,
+  JamSessionDetailResponse,
   JamSessionsListResponse,
   JamSuggestion,
   JoinPartyGuestRequest,
@@ -932,32 +933,22 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
 
     createJamSession(
       body: CreateJamSessionRequest,
-    ): Promise<{ session: JamSession; lanBaseUrl?: string | null }> {
-      return requestJson<{ session: JamSession; lanBaseUrl?: string | null }>(
-        '/api/v1/jams',
-        {
-          method: 'POST',
-          body: JSON.stringify(body),
-        },
-      );
+    ): Promise<JamSessionDetailResponse> {
+      return requestJson<JamSessionDetailResponse>('/api/v1/jams', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
     },
 
-    joinJamByCode(
-      inviteCode: string,
-    ): Promise<{ session: JamSession; lanBaseUrl?: string | null }> {
-      return requestJson<{ session: JamSession; lanBaseUrl?: string | null }>(
-        '/api/v1/jams/join',
-        {
-          method: 'POST',
-          body: JSON.stringify({ inviteCode }),
-        },
-      );
+    joinJamByCode(inviteCode: string): Promise<JamSessionDetailResponse> {
+      return requestJson<JamSessionDetailResponse>('/api/v1/jams/join', {
+        method: 'POST',
+        body: JSON.stringify({ inviteCode }),
+      });
     },
 
-    getJamSession(
-      sessionId: string,
-    ): Promise<{ session: JamSession; lanBaseUrl?: string | null }> {
-      return requestJson<{ session: JamSession; lanBaseUrl?: string | null }>(
+    getJamSession(sessionId: string): Promise<JamSessionDetailResponse> {
+      return requestJson<JamSessionDetailResponse>(
         `/api/v1/jams/${encodeURIComponent(sessionId)}`,
       );
     },

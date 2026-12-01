@@ -233,6 +233,18 @@ export function HostSessionCockpit({
     durationSec,
     Math.max(0, Math.floor(liveSession.currentPositionMs / 1000)),
   );
+  const [seekDraftSec, setSeekDraftSec] = useState<number | null>(null);
+  const seekDraftRef = useRef<number | null>(null);
+  const commitSeekDraft = () => {
+    const draft = seekDraftRef.current;
+    if (draft === null) return;
+    seekDraftRef.current = null;
+    setSeekDraftSec(null);
+    void onHostControl({
+      action: 'seek',
+      positionMs: draft * 1000,
+    });
+  };
   const activePresetLabel = player.activeCustomPresetId
     ? player.activePreset.name
     : getLocalizedAudioPresetMeta(player.activePreset.presetId).name;
@@ -559,19 +571,33 @@ export function HostSessionCockpit({
             )}
 
             {isHost && liveSession.currentTrack ? (
-              <Slider
-                label="Position"
-                min={0}
-                max={durationSec}
-                value={currentPosSec}
-                valueLabel={`${formatDurationSeconds(currentPosSec)} / ${formatDurationSeconds(durationSec)}`}
-                onChange={(nextSec) => {
-                  void onHostControl({
-                    action: 'seek',
-                    positionMs: nextSec * 1000,
-                  });
-                }}
-              />
+              <div className="flex w-full items-center gap-3">
+                <input
+                  type="range"
+                  aria-label="Position"
+                  min={0}
+                  max={durationSec}
+                  step={1}
+                  value={seekDraftSec ?? currentPosSec}
+                  onChange={(e) => {
+                    const next = Math.max(
+                      0,
+                      Math.min(durationSec, Number(e.target.value)),
+                    );
+                    seekDraftRef.current = next;
+                    setSeekDraftSec(next);
+                  }}
+                  onPointerUp={commitSeekDraft}
+                  onPointerCancel={commitSeekDraft}
+                  onBlur={commitSeekDraft}
+                  onKeyUp={commitSeekDraft}
+                  className="sn-slider flex-1"
+                />
+                <span className="sn-tabular sn-text-muted min-w-[3.25rem] text-xs">
+                  {formatDurationSeconds(seekDraftSec ?? currentPosSec)} /{' '}
+                  {formatDurationSeconds(durationSec)}
+                </span>
+              </div>
             ) : null}
 
             {isHost ? (
@@ -639,7 +665,11 @@ export function HostSessionCockpit({
                   <button
                     type="button"
                     onClick={() => {
-                      const nextPos = liveSession.currentPositionMs + 10_000;
+                      const maxMs = Math.max(0, durationSec * 1000);
+                      const nextPos = Math.min(
+                        maxMs,
+                        liveSession.currentPositionMs + 10_000,
+                      );
                       void onHostControl({
                         action: 'seek',
                         positionMs: nextPos,

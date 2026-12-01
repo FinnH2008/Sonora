@@ -231,25 +231,6 @@ export function resolveStudioBreadcrumb(
   };
 }
 
-export function pushNavigationHistory(
-  history: readonly StudioNavSection[],
-  currentIndex: number,
-  nextSection: StudioNavSection,
-): { history: StudioNavSection[]; index: number } {
-  const safeSlice = history.slice(0, Math.max(0, currentIndex) + 1);
-  if (safeSlice[safeSlice.length - 1] === nextSection) {
-    return {
-      history: [...safeSlice],
-      index: Math.max(0, safeSlice.length - 1),
-    };
-  }
-  const updated = [...safeSlice, nextSection];
-  return {
-    history: updated,
-    index: updated.length - 1,
-  };
-}
-
 export function pushStudioHistoryEntry(
   history: readonly StudioHistoryEntry[],
   currentIndex: number,
@@ -275,14 +256,6 @@ export function pushStudioHistoryEntry(
   };
 }
 
-export type ProfileMenuAction = 'account' | 'shortcuts' | 'logout';
-
-export function resolveProfileMenuItems(
-  _isAdmin?: boolean,
-): ReadonlyArray<ProfileMenuAction> {
-  return ['account', 'shortcuts', 'logout'];
-}
-
 const LIBRARY_NAV_ID_SET: ReadonlySet<StudioNavSection> = new Set([
   'albums',
   'artists',
@@ -303,33 +276,6 @@ export function shouldShowLibrarySwitcherBar(
       activeNav === 'search' ||
       LIBRARY_NAV_ID_SET.has(activeNav))
   );
-}
-
-export interface MobileBottomTabConfig {
-  id: StudioNavSection;
-  label: string;
-  match: readonly StudioNavSection[];
-}
-
-export function resolveMobileBottomTabs(): readonly MobileBottomTabConfig[] {
-  return [
-    { id: 'overview', label: 'Start', match: ['overview'] },
-    { id: 'search', label: 'Suche', match: ['search'] },
-    {
-      id: 'albums',
-      label: 'Mediathek',
-      match: [
-        'albums',
-        'artists',
-        'collections',
-        'folders',
-        'favorites',
-        'history',
-      ],
-    },
-    { id: 'playlists', label: 'Playlists', match: ['playlists'] },
-    { id: 'jam', label: 'Party', match: ['jam'] },
-  ];
 }
 
 export function shouldShowGuestExitButton(
@@ -1282,7 +1228,6 @@ function StudioShellFrame({
     libraries.length,
     activeNav,
   );
-  const bottomTabs = resolveMobileBottomTabs();
 
   const selectedAlbumObj = selectedAlbumId
     ? albumById.get(selectedAlbumId)
@@ -1561,10 +1506,10 @@ function StudioShellFrame({
       </div>
 
       <StudioMobileBottomTabs
-        bottomTabs={bottomTabs}
         allMobileNavItems={allMobileNavItems}
         activeNav={activeNav}
         isAdmin={user.roleName === 'admin'}
+        onQuickSearch={setGlobalSearchQuery}
         onNavigate={(next) => {
           navigateTo(next);
         }}

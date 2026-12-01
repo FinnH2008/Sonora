@@ -1,10 +1,10 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  AirPlayAudioIcon,
   CloseIcon,
   PauseIcon,
   PlayIcon,
-  RadioIcon,
   RefreshIcon,
   SkipBackIcon,
   SkipForwardIcon,
@@ -71,7 +71,7 @@ export function HardwareThemedCastButton({
         overflow: 'hidden',
       }}
     >
-      <RadioIcon className="shrink-0" />
+      <AirPlayAudioIcon className="w-4 h-4 shrink-0" />
       {!compact && (
         <span
           style={{

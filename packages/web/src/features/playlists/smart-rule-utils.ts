@@ -138,27 +138,6 @@ export const NUMERIC_CONDITION_BOUNDS: Record<
   },
 };
 
-export const FRIENDLY_SMART_FIELDS: readonly SmartPlaylistCondition['field'][] =
-  [
-    'genre',
-    'year',
-    'rating',
-    'recentlyAddedDays',
-    'isFavorite',
-    'bpm',
-    'energy',
-    'valence',
-    'danceability',
-  ];
-
-export const STUDIO_SMART_FIELDS: readonly SmartPlaylistCondition['field'][] = [
-  'acousticness',
-  'playCount',
-  'musicalKey',
-  'musicalScale',
-  'loudnessLufs',
-];
-
 export type NumericSmartPlaylistCondition = Extract<
   SmartPlaylistCondition,
   { field: NumericConditionField }

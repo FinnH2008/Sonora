@@ -12,12 +12,6 @@ export interface ColorTokenSpec {
   lightContrastRatio: number;
 }
 
-export interface ScaleTokenSpec {
-  variable: string;
-  value: string;
-  usage: string;
-}
-
 export const COLOR_TOKENS_SPEC: readonly ColorTokenSpec[] = [
   {
     variable: '--sn-bg-canvas',
@@ -66,67 +60,6 @@ export const COLOR_TOKENS_SPEC: readonly ColorTokenSpec[] = [
     lightValue: '#d70015',
     darkContrastRatio: 5.4,
     lightContrastRatio: 5.3,
-  },
-] as const;
-
-export const TYPE_SCALE_SPEC: readonly ScaleTokenSpec[] = [
-  {
-    variable: '--sn-text-xs',
-    value: '0.75rem (12px)',
-    usage: 'Codec metadata, timestamps, tabular counters',
-  },
-  {
-    variable: '--sn-text-sm',
-    value: '0.875rem (14px)',
-    usage: 'Artist/album subtitles, buttons, tabs',
-  },
-  {
-    variable: '--sn-text-base',
-    value: '0.9375rem (15px)',
-    usage: 'Track row titles, form inputs, body prose',
-  },
-  {
-    variable: '--sn-text-lg',
-    value: '1.125rem (18px)',
-    usage: 'Section headings, sheet headers',
-  },
-  {
-    variable: '--sn-text-xl',
-    value: '1.375rem (22px)',
-    usage: 'Full-screen player track title',
-  },
-  {
-    variable: '--sn-text-2xl',
-    value: 'clamp(1.5rem, 2.5vw, 2.125rem)',
-    usage: 'Album / artist hero display heading',
-  },
-] as const;
-
-export const SPACING_AND_RADII_SPEC: readonly ScaleTokenSpec[] = [
-  {
-    variable: '--sn-touch-min',
-    value: '2.75rem (44px)',
-    usage: 'Mandatory minimum touch target for all buttons & sliders',
-  },
-  {
-    variable: '--sn-space-4',
-    value: '1rem (16px)',
-    usage: 'Minimum container padding & row horizontal rhythm',
-  },
-  {
-    variable: '--sn-radius-md',
-    value: '0.625rem (10px)',
-    usage: 'Buttons, inputs, album cover sleeves',
-  },
-  {
-    variable: '--sn-radius-lg',
-    value: '0.875rem (14px)',
-    usage: 'Elevated panels & gallery sections',
-  },
-  {
-    variable: '--sn-radius-xl',
-    value: '1.25rem (20px)',
-    usage: 'Expandable bottom player sheet',
   },
 ] as const;
 

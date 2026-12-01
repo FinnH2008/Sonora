@@ -7,6 +7,7 @@ import {
   type KeyboardEvent,
   memo,
   type ReactNode,
+  type TouchEvent,
   useCallback,
   useContext,
   useEffect,
@@ -24,6 +25,7 @@ import {
   PlayIcon,
   PlusIcon,
 } from '../components/StudioIcons.js';
+import { loadUiPrefs, type TrackSwipeAction } from '../prefs.js';
 import {
   type ArtworkTintId,
   clampSliderValue,
@@ -764,136 +766,280 @@ export const TrackRow = memo(function TrackRow({
       bitrateKbps,
     });
 
+  const [swipeOffsetX, setSwipeOffsetX] = useState(0);
+  const swipeTouchRef = useRef<{
+    startX: number;
+    startY: number;
+    locked: 'horizontal' | 'vertical' | null;
+    rightAction: TrackSwipeAction;
+    leftAction: TrackSwipeAction;
+    offset: number;
+  } | null>(null);
+
+  const canRunSwipeAction = (action: TrackSwipeAction): boolean => {
+    if (action === 'off') return false;
+    if (action === 'favorite') return Boolean(onToggleFavorite);
+    if (action === 'playlist') return Boolean(onOpenMenu);
+    return Boolean(onAddToQueue || onOpenMenu);
+  };
+
+  const runSwipeAction = (action: TrackSwipeAction) => {
+    if (action === 'favorite') {
+      onToggleFavorite?.();
+    } else if (action === 'playlist') {
+      onOpenMenu?.();
+    } else if (action === 'queue_next' || action === 'queue_end') {
+      if (onAddToQueue) {
+        onAddToQueue();
+      } else {
+        onOpenMenu?.();
+      }
+    }
+  };
+
+  const getSwipeHintLabel = (action: TrackSwipeAction): string => {
+    if (action === 'favorite') return isFavorite ? 'Entfernen' : 'Favorit';
+    if (action === 'queue_next') return 'Als Nächstes';
+    if (action === 'queue_end') return 'Warteschlange';
+    if (action === 'playlist') return 'Playlist';
+    return '';
+  };
+
+  const handleTouchStart = (e: TouchEvent<HTMLLIElement>) => {
+    const touch = e.touches[0];
+    if (!touch) return;
+    const prefs = loadUiPrefs();
+    if (
+      !canRunSwipeAction(prefs.swipeRightAction) &&
+      !canRunSwipeAction(prefs.swipeLeftAction)
+    ) {
+      swipeTouchRef.current = null;
+      return;
+    }
+    swipeTouchRef.current = {
+      startX: touch.clientX,
+      startY: touch.clientY,
+      locked: null,
+      rightAction: prefs.swipeRightAction,
+      leftAction: prefs.swipeLeftAction,
+      offset: 0,
+    };
+  };
+
+  const handleTouchMove = (e: TouchEvent<HTMLLIElement>) => {
+    const state = swipeTouchRef.current;
+    const touch = e.touches[0];
+    if (!state || !touch) return;
+    const dx = touch.clientX - state.startX;
+    const dy = touch.clientY - state.startY;
+    if (state.locked === null) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) {
+        state.locked = 'vertical';
+        return;
+      }
+      if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+        state.locked = 'horizontal';
+      } else {
+        return;
+      }
+    }
+    if (state.locked !== 'horizontal') return;
+    const activeAction = dx > 0 ? state.rightAction : state.leftAction;
+    if (!canRunSwipeAction(activeAction)) {
+      state.offset = 0;
+      setSwipeOffsetX(0);
+      return;
+    }
+    const clamped = Math.max(-92, Math.min(92, dx * 0.85));
+    state.offset = clamped;
+    setSwipeOffsetX(clamped);
+  };
+
+  const handleTouchEnd = () => {
+    const state = swipeTouchRef.current;
+    swipeTouchRef.current = null;
+    if (!state) return;
+    if (Math.abs(state.offset) >= 56) {
+      const action = state.offset > 0 ? state.rightAction : state.leftAction;
+      runSwipeAction(action);
+    }
+    setSwipeOffsetX(0);
+  };
+
+  const activeSwipeHint =
+    swipeOffsetX > 14
+      ? getSwipeHintLabel(
+          swipeTouchRef.current?.rightAction ?? loadUiPrefs().swipeRightAction,
+        )
+      : swipeOffsetX < -14
+        ? getSwipeHintLabel(
+            swipeTouchRef.current?.leftAction ?? loadUiPrefs().swipeLeftAction,
+          )
+        : '';
+
   return (
     <li
-      className={`group flex items-center justify-between gap-2 sm:gap-3 rounded-xl px-2 sm:px-3 py-1.5 sm:py-2 text-[13px] transition-colors ${
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchEnd}
+      className={`relative overflow-hidden group rounded-xl transition-colors ${
         isPlaying
           ? 'bg-white/[0.08]'
           : 'hover:bg-white/[0.05] even:bg-white/[0.015]'
       } ${className}`.trim()}
     >
-      <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
-        <span className="sn-tabular hidden sm:inline-block w-6 shrink-0 text-center text-xs text-studio-muted">
-          {isPlaying ? (
-            <span
-              className="inline-flex h-3 items-end gap-0.5"
-              aria-hidden="true"
-            >
-              <span className="eq-bar-1 w-0.5 rounded-full bg-brand" />
-              <span className="eq-bar-2 w-0.5 rounded-full bg-brand" />
-              <span className="eq-bar-3 w-0.5 rounded-full bg-brand" />
-            </span>
-          ) : (
-            <>
-              <span className="group-hover:hidden">{String(resolvedNum)}</span>
+      {swipeOffsetX !== 0 && activeSwipeHint ? (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-0 flex items-center px-4 text-[11px] font-bold uppercase tracking-wider text-brand ${
+            swipeOffsetX > 0 ? 'justify-start' : 'justify-end'
+          }`}
+          style={{
+            background: 'color-mix(in srgb, var(--sn-accent) 16%, transparent)',
+          }}
+        >
+          <span>{activeSwipeHint}</span>
+        </div>
+      ) : null}
+      <div
+        className="relative flex items-center justify-between gap-2 sm:gap-3 px-2 sm:px-3 py-1.5 sm:py-2 text-[13px]"
+        style={{
+          transform:
+            swipeOffsetX !== 0
+              ? `translate3d(${String(swipeOffsetX)}px, 0, 0)`
+              : undefined,
+          transition:
+            swipeOffsetX === 0
+              ? 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)'
+              : undefined,
+        }}
+      >
+        <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
+          <span className="sn-tabular hidden sm:inline-block w-6 shrink-0 text-center text-xs text-studio-muted">
+            {isPlaying ? (
               <span
-                className="hidden group-hover:inline-flex items-center justify-center text-[var(--sn-text-primary)]"
+                className="inline-flex h-3 items-end gap-0.5"
                 aria-hidden="true"
               >
-                <PlayIcon className="w-3.5 h-3.5" />
+                <span className="eq-bar-1 w-0.5 rounded-full bg-brand" />
+                <span className="eq-bar-2 w-0.5 rounded-full bg-brand" />
+                <span className="eq-bar-3 w-0.5 rounded-full bg-brand" />
               </span>
-            </>
-          )}
-        </span>
-
-        <button
-          type="button"
-          onClick={onPlay}
-          aria-label={isPlaying ? `${title} pausieren` : `${title} abspielen`}
-          className="sn-row-btn flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 sm:gap-3 rounded-lg py-0.5 text-left"
-        >
-          <Cover
-            title={album}
-            subtitle={artist}
-            src={coverSrc ?? null}
-            tint={tint}
-            size="sm"
-          />
-          <div className="min-w-0 flex-1 grid grid-cols-1 sm:grid-cols-[1.5fr_1fr_1fr] items-center gap-0.5 sm:gap-2">
-            <div className="min-w-0 flex items-center gap-1.5 sm:gap-2">
-              <p
-                className={`truncate font-medium transition-colors ${
-                  isPlaying
-                    ? 'text-brand font-semibold'
-                    : 'text-[var(--sn-text-primary)]'
-                }`}
-              >
-                {title}
-              </p>
-              {showInlineQualityBadge && resolvedHiRes ? (
-                <HiResBadge
-                  active={isPlaying}
-                  label={isPlaying ? 'HI-RES AKTIV' : 'HI-RES'}
-                  detail={
-                    codec ? `Hi-Res Lossless (${codec})` : 'Hi-Res Lossless'
-                  }
-                />
-              ) : null}
-            </div>
-            <p className="truncate text-studio-muted text-xs sm:text-[13px]">
-              {artist}
-            </p>
-            <p className="hidden truncate text-studio-muted sm:block">
-              {album}
-            </p>
-          </div>
-        </button>
-      </div>
-
-      <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
-        {resolvedQualityChip ? (
-          <span
-            className={`sn-chip hidden sm:inline-flex ${
-              resolvedHiRes ? 'sn-chip--accent' : ''
-            }`}
-          >
-            {resolvedQualityChip}
+            ) : (
+              <>
+                <span className="group-hover:hidden">
+                  {String(resolvedNum)}
+                </span>
+                <span
+                  className="hidden group-hover:inline-flex items-center justify-center text-[var(--sn-text-primary)]"
+                  aria-hidden="true"
+                >
+                  <PlayIcon className="w-3.5 h-3.5" />
+                </span>
+              </>
+            )}
           </span>
-        ) : null}
 
-        {onToggleFavorite ? (
-          <IconButton
-            label={
-              isFavorite
-                ? `${title} aus Favoriten entfernen`
-                : `${title} favorisieren`
-            }
-            active={isFavorite}
-            onClick={onToggleFavorite}
-            className={`${onOpenMenu ? 'hidden sm:inline-flex ' : ''}${
-              isFavorite
-                ? 'text-brand'
-                : 'sn-hover-reveal text-studio-muted opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
-            }`}
+          <button
+            type="button"
+            onClick={onPlay}
+            aria-label={isPlaying ? `${title} pausieren` : `${title} abspielen`}
+            className="sn-row-btn flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 sm:gap-3 rounded-lg py-0.5 text-left"
           >
-            <HeartIcon filled={isFavorite} className="w-4 h-4" />
-          </IconButton>
-        ) : null}
+            <Cover
+              title={album}
+              subtitle={artist}
+              src={coverSrc ?? null}
+              tint={tint}
+              size="sm"
+            />
+            <div className="min-w-0 flex-1 grid grid-cols-1 sm:grid-cols-[1.5fr_1fr_1fr] items-center gap-0.5 sm:gap-2">
+              <div className="min-w-0 flex items-center gap-1.5 sm:gap-2">
+                <p
+                  className={`truncate font-medium transition-colors ${
+                    isPlaying
+                      ? 'text-brand font-semibold'
+                      : 'text-[var(--sn-text-primary)]'
+                  }`}
+                >
+                  {title}
+                </p>
+                {showInlineQualityBadge && resolvedHiRes ? (
+                  <HiResBadge
+                    active={isPlaying}
+                    label={isPlaying ? 'HI-RES AKTIV' : 'HI-RES'}
+                    detail={
+                      codec ? `Hi-Res Lossless (${codec})` : 'Hi-Res Lossless'
+                    }
+                  />
+                ) : null}
+              </div>
+              <p className="truncate text-studio-muted text-xs sm:text-[13px]">
+                {artist}
+              </p>
+              <p className="hidden truncate text-studio-muted sm:block">
+                {album}
+              </p>
+            </div>
+          </button>
+        </div>
 
-        <span className="sn-tabular w-9 sm:w-11 text-right text-[11px] sm:text-xs text-studio-muted">
-          {formatDurationSeconds(durationSeconds)}
-        </span>
+        <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+          {resolvedQualityChip ? (
+            <span
+              className={`sn-chip hidden sm:inline-flex ${
+                resolvedHiRes ? 'sn-chip--accent' : ''
+              }`}
+            >
+              {resolvedQualityChip}
+            </span>
+          ) : null}
 
-        {onAddToQueue ? (
-          <IconButton
-            label={`${title} in die Warteschlange`}
-            onClick={onAddToQueue}
-            className={onOpenMenu ? 'hidden sm:inline-flex' : ''}
-          >
-            <PlusIcon className="w-3.5 h-3.5" />
-          </IconButton>
-        ) : null}
+          {onToggleFavorite ? (
+            <IconButton
+              label={
+                isFavorite
+                  ? `${title} aus Favoriten entfernen`
+                  : `${title} favorisieren`
+              }
+              active={isFavorite}
+              onClick={onToggleFavorite}
+              className={`${onOpenMenu ? 'hidden sm:inline-flex ' : ''}${
+                isFavorite
+                  ? 'text-brand'
+                  : 'sn-hover-reveal text-studio-muted opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+              }`}
+            >
+              <HeartIcon filled={isFavorite} className="w-4 h-4" />
+            </IconButton>
+          ) : null}
 
-        {onOpenMenu ? (
-          <IconButton
-            label={menuLabel ?? `Optionen für ${title}`}
-            onClick={onOpenMenu}
-          >
-            <MoreHorizontalIcon className="w-4 h-4" />
-          </IconButton>
-        ) : null}
+          <span className="sn-tabular w-9 sm:w-11 text-right text-[11px] sm:text-xs text-studio-muted">
+            {formatDurationSeconds(durationSeconds)}
+          </span>
 
-        {trailingSlot}
+          {onAddToQueue ? (
+            <IconButton
+              label={`${title} in die Warteschlange`}
+              onClick={onAddToQueue}
+              className={onOpenMenu ? 'hidden sm:inline-flex' : ''}
+            >
+              <PlusIcon className="w-3.5 h-3.5" />
+            </IconButton>
+          ) : null}
+
+          {onOpenMenu ? (
+            <IconButton
+              label={menuLabel ?? `Optionen für ${title}`}
+              onClick={onOpenMenu}
+            >
+              <MoreHorizontalIcon className="w-4 h-4" />
+            </IconButton>
+          ) : null}
+
+          {trailingSlot}
+        </div>
       </div>
     </li>
   );
@@ -1168,10 +1314,6 @@ export function useToast(): ToastActionsContextValue {
     throw new ConfigError('useToast must be used within a ToastProvider');
   }
   return ctx;
-}
-
-export function useToastState(): readonly ToastMessage[] {
-  return useContext(ToastStateContext);
 }
 
 /* ==========================================================================
