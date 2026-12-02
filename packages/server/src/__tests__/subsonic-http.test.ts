@@ -231,9 +231,10 @@ describe('OpenSubsonic API adapter (/rest/*)', () => {
     });
     const foldersJson = foldersRes.json<SubsonicJsonEnvelope>();
     const musicFolders = foldersJson['subsonic-response'].musicFolders as {
-      musicFolder: Array<{ id: string; name: string }>;
+      musicFolder: Array<{ id: number; name: string }>;
     };
     expect(musicFolders.musicFolder).toHaveLength(1);
+    expect(musicFolders.musicFolder[0]?.id).toBe(1);
     expect(musicFolders.musicFolder[0]?.name).toBe('Main Music Folder');
 
     const artistsRes = await app.inject({

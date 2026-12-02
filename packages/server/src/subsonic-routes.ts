@@ -469,6 +469,29 @@ export function registerSubsonicRoutes(
     if (!raw) {
       return undefined;
     }
+
+    // OpenSubsonic 1.16.1 specifies integer musicFolder IDs (1, 2, ...).
+    if (/^\d+$/.test(raw)) {
+      const numericId = Number.parseInt(raw, 10);
+      const allEnabled = repos.libraries.listEnabledLibraries();
+      const targetLib =
+        numericId >= 1 && numericId <= allEnabled.length
+          ? allEnabled[numericId - 1]
+          : undefined;
+      if (!targetLib) {
+        throw new SubsonicProtocolError(70, 'Music folder not found');
+      }
+      if (allowedLibraryIds !== null && allowedLibraryIds !== undefined) {
+        if (!allowedLibraryIds.includes(targetLib.id)) {
+          throw new SubsonicProtocolError(
+            50,
+            'User is not authorized for this library',
+          );
+        }
+      }
+      return targetLib.id;
+    }
+
     try {
       const lib = repos.libraries.getLibraryById(raw);
       if (!lib.isEnabled) {
@@ -1100,21 +1123,23 @@ export function registerSubsonicRoutes(
         }
 
         case 'getMusicFolders': {
-          const libraries = repos.libraries
-            .listEnabledLibraries()
+          const allEnabled = repos.libraries.listEnabledLibraries();
+          const musicFolder = allEnabled
+            .map((lib, idx) => ({ lib, numericId: idx + 1 }))
             .filter(
-              (lib) =>
+              ({ lib }) =>
                 allowedLibraryIds === null ||
                 allowedLibraryIds.includes(lib.id),
-            );
+            )
+            .map(({ lib, numericId }) => ({
+              id: numericId,
+              name: lib.name,
+            }));
           return sendSubsonicSuccess(
             reply,
             {
               musicFolders: {
-                musicFolder: libraries.map((lib) => ({
-                  id: lib.id,
-                  name: lib.name,
-                })),
+                musicFolder,
               },
             },
             envelopeOptions,
@@ -2686,10 +2711,21 @@ export function registerSubsonicRoutes(
             throw new SubsonicProtocolError(70, 'Requested user not found');
           }
 
+          const targetAllowedIds =
+            repos.users.getEffectiveAllowedLibraryIds(targetUser);
+          const targetFolders = repos.libraries
+            .listEnabledLibraries()
+            .map((lib, idx) => ({ lib, numericId: idx + 1 }))
+            .filter(
+              ({ lib }) =>
+                targetAllowedIds === null || targetAllowedIds.includes(lib.id),
+            )
+            .map(({ numericId }) => numericId);
+
           return sendSubsonicSuccess(
             reply,
             {
-              user: mapUserToSubsonic(targetUser),
+              user: mapUserToSubsonic(targetUser, targetFolders),
             },
             envelopeOptions,
           );

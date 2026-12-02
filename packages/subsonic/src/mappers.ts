@@ -93,6 +93,7 @@ export interface SubsonicUser {
   jukeboxRole: boolean;
   shareRole: boolean;
   videoConversionRole: boolean;
+  folder?: number[];
 }
 
 export function resolveSubsonicMimeAndSuffix(
@@ -247,16 +248,16 @@ export function mapTrackToSubsonicChild(
     child.coverArt = track.id;
   }
   if (track.bitrateKbps !== null) {
-    child.bitRate = track.bitrateKbps;
+    child.bitRate = Math.round(track.bitrateKbps);
   }
   if (track.bitsPerSample !== null) {
-    child.bitDepth = track.bitsPerSample;
+    child.bitDepth = Math.round(track.bitsPerSample);
   }
   if (track.sampleRateHz !== null) {
-    child.samplingRate = track.sampleRateHz;
+    child.samplingRate = Math.round(track.sampleRateHz);
   }
   if (track.channels !== null) {
-    child.channelCount = track.channels;
+    child.channelCount = Math.round(track.channels);
   }
   if (options.starredAt) {
     child.starred = options.starredAt;
@@ -318,7 +319,10 @@ export function mapPlaylistToSubsonic(
   return mapped;
 }
 
-export function mapUserToSubsonic(user: User): SubsonicUser {
+export function mapUserToSubsonic(
+  user: User,
+  folderIds?: number[],
+): SubsonicUser {
   const isAdmin = user.roleName === 'admin';
   return {
     username: user.username,
@@ -335,6 +339,7 @@ export function mapUserToSubsonic(user: User): SubsonicUser {
     jukeboxRole: false,
     shareRole: false,
     videoConversionRole: false,
+    ...(folderIds ? { folder: folderIds } : {}),
   };
 }
 

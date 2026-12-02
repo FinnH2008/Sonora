@@ -458,10 +458,10 @@ describe('@sonora/server per-user library access control', () => {
       expect(subFoldersRes.statusCode).toBe(200);
       const subFolders = (
         subFoldersRes.json()['subsonic-response'] as {
-          musicFolders: { musicFolder: Array<{ id: string }> };
+          musicFolders: { musicFolder: Array<{ id: number; name: string }> };
         }
       ).musicFolders.musicFolder;
-      expect(subFolders.map((f) => f.id)).toEqual([libAId]);
+      expect(subFolders).toEqual([{ id: 1, name: 'Library Alpha' }]);
 
       const subAlbumsRes = await app.inject({
         method: 'GET',
