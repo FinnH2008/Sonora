@@ -102,11 +102,12 @@ describe('ui preferences', () => {
     expect(loadUiPrefs(createMemoryStorage())).toEqual(DEFAULT_UI_PREFS);
   });
 
-  it('persists theme, sidebar, adaptiveDeviceUi, and custom swipe shortcuts independently', () => {
+  it('persists theme, sidebar, adaptiveDeviceUi, deviceTheme, and custom swipe shortcuts independently', () => {
     const storage = createMemoryStorage();
     saveUiPrefs({ theme: 'light' }, storage);
     saveUiPrefs({ isSidebarCollapsed: true }, storage);
     saveUiPrefs({ adaptiveDeviceUi: true }, storage);
+    saveUiPrefs({ deviceTheme: 'devialet' }, storage);
     saveUiPrefs(
       { swipeRightAction: 'queue_end', swipeLeftAction: 'playlist' },
       storage,
@@ -115,15 +116,17 @@ describe('ui preferences', () => {
       theme: 'light',
       isSidebarCollapsed: true,
       adaptiveDeviceUi: true,
+      deviceTheme: 'devialet',
       swipeRightAction: 'queue_end',
       swipeLeftAction: 'playlist',
     });
   });
 
-  it('falls back safely when untrusted swipe actions are stored', () => {
+  it('falls back safely when untrusted swipe actions or deviceTheme are stored', () => {
     const storage = createMemoryStorage({
       'sonora.ui.prefs.v1': JSON.stringify({
         adaptiveDeviceUi: 'yes',
+        deviceTheme: 'unknown_brand',
         swipeRightAction: 'invalid_action',
         swipeLeftAction: 'off',
       }),

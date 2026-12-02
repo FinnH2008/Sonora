@@ -33,7 +33,12 @@ import { ServerSettingsSection } from '../features/admin/ServerSettingsSection.j
 import { UsersAndInvitesSection } from '../features/admin/UsersAndInvitesSection.js';
 import { VolumesAndLibrariesSection } from '../features/admin/VolumesAndLibrariesSection.js';
 import { WebhooksSection } from '../features/admin/WebhooksSection.js';
-import { loadUiPrefs, saveUiPrefs, type TrackSwipeAction } from '../prefs.js';
+import {
+  type DeviceThemePreference,
+  loadUiPrefs,
+  saveUiPrefs,
+  type TrackSwipeAction,
+} from '../prefs.js';
 import {
   type AdminTranscodeBitrate,
   type AdminTranscodeFormat,
@@ -195,6 +200,78 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
         </div>
 
         <div
+          className="rounded-2xl p-4 space-y-3"
+          style={{
+            background: 'var(--sn-bg-elevated)',
+            border: '0.5px solid var(--sn-border)',
+          }}
+        >
+          <div className="min-w-0">
+            <span className="text-sm font-semibold sn-text-primary">
+              Studio-Design &amp; Player-Look
+            </span>
+            <p className="mt-0.5 text-xs sn-text-secondary">
+              Wähle dauerhaft ein Hi-Fi-Design (inkl. Menü-Akzente und
+              Vollbild-Player) oder überlasse es automatisch deinem UPnP-Gerät.
+            </p>
+          </div>
+          <div
+            role="radiogroup"
+            aria-label="Studio-Design auswählen"
+            className="flex flex-wrap gap-2"
+          >
+            {(
+              [
+                {
+                  id: 'auto',
+                  label: 'Automatisch (UPnP)',
+                  dot: 'var(--sn-accent)',
+                },
+                { id: 'sonora', label: 'Sonora', dot: '#fa243c' },
+                { id: 'devialet', label: 'Devialet', dot: '#d4af37' },
+                { id: 'yamaha', label: 'Yamaha', dot: '#f59e0b' },
+                { id: 'teufel', label: 'Teufel', dot: '#e30613' },
+              ] as const satisfies readonly {
+                id: DeviceThemePreference;
+                label: string;
+                dot: string;
+              }[]
+            ).map((opt) => {
+              const selected = uiPrefs.deviceTheme === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  onClick={() => {
+                    updateUiPref('deviceTheme', opt.id);
+                    pushToast(
+                      opt.id === 'auto'
+                        ? 'Studio-Design auf Automatisch (UPnP) gestellt'
+                        : `Studio-Design „${opt.label}“ aktiviert`,
+                      'success',
+                    );
+                  }}
+                  className={`inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer border ${
+                    selected
+                      ? 'border-brand/60 bg-brand/15 text-[var(--sn-text-primary)] shadow-sm'
+                      : 'border-[var(--sn-border-subtle)] bg-white/[0.04] hover:bg-white/[0.09] text-[var(--sn-text-secondary)]'
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ background: opt.dot }}
+                  />
+                  <span>{opt.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div
           className="flex items-center justify-between gap-4 rounded-2xl p-4"
           style={{
             background: 'var(--sn-bg-elevated)',
@@ -213,12 +290,12 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
                   color: 'var(--sn-accent)',
                 }}
               >
-                Spielerei
+                Automatisch
               </span>
             </div>
             <p className="mt-0.5 text-xs sn-text-secondary">
-              Farben der Menüs und komplettes Vollbild-Player-Layout passen sich
-              an Devialet, Yamaha und Teufel an.
+              Wenn „Automatisch (UPnP)“ gewählt ist, passen sich Menüs und
+              Vollbild-Player automatisch an Devialet, Yamaha und Teufel an.
             </p>
           </div>
           <button

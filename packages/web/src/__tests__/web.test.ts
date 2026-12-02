@@ -1541,4 +1541,75 @@ describe('@sonora/web api client, design system & playback engine', () => {
     );
     expect(topbarHtml).toContain('lg:left-[284px]');
   });
+
+  it('supports manual Studio-Design theme override without UPnP and renders LyricsPanel sync offset controls', async () => {
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { resolveAdaptiveDeviceTheme } =
+      await import('../features/remote/remoteThemes.js');
+    const { LyricsPanel } = await import('../features/player/LyricsPanel.js');
+
+    // Manual selection overrides even when no UPnP renderer is active or adaptiveDeviceUi is false
+    expect(resolveAdaptiveDeviceTheme(null, false, 'devialet')).toBe(
+      'devialet',
+    );
+    expect(resolveAdaptiveDeviceTheme('yamaha-avr', true, 'sonora')).toBe(
+      'sonora',
+    );
+    expect(resolveAdaptiveDeviceTheme('devialet-phantom', true, 'auto')).toBe(
+      'devialet',
+    );
+    expect(resolveAdaptiveDeviceTheme('devialet-phantom', false, 'auto')).toBe(
+      'sonora',
+    );
+
+    const syncedHtml = renderToStaticMarkup(
+      createElement(LyricsPanel, {
+        trackId: 't-1',
+        trackTitle: 'Test Track',
+        trackLyrics: {
+          trackId: 't-1',
+          source: 'lrclib',
+          isSynced: true,
+          instrumental: false,
+          rawLyrics: '[00:01.00] Erste Zeile',
+          lines: [{ timeMs: 1000, text: 'Erste Zeile' }],
+          fetchedAt: '2026-01-01T00:00:00.000Z',
+        },
+        isLoadingLyrics: false,
+        activeLyricIndex: 0,
+        activeLyricLineRef: { current: null },
+        lyricsOffsetMs: 500,
+        onAdjustLyricsOffset: () => {},
+        onRefreshLyrics: () => {},
+        onSeekToSeconds: () => {},
+      }),
+    );
+    expect(syncedHtml).toContain('Live-Sync');
+    expect(syncedHtml).toContain('−0,5s');
+    expect(syncedHtml).toContain('+0,5s');
+    expect(syncedHtml).toContain('+0,5s');
+
+    const plainHtml = renderToStaticMarkup(
+      createElement(LyricsPanel, {
+        trackId: 't-2',
+        trackTitle: 'Plain Track',
+        trackLyrics: {
+          trackId: 't-2',
+          source: 'embedded',
+          isSynced: false,
+          instrumental: false,
+          rawLyrics: 'Zeile ohne Zeitstempel',
+          lines: [],
+          fetchedAt: '2026-01-01T00:00:00.000Z',
+        },
+        isLoadingLyrics: false,
+        activeLyricIndex: -1,
+        activeLyricLineRef: { current: null },
+        onRefreshLyrics: () => {},
+        onSeekToSeconds: () => {},
+      }),
+    );
+    expect(plainHtml).toContain('Nur Text (ohne Zeitstempel)');
+  });
 });

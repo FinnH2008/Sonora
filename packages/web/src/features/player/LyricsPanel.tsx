@@ -9,6 +9,8 @@ export interface LyricsPanelProps {
   isLoadingLyrics: boolean;
   activeLyricIndex: number;
   activeLyricLineRef: RefObject<HTMLButtonElement | null>;
+  lyricsOffsetMs?: number | undefined;
+  onAdjustLyricsOffset?: ((deltaMs: number | 'reset') => void) | undefined;
   onRefreshLyrics: () => void;
   onSeekToSeconds: (seconds: number) => void;
 }
@@ -20,6 +22,8 @@ export function LyricsPanel({
   isLoadingLyrics,
   activeLyricIndex,
   activeLyricLineRef,
+  lyricsOffsetMs = 0,
+  onAdjustLyricsOffset,
   onRefreshLyrics,
   onSeekToSeconds,
 }: LyricsPanelProps) {
@@ -53,15 +57,73 @@ export function LyricsPanel({
     });
   };
 
+  const formattedOffsetLabel =
+    lyricsOffsetMs === 0
+      ? '0,0s'
+      : `${lyricsOffsetMs > 0 ? '+' : ''}${(lyricsOffsetMs / 1000).toFixed(1).replace('.', ',')}s`;
+
   return (
     <div className="relative flex flex-col h-full max-h-[calc(100dvh-7.5rem)]">
-      {/* Top Status & Refresh Bar */}
-      <div className="flex items-center justify-end gap-2 pb-1">
+      {/* Top Status, Sync-Offset & Refresh Bar */}
+      <div className="flex flex-wrap items-center justify-end gap-2 pb-1">
         {trackLyrics?.source && trackLyrics.source !== 'none' ? (
-          <span className="rounded-full border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--sn-text-secondary)]">
-            {trackLyrics.isSynced ? 'Live-Sync' : 'Songtext'}
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--sn-text-secondary)]">
+            {trackLyrics.isSynced ? (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 rounded-full bg-brand"
+                />
+                <span>Live-Sync</span>
+              </>
+            ) : (
+              <span>Nur Text (ohne Zeitstempel)</span>
+            )}
           </span>
         ) : null}
+
+        {trackLyrics?.isSynced && onAdjustLyricsOffset ? (
+          <div
+            className="sn-topbar-dock inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[11px] font-semibold text-[var(--sn-text-secondary)]"
+            role="group"
+            aria-label="Songtext-Timing anpassen"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                onAdjustLyricsOffset(-500);
+              }}
+              aria-label="Songtext 0,5 Sekunden später"
+              title="Songtext 0,5s verzögern"
+              className="rounded-full px-2 py-0.5 hover:bg-white/[0.1] hover:text-[var(--sn-text-primary)] transition cursor-pointer"
+            >
+              −0,5s
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onAdjustLyricsOffset('reset');
+              }}
+              disabled={lyricsOffsetMs === 0}
+              title="Timing zurücksetzen"
+              className="sn-tabular rounded-full px-1.5 py-0.5 text-[10px] font-mono text-[var(--sn-text-primary)] hover:bg-white/[0.1] disabled:opacity-60 transition cursor-pointer"
+            >
+              {formattedOffsetLabel}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onAdjustLyricsOffset(500);
+              }}
+              aria-label="Songtext 0,5 Sekunden früher"
+              title="Songtext 0,5s vorziehen"
+              className="rounded-full px-2 py-0.5 hover:bg-white/[0.1] hover:text-[var(--sn-text-primary)] transition cursor-pointer"
+            >
+              +0,5s
+            </button>
+          </div>
+        ) : null}
+
         <button
           type="button"
           disabled={isLoadingLyrics}

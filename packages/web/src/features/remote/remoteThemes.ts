@@ -167,7 +167,11 @@ export type AdaptiveDeviceTheme = 'sonora' | 'devialet' | 'yamaha' | 'teufel';
 export function resolveAdaptiveDeviceTheme(
   profile: UpnpRendererProfile | null | undefined,
   enabled: boolean,
+  manualPreference: 'auto' | AdaptiveDeviceTheme = 'auto',
 ): AdaptiveDeviceTheme {
+  if (manualPreference !== 'auto') {
+    return manualPreference;
+  }
   if (!enabled || !profile) return 'sonora';
   if (profile === 'devialet-phantom') return 'devialet';
   if (profile === 'yamaha-avr') return 'yamaha';

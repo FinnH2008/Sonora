@@ -94,6 +94,8 @@ export interface FullscreenPlayerProps {
   isLoadingLyrics: boolean;
   activeLyricIndex: number;
   activeLyricLineRef: RefObject<HTMLButtonElement | null>;
+  lyricsOffsetMs?: number | undefined;
+  onAdjustLyricsOffset?: ((deltaMs: number | 'reset') => void) | undefined;
   activePreset: AudioEffectPresetDefinition;
   activeCustomPresetId: string | null;
   customPresets: readonly CustomAudioPreset[];
@@ -170,6 +172,8 @@ export function FullscreenPlayer({
   isLoadingLyrics,
   activeLyricIndex,
   activeLyricLineRef,
+  lyricsOffsetMs = 0,
+  onAdjustLyricsOffset,
   activePreset,
   activeCustomPresetId,
   customPresets,
@@ -268,9 +272,14 @@ export function FullscreenPlayer({
   const [adaptiveDeviceUi, setAdaptiveDeviceUi] = useState(
     () => loadUiPrefs().adaptiveDeviceUi,
   );
+  const [deviceThemePref, setDeviceThemePref] = useState(
+    () => loadUiPrefs().deviceTheme,
+  );
   useEffect(() => {
     const sync = () => {
-      setAdaptiveDeviceUi(loadUiPrefs().adaptiveDeviceUi);
+      const next = loadUiPrefs();
+      setAdaptiveDeviceUi(next.adaptiveDeviceUi);
+      setDeviceThemePref(next.deviceTheme);
     };
     window.addEventListener('sonora:ui-prefs-changed', sync);
     return () => {
@@ -299,6 +308,7 @@ export function FullscreenPlayer({
   const brandTheme = resolveAdaptiveDeviceTheme(
     upnpCast.activeRenderer?.profile,
     adaptiveDeviceUi,
+    deviceThemePref,
   );
   const isUpnpActivelyCasting = Boolean(
     upnpCast.activeRenderer &&
@@ -811,6 +821,8 @@ export function FullscreenPlayer({
                     isLoadingLyrics={isLoadingLyrics}
                     activeLyricIndex={activeLyricIndex}
                     activeLyricLineRef={activeLyricLineRef}
+                    lyricsOffsetMs={lyricsOffsetMs}
+                    onAdjustLyricsOffset={onAdjustLyricsOffset}
                     onRefreshLyrics={onRefreshLyrics}
                     onSeekToSeconds={onSeekToSeconds}
                   />

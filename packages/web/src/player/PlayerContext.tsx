@@ -427,6 +427,7 @@ export function PlayerProvider({
   const [sheetTab, setSheetTab] = useState<FullscreenStageTab>('now-playing');
   const [isSignalPathOpen, setSignalPathOpen] = useState(false);
   const [trackLyrics, setTrackLyrics] = useState<TrackLyrics | null>(null);
+  const [lyricsOffsetMs, setLyricsOffsetMs] = useState(0);
   const [isLoadingLyrics, setIsLoadingLyrics] = useState(false);
   const loadedLyricsTrackIdRef = useRef<string | null>(null);
 
@@ -957,6 +958,7 @@ export function PlayerProvider({
     }
     if (loadedLyricsTrackIdRef.current !== currentItem.track.id) {
       setTrackLyrics(null);
+      setLyricsOffsetMs(0);
     }
     if (!isPlayerSheetOpen && sheetTab !== 'lyrics') {
       return;
@@ -983,6 +985,16 @@ export function PlayerProvider({
     });
   }, [activeRadioStation, currentItem, isPlaying]);
 
+  const adjustLyricsOffset = useCallback((deltaMs: number | 'reset') => {
+    if (deltaMs === 'reset') {
+      setLyricsOffsetMs(0);
+      return;
+    }
+    setLyricsOffsetMs((prev) =>
+      Math.max(-10_000, Math.min(10_000, prev + deltaMs)),
+    );
+  }, []);
+
   const activeLyricIndex = useMemo(() => {
     if (
       !trackLyrics ||
@@ -991,7 +1003,7 @@ export function PlayerProvider({
     ) {
       return -1;
     }
-    const posMs = positionSec * 1000;
+    const posMs = positionSec * 1000 + lyricsOffsetMs;
     let activeIdx = -1;
     for (let i = 0; i < trackLyrics.lines.length; i += 1) {
       const line = trackLyrics.lines[i];
@@ -1002,7 +1014,7 @@ export function PlayerProvider({
       }
     }
     return activeIdx;
-  }, [positionSec, trackLyrics]);
+  }, [lyricsOffsetMs, positionSec, trackLyrics]);
 
   // Sleep timer countdown interval
   const setSleepTimer = useCallback(
@@ -2698,6 +2710,8 @@ export function PlayerProvider({
             isLoadingLyrics={isLoadingLyrics}
             activeLyricIndex={activeLyricIndex}
             activeLyricLineRef={activeLyricLineRef}
+            lyricsOffsetMs={lyricsOffsetMs}
+            onAdjustLyricsOffset={adjustLyricsOffset}
             activePreset={activePreset}
             activeCustomPresetId={activeCustomPresetId}
             customPresets={customPresets}

@@ -666,9 +666,14 @@ function StudioShellFrame({
   const [adaptiveDeviceUi, setAdaptiveDeviceUi] = useState(
     () => loadUiPrefs().adaptiveDeviceUi,
   );
+  const [deviceThemePref, setDeviceThemePref] = useState(
+    () => loadUiPrefs().deviceTheme,
+  );
   useEffect(() => {
     const syncPrefs = () => {
-      setAdaptiveDeviceUi(loadUiPrefs().adaptiveDeviceUi);
+      const next = loadUiPrefs();
+      setAdaptiveDeviceUi(next.adaptiveDeviceUi);
+      setDeviceThemePref(next.deviceTheme);
     };
     window.addEventListener('sonora:ui-prefs-changed', syncPrefs);
     return () => {
@@ -679,12 +684,13 @@ function StudioShellFrame({
     const nextTheme = resolveAdaptiveDeviceTheme(
       upnpCast.activeRenderer?.profile,
       adaptiveDeviceUi,
+      deviceThemePref,
     );
     document.documentElement.dataset.deviceTheme = nextTheme;
     return () => {
       document.documentElement.dataset.deviceTheme = 'sonora';
     };
-  }, [upnpCast.activeRenderer?.profile, adaptiveDeviceUi]);
+  }, [upnpCast.activeRenderer?.profile, adaptiveDeviceUi, deviceThemePref]);
   const [navHistory, setNavHistory] = useState<StudioHistoryEntry[]>(() => [
     {
       section: activeNav,

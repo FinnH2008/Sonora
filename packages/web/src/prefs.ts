@@ -18,10 +18,14 @@ export interface PlayerPrefs {
 export type TrackSwipeAction =
   'queue_next' | 'queue_end' | 'favorite' | 'playlist' | 'off';
 
+export type DeviceThemePreference =
+  'auto' | 'sonora' | 'devialet' | 'yamaha' | 'teufel';
+
 export interface UiPrefs {
   theme: 'dark' | 'light';
   isSidebarCollapsed: boolean;
   adaptiveDeviceUi: boolean;
+  deviceTheme: DeviceThemePreference;
   swipeRightAction: TrackSwipeAction;
   swipeLeftAction: TrackSwipeAction;
 }
@@ -37,6 +41,7 @@ export const DEFAULT_UI_PREFS: UiPrefs = {
   theme: 'dark',
   isSidebarCollapsed: false,
   adaptiveDeviceUi: false,
+  deviceTheme: 'auto',
   swipeRightAction: 'queue_next',
   swipeLeftAction: 'favorite',
 };
@@ -48,6 +53,18 @@ function isTrackSwipeAction(value: unknown): value is TrackSwipeAction {
     value === 'favorite' ||
     value === 'playlist' ||
     value === 'off'
+  );
+}
+
+function isDeviceThemePreference(
+  value: unknown,
+): value is DeviceThemePreference {
+  return (
+    value === 'auto' ||
+    value === 'sonora' ||
+    value === 'devialet' ||
+    value === 'yamaha' ||
+    value === 'teufel'
   );
 }
 
@@ -113,6 +130,7 @@ export function parseUiPrefs(record: Record<string, unknown>): UiPrefs {
     theme,
     isSidebarCollapsed,
     adaptiveDeviceUi,
+    deviceTheme,
     swipeRightAction,
     swipeLeftAction,
   } = record;
@@ -127,6 +145,9 @@ export function parseUiPrefs(record: Record<string, unknown>): UiPrefs {
       typeof adaptiveDeviceUi === 'boolean'
         ? adaptiveDeviceUi
         : DEFAULT_UI_PREFS.adaptiveDeviceUi,
+    deviceTheme: isDeviceThemePreference(deviceTheme)
+      ? deviceTheme
+      : DEFAULT_UI_PREFS.deviceTheme,
     swipeRightAction: isTrackSwipeAction(swipeRightAction)
       ? swipeRightAction
       : DEFAULT_UI_PREFS.swipeRightAction,
