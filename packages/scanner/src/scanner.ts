@@ -156,6 +156,12 @@ export async function* streamLibraryAudioFiles(
 
     entries.sort((a, b) => a.name.localeCompare(b.name));
     const subDirs: Array<{ relDir: string; fullDir: string }> = [];
+    const statCandidates: Array<{
+      entryRelPath: string;
+      safeFullPath: string;
+      isSymlink: boolean;
+      name: string;
+    }> = [];
 
     for (const entry of entries) {
       if (options.signal?.aborted) {
@@ -195,71 +201,123 @@ export async function* streamLibraryAudioFiles(
         if (!SUPPORTED_AUDIO_EXTENSIONS.has(ext)) {
           continue;
         }
-        try {
-          const stat = await fs.promises.stat(safeFullPath);
-          batch.push({
-            relativePath: entryRelPath,
-            fullPath: safeFullPath,
-            sizeBytes: stat.size,
-            mtimeMs: Math.trunc(stat.mtimeMs),
-          });
-          if (batch.length >= batchSize) {
-            yield batch;
-            batch = [];
-          }
-        } catch (err) {
-          options.onError?.({
-            filePath: entryRelPath,
-            error: `Filesystem stat failed: ${err instanceof Error ? err.message : String(err)}`,
-          });
-        }
+        statCandidates.push({
+          entryRelPath,
+          safeFullPath,
+          isSymlink: false,
+          name: entry.name,
+        });
         continue;
       }
 
       if (entry.isSymbolicLink()) {
-        try {
-          const stat = await fs.promises.stat(safeFullPath);
-          if (stat.isDirectory()) {
-            subDirs.push({ relDir: entryRelPath, fullDir: safeFullPath });
-          } else if (stat.isFile()) {
-            const ext = path.extname(entry.name).toLowerCase();
-            if (!SUPPORTED_AUDIO_EXTENSIONS.has(ext)) {
-              continue;
-            }
-            const canonicalFile = await fs.promises.realpath(safeFullPath);
-            const fileRelToRoot = path.relative(canonicalRoot, canonicalFile);
-            if (
-              fileRelToRoot === '..' ||
-              fileRelToRoot.startsWith(`..${path.sep}`) ||
-              path.isAbsolute(fileRelToRoot)
-            ) {
-              options.onError?.({
-                filePath: entryRelPath,
-                error: 'Symlink target points outside library media root',
-              });
-              continue;
-            }
-            batch.push({
-              relativePath: entryRelPath,
-              fullPath: safeFullPath,
-              sizeBytes: stat.size,
-              mtimeMs: Math.trunc(stat.mtimeMs),
-            });
-            if (batch.length >= batchSize) {
-              yield batch;
-              batch = [];
-            }
-          }
-        } catch (err) {
-          options.onError?.({
-            filePath: entryRelPath,
-            error: `Filesystem stat failed: ${err instanceof Error ? err.message : String(err)}`,
-          });
-        }
+        statCandidates.push({
+          entryRelPath,
+          safeFullPath,
+          isSymlink: true,
+          name: entry.name,
+        });
       }
     }
 
+    // Resolve stat() calls in bounded parallel chunks (16) for fast NAS/Docker mounts while keeping sorted order
+    const STAT_CONCURRENCY = 16;
+    for (
+      let offset = 0;
+      offset < statCandidates.length;
+      offset += STAT_CONCURRENCY
+    ) {
+      if (options.signal?.aborted) {
+        return;
+      }
+      const chunk = statCandidates.slice(offset, offset + STAT_CONCURRENCY);
+      const settled = await Promise.all(
+        chunk.map(async (candidate) => {
+          try {
+            const stat = await fs.promises.stat(candidate.safeFullPath);
+            if (!candidate.isSymlink) {
+              return {
+                kind: 'file' as const,
+                file: {
+                  relativePath: candidate.entryRelPath,
+                  fullPath: candidate.safeFullPath,
+                  sizeBytes: stat.size,
+                  mtimeMs: Math.trunc(stat.mtimeMs),
+                },
+              };
+            }
+            if (stat.isDirectory()) {
+              return {
+                kind: 'dir' as const,
+                dir: {
+                  relDir: candidate.entryRelPath,
+                  fullDir: candidate.safeFullPath,
+                },
+              };
+            }
+            if (stat.isFile()) {
+              const ext = path.extname(candidate.name).toLowerCase();
+              if (!SUPPORTED_AUDIO_EXTENSIONS.has(ext)) {
+                return { kind: 'skip' as const };
+              }
+              const canonicalFile = await fs.promises.realpath(
+                candidate.safeFullPath,
+              );
+              const fileRelToRoot = path.relative(canonicalRoot, canonicalFile);
+              if (
+                fileRelToRoot === '..' ||
+                fileRelToRoot.startsWith(`..${path.sep}`) ||
+                path.isAbsolute(fileRelToRoot)
+              ) {
+                return {
+                  kind: 'error' as const,
+                  error: {
+                    filePath: candidate.entryRelPath,
+                    error: 'Symlink target points outside library media root',
+                  },
+                };
+              }
+              return {
+                kind: 'file' as const,
+                file: {
+                  relativePath: candidate.entryRelPath,
+                  fullPath: candidate.safeFullPath,
+                  sizeBytes: stat.size,
+                  mtimeMs: Math.trunc(stat.mtimeMs),
+                },
+              };
+            }
+            return { kind: 'skip' as const };
+          } catch (err) {
+            return {
+              kind: 'error' as const,
+              error: {
+                filePath: candidate.entryRelPath,
+                error: `Filesystem stat failed: ${err instanceof Error ? err.message : String(err)}`,
+              },
+            };
+          }
+        }),
+      );
+
+      for (const result of settled) {
+        if (result.kind === 'dir') {
+          subDirs.push(result.dir);
+        } else if (result.kind === 'error') {
+          options.onError?.(result.error);
+        } else if (result.kind === 'file') {
+          batch.push(result.file);
+          if (batch.length >= batchSize) {
+            yield batch;
+            batch = [];
+          }
+        }
+      }
+      await yieldEventLoop();
+    }
+
     // Push subdirectories in reverse sorted order so DFS pops in sorted order
+    subDirs.sort((a, b) => a.relDir.localeCompare(b.relDir));
     for (let i = subDirs.length - 1; i >= 0; i -= 1) {
       const subDir = subDirs[i];
       if (subDir) {

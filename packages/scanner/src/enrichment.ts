@@ -39,7 +39,69 @@ import {
 } from './online-metadata.js';
 
 const ENRICHMENT_BATCH_SIZE = 32;
-const DEFAULT_ENRICHMENT_CONCURRENCY = 3;
+const DEFAULT_ENRICHMENT_CONCURRENCY = 6;
+const MAX_ENRICHMENT_CONCURRENCY = 12;
+const PER_TRACK_ENRICHMENT_TIMEOUT_MS = 25_000;
+const SHA256_HEX_REGEX = /^[a-f0-9]{64}$/i;
+
+function createPerTrackTimeoutSignal(
+  parentSignal?: AbortSignal,
+  timeoutMs = PER_TRACK_ENRICHMENT_TIMEOUT_MS,
+): {
+  signal: AbortSignal;
+  cleanup: () => void;
+  didTimeout: () => boolean;
+} {
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const onParentAbort = () => {
+    controller.abort(parentSignal?.reason);
+  };
+  if (parentSignal) {
+    if (parentSignal.aborted) {
+      controller.abort(parentSignal.reason);
+    } else {
+      parentSignal.addEventListener('abort', onParentAbort, { once: true });
+    }
+  }
+
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort(new Error('Track enrichment timed out'));
+  }, timeoutMs);
+  timer.unref();
+
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      clearTimeout(timer);
+      if (parentSignal) {
+        parentSignal.removeEventListener('abort', onParentAbort);
+      }
+    },
+    didTimeout: () => timedOut,
+  };
+}
+
+async function retryEnrichmentDbWrite<T>(fn: () => T): Promise<T> {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      return fn();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const isBusy =
+        /SQLITE_BUSY|database is locked|database table is locked/i.test(msg);
+      if (!isBusy || attempt === 3) {
+        throw err;
+      }
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 120 * (attempt + 1));
+      });
+    }
+  }
+  return fn();
+}
 
 export interface EnrichmentStatusSnapshot {
   running: boolean;
@@ -184,12 +246,15 @@ async function prepareTrackEnrichment(
   );
   const skipEmbeddedCovers = !caches.preferEmbeddedArt && hasCachedFolderCover;
 
+  const hasValidExistingHash = SHA256_HEX_REGEX.test(track.fileHashSha256);
   const [metadata, fileHashSha256] = await Promise.all([
     parseAudioFileResilient(fullPath, {
       skipCovers: skipEmbeddedCovers,
       ...(signal ? { signal } : {}),
     }),
-    computeFileSha256(fullPath, signal),
+    hasValidExistingHash
+      ? Promise.resolve(track.fileHashSha256)
+      : computeFileSha256(fullPath, signal),
   ]);
 
   if (signal?.aborted) {
@@ -784,7 +849,10 @@ export async function enrichPendingTracksInline(params: {
     onlineLookupFetch,
     onlineLookupMinIntervalMs,
   });
-  const safeConcurrency = Math.max(1, Math.min(8, Math.round(concurrency)));
+  const safeConcurrency = Math.max(
+    1,
+    Math.min(MAX_ENRICHMENT_CONCURRENCY, Math.round(concurrency)),
+  );
   const attemptedTrackIds = new Set<string>();
   let totalEnriched = 0;
 
@@ -813,21 +881,32 @@ export async function enrichPendingTracksInline(params: {
         if (!track) {
           return;
         }
+        const trackGuard = createPerTrackTimeoutSignal(signal);
         try {
           preparedResults[idx] = await prepareTrackEnrichment(
             repos,
             track,
             coverCacheDir,
             caches,
-            signal,
+            trackGuard.signal,
           );
         } catch (err) {
-          if (signal?.aborted) {
+          if (signal?.aborted && !trackGuard.didTimeout()) {
             return;
           }
-          const message = err instanceof Error ? err.message : String(err);
-          repos.catalog.markTrackEnrichmentFailed(track.id, message);
+          const message = trackGuard.didTimeout()
+            ? 'Metadaten-Anreicherung abgebrochen (Zeitüberschreitung nach 25 s)'
+            : err instanceof Error
+              ? err.message
+              : String(err);
+          await retryEnrichmentDbWrite(() =>
+            repos.catalog.markTrackEnrichmentFailed(track.id, message),
+          ).catch(() => {
+            // Non-fatal DB error while marking failure
+          });
           onTrackFailed?.(track, message);
+        } finally {
+          trackGuard.cleanup();
         }
         await yieldEventLoop();
       }
@@ -847,7 +926,9 @@ export async function enrichPendingTracksInline(params: {
       (item): item is PreparedTrackEnrichment => item !== null,
     );
     if (validPrepared.length > 0) {
-      totalEnriched += commitEnrichmentBatch(db, repos, validPrepared);
+      totalEnriched += await retryEnrichmentDbWrite(() =>
+        commitEnrichmentBatch(db, repos, validPrepared),
+      );
     }
   }
 
@@ -891,7 +972,7 @@ export class BackgroundEnrichmentManager {
     this.concurrency = Math.max(
       1,
       Math.min(
-        8,
+        MAX_ENRICHMENT_CONCURRENCY,
         Math.round(options.concurrency ?? DEFAULT_ENRICHMENT_CONCURRENCY),
       ),
     );
@@ -1029,14 +1110,18 @@ export class BackgroundEnrichmentManager {
   public async close(): Promise<void> {
     this.closed = true;
     this.pause();
-    if (!this.loopPromise) {
+    const pending: Promise<unknown>[] = [];
+    if (this.loopPromise) {
+      pending.push(this.loopPromise);
+    }
+    if (this.artistImageRun) {
+      pending.push(this.artistImageRun);
+    }
+    if (pending.length === 0) {
       return;
     }
     await Promise.race([
-      this.loopPromise.then(
-        () => undefined,
-        () => undefined,
-      ),
+      Promise.allSettled(pending),
       new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, 5000);
         timer.unref();
@@ -1216,25 +1301,38 @@ export class BackgroundEnrichmentManager {
           }
 
           this.activeTrackTitles.set(track.id, track.title);
+          const trackGuard = createPerTrackTimeoutSignal(signal);
           try {
             preparedResults[idx] = await prepareTrackEnrichment(
               this.repos,
               track,
               this.coverCacheDir,
               caches,
-              signal,
+              trackGuard.signal,
             );
           } catch (err) {
-            if (this.paused || this.closed || signal?.aborted) {
+            if (
+              (this.paused || this.closed || signal?.aborted) &&
+              !trackGuard.didTimeout()
+            ) {
               return;
             }
-            const msg = err instanceof Error ? err.message : String(err);
-            this.repos.catalog.markTrackEnrichmentFailed(track.id, msg);
+            const msg = trackGuard.didTimeout()
+              ? 'Metadaten-Anreicherung abgebrochen (Zeitüberschreitung nach 25 s)'
+              : err instanceof Error
+                ? err.message
+                : String(err);
+            await retryEnrichmentDbWrite(() =>
+              this.repos.catalog.markTrackEnrichmentFailed(track.id, msg),
+            ).catch(() => {
+              // Ignore secondary markFailed DB errors
+            });
             this.logger?.warn?.(
               { err, trackId: track.id, filePath: track.filePath },
               'Phase 2 track enrichment failed',
             );
           } finally {
+            trackGuard.cleanup();
             this.activeTrackTitles.delete(track.id);
           }
 
@@ -1257,10 +1355,8 @@ export class BackgroundEnrichmentManager {
 
       let enrichedCount = 0;
       try {
-        enrichedCount = commitEnrichmentBatch(
-          this.db,
-          this.repos,
-          validPrepared,
+        enrichedCount = await retryEnrichmentDbWrite(() =>
+          commitEnrichmentBatch(this.db, this.repos, validPrepared),
         );
       } catch (batchCommitErr) {
         this.logger?.warn?.(
@@ -1269,18 +1365,20 @@ export class BackgroundEnrichmentManager {
         );
         for (const single of validPrepared) {
           try {
-            enrichedCount += commitEnrichmentBatch(this.db, this.repos, [
-              single,
-            ]);
+            enrichedCount += await retryEnrichmentDbWrite(() =>
+              commitEnrichmentBatch(this.db, this.repos, [single]),
+            );
           } catch (singleErr) {
             try {
               const msg =
                 singleErr instanceof Error
                   ? singleErr.message
                   : String(singleErr);
-              this.repos.catalog.markTrackEnrichmentFailed(
-                single.track.id,
-                msg,
+              await retryEnrichmentDbWrite(() =>
+                this.repos.catalog.markTrackEnrichmentFailed(
+                  single.track.id,
+                  msg,
+                ),
               );
             } catch {
               // Ignore secondary markFailed DB errors
@@ -1464,7 +1562,8 @@ export class BackgroundEnrichmentManager {
       !signal.aborted &&
       this.db.open
     ) {
-      await this.enrichArtistImages(signal);
+      // Decouple slow rate-limited external artist portrait fetches so scan/sync completion never stalls
+      void this.enrichArtistImages(signal);
     }
   }
 }
