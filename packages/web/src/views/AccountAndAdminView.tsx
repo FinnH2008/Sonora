@@ -68,6 +68,62 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
     queryFn: () => sonoraApi.listApiKeys(),
   });
 
+  const [revealedSubsonicPassword, setRevealedSubsonicPassword] = useState<
+    string | null
+  >(null);
+  const [isUpdatingSubsonicPassword, setIsUpdatingSubsonicPassword] =
+    useState(false);
+
+  const subsonicAppPasswordQuery = useQuery({
+    queryKey: ['account', 'subsonic-app-password'],
+    queryFn: () => sonoraApi.getSubsonicAppPasswordStatus(),
+  });
+
+  async function handleGenerateSubsonicAppPassword() {
+    setIsUpdatingSubsonicPassword(true);
+    try {
+      const res = await sonoraApi.generateSubsonicAppPassword();
+      setRevealedSubsonicPassword(res.appPassword);
+      await queryClient.invalidateQueries({
+        queryKey: ['account', 'subsonic-app-password'],
+      });
+      pushToast(
+        'Subsonic App-Passwort generiert – jetzt kopieren (wird nur einmal angezeigt)',
+        'success',
+      );
+    } catch (err) {
+      pushToast(
+        err instanceof Error
+          ? err.message
+          : 'Subsonic App-Passwort konnte nicht erstellt werden',
+        'danger',
+      );
+    } finally {
+      setIsUpdatingSubsonicPassword(false);
+    }
+  }
+
+  async function handleRevokeSubsonicAppPassword() {
+    setIsUpdatingSubsonicPassword(true);
+    try {
+      await sonoraApi.revokeSubsonicAppPassword();
+      setRevealedSubsonicPassword(null);
+      await queryClient.invalidateQueries({
+        queryKey: ['account', 'subsonic-app-password'],
+      });
+      pushToast('Subsonic App-Passwort widerrufen', 'info');
+    } catch (err) {
+      pushToast(
+        err instanceof Error
+          ? err.message
+          : 'Subsonic App-Passwort konnte nicht widerrufen werden',
+        'danger',
+      );
+    } finally {
+      setIsUpdatingSubsonicPassword(false);
+    }
+  }
+
   async function handleCreateKey(e: FormEvent) {
     e.preventDefault();
     setFormError(null);
@@ -479,6 +535,112 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
             </p>
           </div>
         </div>
+      </section>
+
+      <section className="sn-surface space-y-4 p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-lg font-bold sn-text-primary">
+                Subsonic App-Passwort (z. B. für Arpeggi)
+              </h3>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                  subsonicAppPasswordQuery.data?.configured
+                    ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                    : 'bg-white/[0.06] sn-text-muted border border-[var(--sn-border-subtle)]'
+                }`}
+              >
+                {subsonicAppPasswordQuery.data?.configured
+                  ? 'Aktiviert'
+                  : 'Nicht aktiviert'}
+              </span>
+            </div>
+            <p className="sn-text-secondary text-xs max-w-2xl">
+              Ein separates, zufälliges App-Passwort nur für iOS-/Subsonic-Apps
+              wie <span className="font-semibold">Arpeggi</span>, die
+              ausschließlich MD5-Token-Auth (<code>t + s</code>) unterstützen.
+              Dein echtes Argon2id-Login-Passwort bleibt unberührt und kann
+              jederzeit unabhängig genutzt werden.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button
+              variant="primary"
+              disabled={isUpdatingSubsonicPassword}
+              onClick={() => {
+                void handleGenerateSubsonicAppPassword();
+              }}
+            >
+              {subsonicAppPasswordQuery.data?.configured
+                ? 'Neu generieren'
+                : 'App-Passwort generieren'}
+            </Button>
+            {subsonicAppPasswordQuery.data?.configured ? (
+              <Button
+                variant="danger"
+                disabled={isUpdatingSubsonicPassword}
+                onClick={() => {
+                  void handleRevokeSubsonicAppPassword();
+                }}
+              >
+                Widerrufen
+              </Button>
+            ) : null}
+          </div>
+        </div>
+
+        {revealedSubsonicPassword ? (
+          <div className="sn-surface-tinted rounded-xl p-4 space-y-2 border border-brand/35">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-brand">
+                Einmalige Anzeige – jetzt in Arpeggi als Passwort einfügen
+              </span>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  void copyTextToClipboard(revealedSubsonicPassword).then(
+                    (ok) => {
+                      pushToast(
+                        ok
+                          ? 'Subsonic App-Passwort kopiert'
+                          : 'Kopieren fehlgeschlagen – bitte manuell markieren',
+                        ok ? 'success' : 'danger',
+                      );
+                    },
+                  );
+                }}
+              >
+                <CopyIcon className="w-3.5 h-3.5 mr-1.5" />
+                Kopieren
+              </Button>
+            </div>
+            <code className="sn-tabular block break-all rounded bg-[var(--sn-bg-canvas)] px-3 py-2 text-sm font-bold tracking-wide">
+              {revealedSubsonicPassword}
+            </code>
+            <p className="sn-text-secondary text-[11px]">
+              In Arpeggi eingeben: Server{' '}
+              <span className="font-semibold">
+                {typeof window !== 'undefined' ? window.location.origin : ''}
+              </span>{' '}
+              · Benutzername{' '}
+              <span className="font-semibold">{user.username}</span> · Passwort{' '}
+              <span className="font-semibold">(oben)</span>.
+            </p>
+          </div>
+        ) : subsonicAppPasswordQuery.data?.configured ? (
+          <p className="sn-text-muted text-xs">
+            Erstellt am{' '}
+            {subsonicAppPasswordQuery.data.createdAt
+              ? new Date(
+                  subsonicAppPasswordQuery.data.createdAt,
+                ).toLocaleString('de-DE')
+              : '–'}
+            {subsonicAppPasswordQuery.data.lastUsedAt
+              ? ` · Zuletzt genutzt: ${new Date(subsonicAppPasswordQuery.data.lastUsedAt).toLocaleString('de-DE')}`
+              : ' · Noch nicht verwendet'}
+          </p>
+        ) : null}
       </section>
 
       <div className="grid gap-6 lg:grid-cols-[0.9fr_1.1fr]">

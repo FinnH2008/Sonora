@@ -18,18 +18,43 @@ import type { SonoraRepositories, SqliteDatabase } from '@sonora/db';
 import {
   type Argon2idParams,
   constantTimeStringEquals,
+  encryptSubsonicAppPassword,
   generateApiKey,
   generateInvitationToken,
   generateSessionToken,
+  generateSubsonicAppPassword,
+  generateSubsonicKekHex,
   hashPasswordArgon2id,
   PRODUCTION_ARGON2ID_PARAMS,
   sha256Hex,
+  SUBSONIC_APP_PASSWORD_KEK_SETTING_KEY,
   TEST_ARGON2ID_PARAMS,
   verifyPasswordArgon2id,
 } from './crypto.js';
 import { SlidingWindowRateLimiter } from './rate-limit.js';
 
 export const SESSION_COOKIE_NAME = 'sonora_session' as const;
+
+export function getOrCreateSubsonicAppPasswordKek(
+  repos: SonoraRepositories,
+): string {
+  try {
+    const existing = repos.settings.getSetting(
+      SUBSONIC_APP_PASSWORD_KEK_SETTING_KEY,
+    );
+    if (
+      typeof existing.value === 'string' &&
+      /^[a-f0-9]{64}$/i.test(existing.value)
+    ) {
+      return existing.value;
+    }
+  } catch {
+    // Setting not yet created
+  }
+  const nextKek = generateSubsonicKekHex();
+  repos.settings.setSetting(SUBSONIC_APP_PASSWORD_KEK_SETTING_KEY, nextKek);
+  return nextKek;
+}
 
 export interface PublicUser {
   id: string;
@@ -800,6 +825,73 @@ export function registerAuthAndSetupRoutes(
       });
 
       return reply.status(200).send({ status: 'revoked' });
+    },
+  );
+
+  // Opt-in, revocable per-user Subsonic App Password (for legacy MD5 t+s clients like Arpeggi)
+  app.get(
+    '/api/auth/subsonic-app-password',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const ctx = authenticateRequest(request);
+      const existing = repos.subsonicAppPasswords.getForUser(ctx.user.id);
+      return reply.status(200).send({
+        configured: existing !== null,
+        createdAt: existing?.createdAt ?? null,
+        lastUsedAt: existing?.lastUsedAt ?? null,
+      });
+    },
+  );
+
+  app.post(
+    '/api/auth/subsonic-app-password',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const ctx = authenticateRequest(request);
+      const kekHex = getOrCreateSubsonicAppPasswordKek(repos);
+      const rawAppPassword = generateSubsonicAppPassword();
+      const encrypted = encryptSubsonicAppPassword(rawAppPassword, kekHex);
+      const saved = repos.subsonicAppPasswords.upsertForUser(
+        ctx.user.id,
+        encrypted,
+      );
+
+      repos.auditLog.append({
+        actorUserId: ctx.user.id,
+        action: 'subsonic_app_password.created',
+        targetType: 'user',
+        targetId: ctx.user.id,
+        ipAddress: request.ip,
+      });
+
+      return reply.status(201).send({
+        appPassword: rawAppPassword,
+        configured: true,
+        createdAt: saved.createdAt,
+        lastUsedAt: saved.lastUsedAt,
+      });
+    },
+  );
+
+  app.delete(
+    '/api/auth/subsonic-app-password',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const ctx = authenticateRequest(request);
+      repos.subsonicAppPasswords.revokeForUser(ctx.user.id);
+
+      repos.auditLog.append({
+        actorUserId: ctx.user.id,
+        action: 'subsonic_app_password.revoked',
+        targetType: 'user',
+        targetId: ctx.user.id,
+        ipAddress: request.ip,
+      });
+
+      return reply.status(200).send({
+        status: 'revoked',
+        configured: false,
+      });
     },
   );
 

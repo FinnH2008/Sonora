@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -1254,6 +1255,85 @@ describe('OpenSubsonic API adapter (/rest/*)', () => {
     expect(
       passwordRes.json<SubsonicJsonEnvelope>()['subsonic-response'].status,
     ).toBe('ok');
+
+    // Opt-in Subsonic App Password lifecycle (for legacy MD5 t+s clients like Arpeggi)
+    const statusBefore = await app.inject({
+      method: 'GET',
+      url: '/api/auth/subsonic-app-password',
+      headers: { cookie: cookieHeader },
+    });
+    expect(statusBefore.statusCode).toBe(200);
+    expect(statusBefore.json<{ configured: boolean }>().configured).toBe(false);
+
+    const createAppPwRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/subsonic-app-password',
+      headers: {
+        cookie: cookieHeader,
+        'x-csrf-token': String(csrfCookie?.value),
+      },
+    });
+    expect(createAppPwRes.statusCode).toBe(201);
+    const createdAppPw = createAppPwRes.json<{
+      appPassword: string;
+      configured: boolean;
+    }>();
+    expect(createdAppPw.configured).toBe(true);
+    expect(createdAppPw.appPassword).toMatch(/^snrsub_[a-f0-9]{24}$/);
+
+    // GET never leaks the secret
+    const statusAfter = await app.inject({
+      method: 'GET',
+      url: '/api/auth/subsonic-app-password',
+      headers: { cookie: cookieHeader },
+    });
+    expect(statusAfter.statusCode).toBe(200);
+    const statusAfterBody = statusAfter.json<Record<string, unknown>>();
+    expect(statusAfterBody['configured']).toBe(true);
+    expect(statusAfterBody['appPassword']).toBeUndefined();
+
+    // Valid MD5 (t + s) using the dedicated Subsonic App Password succeeds
+    const salt = 'arpeggi987654';
+    const validToken = crypto
+      .createHash('md5')
+      .update(`${createdAppPw.appPassword}${salt}`, 'utf8')
+      .digest('hex');
+    const arpeggiOkRes = await app.inject({
+      method: 'GET',
+      url: `/rest/ping.view?u=admin&t=${validToken}&s=${salt}&v=1.16.1&c=Arpeggi&f=json`,
+    });
+    expect(
+      arpeggiOkRes.json<SubsonicJsonEnvelope>()['subsonic-response'].status,
+    ).toBe('ok');
+
+    // Wrong MD5 token returns Subsonic error 40
+    const badToken = '0'.repeat(32);
+    const arpeggiBadRes = await app.inject({
+      method: 'GET',
+      url: `/rest/ping.view?u=admin&t=${badToken}&s=${salt}&v=1.16.1&c=Arpeggi&f=json`,
+    });
+    const arpeggiBadBody = arpeggiBadRes.json<SubsonicJsonEnvelope>();
+    expect(arpeggiBadBody['subsonic-response'].status).toBe('failed');
+    expect(arpeggiBadBody['subsonic-response'].error?.code).toBe(40);
+
+    // Revoking immediately disables t + s again (code 41)
+    const revokeRes = await app.inject({
+      method: 'DELETE',
+      url: '/api/auth/subsonic-app-password',
+      headers: {
+        cookie: cookieHeader,
+        'x-csrf-token': String(csrfCookie?.value),
+      },
+    });
+    expect(revokeRes.statusCode).toBe(200);
+
+    const arpeggiRevokedRes = await app.inject({
+      method: 'GET',
+      url: `/rest/ping.view?u=admin&t=${validToken}&s=${salt}&v=1.16.1&c=Arpeggi&f=json`,
+    });
+    const arpeggiRevokedBody = arpeggiRevokedRes.json<SubsonicJsonEnvelope>();
+    expect(arpeggiRevokedBody['subsonic-response'].status).toBe('failed');
+    expect(arpeggiRevokedBody['subsonic-response'].error?.code).toBe(41);
 
     await app.close();
   });

@@ -913,11 +913,88 @@ export function createAuthAndAdminRepositories(db: SqliteDatabase) {
       return rows.map(mapAuditLogRow);
     },
   };
+  interface SubsonicAppPasswordRow {
+    user_id: string;
+    encrypted_secret: string;
+    created_at: string;
+    last_used_at: string | null;
+  }
+
+  const subsonicAppPasswords = {
+    getForUser(userId: string): {
+      userId: string;
+      encryptedSecret: string;
+      createdAt: string;
+      lastUsedAt: string | null;
+    } | null {
+      const row = stmtCache
+        .prepare<[string], SubsonicAppPasswordRow>(
+          `SELECT user_id, encrypted_secret, created_at, last_used_at
+           FROM user_subsonic_app_passwords
+           WHERE user_id = ?`,
+        )
+        .get(userId);
+      if (!row) {
+        return null;
+      }
+      return {
+        userId: row.user_id,
+        encryptedSecret: row.encrypted_secret,
+        createdAt: row.created_at,
+        lastUsedAt: row.last_used_at,
+      };
+    },
+
+    upsertForUser(
+      userId: string,
+      encryptedSecret: string,
+    ): {
+      userId: string;
+      createdAt: string;
+      lastUsedAt: string | null;
+    } {
+      const createdAt = nowIso();
+      stmtCache
+        .prepare<[string, string, string]>(
+          `INSERT INTO user_subsonic_app_passwords (user_id, encrypted_secret, created_at, last_used_at)
+           VALUES (?, ?, ?, NULL)
+           ON CONFLICT(user_id) DO UPDATE SET
+             encrypted_secret = excluded.encrypted_secret,
+             created_at = excluded.created_at,
+             last_used_at = NULL`,
+        )
+        .run(userId, encryptedSecret, createdAt);
+      return {
+        userId,
+        createdAt,
+        lastUsedAt: null,
+      };
+    },
+
+    touchLastUsed(userId: string): void {
+      stmtCache
+        .prepare<[string, string]>(
+          'UPDATE user_subsonic_app_passwords SET last_used_at = ? WHERE user_id = ?',
+        )
+        .run(nowIso(), userId);
+    },
+
+    revokeForUser(userId: string): boolean {
+      const res = stmtCache
+        .prepare<[string]>(
+          'DELETE FROM user_subsonic_app_passwords WHERE user_id = ?',
+        )
+        .run(userId);
+      return res.changes > 0;
+    },
+  };
+
   return {
     roles,
     users,
     sessions,
     apiKeys,
+    subsonicAppPasswords,
     invitations,
     libraries,
     scanRuns,

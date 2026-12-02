@@ -460,6 +460,46 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       );
     },
 
+    getSubsonicAppPasswordStatus(): Promise<{
+      configured: boolean;
+      createdAt: string | null;
+      lastUsedAt: string | null;
+    }> {
+      return requestJson<{
+        configured: boolean;
+        createdAt: string | null;
+        lastUsedAt: string | null;
+      }>('/api/auth/subsonic-app-password');
+    },
+
+    generateSubsonicAppPassword(): Promise<{
+      appPassword: string;
+      configured: boolean;
+      createdAt: string;
+      lastUsedAt: string | null;
+    }> {
+      return requestJson<{
+        appPassword: string;
+        configured: boolean;
+        createdAt: string;
+        lastUsedAt: string | null;
+      }>('/api/auth/subsonic-app-password', {
+        method: 'POST',
+      });
+    },
+
+    revokeSubsonicAppPassword(): Promise<{
+      status: string;
+      configured: boolean;
+    }> {
+      return requestJson<{ status: string; configured: boolean }>(
+        '/api/auth/subsonic-app-password',
+        {
+          method: 'DELETE',
+        },
+      );
+    },
+
     // Catalog
     listLibraries(): Promise<{ libraries: LibraryPublicSummary[] }> {
       return requestJson<{ libraries: LibraryPublicSummary[] }>(

@@ -637,6 +637,7 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
     const lower = key.toLowerCase();
     return (
       lower === 'ai.api_key' ||
+      lower.startsWith('security.') ||
       lower.endsWith('.api_key') ||
       lower.endsWith('.apikey') ||
       lower.endsWith('.token') ||

@@ -179,3 +179,71 @@ export function generateInvitationToken(): {
 export function generateSetupToken(): string {
   return `snr_setup_${crypto.randomBytes(16).toString('hex')}`;
 }
+
+export const SUBSONIC_APP_PASSWORD_KEK_SETTING_KEY =
+  'security.subsonic_app_password_kek.secret' as const;
+
+export function generateSubsonicKekHex(): string {
+  return crypto.randomBytes(32).toString('hex');
+}
+
+export function generateSubsonicAppPassword(): string {
+  return `snrsub_${crypto.randomBytes(12).toString('hex')}`;
+}
+
+export function encryptSubsonicAppPassword(
+  plaintext: string,
+  kekHex: string,
+): string {
+  const key = Buffer.from(kekHex, 'hex');
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([
+    cipher.update(plaintext, 'utf8'),
+    cipher.final(),
+  ]);
+  const tag = cipher.getAuthTag();
+  return `v1:${iv.toString('hex')}:${tag.toString('hex')}:${encrypted.toString('hex')}`;
+}
+
+export function decryptSubsonicAppPassword(
+  payload: string,
+  kekHex: string,
+): string | null {
+  const parts = payload.split(':');
+  if (parts.length !== 4 || parts[0] !== 'v1') {
+    return null;
+  }
+  const [, ivHex, tagHex, dataHex] = parts;
+  if (!ivHex || !tagHex || !dataHex) {
+    return null;
+  }
+  try {
+    const key = Buffer.from(kekHex, 'hex');
+    const iv = Buffer.from(ivHex, 'hex');
+    const tag = Buffer.from(tagHex, 'hex');
+    const data = Buffer.from(dataHex, 'hex');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(tag);
+    const decrypted = Buffer.concat([decipher.update(data), decipher.final()]);
+    return decrypted.toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
+export function verifySubsonicMd5Token(
+  appPassword: string,
+  salt: string,
+  token: string,
+): boolean {
+  const normalizedToken = token.trim().toLowerCase();
+  if (!/^[a-f0-9]{32}$/.test(normalizedToken) || salt.length === 0) {
+    return false;
+  }
+  const expected = crypto
+    .createHash('md5')
+    .update(`${appPassword}${salt}`, 'utf8')
+    .digest('hex');
+  return constantTimeStringEquals(expected, normalizedToken);
+}

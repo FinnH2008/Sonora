@@ -45,8 +45,12 @@ import {
   SubsonicProtocolError,
 } from '@sonora/subsonic';
 import { triggerLibraryScanPipeline } from './api-v1/shared.js';
-import type { AuthContext } from './auth.js';
+import { type AuthContext, getOrCreateSubsonicAppPasswordKek } from './auth.js';
 import { type CoverSizeVariant, serveCoverArtReply } from './cover-http.js';
+import {
+  decryptSubsonicAppPassword,
+  verifySubsonicMd5Token,
+} from './crypto.js';
 import {
   type EffectRenderManager,
   type RenderTrackFormat,
@@ -335,14 +339,64 @@ export function registerSubsonicRoutes(
     request: FastifyRequest,
     params: SubsonicParamsDict,
   ): User {
-    // 1. Reject legacy MD5 token + salt (`t` and `s`) per ADR 0003
+    // 1. Legacy MD5 token + salt (`t` and `s`): ONLY accepted when the user has explicitly
+    // generated a dedicated, revocable Subsonic App Password (never the user's Argon2id password).
     const legacyToken = getParamString(params, 't');
     const legacySalt = getParamString(params, 's');
     if (legacyToken !== undefined || legacySalt !== undefined) {
-      throw new SubsonicProtocolError(
-        41,
-        'Token authentication (t + s) is not supported because Sonora stores passwords with Argon2id. Use apiKey or password authentication.',
+      const username = getParamString(params, 'u')?.trim();
+      if (!username || !legacyToken || !legacySalt) {
+        throw new SubsonicProtocolError(
+          41,
+          'Token authentication (t + s) is not supported because Sonora stores passwords with Argon2id. Use apiKey, password authentication, or generate a Subsonic App Password in Account Settings.',
+        );
+      }
+
+      assertSubsonicRateLimit(request.ip);
+
+      const user = repos.users.findUserByUsername(username);
+      const appPasswordRecord =
+        user && user.isActive
+          ? repos.subsonicAppPasswords.getForUser(user.id)
+          : null;
+
+      if (!user || !user.isActive || !appPasswordRecord) {
+        recordAuthRateLimitFailure?.(request.ip);
+        throw new SubsonicProtocolError(
+          41,
+          'Token authentication (t + s) is not supported because Sonora stores passwords with Argon2id. Use apiKey, password authentication, or generate a Subsonic App Password in Account Settings.',
+        );
+      }
+
+      if (
+        user.lockedUntil &&
+        new Date(user.lockedUntil).getTime() > Date.now()
+      ) {
+        throw new SubsonicProtocolError(
+          50,
+          'Account is temporarily locked due to failed login attempts',
+        );
+      }
+
+      const kekHex = getOrCreateSubsonicAppPasswordKek(repos);
+      const plaintextAppPassword = decryptSubsonicAppPassword(
+        appPasswordRecord.encryptedSecret,
+        kekHex,
       );
+      if (
+        !plaintextAppPassword ||
+        !verifySubsonicMd5Token(plaintextAppPassword, legacySalt, legacyToken)
+      ) {
+        recordAuthRateLimitFailure?.(request.ip);
+        throw new SubsonicProtocolError(40, 'Wrong username or password');
+      }
+
+      try {
+        repos.subsonicAppPasswords.touchLastUsed(user.id);
+      } catch {
+        // Non-fatal telemetry update
+      }
+      return user;
     }
 
     // 2. Check OpenSubsonic `apiKey` parameter or Bearer/X-API-Key headers (no session cookies on /rest/*)
