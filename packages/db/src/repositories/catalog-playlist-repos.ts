@@ -2004,6 +2004,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       limit = 50,
       libraryId?: string,
       allowedLibraryIds?: readonly string[] | null,
+      quality?: AudioQualityFilter,
     ): Track[] {
       const ftsQuery = buildFtsPrefixQuery(query);
       if (!ftsQuery) {
@@ -2023,6 +2024,9 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       if (libraryId) {
         extraLib += ' AND t.library_id = ?';
         params.push(libraryId);
+      }
+      if (quality) {
+        extraLib += ` AND ${buildAudioQualitySqlClause('t', quality)}`;
       }
       params.push(limit);
 
@@ -2047,6 +2051,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       limit = 25,
       libraryId?: string,
       allowedLibraryIds?: readonly string[] | null,
+      quality?: AudioQualityFilter,
     ): Artist[] {
       const normalized = normalizeCatalogKey(query);
       if (!normalized) return [];
@@ -2063,6 +2068,9 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       if (libraryId) {
         subParts.push(' AND t.library_id = ?');
         subParams.push(libraryId);
+      }
+      if (quality) {
+        subParts.push(` AND ${buildAudioQualitySqlClause('t', quality)}`);
       }
       const libFilter = subParts.join('');
       const params: Array<string | number> = [`%${escapeSqlLike(normalized)}%`];
@@ -2121,6 +2129,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       limit = 25,
       libraryId?: string,
       allowedLibraryIds?: readonly string[] | null,
+      quality?: AudioQualityFilter,
     ): Album[] {
       const normalized = normalizeCatalogKey(query);
       if (!normalized) return [];
@@ -2138,6 +2147,9 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       if (libraryId) {
         libFilter += ' AND t.library_id = ?';
         params.push(libraryId);
+      }
+      if (quality) {
+        libFilter += ` AND ${buildAudioQualitySqlClause('t', quality)}`;
       }
       params.push(limit);
 
@@ -2384,9 +2396,51 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       return rows.map(mapTrackRow);
     },
 
+    countTracksByQualityTier(allowedLibraryIds?: readonly string[] | null): {
+      hires: number;
+      lossless: number;
+      lossy: number;
+    } {
+      const params: Array<string | number> = [];
+      const allowedFrag = buildAllowedLibrariesFragment(
+        't.library_id',
+        allowedLibraryIds,
+      );
+      let extraWhere = '';
+      if (allowedFrag.sql) {
+        extraWhere = allowedFrag.sql;
+        params.push(...allowedFrag.params);
+      }
+      const row = db
+        .prepare<
+          Array<string | number>,
+          {
+            hires: number | null;
+            lossless: number | null;
+            lossy: number | null;
+          }
+        >(
+          `SELECT
+             SUM(CASE WHEN ${buildAudioQualitySqlClause('t', 'hires')} THEN 1 ELSE 0 END) AS hires,
+             SUM(CASE WHEN ${buildAudioQualitySqlClause('t', 'lossless')} THEN 1 ELSE 0 END) AS lossless,
+             SUM(CASE WHEN ${buildAudioQualitySqlClause('t', 'lossy')} THEN 1 ELSE 0 END) AS lossy
+           FROM tracks t
+           JOIN libraries l ON l.id = t.library_id
+           WHERE t.deleted_at IS NULL
+             AND l.is_enabled = 1${extraWhere}`,
+        )
+        .get(...params);
+      return {
+        hires: row?.hires ?? 0,
+        lossless: row?.lossless ?? 0,
+        lossy: row?.lossy ?? 0,
+      };
+    },
+
     listRandomTracks(options?: {
       libraryId?: string | undefined;
       allowedLibraryIds?: readonly string[] | null | undefined;
+      quality?: AudioQualityFilter | undefined;
       genre?: string | undefined;
       fromYear?: number | undefined;
       toYear?: number | undefined;
@@ -2408,6 +2462,9 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       if (options?.libraryId) {
         whereClauses.push('t.library_id = ?');
         params.push(options.libraryId);
+      }
+      if (options?.quality) {
+        whereClauses.push(buildAudioQualitySqlClause('t', options.quality));
       }
       if (options?.genre) {
         whereClauses.push(

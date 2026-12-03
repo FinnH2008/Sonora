@@ -461,7 +461,8 @@ describe('@sonora/server per-user library access control', () => {
           musicFolders: { musicFolder: Array<{ id: number; name: string }> };
         }
       ).musicFolders.musicFolder;
-      expect(subFolders).toEqual([{ id: 1, name: 'Library Alpha' }]);
+      const realSubFolders = subFolders.filter((f) => f.id < 9000);
+      expect(realSubFolders).toEqual([{ id: 1, name: 'Library Alpha' }]);
 
       const subAlbumsRes = await app.inject({
         method: 'GET',

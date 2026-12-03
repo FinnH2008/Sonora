@@ -6,6 +6,7 @@ import {
   type Album,
   type ApiKey,
   type Artist,
+  type AudioQualityFilter,
   AuthError,
   type EnvConfig,
   ForbiddenError,
@@ -461,18 +462,67 @@ export function registerSubsonicRoutes(
     );
   }
 
-  function resolveOptionalMusicFolderId(
+  const VIRTUAL_QUALITY_FOLDERS: ReadonlyArray<{
+    id: number;
+    quality: AudioQualityFilter;
+    name: string;
+  }> = [
+    { id: 9001, quality: 'hires', name: 'Hi-Res Lossless' },
+    { id: 9002, quality: 'lossless', name: 'Lossless (CD / FLAC)' },
+    { id: 9003, quality: 'lossy', name: 'Komprimiert (MP3 / AAC / Opus)' },
+  ];
+
+  interface SubsonicMusicFolderScope {
+    libraryId?: string | undefined;
+    quality?: AudioQualityFilter | undefined;
+  }
+
+  function listSubsonicMusicFolders(
+    allowedLibraryIds?: readonly string[] | null,
+  ): Array<{ id: number; name: string }> {
+    const allEnabled = repos.libraries.listEnabledLibraries();
+    const realFolders = allEnabled
+      .map((lib, idx) => ({ lib, numericId: idx + 1 }))
+      .filter(
+        ({ lib }) =>
+          allowedLibraryIds === null ||
+          allowedLibraryIds === undefined ||
+          allowedLibraryIds.includes(lib.id),
+      )
+      .map(({ lib, numericId }) => ({
+        id: numericId,
+        name: lib.name,
+      }));
+
+    const counts = repos.catalog.countTracksByQualityTier(allowedLibraryIds);
+    const virtualFolders = VIRTUAL_QUALITY_FOLDERS.filter(
+      (vf) => counts[vf.quality] > 0,
+    ).map((vf) => ({
+      id: vf.id,
+      name: vf.name,
+    }));
+
+    return [...realFolders, ...virtualFolders];
+  }
+
+  function resolveMusicFolderScope(
     params: SubsonicParamsDict,
     allowedLibraryIds?: readonly string[] | null,
-  ): string | undefined {
+  ): SubsonicMusicFolderScope {
     const raw = getParamString(params, 'musicFolderId')?.trim();
     if (!raw) {
-      return undefined;
+      return {};
     }
 
-    // OpenSubsonic 1.16.1 specifies integer musicFolder IDs (1, 2, ...).
+    // OpenSubsonic 1.16.1 specifies integer musicFolder IDs (1..N for libraries, 9001..9003 for virtual quality folders).
     if (/^\d+$/.test(raw)) {
       const numericId = Number.parseInt(raw, 10);
+      const virtualFolder = VIRTUAL_QUALITY_FOLDERS.find(
+        (vf) => vf.id === numericId,
+      );
+      if (virtualFolder) {
+        return { quality: virtualFolder.quality };
+      }
       const allEnabled = repos.libraries.listEnabledLibraries();
       const targetLib =
         numericId >= 1 && numericId <= allEnabled.length
@@ -489,7 +539,7 @@ export function registerSubsonicRoutes(
           );
         }
       }
-      return targetLib.id;
+      return { libraryId: targetLib.id };
     }
 
     try {
@@ -505,7 +555,7 @@ export function registerSubsonicRoutes(
           );
         }
       }
-      return lib.id;
+      return { libraryId: lib.id };
     } catch (err) {
       if (err instanceof SubsonicProtocolError) {
         throw err;
@@ -850,14 +900,17 @@ export function registerSubsonicRoutes(
     params: SubsonicParamsDict,
     userId: string,
     albumStars: Map<string, string>,
-    musicFolderId: string | undefined,
+    folderScope: SubsonicMusicFolderScope,
     offset: number,
     size: number,
     allowedLibraryIds?: readonly string[] | null,
   ): Album[] {
+    const musicFolderId = folderScope.libraryId;
+    const qualityFilter = folderScope.quality;
     if (listType === 'alphabeticalByName') {
       return repos.catalog.listAlbums({
         libraryId: musicFolderId,
+        quality: qualityFilter,
         allowedLibraryIds,
         sortBy: 'alphabetical',
         limit: size,
@@ -868,6 +921,7 @@ export function registerSubsonicRoutes(
     if (listType === 'newest') {
       return repos.catalog.listAlbums({
         libraryId: musicFolderId,
+        quality: qualityFilter,
         allowedLibraryIds,
         sortBy: 'recent',
         limit: size,
@@ -880,6 +934,7 @@ export function registerSubsonicRoutes(
       return repos.catalog.listAlbums({
         genreId: targetGenre,
         libraryId: musicFolderId,
+        quality: qualityFilter,
         allowedLibraryIds,
         sortBy: 'alphabetical',
         limit: size,
@@ -968,6 +1023,7 @@ export function registerSubsonicRoutes(
       if (fromYear === toYear) {
         return repos.catalog.listAlbums({
           libraryId: musicFolderId,
+          quality: qualityFilter,
           allowedLibraryIds,
           year: fromYear,
           sortBy: 'alphabetical',
@@ -979,6 +1035,7 @@ export function registerSubsonicRoutes(
       const maxYear = Math.max(fromYear, toYear);
       const albums = repos.catalog.listAlbums({
         ...(musicFolderId ? { libraryId: musicFolderId } : {}),
+        ...(qualityFilter ? { quality: qualityFilter } : {}),
         ...(allowedLibraryIds !== undefined ? { allowedLibraryIds } : {}),
       });
       return albums
@@ -998,6 +1055,7 @@ export function registerSubsonicRoutes(
 
     const albums = repos.catalog.listAlbums({
       ...(musicFolderId ? { libraryId: musicFolderId } : {}),
+      ...(qualityFilter ? { quality: qualityFilter } : {}),
       ...(allowedLibraryIds !== undefined ? { allowedLibraryIds } : {}),
     });
 
@@ -1123,23 +1181,11 @@ export function registerSubsonicRoutes(
         }
 
         case 'getMusicFolders': {
-          const allEnabled = repos.libraries.listEnabledLibraries();
-          const musicFolder = allEnabled
-            .map((lib, idx) => ({ lib, numericId: idx + 1 }))
-            .filter(
-              ({ lib }) =>
-                allowedLibraryIds === null ||
-                allowedLibraryIds.includes(lib.id),
-            )
-            .map(({ lib, numericId }) => ({
-              id: numericId,
-              name: lib.name,
-            }));
           return sendSubsonicSuccess(
             reply,
             {
               musicFolders: {
-                musicFolder,
+                musicFolder: listSubsonicMusicFolders(allowedLibraryIds),
               },
             },
             envelopeOptions,
@@ -1147,19 +1193,22 @@ export function registerSubsonicRoutes(
         }
 
         case 'getIndexes': {
-          const musicFolderId = resolveOptionalMusicFolderId(
+          const folderScope = resolveMusicFolderScope(
             params,
             allowedLibraryIds,
           );
           const { artistStars } = buildFavoriteMaps(user.id);
           const artists = repos.catalog.listArtists({
-            ...(musicFolderId ? { libraryId: musicFolderId } : {}),
+            ...(folderScope.libraryId
+              ? { libraryId: folderScope.libraryId }
+              : {}),
+            ...(folderScope.quality ? { quality: folderScope.quality } : {}),
             ...(allowedLibraryIds !== null ? { allowedLibraryIds } : {}),
           });
           const mapped = enrichArtistsBatch(
             artists,
             artistStars,
-            musicFolderId,
+            folderScope.libraryId,
             allowedLibraryIds,
           );
           const indexGroups = groupArtistsByIndex(mapped);
@@ -1364,19 +1413,22 @@ export function registerSubsonicRoutes(
         }
 
         case 'getArtists': {
-          const musicFolderId = resolveOptionalMusicFolderId(
+          const folderScope = resolveMusicFolderScope(
             params,
             allowedLibraryIds,
           );
           const { artistStars } = buildFavoriteMaps(user.id);
           const allArtists = repos.catalog.listArtists({
-            ...(musicFolderId ? { libraryId: musicFolderId } : {}),
+            ...(folderScope.libraryId
+              ? { libraryId: folderScope.libraryId }
+              : {}),
+            ...(folderScope.quality ? { quality: folderScope.quality } : {}),
             ...(allowedLibraryIds !== null ? { allowedLibraryIds } : {}),
           });
           const mapped = enrichArtistsBatch(
             allArtists,
             artistStars,
-            musicFolderId,
+            folderScope.libraryId,
             allowedLibraryIds,
           );
           const indexGroups = groupArtistsByIndex(mapped);
@@ -1514,13 +1566,14 @@ export function registerSubsonicRoutes(
             toYearRaw !== undefined && toYearRaw.trim() !== ''
               ? getParamInt(params, 'toYear', 9999)
               : undefined;
-          const musicFolderId = resolveOptionalMusicFolderId(
+          const folderScope = resolveMusicFolderScope(
             params,
             allowedLibraryIds,
           );
 
           const tracks = repos.catalog.listRandomTracks({
-            libraryId: musicFolderId,
+            libraryId: folderScope.libraryId,
+            quality: folderScope.quality,
             allowedLibraryIds,
             genre,
             fromYear,
@@ -1546,14 +1599,15 @@ export function registerSubsonicRoutes(
             500,
           );
           const offset = Math.max(getParamInt(params, 'offset', 0), 0);
-          const musicFolderId = resolveOptionalMusicFolderId(
+          const folderScope = resolveMusicFolderScope(
             params,
             allowedLibraryIds,
           );
 
           const tracks = repos.catalog.listActiveTracks({
             genreId: genre,
-            libraryId: musicFolderId,
+            libraryId: folderScope.libraryId,
+            quality: folderScope.quality,
             allowedLibraryIds,
             limit: count,
             offset,
@@ -1578,7 +1632,7 @@ export function registerSubsonicRoutes(
             500,
           );
           const offset = Math.max(getParamInt(params, 'offset', 0), 0);
-          const musicFolderId = resolveOptionalMusicFolderId(
+          const folderScope = resolveMusicFolderScope(
             params,
             allowedLibraryIds,
           );
@@ -1589,7 +1643,7 @@ export function registerSubsonicRoutes(
             params,
             user.id,
             albumStars,
-            musicFolderId,
+            folderScope,
             offset,
             size,
             allowedLibraryIds,
@@ -1600,7 +1654,7 @@ export function registerSubsonicRoutes(
             albumStars,
             undefined,
             false,
-            musicFolderId,
+            folderScope.libraryId,
             allowedLibraryIds,
           );
 
@@ -1657,7 +1711,7 @@ export function registerSubsonicRoutes(
             500,
           );
           const songOffset = Math.max(getParamInt(params, 'songOffset', 0), 0);
-          const musicFolderId = resolveOptionalMusicFolderId(
+          const folderScope = resolveMusicFolderScope(
             params,
             allowedLibraryIds,
           );
@@ -1671,7 +1725,8 @@ export function registerSubsonicRoutes(
               ? []
               : rawQuery === ''
                 ? repos.catalog.listArtists({
-                    libraryId: musicFolderId,
+                    libraryId: folderScope.libraryId,
+                    quality: folderScope.quality,
                     allowedLibraryIds,
                     limit: artistCount,
                     offset: artistOffset,
@@ -1680,8 +1735,9 @@ export function registerSubsonicRoutes(
                     .searchArtists(
                       rawQuery,
                       artistOffset + artistCount,
-                      musicFolderId,
+                      folderScope.libraryId,
                       allowedLibraryIds,
+                      folderScope.quality,
                     )
                     .slice(artistOffset, artistOffset + artistCount);
 
@@ -1690,7 +1746,8 @@ export function registerSubsonicRoutes(
               ? []
               : rawQuery === ''
                 ? repos.catalog.listAlbums({
-                    libraryId: musicFolderId,
+                    libraryId: folderScope.libraryId,
+                    quality: folderScope.quality,
                     allowedLibraryIds,
                     limit: albumCount,
                     offset: albumOffset,
@@ -1699,8 +1756,9 @@ export function registerSubsonicRoutes(
                     .searchAlbums(
                       rawQuery,
                       albumOffset + albumCount,
-                      musicFolderId,
+                      folderScope.libraryId,
                       allowedLibraryIds,
+                      folderScope.quality,
                     )
                     .slice(albumOffset, albumOffset + albumCount);
 
@@ -1709,7 +1767,8 @@ export function registerSubsonicRoutes(
               ? []
               : rawQuery === ''
                 ? repos.catalog.listActiveTracks({
-                    libraryId: musicFolderId,
+                    libraryId: folderScope.libraryId,
+                    quality: folderScope.quality,
                     allowedLibraryIds,
                     limit: songCount,
                     offset: songOffset,
@@ -1718,8 +1777,9 @@ export function registerSubsonicRoutes(
                     .searchTracks(
                       rawQuery,
                       songOffset + songCount,
-                      musicFolderId,
+                      folderScope.libraryId,
                       allowedLibraryIds,
+                      folderScope.quality,
                     )
                     .slice(songOffset, songOffset + songCount);
 
@@ -1727,7 +1787,7 @@ export function registerSubsonicRoutes(
             artist: enrichArtistsBatch(
               matchedArtists,
               artistStars,
-              musicFolderId,
+              folderScope.libraryId,
               allowedLibraryIds,
             ),
             album: enrichAlbumsBatch(
@@ -1735,7 +1795,7 @@ export function registerSubsonicRoutes(
               albumStars,
               undefined,
               false,
-              musicFolderId,
+              folderScope.libraryId,
               allowedLibraryIds,
             ),
             song: enrichTracksBatch(matchedSongs, trackStars),
@@ -2713,14 +2773,9 @@ export function registerSubsonicRoutes(
 
           const targetAllowedIds =
             repos.users.getEffectiveAllowedLibraryIds(targetUser);
-          const targetFolders = repos.libraries
-            .listEnabledLibraries()
-            .map((lib, idx) => ({ lib, numericId: idx + 1 }))
-            .filter(
-              ({ lib }) =>
-                targetAllowedIds === null || targetAllowedIds.includes(lib.id),
-            )
-            .map(({ numericId }) => numericId);
+          const targetFolders = listSubsonicMusicFolders(targetAllowedIds).map(
+            (folder) => folder.id,
+          );
 
           return sendSubsonicSuccess(
             reply,

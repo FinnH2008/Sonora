@@ -233,9 +233,42 @@ describe('OpenSubsonic API adapter (/rest/*)', () => {
     const musicFolders = foldersJson['subsonic-response'].musicFolders as {
       musicFolder: Array<{ id: number; name: string }>;
     };
-    expect(musicFolders.musicFolder).toHaveLength(1);
-    expect(musicFolders.musicFolder[0]?.id).toBe(1);
-    expect(musicFolders.musicFolder[0]?.name).toBe('Main Music Folder');
+    expect(musicFolders.musicFolder[0]).toEqual({
+      id: 1,
+      name: 'Main Music Folder',
+    });
+    expect(musicFolders.musicFolder.some((f) => f.id === 9002)).toBe(true);
+
+    // Virtual quality musicFolderId=9002 (Lossless) returns WAV albums/tracks; 9003 (Komprimiert) returns 0
+    const losslessAlbumsRes = await app.inject({
+      method: 'GET',
+      url: `/rest/getAlbumList2?type=alphabeticalByName&musicFolderId=9002&apiKey=${encodeURIComponent(rawKey)}&f=json`,
+    });
+    const losslessAlbums = (
+      losslessAlbumsRes.json<SubsonicJsonEnvelope>()['subsonic-response']
+        .albumList2 as { album: Array<{ id: string }> }
+    ).album;
+    expect(losslessAlbums.length).toBeGreaterThan(0);
+
+    const lossyAlbumsRes = await app.inject({
+      method: 'GET',
+      url: `/rest/getAlbumList2?type=alphabeticalByName&musicFolderId=9003&apiKey=${encodeURIComponent(rawKey)}&f=json`,
+    });
+    const lossyAlbums = (
+      lossyAlbumsRes.json<SubsonicJsonEnvelope>()['subsonic-response']
+        .albumList2 as { album: Array<{ id: string }> }
+    ).album;
+    expect(lossyAlbums).toHaveLength(0);
+
+    const lossyRandomRes = await app.inject({
+      method: 'GET',
+      url: `/rest/getRandomSongs?size=10&musicFolderId=9003&apiKey=${encodeURIComponent(rawKey)}&f=json`,
+    });
+    const lossyRandom = (
+      lossyRandomRes.json<SubsonicJsonEnvelope>()['subsonic-response']
+        .randomSongs as { song: Array<{ id: string }> }
+    ).song;
+    expect(lossyRandom).toHaveLength(0);
 
     const artistsRes = await app.inject({
       method: 'GET',
