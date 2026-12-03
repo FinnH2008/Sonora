@@ -27,6 +27,13 @@ import {
 } from '../components/StudioIcons.js';
 import { loadUiPrefs, type TrackSwipeAction } from '../prefs.js';
 import {
+  clampElasticOffset,
+  resolveSwipeAxis,
+  shouldTriggerSwipe,
+  type SwipeAxis,
+  triggerHapticFeedback,
+} from '../utils/gestures.js';
+import {
   type ArtworkTintId,
   clampSliderValue,
   formatDurationSeconds,
@@ -861,6 +868,7 @@ export const TrackRow = memo(function TrackRow({
     if (!state) return;
     if (Math.abs(state.offset) >= 56) {
       const action = state.offset > 0 ? state.rightAction : state.leftAction;
+      triggerHapticFeedback(12);
       runSwipeAction(action);
     }
     setSwipeOffsetX(0);
@@ -1135,7 +1143,56 @@ export function Sheet({
     };
   }, [open]);
 
+  const [sheetPullY, setSheetPullY] = useState(0);
+  const sheetSwipeRef = useRef<{
+    startX: number;
+    startY: number;
+    startTime: number;
+    axis: SwipeAxis | null;
+    dy: number;
+  } | null>(null);
+
   if (!open) return null;
+
+  const handleHeaderTouchStart = (e: TouchEvent<HTMLDivElement>) => {
+    const touch = e.touches[0];
+    if (!touch) return;
+    sheetSwipeRef.current = {
+      startX: touch.clientX,
+      startY: touch.clientY,
+      startTime: Date.now(),
+      axis: null,
+      dy: 0,
+    };
+  };
+
+  const handleHeaderTouchMove = (e: TouchEvent<HTMLDivElement>) => {
+    const state = sheetSwipeRef.current;
+    const touch = e.touches[0];
+    if (!state || !touch) return;
+    const dx = touch.clientX - state.startX;
+    const dy = touch.clientY - state.startY;
+    if (!state.axis) {
+      const nextAxis = resolveSwipeAxis(dx, dy, 10);
+      if (!nextAxis) return;
+      state.axis = nextAxis;
+    }
+    if (state.axis !== 'vertical' || dy <= 0) return;
+    const clampedY = clampElasticOffset(dy, 200, 0.82);
+    state.dy = clampedY;
+    setSheetPullY(clampedY);
+  };
+
+  const handleHeaderTouchEnd = () => {
+    const state = sheetSwipeRef.current;
+    sheetSwipeRef.current = null;
+    setSheetPullY(0);
+    if (!state || state.axis !== 'vertical' || state.dy <= 0) return;
+    if (shouldTriggerSwipe(state.dy, Date.now() - state.startTime, 72, 0.5)) {
+      triggerHapticFeedback(10);
+      onClose();
+    }
+  };
 
   const sheetNode = (
     <div
@@ -1153,24 +1210,44 @@ export function Sheet({
         aria-label={title}
         tabIndex={-1}
         data-art-tint={tint}
+        style={
+          sheetPullY > 0
+            ? {
+                transform: `translate3d(0, ${String(sheetPullY)}px, 0)`,
+                transition: 'none',
+              }
+            : undefined
+        }
         className="sn-sheet flex flex-col overflow-hidden focus:outline-none"
       >
-        <div className="sn-hairline-b shrink-0 flex items-center justify-between gap-3 px-5 pt-4 pb-3.5 sm:px-7 sm:pt-6 sm:pb-4">
-          <div className="min-w-0">
-            {eyebrow ? (
-              <p className="sn-text-muted text-xs truncate">{eyebrow}</p>
-            ) : null}
-            <h2 className="sn-text-primary text-base font-semibold truncate">
-              {title}
-            </h2>
+        <div
+          onTouchStart={handleHeaderTouchStart}
+          onTouchMove={handleHeaderTouchMove}
+          onTouchEnd={handleHeaderTouchEnd}
+          onTouchCancel={handleHeaderTouchEnd}
+          className="sn-hairline-b shrink-0 flex flex-col gap-2 px-5 pt-2.5 pb-3.5 sm:px-7 sm:pt-4 sm:pb-4"
+        >
+          <span
+            aria-hidden="true"
+            className="mx-auto block h-1 w-9 rounded-full bg-white/25 sm:hidden"
+          />
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              {eyebrow ? (
+                <p className="sn-text-muted text-xs truncate">{eyebrow}</p>
+              ) : null}
+              <h2 className="sn-text-primary text-base font-semibold truncate">
+                {title}
+              </h2>
+            </div>
+            <Button
+              variant="secondary"
+              onClick={onClose}
+              ariaLabel={`${title} schließen`}
+            >
+              Schließen
+            </Button>
           </div>
-          <Button
-            variant="secondary"
-            onClick={onClose}
-            ariaLabel={`${title} schließen`}
-          >
-            Schließen
-          </Button>
         </div>
         <div
           className="flex-1 min-h-0 overflow-y-auto px-5 pt-4 sm:px-7 sm:pt-5"

@@ -1,5 +1,5 @@
 import type { BuiltInAudioPresetId, InternetRadioStation } from '@sonora/core';
-import { memo, useEffect, useState } from 'react';
+import { memo, type TouchEvent, useEffect, useRef, useState } from 'react';
 import { sonoraApi } from '../../client.js';
 import {
   HeartIcon,
@@ -34,6 +34,13 @@ import type {
   QueueState,
   StreamFormatProfile,
 } from '../../player/queue.js';
+import {
+  clampElasticOffset,
+  resolveSwipeAxis,
+  shouldTriggerSwipe,
+  type SwipeAxis,
+  triggerHapticFeedback,
+} from '../../utils/gestures.js';
 import { getLocalizedAudioPresetMeta } from '../../utils/i18n.js';
 import type { FullscreenStageTab, SleepTimerMode } from './types.js';
 import { HardwareThemedCastButton } from '../remote/UpnpCastDrawer.js';
@@ -163,10 +170,99 @@ export const MiniPlayer = memo(function MiniPlayer({
       : null;
 
   const hasActiveMedia = Boolean(activeRadioStation || currentItem);
+  const [swipeDelta, setSwipeDelta] = useState<{ x: number; y: number }>({
+    x: 0,
+    y: 0,
+  });
+  const miniSwipeRef = useRef<{
+    startX: number;
+    startY: number;
+    startTime: number;
+    axis: SwipeAxis | null;
+    dx: number;
+    dy: number;
+  } | null>(null);
+
+  const handleMiniTouchStart = (e: TouchEvent<HTMLElement>) => {
+    if (!currentItem || activeRadioStation) return;
+    const touch = e.touches[0];
+    if (!touch) return;
+    // Do not hijack range sliders inside MiniPlayer
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('input[type="range"]')) return;
+    miniSwipeRef.current = {
+      startX: touch.clientX,
+      startY: touch.clientY,
+      startTime: Date.now(),
+      axis: null,
+      dx: 0,
+      dy: 0,
+    };
+  };
+
+  const handleMiniTouchMove = (e: TouchEvent<HTMLElement>) => {
+    const state = miniSwipeRef.current;
+    const touch = e.touches[0];
+    if (!state || !touch) return;
+    const dx = touch.clientX - state.startX;
+    const dy = touch.clientY - state.startY;
+    if (!state.axis) {
+      const nextAxis = resolveSwipeAxis(dx, dy, 10);
+      if (!nextAxis) return;
+      state.axis = nextAxis;
+    }
+    if (state.axis === 'horizontal') {
+      const clampedX = clampElasticOffset(dx, 76, 0.72);
+      state.dx = clampedX;
+      state.dy = 0;
+      setSwipeDelta({ x: clampedX, y: 0 });
+    } else if (dy < 0) {
+      // Only allow upward pull on MiniPlayer to open fullscreen player
+      const clampedY = clampElasticOffset(dy, 48, 0.65);
+      state.dx = 0;
+      state.dy = clampedY;
+      setSwipeDelta({ x: 0, y: clampedY });
+    }
+  };
+
+  const handleMiniTouchEnd = () => {
+    const state = miniSwipeRef.current;
+    miniSwipeRef.current = null;
+    setSwipeDelta({ x: 0, y: 0 });
+    if (!state || !state.axis) return;
+    const elapsed = Date.now() - state.startTime;
+    if (state.axis === 'horizontal') {
+      if (shouldTriggerSwipe(state.dx, elapsed, 44)) {
+        triggerHapticFeedback(12);
+        if (state.dx < 0) {
+          onNextTrack();
+        } else {
+          onPrevTrack();
+        }
+      }
+    } else if (state.axis === 'vertical' && state.dy < 0) {
+      if (shouldTriggerSwipe(state.dy, elapsed, 32)) {
+        triggerHapticFeedback(10);
+        onOpenFullscreen();
+      }
+    }
+  };
 
   return (
     <footer
       aria-label="Kompakt-Audioplayer"
+      onTouchStart={handleMiniTouchStart}
+      onTouchMove={handleMiniTouchMove}
+      onTouchEnd={handleMiniTouchEnd}
+      onTouchCancel={handleMiniTouchEnd}
+      style={
+        swipeDelta.x !== 0 || swipeDelta.y !== 0
+          ? {
+              transform: `translate3d(${String(swipeDelta.x)}px, ${String(swipeDelta.y)}px, 0)`,
+              transition: 'none',
+            }
+          : undefined
+      }
       className={`sn-mini-player px-3 sm:px-6 items-center justify-between gap-2 sm:gap-4 ${
         hasActiveMedia ? 'flex' : 'hidden lg:flex'
       }`}

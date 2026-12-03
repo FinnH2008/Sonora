@@ -1612,4 +1612,35 @@ describe('@sonora/web api client, design system & playback engine', () => {
     );
     expect(plainHtml).toContain('Nur Text (ohne Zeitstempel)');
   });
+
+  it('resolves mobile swipe axes, edge-swipe back/forward zones, elastic offsets, and flick thresholds safely', async () => {
+    const {
+      resolveSwipeAxis,
+      resolveEdgeSwipeDirection,
+      clampElasticOffset,
+      shouldTriggerSwipe,
+    } = await import('../utils/gestures.js');
+
+    // Axis locking prevents diagonal scrolls from hijacking vertical scrolling
+    expect(resolveSwipeAxis(4, 3, 10)).toBeNull();
+    expect(resolveSwipeAxis(8, 18, 10)).toBe('vertical');
+    expect(resolveSwipeAxis(24, 6, 10)).toBe('horizontal');
+    expect(resolveSwipeAxis(14, 12, 10)).toBeNull();
+
+    // Edge-swipe detection on 390px iPhone viewport
+    expect(resolveEdgeSwipeDirection(12, 390, 28)).toBe('back');
+    expect(resolveEdgeSwipeDirection(375, 390, 28)).toBe('forward');
+    expect(resolveEdgeSwipeDirection(195, 390, 28)).toBeNull();
+
+    // Elastic clamping bounds rubber-band drag
+    expect(clampElasticOffset(200, 96, 0.85)).toBe(96);
+    expect(clampElasticOffset(-200, 96, 0.85)).toBe(-96);
+    expect(clampElasticOffset(40, 96, 0.5)).toBe(20);
+
+    // Distance OR fast flick triggers swipe
+    expect(shouldTriggerSwipe(60, 400, 56)).toBe(true);
+    expect(shouldTriggerSwipe(30, 50, 56, 0.45)).toBe(true);
+    expect(shouldTriggerSwipe(18, 30, 56, 0.45)).toBe(false);
+    expect(shouldTriggerSwipe(30, 400, 56, 0.45)).toBe(false);
+  });
 });

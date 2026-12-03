@@ -1,4 +1,4 @@
-import { memo, useState } from 'react';
+import { memo, type TouchEvent, useRef, useState } from 'react';
 import { sonoraApi } from '../../client.js';
 import {
   ChevronDownIcon,
@@ -17,6 +17,13 @@ import {
 } from '../../design-system/components.js';
 import { formatDurationSeconds } from '../../design-system/theme.js';
 import type { QueueItem, QueueState } from '../../player/queue.js';
+import {
+  clampElasticOffset,
+  resolveSwipeAxis,
+  shouldTriggerSwipe,
+  type SwipeAxis,
+  triggerHapticFeedback,
+} from '../../utils/gestures.js';
 
 export interface QueuePanelProps {
   queue: QueueState;
@@ -91,6 +98,65 @@ export const QueuePanel = memo(function QueuePanel({
       'info',
     );
   }
+
+  const [swipingRow, setSwipingRow] = useState<{
+    id: string;
+    offsetX: number;
+  } | null>(null);
+  const queueSwipeRef = useRef<{
+    id: string;
+    startX: number;
+    startY: number;
+    startTime: number;
+    axis: SwipeAxis | null;
+    offsetX: number;
+  } | null>(null);
+
+  const handleRowTouchStart = (
+    e: TouchEvent<HTMLLIElement>,
+    queueItemId: string,
+  ) => {
+    const touch = e.touches[0];
+    if (!touch) return;
+    queueSwipeRef.current = {
+      id: queueItemId,
+      startX: touch.clientX,
+      startY: touch.clientY,
+      startTime: Date.now(),
+      axis: null,
+      offsetX: 0,
+    };
+  };
+
+  const handleRowTouchMove = (e: TouchEvent<HTMLLIElement>) => {
+    const state = queueSwipeRef.current;
+    const touch = e.touches[0];
+    if (!state || !touch) return;
+    const dx = touch.clientX - state.startX;
+    const dy = touch.clientY - state.startY;
+    if (!state.axis) {
+      const nextAxis = resolveSwipeAxis(dx, dy, 10);
+      if (!nextAxis) return;
+      state.axis = nextAxis;
+    }
+    if (state.axis !== 'horizontal' || dx >= 0) {
+      return;
+    }
+    const clampedX = clampElasticOffset(dx, 96, 0.85);
+    state.offsetX = clampedX;
+    setSwipingRow({ id: state.id, offsetX: clampedX });
+  };
+
+  const handleRowTouchEnd = () => {
+    const state = queueSwipeRef.current;
+    queueSwipeRef.current = null;
+    setSwipingRow(null);
+    if (!state || state.axis !== 'horizontal' || state.offsetX >= 0) return;
+    if (shouldTriggerSwipe(state.offsetX, Date.now() - state.startTime, 56)) {
+      triggerHapticFeedback(12);
+      onRemoveItem(state.id);
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -172,10 +238,18 @@ export const QueuePanel = memo(function QueuePanel({
           const isActive = idx === queue.currentIndex;
           const isPreloadedNext =
             !isActive && nextItem?.queueItemId === item.queueItemId;
+          const rowOffsetX =
+            swipingRow?.id === item.queueItemId ? swipingRow.offsetX : 0;
           return (
             <li
               key={item.queueItemId}
-              className={`group flex items-center justify-between gap-3 rounded-2xl px-3 py-2 transition ${
+              onTouchStart={(e) => {
+                handleRowTouchStart(e, item.queueItemId);
+              }}
+              onTouchMove={handleRowTouchMove}
+              onTouchEnd={handleRowTouchEnd}
+              onTouchCancel={handleRowTouchEnd}
+              className={`relative overflow-hidden group rounded-2xl transition ${
                 isActive
                   ? 'bg-white/[0.09] border border-[var(--sn-border-strong)]'
                   : isPreloadedNext
@@ -183,79 +257,99 @@ export const QueuePanel = memo(function QueuePanel({
                     : 'hover:bg-white/[0.05] border border-transparent'
               }`}
             >
-              <button
-                type="button"
-                onClick={() => {
-                  onSelectIndex(idx);
-                }}
-                className="sn-row-btn flex min-w-0 flex-1 items-center gap-3 text-left cursor-pointer"
-              >
-                <Cover
-                  title={item.track.title}
-                  subtitle={item.artistCredit ?? 'Künstler'}
-                  src={
-                    item.track.coverArtPath
-                      ? sonoraApi.getCoverUrl(item.track.id, '128')
-                      : null
-                  }
-                  size="sm"
-                  className="w-10 h-10 rounded-lg shrink-0"
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <p
-                      className={`truncate text-sm font-semibold ${
-                        isActive
-                          ? 'text-brand'
-                          : 'text-[var(--sn-text-primary)]'
-                      }`}
-                    >
-                      {item.track.title}
-                    </p>
-                    {isPreloadedNext ? (
-                      <span className="shrink-0 rounded-full bg-brand/15 px-2 py-0.5 text-[10px] font-semibold text-brand">
-                        Nächster
-                      </span>
-                    ) : null}
-                  </div>
-                  <p className="text-xs text-[var(--sn-text-muted)] truncate">
-                    {item.artistCredit ?? 'Künstler'} ·{' '}
-                    <span className="sn-tabular">
-                      {formatDurationSeconds(
-                        Math.round(item.track.durationMs / 1000),
-                      )}
-                    </span>
-                  </p>
+              {rowOffsetX < -14 ? (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 flex items-center justify-end px-4 text-[11px] font-bold uppercase tracking-wider text-red-400 bg-red-500/20"
+                >
+                  Entfernen
                 </div>
-              </button>
+              ) : null}
+              <div
+                style={
+                  rowOffsetX !== 0
+                    ? {
+                        transform: `translate3d(${String(rowOffsetX)}px, 0, 0)`,
+                        transition: 'none',
+                      }
+                    : undefined
+                }
+                className="relative z-10 flex items-center justify-between gap-3 px-3 py-2"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelectIndex(idx);
+                  }}
+                  className="sn-row-btn flex min-w-0 flex-1 items-center gap-3 text-left cursor-pointer"
+                >
+                  <Cover
+                    title={item.track.title}
+                    subtitle={item.artistCredit ?? 'Künstler'}
+                    src={
+                      item.track.coverArtPath
+                        ? sonoraApi.getCoverUrl(item.track.id, '128')
+                        : null
+                    }
+                    size="sm"
+                    className="w-10 h-10 rounded-lg shrink-0"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <p
+                        className={`truncate text-sm font-semibold ${
+                          isActive
+                            ? 'text-brand'
+                            : 'text-[var(--sn-text-primary)]'
+                        }`}
+                      >
+                        {item.track.title}
+                      </p>
+                      {isPreloadedNext ? (
+                        <span className="shrink-0 rounded-full bg-brand/15 px-2 py-0.5 text-[10px] font-semibold text-brand">
+                          Nächster
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="text-xs text-[var(--sn-text-muted)] truncate">
+                      {item.artistCredit ?? 'Künstler'} ·{' '}
+                      <span className="sn-tabular">
+                        {formatDurationSeconds(
+                          Math.round(item.track.durationMs / 1000),
+                        )}
+                      </span>
+                    </p>
+                  </div>
+                </button>
 
-              <div className="sn-hover-reveal flex items-center gap-1 shrink-0 opacity-80 sm:opacity-0 group-hover:opacity-100 transition-opacity">
-                <IconButton
-                  label={`${item.track.title} nach oben`}
-                  disabled={idx === 0}
-                  onClick={() => {
-                    onMoveItem(idx, idx - 1);
-                  }}
-                >
-                  <ChevronUpIcon className="w-4 h-4" />
-                </IconButton>
-                <IconButton
-                  label={`${item.track.title} nach unten`}
-                  disabled={idx === queue.items.length - 1}
-                  onClick={() => {
-                    onMoveItem(idx, idx + 1);
-                  }}
-                >
-                  <ChevronDownIcon className="w-4 h-4" />
-                </IconButton>
-                <IconButton
-                  label={`${item.track.title} entfernen`}
-                  onClick={() => {
-                    onRemoveItem(item.queueItemId);
-                  }}
-                >
-                  <CloseIcon className="w-4 h-4" />
-                </IconButton>
+                <div className="sn-hover-reveal flex items-center gap-1 shrink-0 opacity-80 sm:opacity-0 group-hover:opacity-100 transition-opacity">
+                  <IconButton
+                    label={`${item.track.title} nach oben`}
+                    disabled={idx === 0}
+                    onClick={() => {
+                      onMoveItem(idx, idx - 1);
+                    }}
+                  >
+                    <ChevronUpIcon className="w-4 h-4" />
+                  </IconButton>
+                  <IconButton
+                    label={`${item.track.title} nach unten`}
+                    disabled={idx === queue.items.length - 1}
+                    onClick={() => {
+                      onMoveItem(idx, idx + 1);
+                    }}
+                  >
+                    <ChevronDownIcon className="w-4 h-4" />
+                  </IconButton>
+                  <IconButton
+                    label={`${item.track.title} entfernen`}
+                    onClick={() => {
+                      onRemoveItem(item.queueItemId);
+                    }}
+                  >
+                    <CloseIcon className="w-4 h-4" />
+                  </IconButton>
+                </div>
               </div>
             </li>
           );

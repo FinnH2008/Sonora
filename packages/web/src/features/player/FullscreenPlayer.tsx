@@ -8,11 +8,19 @@ import {
 import {
   type CSSProperties,
   type RefObject,
+  type TouchEvent,
   useEffect,
   useRef,
   useState,
 } from 'react';
 import { sonoraApi } from '../../client.js';
+import {
+  clampElasticOffset,
+  resolveSwipeAxis,
+  shouldTriggerSwipe,
+  type SwipeAxis,
+  triggerHapticFeedback,
+} from '../../utils/gestures.js';
 import { HardwareThemedCastButton } from '../remote/UpnpCastDrawer.js';
 import {
   ChevronDownIcon,
@@ -287,6 +295,35 @@ export function FullscreenPlayer({
     };
   }, []);
 
+  const [sheetPullY, setSheetPullY] = useState(0);
+  const [coverSwipeX, setCoverSwipeX] = useState(0);
+  const [showHeartBurst, setShowHeartBurst] = useState(false);
+  const lastCoverTapRef = useRef(0);
+  const heartBurstTimerRef = useRef<number | null>(null);
+  const sheetSwipeRef = useRef<{
+    startX: number;
+    startY: number;
+    startTime: number;
+    axis: SwipeAxis | null;
+    dy: number;
+  } | null>(null);
+  const coverSwipeRef = useRef<{
+    startX: number;
+    startY: number;
+    startTime: number;
+    axis: SwipeAxis | null;
+    dx: number;
+    dy: number;
+  } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (heartBurstTimerRef.current !== null) {
+        window.clearTimeout(heartBurstTimerRef.current);
+      }
+    };
+  }, []);
+
   if (!open) return null;
 
   const stage = resolveFullscreenStageLayout(sheetTab);
@@ -348,6 +385,160 @@ export function FullscreenPlayer({
   };
   const showVolumeControl = !platformCaps.backgroundAudioContextRisk;
 
+  const handleSheetTouchStart = (e: TouchEvent<HTMLDivElement>) => {
+    const touch = e.touches[0];
+    if (!touch) return;
+    const target = e.target as HTMLElement | null;
+    if (
+      target?.closest(
+        'input[type="range"], [data-cover-swipe-zone="true"], .sn-lyrics-viewport',
+      )
+    ) {
+      return;
+    }
+    const scrollableParent = target?.closest<HTMLElement>('.overflow-y-auto');
+    if (scrollableParent && scrollableParent.scrollTop > 4) {
+      return;
+    }
+    sheetSwipeRef.current = {
+      startX: touch.clientX,
+      startY: touch.clientY,
+      startTime: Date.now(),
+      axis: null,
+      dy: 0,
+    };
+  };
+
+  const handleSheetTouchMove = (e: TouchEvent<HTMLDivElement>) => {
+    const state = sheetSwipeRef.current;
+    const touch = e.touches[0];
+    if (!state || !touch) return;
+    const dx = touch.clientX - state.startX;
+    const dy = touch.clientY - state.startY;
+    if (!state.axis) {
+      const nextAxis = resolveSwipeAxis(dx, dy, 12);
+      if (!nextAxis) return;
+      state.axis = nextAxis;
+    }
+    if (state.axis !== 'vertical' || dy <= 0) {
+      return;
+    }
+    const clampedY = clampElasticOffset(dy, 220, 0.78);
+    state.dy = clampedY;
+    setSheetPullY(clampedY);
+  };
+
+  const handleSheetTouchEnd = () => {
+    const state = sheetSwipeRef.current;
+    sheetSwipeRef.current = null;
+    setSheetPullY(0);
+    if (!state || state.axis !== 'vertical' || state.dy <= 0) return;
+    if (shouldTriggerSwipe(state.dy, Date.now() - state.startTime, 92, 0.55)) {
+      triggerHapticFeedback(10);
+      onClose();
+    }
+  };
+
+  const handleCoverTouchStart = (e: TouchEvent<HTMLDivElement>) => {
+    const touch = e.touches[0];
+    if (!touch) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button')) return;
+    coverSwipeRef.current = {
+      startX: touch.clientX,
+      startY: touch.clientY,
+      startTime: Date.now(),
+      axis: null,
+      dx: 0,
+      dy: 0,
+    };
+  };
+
+  const handleCoverTouchMove = (e: TouchEvent<HTMLDivElement>) => {
+    const state = coverSwipeRef.current;
+    const touch = e.touches[0];
+    if (!state || !touch) return;
+    const dx = touch.clientX - state.startX;
+    const dy = touch.clientY - state.startY;
+    if (!state.axis) {
+      const nextAxis = resolveSwipeAxis(dx, dy, 10);
+      if (!nextAxis) return;
+      state.axis = nextAxis;
+    }
+    if (state.axis === 'horizontal') {
+      const clampedX = clampElasticOffset(dx, 96, 0.8);
+      state.dx = clampedX;
+      state.dy = 0;
+      setCoverSwipeX(clampedX);
+    } else {
+      state.dx = 0;
+      state.dy = dy;
+      if (dy > 0) {
+        setSheetPullY(clampElasticOffset(dy, 220, 0.78));
+      }
+    }
+  };
+
+  const handleCoverTouchEnd = () => {
+    const state = coverSwipeRef.current;
+    coverSwipeRef.current = null;
+    setCoverSwipeX(0);
+    setSheetPullY(0);
+    if (!state) return;
+    const elapsed = Date.now() - state.startTime;
+    if (!state.axis) {
+      // Quick double-tap on cover toggles favorite with heart burst feedback
+      const now = Date.now();
+      if (now - lastCoverTapRef.current <= 300) {
+        lastCoverTapRef.current = 0;
+        triggerHapticFeedback(14);
+        onToggleFavoriteTrack(currentItem.track.id);
+        setShowHeartBurst(true);
+        if (heartBurstTimerRef.current !== null) {
+          window.clearTimeout(heartBurstTimerRef.current);
+        }
+        heartBurstTimerRef.current = window.setTimeout(() => {
+          setShowHeartBurst(false);
+        }, 550);
+      } else {
+        lastCoverTapRef.current = now;
+      }
+      return;
+    }
+    if (state.axis === 'horizontal') {
+      if (shouldTriggerSwipe(state.dx, elapsed, 48)) {
+        triggerHapticFeedback(12);
+        if (state.dx < 0) {
+          onNextTrack();
+        } else {
+          onPrevTrack();
+        }
+      }
+    } else if (state.axis === 'vertical') {
+      if (state.dy > 0 && shouldTriggerSwipe(state.dy, elapsed, 92, 0.55)) {
+        triggerHapticFeedback(10);
+        onClose();
+      } else if (
+        state.dy < 0 &&
+        !stage.hasSidePanel &&
+        shouldTriggerSwipe(state.dy, elapsed, 56, 0.5)
+      ) {
+        triggerHapticFeedback(10);
+        onChangeSheetTab('queue');
+      }
+    }
+  };
+
+  const sheetContainerStyle: CSSProperties =
+    sheetPullY > 0
+      ? {
+          ...dynamicMeshStyle,
+          transform: `translate3d(0, ${String(sheetPullY)}px, 0)`,
+          opacity: Math.max(0.6, 1 - sheetPullY / 420),
+          transition: 'none',
+        }
+      : dynamicMeshStyle;
+
   return (
     <div
       ref={dialogRef}
@@ -357,7 +548,11 @@ export function FullscreenPlayer({
       tabIndex={-1}
       data-art-tint={artworkTint}
       data-device-theme={brandTheme}
-      style={dynamicMeshStyle}
+      onTouchStart={handleSheetTouchStart}
+      onTouchMove={handleSheetTouchMove}
+      onTouchEnd={handleSheetTouchEnd}
+      onTouchCancel={handleSheetTouchEnd}
+      style={sheetContainerStyle}
       className="sn-fullscreen-enter sn-fullscreen-shell fixed inset-0 z-[70] flex flex-col overflow-hidden focus:outline-none"
     >
       {/* Cover-Adaptive Beat-Pulsing 3-Orb Ambient Mesh Backdrop */}
@@ -620,6 +815,19 @@ export function FullscreenPlayer({
               {/* Switchable Artwork / Vinyl Turntable / Live Spectrum Stage */}
               <div className="flex flex-col items-center justify-center">
                 <div
+                  data-cover-swipe-zone="true"
+                  onTouchStart={handleCoverTouchStart}
+                  onTouchMove={handleCoverTouchMove}
+                  onTouchEnd={handleCoverTouchEnd}
+                  onTouchCancel={handleCoverTouchEnd}
+                  style={
+                    coverSwipeX !== 0
+                      ? {
+                          transform: `translate3d(${String(coverSwipeX)}px, 0, 0) rotate(${String(coverSwipeX * 0.04)}deg)`,
+                          transition: 'none',
+                        }
+                      : undefined
+                  }
                   className={`relative group ${
                     stage.hasSidePanel
                       ? 'w-64 h-64 xl:w-80 xl:h-80'
@@ -630,6 +838,17 @@ export function FullscreenPlayer({
                       : 'scale-100'
                   }`}
                 >
+                  {showHeartBurst ? (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-black/20 animate-pulse"
+                    >
+                      <HeartIcon
+                        filled
+                        className="w-16 h-16 text-brand drop-shadow-[0_8px_24px_rgba(250,36,60,0.65)]"
+                      />
+                    </div>
+                  ) : null}
                   {stageViewMode === 'cover' ? (
                     <Cover
                       title={currentItem.track.title}

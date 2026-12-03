@@ -12,6 +12,7 @@ import {
   type CSSProperties,
   lazy,
   Suspense,
+  type TouchEvent,
   useEffect,
   useMemo,
   useRef,
@@ -21,6 +22,15 @@ import { fetchHealth } from './api.js';
 import { type PublicUserDto, sonoraApi } from './client.js';
 import { ErrorBoundary } from './components/ErrorBoundary.js';
 import { RadioIcon } from './components/StudioIcons.js';
+import {
+  clampElasticOffset,
+  type EdgeSwipeDirection,
+  resolveEdgeSwipeDirection,
+  resolveSwipeAxis,
+  shouldTriggerSwipe,
+  type SwipeAxis,
+  triggerHapticFeedback,
+} from './utils/gestures.js';
 import {
   Skeleton,
   Tabs,
@@ -1323,13 +1333,105 @@ function StudioShellFrame({
       } as CSSProperties)
     : undefined;
 
+  const [edgeSwipeIndicator, setEdgeSwipeIndicator] = useState<{
+    direction: EdgeSwipeDirection;
+    progress: number;
+  } | null>(null);
+  const edgeSwipeRef = useRef<{
+    direction: EdgeSwipeDirection;
+    startX: number;
+    startY: number;
+    startTime: number;
+    axis: SwipeAxis | null;
+    dx: number;
+  } | null>(null);
+
+  const handleShellTouchStart = (e: TouchEvent<HTMLDivElement>) => {
+    if (player.isPlayerSheetOpen || commandPaletteOpen || shortcutsHelpOpen) {
+      return;
+    }
+    const touch = e.touches[0];
+    if (!touch || typeof window === 'undefined') return;
+    const edgeDir = resolveEdgeSwipeDirection(
+      touch.clientX,
+      window.innerWidth,
+      28,
+    );
+    if (!edgeDir) return;
+    if (edgeDir === 'back' && historyIdx <= 0) return;
+    if (edgeDir === 'forward' && historyIdx >= navHistory.length - 1) return;
+    edgeSwipeRef.current = {
+      direction: edgeDir,
+      startX: touch.clientX,
+      startY: touch.clientY,
+      startTime: Date.now(),
+      axis: null,
+      dx: 0,
+    };
+  };
+
+  const handleShellTouchMove = (e: TouchEvent<HTMLDivElement>) => {
+    const state = edgeSwipeRef.current;
+    const touch = e.touches[0];
+    if (!state || !touch) return;
+    const dx = touch.clientX - state.startX;
+    const dy = touch.clientY - state.startY;
+    if (!state.axis) {
+      const nextAxis = resolveSwipeAxis(dx, dy, 10);
+      if (!nextAxis) return;
+      state.axis = nextAxis;
+    }
+    if (state.axis !== 'horizontal') return;
+    if (state.direction === 'back' && dx <= 0) return;
+    if (state.direction === 'forward' && dx >= 0) return;
+    const clamped = clampElasticOffset(dx, 96, 0.85);
+    state.dx = clamped;
+    setEdgeSwipeIndicator({
+      direction: state.direction,
+      progress: Math.min(1, Math.abs(clamped) / 60),
+    });
+  };
+
+  const handleShellTouchEnd = () => {
+    const state = edgeSwipeRef.current;
+    edgeSwipeRef.current = null;
+    setEdgeSwipeIndicator(null);
+    if (!state || state.axis !== 'horizontal') return;
+    if (shouldTriggerSwipe(state.dx, Date.now() - state.startTime, 56)) {
+      triggerHapticFeedback(10);
+      if (state.direction === 'back' && state.dx > 0) {
+        handleHistoryBack();
+      } else if (state.direction === 'forward' && state.dx < 0) {
+        handleHistoryForward();
+      }
+    }
+  };
+
   return (
     <div
       className="sn-app-shell relative flex flex-col min-h-screen overflow-x-hidden"
       data-theme={theme}
       data-art-tint={player.artworkTint}
       style={ambientMeshStyle}
+      onTouchStart={handleShellTouchStart}
+      onTouchMove={handleShellTouchMove}
+      onTouchEnd={handleShellTouchEnd}
+      onTouchCancel={handleShellTouchEnd}
     >
+      {/* Native iOS-Style Edge-Swipe Back / Forward Indicator */}
+      {edgeSwipeIndicator && edgeSwipeIndicator.progress > 0.15 ? (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none fixed top-1/2 -translate-y-1/2 z-[65] rounded-full border border-white/20 bg-black/75 backdrop-blur-xl px-3.5 py-2 text-xs font-semibold text-white shadow-2xl transition-opacity ${
+            edgeSwipeIndicator.direction === 'back' ? 'left-3' : 'right-3'
+          }`}
+          style={{
+            opacity: Math.min(1, edgeSwipeIndicator.progress * 1.15),
+          }}
+        >
+          {edgeSwipeIndicator.direction === 'back' ? '‹ Zurück' : 'Vor ›'}
+        </div>
+      ) : null}
       {/* Subtle Apple Music Ambient Mesh Glow (Zero-Filter Radial Gradients) */}
       <div
         aria-hidden="true"

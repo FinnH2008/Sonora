@@ -1,4 +1,10 @@
-import { type FormEvent, useEffect, useRef, useState } from 'react';
+import {
+  type FormEvent,
+  type TouchEvent,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { createPortal } from 'react-dom';
 import {
   AirPlayAudioIcon,
@@ -11,6 +17,13 @@ import {
   VolumeMutedIcon,
   VolumeOnIcon,
 } from '../../components/StudioIcons.js';
+import {
+  clampElasticOffset,
+  resolveSwipeAxis,
+  shouldTriggerSwipe,
+  type SwipeAxis,
+  triggerHapticFeedback,
+} from '../../utils/gestures.js';
 import { getHardwareRemoteTheme } from './remoteThemes.js';
 import { type PendingCastTarget, useUpnpCast } from './UpnpCastContext.js';
 
@@ -167,6 +180,15 @@ export function UpnpCastDrawer({
       window.removeEventListener('keydown', onKeyDown, true);
     };
   }, [isDrawerOpen]);
+
+  const [drawerPullY, setDrawerPullY] = useState(0);
+  const drawerSwipeRef = useRef<{
+    startX: number;
+    startY: number;
+    startTime: number;
+    axis: SwipeAxis | null;
+    dy: number;
+  } | null>(null);
 
   if (!isDrawerOpen) return null;
 
@@ -587,6 +609,46 @@ export function UpnpCastDrawer({
     </div>
   );
 
+  const handleDrawerHeaderTouchStart = (e: TouchEvent<HTMLDivElement>) => {
+    const touch = e.touches[0];
+    if (!touch) return;
+    drawerSwipeRef.current = {
+      startX: touch.clientX,
+      startY: touch.clientY,
+      startTime: Date.now(),
+      axis: null,
+      dy: 0,
+    };
+  };
+
+  const handleDrawerHeaderTouchMove = (e: TouchEvent<HTMLDivElement>) => {
+    const state = drawerSwipeRef.current;
+    const touch = e.touches[0];
+    if (!state || !touch) return;
+    const dx = touch.clientX - state.startX;
+    const dy = touch.clientY - state.startY;
+    if (!state.axis) {
+      const nextAxis = resolveSwipeAxis(dx, dy, 10);
+      if (!nextAxis) return;
+      state.axis = nextAxis;
+    }
+    if (state.axis !== 'vertical' || dy <= 0) return;
+    const clampedY = clampElasticOffset(dy, 200, 0.82);
+    state.dy = clampedY;
+    setDrawerPullY(clampedY);
+  };
+
+  const handleDrawerHeaderTouchEnd = () => {
+    const state = drawerSwipeRef.current;
+    drawerSwipeRef.current = null;
+    setDrawerPullY(0);
+    if (!state || state.axis !== 'vertical' || state.dy <= 0) return;
+    if (shouldTriggerSwipe(state.dy, Date.now() - state.startTime, 72, 0.5)) {
+      triggerHapticFeedback(10);
+      closeCastDrawer();
+    }
+  };
+
   const drawerNode = (
     <div
       ref={dialogRef}
@@ -623,10 +685,20 @@ export function UpnpCastDrawer({
           border: `1px solid ${activeTheme.borderColor}`,
           boxShadow: activeTheme.glowShadow,
           color: activeTheme.textPrimary,
+          ...(drawerPullY > 0
+            ? {
+                transform: `translate3d(0, ${String(drawerPullY)}px, 0)`,
+                transition: 'none',
+              }
+            : {}),
         }}
       >
         {/* Pinned Top Header (Never scrolls off-screen on mobile) */}
         <div
+          onTouchStart={handleDrawerHeaderTouchStart}
+          onTouchMove={handleDrawerHeaderTouchMove}
+          onTouchEnd={handleDrawerHeaderTouchEnd}
+          onTouchCancel={handleDrawerHeaderTouchEnd}
           style={{
             flexShrink: 0,
             padding: '12px 16px 12px',
