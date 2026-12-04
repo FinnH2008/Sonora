@@ -573,9 +573,7 @@ export function PlayerProvider({
     resolvedEffectSpecRef.current = resolvedEffectSpec;
   }, [activePreset, resolvedEffectSpec]);
 
-  // Lazily attach <audio> elements to WebAudioEffectsController only when DSP/EQ/ReplayGain is active.
-  // Keeping <audio> uncaptured when effects are off guarantees reliable iOS Safari/PWA background playback.
-  useEffect(() => {
+  const reapplyActiveEffectsToDecks = useCallback(() => {
     const controller = effectsControllerRef.current;
     if (!controller) return;
     const activeEl = getActiveAudioElement();
@@ -588,6 +586,9 @@ export function PlayerProvider({
         Math.abs(resolvedEffectSpec.replayGainLinear - 1) > 0.005);
     if (requiresDspGraph || controller.hasInitializedGraph()) {
       controller.attachMediaElements(activeEl, standbyEl);
+      if (!crossfadeInProgressRef.current) {
+        controller.setActiveMediaElement(activeEl, standbyEl);
+      }
     }
     controller.applyPreset(
       activePreset,
@@ -630,6 +631,15 @@ export function PlayerProvider({
     tenBandEq,
     volumePercent,
   ]);
+
+  const reapplyActiveEffectsRef = useRef(reapplyActiveEffectsToDecks);
+  reapplyActiveEffectsRef.current = reapplyActiveEffectsToDecks;
+
+  // Lazily attach <audio> elements to WebAudioEffectsController only when DSP/EQ/ReplayGain is active.
+  // Keeping <audio> uncaptured when effects are off guarantees reliable iOS Safari/PWA background playback.
+  useEffect(() => {
+    reapplyActiveEffectsToDecks();
+  }, [reapplyActiveEffectsToDecks]);
 
   const syncDeckVolumes = useCallback(() => {
     const ctxState = effectsControllerRef.current?.getAudioContextState();
@@ -2418,6 +2428,8 @@ export function PlayerProvider({
         if (Number.isFinite(el.duration) && el.duration > 0) {
           setDurationSec(Math.max(1, Math.round(el.duration)));
         }
+        reapplyActiveEffectsRef.current();
+        syncDeckVolumes();
         applyPendingSeekToElement(el);
         syncMediaSessionPosition(el);
       }}
@@ -2458,6 +2470,9 @@ export function PlayerProvider({
       onPlay={(e) => {
         if (deckIndex !== activeDeckIndexRef.current) return;
         setIsPlaying(true);
+        reapplyActiveEffectsRef.current();
+        syncDeckVolumes();
+        void effectsControllerRef.current?.resumeOnGesture();
         syncMediaSessionPosition(e.currentTarget);
       }}
       onPause={(e) => {
