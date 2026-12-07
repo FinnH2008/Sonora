@@ -40,6 +40,7 @@ export interface EffectsEngineOptions {
   masterVolume?: number; // 0..1 (default 1)
   muted?: boolean;
   replayGain?: ReplayGainMetadata;
+  disableReplayGainGraph?: boolean | undefined;
   tenBandEq?: TenBandEqState | undefined;
   playbackSpeed?: number | undefined;
 }
@@ -395,7 +396,6 @@ export function resolveEffectiveGraphSpec(
   }
 
   if (
-    !options.bypass &&
     options.playbackSpeed !== undefined &&
     Number.isFinite(options.playbackSpeed) &&
     Math.abs(options.playbackSpeed - 1) > 0.001
@@ -407,6 +407,7 @@ export function resolveEffectiveGraphSpec(
       1.0,
     );
     if (
+      bypassed ||
       def.presetId === 'off' ||
       (def.presetId !== 'slowed-reverb' &&
         def.presetId !== 'nightcore' &&
@@ -1484,7 +1485,7 @@ export class WebAudioEffectsController {
     return out;
   }
 
-  private ensureGraph(): AudioContext | null {
+  private ensureGraph(initialOutputGain?: number): AudioContext | null {
     if (typeof window === 'undefined') {
       return null;
     }
@@ -1605,7 +1606,12 @@ export class WebAudioEffectsController {
 
     // Master ReplayGain + Makeup Gain
     const masterGainNode = ctx.createGain();
-    masterGainNode.gain.value = 1;
+    masterGainNode.gain.value = clampNumberToRange(
+      initialOutputGain ?? this.currentSpec?.outputGainLinear ?? 1,
+      0,
+      2,
+      1,
+    );
 
     // 10-Band EQ BiquadFilter chain (32 Hz – 16 kHz)
     const tenBandFilters: BiquadFilterNode[] = TEN_BAND_EQ_FREQUENCIES.map(
@@ -1819,6 +1825,19 @@ export class WebAudioEffectsController {
         this.highShelfFilter.connect(node);
         node.connect(this.waveShaper);
         this.bitcrusherWorklet = node;
+        const spec = this.currentSpec;
+        if (spec) {
+          const now = ctx.currentTime;
+          const activeCrush =
+            !spec.bypassed && (spec.bitDepth < 16 || spec.downsampleFactor > 1)
+              ? 1
+              : 0;
+          node.parameters.get('bitDepth')?.setValueAtTime(spec.bitDepth, now);
+          node.parameters
+            .get('downsampleFactor')
+            ?.setValueAtTime(spec.downsampleFactor, now);
+          node.parameters.get('mix')?.setValueAtTime(activeCrush, now);
+        }
       }
     } catch {
       // Graceful fallback when AudioWorklet is restricted by environment
@@ -1983,7 +2002,8 @@ export class WebAudioEffectsController {
     const requiresDspGraph =
       !spec.bypassed ||
       spec.tenBandEq.enabled ||
-      Math.abs(spec.replayGainLinear - 1) > 0.005;
+      (!options.disableReplayGainGraph &&
+        Math.abs(spec.replayGainLinear - 1) > 0.005);
 
     // Keep native <audio> uncaptured until DSP/EQ/ReplayGain is actually needed
     // so iOS Safari/PWA lock-screen background playback stays rock-solid.
@@ -1991,7 +2011,7 @@ export class WebAudioEffectsController {
       return spec;
     }
 
-    const ctx = this.ensureGraph();
+    const ctx = this.ensureGraph(spec.outputGainLinear);
     if (!ctx) {
       return spec;
     }

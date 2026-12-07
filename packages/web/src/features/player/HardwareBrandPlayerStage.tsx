@@ -62,38 +62,54 @@ export function HardwareBrandPlayerStage({
   const [dragSeekSec, setDragSeekSec] = useState<number | null>(null);
   const dragVolumeRef = useRef<number | null>(null);
   const dragSeekRef = useRef<number | null>(null);
+  const isPointerVolumeRangeRef = useRef(false);
+  const isPointerSeekRangeRef = useRef(false);
   const lastRingVolRef = useRef<number>(volumePercent);
   const ringRectRef = useRef<DOMRect | null>(null);
   const pillarRectRef = useRef<DOMRect | null>(null);
 
   const safeDuration = Math.max(1, durationSec);
 
-  const updateDragVolume = (nextVol: number) => {
+  const updateDragVolume = (nextVol: number, immediateIfTap = false) => {
     const clamped = Math.max(0, Math.min(100, Math.round(nextVol)));
     dragVolumeRef.current = clamped;
     setDragVolume(clamped);
+    if (immediateIfTap && !isPointerVolumeRangeRef.current) {
+      dragVolumeRef.current = null;
+      setDragVolume(null);
+      onSetVolumePercent(clamped);
+    }
   };
 
-  const commitDragVolume = () => {
-    const pending = dragVolumeRef.current;
+  const commitDragVolume = (explicitVal?: number) => {
+    isPointerVolumeRangeRef.current = false;
+    const pending = explicitVal ?? dragVolumeRef.current;
     if (pending === null) return;
+    const clamped = Math.max(0, Math.min(100, Math.round(pending)));
     dragVolumeRef.current = null;
     setDragVolume(null);
-    onSetVolumePercent(pending);
+    onSetVolumePercent(clamped);
   };
 
-  const updateDragSeek = (nextSec: number) => {
+  const updateDragSeek = (nextSec: number, immediateIfTap = false) => {
     const clamped = Math.max(0, Math.min(safeDuration, nextSec));
     dragSeekRef.current = clamped;
     setDragSeekSec(clamped);
+    if (immediateIfTap && !isPointerSeekRangeRef.current) {
+      dragSeekRef.current = null;
+      setDragSeekSec(null);
+      onSeekSeconds(clamped);
+    }
   };
 
-  const commitDragSeek = () => {
-    const pending = dragSeekRef.current;
+  const commitDragSeek = (explicitVal?: number) => {
+    isPointerSeekRangeRef.current = false;
+    const pending = explicitVal ?? dragSeekRef.current;
     if (pending === null) return;
+    const clamped = Math.max(0, Math.min(safeDuration, pending));
     dragSeekRef.current = null;
     setDragSeekSec(null);
-    onSeekSeconds(pending);
+    onSeekSeconds(clamped);
   };
 
   const effectiveVol = isMuted ? 0 : (dragVolume ?? volumePercent);
@@ -144,6 +160,7 @@ export function HardwareBrandPlayerStage({
 
     const handleRingDown = (e: PointerEvent<HTMLDivElement>) => {
       e.stopPropagation();
+      isPointerVolumeRangeRef.current = true;
       ringRectRef.current = e.currentTarget.getBoundingClientRect();
       lastRingVolRef.current = effectiveVol;
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -162,6 +179,13 @@ export function HardwareBrandPlayerStage({
       commitDragVolume();
     };
 
+    const handleRingCancel = (e: PointerEvent<HTMLDivElement>) => {
+      e.stopPropagation();
+      isPointerVolumeRangeRef.current = false;
+      dragVolumeRef.current = null;
+      setDragVolume(null);
+    };
+
     return (
       <div className="flex-1 flex flex-col justify-between gap-2 min-h-0 max-w-md w-full mx-auto">
         <div className="text-center shrink-0">
@@ -175,10 +199,11 @@ export function HardwareBrandPlayerStage({
 
         <div className="flex-1 flex flex-col items-center justify-center min-h-0 py-1">
           <div
+            data-no-sheet-swipe="true"
             onPointerDown={handleRingDown}
             onPointerMove={handleRingMove}
             onPointerUp={handleRingUp}
-            onPointerCancel={handleRingUp}
+            onPointerCancel={handleRingCancel}
             className="relative w-[224px] h-[224px] sm:w-[252px] sm:h-[252px] shrink-0 flex items-center justify-center touch-none select-none cursor-grab active:cursor-grabbing"
           >
             {isPlaying ? (
@@ -322,13 +347,20 @@ export function HardwareBrandPlayerStage({
               min={0}
               max={safeDuration}
               value={Math.min(safeDuration, Math.round(effectiveTime))}
-              onChange={(e) => updateDragSeek(Number(e.target.value))}
-              onPointerUp={commitDragSeek}
-              onPointerCancel={commitDragSeek}
-              onBlur={commitDragSeek}
-              onKeyUp={commitDragSeek}
+              onPointerDown={() => {
+                isPointerSeekRangeRef.current = true;
+              }}
+              onChange={(e) => updateDragSeek(Number(e.target.value), true)}
+              onPointerUp={(e) => commitDragSeek(Number(e.currentTarget.value))}
+              onPointerCancel={() => {
+                isPointerSeekRangeRef.current = false;
+                dragSeekRef.current = null;
+                setDragSeekSec(null);
+              }}
+              onBlur={() => commitDragSeek()}
+              onKeyUp={(e) => commitDragSeek(Number(e.currentTarget.value))}
               aria-label="Wiedergabeposition"
-              className="sn-glass-range w-full cursor-pointer"
+              className="sn-glass-range w-full cursor-pointer touch-none"
             />
             <div
               className="flex items-center justify-between text-[10.5px] tabular-nums"
@@ -587,13 +619,20 @@ export function HardwareBrandPlayerStage({
             min={0}
             max={100}
             value={effectiveVol}
-            onChange={(e) => updateDragVolume(Number(e.target.value))}
-            onPointerUp={commitDragVolume}
-            onPointerCancel={commitDragVolume}
-            onBlur={commitDragVolume}
-            onKeyUp={commitDragVolume}
+            onPointerDown={() => {
+              isPointerVolumeRangeRef.current = true;
+            }}
+            onChange={(e) => updateDragVolume(Number(e.target.value), true)}
+            onPointerUp={(e) => commitDragVolume(Number(e.currentTarget.value))}
+            onPointerCancel={() => {
+              isPointerVolumeRangeRef.current = false;
+              dragVolumeRef.current = null;
+              setDragVolume(null);
+            }}
+            onBlur={() => commitDragVolume()}
+            onKeyUp={(e) => commitDragVolume(Number(e.currentTarget.value))}
             aria-label="Yamaha Lautstärke"
-            className="sn-glass-range w-56 mt-3.5 cursor-pointer"
+            className="sn-glass-range w-56 mt-3.5 cursor-pointer touch-none"
           />
         </div>
 
@@ -608,13 +647,20 @@ export function HardwareBrandPlayerStage({
               min={0}
               max={safeDuration}
               value={Math.min(safeDuration, Math.round(effectiveTime))}
-              onChange={(e) => updateDragSeek(Number(e.target.value))}
-              onPointerUp={commitDragSeek}
-              onPointerCancel={commitDragSeek}
-              onBlur={commitDragSeek}
-              onKeyUp={commitDragSeek}
+              onPointerDown={() => {
+                isPointerSeekRangeRef.current = true;
+              }}
+              onChange={(e) => updateDragSeek(Number(e.target.value), true)}
+              onPointerUp={(e) => commitDragSeek(Number(e.currentTarget.value))}
+              onPointerCancel={() => {
+                isPointerSeekRangeRef.current = false;
+                dragSeekRef.current = null;
+                setDragSeekSec(null);
+              }}
+              onBlur={() => commitDragSeek()}
+              onKeyUp={(e) => commitDragSeek(Number(e.currentTarget.value))}
               aria-label="Wiedergabeposition"
-              className="sn-glass-range flex-1 cursor-pointer"
+              className="sn-glass-range flex-1 cursor-pointer touch-none"
             />
             <span>{remainLabel}</span>
           </div>
@@ -706,6 +752,7 @@ export function HardwareBrandPlayerStage({
 
   const handlePillarDown = (e: PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
+    isPointerVolumeRangeRef.current = true;
     pillarRectRef.current = e.currentTarget.getBoundingClientRect();
     e.currentTarget.setPointerCapture(e.pointerId);
     applyPillarY(e.clientY);
@@ -721,6 +768,13 @@ export function HardwareBrandPlayerStage({
     if (dragVolumeRef.current === null) return;
     e.stopPropagation();
     commitDragVolume();
+  };
+
+  const handlePillarCancel = (e: PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    isPointerVolumeRangeRef.current = false;
+    dragVolumeRef.current = null;
+    setDragVolume(null);
   };
 
   return (
@@ -817,10 +871,11 @@ export function HardwareBrandPlayerStage({
             {isMuted ? 'MUTE' : `${String(effectiveVol)}%`}
           </div>
           <div
+            data-no-sheet-swipe="true"
             onPointerDown={handlePillarDown}
             onPointerMove={handlePillarMove}
             onPointerUp={handlePillarUp}
-            onPointerCancel={handlePillarUp}
+            onPointerCancel={handlePillarCancel}
             className="flex-1 w-full my-2 flex flex-col justify-between gap-[3px] cursor-ns-resize touch-none select-none py-0.5"
             title="Hoch/runter ziehen für Lautstärke"
           >
@@ -865,13 +920,20 @@ export function HardwareBrandPlayerStage({
             min={0}
             max={safeDuration}
             value={Math.min(safeDuration, Math.round(effectiveTime))}
-            onChange={(e) => updateDragSeek(Number(e.target.value))}
-            onPointerUp={commitDragSeek}
-            onPointerCancel={commitDragSeek}
-            onBlur={commitDragSeek}
-            onKeyUp={commitDragSeek}
+            onPointerDown={() => {
+              isPointerSeekRangeRef.current = true;
+            }}
+            onChange={(e) => updateDragSeek(Number(e.target.value), true)}
+            onPointerUp={(e) => commitDragSeek(Number(e.currentTarget.value))}
+            onPointerCancel={() => {
+              isPointerSeekRangeRef.current = false;
+              dragSeekRef.current = null;
+              setDragSeekSec(null);
+            }}
+            onBlur={() => commitDragSeek()}
+            onKeyUp={(e) => commitDragSeek(Number(e.currentTarget.value))}
             aria-label="Wiedergabeposition"
-            className="sn-glass-range w-full cursor-pointer"
+            className="sn-glass-range w-full cursor-pointer touch-none"
           />
           <div className="flex items-center justify-between text-[10.5px] font-mono tabular-nums text-[var(--sn-text-secondary)]">
             <span>{elapsedLabel}</span>

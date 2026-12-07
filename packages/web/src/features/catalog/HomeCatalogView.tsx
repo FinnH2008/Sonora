@@ -1026,6 +1026,9 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                   onAddToQueue={() => {
                     player.enqueue(track, meta);
                   }}
+                  onPlayNext={() => {
+                    player.playNext(track, meta);
+                  }}
                   onOpenMenu={() => {
                     setActionTrack(track);
                   }}

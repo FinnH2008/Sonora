@@ -970,6 +970,9 @@ export function CollectionsView(props: CollectionsViewProps) {
                         onAddToQueue={() => {
                           player.enqueue(tr, meta);
                         }}
+                        onPlayNext={() => {
+                          player.playNext(tr, meta);
+                        }}
                         onOpenMenu={() => {
                           setActionTrack(tr);
                         }}

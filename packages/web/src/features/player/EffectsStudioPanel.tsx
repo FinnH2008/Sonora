@@ -589,12 +589,13 @@ export function EffectsStudioPanel({
               />
               <svg
                 ref={eqStageRef}
+                data-no-sheet-swipe="true"
                 viewBox="0 0 420 156"
                 preserveAspectRatio="none"
                 tabIndex={0}
                 role="application"
                 aria-label={`Interaktive EQ-Frequenzkurve (${nodeInfo.xLabel} / ${nodeInfo.yLabel}) — mit Pfeiltasten oder Maus anpassen`}
-                className="relative z-10 w-full h-full select-none cursor-crosshair focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-focus-ring)] rounded-lg"
+                className="relative z-10 w-full h-full select-none touch-none cursor-crosshair focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-focus-ring)] rounded-lg"
                 onKeyDown={handleEqKeyDown}
                 onPointerDown={(e) => {
                   e.currentTarget.setPointerCapture(e.pointerId);

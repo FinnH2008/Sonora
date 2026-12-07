@@ -1643,4 +1643,46 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(shouldTriggerSwipe(18, 30, 56, 0.45)).toBe(false);
     expect(shouldTriggerSwipe(30, 400, 56, 0.45)).toBe(false);
   });
+
+  it('computes offset-adjusted lyric seek positions, guards application shortcuts, and marks TrackRow elements', async () => {
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { computeLyricLineSeekSeconds } =
+      await import('../features/player/LyricsPanel.js');
+    const { isInteractiveShortcutTarget } = await import('../shortcuts.js');
+    const { TrackRow } = await import('../design-system/components.js');
+
+    expect(computeLyricLineSeekSeconds(12000, 0)).toBeCloseTo(12.05, 3);
+    expect(computeLyricLineSeekSeconds(12000, 1000)).toBeCloseTo(11.05, 3);
+    expect(computeLyricLineSeekSeconds(100, 500)).toBe(0);
+
+    expect(
+      isInteractiveShortcutTarget({
+        tagName: 'svg',
+        getAttribute: (name: string) =>
+          name === 'role' ? 'application' : null,
+      }),
+    ).toBe(true);
+    expect(
+      isInteractiveShortcutTarget({
+        tagName: 'path',
+        getAttribute: () => null,
+        closest: (selector: string) =>
+          selector === '[role="application"]' ? {} : null,
+      }),
+    ).toBe(true);
+
+    const rowHtml = renderToStaticMarkup(
+      createElement(TrackRow, {
+        index: 1,
+        title: 'Swipe Row Test',
+        artist: 'Artist',
+        durationSeconds: 200,
+        onPlay: () => {},
+        onAddToQueue: () => {},
+        onPlayNext: () => {},
+      }),
+    );
+    expect(rowHtml).toContain('data-track-row="true"');
+  });
 });

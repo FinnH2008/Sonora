@@ -1350,6 +1350,14 @@ function StudioShellFrame({
     if (player.isPlayerSheetOpen || commandPaletteOpen || shortcutsHelpOpen) {
       return;
     }
+    const target = e.target as HTMLElement | null;
+    if (
+      target?.closest(
+        '.sn-carousel, [data-track-row="true"], [role="dialog"], .sn-sheet, input[type="range"], .sn-tablist, [data-no-sheet-swipe="true"]',
+      )
+    ) {
+      return;
+    }
     const touch = e.touches[0];
     if (!touch || typeof window === 'undefined') return;
     const edgeDir = resolveEdgeSwipeDirection(
@@ -1407,6 +1415,11 @@ function StudioShellFrame({
     }
   };
 
+  const handleShellTouchCancel = () => {
+    edgeSwipeRef.current = null;
+    setEdgeSwipeIndicator(null);
+  };
+
   return (
     <div
       className="sn-app-shell relative flex flex-col min-h-screen overflow-x-hidden"
@@ -1416,7 +1429,7 @@ function StudioShellFrame({
       onTouchStart={handleShellTouchStart}
       onTouchMove={handleShellTouchMove}
       onTouchEnd={handleShellTouchEnd}
-      onTouchCancel={handleShellTouchEnd}
+      onTouchCancel={handleShellTouchCancel}
     >
       {/* Native iOS-Style Edge-Swipe Back / Forward Indicator */}
       {edgeSwipeIndicator && edgeSwipeIndicator.progress > 0.15 ? (
@@ -1707,6 +1720,7 @@ function StudioShellFrame({
         currentTrackId={player.currentItem?.track.id ?? null}
         currentTrackTitle={player.currentItem?.track.title ?? null}
         currentQueueTrackIds={player.queue.items.map((item) => item.track.id)}
+        currentQueueIndex={Math.max(0, player.queue.currentIndex)}
         onOpenFullRemote={() => {
           player.setPlayerSheetOpen(false);
           navigateTo('upnp-remote');

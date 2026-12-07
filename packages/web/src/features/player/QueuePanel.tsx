@@ -103,6 +103,7 @@ export const QueuePanel = memo(function QueuePanel({
     id: string;
     offsetX: number;
   } | null>(null);
+  const lastSwipeAtRef = useRef(0);
   const queueSwipeRef = useRef<{
     id: string;
     startX: number;
@@ -152,10 +153,18 @@ export const QueuePanel = memo(function QueuePanel({
     queueSwipeRef.current = null;
     setSwipingRow(null);
     if (!state || state.axis !== 'horizontal' || state.offsetX >= 0) return;
+    if (Math.abs(state.offsetX) >= 12) {
+      lastSwipeAtRef.current = Date.now();
+    }
     if (shouldTriggerSwipe(state.offsetX, Date.now() - state.startTime, 56)) {
       triggerHapticFeedback(12);
       onRemoveItem(state.id);
     }
+  };
+
+  const handleRowTouchCancel = () => {
+    queueSwipeRef.current = null;
+    setSwipingRow(null);
   };
 
   return (
@@ -248,7 +257,13 @@ export const QueuePanel = memo(function QueuePanel({
               }}
               onTouchMove={handleRowTouchMove}
               onTouchEnd={handleRowTouchEnd}
-              onTouchCancel={handleRowTouchEnd}
+              onTouchCancel={handleRowTouchCancel}
+              onClickCapture={(e) => {
+                if (Date.now() - lastSwipeAtRef.current < 350) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }
+              }}
               className={`relative overflow-hidden group rounded-2xl transition ${
                 isActive
                   ? 'bg-white/[0.09] border border-[var(--sn-border-strong)]'

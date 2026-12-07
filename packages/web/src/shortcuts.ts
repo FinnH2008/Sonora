@@ -18,6 +18,7 @@ interface ShortcutTargetLike {
   tagName?: unknown;
   isContentEditable?: unknown;
   getAttribute?: (name: string) => string | null;
+  closest?: (selector: string) => unknown;
 }
 
 /** True when the key event originates from a control that handles keys itself. */
@@ -29,7 +30,15 @@ export function isInteractiveShortcutTarget(target: unknown): boolean {
     return true;
   }
   const role = el.getAttribute?.('role');
-  return role === 'slider' || role === 'textbox' || role === 'combobox';
+  if (
+    role === 'slider' ||
+    role === 'textbox' ||
+    role === 'combobox' ||
+    role === 'application'
+  ) {
+    return true;
+  }
+  return Boolean(el.closest?.('[role="application"]'));
 }
 
 /** Maps a plain key press to a global player or help action, or null if it should be ignored. */

@@ -55,7 +55,7 @@ services:
       ALLOW_INSECURE_LAN_COOKIES: ${ALLOW_INSECURE_LAN_COOKIES:-false}
     volumes:
       - '${MUSIC_HOST_PATH:-./music}:/music:ro'
-      - "/mnt/media/Musik Full Quality:/music:ro"
+      - '/mnt/media/Musik Full Quality:/music:ro'
       # Optionale zusätzliche Volumes / NAS-Ordner (werden unter /media und /mnt automatisch erkannt):
       # - /pfad/zu/flac:/media/flac:ro
       # - /mnt/hoerbuecher:/mnt/hoerbuecher:ro

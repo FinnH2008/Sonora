@@ -608,6 +608,9 @@ export function AlbumsView(
                       onAddToQueue={() => {
                         player.enqueue(track, metaByTrackId[track.id]);
                       }}
+                      onPlayNext={() => {
+                        player.playNext(track, metaByTrackId[track.id]);
+                      }}
                       onOpenMenu={() => {
                         setActionTrack(track);
                       }}

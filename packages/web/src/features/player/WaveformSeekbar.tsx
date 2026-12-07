@@ -132,7 +132,7 @@ export function WaveformSeekbar({
         }
         setHoverNorm(null);
       }}
-      className={`group relative flex w-full items-center select-none ${
+      className={`group relative flex w-full items-center select-none touch-none ${
         compact ? 'h-7' : 'h-10'
       } ${className}`.trim()}
     >
@@ -230,6 +230,7 @@ export function WaveformSeekbar({
           }
         }}
         onPointerUp={(e) => {
+          setHoverNorm(null);
           if (draggingSeekRef.current) {
             commitSeek(Number(e.currentTarget.value));
           }
@@ -237,13 +238,15 @@ export function WaveformSeekbar({
         onPointerCancel={() => {
           draggingSeekRef.current = false;
           setDraftSeekSec(null);
+          setHoverNorm(null);
         }}
         onBlur={() => {
+          setHoverNorm(null);
           if (draggingSeekRef.current) {
             commitSeek();
           }
         }}
-        className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
+        className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 touch-none"
       />
     </div>
   );

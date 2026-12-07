@@ -350,7 +350,8 @@ export function FullscreenPlayer({
   const isUpnpActivelyCasting = Boolean(
     upnpCast.activeRenderer &&
     (upnpCast.status?.transportState === 'PLAYING' ||
-      upnpCast.status?.transportState === 'PAUSED_PLAYBACK'),
+      upnpCast.status?.transportState === 'PAUSED_PLAYBACK' ||
+      upnpCast.status?.transportState === 'TRANSITIONING'),
   );
 
   const beatDurationSec = '0.526';
@@ -391,7 +392,7 @@ export function FullscreenPlayer({
     const target = e.target as HTMLElement | null;
     if (
       target?.closest(
-        'input[type="range"], [data-cover-swipe-zone="true"], .sn-lyrics-viewport',
+        'input[type="range"], [role="slider"], [role="application"], [data-no-sheet-swipe="true"], [data-cover-swipe-zone="true"], .sn-lyrics-viewport',
       )
     ) {
       return;
@@ -437,6 +438,11 @@ export function FullscreenPlayer({
       triggerHapticFeedback(10);
       onClose();
     }
+  };
+
+  const handleSheetTouchCancel = () => {
+    sheetSwipeRef.current = null;
+    setSheetPullY(0);
   };
 
   const handleCoverTouchStart = (e: TouchEvent<HTMLDivElement>) => {
@@ -529,6 +535,12 @@ export function FullscreenPlayer({
     }
   };
 
+  const handleCoverTouchCancel = () => {
+    coverSwipeRef.current = null;
+    setCoverSwipeX(0);
+    setSheetPullY(0);
+  };
+
   const sheetContainerStyle: CSSProperties =
     sheetPullY > 0
       ? {
@@ -551,7 +563,7 @@ export function FullscreenPlayer({
       onTouchStart={handleSheetTouchStart}
       onTouchMove={handleSheetTouchMove}
       onTouchEnd={handleSheetTouchEnd}
-      onTouchCancel={handleSheetTouchEnd}
+      onTouchCancel={handleSheetTouchCancel}
       style={sheetContainerStyle}
       className="sn-fullscreen-enter sn-fullscreen-shell fixed inset-0 z-[70] flex flex-col overflow-hidden focus:outline-none"
     >
@@ -736,24 +748,57 @@ export function FullscreenPlayer({
         {brandTheme !== 'sonora' && !stage.hasSidePanel ? (
           <HardwareBrandPlayerStage
             brand={brandTheme}
-            title={currentItem.track.title}
+            title={
+              isUpnpActivelyCasting && upnpCast.status?.currentTitle
+                ? upnpCast.status.currentTitle
+                : currentItem.track.title
+            }
             subtitle={
-              currentItem.albumTitle
-                ? `${currentItem.artistCredit ?? 'Sonora Studio'} — ${currentItem.albumTitle}`
-                : (currentItem.artistCredit ?? 'Sonora Studio')
+              isUpnpActivelyCasting && upnpCast.status?.currentArtist
+                ? upnpCast.status.currentAlbum
+                  ? `${upnpCast.status.currentArtist} — ${upnpCast.status.currentAlbum}`
+                  : upnpCast.status.currentArtist
+                : currentItem.albumTitle
+                  ? `${currentItem.artistCredit ?? 'Sonora Studio'} — ${currentItem.albumTitle}`
+                  : (currentItem.artistCredit ?? 'Sonora Studio')
             }
             coverFallbackText={currentItem.artistCredit ?? 'Sonora Studio'}
-            coverUrl={coverSrc512}
-            isPlaying={isPlaying}
+            coverUrl={
+              isUpnpActivelyCasting && upnpCast.status?.currentArtUrl
+                ? upnpCast.status.currentArtUrl
+                : coverSrc512
+            }
+            isPlaying={
+              isUpnpActivelyCasting
+                ? upnpCast.status?.transportState === 'PLAYING'
+                : isPlaying
+            }
             isFavorite={isCurrentStarred}
             onToggleFavorite={() => onToggleFavoriteTrack(currentItem.track.id)}
             qualityLabel={
               streamFormat === 'raw' ? 'Lossless' : streamFormat.toUpperCase()
             }
             onOpenSignalPath={onOpenSignalPath}
-            currentTimeSec={positionSec}
-            durationSec={durationSec}
-            onSeekSeconds={onSeekToSeconds}
+            currentTimeSec={
+              isUpnpActivelyCasting
+                ? (upnpCast.status?.positionSec ?? 0)
+                : positionSec
+            }
+            durationSec={
+              isUpnpActivelyCasting
+                ? upnpCast.status?.durationSec || durationSec
+                : durationSec
+            }
+            onSeekSeconds={(sec) => {
+              if (isUpnpActivelyCasting) {
+                void upnpCast.sendCommand({
+                  command: 'seek',
+                  positionSec: Math.round(sec),
+                });
+              } else {
+                onSeekToSeconds(sec);
+              }
+            }}
             volumePercent={
               isUpnpActivelyCasting
                 ? (upnpCast.status?.volume ?? volumePercent)
@@ -785,9 +830,32 @@ export function FullscreenPlayer({
                 onToggleMute();
               }
             }}
-            onTogglePlay={onTogglePlayPause}
-            onPrevious={onPrevTrack}
-            onNext={onNextTrack}
+            onTogglePlay={() => {
+              if (isUpnpActivelyCasting) {
+                void upnpCast.sendCommand({
+                  command:
+                    upnpCast.status?.transportState === 'PLAYING'
+                      ? 'pause'
+                      : 'play',
+                });
+              } else {
+                onTogglePlayPause();
+              }
+            }}
+            onPrevious={() => {
+              if (isUpnpActivelyCasting) {
+                void upnpCast.sendCommand({ command: 'previous' });
+              } else {
+                onPrevTrack();
+              }
+            }}
+            onNext={() => {
+              if (isUpnpActivelyCasting) {
+                void upnpCast.sendCommand({ command: 'next' });
+              } else {
+                onNextTrack();
+              }
+            }}
             onStop={() => {
               if (isUpnpActivelyCasting) {
                 void upnpCast.sendCommand({ command: 'stop' });
@@ -819,7 +887,7 @@ export function FullscreenPlayer({
                   onTouchStart={handleCoverTouchStart}
                   onTouchMove={handleCoverTouchMove}
                   onTouchEnd={handleCoverTouchEnd}
-                  onTouchCancel={handleCoverTouchEnd}
+                  onTouchCancel={handleCoverTouchCancel}
                   style={
                     coverSwipeX !== 0
                       ? {

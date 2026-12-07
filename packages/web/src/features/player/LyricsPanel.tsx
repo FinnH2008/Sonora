@@ -15,6 +15,13 @@ export interface LyricsPanelProps {
   onSeekToSeconds: (seconds: number) => void;
 }
 
+export function computeLyricLineSeekSeconds(
+  timeMs: number,
+  offsetMs = 0,
+): number {
+  return Math.max(0, (timeMs - offsetMs) / 1000 + 0.05);
+}
+
 export function LyricsPanel({
   trackId,
   trackTitle,
@@ -31,30 +38,49 @@ export function LyricsPanel({
   const userInteractedRef = useRef(false);
   const [isUserScrolledAway, setIsUserScrolledAway] = useState(false);
 
+  const scrollActiveLineIntoViewport = () => {
+    const viewport = viewportRef.current;
+    const activeLine = activeLyricLineRef.current;
+    if (!viewport || !activeLine) return;
+    const viewportRect = viewport.getBoundingClientRect();
+    const lineRect = activeLine.getBoundingClientRect();
+    const targetTop =
+      viewport.scrollTop +
+      (lineRect.top - viewportRect.top) -
+      viewport.clientHeight / 2 +
+      lineRect.height / 2;
+    if (typeof viewport.scrollTo === 'function') {
+      viewport.scrollTo({
+        top: Math.max(0, targetTop),
+        behavior: 'smooth',
+      });
+    } else {
+      viewport.scrollTop = Math.max(0, targetTop);
+    }
+  };
+
   // Reset scroll lock when switching tracks
   useEffect(() => {
     setIsUserScrolledAway(false);
     userInteractedRef.current = false;
   }, [trackId]);
 
-  // Smooth auto-scroll when synced line advances (only while user hasn't scrolled away)
+  // Smooth auto-scroll inside the lyrics viewport only (never scroll parent containers)
   useEffect(() => {
-    if (isUserScrolledAway) return;
-    if (activeLyricLineRef.current) {
-      activeLyricLineRef.current.scrollIntoView({
-        behavior: 'smooth',
-        block: 'center',
-      });
-    }
-  }, [activeLyricIndex, activeLyricLineRef, isUserScrolledAway]);
+    if (isUserScrolledAway || isLoadingLyrics) return;
+    scrollActiveLineIntoViewport();
+  }, [
+    activeLyricIndex,
+    activeLyricLineRef,
+    isLoadingLyrics,
+    isUserScrolledAway,
+    trackLyrics,
+  ]);
 
   const handleRecenter = () => {
     setIsUserScrolledAway(false);
     userInteractedRef.current = false;
-    activeLyricLineRef.current?.scrollIntoView({
-      behavior: 'smooth',
-      block: 'center',
-    });
+    scrollActiveLineIntoViewport();
   };
 
   const formattedOffsetLabel =
@@ -189,7 +215,10 @@ export function LyricsPanel({
                 activeLyricIndex < 0
                   ? idx + 1
                   : Math.abs(idx - activeLyricIndex);
-              const lineSec = Math.floor(line.timeMs / 1000);
+              const lineSec = computeLyricLineSeekSeconds(
+                line.timeMs,
+                lyricsOffsetMs,
+              );
               const depthClass = isActive
                 ? 'sn-lyric-active opacity-100 scale-[1.03] blur-0 transition-all duration-300'
                 : distance === 1

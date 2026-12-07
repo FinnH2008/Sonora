@@ -105,10 +105,14 @@ export function UpnpCastProvider({
     void refreshRenderers();
   }, [enabled, refreshRenderers]);
 
-  // Poll live renderer status when drawer is open or a renderer is actively playing
+  // Poll live renderer status when drawer is open or a renderer has an active/paused session
   useEffect(() => {
     if (!enabled || !activeRenderer) return;
-    const shouldPoll = isDrawerOpen || status?.transportState === 'PLAYING';
+    const shouldPoll =
+      isDrawerOpen ||
+      status?.transportState === 'PLAYING' ||
+      status?.transportState === 'PAUSED_PLAYBACK' ||
+      status?.transportState === 'TRANSITIONING';
     if (!shouldPoll) return;
 
     let cancelled = false;
@@ -129,6 +133,12 @@ export function UpnpCastProvider({
       window.clearInterval(timer);
     };
   }, [enabled, activeRenderer, isDrawerOpen, status?.transportState]);
+
+  const pauseLocalPlaybackForCast = useCallback(() => {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('sonora:pause-local-for-cast'));
+    }
+  }, []);
 
   const selectRenderer = useCallback((rendererId: string) => {
     setSelectedId(rendererId);
@@ -216,6 +226,7 @@ export function UpnpCastProvider({
       }
       setIsBusy(true);
       setFeedback(null);
+      pauseLocalPlaybackForCast();
       try {
         const nextStatus = await sonoraApi.castToUpnpRenderer(targetId, {
           trackId,
@@ -232,7 +243,7 @@ export function UpnpCastProvider({
         setIsBusy(false);
       }
     },
-    [activeRenderer?.id, openCastDrawer],
+    [activeRenderer?.id, openCastDrawer, pauseLocalPlaybackForCast],
   );
 
   const castRadio = useCallback(
@@ -244,6 +255,7 @@ export function UpnpCastProvider({
       }
       setIsBusy(true);
       setFeedback(null);
+      pauseLocalPlaybackForCast();
       try {
         const nextStatus = await sonoraApi.castToUpnpRenderer(targetId, {
           radioStationId: stationId,
@@ -260,7 +272,7 @@ export function UpnpCastProvider({
         setIsBusy(false);
       }
     },
-    [activeRenderer?.id, openCastDrawer],
+    [activeRenderer?.id, openCastDrawer, pauseLocalPlaybackForCast],
   );
 
   const castQueue = useCallback(
@@ -277,6 +289,7 @@ export function UpnpCastProvider({
       }
       setIsBusy(true);
       setFeedback(null);
+      pauseLocalPlaybackForCast();
       try {
         const result = await sonoraApi.castQueueToUpnpRenderer(targetId, {
           trackIds,
@@ -298,7 +311,7 @@ export function UpnpCastProvider({
         setIsBusy(false);
       }
     },
-    [activeRenderer?.id, openCastDrawer],
+    [activeRenderer?.id, openCastDrawer, pauseLocalPlaybackForCast],
   );
 
   const sendCommand = useCallback(

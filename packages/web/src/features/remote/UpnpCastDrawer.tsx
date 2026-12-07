@@ -112,11 +112,13 @@ export function UpnpCastDrawer({
   currentTrackId,
   currentTrackTitle,
   currentQueueTrackIds,
+  currentQueueIndex = 0,
   onOpenFullRemote,
 }: {
   currentTrackId: string | null;
   currentTrackTitle: string | null;
   currentQueueTrackIds: string[];
+  currentQueueIndex?: number | undefined;
   onOpenFullRemote: () => void;
 }) {
   const {
@@ -453,7 +455,18 @@ export function UpnpCastDrawer({
             <button
               type="button"
               disabled={isBusy}
-              onClick={() => void castQueue(currentQueueTrackIds, 0)}
+              onClick={() =>
+                void castQueue(
+                  currentQueueTrackIds,
+                  Math.max(
+                    0,
+                    Math.min(
+                      currentQueueIndex,
+                      currentQueueTrackIds.length - 1,
+                    ),
+                  ),
+                )
+              }
               style={{
                 minHeight: '42px',
                 padding: '8px 12px',
@@ -649,6 +662,11 @@ export function UpnpCastDrawer({
     }
   };
 
+  const handleDrawerHeaderTouchCancel = () => {
+    drawerSwipeRef.current = null;
+    setDrawerPullY(0);
+  };
+
   const drawerNode = (
     <div
       ref={dialogRef}
@@ -698,7 +716,7 @@ export function UpnpCastDrawer({
           onTouchStart={handleDrawerHeaderTouchStart}
           onTouchMove={handleDrawerHeaderTouchMove}
           onTouchEnd={handleDrawerHeaderTouchEnd}
-          onTouchCancel={handleDrawerHeaderTouchEnd}
+          onTouchCancel={handleDrawerHeaderTouchCancel}
           style={{
             flexShrink: 0,
             padding: '12px 16px 12px',

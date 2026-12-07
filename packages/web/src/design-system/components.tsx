@@ -726,6 +726,7 @@ export interface TrackRowProps {
   onPlay?: (() => void) | undefined;
   onToggleFavorite?: (() => void) | undefined;
   onAddToQueue?: (() => void) | undefined;
+  onPlayNext?: (() => void) | undefined;
   onOpenMenu?: (() => void) | undefined;
   menuLabel?: string | undefined;
   trailingSlot?: ReactNode | undefined;
@@ -752,6 +753,7 @@ export const TrackRow = memo(function TrackRow({
   onPlay,
   onToggleFavorite,
   onAddToQueue,
+  onPlayNext,
   onOpenMenu,
   menuLabel,
   trailingSlot,
@@ -774,6 +776,7 @@ export const TrackRow = memo(function TrackRow({
     });
 
   const [swipeOffsetX, setSwipeOffsetX] = useState(0);
+  const lastSwipeAtRef = useRef(0);
   const swipeTouchRef = useRef<{
     startX: number;
     startY: number;
@@ -787,6 +790,9 @@ export const TrackRow = memo(function TrackRow({
     if (action === 'off') return false;
     if (action === 'favorite') return Boolean(onToggleFavorite);
     if (action === 'playlist') return Boolean(onOpenMenu);
+    if (action === 'queue_next') {
+      return Boolean(onPlayNext || onAddToQueue || onOpenMenu);
+    }
     return Boolean(onAddToQueue || onOpenMenu);
   };
 
@@ -795,7 +801,15 @@ export const TrackRow = memo(function TrackRow({
       onToggleFavorite?.();
     } else if (action === 'playlist') {
       onOpenMenu?.();
-    } else if (action === 'queue_next' || action === 'queue_end') {
+    } else if (action === 'queue_next') {
+      if (onPlayNext) {
+        onPlayNext();
+      } else if (onAddToQueue) {
+        onAddToQueue();
+      } else {
+        onOpenMenu?.();
+      }
+    } else if (action === 'queue_end') {
       if (onAddToQueue) {
         onAddToQueue();
       } else {
@@ -866,11 +880,19 @@ export const TrackRow = memo(function TrackRow({
     const state = swipeTouchRef.current;
     swipeTouchRef.current = null;
     if (!state) return;
+    if (state.locked === 'horizontal' && Math.abs(state.offset) >= 12) {
+      lastSwipeAtRef.current = Date.now();
+    }
     if (Math.abs(state.offset) >= 56) {
       const action = state.offset > 0 ? state.rightAction : state.leftAction;
       triggerHapticFeedback(12);
       runSwipeAction(action);
     }
+    setSwipeOffsetX(0);
+  };
+
+  const handleTouchCancel = () => {
+    swipeTouchRef.current = null;
     setSwipeOffsetX(0);
   };
 
@@ -887,10 +909,17 @@ export const TrackRow = memo(function TrackRow({
 
   return (
     <li
+      data-track-row="true"
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
-      onTouchCancel={handleTouchEnd}
+      onTouchCancel={handleTouchCancel}
+      onClickCapture={(e) => {
+        if (Date.now() - lastSwipeAtRef.current < 350) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
       className={`relative overflow-hidden group rounded-xl transition-colors ${
         isPlaying
           ? 'bg-white/[0.08]'
@@ -1194,6 +1223,11 @@ export function Sheet({
     }
   };
 
+  const handleHeaderTouchCancel = () => {
+    sheetSwipeRef.current = null;
+    setSheetPullY(0);
+  };
+
   const sheetNode = (
     <div
       className="sn-sheet-backdrop"
@@ -1224,7 +1258,7 @@ export function Sheet({
           onTouchStart={handleHeaderTouchStart}
           onTouchMove={handleHeaderTouchMove}
           onTouchEnd={handleHeaderTouchEnd}
-          onTouchCancel={handleHeaderTouchEnd}
+          onTouchCancel={handleHeaderTouchCancel}
           className="sn-hairline-b shrink-0 flex flex-col gap-2 px-5 pt-2.5 pb-3.5 sm:px-7 sm:pt-4 sm:pb-4"
         >
           <span

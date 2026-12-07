@@ -805,4 +805,182 @@ describe('Web Audio Effect Presets & OfflineAudioContext DSP Engine', () => {
       }
     }
   });
+
+  it('keeps playbackSpeed active under DSP bypass, respects disableReplayGainGraph, and initializes masterGainNode at outputGainLinear', () => {
+    const bassBoost =
+      getBuiltInAudioPresetEntry('bass-boost').defaultDefinition;
+    const bypassedWithSpeed = resolveEffectiveGraphSpec(bassBoost, {
+      intensity: 1,
+      bypass: true,
+      masterVolume: 0.5,
+      playbackSpeed: 1.25,
+    });
+    expect(bypassedWithSpeed.bypassed).toBe(true);
+    expect(bypassedWithSpeed.playbackRate).toBeCloseTo(1.25, 3);
+    expect(bypassedWithSpeed.preservesPitch).toBe(true);
+
+    const originalWindow = globalThis.window;
+    let ctxCreations = 0;
+
+    const makeGain = () => {
+      const valueAssignments: number[] = [];
+      const targetCalls: number[] = [];
+      const node = {
+        valueAssignments,
+        targetCalls,
+        gain: {
+          _value: 1,
+          get value() {
+            return this._value;
+          },
+          set value(next: number) {
+            valueAssignments.push(next);
+            this._value = next;
+          },
+          setTargetAtTime: (target: number) => {
+            targetCalls.push(target);
+            node.gain._value = target;
+          },
+          cancelScheduledValues: () => {},
+        },
+        connect: () => {},
+        disconnect: () => {},
+      };
+      return node;
+    };
+
+    const createdGains: Array<ReturnType<typeof makeGain>> = [];
+
+    const fakeCtx = {
+      state: 'running',
+      currentTime: 0,
+      sampleRate: 44100,
+      destination: {},
+      resume: () => Promise.resolve(),
+      suspend: () => Promise.resolve(),
+      createGain: () => {
+        const g = makeGain();
+        createdGains.push(g);
+        return g;
+      },
+      createBiquadFilter: () => ({
+        type: 'peaking',
+        frequency: { value: 1000, setTargetAtTime: () => {} },
+        Q: { value: 1, setTargetAtTime: () => {} },
+        gain: { value: 0, setTargetAtTime: () => {} },
+        connect: () => {},
+        disconnect: () => {},
+      }),
+      createDelay: () => ({
+        delayTime: { value: 0, setTargetAtTime: () => {} },
+        connect: () => {},
+      }),
+      createConvolver: () => ({ buffer: null, connect: () => {} }),
+      createWaveShaper: () => ({
+        curve: null,
+        oversample: 'none',
+        connect: () => {},
+      }),
+      createDynamicsCompressor: () => ({
+        threshold: { value: 0, setTargetAtTime: () => {} },
+        knee: { value: 0, setTargetAtTime: () => {} },
+        ratio: { value: 1, setTargetAtTime: () => {} },
+        attack: { value: 0, setTargetAtTime: () => {} },
+        release: { value: 0, setTargetAtTime: () => {} },
+        connect: () => {},
+      }),
+      createStereoPanner: () => ({
+        pan: { value: 0, setTargetAtTime: () => {} },
+        connect: () => {},
+      }),
+      createAnalyser: () => ({
+        fftSize: 512,
+        frequencyBinCount: 256,
+        smoothingTimeConstant: 0.8,
+        connect: () => {},
+        getByteFrequencyData: () => {},
+        getFloatTimeDomainData: () => {},
+      }),
+      createBuffer: (_c: number, len: number) => {
+        const b = new Float32Array(len);
+        return { getChannelData: () => b };
+      },
+      createBufferSource: () => ({
+        buffer: null,
+        loop: false,
+        connect: () => {},
+        start: () => {},
+      }),
+      createOscillator: () => ({
+        type: 'sine',
+        frequency: { value: 0.25, setTargetAtTime: () => {} },
+        connect: () => {},
+        start: () => {},
+      }),
+      createMediaElementSource: () => ({ connect: () => {} }),
+    };
+
+    try {
+      (globalThis as { window?: unknown }).window = {
+        AudioContext: function SpyCtx() {
+          ctxCreations += 1;
+          return fakeCtx;
+        },
+      };
+
+      const offDef = getBuiltInAudioPresetEntry('off').defaultDefinition;
+      const deck = {
+        playbackRate: 1,
+        preservesPitch: true,
+      } as HTMLAudioElement;
+
+      const controller = new WebAudioEffectsController();
+      // iOS risk mode skips graph creation when only ReplayGain differs from 1
+      controller.applyPreset(
+        offDef,
+        {
+          intensity: 1,
+          bypass: false,
+          masterVolume: 0.35,
+          disableReplayGainGraph: true,
+          replayGain: {
+            enabled: true,
+            mode: 'track',
+            trackGainDb: -4,
+            trackPeak: 0.9,
+          },
+        },
+        [deck],
+      );
+      expect(ctxCreations).toBe(0);
+
+      // Enabling DSP initializes masterGainNode at resolved outputGainLinear (never 1.0 blast)
+      const resolvedSpec = controller.applyPreset(
+        bassBoost,
+        {
+          intensity: 1,
+          bypass: false,
+          masterVolume: 0.35,
+        },
+        [deck],
+      );
+      expect(ctxCreations).toBe(1);
+      expect(resolvedSpec.outputGainLinear).toBeGreaterThan(0.1);
+      expect(resolvedSpec.outputGainLinear).toBeLessThan(0.45);
+      expect(
+        createdGains.some(
+          (g) =>
+            g.valueAssignments[0] !== undefined &&
+            Math.abs(g.valueAssignments[0] - resolvedSpec.outputGainLinear) <
+              1e-6,
+        ),
+      ).toBe(true);
+    } finally {
+      if (originalWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = originalWindow;
+      }
+    }
+  });
 });

@@ -1084,6 +1084,12 @@ export function PlayHistoryView({
                   onToggleFavorite={() => {
                     onToggleFavoriteTrack(item.track.id);
                   }}
+                  onAddToQueue={() => {
+                    player.enqueue(item.track, metaByTrackId[item.track.id]);
+                  }}
+                  onPlayNext={() => {
+                    player.playNext(item.track, metaByTrackId[item.track.id]);
+                  }}
                   onOpenMenu={() => {
                     setActionTrack(item.track);
                   }}

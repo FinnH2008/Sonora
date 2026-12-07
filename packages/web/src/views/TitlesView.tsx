@@ -623,6 +623,9 @@ export function TitlesView({
                       onAddToQueue={() => {
                         player.enqueue(track, meta);
                       }}
+                      onPlayNext={() => {
+                        player.playNext(track, meta);
+                      }}
                       onOpenMenu={() => {
                         setActionTrack(track);
                       }}

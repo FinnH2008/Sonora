@@ -174,6 +174,7 @@ export const MiniPlayer = memo(function MiniPlayer({
     x: 0,
     y: 0,
   });
+  const lastSwipeAtRef = useRef(0);
   const miniSwipeRef = useRef<{
     startX: number;
     startY: number;
@@ -230,6 +231,9 @@ export const MiniPlayer = memo(function MiniPlayer({
     miniSwipeRef.current = null;
     setSwipeDelta({ x: 0, y: 0 });
     if (!state || !state.axis) return;
+    if (Math.abs(state.dx) >= 12 || Math.abs(state.dy) >= 12) {
+      lastSwipeAtRef.current = Date.now();
+    }
     const elapsed = Date.now() - state.startTime;
     if (state.axis === 'horizontal') {
       if (shouldTriggerSwipe(state.dx, elapsed, 44)) {
@@ -248,13 +252,24 @@ export const MiniPlayer = memo(function MiniPlayer({
     }
   };
 
+  const handleMiniTouchCancel = () => {
+    miniSwipeRef.current = null;
+    setSwipeDelta({ x: 0, y: 0 });
+  };
+
   return (
     <footer
       aria-label="Kompakt-Audioplayer"
       onTouchStart={handleMiniTouchStart}
       onTouchMove={handleMiniTouchMove}
       onTouchEnd={handleMiniTouchEnd}
-      onTouchCancel={handleMiniTouchEnd}
+      onTouchCancel={handleMiniTouchCancel}
+      onClickCapture={(e) => {
+        if (Date.now() - lastSwipeAtRef.current < 350) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
       style={
         swipeDelta.x !== 0 || swipeDelta.y !== 0
           ? {
