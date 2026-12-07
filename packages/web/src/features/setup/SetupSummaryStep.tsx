@@ -3,6 +3,7 @@ import {
   CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  LaptopIcon,
   SmartphoneIcon,
 } from '../../components/StudioIcons.js';
 import { Button } from '../../design-system/components.js';
@@ -45,7 +46,7 @@ export function SetupSummaryStep({
         Web-App direkt auf deinem Gerät installieren.
       </p>
 
-      <div className="rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] divide-y divide-[var(--sn-border-subtle)] text-xs">
+      <div className="rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-grouped)] divide-y divide-[var(--sn-border-subtle)] text-xs">
         <div className="px-4 py-3 flex items-center justify-between gap-3">
           <span className="sn-text-muted font-medium">Administrator</span>
           <span className="font-semibold sn-text-primary flex items-center gap-1.5">
@@ -73,21 +74,25 @@ export function SetupSummaryStep({
       </div>
 
       <div className="divide-y divide-[var(--sn-border-subtle)] border-y border-[var(--sn-border-subtle)] text-xs">
-        <div className="py-3 flex items-center justify-between gap-3">
+        <div className="py-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <span className="font-semibold sn-text-primary inline-flex items-center gap-2">
             <SmartphoneIcon className="w-3.5 h-3.5 text-brand shrink-0" />
             iPhone &amp; iPad (Safari)
           </span>
           <span className="sn-text-muted">Teilen → Zum Home-Bildschirm</span>
         </div>
-        <div className="py-3 flex items-center justify-between gap-3">
-          <span className="font-semibold sn-text-primary">
+        <div className="py-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <span className="font-semibold sn-text-primary inline-flex items-center gap-2">
+            <SmartphoneIcon className="w-3.5 h-3.5 text-brand shrink-0" />
             Android (Chrome)
           </span>
           <span className="sn-text-muted">Menü → App installieren</span>
         </div>
-        <div className="py-3 flex items-center justify-between gap-3">
-          <span className="font-semibold sn-text-primary">Mac &amp; PC</span>
+        <div className="py-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <span className="font-semibold sn-text-primary inline-flex items-center gap-2">
+            <LaptopIcon className="w-3.5 h-3.5 text-brand shrink-0" />
+            Mac &amp; PC
+          </span>
           <span className="sn-text-muted">
             Installations-Symbol in der Adressleiste
           </span>
@@ -108,7 +113,7 @@ export function SetupSummaryStep({
 
       <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--sn-border-subtle)]">
         <Button type="button" variant="ghost" onClick={onBack}>
-          <ChevronLeftIcon className="w-4 h-4 mr-1" />
+          <ChevronLeftIcon className="w-4 h-4 shrink-0" />
           Zurück
         </Button>
         <Button
@@ -119,7 +124,7 @@ export function SetupSummaryStep({
           }}
         >
           {isFinishing ? 'Öffne Studio…' : `${brandName} öffnen`}
-          <ChevronRightIcon className="w-4 h-4 ml-1" />
+          <ChevronRightIcon className="w-4 h-4 shrink-0" />
         </Button>
       </div>
     </div>

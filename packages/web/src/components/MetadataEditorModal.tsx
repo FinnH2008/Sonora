@@ -8,8 +8,17 @@ import type {
 import { useQueryClient } from '@tanstack/react-query';
 import { type ChangeEvent, type FormEvent, useEffect, useState } from 'react';
 import { bumpCoverCacheVersion, sonoraApi } from '../client.js';
-import { Button, Input, Sheet, useToast } from '../design-system/components.js';
-import { ShieldIcon } from './StudioIcons.js';
+import {
+  Button,
+  Disclosure,
+  IconButton,
+  Input,
+  Select,
+  Sheet,
+  Switch,
+  useToast,
+} from '../design-system/components.js';
+import { LockIcon, ShieldIcon, UnlockIcon } from './StudioIcons.js';
 
 export type MetadataEditorTarget =
   | {
@@ -85,6 +94,8 @@ export function MetadataEditorModal({
   const [artistBio, setArtistBio] = useState('');
 
   // Custom Artwork & Interactive Online Metadata Search
+  const [artworkOpen, setArtworkOpen] = useState(false);
+  const [onlineSearchOpen, setOnlineSearchOpen] = useState(false);
   const [artworkUrlInput, setArtworkUrlInput] = useState('');
   const [isUploadingArtwork, setIsUploadingArtwork] = useState(false);
   const [onlineQuery, setOnlineQuery] = useState('');
@@ -95,6 +106,8 @@ export function MetadataEditorModal({
 
   useEffect(() => {
     if (!target) return;
+    setArtworkOpen(false);
+    setOnlineSearchOpen(false);
     setArtworkUrlInput('');
     setOnlineCandidates([]);
     if (target.kind === 'track') {
@@ -158,21 +171,21 @@ export function MetadataEditorModal({
   const renderLockButton = (field: string, label: string) => {
     const isLocked = lockedFields.has(field);
     return (
-      <button
-        type="button"
-        aria-pressed={isLocked}
-        aria-label={`Feld ${label} gegen Überschreiben beim Scan ${isLocked ? 'entsperren' : 'sperren'}`}
+      <IconButton
+        variant={isLocked ? 'surface' : 'ghost'}
+        active={isLocked}
+        label={`Feld ${label} gegen Überschreiben beim Scan ${isLocked ? 'entsperren' : 'sperren'}`}
         onClick={() => {
           toggleFieldLock(field);
         }}
-        className={`shrink-0 min-h-9 rounded-xl border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
-          isLocked
-            ? 'border-brand/50 bg-brand/15 text-brand'
-            : 'border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] text-[var(--sn-text-muted)] hover:text-[var(--sn-text-primary)]'
-        }`}
+        className="w-8 h-8 shrink-0"
       >
-        {isLocked ? 'Gesperrt' : 'Scan-offen'}
-      </button>
+        {isLocked ? (
+          <LockIcon className="w-3.5 h-3.5 text-brand" />
+        ) : (
+          <UnlockIcon className="w-3.5 h-3.5" />
+        )}
+      </IconButton>
     );
   };
 
@@ -297,21 +310,6 @@ export function MetadataEditorModal({
       title={modalTitle}
     >
       <form onSubmit={handleSubmit} className="space-y-4">
-        {/* Read-Only Safe (:ro) Badge */}
-        <div className="flex items-start gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-xs">
-          <ShieldIcon className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-          <div className="space-y-0.5">
-            <p className="font-bold text-[var(--sn-text-primary)]">
-              Datenbank-Overlay (:ro-sicher)
-            </p>
-            <p className="text-[11px] text-[var(--sn-text-secondary)]">
-              Änderungen werden in der Sonora-Datenbank gespeichert, ohne
-              Audiodateien in <code className="font-mono">/music</code> zu
-              verändern. Gesperrte Felder bleiben bei künftigen Scans erhalten.
-            </p>
-          </div>
-        </div>
-
         {target.kind === 'track' ? (
           <div className="space-y-3.5">
             <Input
@@ -428,51 +426,35 @@ export function MetadataEditorModal({
                 }}
                 rightSlot={renderLockButton('releaseYear', 'Erscheinungsjahr')}
               />
-              <div className="flex flex-col gap-1.5">
-                <label className="sn-text-secondary text-sm font-medium">
-                  Veröffentlichungstyp
-                </label>
-                <div className="flex items-center gap-2">
-                  <select
-                    aria-label="Veröffentlichungstyp"
-                    value={albumReleaseType}
-                    onChange={(e) => {
-                      setAlbumReleaseType(e.target.value as AlbumReleaseType);
-                      setLockedFields((prev) =>
-                        new Set(prev).add('releaseType'),
-                      );
-                    }}
-                    className="sn-input flex-1"
-                  >
-                    {RELEASE_TYPE_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                  {renderLockButton('releaseType', 'Veröffentlichungstyp')}
-                </div>
+              <Select
+                label="Veröffentlichungstyp"
+                value={albumReleaseType}
+                onChange={(e) => {
+                  setAlbumReleaseType(e.target.value as AlbumReleaseType);
+                  setLockedFields((prev) => new Set(prev).add('releaseType'));
+                }}
+                rightSlot={renderLockButton(
+                  'releaseType',
+                  'Veröffentlichungstyp',
+                )}
+                options={RELEASE_TYPE_OPTIONS}
+              />
+            </div>
+            <div className="sn-settings-group">
+              <div className="sn-settings-row">
+                <Switch
+                  checked={albumIsCompilation}
+                  onChange={(checked) => {
+                    setAlbumIsCompilation(checked);
+                    setLockedFields((prev) =>
+                      new Set(prev).add('isCompilation'),
+                    );
+                  }}
+                  label="Sampler / Compilation verschiedener Künstler"
+                  description="Gruppiert Titel unter einem gemeinsamen Sampler-Album"
+                />
               </div>
             </div>
-            <label className="flex items-center justify-between gap-3 rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] px-3.5 py-2.5 cursor-pointer">
-              <div>
-                <p className="text-xs font-bold text-[var(--sn-text-primary)]">
-                  Sampler / Compilation verschiedener Künstler
-                </p>
-                <p className="text-[11px] text-[var(--sn-text-muted)]">
-                  Gruppiert Titel unter einem gemeinsamen Sampler-Album
-                </p>
-              </div>
-              <input
-                type="checkbox"
-                checked={albumIsCompilation}
-                onChange={(e) => {
-                  setAlbumIsCompilation(e.target.checked);
-                  setLockedFields((prev) => new Set(prev).add('isCompilation'));
-                }}
-                className="h-4 w-4 accent-[var(--sn-accent)]"
-              />
-            </label>
           </div>
         ) : (
           <div className="space-y-3.5">
@@ -522,49 +504,112 @@ export function MetadataEditorModal({
 
         {/* Custom Cover / Artist Portrait Upload (Album & Artist) */}
         {(target.kind === 'album' || target.kind === 'artist') && (
-          <div className="rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-bold text-[var(--sn-text-primary)]">
-                {target.kind === 'album'
-                  ? 'Eigenes Album-Cover (JPEG/PNG/WebP)'
-                  : 'Eigenes Künstlerfoto (JPEG/PNG/WebP)'}
-              </p>
-              <span className="text-[11px] text-[var(--sn-text-muted)]">
-                Wird automatisch gesperrt
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="sn-btn sn-btn-secondary text-xs cursor-pointer">
-                <span>
-                  {isUploadingArtwork ? 'Lade hoch…' : 'Bilddatei wählen'}
-                </span>
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  disabled={isUploadingArtwork}
-                  className="sr-only"
-                  onChange={(e: ChangeEvent<HTMLInputElement>) => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
-                    if (file.size > 8 * 1024 * 1024) {
-                      pushToast('Bild darf maximal 8 MB groß sein', 'danger');
-                      return;
-                    }
-                    const reader = new FileReader();
-                    reader.onload = () => {
-                      const dataUrl =
-                        typeof reader.result === 'string'
-                          ? reader.result
-                          : null;
-                      if (!dataUrl) return;
+          <Disclosure
+            title={
+              target.kind === 'album'
+                ? 'Eigenes Album-Cover'
+                : 'Eigenes Künstlerfoto'
+            }
+            summary="JPEG/PNG/WebP oder Bild-URL · Wird automatisch gesperrt"
+            open={artworkOpen}
+            onOpenChange={setArtworkOpen}
+          >
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="sn-btn sn-btn-secondary text-xs cursor-pointer">
+                  <span>
+                    {isUploadingArtwork ? 'Lade hoch…' : 'Bilddatei wählen'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={isUploadingArtwork}
+                    className="sr-only"
+                    onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      if (file.size > 8 * 1024 * 1024) {
+                        pushToast('Bild darf maximal 8 MB groß sein', 'danger');
+                        return;
+                      }
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        const dataUrl =
+                          typeof reader.result === 'string'
+                            ? reader.result
+                            : null;
+                        if (!dataUrl) return;
+                        setIsUploadingArtwork(true);
+                        const req =
+                          target.kind === 'album'
+                            ? sonoraApi.uploadAlbumArtwork(target.album.id, {
+                                imageDataUrl: dataUrl,
+                              })
+                            : sonoraApi.uploadArtistArtwork(target.artist.id, {
+                                imageDataUrl: dataUrl,
+                              });
+                        void req
+                          .then(() => {
+                            bumpCoverCacheVersion(
+                              target.kind === 'album'
+                                ? target.album.id
+                                : target.artist.id,
+                            );
+                            setLockedFields((prev) =>
+                              new Set(prev).add(
+                                target.kind === 'album'
+                                  ? 'coverArtPath'
+                                  : 'imagePath',
+                              ),
+                            );
+                            void queryClient.invalidateQueries({
+                              queryKey: ['catalog'],
+                            });
+                            pushToast(
+                              'Bild gespeichert und gegen Überschreiben gesperrt',
+                              'success',
+                            );
+                            onSaved?.();
+                          })
+                          .catch((err: unknown) => {
+                            pushToast(
+                              err instanceof Error
+                                ? err.message
+                                : 'Bild-Upload fehlgeschlagen',
+                              'danger',
+                            );
+                          })
+                          .finally(() => {
+                            setIsUploadingArtwork(false);
+                          });
+                      };
+                      reader.readAsDataURL(file);
+                    }}
+                  />
+                </label>
+                <div className="flex flex-1 min-w-[180px] gap-1.5">
+                  <input
+                    type="url"
+                    value={artworkUrlInput}
+                    onChange={(e) => setArtworkUrlInput(e.target.value)}
+                    placeholder="https://… Bild-URL einfügen"
+                    className="sn-input flex-1 text-base sm:text-xs"
+                  />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={isUploadingArtwork || !artworkUrlInput.trim()}
+                    onClick={() => {
+                      const url = artworkUrlInput.trim();
+                      if (!url) return;
                       setIsUploadingArtwork(true);
                       const req =
                         target.kind === 'album'
                           ? sonoraApi.uploadAlbumArtwork(target.album.id, {
-                              imageDataUrl: dataUrl,
+                              imageUrl: url,
                             })
                           : sonoraApi.uploadArtistArtwork(target.artist.id, {
-                              imageDataUrl: dataUrl,
+                              imageUrl: url,
                             });
                       void req
                         .then(() => {
@@ -573,6 +618,7 @@ export function MetadataEditorModal({
                               ? target.album.id
                               : target.artist.id,
                           );
+                          setArtworkUrlInput('');
                           setLockedFields((prev) =>
                             new Set(prev).add(
                               target.kind === 'album'
@@ -583,307 +629,261 @@ export function MetadataEditorModal({
                           void queryClient.invalidateQueries({
                             queryKey: ['catalog'],
                           });
-                          pushToast(
-                            'Bild gespeichert und gegen Überschreiben gesperrt',
-                            'success',
-                          );
+                          pushToast('Bild von URL übernommen', 'success');
                           onSaved?.();
                         })
                         .catch((err: unknown) => {
                           pushToast(
                             err instanceof Error
                               ? err.message
-                              : 'Bild-Upload fehlgeschlagen',
+                              : 'Bild konnte nicht geladen werden',
                             'danger',
                           );
                         })
                         .finally(() => {
                           setIsUploadingArtwork(false);
                         });
-                    };
-                    reader.readAsDataURL(file);
-                  }}
-                />
-              </label>
-              <div className="flex flex-1 min-w-[180px] gap-1.5">
-                <input
-                  type="url"
-                  value={artworkUrlInput}
-                  onChange={(e) => setArtworkUrlInput(e.target.value)}
-                  placeholder="https://… Bild-URL einfügen"
-                  className="sn-input flex-1 text-base sm:text-xs"
-                />
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={isUploadingArtwork || !artworkUrlInput.trim()}
-                  onClick={() => {
-                    const url = artworkUrlInput.trim();
-                    if (!url) return;
-                    setIsUploadingArtwork(true);
-                    const req =
-                      target.kind === 'album'
-                        ? sonoraApi.uploadAlbumArtwork(target.album.id, {
-                            imageUrl: url,
-                          })
-                        : sonoraApi.uploadArtistArtwork(target.artist.id, {
-                            imageUrl: url,
-                          });
-                    void req
-                      .then(() => {
-                        bumpCoverCacheVersion(
-                          target.kind === 'album'
-                            ? target.album.id
-                            : target.artist.id,
-                        );
-                        setArtworkUrlInput('');
-                        setLockedFields((prev) =>
-                          new Set(prev).add(
-                            target.kind === 'album'
-                              ? 'coverArtPath'
-                              : 'imagePath',
-                          ),
-                        );
-                        void queryClient.invalidateQueries({
-                          queryKey: ['catalog'],
-                        });
-                        pushToast('Bild von URL übernommen', 'success');
-                        onSaved?.();
-                      })
-                      .catch((err: unknown) => {
-                        pushToast(
-                          err instanceof Error
-                            ? err.message
-                            : 'Bild konnte nicht geladen werden',
-                          'danger',
-                        );
-                      })
-                      .finally(() => {
-                        setIsUploadingArtwork(false);
-                      });
-                  }}
-                >
-                  Übernehmen
-                </Button>
+                    }}
+                  >
+                    Übernehmen
+                  </Button>
+                </div>
               </div>
             </div>
-          </div>
+          </Disclosure>
         )}
 
         {/* Interactive Online Metadata Search (MusicBrainz + Cover Art Archive) */}
-        <div className="rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] p-3.5 space-y-2.5">
-          <p className="text-xs font-bold text-[var(--sn-text-primary)]">
-            Metadaten online suchen (MusicBrainz)
-          </p>
-          <div className="flex gap-2">
-            <input
-              type="text"
-              value={onlineQuery}
-              onChange={(e) => setOnlineQuery(e.target.value)}
-              placeholder={
-                target.kind === 'artist'
-                  ? 'Künstlername suchen…'
-                  : 'Albumtitel suchen…'
-              }
-              className="sn-input flex-1 text-base sm:text-xs"
-            />
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={isSearchingOnline || !onlineQuery.trim()}
-              onClick={() => {
-                setIsSearchingOnline(true);
-                void sonoraApi
-                  .searchOnlineMetadata({
-                    kind: target.kind === 'artist' ? 'artist' : 'album',
-                    query: onlineQuery.trim(),
-                    limit: 6,
-                  })
-                  .then((res) => {
-                    setOnlineCandidates(res.candidates);
-                    if (res.candidates.length === 0) {
+        <Disclosure
+          title="Metadaten online suchen (MusicBrainz)"
+          summary={
+            onlineCandidates.length > 0
+              ? `${String(onlineCandidates.length)} Treffer`
+              : 'MusicBrainz & Cover Art Archive'
+          }
+          open={onlineSearchOpen}
+          onOpenChange={setOnlineSearchOpen}
+        >
+          <div className="space-y-2.5">
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={onlineQuery}
+                onChange={(e) => setOnlineQuery(e.target.value)}
+                placeholder={
+                  target.kind === 'artist'
+                    ? 'Künstlername suchen…'
+                    : 'Albumtitel suchen…'
+                }
+                className="sn-input flex-1 text-base sm:text-xs"
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={isSearchingOnline || !onlineQuery.trim()}
+                onClick={() => {
+                  setIsSearchingOnline(true);
+                  void sonoraApi
+                    .searchOnlineMetadata({
+                      kind: target.kind === 'artist' ? 'artist' : 'album',
+                      query: onlineQuery.trim(),
+                      limit: 6,
+                    })
+                    .then((res) => {
+                      setOnlineCandidates(res.candidates);
+                      if (res.candidates.length === 0) {
+                        pushToast(
+                          'Keine Treffer auf MusicBrainz gefunden',
+                          'info',
+                        );
+                      }
+                    })
+                    .catch((err: unknown) => {
                       pushToast(
-                        'Keine Treffer auf MusicBrainz gefunden',
-                        'info',
+                        err instanceof Error
+                          ? err.message
+                          : 'Online-Suche fehlgeschlagen',
+                        'danger',
                       );
-                    }
-                  })
-                  .catch((err: unknown) => {
-                    pushToast(
-                      err instanceof Error
-                        ? err.message
-                        : 'Online-Suche fehlgeschlagen',
-                      'danger',
-                    );
-                  })
-                  .finally(() => {
-                    setIsSearchingOnline(false);
-                  });
-              }}
-            >
-              {isSearchingOnline ? 'Suche…' : 'Online suchen'}
-            </Button>
-          </div>
+                    })
+                    .finally(() => {
+                      setIsSearchingOnline(false);
+                    });
+                }}
+              >
+                {isSearchingOnline ? 'Suche…' : 'Online suchen'}
+              </Button>
+            </div>
 
-          {onlineCandidates.length > 0 && (
-            <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-              {onlineCandidates.map((cand) =>
-                cand.kind === 'album' ? (
-                  <div
-                    key={cand.mbid}
-                    className="flex items-center justify-between gap-2.5 rounded-xl border border-[var(--sn-border-subtle)] p-2 bg-[var(--sn-bg-canvas)]"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      {cand.coverPreviewUrl && (
-                        <img
-                          src={cand.coverPreviewUrl}
-                          alt=""
-                          className="w-10 h-10 rounded-lg object-cover shrink-0 bg-[var(--sn-bg-surface)]"
-                          onError={(e) => {
-                            e.currentTarget.style.display = 'none';
+            {onlineCandidates.length > 0 && (
+              <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                {onlineCandidates.map((cand) =>
+                  cand.kind === 'album' ? (
+                    <div
+                      key={cand.mbid}
+                      className="flex items-center justify-between gap-2.5 rounded-xl border border-[var(--sn-border-subtle)] p-2 bg-[var(--sn-bg-canvas)]"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {cand.coverPreviewUrl && (
+                          <img
+                            src={cand.coverPreviewUrl}
+                            alt=""
+                            className="w-10 h-10 rounded-lg object-cover shrink-0 bg-[var(--sn-bg-surface)]"
+                            onError={(e) => {
+                              e.currentTarget.style.display = 'none';
+                            }}
+                          />
+                        )}
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold truncate text-[var(--sn-text-primary)]">
+                            {cand.title}
+                          </p>
+                          <p className="text-[11px] truncate text-[var(--sn-text-muted)]">
+                            {[
+                              cand.artistName,
+                              cand.releaseYear
+                                ? String(cand.releaseYear)
+                                : null,
+                              cand.country,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          onClick={() => {
+                            if (target.kind === 'album') {
+                              setAlbumTitle(cand.title);
+                              if (cand.releaseYear) {
+                                setAlbumYearStr(String(cand.releaseYear));
+                              }
+                              if (cand.releaseType) {
+                                setAlbumReleaseType(cand.releaseType);
+                              }
+                              setLockedFields((prev) => {
+                                const next = new Set(prev);
+                                next.add('title');
+                                if (cand.releaseYear) next.add('releaseYear');
+                                if (cand.releaseType) next.add('releaseType');
+                                return next;
+                              });
+                            } else if (target.kind === 'track') {
+                              setTrackAlbumTitle(cand.title);
+                              if (cand.artistName) {
+                                setTrackArtistName(cand.artistName);
+                              }
+                              if (cand.releaseYear) {
+                                setTrackYearStr(String(cand.releaseYear));
+                              }
+                            }
+                            pushToast(
+                              'Felder übernommen — jetzt „Metadaten speichern“ klicken',
+                              'success',
+                            );
                           }}
-                        />
-                      )}
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold truncate text-[var(--sn-text-primary)]">
-                          {cand.title}
-                        </p>
-                        <p className="text-[11px] truncate text-[var(--sn-text-muted)]">
-                          {[
-                            cand.artistName,
-                            cand.releaseYear ? String(cand.releaseYear) : null,
-                            cand.country,
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </p>
+                        >
+                          Daten
+                        </Button>
+                        {target.kind === 'album' && cand.coverPreviewUrl && (
+                          <Button
+                            type="button"
+                            variant="primary"
+                            disabled={isUploadingArtwork}
+                            onClick={() => {
+                              if (!cand.coverPreviewUrl) return;
+                              setIsUploadingArtwork(true);
+                              void sonoraApi
+                                .uploadAlbumArtwork(target.album.id, {
+                                  imageUrl: cand.coverPreviewUrl.replace(
+                                    '/front-250',
+                                    '/front-500',
+                                  ),
+                                })
+                                .then(() => {
+                                  bumpCoverCacheVersion(target.album.id);
+                                  setLockedFields((prev) =>
+                                    new Set(prev).add('coverArtPath'),
+                                  );
+                                  void queryClient.invalidateQueries({
+                                    queryKey: ['catalog'],
+                                  });
+                                  pushToast(
+                                    'Cover aus Cover Art Archive übernommen',
+                                    'success',
+                                  );
+                                  onSaved?.();
+                                })
+                                .catch(() => {
+                                  pushToast(
+                                    'Für dieses Release liegt kein Cover im Cover Art Archive vor',
+                                    'danger',
+                                  );
+                                })
+                                .finally(() => {
+                                  setIsUploadingArtwork(false);
+                                });
+                            }}
+                          >
+                            Cover
+                          </Button>
+                        )}
                       </div>
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
+                  ) : (
+                    <div
+                      key={cand.mbid}
+                      className="flex items-center justify-between gap-2.5 rounded-xl border border-[var(--sn-border-subtle)] p-2 bg-[var(--sn-bg-canvas)]"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold truncate text-[var(--sn-text-primary)]">
+                          {cand.name}
+                        </p>
+                        <p className="text-[11px] truncate text-[var(--sn-text-muted)]">
+                          {[cand.disambiguation, cand.country]
+                            .filter(Boolean)
+                            .join(' · ') || 'MusicBrainz Künstler'}
+                        </p>
+                      </div>
                       <Button
                         type="button"
                         variant="secondary"
                         onClick={() => {
-                          if (target.kind === 'album') {
-                            setAlbumTitle(cand.title);
-                            if (cand.releaseYear) {
-                              setAlbumYearStr(String(cand.releaseYear));
-                            }
-                            if (cand.releaseType) {
-                              setAlbumReleaseType(cand.releaseType);
-                            }
-                            setLockedFields((prev) => {
-                              const next = new Set(prev);
-                              next.add('title');
-                              if (cand.releaseYear) next.add('releaseYear');
-                              if (cand.releaseType) next.add('releaseType');
-                              return next;
-                            });
-                          } else if (target.kind === 'track') {
-                            setTrackAlbumTitle(cand.title);
-                            if (cand.artistName) {
-                              setTrackArtistName(cand.artistName);
-                            }
-                            if (cand.releaseYear) {
-                              setTrackYearStr(String(cand.releaseYear));
-                            }
-                          }
+                          setArtistName(cand.name);
+                          if (cand.sortName) setArtistSortName(cand.sortName);
+                          if (cand.bio) setArtistBio(cand.bio);
+                          setLockedFields((prev) => {
+                            const next = new Set(prev);
+                            next.add('name');
+                            if (cand.sortName) next.add('sortName');
+                            if (cand.bio) next.add('bio');
+                            return next;
+                          });
                           pushToast(
-                            'Felder übernommen — jetzt „Metadaten speichern“ klicken',
+                            'Künstlerdaten übernommen — jetzt „Metadaten speichern“ klicken',
                             'success',
                           );
                         }}
                       >
-                        Daten
+                        Übernehmen
                       </Button>
-                      {target.kind === 'album' && cand.coverPreviewUrl && (
-                        <Button
-                          type="button"
-                          variant="primary"
-                          disabled={isUploadingArtwork}
-                          onClick={() => {
-                            if (!cand.coverPreviewUrl) return;
-                            setIsUploadingArtwork(true);
-                            void sonoraApi
-                              .uploadAlbumArtwork(target.album.id, {
-                                imageUrl: cand.coverPreviewUrl.replace(
-                                  '/front-250',
-                                  '/front-500',
-                                ),
-                              })
-                              .then(() => {
-                                bumpCoverCacheVersion(target.album.id);
-                                setLockedFields((prev) =>
-                                  new Set(prev).add('coverArtPath'),
-                                );
-                                void queryClient.invalidateQueries({
-                                  queryKey: ['catalog'],
-                                });
-                                pushToast(
-                                  'Cover aus Cover Art Archive übernommen',
-                                  'success',
-                                );
-                                onSaved?.();
-                              })
-                              .catch(() => {
-                                pushToast(
-                                  'Für dieses Release liegt kein Cover im Cover Art Archive vor',
-                                  'danger',
-                                );
-                              })
-                              .finally(() => {
-                                setIsUploadingArtwork(false);
-                              });
-                          }}
-                        >
-                          Cover
-                        </Button>
-                      )}
                     </div>
-                  </div>
-                ) : (
-                  <div
-                    key={cand.mbid}
-                    className="flex items-center justify-between gap-2.5 rounded-xl border border-[var(--sn-border-subtle)] p-2 bg-[var(--sn-bg-canvas)]"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold truncate text-[var(--sn-text-primary)]">
-                        {cand.name}
-                      </p>
-                      <p className="text-[11px] truncate text-[var(--sn-text-muted)]">
-                        {[cand.disambiguation, cand.country]
-                          .filter(Boolean)
-                          .join(' · ') || 'MusicBrainz Künstler'}
-                      </p>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      onClick={() => {
-                        setArtistName(cand.name);
-                        if (cand.sortName) setArtistSortName(cand.sortName);
-                        if (cand.bio) setArtistBio(cand.bio);
-                        setLockedFields((prev) => {
-                          const next = new Set(prev);
-                          next.add('name');
-                          if (cand.sortName) next.add('sortName');
-                          if (cand.bio) next.add('bio');
-                          return next;
-                        });
-                        pushToast(
-                          'Künstlerdaten übernommen — jetzt „Metadaten speichern“ klicken',
-                          'success',
-                        );
-                      }}
-                    >
-                      Übernehmen
-                    </Button>
-                  </div>
-                ),
-              )}
-            </div>
-          )}
-        </div>
+                  ),
+                )}
+              </div>
+            )}
+          </div>
+        </Disclosure>
+
+        <p className="flex items-center gap-2 text-xs text-studio-muted pt-1">
+          <ShieldIcon className="w-4 h-4 text-[var(--sn-success)] shrink-0" />
+          <span>
+            :ro-sicher — Änderungen bleiben nur in der Sonora-Datenbank.
+          </span>
+        </p>
 
         <div className="flex flex-wrap items-center justify-end gap-2.5 pt-3 border-t border-[var(--sn-border-subtle)]">
           <Button variant="secondary" disabled={isSaving} onClick={onClose}>

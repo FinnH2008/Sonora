@@ -7,6 +7,7 @@ import {
   type KeyboardEvent,
   memo,
   type ReactNode,
+  type SelectHTMLAttributes,
   type TouchEvent,
   useCallback,
   useContext,
@@ -19,6 +20,7 @@ import {
 import { createPortal } from 'react-dom';
 import {
   ChevronDownIcon,
+  ChevronRightIcon,
   CloseIcon,
   HeartIcon,
   MoreHorizontalIcon,
@@ -226,6 +228,7 @@ export function Slider({
   const safeValue = clampSliderValue(value, min, max);
   const resolvedTrailing = trailingLabel ?? valueLabel;
   const resolvedValueText = valueText ?? ariaValueText;
+  const pct = max > min ? ((safeValue - min) / (max - min)) * 100 : 0;
 
   return (
     <div className="flex w-full items-center gap-3">
@@ -248,6 +251,9 @@ export function Slider({
         value={safeValue}
         onChange={(e) => {
           onChange(clampSliderValue(Number(e.target.value), min, max));
+        }}
+        style={{
+          ['--sn-slider-pct' as string]: `${pct.toFixed(2)}%`,
         }}
         className="sn-slider flex-1"
       />
@@ -719,6 +725,9 @@ export interface TrackRowProps {
   bitrateKbps?: number | null | undefined;
   showInlineQualityBadge?: boolean | undefined;
   showFormatChip?: boolean | undefined;
+  variant?: 'default' | 'album' | undefined;
+  subtitleSlot?: ReactNode | undefined;
+  badgeSlot?: ReactNode | undefined;
   durationSeconds: number;
   tint?: ArtworkTintId | undefined;
   isPlaying?: boolean | undefined;
@@ -737,7 +746,7 @@ export const TrackRow = memo(function TrackRow({
   index,
   title,
   artist,
-  album = 'Studio-Master',
+  album,
   coverSrc,
   codec,
   isHiRes,
@@ -746,6 +755,9 @@ export const TrackRow = memo(function TrackRow({
   bitrateKbps,
   showInlineQualityBadge = false,
   showFormatChip = false,
+  variant = 'default',
+  subtitleSlot,
+  badgeSlot,
   durationSeconds,
   tint = 'amber',
   isPlaying = false,
@@ -759,6 +771,7 @@ export const TrackRow = memo(function TrackRow({
   trailingSlot,
   className = '',
 }: TrackRowProps) {
+  const isAlbumVariant = variant === 'album';
   const resolvedNum = index ?? 1;
   const resolvedQualityChip =
     showFormatChip && codec
@@ -922,7 +935,7 @@ export const TrackRow = memo(function TrackRow({
       }}
       className={`relative overflow-hidden group rounded-xl transition-colors ${
         isPlaying
-          ? 'bg-white/[0.08]'
+          ? 'bg-[var(--sn-accent-soft)]'
           : 'hover:bg-white/[0.05] even:bg-white/[0.015]'
       } ${className}`.trim()}
     >
@@ -952,8 +965,19 @@ export const TrackRow = memo(function TrackRow({
               : undefined,
         }}
       >
-        <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
-          <span className="sn-tabular hidden sm:inline-block w-6 shrink-0 text-center text-xs text-studio-muted">
+        <button
+          type="button"
+          onClick={onPlay}
+          aria-label={isPlaying ? `${title} pausieren` : `${title} abspielen`}
+          className="sn-row-btn flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 sm:gap-3 rounded-lg py-0.5 text-left"
+        >
+          <span
+            className={`sn-tabular w-6 shrink-0 text-center text-xs text-studio-muted ${
+              isAlbumVariant
+                ? 'inline-block align-middle'
+                : 'hidden sm:inline-block align-middle'
+            }`}
+          >
             {isPlaying ? (
               <span
                 className="inline-flex h-3 items-end gap-0.5"
@@ -978,49 +1002,59 @@ export const TrackRow = memo(function TrackRow({
             )}
           </span>
 
-          <button
-            type="button"
-            onClick={onPlay}
-            aria-label={isPlaying ? `${title} pausieren` : `${title} abspielen`}
-            className="sn-row-btn flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 sm:gap-3 rounded-lg py-0.5 text-left"
-          >
+          {!isAlbumVariant ? (
             <Cover
-              title={album}
+              title={album ?? title}
               subtitle={artist}
               src={coverSrc ?? null}
               tint={tint}
               size="sm"
             />
-            <div className="min-w-0 flex-1 grid grid-cols-1 sm:grid-cols-[1.5fr_1fr_1fr] items-center gap-0.5 sm:gap-2">
-              <div className="min-w-0 flex items-center gap-1.5 sm:gap-2">
-                <p
-                  className={`truncate font-medium transition-colors ${
-                    isPlaying
-                      ? 'text-brand font-semibold'
-                      : 'text-[var(--sn-text-primary)]'
-                  }`}
-                >
-                  {title}
-                </p>
-                {showInlineQualityBadge && resolvedHiRes ? (
-                  <HiResBadge
-                    active={isPlaying}
-                    label={isPlaying ? 'HI-RES AKTIV' : 'HI-RES'}
-                    detail={
-                      codec ? `Hi-Res Lossless (${codec})` : 'Hi-Res Lossless'
-                    }
-                  />
-                ) : null}
-              </div>
-              <p className="truncate text-studio-muted text-xs sm:text-[13px]">
-                {artist}
+          ) : null}
+
+          <div
+            className={`min-w-0 flex-1 grid grid-cols-1 items-center gap-0.5 sm:gap-2 ${
+              isAlbumVariant
+                ? 'sm:grid-cols-[1.6fr_1fr]'
+                : 'sm:grid-cols-[1.5fr_1fr_1fr]'
+            }`}
+          >
+            <div className="min-w-0 flex items-center gap-1.5 sm:gap-2">
+              <p
+                className={`truncate font-medium transition-colors ${
+                  isPlaying
+                    ? 'text-brand font-semibold'
+                    : 'text-[var(--sn-text-primary)]'
+                }`}
+              >
+                {title}
               </p>
-              <p className="hidden truncate text-studio-muted sm:block">
-                {album}
-              </p>
+              {badgeSlot}
+              {showInlineQualityBadge && resolvedHiRes ? (
+                <HiResBadge
+                  active={isPlaying}
+                  label={isPlaying ? 'HI-RES AKTIV' : 'HI-RES'}
+                  detail={
+                    codec ? `Hi-Res Lossless (${codec})` : 'Hi-Res Lossless'
+                  }
+                />
+              ) : null}
             </div>
-          </button>
-        </div>
+            <p className="truncate text-studio-muted text-xs sm:text-[13px]">
+              {artist}
+              {subtitleSlot ? (
+                <span className="ml-1.5 text-[11px] sn-text-muted sm:hidden">
+                  {subtitleSlot}
+                </span>
+              ) : null}
+            </p>
+            {!isAlbumVariant ? (
+              <p className="hidden truncate text-studio-muted sm:block">
+                {album ?? '—'}
+              </p>
+            ) : null}
+          </div>
+        </button>
 
         <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
           {resolvedQualityChip ? (
@@ -1034,22 +1068,25 @@ export const TrackRow = memo(function TrackRow({
           ) : null}
 
           {onToggleFavorite ? (
-            <IconButton
-              label={
+            <button
+              type="button"
+              aria-label={
                 isFavorite
                   ? `${title} aus Favoriten entfernen`
                   : `${title} favorisieren`
               }
-              active={isFavorite}
+              aria-pressed={isFavorite}
               onClick={onToggleFavorite}
-              className={`${onOpenMenu ? 'hidden sm:inline-flex ' : ''}${
+              className={`sn-icon-btn sn-icon-btn-ghost ${
+                onOpenMenu ? 'hidden sm:inline-flex ' : ''
+              }${
                 isFavorite
-                  ? 'text-brand'
+                  ? 'text-brand hover:bg-brand/10'
                   : 'sn-hover-reveal text-studio-muted opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
               }`}
             >
               <HeartIcon filled={isFavorite} className="w-4 h-4" />
-            </IconButton>
+            </button>
           ) : null}
 
           <span className="sn-tabular w-9 sm:w-11 text-right text-[11px] sm:text-xs text-studio-muted">
@@ -1252,7 +1289,7 @@ export function Sheet({
               }
             : undefined
         }
-        className="sn-sheet flex flex-col overflow-hidden focus:outline-none"
+        className="sn-sheet sn-dialog-enter flex flex-col overflow-hidden focus:outline-none"
       >
         <div
           onTouchStart={handleHeaderTouchStart}
@@ -1337,18 +1374,18 @@ function ToastViewport({
       role="region"
       aria-live="polite"
       aria-label="Benachrichtigungen"
-      className="pointer-events-none fixed left-1/2 -translate-x-1/2 z-[90] flex w-full max-w-md flex-col gap-2 px-4"
+      className="pointer-events-none fixed left-1/2 -translate-x-1/2 z-[95] flex w-full max-w-md flex-col gap-2 px-4"
       style={{ top: 'calc(0.75rem + var(--sn-safe-top))' }}
     >
       {toasts.map((t) => (
         <div
           key={t.id}
           role={t.tone === 'danger' ? 'alert' : 'status'}
-          className={`pointer-events-auto flex items-start justify-between gap-3 rounded-2xl bg-[var(--sn-bg-elevated)]/95 backdrop-blur-2xl border border-[var(--sn-border-strong)] p-3.5 shadow-2xl ${
+          className={`pointer-events-auto sn-dialog-surface sn-dialog-enter flex items-start justify-between gap-3 rounded-2xl p-3.5 ${
             t.tone === 'danger'
               ? 'border-[var(--sn-danger)]'
               : t.tone === 'success'
-                ? 'border-emerald-500/40'
+                ? 'border-[var(--sn-success)]/45'
                 : ''
           }`}
         >
@@ -1536,7 +1573,7 @@ export function EmptyState({
   return (
     <div
       role="status"
-      className={`sn-surface rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)]/80 backdrop-blur-md flex flex-col items-center gap-2.5 p-8 text-center ${className ?? ''}`.trim()}
+      className={`sn-surface rounded-2xl flex flex-col items-center gap-2.5 p-8 text-center ${className ?? ''}`.trim()}
     >
       {icon ? (
         <div className="mb-1 flex h-11 w-11 items-center justify-center rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-accent-soft)] text-[var(--sn-accent)]">
@@ -1708,7 +1745,7 @@ export function ConfirmDialog({
 
   const dialogNode = (
     <div
-      className="fixed inset-0 z-[85] flex items-center justify-center bg-black/65 backdrop-blur-md p-4"
+      className="fixed inset-0 z-[88] flex items-center justify-center bg-black/65 backdrop-blur-md p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget && !busy) {
           onCancel();
@@ -1722,7 +1759,7 @@ export function ConfirmDialog({
         aria-labelledby={titleId}
         aria-describedby={descId}
         tabIndex={-1}
-        className="w-full max-w-md rounded-2xl border border-[var(--sn-border-strong)] bg-[var(--sn-bg-elevated)] p-5 sm:p-6 shadow-2xl space-y-4 focus:outline-none"
+        className="w-full max-w-md sn-dialog-surface sn-dialog-enter p-5 sm:p-6 space-y-4 focus:outline-none"
       >
         <div className="space-y-1.5">
           <h2
@@ -1822,6 +1859,603 @@ export function Disclosure({
           {children}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+export function TrackListHeader({
+  showAlbumColumn = true,
+  showCoverSpacer = true,
+  className = '',
+}: {
+  showAlbumColumn?: boolean;
+  showCoverSpacer?: boolean;
+  className?: string;
+}) {
+  return (
+    <div
+      aria-hidden="true"
+      className={`hidden md:flex items-center justify-between gap-3 px-3 py-2 border-b border-[var(--sn-border-subtle)] text-[11px] font-semibold uppercase tracking-[0.08em] text-studio-muted ${className}`.trim()}
+    >
+      <div className="flex items-center gap-3 min-w-0 flex-1">
+        <span className="w-6 text-center shrink-0">#</span>
+        {showCoverSpacer ? <span className="w-10 shrink-0" /> : null}
+        <span className="min-w-0 flex-1 truncate">Titel</span>
+        {showAlbumColumn ? (
+          <span className="hidden lg:block w-48 xl:w-64 shrink-0 truncate">
+            Album
+          </span>
+        ) : null}
+      </div>
+      <div className="flex items-center gap-3 shrink-0 pr-1">
+        <span>Dauer</span>
+      </div>
+    </div>
+  );
+}
+
+export function Switch({
+  checked,
+  onChange,
+  label,
+  description,
+  disabled = false,
+  ariaLabel,
+  className = '',
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  label?: string;
+  description?: string;
+  disabled?: boolean;
+  ariaLabel?: string;
+  className?: string;
+}) {
+  const id = useId();
+  const handleToggle = () => {
+    if (!disabled) {
+      onChange(!checked);
+    }
+  };
+
+  const control = (
+    <button
+      id={label ? id : undefined}
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={ariaLabel ?? label}
+      disabled={disabled}
+      onClick={handleToggle}
+      className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-focus-ring)] disabled:opacity-50 disabled:cursor-not-allowed ${
+        checked
+          ? 'bg-[var(--sn-accent)] border-transparent'
+          : 'bg-[var(--sn-bg-interactive)] border-[var(--sn-border-strong)]'
+      }`}
+    >
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          checked ? 'translate-x-6' : 'translate-x-1'
+        }`}
+      />
+    </button>
+  );
+
+  if (!label && !description) {
+    return (
+      <div className={`inline-flex items-center ${className}`.trim()}>
+        {control}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`flex items-center justify-between gap-3 ${className}`.trim()}
+    >
+      <label
+        htmlFor={label ? id : undefined}
+        className={`min-w-0 flex-1 space-y-0.5 ${disabled ? 'opacity-60' : 'cursor-pointer'}`}
+      >
+        {label ? (
+          <span className="block text-sm font-medium text-[var(--sn-text-primary)]">
+            {label}
+          </span>
+        ) : null}
+        {description ? (
+          <span className="block text-xs text-studio-muted leading-snug">
+            {description}
+          </span>
+        ) : null}
+      </label>
+      {control}
+    </div>
+  );
+}
+
+export interface SelectOption {
+  value: string;
+  label: string;
+  disabled?: boolean;
+}
+
+export interface SelectProps extends Omit<
+  SelectHTMLAttributes<HTMLSelectElement>,
+  'children'
+> {
+  label?: string;
+  hint?: string;
+  error?: string;
+  rightSlot?: ReactNode;
+  options?: readonly SelectOption[];
+  children?: ReactNode;
+}
+
+export function Select({
+  label,
+  hint,
+  error,
+  rightSlot,
+  options,
+  children,
+  id: providedId,
+  className = '',
+  ...rest
+}: SelectProps) {
+  const autoId = useId();
+  const selectId = providedId ?? autoId;
+  const hintId = hint ? `${selectId}-hint` : undefined;
+  const errorId = error ? `${selectId}-error` : undefined;
+  const describedBy = [errorId, hintId].filter(Boolean).join(' ') || undefined;
+
+  return (
+    <div className="space-y-1.5 w-full">
+      {label || rightSlot ? (
+        <div className="flex items-center justify-between gap-2">
+          {label ? (
+            <label
+              htmlFor={selectId}
+              className="text-xs font-semibold text-studio-muted tracking-wide"
+            >
+              {label}
+            </label>
+          ) : (
+            <span />
+          )}
+          {rightSlot}
+        </div>
+      ) : null}
+      <select
+        id={selectId}
+        aria-invalid={error ? 'true' : undefined}
+        aria-describedby={describedBy}
+        className={`sn-input w-full ${
+          error ? 'border-[var(--sn-danger)]' : ''
+        } ${className}`.trim()}
+        {...rest}
+      >
+        {options
+          ? options.map((opt) => (
+              <option key={opt.value} value={opt.value} disabled={opt.disabled}>
+                {opt.label}
+              </option>
+            ))
+          : children}
+      </select>
+      {error ? (
+        <p id={errorId} role="alert" className="text-xs sn-text-danger">
+          {error}
+        </p>
+      ) : null}
+      {hint && !error ? (
+        <p id={hintId} className="text-xs text-studio-muted">
+          {hint}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+export interface SegmentedControlOption<T extends string = string> {
+  value: T;
+  label: string;
+  badge?: string | number;
+  icon?: ReactNode;
+  disabled?: boolean;
+}
+
+export function SegmentedControl<T extends string>({
+  ariaLabel,
+  value,
+  onChange,
+  options,
+  size = 'md',
+  fullWidth = false,
+  className = '',
+}: {
+  ariaLabel: string;
+  value: T;
+  onChange: (value: T) => void;
+  options: readonly SegmentedControlOption<T>[];
+  size?: 'sm' | 'md';
+  fullWidth?: boolean;
+  className?: string;
+}) {
+  const handleKeyDown = (e: KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    const enabledOptions = options.filter((o) => !o.disabled);
+    if (enabledOptions.length === 0) return;
+    let nextIdx = -1;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+      nextIdx = (idx + 1) % options.length;
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+      nextIdx = (idx - 1 + options.length) % options.length;
+    }
+    if (nextIdx >= 0) {
+      const target = options[nextIdx];
+      if (target && !target.disabled) {
+        e.preventDefault();
+        onChange(target.value);
+      }
+    }
+  };
+
+  const sizeClass =
+    size === 'sm'
+      ? 'min-h-9 px-3 py-1.5 text-xs'
+      : 'min-h-10 px-3.5 py-2 text-[13px]';
+
+  return (
+    <div
+      role="radiogroup"
+      aria-label={ariaLabel}
+      className={`inline-flex items-center gap-1 rounded-xl p-1 bg-[var(--sn-bg-interactive)] border border-[var(--sn-border-subtle)] ${
+        fullWidth ? 'w-full' : ''
+      } ${className}`.trim()}
+    >
+      {options.map((opt, idx) => {
+        const selected = opt.value === value;
+        return (
+          <button
+            key={opt.value}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            disabled={opt.disabled}
+            onClick={() => {
+              onChange(opt.value);
+            }}
+            onKeyDown={(e) => {
+              handleKeyDown(e, idx);
+            }}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-[10px] transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-focus-ring)] disabled:opacity-45 disabled:cursor-not-allowed ${sizeClass} ${
+              fullWidth ? 'flex-1' : ''
+            } ${
+              selected
+                ? 'bg-[var(--sn-bg-elevated)] text-[var(--sn-text-primary)] font-semibold shadow-sm border border-[var(--sn-border-strong)]'
+                : 'text-studio-muted hover:text-[var(--sn-text-primary)] border border-transparent'
+            }`}
+          >
+            {opt.icon}
+            <span className="truncate">{opt.label}</span>
+            {opt.badge !== undefined ? (
+              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-[var(--sn-bg-interactive)] text-studio-muted">
+                {opt.badge}
+              </span>
+            ) : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export type StatusBadgeTone =
+  'neutral' | 'accent' | 'success' | 'warning' | 'danger' | 'hires';
+
+const STATUS_BADGE_TONE_CLASSES: Record<StatusBadgeTone, string> = {
+  neutral: 'sn-badge-neutral',
+  accent: 'sn-badge-accent',
+  success: 'sn-badge-success',
+  warning: 'sn-badge-warning',
+  danger: 'sn-badge-danger',
+  hires: 'sn-badge-warning tracking-wider uppercase',
+};
+
+export function StatusBadge({
+  tone = 'neutral',
+  dot = false,
+  children,
+  className = '',
+}: {
+  tone?: StatusBadgeTone;
+  dot?: boolean;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold leading-4 ${STATUS_BADGE_TONE_CLASSES[tone]} ${className}`.trim()}
+    >
+      {dot ? (
+        <span
+          aria-hidden="true"
+          className="w-1.5 h-1.5 rounded-full bg-current shrink-0"
+        />
+      ) : null}
+      {children}
+    </span>
+  );
+}
+
+export function SettingsGroup({
+  title,
+  description,
+  children,
+  className = '',
+}: {
+  title?: string;
+  description?: string;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <section className={`space-y-1.5 ${className}`.trim()}>
+      {title ? (
+        <h3 className="px-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-studio-muted">
+          {title}
+        </h3>
+      ) : null}
+      <div className="sn-settings-group divide-y divide-[var(--sn-border-subtle)]">
+        {children}
+      </div>
+      {description ? (
+        <p className="px-2 text-xs text-studio-muted leading-relaxed">
+          {description}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+export function SettingsRow({
+  label,
+  description,
+  icon,
+  trailing,
+  onClick,
+  disabled = false,
+  tone = 'default',
+  className = '',
+}: {
+  label: string;
+  description?: string;
+  icon?: ReactNode;
+  trailing?: ReactNode;
+  onClick?: () => void;
+  disabled?: boolean;
+  tone?: 'default' | 'danger';
+  className?: string;
+}) {
+  const labelColorClass =
+    tone === 'danger' ? 'sn-text-danger' : 'text-[var(--sn-text-primary)]';
+
+  const content = (
+    <>
+      <div className="flex items-center gap-3 min-w-0 flex-1">
+        {icon ? (
+          <span
+            aria-hidden="true"
+            className={`shrink-0 flex items-center justify-center w-8 h-8 rounded-lg bg-[var(--sn-bg-interactive)] ${
+              tone === 'danger' ? 'sn-text-danger' : 'text-studio-muted'
+            }`}
+          >
+            {icon}
+          </span>
+        ) : null}
+        <div className="min-w-0 flex-1">
+          <div className={`text-sm font-medium truncate ${labelColorClass}`}>
+            {label}
+          </div>
+          {description ? (
+            <div className="text-xs text-studio-muted leading-snug line-clamp-2">
+              {description}
+            </div>
+          ) : null}
+        </div>
+      </div>
+      <div className="shrink-0 flex items-center gap-2">
+        {trailing}
+        {onClick && trailing === undefined ? (
+          <ChevronRightIcon className="w-4 h-4 text-studio-muted shrink-0" />
+        ) : null}
+      </div>
+    </>
+  );
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={onClick}
+        className={`sn-settings-row w-full text-left flex items-center justify-between gap-3 transition-colors hover:bg-[var(--sn-bg-interactive)] disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--sn-focus-ring)] ${className}`.trim()}
+      >
+        {content}
+      </button>
+    );
+  }
+
+  return (
+    <div
+      className={`sn-settings-row flex items-center justify-between gap-3 ${className}`.trim()}
+    >
+      {content}
+    </div>
+  );
+}
+
+const FORM_ALERT_CLASSES = {
+  danger: 'sn-badge-danger',
+  warning: 'sn-badge-warning',
+  success: 'sn-badge-success',
+  info: 'sn-badge-accent',
+} as const;
+
+export function FormAlert({
+  tone = 'danger',
+  title,
+  message,
+  className = '',
+}: {
+  tone?: 'danger' | 'warning' | 'success' | 'info';
+  title?: string;
+  message: string;
+  className?: string;
+}) {
+  return (
+    <div
+      role={tone === 'danger' || tone === 'warning' ? 'alert' : 'status'}
+      className={`rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed ${FORM_ALERT_CLASSES[tone]} ${className}`.trim()}
+    >
+      {title ? <p className="font-semibold mb-0.5">{title}</p> : null}
+      <p className="font-medium">{message}</p>
+    </div>
+  );
+}
+
+const EDITORIAL_HERO_TINTS: Record<ArtworkTintId, string> = {
+  amber: 'rgba(245, 158, 11, 0.22)',
+  cobalt: 'rgba(59, 130, 246, 0.22)',
+  emerald: 'rgba(16, 185, 129, 0.22)',
+  rose: 'rgba(250, 45, 72, 0.22)',
+  slate: 'rgba(148, 163, 184, 0.18)',
+};
+
+export function EditorialHero({
+  eyebrow,
+  title,
+  subtitle,
+  meta,
+  artwork,
+  backdropImageUrl,
+  tint = 'rose',
+  actions,
+  topBar,
+  className = '',
+}: {
+  eyebrow?: string;
+  title: string;
+  subtitle?: string;
+  meta?: ReactNode;
+  artwork: ReactNode;
+  backdropImageUrl?: string | null;
+  tint?: ArtworkTintId;
+  actions?: ReactNode;
+  topBar?: ReactNode;
+  className?: string;
+}) {
+  return (
+    <section
+      className={`relative overflow-hidden rounded-3xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] p-5 sm:p-7 ${className}`.trim()}
+    >
+      {backdropImageUrl ? (
+        <img
+          src={backdropImageUrl}
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover opacity-20 blur-3xl saturate-150"
+        />
+      ) : null}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background: `radial-gradient(circle at 18% 20%, ${EDITORIAL_HERO_TINTS[tint]}, transparent 64%)`,
+        }}
+      />
+      <div className="relative z-10 space-y-5">
+        {topBar ? <div>{topBar}</div> : null}
+        <div className="flex flex-col sm:flex-row sm:items-end gap-5 sm:gap-7">
+          <div className="shrink-0 self-start sm:self-end">{artwork}</div>
+          <div className="min-w-0 flex-1 space-y-2.5">
+            {eyebrow ? (
+              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-brand">
+                {eyebrow}
+              </p>
+            ) : null}
+            <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-[var(--sn-text-primary)] leading-tight break-words">
+              {title}
+            </h1>
+            {subtitle ? (
+              <p className="text-sm sm:text-base text-[var(--sn-text-secondary)] max-w-2xl leading-relaxed">
+                {subtitle}
+              </p>
+            ) : null}
+            {meta ? (
+              <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs text-studio-muted">
+                {meta}
+              </div>
+            ) : null}
+            {actions ? (
+              <div className="flex flex-wrap items-center gap-2.5 pt-2">
+                {actions}
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+export function CoverCardSkeleton({
+  count = 6,
+  round = false,
+  className = '',
+}: {
+  count?: number;
+  round?: boolean;
+  className?: string;
+}) {
+  return (
+    <div
+      aria-hidden="true"
+      className={`grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 ${className}`.trim()}
+    >
+      {Array.from({ length: count }, (_, idx) => (
+        <div key={idx} className="space-y-2.5">
+          <Skeleton
+            className={`aspect-square w-full ${
+              round ? 'rounded-full' : 'rounded-2xl'
+            }`}
+          />
+          <Skeleton className="h-3.5 w-4/5 rounded-md" />
+          <Skeleton className="h-3 w-3/5 rounded-md" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function HeroSkeleton({ className = '' }: { className?: string }) {
+  return (
+    <div
+      aria-hidden="true"
+      className={`rounded-3xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] p-5 sm:p-7 ${className}`.trim()}
+    >
+      <div className="flex flex-col sm:flex-row sm:items-end gap-5 sm:gap-7">
+        <Skeleton className="w-40 h-40 sm:w-48 sm:h-48 rounded-2xl shrink-0" />
+        <div className="flex-1 space-y-3 min-w-0">
+          <Skeleton className="h-3 w-24 rounded-full" />
+          <Skeleton className="h-8 w-3/4 max-w-md rounded-xl" />
+          <Skeleton className="h-4 w-2/3 max-w-lg rounded-lg" />
+          <div className="flex gap-2.5 pt-2">
+            <Skeleton className="h-10 w-32 rounded-xl" />
+            <Skeleton className="h-10 w-28 rounded-xl" />
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

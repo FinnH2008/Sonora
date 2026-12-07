@@ -6,7 +6,7 @@ import {
   ChevronRightIcon,
   RefreshIcon,
 } from '../../components/StudioIcons.js';
-import { Button, Disclosure } from '../../design-system/components.js';
+import { Button, Disclosure, Switch } from '../../design-system/components.js';
 import { translateScanStatus } from '../../utils/i18n.js';
 
 export interface ScanProgressStepProps {
@@ -165,29 +165,12 @@ export function ScanProgressStep({
         summary={`Ordner-Überwachung: ${watcherEnabled ? 'Aktiv' : 'Aus'} · Abgleich: ${currentScheduleLabel}`}
       >
         <div className="space-y-3 text-xs">
-          <button
-            type="button"
-            aria-pressed={watcherEnabled}
-            onClick={onToggleWatcher}
-            className="w-full flex items-center justify-between gap-3 text-left cursor-pointer"
-          >
-            <div>
-              <p className="font-semibold sn-text-primary">
-                Ordner-Überwachung (Auto-Sync)
-              </p>
-              <p className="text-[11px] sn-text-muted">
-                Erkennt neue oder geänderte Audiodateien automatisch im
-                Hintergrund.
-              </p>
-            </div>
-            <span
-              className={`font-semibold shrink-0 ${
-                watcherEnabled ? 'sn-text-accent' : 'sn-text-muted'
-              }`}
-            >
-              {watcherEnabled ? 'Aktiv' : 'Aus'}
-            </span>
-          </button>
+          <Switch
+            checked={watcherEnabled}
+            onChange={onToggleWatcher}
+            label="Ordner-Überwachung (Auto-Sync)"
+            description="Erkennt neue oder geänderte Audiodateien automatisch im Hintergrund."
+          />
 
           <div className="pt-2 border-t border-[var(--sn-border-subtle)] space-y-1.5">
             <p className="font-semibold sn-text-primary">
@@ -204,10 +187,8 @@ export function ScanProgressStep({
                     onClick={() => {
                       onChangeScheduleInterval(preset.minutes);
                     }}
-                    className={`px-3 py-1 rounded-full text-[11px] font-medium border transition cursor-pointer ${
-                      isSelected
-                        ? 'bg-brand border-brand text-[var(--sn-accent-contrast)]'
-                        : 'bg-[var(--sn-bg-interactive)] border-[var(--sn-border-subtle)] sn-text-primary hover:opacity-90'
+                    className={`sn-filter-pill text-xs ${
+                      isSelected ? 'sn-filter-pill--active' : ''
                     }`}
                   >
                     {preset.label}
@@ -230,7 +211,7 @@ export function ScanProgressStep({
 
       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--sn-border-subtle)]">
         <Button type="button" variant="ghost" onClick={onBack}>
-          <ChevronLeftIcon className="w-4 h-4 mr-1" />
+          <ChevronLeftIcon className="w-4 h-4 shrink-0" />
           Zurück
         </Button>
         <Button
@@ -245,7 +226,7 @@ export function ScanProgressStep({
             : hasRunningScan
               ? 'Im Hintergrund fortsetzen'
               : 'Weiter'}
-          <ChevronRightIcon className="w-4 h-4 ml-1" />
+          <ChevronRightIcon className="w-4 h-4 shrink-0" />
         </Button>
       </div>
     </div>

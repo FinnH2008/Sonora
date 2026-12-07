@@ -152,7 +152,7 @@ export function MountDiscoveryStep({
                     key={`${root.id}:${root.path}`}
                     className="rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-3.5 text-xs space-y-2"
                   >
-                    <div className="flex items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-semibold sn-text-primary truncate">
@@ -238,10 +238,8 @@ export function MountDiscoveryStep({
                     onClick={() => {
                       void onReloadBrowser('', root.id);
                     }}
-                    className={`px-3 py-1 rounded-full text-[11px] font-medium border transition cursor-pointer ${
-                      isSelected
-                        ? 'bg-brand border-brand text-[var(--sn-accent-contrast)]'
-                        : 'bg-[var(--sn-bg-interactive)] border-[var(--sn-border-subtle)] sn-text-primary hover:opacity-90'
+                    className={`sn-filter-pill text-xs ${
+                      isSelected ? 'sn-filter-pill--active' : ''
                     }`}
                   >
                     {root.label}
@@ -351,7 +349,7 @@ export function MountDiscoveryStep({
             className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end"
             noValidate
           >
-            <div className="sm:col-span-4">
+            <div className="sm:col-span-5">
               <Input
                 label="Name der Mediathek"
                 placeholder="Lossless Archiv"
@@ -361,7 +359,7 @@ export function MountDiscoveryStep({
                 }}
               />
             </div>
-            <div className="sm:col-span-5">
+            <div className="sm:col-span-7">
               <Input
                 label="Ordnerpfad"
                 placeholder={browseData?.mediaRoot ?? '/music'}
@@ -371,12 +369,12 @@ export function MountDiscoveryStep({
                 }}
               />
             </div>
-            <div className="sm:col-span-3">
+            <div className="sm:col-span-12 flex justify-end">
               <Button
                 type="submit"
                 variant="primary"
                 disabled={isAddingManual}
-                className="w-full"
+                className="w-full sm:w-auto"
               >
                 {isAddingManual ? 'Verbinde…' : 'Mediathek verbinden'}
               </Button>
@@ -420,14 +418,14 @@ export function MountDiscoveryStep({
 
       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--sn-border-subtle)]">
         <Button type="button" variant="ghost" onClick={onBack}>
-          <ChevronLeftIcon className="w-4 h-4 mr-1" />
+          <ChevronLeftIcon className="w-4 h-4 shrink-0" />
           Zurück
         </Button>
 
         {libraries.length > 0 ? (
           <Button variant="primary" onClick={onContinue}>
             Weiter
-            <ChevronRightIcon className="w-4 h-4 ml-1" />
+            <ChevronRightIcon className="w-4 h-4 shrink-0" />
           </Button>
         ) : (
           <div className="flex items-center gap-2">

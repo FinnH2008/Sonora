@@ -25,7 +25,7 @@ const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       {
         keys: ['⌘ K', 'Strg + K'],
         description:
-          'Befehlspalette öffnen (Suche, Presets, Navigation & Party-Code)',
+          'Befehlspalette öffnen (Suche, Klangprofile, Navigation & Party-Code)',
       },
       {
         keys: ['⌘ B', 'Strg + B'],
@@ -153,7 +153,7 @@ export function ShortcutsHelpDialog({
 
   const dialogNode = (
     <div
-      className="fixed inset-0 z-[85] flex items-center justify-center bg-black/65 backdrop-blur-md p-4"
+      className="fixed inset-0 z-[86] flex items-center justify-center bg-black/65 backdrop-blur-md p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -166,7 +166,7 @@ export function ShortcutsHelpDialog({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="w-full max-w-xl rounded-3xl border border-[var(--sn-border-strong)] bg-[var(--sn-bg-elevated)] p-5 sm:p-6 shadow-2xl space-y-5 focus:outline-none"
+        className="sn-dialog-surface sn-dialog-enter w-full max-w-xl rounded-3xl p-5 sm:p-6 space-y-5 focus:outline-none"
       >
         <div className="sn-hairline-b flex items-center justify-between gap-3 pb-3.5">
           <div className="flex items-center gap-2.5">
@@ -194,7 +194,7 @@ export function ShortcutsHelpDialog({
           {SHORTCUT_GROUPS.map((group) => (
             <section key={group.title} className="space-y-2.5">
               <h3 className="sn-eyebrow">{group.title}</h3>
-              <ul className="divide-y divide-[var(--sn-border-subtle)] rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)]">
+              <ul className="divide-y divide-[var(--sn-border-subtle)] rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-grouped)]">
                 {group.items.map((row) => (
                   <li
                     key={row.description}

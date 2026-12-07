@@ -1454,7 +1454,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
     );
   });
 
-  it('renders floating iOS 26 Liquid Glass desktop StudioSidebar with frosted active lens, ⌘K trigger, and user profile footer', async () => {
+  it('renders floating iOS 26 Liquid Glass desktop StudioSidebar with frosted active lens, ⌘K trigger, and library stats footer', async () => {
     const { createElement } = await import('react');
     const { renderToStaticMarkup } = await import('react-dom/server');
     const { StudioSidebar, StudioTopbar } =
@@ -1505,7 +1505,8 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(sidebarHtml).toContain('sn-sidebar-active-pill');
     expect(sidebarHtml).toContain('text-brand font-semibold');
     expect(sidebarHtml).toContain('⌘K');
-    expect(sidebarHtml).toContain('finn');
+    expect(sidebarHtml).toContain('Mediathek-Bestand');
+    expect(sidebarHtml).not.toContain('Audio Studio');
     expect(sidebarHtml).toContain('12 Alben');
 
     const topbarHtml = renderToStaticMarkup(
@@ -1540,6 +1541,8 @@ describe('@sonora/web api client, design system & playback engine', () => {
       }),
     );
     expect(topbarHtml).toContain('lg:left-[284px]');
+    expect(topbarHtml).toContain('finn');
+    expect(topbarHtml).toContain('Abgleichen');
   });
 
   it('supports manual Studio-Design theme override without UPnP and renders LyricsPanel sync offset controls', async () => {
@@ -1772,5 +1775,157 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(getCoverCacheVersion(entityId)).toBe(ver);
     const afterUrl = api.getCoverUrl(entityId, '256');
     expect(afterUrl).toContain(`v=${String(ver)}`);
+  });
+
+  it('enforces UI-Phase 1 CSS theme contracts and renders new design-system primitives reliably', async () => {
+    const { readFileSync } = await import('node:fs');
+    const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
+
+    expect(css).toContain("[data-theme='dark']");
+    expect(css).toContain("[data-theme='light'] ::-webkit-scrollbar-thumb");
+    expect(css).toContain("[data-theme='light'][data-art-tint='rose']");
+    expect(css).toContain("[data-theme='light'][data-device-theme='devialet']");
+    expect(css).toContain('select.sn-input');
+    expect(css).toContain('appearance: none');
+    expect(css).toContain('min-height: 2.75rem');
+    expect(css).toContain('transform: none !important');
+    expect(css).toContain('--sn-z-toast');
+    expect(css).toContain('.sn-dialog-surface');
+    expect(css).toContain('.sn-settings-group');
+
+    expect(COLOR_TOKENS_SPEC[0]?.darkValue).toBe('#000000');
+
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const {
+      CoverCardSkeleton,
+      EditorialHero,
+      FormAlert,
+      HeroSkeleton,
+      SegmentedControl,
+      Select,
+      SettingsGroup,
+      SettingsRow,
+      StatusBadge,
+      Switch,
+      TrackListHeader,
+      TrackRow,
+    } = await import('../design-system/components.js');
+
+    const switchHtml = renderToStaticMarkup(
+      createElement(Switch, {
+        checked: true,
+        onChange: () => {},
+        label: 'Auto-Sync',
+      }),
+    );
+    expect(switchHtml).toContain('role="switch"');
+    expect(switchHtml).toContain('aria-checked="true"');
+    expect(switchHtml).toContain('Auto-Sync');
+
+    const selectHtml = renderToStaticMarkup(
+      createElement(Select, {
+        label: 'Veröffentlichungstyp',
+        value: 'album',
+        onChange: () => {},
+        options: [
+          { value: 'album', label: 'Album' },
+          { value: 'ep', label: 'EP' },
+        ],
+      }),
+    );
+    expect(selectHtml).toContain('<select');
+    expect(selectHtml).toContain('sn-input');
+    expect(selectHtml).toContain('Album');
+
+    const segHtml = renderToStaticMarkup(
+      createElement(SegmentedControl<'flac' | 'mp3'>, {
+        ariaLabel: 'Format',
+        value: 'flac',
+        onChange: () => {},
+        options: [
+          { value: 'flac', label: 'FLAC' },
+          { value: 'mp3', label: 'MP3' },
+        ],
+      }),
+    );
+    expect(segHtml).toContain('role="radiogroup"');
+    expect(segHtml).toContain('role="radio"');
+    expect(segHtml).toContain('aria-checked="true"');
+
+    const badgeHtml = renderToStaticMarkup(
+      createElement(StatusBadge, {
+        tone: 'success',
+        dot: true,
+        children: 'Verbunden',
+      }),
+    );
+    expect(badgeHtml).toContain('sn-badge-success');
+    expect(badgeHtml).toContain('Verbunden');
+
+    const settingsHtml = renderToStaticMarkup(
+      createElement(SettingsGroup, {
+        title: 'Wiedergabe',
+        children: createElement(SettingsRow, {
+          label: 'Als Nächstes abspielen',
+          onClick: () => {},
+        }),
+      }),
+    );
+    expect(settingsHtml).toContain('sn-settings-group');
+    expect(settingsHtml).toContain('sn-settings-row');
+    expect(settingsHtml).toContain('Als Nächstes abspielen');
+
+    const alertHtml = renderToStaticMarkup(
+      createElement(FormAlert, {
+        tone: 'danger',
+        message: 'Verbindung fehlgeschlagen',
+      }),
+    );
+    expect(alertHtml).toContain('role="alert"');
+    expect(alertHtml).toContain('sn-badge-danger');
+
+    const heroHtml = renderToStaticMarkup(
+      createElement(EditorialHero, {
+        eyebrow: 'Studio Album',
+        title: 'Mitternacht',
+        artwork: createElement('div', null, 'Cover'),
+        actions: createElement('button', { type: 'button' }, 'Abspielen'),
+      }),
+    );
+    expect(heroHtml).toContain('Studio Album');
+    expect(heroHtml).toContain('Mitternacht');
+    expect(heroHtml).toContain('Abspielen');
+
+    const listHeaderHtml = renderToStaticMarkup(
+      createElement(TrackListHeader, { showAlbumColumn: true }),
+    );
+    expect(listHeaderHtml).toContain('Titel');
+    expect(listHeaderHtml).toContain('Dauer');
+
+    const skeletonHtml = renderToStaticMarkup(
+      createElement(
+        'div',
+        null,
+        createElement(CoverCardSkeleton, { count: 2 }),
+        createElement(HeroSkeleton, null),
+      ),
+    );
+    expect(skeletonHtml).toContain('sn-skeleton');
+
+    const albumRowHtml = renderToStaticMarkup(
+      createElement(TrackRow, {
+        index: 3,
+        title: 'Album Track',
+        artist: 'Artist',
+        durationSeconds: 245,
+        variant: 'album',
+        onPlay: () => {},
+      }),
+    );
+    expect(albumRowHtml).toContain('>3<');
+    expect(albumRowHtml).toContain('inline-block');
+    expect(albumRowHtml).not.toContain('—');
+    expect(albumRowHtml).toContain('aria-label="Album Track abspielen"');
   });
 });

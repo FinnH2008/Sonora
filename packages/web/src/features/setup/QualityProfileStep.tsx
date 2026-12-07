@@ -4,7 +4,12 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
 } from '../../components/StudioIcons.js';
-import { Button, Disclosure } from '../../design-system/components.js';
+import {
+  Button,
+  Disclosure,
+  SettingsGroup,
+  Switch,
+} from '../../design-system/components.js';
 import type { AudioResolutionKbps } from '../../views/AuthSetupView.js';
 
 export interface QualityProfilePreset {
@@ -26,15 +31,15 @@ export const AUDIO_QUALITY_PROFILES: ReadonlyArray<QualityProfilePreset> = [
   },
   {
     id: 'opus',
-    title: 'Balanced Opus',
-    subtitle: 'iPhone & WLAN · bis 512 kbps',
+    title: 'Hi-Fi Ausgewogen',
+    subtitle: 'iPhone & WLAN · bis 512 kbps Opus',
     detail:
       'Transparente Studio-Klangqualität bis 512 kbps bei minimaler Latenz.',
     defaultKbps: 512,
   },
   {
     id: 'mp3',
-    title: 'Kompakt MP3',
+    title: 'Datensparsam (MP3)',
     subtitle: 'Maximale Kompatibilität · 320 kbps',
     detail: 'Klassisches Streaming für ältere Receiver, Autoradios & Browser.',
     defaultKbps: 320,
@@ -198,45 +203,28 @@ export function QualityProfileStep({
             })}
           </div>
 
-          <div className="space-y-2 pt-1">
-            <button
-              type="button"
-              aria-pressed={preferEmbeddedArt}
-              onClick={onTogglePreferEmbeddedArt}
-              className="w-full rounded-xl bg-[var(--sn-bg-elevated)] border border-[var(--sn-border-subtle)] hover:border-[var(--sn-border-strong)] flex items-center justify-between px-3.5 py-2.5 text-left text-xs sn-text-primary transition cursor-pointer"
-            >
-              <span>Eingebettete Cover-Art bevorzugen</span>
-              <span
-                className={`font-semibold ${
-                  preferEmbeddedArt ? 'sn-text-accent' : 'sn-text-muted'
-                }`}
-              >
-                {preferEmbeddedArt ? 'Aktiv' : 'Aus'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              aria-pressed={metadataLookupEnabled}
-              onClick={onToggleMetadataLookup}
-              className="w-full rounded-xl bg-[var(--sn-bg-elevated)] border border-[var(--sn-border-subtle)] hover:border-[var(--sn-border-strong)] flex items-center justify-between px-3.5 py-2.5 text-left text-xs sn-text-primary transition cursor-pointer"
-            >
-              <span>MusicBrainz-Metadaten ergänzen</span>
-              <span
-                className={`font-semibold ${
-                  metadataLookupEnabled ? 'sn-text-accent' : 'sn-text-muted'
-                }`}
-              >
-                {metadataLookupEnabled ? 'Aktiv' : 'Aus'}
-              </span>
-            </button>
-          </div>
+          <SettingsGroup>
+            <div className="sn-settings-row">
+              <Switch
+                checked={preferEmbeddedArt}
+                onChange={onTogglePreferEmbeddedArt}
+                label="Eingebettetes Cover bevorzugen"
+              />
+            </div>
+            <div className="sn-settings-row">
+              <Switch
+                checked={metadataLookupEnabled}
+                onChange={onToggleMetadataLookup}
+                label="MusicBrainz-Metadaten ergänzen"
+              />
+            </div>
+          </SettingsGroup>
         </div>
       </Disclosure>
 
       <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--sn-border-subtle)]">
         <Button type="button" variant="ghost" onClick={onBack}>
-          <ChevronLeftIcon className="w-4 h-4 mr-1" />
+          <ChevronLeftIcon className="w-4 h-4 shrink-0" />
           Zurück
         </Button>
         <div className="flex items-center gap-2">
@@ -245,7 +233,7 @@ export function QualityProfileStep({
           </Button>
           <Button type="submit" variant="primary" disabled={isSavingSettings}>
             {isSavingSettings ? 'Speichere…' : 'Weiter'}
-            <ChevronRightIcon className="w-4 h-4 ml-1" />
+            <ChevronRightIcon className="w-4 h-4 shrink-0" />
           </Button>
         </div>
       </div>

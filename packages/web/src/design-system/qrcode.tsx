@@ -357,7 +357,7 @@ export function QrCodeSvg({
   className = '',
 }: QrCodeSvgProps) {
   const matrix = useMemo(() => encodeQrMatrix(value), [value]);
-  const margin = 3;
+  const margin = 4;
   const totalModules = matrix.length + margin * 2;
 
   return (
@@ -367,7 +367,7 @@ export function QrCodeSvg({
       height={size}
       role="img"
       aria-label={`QR-Code für ${value}`}
-      className={`rounded-2xl bg-[#ffffff] p-2 shadow-xl ${className}`}
+      className={`rounded-2xl bg-[#ffffff] border border-black/10 p-2 shadow-xl ${className}`.trim()}
       shapeRendering="crispEdges"
     >
       <rect

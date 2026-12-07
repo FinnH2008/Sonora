@@ -21,7 +21,21 @@ import {
 import { fetchHealth } from './api.js';
 import { type PublicUserDto, sonoraApi } from './client.js';
 import { ErrorBoundary } from './components/ErrorBoundary.js';
-import { RadioIcon } from './components/StudioIcons.js';
+import {
+  AirPlayAudioIcon,
+  ClockIcon,
+  DiscIcon,
+  FolderIcon,
+  HomeIcon,
+  MusicNoteIcon,
+  QrCodeIcon,
+  QueueListIcon,
+  RadioIcon,
+  SearchIcon,
+  SettingsIcon,
+  SparklesIcon,
+  UsersIcon,
+} from './components/StudioIcons.js';
 import {
   clampElasticOffset,
   type EdgeSwipeDirection,
@@ -164,7 +178,7 @@ const SECTION_META: Record<
   albums: {
     category: 'Mediathek',
     label: 'Alben',
-    subtitle: 'Master-Releases & Cover-Art',
+    subtitle: 'Alben & Cover',
   },
   artists: {
     category: 'Mediathek',
@@ -199,7 +213,7 @@ const SECTION_META: Record<
   jam: {
     category: 'Live & Studio',
     label: 'Party & Remote',
-    subtitle: 'QR-Code Gästeliste, Song-Wünsche & Studio-Fernbedienung',
+    subtitle: 'QR-Code-Gästeliste, Song-Wünsche & Studio-Fernbedienung',
   },
   'upnp-remote': {
     category: 'Live & Studio',
@@ -357,6 +371,13 @@ function SonoraStudioRoot() {
     saveUiPrefs({ theme });
     // Portal-like surfaces (mini player, sheets, body) live outside the shell wrapper.
     document.documentElement.dataset.theme = theme;
+    const metaThemeColor = document.querySelector('meta[name="theme-color"]');
+    if (metaThemeColor) {
+      metaThemeColor.setAttribute(
+        'content',
+        theme === 'dark' ? '#000000' : '#f5f5f7',
+      );
+    }
   }, [theme]);
 
   const [partyInviteCode, setPartyInviteCode] = useState<string | null>(() => {
@@ -1087,48 +1108,26 @@ function StudioShellFrame({
       id: 'overview',
       label: 'Start',
       icon: (active) => (
-        <svg
+        <HomeIcon
           className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
             active
               ? 'text-brand scale-105'
               : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
           }`}
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="2"
-            d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"
-          />
-        </svg>
+        />
       ),
     },
     {
       id: 'search',
       label: 'Suche',
       icon: (active) => (
-        <svg
+        <SearchIcon
           className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
             active
               ? 'text-brand scale-105'
               : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
           }`}
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="2"
-            d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-          />
-        </svg>
+        />
       ),
     },
     {
@@ -1154,20 +1153,13 @@ function StudioShellFrame({
       label: 'Alben',
       badge: albums.length > 0 ? String(albums.length) : undefined,
       icon: (active) => (
-        <svg
+        <DiscIcon
           className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
             active
               ? 'text-brand scale-105'
               : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
           }`}
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-        >
-          <circle cx="12" cy="12" r="9" strokeWidth="2" />
-          <circle cx="12" cy="12" r="3" strokeWidth="2" />
-        </svg>
+        />
       ),
     },
     {
@@ -1175,48 +1167,26 @@ function StudioShellFrame({
       label: 'Künstler',
       badge: artists.length > 0 ? String(artists.length) : undefined,
       icon: (active) => (
-        <svg
+        <UsersIcon
           className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
             active
               ? 'text-brand scale-105'
               : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
           }`}
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="2"
-            d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
-          />
-        </svg>
+        />
       ),
     },
     {
       id: 'collections',
       label: 'Sammlungen',
       icon: (active) => (
-        <svg
+        <SparklesIcon
           className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
             active
               ? 'text-brand scale-105'
               : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
           }`}
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="2"
-            d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"
-          />
-        </svg>
+        />
       ),
     },
     {
@@ -1224,24 +1194,13 @@ function StudioShellFrame({
       label: 'Ordner',
       badge: libraries.length > 0 ? String(libraries.length) : undefined,
       icon: (active) => (
-        <svg
+        <FolderIcon
           className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
             active
               ? 'text-brand scale-105'
               : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
           }`}
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="2"
-            d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"
-          />
-        </svg>
+        />
       ),
     },
     {
@@ -1249,24 +1208,13 @@ function StudioShellFrame({
       label: 'Titel',
       badge: totalTracksCount > 0 ? String(totalTracksCount) : undefined,
       icon: (active) => (
-        <svg
+        <MusicNoteIcon
           className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
             active
               ? 'text-brand scale-105'
               : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
           }`}
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="2"
-            d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2z"
-          />
-        </svg>
+        />
       ),
     },
     {
@@ -1274,48 +1222,26 @@ function StudioShellFrame({
       label: 'Playlists',
       badge: playlists.length > 0 ? String(playlists.length) : undefined,
       icon: (active) => (
-        <svg
+        <QueueListIcon
           className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
             active
               ? 'text-brand scale-105'
               : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
           }`}
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="2"
-            d="M4 6h16M4 10h16M4 14h10M4 18h10"
-          />
-        </svg>
+        />
       ),
     },
     {
       id: 'history',
       label: 'Hörverlauf',
       icon: (active) => (
-        <svg
+        <ClockIcon
           className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
             active
               ? 'text-brand scale-105'
               : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
           }`}
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="2"
-            d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
-          />
-        </svg>
+        />
       ),
     },
   ];
@@ -1327,20 +1253,13 @@ function StudioShellFrame({
       badge: 'Hi-Fi',
       isAccentBadge: true,
       icon: (active) => (
-        <svg
-          className={`w-[18px] h-[18px] shrink-0 ${active ? 'text-brand' : 'text-studio-muted'}`}
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="1.9"
-            d="M8.5 16.5a5 5 0 017 0M5 13a10 10 0 0114 0M12 20h.01M7 4h10a2 2 0 012 2v2a2 2 0 01-2 2H7a2 2 0 01-2-2V6a2 2 0 012-2z"
-          />
-        </svg>
+        <AirPlayAudioIcon
+          className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
+            active
+              ? 'text-brand scale-105'
+              : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
+          }`}
+        />
       ),
     },
     {
@@ -1349,24 +1268,13 @@ function StudioShellFrame({
       badge: 'QR',
       isAccentBadge: true,
       icon: (active) => (
-        <svg
+        <QrCodeIcon
           className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
             active
               ? 'text-brand scale-105'
               : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
           }`}
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="2"
-            d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"
-          />
-        </svg>
+        />
       ),
     },
     ...(isAdmin
@@ -1375,25 +1283,13 @@ function StudioShellFrame({
             id: 'admin' as const,
             label: 'Admin Studio',
             icon: (active: boolean) => (
-              <svg
+              <SettingsIcon
                 className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
                   active
                     ? 'text-brand scale-105'
                     : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
                 }`}
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="2"
-                  d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"
-                />
-                <circle cx="12" cy="12" r="3" strokeWidth="2" />
-              </svg>
+              />
             ),
           },
         ]
@@ -1665,7 +1561,7 @@ function StudioShellFrame({
         <main
           className={`${
             isSidebarCollapsed ? 'lg:ml-[100px]' : 'lg:ml-[284px]'
-          } sn-main-scroll flex-1 min-w-0 px-3.5 sm:px-8 lg:px-10 py-4 sm:py-6 w-full transition-[margin-left] duration-300 ease-out`}
+          } sn-main-scroll flex-1 min-w-0 px-4 sm:px-6 lg:px-8 py-4 sm:py-6 w-full transition-[margin-left] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]`}
         >
           {/* Mobile library sub-navigation across all Mediathek sections including Playlists */}
           {isLibraryNavActive ? (
@@ -1680,7 +1576,7 @@ function StudioShellFrame({
                   id: item.id,
                   label: item.label,
                   badge: item.badge,
-                  icon: item.icon(false),
+                  icon: item.icon(activeNav === item.id),
                 }))}
               />
             </div>

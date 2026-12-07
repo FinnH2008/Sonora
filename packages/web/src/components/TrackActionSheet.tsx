@@ -7,6 +7,9 @@ import {
   Cover,
   Disclosure,
   Input,
+  SegmentedControl,
+  SettingsGroup,
+  SettingsRow,
   Sheet,
   Skeleton,
   useToast,
@@ -330,8 +333,8 @@ export function TrackActionSheet({
         tint={tint}
       >
         <div className="space-y-5">
-          {/* Track Header & Format Specifications */}
-          <div className="sn-surface-tinted flex items-center gap-4 p-4">
+          {/* Frameless Track Header & Technical Specifications */}
+          <div className="flex items-center gap-4 pb-1">
             <Cover
               title={albumTitle}
               subtitle={artistCredit}
@@ -340,10 +343,7 @@ export function TrackActionSheet({
               size="md"
             />
             <div className="min-w-0 flex-1 space-y-1">
-              <p className="text-sm font-bold text-[var(--sn-text-primary)] truncate">
-                {activeTrack.title}
-              </p>
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-studio-muted">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-[var(--sn-text-secondary)]">
                 {onSelectArtist && activeTrack.primaryArtistId ? (
                   <button
                     type="button"
@@ -353,12 +353,14 @@ export function TrackActionSheet({
                         onClose();
                       }
                     }}
-                    className="font-medium text-studio-light hover:text-[var(--sn-text-primary)] underline-offset-2 hover:underline cursor-pointer truncate"
+                    className="font-semibold text-[var(--sn-text-primary)] underline-offset-2 hover:underline cursor-pointer truncate"
                   >
                     {artistCredit}
                   </button>
                 ) : (
-                  <span className="truncate">{artistCredit}</span>
+                  <span className="font-semibold text-[var(--sn-text-primary)] truncate">
+                    {artistCredit}
+                  </span>
                 )}
                 <span aria-hidden="true">·</span>
                 {onSelectAlbum && activeTrack.albumId ? (
@@ -370,153 +372,165 @@ export function TrackActionSheet({
                         onClose();
                       }
                     }}
-                    className="inline-flex items-center gap-1 font-medium text-studio-light hover:text-[var(--sn-text-primary)] underline-offset-2 hover:underline cursor-pointer truncate"
+                    className="inline-flex items-center gap-1 font-medium text-studio-muted hover:text-[var(--sn-text-primary)] underline-offset-2 hover:underline cursor-pointer truncate"
                   >
                     <DiscIcon className="w-3.5 h-3.5 shrink-0" />
                     <span className="truncate">{albumTitle}</span>
                   </button>
                 ) : (
-                  <span className="truncate">{albumTitle}</span>
+                  <span className="truncate text-studio-muted">
+                    {albumTitle}
+                  </span>
                 )}
               </div>
-              <p className="sn-tabular text-[11px] text-studio-muted">
+              <p className="sn-tabular text-xs text-studio-muted">
                 {formatTrackTechnicalSummary(activeTrack)}
               </p>
             </div>
           </div>
 
-          {/* Core Playback, Queue, Offline & Download Quick Actions */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <Button
-              variant="secondary"
-              fullWidth
+          {/* Core Playback Actions */}
+          <SettingsGroup title="Wiedergabe">
+            <SettingsRow
+              label="Als Nächstes abspielen"
+              icon={<PlayIcon className="w-4 h-4" />}
               onClick={() => {
                 player.playNext(activeTrack, trackMeta);
                 onClose();
               }}
-            >
-              <PlayIcon className="w-4 h-4 shrink-0" />
-              <span>Als Nächstes abspielen</span>
-            </Button>
-
-            <Button
-              variant="secondary"
-              fullWidth
+            />
+            <SettingsRow
+              label="In Warteschlange"
+              icon={<QueueListIcon className="w-4 h-4" />}
               onClick={() => {
                 player.enqueue(activeTrack, trackMeta);
                 onClose();
               }}
-            >
-              <QueueListIcon className="w-4 h-4 shrink-0" />
-              <span>In Warteschlange</span>
-            </Button>
-
-            <Button
-              variant={isFavorite ? 'primary' : 'secondary'}
-              fullWidth
-              onClick={() => {
-                onToggleFavorite(activeTrack.id);
-              }}
-            >
-              <HeartIcon filled={isFavorite} className="w-4 h-4 shrink-0" />
-              <span>
-                {isFavorite ? 'Favorit entfernen' : 'Zu Favoriten hinzufügen'}
-              </span>
-            </Button>
-
-            <Button
-              variant="secondary"
-              fullWidth
+            />
+            <SettingsRow
+              label={
+                isLaunchingRadio
+                  ? 'Starte Radio…'
+                  : 'Ähnliches Titel-Radio starten'
+              }
+              icon={<RadioIcon className="w-4 h-4" />}
               disabled={isLaunchingRadio}
               onClick={() => {
                 void handleLaunchRadio();
               }}
-            >
-              <RadioIcon className="w-4 h-4 shrink-0" />
-              <span>
-                {isLaunchingRadio
-                  ? 'Starte Radio…'
-                  : 'Ähnliches Titel-Radio starten'}
-              </span>
-            </Button>
+            />
+          </SettingsGroup>
 
-            <Button
-              variant={isOfflineCached ? 'primary' : 'secondary'}
-              fullWidth
-              disabled={isCachingOffline}
+          {/* Library, Offline & File Actions */}
+          <SettingsGroup title="Mediathek & Datei">
+            <SettingsRow
+              label={
+                isFavorite ? 'Favorit entfernen' : 'Zu Favoriten hinzufügen'
+              }
+              icon={
+                <HeartIcon
+                  filled={isFavorite}
+                  className={`w-4 h-4 ${isFavorite ? 'text-brand' : ''}`}
+                />
+              }
+              trailing={
+                isFavorite ? (
+                  <span className="text-xs font-semibold text-brand">
+                    Favorit
+                  </span>
+                ) : undefined
+              }
               onClick={() => {
-                void handleToggleOfflineCache();
+                onToggleFavorite(activeTrack.id);
               }}
-            >
-              <CheckCircleIcon className="w-4 h-4 shrink-0" />
-              <span>
-                {isCachingOffline
+            />
+            <SettingsRow
+              label={
+                isCachingOffline
                   ? 'Speichere offline…'
                   : isOfflineCached
                     ? 'Offline gespeichert'
-                    : 'Offline verfügbar machen'}
-              </span>
-            </Button>
-
+                    : 'Offline verfügbar machen'
+              }
+              icon={
+                <CheckCircleIcon
+                  className={`w-4 h-4 ${
+                    isOfflineCached ? 'text-[var(--sn-success)]' : ''
+                  }`}
+                />
+              }
+              disabled={isCachingOffline}
+              trailing={
+                isOfflineCached ? (
+                  <span className="text-xs font-semibold text-[var(--sn-success)]">
+                    Aktiv
+                  </span>
+                ) : undefined
+              }
+              onClick={() => {
+                void handleToggleOfflineCache();
+              }}
+            />
             <a
               href={sonoraApi.getDownloadUrl(activeTrack.id)}
               download
-              className="sn-btn sn-btn-secondary w-full justify-center"
+              className="sn-settings-row w-full text-left flex items-center justify-between gap-3 transition-colors hover:bg-[var(--sn-bg-interactive)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--sn-focus-ring)]"
             >
-              <DownloadIcon className="w-4 h-4 shrink-0" />
-              <span>Original-Datei herunterladen</span>
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <span
+                  aria-hidden="true"
+                  className="shrink-0 flex items-center justify-center w-8 h-8 rounded-lg bg-[var(--sn-bg-interactive)] text-studio-muted"
+                >
+                  <DownloadIcon className="w-4 h-4" />
+                </span>
+                <span className="text-sm font-medium text-[var(--sn-text-primary)] truncate">
+                  Original-Datei herunterladen
+                </span>
+              </div>
+              <span className="text-xs font-medium text-studio-muted shrink-0">
+                Original
+              </span>
             </a>
-
             {effectiveIsAdmin ? (
-              <Button
-                variant="secondary"
-                fullWidth
-                className="sm:col-span-2"
+              <SettingsRow
+                label="Metadaten bearbeiten"
+                icon={<EditIcon className="w-4 h-4" />}
                 onClick={() => {
                   setMetadataEditorOpen(true);
                 }}
-              >
-                <EditIcon className="w-4 h-4 shrink-0" />
-                <span>Metadaten bearbeiten</span>
-              </Button>
+              />
             ) : null}
-          </div>
+          </SettingsGroup>
 
-          {/* 1-5 Star Rating */}
-          <section className="sn-surface flex flex-wrap items-center justify-between gap-3 p-4">
-            <div className="space-y-1">
-              <p className="text-xs font-semibold text-[var(--sn-text-primary)]">
-                Bewertung
-              </p>
-              <p className="text-[11px] text-studio-muted">
-                Wird für intelligente Playlists &amp; Favoriten-Mixes genutzt
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {[1, 2, 3, 4, 5].map((star) => {
-                const filled = (currentRating ?? 0) >= star;
-                const selected = currentRating === star;
-                return (
-                  <button
-                    key={star}
-                    type="button"
-                    disabled={savingRating}
-                    aria-label={`${String(star)} von 5 Sternen vergeben`}
-                    aria-pressed={selected}
-                    onClick={() => {
-                      void handleRateTrack(selected ? null : star);
-                    }}
-                    className={`inline-flex min-h-10 min-w-10 items-center justify-center gap-1 rounded-xl border px-2.5 text-xs font-semibold transition cursor-pointer disabled:opacity-50 ${
-                      filled
-                        ? 'border-brand/50 bg-brand/15 text-brand'
-                        : 'border-[var(--sn-border-subtle)] bg-white/[0.03] text-studio-muted hover:text-[var(--sn-text-primary)]'
-                    }`}
-                  >
-                    <StarIcon filled={filled} className="w-3.5 h-3.5" />
-                    <span className="sn-tabular">{String(star)}</span>
-                  </button>
-                );
-              })}
+          {/* Quiet Inline 1-5 Star Rating */}
+          <SettingsGroup
+            title="Bewertung"
+            description="Wird für intelligente Playlists & Favoriten-Mixes genutzt."
+          >
+            <div className="sn-settings-row flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-0.5">
+                {[1, 2, 3, 4, 5].map((star) => {
+                  const filled = (currentRating ?? 0) >= star;
+                  const selected = currentRating === star;
+                  return (
+                    <button
+                      key={star}
+                      type="button"
+                      disabled={savingRating}
+                      aria-label={`${String(star)} von 5 Sternen vergeben`}
+                      aria-pressed={selected}
+                      onClick={() => {
+                        void handleRateTrack(selected ? null : star);
+                      }}
+                      className={`inline-flex h-10 w-10 items-center justify-center rounded-full transition hover:bg-[var(--sn-bg-interactive)] cursor-pointer disabled:opacity-50 ${
+                        filled ? 'text-brand' : 'text-studio-muted'
+                      }`}
+                    >
+                      <StarIcon filled={filled} className="w-5 h-5" />
+                    </button>
+                  );
+                })}
+              </div>
               {currentRating !== null ? (
                 <Button
                   variant="ghost"
@@ -525,11 +539,15 @@ export function TrackActionSheet({
                     void handleRateTrack(null);
                   }}
                 >
-                  Löschen
+                  Zurücksetzen
                 </Button>
-              ) : null}
+              ) : (
+                <span className="text-xs text-studio-muted pr-1">
+                  Ohne Wertung
+                </span>
+              )}
             </div>
-          </section>
+          </SettingsGroup>
 
           {/* Progressive Section 1: Add to Playlist */}
           <Disclosure
@@ -782,7 +800,7 @@ export function TrackActionSheet({
                                   player.enqueue(item.track, itemMeta);
                                 }}
                               >
-                                + Liste
+                                + Warteschlange
                               </Button>
                             </div>
                           </li>
@@ -808,32 +826,16 @@ export function TrackActionSheet({
                 Klangprofil als herunterladbare Audiodatei.
               </p>
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div
-                  role="group"
-                  aria-label="Export-Dateiformat"
-                  className="flex flex-wrap items-center gap-1.5"
-                >
-                  {EXPORT_FORMATS.map((fmt) => {
-                    const selected = exportFormat === fmt;
-                    return (
-                      <button
-                        key={fmt}
-                        type="button"
-                        aria-pressed={selected}
-                        onClick={() => {
-                          setExportFormat(fmt);
-                        }}
-                        className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold uppercase transition cursor-pointer ${
-                          selected
-                            ? 'bg-brand text-[var(--sn-accent-contrast)]'
-                            : 'border border-[var(--sn-border-subtle)] bg-white/[0.04] text-studio-muted hover:text-[var(--sn-text-primary)]'
-                        }`}
-                      >
-                        {fmt}
-                      </button>
-                    );
-                  })}
-                </div>
+                <SegmentedControl
+                  ariaLabel="Export-Dateiformat"
+                  size="sm"
+                  value={exportFormat}
+                  onChange={setExportFormat}
+                  options={EXPORT_FORMATS.map((fmt) => ({
+                    value: fmt,
+                    label: fmt.toUpperCase(),
+                  }))}
+                />
 
                 <a
                   href={sonoraApi.getTrackRenderUrl(activeTrack.id, {

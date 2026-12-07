@@ -15,8 +15,12 @@ import {
   ChevronRightIcon,
   CloseIcon,
   KeyboardIcon,
+  MoonIcon,
+  MoreHorizontalIcon,
   RefreshIcon,
   SearchIcon,
+  SunIcon,
+  UserIcon,
 } from '../../components/StudioIcons.js';
 import type { ThemeMode } from '../../design-system/theme.js';
 
@@ -46,7 +50,7 @@ export interface StudioSidebarProps {
 
 export function StudioSidebar({
   brandName,
-  user,
+  user: _user,
   isCollapsed,
   onToggleCollapse,
   activeNav,
@@ -59,8 +63,6 @@ export function StudioSidebar({
   albumsCount,
   artistsCount,
 }: StudioSidebarProps) {
-  const userInitials = user ? user.username.slice(0, 2).toUpperCase() : 'SN';
-
   function renderSidebarNavButton(item: StudioNavDescriptor) {
     const isActive = activeNav === item.id;
 
@@ -134,10 +136,8 @@ export function StudioSidebar({
       initial={false}
       animate={{ width: isCollapsed ? 76 : 256 }}
       transition={{
-        type: 'spring',
-        stiffness: 360,
-        damping: 34,
-        mass: 0.85,
+        duration: 0.24,
+        ease: [0.22, 1, 0.36, 1],
       }}
       className="sn-sidebar-luxury fixed left-3 top-3 bottom-3 z-40 hidden lg:flex flex-col justify-between rounded-[26px] py-4 px-3 select-none overflow-y-auto overflow-x-hidden"
     >
@@ -155,7 +155,7 @@ export function StudioSidebar({
             title={brandName}
             className="group flex items-center gap-2.5 py-1 cursor-pointer text-left min-w-0"
           >
-            <div className="relative shrink-0">
+            <div className="relative isolate shrink-0">
               <img
                 src="/sonora-logo.png"
                 alt={`${brandName} Logo`}
@@ -171,9 +171,6 @@ export function StudioSidebar({
                 <span className="block font-bold text-[15px] leading-tight tracking-tight text-[var(--sn-text-primary)] truncate">
                   {brandName}
                 </span>
-                <span className="block text-[10px] font-medium tracking-wide text-studio-muted/85 truncate">
-                  Audio Studio
-                </span>
               </div>
             ) : null}
           </button>
@@ -185,7 +182,7 @@ export function StudioSidebar({
                 onClick={onOpenCommandPalette}
                 aria-label="Befehlspalette öffnen (⌘K)"
                 title="Schnellsuche, Klangprofile & Befehle (⌘K)"
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-[var(--sn-border-subtle)] text-[10px] font-mono font-semibold text-studio-muted hover:text-[var(--sn-text-primary)] active:scale-95 transition-all cursor-pointer"
+                className="inline-flex min-h-8 items-center gap-1 px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-[var(--sn-border-subtle)] text-[10px] font-mono font-semibold text-studio-muted hover:text-[var(--sn-text-primary)] active:scale-95 transition-all cursor-pointer"
               >
                 <SearchIcon className="w-3 h-3 text-studio-muted" />
                 <span>⌘K</span>
@@ -195,7 +192,7 @@ export function StudioSidebar({
                 onClick={onToggleCollapse}
                 aria-label="Seitenleiste einklappen"
                 title="Seitenleiste einklappen (⌘B)"
-                className="p-1.5 rounded-lg text-studio-muted hover:text-[var(--sn-text-primary)] hover:bg-white/[0.07] active:scale-95 transition-all cursor-pointer shrink-0"
+                className="min-h-8 min-w-8 inline-flex items-center justify-center rounded-lg text-studio-muted hover:text-[var(--sn-text-primary)] hover:bg-white/[0.07] active:scale-95 transition-all cursor-pointer shrink-0"
               >
                 <svg
                   className="w-4 h-4"
@@ -223,7 +220,7 @@ export function StudioSidebar({
               onClick={onOpenCommandPalette}
               aria-label="Befehlspalette öffnen (⌘K)"
               title="Schnellsuche & Befehle (⌘K)"
-              className="p-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.11] border border-[var(--sn-border-subtle)] text-studio-muted hover:text-[var(--sn-text-primary)] active:scale-95 transition-all cursor-pointer"
+              className="min-h-9 min-w-9 inline-flex items-center justify-center rounded-xl bg-white/[0.05] hover:bg-white/[0.11] border border-[var(--sn-border-subtle)] text-studio-muted hover:text-[var(--sn-text-primary)] active:scale-95 transition-all cursor-pointer"
             >
               <SearchIcon className="w-3.5 h-3.5" />
             </button>
@@ -232,7 +229,7 @@ export function StudioSidebar({
               onClick={onToggleCollapse}
               aria-label="Seitenleiste ausklappen"
               title="Seitenleiste ausklappen (⌘B)"
-              className="p-1.5 rounded-lg text-studio-muted hover:text-[var(--sn-text-primary)] hover:bg-white/[0.07] active:scale-95 transition-all cursor-pointer"
+              className="min-h-9 min-w-9 inline-flex items-center justify-center rounded-lg text-studio-muted hover:text-[var(--sn-text-primary)] hover:bg-white/[0.07] active:scale-95 transition-all cursor-pointer"
             >
               <svg
                 className="w-4 h-4"
@@ -292,58 +289,19 @@ export function StudioSidebar({
         </nav>
       </div>
 
-      <div className="pt-3 mt-3 border-t border-[var(--sn-border-subtle)]">
-        {!isCollapsed ? (
-          user ? (
-            <button
-              type="button"
-              onClick={() => {
-                onNavigate('account');
-              }}
-              className={`w-full text-left rounded-[18px] p-2.5 border transition-all duration-200 cursor-pointer flex items-center gap-2.5 ${
-                activeNav === 'account'
-                  ? 'sn-sidebar-active-pill'
-                  : 'bg-white/[0.04] hover:bg-white/[0.08] border-[var(--sn-border-subtle)]'
-              }`}
-            >
-              <span className="w-8 h-8 rounded-full bg-brand/15 border border-brand/30 text-brand text-[11px] font-bold flex items-center justify-center shrink-0">
-                {userInitials}
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-[12px] font-semibold text-[var(--sn-text-primary)] truncate">
-                  {user.username}
-                </p>
-                <p className="sn-tabular text-[10px] text-studio-muted truncate">
-                  {String(albumsCount)} Alben · {String(artistsCount)} Künstler
-                  · {String(tracksCount)} Titel
-                </p>
-              </div>
-            </button>
-          ) : (
-            <div className="rounded-[18px] bg-white/[0.04] border border-[var(--sn-border-subtle)] p-2.5">
-              <p className="text-[11px] font-semibold text-[var(--sn-text-primary)] truncate">
-                Studio-Katalog
-              </p>
-              <p className="sn-tabular text-[10px] text-studio-muted truncate">
-                {String(albumsCount)} Alben · {String(artistsCount)} Künstler ·{' '}
-                {String(tracksCount)} Titel
-              </p>
-            </div>
-          )
-        ) : user ? (
-          <button
-            type="button"
-            onClick={() => {
-              onNavigate('account');
-            }}
-            title={`${user.username} · Konto & Einstellungen`}
-            aria-label="Konto & Einstellungen"
-            className="mx-auto w-9 h-9 rounded-full bg-brand/15 border border-brand/30 text-brand text-[11px] font-bold flex items-center justify-center hover:bg-brand/25 transition-colors cursor-pointer"
-          >
-            {userInitials}
-          </button>
-        ) : null}
-      </div>
+      {!isCollapsed ? (
+        <div className="pt-3 mt-3 border-t border-[var(--sn-border-subtle)]">
+          <div className="rounded-[18px] bg-[var(--sn-bg-grouped)] border border-[var(--sn-border-subtle)] p-2.5">
+            <p className="text-[11px] font-semibold text-[var(--sn-text-primary)] truncate">
+              Mediathek-Bestand
+            </p>
+            <p className="sn-tabular text-[10px] text-studio-muted truncate">
+              {String(albumsCount)} Alben · {String(artistsCount)} Künstler ·{' '}
+              {String(tracksCount)} Titel
+            </p>
+          </div>
+        </div>
+      ) : null}
     </motion.aside>
   );
 }
@@ -430,7 +388,7 @@ export function StudioTopbar({
         isSidebarCollapsed ? 'lg:left-[100px]' : 'lg:left-[284px]'
       } right-0 ${
         profileMenuOpen ? 'z-[55]' : 'z-30'
-      } px-3 sm:px-8 flex items-center justify-between gap-2 sm:gap-3 transition-[left] duration-300 ease-out`}
+      } px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-3 transition-[left] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]`}
     >
       <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
         <button
@@ -443,7 +401,7 @@ export function StudioTopbar({
           <img
             src="/sonora-logo.png"
             alt={`${brandName} Logo`}
-            className="w-7 h-7 rounded-lg object-cover shadow-sm border border-[var(--sn-border-strong)] shrink-0"
+            className="w-7 h-7 rounded-[10px] object-cover shadow-sm border border-[var(--sn-border-strong)] shrink-0"
           />
           <span className="font-bold text-sm tracking-tight text-[var(--sn-text-primary)] truncate">
             {brandName}
@@ -457,7 +415,7 @@ export function StudioTopbar({
             disabled={historyIdx <= 0}
             aria-label="Zurück navigieren"
             title="Zurück"
-            className="p-1.5 rounded-full text-studio-muted hover:text-[var(--sn-text-primary)] hover:bg-white/[0.08] active:scale-92 disabled:opacity-30 transition-all cursor-pointer"
+            className="min-h-8 min-w-8 inline-flex items-center justify-center rounded-full text-studio-muted hover:text-[var(--sn-text-primary)] hover:bg-white/[0.08] active:scale-92 disabled:opacity-30 transition-all cursor-pointer"
           >
             <ChevronLeftIcon className="w-3.5 h-3.5" />
           </button>
@@ -471,7 +429,7 @@ export function StudioTopbar({
             disabled={historyIdx >= historyLength - 1}
             aria-label="Vorwärts navigieren"
             title="Vorwärts"
-            className="p-1.5 rounded-full text-studio-muted hover:text-[var(--sn-text-primary)] hover:bg-white/[0.08] active:scale-92 disabled:opacity-30 transition-all cursor-pointer"
+            className="min-h-8 min-w-8 inline-flex items-center justify-center rounded-full text-studio-muted hover:text-[var(--sn-text-primary)] hover:bg-white/[0.08] active:scale-92 disabled:opacity-30 transition-all cursor-pointer"
           >
             <ChevronRightIcon className="w-3.5 h-3.5" />
           </button>
@@ -556,9 +514,9 @@ export function StudioTopbar({
             type="button"
             disabled={isSyncingLibrary}
             onClick={onQuickSync}
-            aria-label="Mediathek inkrementell synchronisieren"
+            aria-label="Mediathek inkrementell abgleichen"
             title="Neue oder geänderte Audiodateien inkrementell im Hintergrund einlesen"
-            className="inline-flex items-center gap-1.5 p-2 sm:px-2.5 sm:py-1.5 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-[var(--sn-border-subtle)] text-xs text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] transition cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 min-h-8 sm:min-h-9 px-2.5 sm:px-3 py-1.5 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-[var(--sn-border-subtle)] text-xs text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] transition cursor-pointer disabled:opacity-50"
           >
             <RefreshIcon
               className={`w-3.5 h-3.5 text-brand ${
@@ -566,7 +524,7 @@ export function StudioTopbar({
               }`}
             />
             <span className="hidden sm:inline text-[11px] font-medium">
-              Sync
+              Abgleichen
             </span>
           </button>
         ) : null}
@@ -578,7 +536,7 @@ export function StudioTopbar({
           title="Befehlspalette öffnen (⌘K)"
           className={`${
             isSidebarCollapsed ? 'inline-flex' : 'inline-flex lg:hidden'
-          } items-center gap-2 p-2 sm:px-2.5 sm:py-1.5 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-[var(--sn-border-subtle)] text-xs text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] transition cursor-pointer`}
+          } items-center gap-2 min-h-8 sm:min-h-9 px-2.5 sm:px-3 py-1.5 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-[var(--sn-border-subtle)] text-xs text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] transition cursor-pointer`}
         >
           <SearchIcon className="w-3.5 h-3.5 text-brand" />
           <span className="hidden md:inline text-[11px] font-medium">
@@ -600,38 +558,12 @@ export function StudioTopbar({
           title={
             theme === 'dark' ? 'Helles Studio-Design' : 'Dunkles Studio-Design'
           }
-          className="hidden sm:inline-flex items-center justify-center w-8 h-8 rounded-full bg-white/[0.05] hover:bg-white/[0.1] active:scale-95 border border-[var(--sn-border-subtle)] text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] transition cursor-pointer"
+          className="hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-full bg-white/[0.05] hover:bg-white/[0.1] active:scale-95 border border-[var(--sn-border-subtle)] text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] transition cursor-pointer"
         >
           {theme === 'dark' ? (
-            <svg
-              className="w-3.5 h-3.5 text-amber-300"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"
-              />
-            </svg>
+            <SunIcon className="w-4 h-4 text-amber-300" />
           ) : (
-            <svg
-              className="w-3.5 h-3.5 text-indigo-600"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"
-              />
-            </svg>
+            <MoonIcon className="w-4 h-4 text-indigo-600" />
           )}
         </button>
 
@@ -642,9 +574,9 @@ export function StudioTopbar({
             aria-expanded={profileMenuOpen}
             onClick={onToggleProfileMenu}
             title={`Profil & Einstellungen (${user.username})`}
-            className="flex items-center gap-1.5 sm:gap-2 pl-1 pr-2 sm:pr-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] active:scale-95 border border-[var(--sn-border-subtle)] transition-all duration-200 cursor-pointer"
+            className="flex items-center gap-1.5 sm:gap-2 min-h-9 pl-1.5 pr-2 sm:pr-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] active:scale-95 border border-[var(--sn-border-subtle)] transition-all duration-200 cursor-pointer"
           >
-            <span className="w-6 h-6 rounded-full bg-gradient-to-tr from-brand to-[#ff6b81] text-[var(--sn-accent-contrast)] font-semibold text-[11px] flex items-center justify-center shadow-sm">
+            <span className="w-6 h-6 rounded-full bg-[var(--sn-accent)] text-[var(--sn-accent-contrast)] font-semibold text-[11px] flex items-center justify-center shadow-sm">
               {userInitials}
             </span>
             <span className="hidden sm:inline text-xs font-medium text-[var(--sn-text-primary)]">
@@ -673,7 +605,7 @@ export function StudioTopbar({
                   damping: 30,
                   mass: 0.7,
                 }}
-                className="bg-[var(--sn-bg-elevated)] backdrop-blur-2xl absolute right-0 top-11 w-60 rounded-2xl border border-[var(--sn-border-strong)] shadow-2xl p-1.5 z-50 text-[13px] origin-top-right"
+                className="sn-dialog-surface absolute right-0 top-12 w-60 rounded-2xl p-1.5 z-50 text-[13px] origin-top-right"
               >
                 <div className="px-3 py-2 border-b border-[var(--sn-border-subtle)] mb-1">
                   <p className="font-semibold text-[var(--sn-text-primary)] truncate">
@@ -787,10 +719,8 @@ export function LibrarySwitcherBar({
         onClick={() => {
           onSelectLibrary(undefined);
         }}
-        className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-xs transition cursor-pointer ${
-          selectedLibraryId === undefined
-            ? 'bg-brand text-[var(--sn-accent-contrast)] font-semibold shadow-sm'
-            : 'bg-white/[0.05] text-[var(--sn-text-secondary)] hover:bg-white/[0.1] hover:text-[var(--sn-text-primary)] font-medium'
+        className={`sn-filter-pill shrink-0 whitespace-nowrap ${
+          selectedLibraryId === undefined ? 'sn-filter-pill--active' : ''
         }`}
       >
         Alle Mediatheken
@@ -806,10 +736,8 @@ export function LibrarySwitcherBar({
             onClick={() => {
               onSelectLibrary(lib.id);
             }}
-            className={`inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full px-3 py-1 text-xs transition cursor-pointer ${
-              isLibSelected
-                ? 'bg-brand text-[var(--sn-accent-contrast)] font-semibold shadow-sm'
-                : 'bg-white/[0.05] text-[var(--sn-text-secondary)] hover:bg-white/[0.1] hover:text-[var(--sn-text-primary)] font-medium'
+            className={`sn-filter-pill shrink-0 whitespace-nowrap ${
+              isLibSelected ? 'sn-filter-pill--active' : ''
             }`}
           >
             <span className="truncate max-w-[10rem] sm:max-w-[12rem]">
@@ -848,6 +776,7 @@ export function StudioMobileBottomTabs({
   const [quickSearchOpen, setQuickSearchOpen] = useState(false);
   const [quickQuery, setQuickQuery] = useState('');
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const lastValidLensIdxRef = useRef(0);
 
   useEffect(() => {
     if (quickSearchOpen) {
@@ -858,6 +787,20 @@ export function StudioMobileBottomTabs({
     }
     return undefined;
   }, [quickSearchOpen]);
+
+  useEffect(() => {
+    if (!moreOpen && !quickSearchOpen) return undefined;
+    const handleKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMoreOpen(false);
+        setQuickSearchOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [moreOpen, quickSearchOpen]);
 
   // Primary 4 tabs: Start · Mediathek · Radio · Mehr (with detached circular Search button on the right)
   const primaryTabs: readonly {
@@ -907,6 +850,12 @@ export function StudioMobileBottomTabs({
   ];
 
   const activeLensIdx = primaryTabs.findIndex((t) => t.isActive);
+  if (activeLensIdx >= 0) {
+    lastValidLensIdxRef.current = activeLensIdx;
+  }
+  const lensIndex =
+    activeLensIdx >= 0 ? activeLensIdx : lastValidLensIdxRef.current;
+
   const moreItems: readonly StudioNavSection[] = isAdmin
     ? ['jam', 'upnp-remote', 'account', 'admin']
     : ['jam', 'upnp-remote', 'account'];
@@ -919,16 +868,7 @@ export function StudioMobileBottomTabs({
       return moreOpen ? (
         <CloseIcon className="w-[19px] h-[19px]" />
       ) : (
-        <svg
-          className="w-[19px] h-[19px]"
-          viewBox="0 0 24 24"
-          fill="currentColor"
-          aria-hidden="true"
-        >
-          <circle cx="5.5" cy="12" r="1.8" />
-          <circle cx="12" cy="12" r="1.8" />
-          <circle cx="18.5" cy="12" r="1.8" />
-        </svg>
+        <MoreHorizontalIcon className="w-[19px] h-[19px]" />
       );
     }
     const lookupId: StudioNavSection =
@@ -938,198 +878,200 @@ export function StudioMobileBottomTabs({
   };
 
   return (
-    <div
-      className="fixed inset-x-0 bottom-0 z-[51] lg:hidden px-3 pt-2 pointer-events-none"
-      style={{
-        paddingBottom: 'max(0.65rem, env(safe-area-inset-bottom))',
-      }}
-    >
-      <div className="pointer-events-auto flex items-end gap-2 max-w-lg mx-auto">
-        <nav
-          aria-label="Hauptnavigation"
-          className="sn-liquid-glass flex-1 rounded-[26px] p-1 text-[10.5px] font-semibold"
-        >
-          {/* Upward-Morphing Inline Mehr Tray */}
-          <div className={`sn-morph-tray ${moreOpen ? 'open' : ''}`}>
-            <div className="sn-morph-tray-inner">
-              <div
-                className={`grid ${moreItems.length === 3 ? 'grid-cols-3' : 'grid-cols-2'} gap-1 pb-1.5 mb-1 border-b`}
-                style={{ borderColor: 'var(--sn-border)' }}
-              >
-                {moreItems.map((id) => {
-                  const desc = allMobileNavItems.find((item) => item.id === id);
-                  const active = activeNav === id;
-                  const label =
-                    id === 'jam'
-                      ? 'Party & Remote'
-                      : id === 'upnp-remote'
-                        ? 'Fernbedienung'
-                        : id === 'admin'
-                          ? 'Admin Studio'
-                          : (desc?.label ?? 'Konto');
-                  const renderedIcon = desc ? (
-                    desc.icon(active)
-                  ) : id === 'account' ? (
-                    <svg
-                      className="w-4 h-4 shrink-0"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                      aria-hidden="true"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth="2"
-                        d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
-                      />
-                    </svg>
-                  ) : null;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => {
-                        setMoreOpen(false);
-                        setQuickSearchOpen(false);
-                        onNavigate(id);
-                      }}
-                      className={`py-2 px-2 rounded-2xl flex flex-col items-center gap-1 transition active:scale-95 ${
-                        active
-                          ? 'bg-[var(--sn-bg-interactive)]'
-                          : 'hover:bg-[var(--sn-bg-interactive)]/60'
-                      }`}
-                      style={{
-                        color: active
-                          ? 'var(--sn-accent)'
-                          : 'var(--sn-text-secondary)',
-                      }}
-                    >
-                      {renderedIcon}
-                      <span className="text-[11px] font-semibold truncate max-w-full">
-                        {label}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          {/* Upward-Morphing Thumb-First Quick-Search Tray */}
-          <div className={`sn-morph-tray ${quickSearchOpen ? 'open' : ''}`}>
-            <div className="sn-morph-tray-inner">
-              <div
-                className="flex items-center gap-2 px-2.5 py-2 mb-1 border-b"
-                style={{ borderColor: 'var(--sn-border)' }}
-              >
-                <SearchIcon className="w-4 h-4 shrink-0 text-[var(--sn-text-muted)]" />
-                <input
-                  ref={searchInputRef}
-                  type="search"
-                  value={quickQuery}
-                  onChange={(e) => {
-                    const next = e.target.value;
-                    setQuickQuery(next);
-                    onQuickSearch?.(next);
-                    if (activeNav !== 'search' && next.trim().length > 0) {
-                      onNavigate('search');
-                    }
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      onQuickSearch?.(quickQuery);
-                      onNavigate('search');
-                    } else if (e.key === 'Escape') {
-                      setQuickSearchOpen(false);
-                    }
-                  }}
-                  placeholder="Schnellsuche mit dem Daumen…"
-                  aria-label="Schnellsuche"
-                  className="bg-transparent outline-none w-full font-normal text-[var(--sn-text-primary)] placeholder:text-[var(--sn-text-muted)]"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuickSearchOpen(false);
-                    setQuickQuery('');
-                    onQuickSearch?.('');
-                  }}
-                  className="w-6 h-6 rounded-full flex items-center justify-center shrink-0 bg-white/10 text-[var(--sn-text-secondary)]"
-                  aria-label="Schnellsuche schließen"
-                >
-                  <CloseIcon className="w-3 h-3" />
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Primary 4 Tabs with Gliding Liquid Glass Lens */}
-          <div className="relative grid grid-cols-4">
-            <span
-              className="sn-tab-lens"
-              style={{
-                opacity: activeLensIdx >= 0 ? 1 : 0,
-                transform: `translateX(${Math.max(0, activeLensIdx) * 100}%)`,
-              }}
-              aria-hidden="true"
-            />
-            {primaryTabs.map((tab) => (
-              <button
-                key={tab.key}
-                type="button"
-                aria-current={tab.isActive ? 'page' : undefined}
-                aria-expanded={tab.key === 'more' ? moreOpen : undefined}
-                onClick={() => {
-                  if (tab.key === 'more') {
-                    setQuickSearchOpen(false);
-                    setMoreOpen((prev) => !prev);
-                  } else if (tab.target) {
-                    setMoreOpen(false);
-                    setQuickSearchOpen(false);
-                    onNavigate(tab.target);
-                  }
-                }}
-                className={`relative z-10 py-1.5 rounded-full flex flex-col items-center gap-0.5 transition-colors duration-200 ${
-                  tab.isActive ? 'sn-tab-icon-pop' : ''
-                }`}
-                style={{
-                  color: tab.isActive
-                    ? 'var(--sn-accent)'
-                    : 'var(--sn-text-secondary)',
-                }}
-              >
-                {renderTabIcon(tab.key, tab.isActive)}
-                <span>{tab.label}</span>
-              </button>
-            ))}
-          </div>
-        </nav>
-
-        {/* Detached Circular iOS 26 Search Liquid Glass Pill */}
-        <button
-          type="button"
+    <>
+      {moreOpen || quickSearchOpen ? (
+        <div
+          aria-hidden="true"
           onClick={() => {
             setMoreOpen(false);
-            if (quickSearchOpen) {
-              setQuickSearchOpen(false);
-            } else {
-              setQuickSearchOpen(true);
-            }
+            setQuickSearchOpen(false);
           }}
-          aria-label="Schnellsuche"
-          aria-expanded={quickSearchOpen}
-          className="sn-liquid-glass w-[52px] h-[52px] rounded-full shrink-0 flex items-center justify-center active:scale-90 transition"
-          style={{
-            color:
-              activeNav === 'search' || quickSearchOpen
-                ? 'var(--sn-accent)'
-                : 'var(--sn-text-primary)',
-          }}
-        >
-          <SearchIcon className="w-5 h-5" />
-        </button>
+          className="fixed inset-0 z-[50] bg-black/35 backdrop-blur-[2px] lg:hidden"
+        />
+      ) : null}
+
+      <div
+        className="fixed inset-x-0 bottom-0 z-[51] lg:hidden px-3 pt-2 pointer-events-none"
+        style={{
+          paddingBottom: 'max(0.65rem, env(safe-area-inset-bottom))',
+        }}
+      >
+        <div className="pointer-events-auto flex items-end gap-2 max-w-lg mx-auto">
+          <nav
+            aria-label="Hauptnavigation"
+            className="sn-liquid-glass flex-1 rounded-[26px] p-1 text-[10.5px] font-semibold"
+          >
+            {/* Upward-Morphing Inline Mehr Tray */}
+            <div className={`sn-morph-tray ${moreOpen ? 'open' : ''}`}>
+              <div className="sn-morph-tray-inner">
+                <div
+                  className={`grid ${moreItems.length === 3 ? 'grid-cols-3' : 'grid-cols-2'} gap-1 pb-1.5 mb-1 border-b`}
+                  style={{ borderColor: 'var(--sn-border)' }}
+                >
+                  {moreItems.map((id) => {
+                    const desc = allMobileNavItems.find(
+                      (item) => item.id === id,
+                    );
+                    const active = activeNav === id;
+                    const label =
+                      id === 'jam'
+                        ? 'Party & Remote'
+                        : id === 'upnp-remote'
+                          ? 'Fernbedienung'
+                          : id === 'admin'
+                            ? 'Admin Studio'
+                            : (desc?.label ?? 'Konto');
+                    const renderedIcon = desc ? (
+                      desc.icon(active)
+                    ) : id === 'account' ? (
+                      <UserIcon className="w-4 h-4 shrink-0" />
+                    ) : null;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => {
+                          setMoreOpen(false);
+                          setQuickSearchOpen(false);
+                          onNavigate(id);
+                        }}
+                        className={`py-2 px-2 rounded-2xl flex flex-col items-center gap-1 transition active:scale-95 ${
+                          active
+                            ? 'bg-[var(--sn-bg-interactive)]'
+                            : 'hover:bg-[var(--sn-bg-interactive)]/60'
+                        }`}
+                        style={{
+                          color: active
+                            ? 'var(--sn-accent)'
+                            : 'var(--sn-text-secondary)',
+                        }}
+                      >
+                        {renderedIcon}
+                        <span className="text-[11px] font-semibold truncate max-w-full">
+                          {label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Upward-Morphing Thumb-First Quick-Search Tray */}
+            <div className={`sn-morph-tray ${quickSearchOpen ? 'open' : ''}`}>
+              <div className="sn-morph-tray-inner">
+                <div
+                  className="flex items-center gap-2 px-2.5 py-2 mb-1 border-b rounded-xl focus-within:ring-2 focus-within:ring-[var(--sn-focus-ring)]"
+                  style={{ borderColor: 'var(--sn-border)' }}
+                >
+                  <SearchIcon className="w-4 h-4 shrink-0 text-[var(--sn-text-muted)]" />
+                  <input
+                    ref={searchInputRef}
+                    type="search"
+                    value={quickQuery}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setQuickQuery(next);
+                      onQuickSearch?.(next);
+                      if (activeNav !== 'search' && next.trim().length > 0) {
+                        onNavigate('search');
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        onQuickSearch?.(quickQuery);
+                        onNavigate('search');
+                      } else if (e.key === 'Escape') {
+                        setQuickSearchOpen(false);
+                      }
+                    }}
+                    placeholder="Schnellsuche mit dem Daumen…"
+                    aria-label="Schnellsuche"
+                    className="bg-transparent outline-none w-full font-normal text-[var(--sn-text-primary)] placeholder:text-[var(--sn-text-muted)]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickSearchOpen(false);
+                      setQuickQuery('');
+                      onQuickSearch?.('');
+                    }}
+                    className="w-10 h-10 min-h-10 min-w-10 rounded-full flex items-center justify-center shrink-0 bg-white/10 hover:bg-[var(--sn-bg-interactive)] text-[var(--sn-text-secondary)] transition"
+                    aria-label="Schnellsuche schließen"
+                  >
+                    <CloseIcon className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Primary 4 Tabs with Gliding Liquid Glass Lens */}
+            <div className="relative grid grid-cols-4">
+              <span
+                className="sn-tab-lens"
+                style={{
+                  opacity: activeLensIdx >= 0 ? 1 : 0,
+                  transform: `translateX(${String(lensIndex * 100)}%)`,
+                }}
+                aria-hidden="true"
+              />
+              {primaryTabs.map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  aria-current={tab.isActive ? 'page' : undefined}
+                  aria-expanded={tab.key === 'more' ? moreOpen : undefined}
+                  onClick={() => {
+                    if (tab.key === 'more') {
+                      setQuickSearchOpen(false);
+                      setMoreOpen((prev) => !prev);
+                    } else if (tab.target) {
+                      setMoreOpen(false);
+                      setQuickSearchOpen(false);
+                      onNavigate(tab.target);
+                    }
+                  }}
+                  className={`relative z-10 py-1.5 rounded-full flex flex-col items-center gap-0.5 transition-colors duration-200 ${
+                    tab.isActive ? 'sn-tab-icon-pop' : ''
+                  }`}
+                  style={{
+                    color: tab.isActive
+                      ? 'var(--sn-accent)'
+                      : 'var(--sn-text-secondary)',
+                  }}
+                >
+                  {renderTabIcon(tab.key, tab.isActive)}
+                  <span>{tab.label}</span>
+                </button>
+              ))}
+            </div>
+          </nav>
+
+          {/* Detached Circular iOS 26 Search Liquid Glass Pill */}
+          <button
+            type="button"
+            onClick={() => {
+              setMoreOpen(false);
+              if (quickSearchOpen) {
+                setQuickSearchOpen(false);
+              } else {
+                setQuickSearchOpen(true);
+              }
+            }}
+            aria-label="Schnellsuche"
+            aria-expanded={quickSearchOpen}
+            className="sn-liquid-glass w-[52px] h-[52px] rounded-full shrink-0 flex items-center justify-center active:scale-90 transition"
+            style={{
+              color:
+                activeNav === 'search' || quickSearchOpen
+                  ? 'var(--sn-accent)'
+                  : 'var(--sn-text-primary)',
+            }}
+          >
+            <SearchIcon className="w-5 h-5" />
+          </button>
+        </div>
       </div>
-    </div>
+    </>
   );
 }

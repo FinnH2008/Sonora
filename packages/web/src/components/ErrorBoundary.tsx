@@ -89,46 +89,53 @@ export class ErrorBoundary extends Component<
     }
 
     return (
-      <section
-        role="alert"
-        className="sn-surface mx-auto my-8 max-w-xl space-y-4 p-6"
-      >
-        <div className="space-y-1">
-          <p className="sn-text-danger text-xs font-semibold uppercase tracking-wider">
-            Ansichtsfehler
-          </p>
-          <h2 className="text-lg font-bold">
-            {this.props.fallbackTitle ??
-              'Diese Ansicht konnte nicht geladen werden'}
-          </h2>
-          <p className="sn-text-secondary text-xs">
-            Bei der Darstellung ist ein unerwarteter Fehler aufgetreten. Du
-            kannst die Ansicht zurücksetzen oder die Seite neu laden.
-          </p>
-        </div>
+      <div className="px-4 py-8">
+        <section
+          role="alert"
+          className="sn-surface mx-auto max-w-xl space-y-4 p-6"
+        >
+          <div className="space-y-1">
+            <p className="sn-text-danger text-xs font-semibold uppercase tracking-wider">
+              Ansichtsfehler
+            </p>
+            <h2 className="text-lg font-bold">
+              {this.props.fallbackTitle ??
+                'Diese Ansicht konnte nicht geladen werden'}
+            </h2>
+            <p className="sn-text-secondary text-xs">
+              Bei der Darstellung ist ein unerwarteter Fehler aufgetreten. Du
+              kannst die Ansicht zurücksetzen oder die Seite neu laden.
+            </p>
+          </div>
 
-        {this.state.errorMessage ? (
-          <code className="block break-words rounded-lg bg-[var(--sn-bg-canvas)] p-3 text-xs text-[var(--sn-danger)]">
-            {this.state.errorMessage}
-          </code>
-        ) : null}
+          {this.state.errorMessage ? (
+            <details className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-grouped)] px-3 py-2">
+              <summary className="cursor-pointer text-xs font-medium text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]">
+                Technische Details anzeigen
+              </summary>
+              <code className="mt-2 block break-words rounded-lg bg-[var(--sn-bg-canvas)] p-3 text-xs text-[var(--sn-danger)]">
+                {this.state.errorMessage}
+              </code>
+            </details>
+          ) : null}
 
-        <div className="flex flex-wrap gap-2">
-          <Button variant="primary" onClick={this.handleReset}>
-            Ansicht erneut laden
-          </Button>
-          <Button
-            variant="secondary"
-            onClick={() => {
-              if (typeof window !== 'undefined') {
-                window.location.reload();
-              }
-            }}
-          >
-            Seite neu laden
-          </Button>
-        </div>
-      </section>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" onClick={this.handleReset}>
+              Ansicht erneut laden
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                if (typeof window !== 'undefined') {
+                  window.location.reload();
+                }
+              }}
+            >
+              Seite neu laden
+            </Button>
+          </div>
+        </section>
+      </div>
     );
   }
 }

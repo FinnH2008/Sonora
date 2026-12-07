@@ -16,7 +16,7 @@ export const COLOR_TOKENS_SPEC: readonly ColorTokenSpec[] = [
   {
     variable: '--sn-bg-canvas',
     role: 'Primary viewport canvas (Apple Music OLED Obsidian / Alabaster)',
-    darkValue: '#09090b',
+    darkValue: '#000000',
     lightValue: '#f5f5f7',
     darkContrastRatio: 1.0,
     lightContrastRatio: 1.0,

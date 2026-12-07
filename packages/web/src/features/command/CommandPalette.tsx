@@ -6,6 +6,7 @@ import {
 } from '@sonora/core';
 import {
   type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
   useEffect,
   useMemo,
   useRef,
@@ -527,7 +528,7 @@ export function CommandPalette({
         category: 'action',
         categoryLabel: 'Aktion',
         label: 'Signalpfad, Qualität & Schlaf-Timer öffnen',
-        subtitle: 'Lossless/Opus, Audio-DNA, Crossfade & Sleep-Timer',
+        subtitle: 'Lossless/Opus, Audio-DNA, Crossfade & Schlaf-Timer',
         keywords: 'signalpfad lossless opus mp3 crossfade schlaf timer bpm',
         onSelect: () => {
           player.setSignalPathOpen(true);
@@ -540,7 +541,7 @@ export function CommandPalette({
         categoryLabel: 'Aktion',
         label: player.isEffectBypassed
           ? 'Klang-Effekte wieder aktivieren (A/B)'
-          : 'Klang-Effekte vorübergehend umgehen (A/B Bypass)',
+          : 'Klang-Effekte vorübergehend umgehen (A/B-Vergleich)',
         subtitle: `Aktuell: ${
           getLocalizedAudioPresetMeta(player.activePreset.presetId).name
         }`,
@@ -570,8 +571,8 @@ export function CommandPalette({
         category: 'action',
         categoryLabel: 'Hilfe',
         label: 'Tastenkürzel anzeigen',
-        subtitle: 'Alle verfügbaren Tastatur-Shortcuts im Studio',
-        keywords: 'shortcuts tastatur hilfe hotkeys',
+        subtitle: 'Alle verfügbaren Tastenkürzel im Studio',
+        keywords: 'shortcuts tastatur hilfe hotkeys tastenkürzel',
         badge: '?',
         onSelect: () => {
           onClose();
@@ -637,7 +638,7 @@ export function CommandPalette({
           category: 'track',
           categoryLabel: 'Titel',
           label: track.title,
-          subtitle: `${meta?.artistCredit ?? 'Sonora Künstler'} · ${formatDurationSeconds(
+          subtitle: `${meta?.artistCredit ?? 'Unbekannter Künstler'} · ${formatDurationSeconds(
             Math.round(track.durationMs / 1000),
           )}`,
           coverSrc: track.coverArtPath
@@ -658,7 +659,7 @@ export function CommandPalette({
           categoryLabel: 'Album',
           label: album.title,
           subtitle: album.releaseYear
-            ? `Release ${String(album.releaseYear)}`
+            ? `Erschienen ${String(album.releaseYear)}`
             : 'Album öffnen',
           badge: 'Album',
           onSelect: () => {
@@ -710,56 +711,76 @@ export function CommandPalette({
     theme,
   ]);
 
+  const activeOptionRef = useRef<HTMLButtonElement | null>(null);
+
   useEffect(() => {
     setActiveIndex(0);
   }, [items.length, query]);
 
+  useEffect(() => {
+    if (!open) return;
+    activeOptionRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [activeIndex, open]);
+
   if (!open) return null;
 
   function renderCategoryIcon(item: CommandPaletteItem) {
+    if (item.category === 'track' && item.coverSrc) {
+      return (
+        <Cover
+          title={item.label}
+          src={item.coverSrc}
+          tint={resolveArtworkTintFromString(item.label)}
+          size="sm"
+          className="!w-9 !h-9 rounded-lg"
+        />
+      );
+    }
+    let inner: ReactNode;
     switch (item.category) {
       case 'party':
-        return <QrCodeIcon className="w-4 h-4 text-brand shrink-0" />;
+        inner = <QrCodeIcon className="w-4 h-4 text-brand" />;
+        break;
       case 'preset':
-        return <WaveIcon className="w-4 h-4 text-brand shrink-0" />;
+        inner = <WaveIcon className="w-4 h-4 text-brand" />;
+        break;
       case 'action':
         if (item.id === 'action-play-pause') {
-          return <PlayIcon className="w-4 h-4 text-brand shrink-0" />;
+          inner = <PlayIcon className="w-4 h-4 text-brand" />;
+        } else if (item.id === 'action-theme') {
+          inner = <MoonIcon className="w-4 h-4 text-brand" />;
+        } else if (item.id === 'action-shortcuts') {
+          inner = <KeyboardIcon className="w-4 h-4 text-brand" />;
+        } else if (item.id === 'action-bypass') {
+          inner = <HeadphonesIcon className="w-4 h-4 text-brand" />;
+        } else {
+          inner = <SlidersIcon className="w-4 h-4 text-brand" />;
         }
-        if (item.id === 'action-theme') {
-          return <MoonIcon className="w-4 h-4 text-brand shrink-0" />;
-        }
-        if (item.id === 'action-shortcuts') {
-          return <KeyboardIcon className="w-4 h-4 text-brand shrink-0" />;
-        }
-        if (item.id === 'action-bypass') {
-          return <HeadphonesIcon className="w-4 h-4 text-brand shrink-0" />;
-        }
-        return <SlidersIcon className="w-4 h-4 text-brand shrink-0" />;
+        break;
       case 'track':
-        return item.coverSrc ? (
-          <Cover
-            title={item.label}
-            src={item.coverSrc}
-            tint={resolveArtworkTintFromString(item.label)}
-            size="sm"
-          />
-        ) : (
-          <MusicNoteIcon className="w-4 h-4 text-brand shrink-0" />
-        );
+        inner = <MusicNoteIcon className="w-4 h-4 text-brand" />;
+        break;
       case 'album':
-        return <SparklesIcon className="w-4 h-4 text-brand shrink-0" />;
+        inner = <SparklesIcon className="w-4 h-4 text-brand" />;
+        break;
       case 'artist':
-        return <UsersIcon className="w-4 h-4 text-brand shrink-0" />;
+        inner = <UsersIcon className="w-4 h-4 text-brand" />;
+        break;
       case 'nav':
         if (item.id === 'nav-folders') {
-          return <FolderIcon className="w-4 h-4 text-brand shrink-0" />;
+          inner = <FolderIcon className="w-4 h-4 text-brand" />;
+        } else if (item.id === 'nav-admin') {
+          inner = <SettingsIcon className="w-4 h-4 text-brand" />;
+        } else {
+          inner = <SearchIcon className="w-4 h-4 sn-text-muted" />;
         }
-        if (item.id === 'nav-admin') {
-          return <SettingsIcon className="w-4 h-4 text-brand shrink-0" />;
-        }
-        return <SearchIcon className="w-4 h-4 sn-text-muted shrink-0" />;
+        break;
     }
+    return (
+      <span className="inline-flex w-9 h-9 rounded-lg bg-[var(--sn-bg-grouped)] border border-[var(--sn-border-subtle)] items-center justify-center shrink-0">
+        {inner}
+      </span>
+    );
   }
 
   function handleInputKeyDown(e: ReactKeyboardEvent<HTMLInputElement>) {
@@ -790,10 +811,7 @@ export function CommandPalette({
 
   const paletteNode = (
     <div
-      className="fixed inset-0 z-[80] flex items-start justify-center bg-black/65 backdrop-blur-md p-4 sm:pt-20"
-      style={{
-        paddingTop: 'max(1rem, calc(0.75rem + env(safe-area-inset-top, 0px)))',
-      }}
+      className="fixed inset-0 z-[86] flex items-start justify-center bg-black/65 backdrop-blur-md p-4 pt-[max(1rem,var(--sn-safe-top))] sm:pt-20"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -805,9 +823,9 @@ export function CommandPalette({
         role="dialog"
         aria-modal="true"
         aria-label="Befehlspalette"
-        className="w-full max-w-2xl overflow-hidden rounded-3xl border border-[var(--sn-border-strong)] bg-[var(--sn-bg-elevated)] shadow-2xl"
+        className="sn-dialog-surface sn-dialog-enter w-full max-w-2xl overflow-hidden rounded-3xl"
       >
-        <div className="sn-hairline-b flex items-center gap-3 px-4 py-3.5">
+        <div className="sn-hairline-b flex items-center gap-3 px-4 py-3.5 transition-colors focus-within:bg-white/[0.02]">
           <SearchIcon className="w-5 h-5 text-brand shrink-0" />
           <input
             ref={inputRef}
@@ -829,7 +847,7 @@ export function CommandPalette({
                 setQuery('');
                 inputRef.current?.focus();
               }}
-              className="min-h-9 min-w-9 inline-flex items-center justify-center rounded-xl text-[var(--sn-text-muted)] hover:text-[var(--sn-text-primary)] hover:bg-[var(--sn-bg-interactive)] cursor-pointer"
+              className="min-h-10 min-w-10 inline-flex items-center justify-center rounded-xl text-[var(--sn-text-muted)] hover:text-[var(--sn-text-primary)] hover:bg-[var(--sn-bg-interactive)] cursor-pointer"
             >
               <CloseIcon className="w-4 h-4" />
             </button>
@@ -838,7 +856,7 @@ export function CommandPalette({
             type="button"
             aria-label="Befehlspalette schließen"
             onClick={onClose}
-            className="rounded-lg border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] px-2 py-1 text-[11px] font-semibold text-[var(--sn-text-muted)] hover:text-[var(--sn-text-primary)] cursor-pointer"
+            className="min-h-9 rounded-lg border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] px-2.5 py-1 text-[11px] font-semibold text-[var(--sn-text-muted)] hover:text-[var(--sn-text-primary)] cursor-pointer"
           >
             Esc
           </button>
@@ -864,6 +882,7 @@ export function CommandPalette({
                 return (
                   <li key={item.id} role="option" aria-selected={isSelected}>
                     <button
+                      ref={isSelected ? activeOptionRef : undefined}
                       type="button"
                       onMouseEnter={() => {
                         setActiveIndex(idx);
@@ -906,7 +925,7 @@ export function CommandPalette({
           )}
         </div>
 
-        <div className="sn-hairline-t hidden sm:flex flex-wrap items-center justify-between gap-2 bg-[var(--sn-bg-surface)] px-4 py-2.5 text-[11px] text-[var(--sn-text-muted)]">
+        <div className="sn-hairline-t hidden sm:flex flex-wrap items-center justify-between gap-2 bg-[var(--sn-bg-grouped)] px-4 py-2.5 text-[11px] text-[var(--sn-text-muted)]">
           <span>↑ ↓ Navigieren · Eingabe Ausführen · Esc Schließen</span>
           <span>⌘K / Strg+K</span>
         </div>

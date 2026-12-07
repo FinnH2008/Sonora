@@ -84,7 +84,7 @@ const WIZARD_CHAPTERS: ReadonlyArray<{
     step: 2,
     numberLabel: '02',
     title: 'Administrator-Konto',
-    subtitle: 'Zugang & Tresor-Schutz',
+    subtitle: 'Zugang & Sicherheit',
     maxWidthPx: 520,
   },
   {
@@ -259,10 +259,18 @@ export function AuthSetupView({
   }, [showOnboardingWizard, wizardStep, refreshWizardScans]);
 
   useLayoutEffect(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 640) {
+      setMeasuredHeight(null);
+      return;
+    }
     const el = contentMeasureRef.current;
     if (!el) return;
 
     const updateHeight = () => {
+      if (typeof window !== 'undefined' && window.innerWidth < 640) {
+        setMeasuredHeight(null);
+        return;
+      }
       setMeasuredHeight(el.offsetHeight);
     };
     updateHeight();
@@ -725,11 +733,7 @@ export function AuthSetupView({
 
   return (
     <div
-      className="sn-app-shell min-h-[100dvh] flex items-center justify-center p-4 sm:p-8 relative overflow-x-hidden"
-      style={{
-        paddingTop: 'max(1rem, env(safe-area-inset-top, 0px))',
-        paddingBottom: 'max(1rem, env(safe-area-inset-bottom, 0px))',
-      }}
+      className="sn-app-shell min-h-[100dvh] flex items-center justify-center px-4 pt-[max(1rem,var(--sn-safe-top))] pb-[max(1rem,var(--sn-safe-bottom))] sm:p-8 relative overflow-x-hidden"
       data-theme={theme}
       data-art-tint="rose"
     >
@@ -800,7 +804,7 @@ export function AuthSetupView({
                 <img
                   src="/sonora-logo.png"
                   alt={`${brandName} Logo`}
-                  className="w-8 h-8 rounded-[9px] object-cover shadow-md border border-[var(--sn-border-strong)] shrink-0"
+                  className="w-8 h-8 rounded-[10px] object-cover shadow-md border border-[var(--sn-border-strong)] shrink-0"
                 />
                 <span className="font-bold text-base tracking-tight sn-text-primary">
                   {brandName}
@@ -821,7 +825,7 @@ export function AuthSetupView({
                       setInteractiveWizardActive(false);
                       setCreatedAdmin(null);
                     }}
-                    className="px-2.5 py-1 rounded-lg text-xs font-medium sn-text-muted hover:sn-text-primary hover:bg-[var(--sn-bg-interactive)] transition cursor-pointer"
+                    className="min-h-9 px-3 py-1.5 rounded-lg text-xs font-medium sn-text-muted hover:sn-text-primary hover:bg-[var(--sn-bg-interactive)] transition cursor-pointer"
                   >
                     Schließen
                   </button>
@@ -829,7 +833,7 @@ export function AuthSetupView({
                 <button
                   type="button"
                   onClick={onToggleTheme}
-                  className="px-2.5 py-1 rounded-lg text-xs font-medium sn-text-muted hover:sn-text-primary hover:bg-[var(--sn-bg-interactive)] transition cursor-pointer"
+                  className="min-h-9 px-3 py-1.5 rounded-lg text-xs font-medium sn-text-muted hover:sn-text-primary hover:bg-[var(--sn-bg-interactive)] transition cursor-pointer"
                 >
                   {theme === 'dark' ? 'Hell' : 'Dunkel'}
                 </button>
@@ -888,12 +892,13 @@ export function AuthSetupView({
 
                       <div className="divide-y divide-[var(--sn-border-subtle)] border-y border-[var(--sn-border-subtle)] text-xs sm:text-sm">
                         <div className="py-3.5 flex items-start gap-3.5">
-                          <span className="font-bold sn-text-accent sn-tabular pt-0.5">
-                            01
-                          </span>
+                          <span
+                            aria-hidden="true"
+                            className="h-2 w-2 rounded-full bg-brand mt-1.5 shrink-0"
+                          />
                           <div>
                             <p className="font-semibold sn-text-primary">
-                              Administrator-Konto &amp; Tresor
+                              Administrator-Konto &amp; Sicherheit
                             </p>
                             <p className="text-xs sn-text-muted mt-0.5 leading-relaxed">
                               Schützt deinen Server dauerhaft mit
@@ -903,9 +908,10 @@ export function AuthSetupView({
                         </div>
 
                         <div className="py-3.5 flex items-start gap-3.5">
-                          <span className="font-bold sn-text-accent sn-tabular pt-0.5">
-                            02
-                          </span>
+                          <span
+                            aria-hidden="true"
+                            className="h-2 w-2 rounded-full bg-brand mt-1.5 shrink-0"
+                          />
                           <div>
                             <p className="font-semibold sn-text-primary">
                               Volumes &amp; Musikordner einhängen
@@ -919,9 +925,10 @@ export function AuthSetupView({
                         </div>
 
                         <div className="py-3.5 flex items-start gap-3.5">
-                          <span className="font-bold sn-text-accent sn-tabular pt-0.5">
-                            03
-                          </span>
+                          <span
+                            aria-hidden="true"
+                            className="h-2 w-2 rounded-full bg-brand mt-1.5 shrink-0"
+                          />
                           <div>
                             <p className="font-semibold sn-text-primary">
                               Klangprofil &amp; App-Installation
@@ -943,7 +950,7 @@ export function AuthSetupView({
                           }}
                         >
                           Weiter
-                          <ChevronRightIcon className="w-4 h-4 ml-1" />
+                          <ChevronRightIcon className="w-4 h-4 shrink-0" />
                         </Button>
                       </div>
                     </div>
@@ -1043,7 +1050,7 @@ export function AuthSetupView({
                             goToStep(1);
                           }}
                         >
-                          <ChevronLeftIcon className="w-4 h-4 mr-1" />
+                          <ChevronLeftIcon className="w-4 h-4 shrink-0" />
                           Zurück
                         </Button>
 
@@ -1054,7 +1061,7 @@ export function AuthSetupView({
                         >
                           {isSubmitting ? 'Erstelle Konto…' : 'Weiter'}
                           {!isSubmitting ? (
-                            <ChevronRightIcon className="w-4 h-4 ml-1" />
+                            <ChevronRightIcon className="w-4 h-4 shrink-0" />
                           ) : null}
                         </Button>
                       </div>
@@ -1263,7 +1270,7 @@ export function AuthSetupView({
                         className="w-full"
                       >
                         Party-Warteschlange öffnen
-                        <ChevronRightIcon className="w-4 h-4 ml-1" />
+                        <ChevronRightIcon className="w-4 h-4 shrink-0" />
                       </Button>
                     </form>
                   ) : (
