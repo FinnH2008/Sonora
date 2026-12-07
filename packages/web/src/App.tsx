@@ -1422,7 +1422,7 @@ function StudioShellFrame({
 
   return (
     <div
-      className="sn-app-shell relative flex flex-col min-h-screen overflow-x-hidden"
+      className="sn-app-shell relative flex flex-col min-h-screen overflow-x-clip"
       data-theme={theme}
       data-art-tint={player.artworkTint}
       style={ambientMeshStyle}
@@ -1435,7 +1435,7 @@ function StudioShellFrame({
       {edgeSwipeIndicator && edgeSwipeIndicator.progress > 0.15 ? (
         <div
           aria-hidden="true"
-          className={`pointer-events-none fixed top-1/2 -translate-y-1/2 z-[65] rounded-full border border-white/20 bg-black/75 backdrop-blur-xl px-3.5 py-2 text-xs font-semibold text-white shadow-2xl transition-opacity ${
+          className={`sn-force-white pointer-events-none fixed top-1/2 -translate-y-1/2 z-[65] rounded-full border border-white/20 bg-black/75 backdrop-blur-xl px-3.5 py-2 text-xs font-semibold text-white shadow-2xl transition-opacity ${
             edgeSwipeIndicator.direction === 'back' ? 'left-3' : 'right-3'
           }`}
           style={{
@@ -1531,8 +1531,8 @@ function StudioShellFrame({
             isSidebarCollapsed ? 'lg:ml-[100px]' : 'lg:ml-[284px]'
           } sn-main-scroll flex-1 min-w-0 px-3.5 sm:px-8 lg:px-10 py-4 sm:py-6 w-full transition-[margin-left] duration-300 ease-out`}
         >
-          {/* Mobile library sub-navigation (only inside Mediathek sections, excluding Playlists which has its own mobile tab) */}
-          {isLibraryNavActive && activeNav !== 'playlists' ? (
+          {/* Mobile library sub-navigation across all Mediathek sections including Playlists */}
+          {isLibraryNavActive ? (
             <div className="mb-4 lg:hidden">
               <Tabs
                 ariaLabel="Mediathek Bereiche"
@@ -1540,14 +1540,12 @@ function StudioShellFrame({
                 onChange={(id) => {
                   navigateTo(id as StudioNavSection);
                 }}
-                items={libraryNavItems
-                  .filter((item) => item.id !== 'playlists')
-                  .map((item) => ({
-                    id: item.id,
-                    label: item.label,
-                    badge: item.badge,
-                    icon: item.icon(false),
-                  }))}
+                items={libraryNavItems.map((item) => ({
+                  id: item.id,
+                  label: item.label,
+                  badge: item.badge,
+                  icon: item.icon(false),
+                }))}
               />
             </div>
           ) : null}

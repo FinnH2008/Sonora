@@ -122,7 +122,7 @@ function StationFavicon({
     <div
       className={`relative w-12 h-12 rounded-xl shrink-0 overflow-hidden border flex items-center justify-center ${
         isLive
-          ? 'bg-gradient-to-br from-brand/30 via-[var(--sn-surface-2)] to-amber-500/20 border-brand/60 shadow-sm'
+          ? 'bg-gradient-to-br from-brand/30 via-[var(--sn-bg-elevated)] to-amber-500/20 border-brand/60 shadow-sm'
           : 'bg-[var(--sn-bg-interactive)] border-[var(--sn-border-subtle)]'
       }`}
     >

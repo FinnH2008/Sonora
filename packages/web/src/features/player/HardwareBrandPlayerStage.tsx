@@ -187,24 +187,27 @@ export function HardwareBrandPlayerStage({
     };
 
     return (
-      <div className="flex-1 flex flex-col justify-between gap-2 min-h-0 max-w-md w-full mx-auto">
-        <div className="text-center shrink-0">
-          <span
-            className="text-[10px] font-semibold uppercase tracking-[0.26em]"
-            style={{ color: '#d4af37' }}
-          >
-            DEVIALET · PHANTOM II
-          </span>
-        </div>
+      <div
+        data-theme="dark"
+        className="sn-hardware-chassis flex-1 min-h-0 max-w-md lg:max-w-4xl w-full mx-auto rounded-[2rem] border border-[#d4af37]/30 bg-gradient-to-b from-[#17161a] via-[#0e0d11] to-[#08080a] p-5 sm:p-7 text-[#f5efe6] shadow-[0_24px_70px_rgba(0,0,0,0.6)] flex flex-col justify-between gap-4 lg:grid lg:grid-cols-2 lg:gap-8 lg:items-center"
+      >
+        <div className="flex flex-col items-center justify-center min-h-0 gap-2">
+          <div className="text-center shrink-0">
+            <span
+              className="text-[10px] font-semibold uppercase tracking-[0.26em]"
+              style={{ color: '#d4af37' }}
+            >
+              DEVIALET · PHANTOM II
+            </span>
+          </div>
 
-        <div className="flex-1 flex flex-col items-center justify-center min-h-0 py-1">
           <div
             data-no-sheet-swipe="true"
             onPointerDown={handleRingDown}
             onPointerMove={handleRingMove}
             onPointerUp={handleRingUp}
             onPointerCancel={handleRingCancel}
-            className="relative w-[224px] h-[224px] sm:w-[252px] sm:h-[252px] shrink-0 flex items-center justify-center touch-none select-none cursor-grab active:cursor-grabbing"
+            className="relative w-[224px] h-[224px] sm:w-[252px] sm:h-[252px] lg:w-[280px] lg:h-[280px] shrink-0 flex items-center justify-center touch-none select-none cursor-grab active:cursor-grabbing"
           >
             {isPlaying ? (
               <div
@@ -257,7 +260,7 @@ export function HardwareBrandPlayerStage({
               />
             </svg>
             <div
-              className="w-[154px] h-[154px] sm:w-[176px] sm:h-[176px] rounded-full overflow-hidden shadow-2xl pointer-events-none transition-transform duration-500"
+              className="w-[154px] h-[154px] sm:w-[176px] sm:h-[176px] lg:w-[194px] lg:h-[194px] rounded-full overflow-hidden shadow-2xl pointer-events-none transition-transform duration-500"
               style={{
                 transform: `scale(${isPlaying ? 1 : 0.9})`,
                 boxShadow:
@@ -268,11 +271,11 @@ export function HardwareBrandPlayerStage({
             </div>
           </div>
 
-          <div className="mt-2 flex items-center gap-3 shrink-0">
+          <div className="mt-1 flex items-center gap-3 shrink-0">
             <button
               type="button"
               onClick={() => onSetVolumePercent(Math.max(0, effectiveVol - 5))}
-              className="w-7 h-7 rounded-full text-xs font-semibold active:scale-90 transition cursor-pointer"
+              className="w-8 h-8 rounded-full text-xs font-semibold active:scale-90 transition cursor-pointer"
               style={{
                 border: '1px solid rgba(212,175,55,0.3)',
                 color: '#d4af37',
@@ -294,7 +297,7 @@ export function HardwareBrandPlayerStage({
               onClick={() =>
                 onSetVolumePercent(Math.min(100, effectiveVol + 5))
               }
-              className="w-7 h-7 rounded-full text-xs font-semibold active:scale-90 transition cursor-pointer"
+              className="w-8 h-8 rounded-full text-xs font-semibold active:scale-90 transition cursor-pointer"
               style={{
                 border: '1px solid rgba(212,175,55,0.3)',
                 color: '#d4af37',
@@ -306,11 +309,11 @@ export function HardwareBrandPlayerStage({
           </div>
         </div>
 
-        <div className="space-y-3 shrink-0">
+        <div className="space-y-4 shrink-0 min-w-0">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0 flex-1">
               <div
-                className="text-[22px] leading-tight truncate"
+                className="text-[22px] lg:text-[26px] leading-tight truncate"
                 style={{
                   fontFamily: "'Didot', 'Bodoni MT', Georgia, serif",
                   color: '#faf6ee',
@@ -319,8 +322,8 @@ export function HardwareBrandPlayerStage({
                 {title}
               </div>
               <div
-                className="text-xs mt-0.5 truncate"
-                style={{ color: 'rgba(235,224,204,0.65)' }}
+                className="text-xs lg:text-sm mt-0.5 truncate"
+                style={{ color: 'rgba(235,224,204,0.68)' }}
               >
                 {subtitle}
               </div>
@@ -341,7 +344,7 @@ export function HardwareBrandPlayerStage({
             ) : null}
           </div>
 
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             <input
               type="range"
               min={0}
@@ -364,7 +367,7 @@ export function HardwareBrandPlayerStage({
             />
             <div
               className="flex items-center justify-between text-[10.5px] tabular-nums"
-              style={{ color: 'rgba(235,224,204,0.55)' }}
+              style={{ color: 'rgba(235,224,204,0.62)' }}
             >
               <span>{elapsedLabel}</span>
               <button
@@ -438,9 +441,12 @@ export function HardwareBrandPlayerStage({
     const rotDeg = -135 + (effectiveVol / 100) * 270;
 
     return (
-      <div className="flex-1 flex flex-col justify-between gap-2 min-h-0 max-w-md w-full mx-auto">
+      <div
+        data-theme="dark"
+        className="sn-hardware-chassis flex-1 min-h-0 max-w-md lg:max-w-4xl w-full mx-auto rounded-2xl border border-white/15 bg-gradient-to-b from-[#1a1d22] via-[#121418] to-[#0b0c0f] p-4 sm:p-6 text-[#e5e7eb] shadow-[0_24px_70px_rgba(0,0,0,0.65)] flex flex-col justify-between gap-4 lg:grid lg:grid-cols-2 lg:gap-8 lg:items-center"
+      >
         <div
-          className="rounded-[6px] p-3.5 space-y-2.5 shrink-0"
+          className="rounded-[6px] p-3.5 sm:p-4 space-y-2.5 shrink-0 min-w-0"
           style={{
             background: '#060708',
             border: '1px solid rgba(255,255,255,0.14)',
@@ -469,7 +475,7 @@ export function HardwareBrandPlayerStage({
 
           <div className="flex items-center gap-3">
             <div
-              className="w-14 h-14 rounded-[4px] overflow-hidden shrink-0"
+              className="w-14 h-14 sm:w-16 sm:h-16 rounded-[4px] overflow-hidden shrink-0"
               style={{ border: '1px solid rgba(245,158,11,0.35)' }}
             >
               {renderArtwork('rounded-[3px]')}
@@ -542,194 +548,206 @@ export function HardwareBrandPlayerStage({
           </div>
         </div>
 
-        <div className="flex-1 flex flex-col items-center justify-center py-1 min-h-0">
-          <div className="flex items-center gap-5">
-            <button
-              type="button"
-              onClick={() => onSetVolumePercent(Math.max(0, effectiveVol - 5))}
-              className="w-11 h-11 rounded-[6px] font-mono text-lg font-bold active:scale-95 transition cursor-pointer"
-              style={{
-                background: '#1c2026',
-                border: '1px solid rgba(255,255,255,0.14)',
-              }}
-              aria-label="Leiser"
-            >
-              −
-            </button>
-            <button
-              type="button"
-              onClick={onToggleMute}
-              className="relative w-32 h-32 rounded-full flex items-center justify-center active:scale-95 transition cursor-pointer"
-              style={{
-                background:
-                  'radial-gradient(circle at 35% 30%, #323740, #14171b 72%)',
-                boxShadow:
-                  'inset 0 2px 4px rgba(255,255,255,0.2), 0 14px 34px rgba(0,0,0,0.75)',
-                border: '2px solid rgba(255,255,255,0.1)',
-              }}
-              title="Stummschalten"
-            >
-              <div
-                className="absolute inset-2 rounded-full"
+        <div className="flex flex-col justify-between gap-4 min-w-0">
+          <div className="flex flex-col items-center justify-center py-1 min-h-0">
+            <div className="flex items-center gap-5">
+              <button
+                type="button"
+                onClick={() =>
+                  onSetVolumePercent(Math.max(0, effectiveVol - 5))
+                }
+                className="w-11 h-11 rounded-[6px] font-mono text-lg font-bold active:scale-95 transition cursor-pointer"
                 style={{
-                  transform: `rotate(${String(rotDeg)}deg)`,
-                  transition: 'transform 0.08s linear',
+                  background: '#1c2026',
+                  border: '1px solid rgba(255,255,255,0.14)',
                 }}
+                aria-label="Leiser"
               >
-                <span
-                  className="block w-1.5 h-3.5 rounded-full mx-auto mt-1"
+                −
+              </button>
+              <button
+                type="button"
+                onClick={onToggleMute}
+                className="relative w-32 h-32 rounded-full flex items-center justify-center active:scale-95 transition cursor-pointer"
+                style={{
+                  background:
+                    'radial-gradient(circle at 35% 30%, #323740, #14171b 72%)',
+                  boxShadow:
+                    'inset 0 2px 4px rgba(255,255,255,0.2), 0 14px 34px rgba(0,0,0,0.75)',
+                  border: '2px solid rgba(255,255,255,0.1)',
+                }}
+                title="Stummschalten"
+              >
+                <div
+                  className="absolute inset-2 rounded-full"
                   style={{
-                    background: '#f59e0b',
-                    boxShadow: '0 0 8px #f59e0b',
+                    transform: `rotate(${String(rotDeg)}deg)`,
+                    transition: 'transform 0.08s linear',
                   }}
-                />
-              </div>
-              <div className="text-center font-mono">
-                <div
-                  className="text-[16px] font-bold tabular-nums"
-                  style={{ color: '#fbbf24' }}
                 >
-                  {isMuted ? 'MUTE' : `${dbVal} dB`}
+                  <span
+                    className="block w-1.5 h-3.5 rounded-full mx-auto mt-1"
+                    style={{
+                      background: '#f59e0b',
+                      boxShadow: '0 0 8px #f59e0b',
+                    }}
+                  />
                 </div>
-                <div
-                  className="text-[9px] tracking-widest mt-0.5"
-                  style={{ color: 'rgba(255,255,255,0.45)' }}
-                >
-                  {effectiveVol} %
+                <div className="text-center font-mono">
+                  <div
+                    className="text-[16px] font-bold tabular-nums"
+                    style={{ color: '#fbbf24' }}
+                  >
+                    {isMuted ? 'MUTE' : `${dbVal} dB`}
+                  </div>
+                  <div
+                    className="text-[9px] tracking-widest mt-0.5"
+                    style={{ color: 'rgba(255,255,255,0.45)' }}
+                  >
+                    {effectiveVol} %
+                  </div>
                 </div>
-              </div>
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                onSetVolumePercent(Math.min(100, effectiveVol + 5))
-              }
-              className="w-11 h-11 rounded-[6px] font-mono text-lg font-bold active:scale-95 transition cursor-pointer"
-              style={{
-                background: '#1c2026',
-                border: '1px solid rgba(255,255,255,0.14)',
-              }}
-              aria-label="Lauter"
-            >
-              +
-            </button>
-          </div>
-          <input
-            type="range"
-            min={0}
-            max={100}
-            value={effectiveVol}
-            onPointerDown={() => {
-              isPointerVolumeRangeRef.current = true;
-            }}
-            onChange={(e) => updateDragVolume(Number(e.target.value), true)}
-            onPointerUp={(e) => commitDragVolume(Number(e.currentTarget.value))}
-            onPointerCancel={() => {
-              isPointerVolumeRangeRef.current = false;
-              dragVolumeRef.current = null;
-              setDragVolume(null);
-            }}
-            onBlur={() => commitDragVolume()}
-            onKeyUp={(e) => commitDragVolume(Number(e.currentTarget.value))}
-            aria-label="Yamaha Lautstärke"
-            className="sn-glass-range w-56 mt-3.5 cursor-pointer touch-none"
-          />
-        </div>
-
-        <div className="space-y-2.5 shrink-0">
-          <div
-            className="flex items-center gap-2.5 font-mono text-[10px]"
-            style={{ color: 'rgba(245,158,11,0.75)' }}
-          >
-            <span>{elapsedLabel}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onSetVolumePercent(Math.min(100, effectiveVol + 5))
+                }
+                className="w-11 h-11 rounded-[6px] font-mono text-lg font-bold active:scale-95 transition cursor-pointer"
+                style={{
+                  background: '#1c2026',
+                  border: '1px solid rgba(255,255,255,0.14)',
+                }}
+                aria-label="Lauter"
+              >
+                +
+              </button>
+            </div>
             <input
               type="range"
               min={0}
-              max={safeDuration}
-              value={Math.min(safeDuration, Math.round(effectiveTime))}
+              max={100}
+              value={effectiveVol}
               onPointerDown={() => {
-                isPointerSeekRangeRef.current = true;
+                isPointerVolumeRangeRef.current = true;
               }}
-              onChange={(e) => updateDragSeek(Number(e.target.value), true)}
-              onPointerUp={(e) => commitDragSeek(Number(e.currentTarget.value))}
+              onChange={(e) => updateDragVolume(Number(e.target.value), true)}
+              onPointerUp={(e) =>
+                commitDragVolume(Number(e.currentTarget.value))
+              }
               onPointerCancel={() => {
-                isPointerSeekRangeRef.current = false;
-                dragSeekRef.current = null;
-                setDragSeekSec(null);
+                isPointerVolumeRangeRef.current = false;
+                dragVolumeRef.current = null;
+                setDragVolume(null);
               }}
-              onBlur={() => commitDragSeek()}
-              onKeyUp={(e) => commitDragSeek(Number(e.currentTarget.value))}
-              aria-label="Wiedergabeposition"
-              className="sn-glass-range flex-1 cursor-pointer touch-none"
+              onBlur={() => commitDragVolume()}
+              onKeyUp={(e) => commitDragVolume(Number(e.currentTarget.value))}
+              aria-label="Yamaha Lautstärke"
+              className="sn-glass-range w-56 mt-3.5 cursor-pointer touch-none"
             />
-            <span>{remainLabel}</span>
           </div>
 
-          <div className="grid grid-cols-5 gap-1.5">
-            <button
-              type="button"
-              onClick={onPrevious}
-              className="py-3 rounded-[5px] flex items-center justify-center active:scale-95 transition cursor-pointer"
-              style={{
-                background: '#1a1e24',
-                border: '1px solid rgba(255,255,255,0.12)',
-              }}
-              aria-label="Vorheriger Titel"
+          <div className="space-y-2.5 shrink-0">
+            <div
+              className="flex items-center gap-2.5 font-mono text-[10px]"
+              style={{ color: 'rgba(245,158,11,0.75)' }}
             >
-              <SkipBackIcon className="w-5 h-5" />
-            </button>
-            <button
-              type="button"
-              onClick={onTogglePlay}
-              className="py-3 rounded-[5px] flex items-center justify-center active:scale-95 transition cursor-pointer"
-              style={{ background: '#f59e0b', color: '#090a0c' }}
-              aria-label={isPlaying ? 'Pause' : 'Abspielen'}
-            >
-              {isPlaying ? (
-                <PauseIcon className="w-5 h-5" />
-              ) : (
-                <PlayIcon className="w-5 h-5" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={onStop}
-              className="py-3 rounded-[5px] flex items-center justify-center active:scale-95 transition cursor-pointer"
-              style={{
-                background: '#1a1e24',
-                border: '1px solid rgba(255,255,255,0.12)',
-              }}
-              aria-label="Stopp"
-            >
-              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
-                <rect x="6" y="6" width="12" height="12" rx="1.5" />
-              </svg>
-            </button>
-            <button
-              type="button"
-              onClick={onNext}
-              className="py-3 rounded-[5px] flex items-center justify-center active:scale-95 transition cursor-pointer"
-              style={{
-                background: '#1a1e24',
-                border: '1px solid rgba(255,255,255,0.12)',
-              }}
-              aria-label="Nächster Titel"
-            >
-              <SkipForwardIcon className="w-5 h-5" />
-            </button>
-            <button
-              type="button"
-              onClick={onToggleFavorite}
-              className="py-3 rounded-[5px] flex items-center justify-center active:scale-95 transition cursor-pointer"
-              style={{
-                background: '#1a1e24',
-                border: '1px solid rgba(255,255,255,0.12)',
-                color: isFavorite ? '#f59e0b' : 'rgba(255,255,255,0.5)',
-              }}
-              aria-label="Favorit umschalten"
-            >
-              <HeartIcon className="w-4 h-4" filled={isFavorite} />
-            </button>
+              <span>{elapsedLabel}</span>
+              <input
+                type="range"
+                min={0}
+                max={safeDuration}
+                value={Math.min(safeDuration, Math.round(effectiveTime))}
+                onPointerDown={() => {
+                  isPointerSeekRangeRef.current = true;
+                }}
+                onChange={(e) => updateDragSeek(Number(e.target.value), true)}
+                onPointerUp={(e) =>
+                  commitDragSeek(Number(e.currentTarget.value))
+                }
+                onPointerCancel={() => {
+                  isPointerSeekRangeRef.current = false;
+                  dragSeekRef.current = null;
+                  setDragSeekSec(null);
+                }}
+                onBlur={() => commitDragSeek()}
+                onKeyUp={(e) => commitDragSeek(Number(e.currentTarget.value))}
+                aria-label="Wiedergabeposition"
+                className="sn-glass-range flex-1 cursor-pointer touch-none"
+              />
+              <span>{remainLabel}</span>
+            </div>
+
+            <div className="grid grid-cols-5 gap-1.5">
+              <button
+                type="button"
+                onClick={onPrevious}
+                className="py-3 rounded-[5px] flex items-center justify-center active:scale-95 transition cursor-pointer"
+                style={{
+                  background: '#1a1e24',
+                  border: '1px solid rgba(255,255,255,0.12)',
+                }}
+                aria-label="Vorheriger Titel"
+              >
+                <SkipBackIcon className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                onClick={onTogglePlay}
+                className="py-3 rounded-[5px] flex items-center justify-center active:scale-95 transition cursor-pointer"
+                style={{ background: '#f59e0b', color: '#090a0c' }}
+                aria-label={isPlaying ? 'Pause' : 'Abspielen'}
+              >
+                {isPlaying ? (
+                  <PauseIcon className="w-5 h-5" />
+                ) : (
+                  <PlayIcon className="w-5 h-5" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={onStop}
+                className="py-3 rounded-[5px] flex items-center justify-center active:scale-95 transition cursor-pointer"
+                style={{
+                  background: '#1a1e24',
+                  border: '1px solid rgba(255,255,255,0.12)',
+                }}
+                aria-label="Stopp"
+              >
+                <svg
+                  className="w-4 h-4"
+                  viewBox="0 0 24 24"
+                  fill="currentColor"
+                >
+                  <rect x="6" y="6" width="12" height="12" rx="1.5" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                onClick={onNext}
+                className="py-3 rounded-[5px] flex items-center justify-center active:scale-95 transition cursor-pointer"
+                style={{
+                  background: '#1a1e24',
+                  border: '1px solid rgba(255,255,255,0.12)',
+                }}
+                aria-label="Nächster Titel"
+              >
+                <SkipForwardIcon className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                onClick={onToggleFavorite}
+                className="py-3 rounded-[5px] flex items-center justify-center active:scale-95 transition cursor-pointer"
+                style={{
+                  background: '#1a1e24',
+                  border: '1px solid rgba(255,255,255,0.12)',
+                  color: isFavorite ? '#f59e0b' : 'rgba(255,255,255,0.5)',
+                }}
+                aria-label="Favorit umschalten"
+              >
+                <HeartIcon className="w-4 h-4" filled={isFavorite} />
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -778,7 +796,10 @@ export function HardwareBrandPlayerStage({
   };
 
   return (
-    <div className="flex-1 flex flex-col justify-between gap-2.5 min-h-0 max-w-md w-full mx-auto">
+    <div
+      data-theme="dark"
+      className="sn-hardware-chassis flex-1 min-h-0 max-w-md lg:max-w-4xl w-full mx-auto rounded-3xl border border-[#e30613]/35 bg-[#111215] p-4 sm:p-6 text-[#f4f4f5] shadow-[0_24px_70px_rgba(0,0,0,0.65)] flex flex-col justify-between gap-4"
+    >
       <div className="flex items-center justify-between shrink-0">
         <div className="inline-flex items-center gap-2">
           <span
@@ -806,196 +827,198 @@ export function HardwareBrandPlayerStage({
         </button>
       </div>
 
-      <div className="flex-1 flex items-stretch gap-3.5 py-1 min-h-0">
-        <div
-          className={`flex-1 flex flex-col justify-between rounded-[14px] p-3 min-w-0 ${
-            isPlaying ? 'sn-teufel-pulse' : ''
-          }`}
-          style={{
-            background:
-              'radial-gradient(rgba(255,255,255,0.065) 1px, transparent 1px), #131518',
-            backgroundSize: '6px 6px',
-            border: '1px solid rgba(255,255,255,0.09)',
-            borderTop: '2px solid #e30613',
-          }}
-        >
-          <div className="flex-1 flex items-center justify-center min-h-0 py-1">
+      <div className="flex-1 flex flex-col lg:grid lg:grid-cols-2 lg:gap-8 lg:items-center gap-3 min-h-0">
+        <div className="flex-1 flex items-stretch gap-3.5 py-1 min-h-0">
+          <div
+            className={`flex-1 flex flex-col justify-between rounded-[14px] p-3 min-w-0 ${
+              isPlaying ? 'sn-teufel-pulse' : ''
+            }`}
+            style={{
+              background:
+                'radial-gradient(rgba(255,255,255,0.065) 1px, transparent 1px), #131518',
+              backgroundSize: '6px 6px',
+              border: '1px solid rgba(255,255,255,0.09)',
+              borderTop: '2px solid #e30613',
+            }}
+          >
+            <div className="flex-1 flex items-center justify-center min-h-0 py-1">
+              <div
+                className="w-full max-w-[186px] aspect-square rounded-[10px] overflow-hidden shadow-2xl transition-transform duration-500"
+                style={{
+                  transform: `scale(${isPlaying ? 1 : 0.93})`,
+                  boxShadow:
+                    '0 0 0 1px rgba(227,6,19,0.35), 0 18px 40px rgba(0,0,0,0.7)',
+                }}
+              >
+                {renderArtwork('rounded-[10px]')}
+              </div>
+            </div>
+            <div className="pt-2 flex items-end justify-between gap-2 shrink-0">
+              <div className="min-w-0">
+                <div className="text-[17px] font-black uppercase tracking-tight leading-tight truncate text-white">
+                  {title}
+                </div>
+                <div className="text-[11.5px] truncate mt-0.5 text-white/65">
+                  {subtitle}
+                </div>
+              </div>
+              {onToggleFavorite ? (
+                <button
+                  type="button"
+                  onClick={onToggleFavorite}
+                  className="w-8 h-8 rounded-[6px] flex items-center justify-center shrink-0 active:scale-90 transition cursor-pointer"
+                  style={{
+                    background: '#202328',
+                    color: isFavorite ? '#e30613' : 'rgba(255,255,255,0.45)',
+                  }}
+                  aria-label="Favorit umschalten"
+                >
+                  <HeartIcon className="w-4 h-4" filled={isFavorite} />
+                </button>
+              ) : null}
+            </div>
+          </div>
+
+          <div
+            className="w-[68px] shrink-0 rounded-[14px] p-2.5 flex flex-col items-center justify-between"
+            style={{
+              background: '#131518',
+              border: '1px solid rgba(255,255,255,0.09)',
+            }}
+          >
             <div
-              className="w-full max-w-[186px] aspect-square rounded-[10px] overflow-hidden shadow-2xl transition-transform duration-500"
+              className="text-[11px] font-black font-mono tabular-nums"
+              style={{ color: '#e30613' }}
+            >
+              {isMuted ? 'MUTE' : `${String(effectiveVol)}%`}
+            </div>
+            <div
+              data-no-sheet-swipe="true"
+              onPointerDown={handlePillarDown}
+              onPointerMove={handlePillarMove}
+              onPointerUp={handlePillarUp}
+              onPointerCancel={handlePillarCancel}
+              className="flex-1 w-full my-2 flex flex-col justify-between gap-[3px] cursor-ns-resize touch-none select-none py-0.5 min-h-[11rem]"
+              title="Hoch/runter ziehen für Lautstärke"
+            >
+              {Array.from({ length: ledSegments }).map((_, i) => {
+                const segIdx = ledSegments - 1 - i;
+                const lit = segIdx < litCount;
+                const hot = segIdx >= 13;
+                return (
+                  <div
+                    key={segIdx}
+                    className="w-full flex-1 rounded-[2px] transition-colors duration-75"
+                    style={{
+                      background: lit
+                        ? hot
+                          ? '#ff4d57'
+                          : '#e30613'
+                        : 'rgba(255,255,255,0.08)',
+                      boxShadow: lit ? '0 0 8px rgba(227,6,19,0.55)' : 'none',
+                    }}
+                  />
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={onToggleMute}
+              className="w-full py-1 rounded-[5px] text-[9px] font-extrabold uppercase tracking-wider active:scale-95 transition cursor-pointer"
               style={{
-                transform: `scale(${isPlaying ? 1 : 0.93})`,
-                boxShadow:
-                  '0 0 0 1px rgba(227,6,19,0.35), 0 18px 40px rgba(0,0,0,0.7)',
+                background: isMuted ? '#e30613' : '#23262b',
+                color: '#ffffff',
               }}
             >
-              {renderArtwork('rounded-[10px]')}
+              {isMuted ? 'AN' : 'MUTE'}
+            </button>
+          </div>
+        </div>
+
+        <div className="space-y-4 shrink-0 min-w-0">
+          <div className="space-y-1.5">
+            <input
+              type="range"
+              min={0}
+              max={safeDuration}
+              value={Math.min(safeDuration, Math.round(effectiveTime))}
+              onPointerDown={() => {
+                isPointerSeekRangeRef.current = true;
+              }}
+              onChange={(e) => updateDragSeek(Number(e.target.value), true)}
+              onPointerUp={(e) => commitDragSeek(Number(e.currentTarget.value))}
+              onPointerCancel={() => {
+                isPointerSeekRangeRef.current = false;
+                dragSeekRef.current = null;
+                setDragSeekSec(null);
+              }}
+              onBlur={() => commitDragSeek()}
+              onKeyUp={(e) => commitDragSeek(Number(e.currentTarget.value))}
+              aria-label="Wiedergabeposition"
+              className="sn-glass-range w-full cursor-pointer touch-none"
+            />
+            <div className="flex items-center justify-between text-[10.5px] font-mono tabular-nums text-[var(--sn-text-secondary)]">
+              <span>{elapsedLabel}</span>
+              <span>{remainLabel}</span>
             </div>
           </div>
-          <div className="pt-2 flex items-end justify-between gap-2 shrink-0">
-            <div className="min-w-0">
-              <div className="text-[17px] font-black uppercase tracking-tight leading-tight truncate text-white">
-                {title}
-              </div>
-              <div className="text-[11.5px] truncate mt-0.5 text-white/65">
-                {subtitle}
-              </div>
-            </div>
-            {onToggleFavorite ? (
-              <button
-                type="button"
-                onClick={onToggleFavorite}
-                className="w-8 h-8 rounded-[6px] flex items-center justify-center shrink-0 active:scale-90 transition cursor-pointer"
-                style={{
-                  background: '#202328',
-                  color: isFavorite ? '#e30613' : 'rgba(255,255,255,0.45)',
-                }}
-                aria-label="Favorit umschalten"
-              >
-                <HeartIcon className="w-4 h-4" filled={isFavorite} />
-              </button>
-            ) : null}
-          </div>
-        </div>
 
-        <div
-          className="w-[68px] shrink-0 rounded-[14px] p-2.5 flex flex-col items-center justify-between"
-          style={{
-            background: '#131518',
-            border: '1px solid rgba(255,255,255,0.09)',
-          }}
-        >
-          <div
-            className="text-[11px] font-black font-mono tabular-nums"
-            style={{ color: '#e30613' }}
-          >
-            {isMuted ? 'MUTE' : `${String(effectiveVol)}%`}
+          <div className="grid grid-cols-5 gap-2">
+            <button
+              type="button"
+              onClick={onPrevious}
+              className="py-3 rounded-[8px] flex items-center justify-center active:scale-95 transition cursor-pointer"
+              style={{
+                background: '#1c1f24',
+                border: '1px solid rgba(255,255,255,0.1)',
+              }}
+              aria-label="Vorheriger Titel"
+            >
+              <SkipBackIcon className="w-5 h-5" />
+            </button>
+            <button
+              type="button"
+              onClick={onTogglePlay}
+              className="col-span-2 py-3 rounded-[8px] flex items-center justify-center text-white active:scale-95 transition cursor-pointer"
+              style={{
+                background: '#e30613',
+                boxShadow: '0 0 20px rgba(227,6,19,0.35)',
+              }}
+              aria-label={isPlaying ? 'Pause' : 'Abspielen'}
+            >
+              {isPlaying ? (
+                <PauseIcon className="w-6 h-6" />
+              ) : (
+                <PlayIcon className="w-6 h-6" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={onStop}
+              className="py-3 rounded-[8px] flex items-center justify-center active:scale-95 transition cursor-pointer"
+              style={{
+                background: '#1c1f24',
+                border: '1px solid rgba(255,255,255,0.1)',
+              }}
+              aria-label="Stopp"
+            >
+              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
+                <rect x="6" y="6" width="12" height="12" rx="1.5" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              onClick={onNext}
+              className="py-3 rounded-[8px] flex items-center justify-center active:scale-95 transition cursor-pointer"
+              style={{
+                background: '#1c1f24',
+                border: '1px solid rgba(255,255,255,0.1)',
+              }}
+              aria-label="Nächster Titel"
+            >
+              <SkipForwardIcon className="w-5 h-5" />
+            </button>
           </div>
-          <div
-            data-no-sheet-swipe="true"
-            onPointerDown={handlePillarDown}
-            onPointerMove={handlePillarMove}
-            onPointerUp={handlePillarUp}
-            onPointerCancel={handlePillarCancel}
-            className="flex-1 w-full my-2 flex flex-col justify-between gap-[3px] cursor-ns-resize touch-none select-none py-0.5"
-            title="Hoch/runter ziehen für Lautstärke"
-          >
-            {Array.from({ length: ledSegments }).map((_, i) => {
-              const segIdx = ledSegments - 1 - i;
-              const lit = segIdx < litCount;
-              const hot = segIdx >= 13;
-              return (
-                <div
-                  key={segIdx}
-                  className="w-full flex-1 rounded-[2px] transition-colors duration-75"
-                  style={{
-                    background: lit
-                      ? hot
-                        ? '#ff4d57'
-                        : '#e30613'
-                      : 'rgba(255,255,255,0.08)',
-                    boxShadow: lit ? '0 0 8px rgba(227,6,19,0.55)' : 'none',
-                  }}
-                />
-              );
-            })}
-          </div>
-          <button
-            type="button"
-            onClick={onToggleMute}
-            className="w-full py-1 rounded-[5px] text-[9px] font-extrabold uppercase tracking-wider active:scale-95 transition cursor-pointer"
-            style={{
-              background: isMuted ? '#e30613' : '#23262b',
-              color: '#ffffff',
-            }}
-          >
-            {isMuted ? 'AN' : 'MUTE'}
-          </button>
-        </div>
-      </div>
-
-      <div className="space-y-2 shrink-0">
-        <div className="space-y-1">
-          <input
-            type="range"
-            min={0}
-            max={safeDuration}
-            value={Math.min(safeDuration, Math.round(effectiveTime))}
-            onPointerDown={() => {
-              isPointerSeekRangeRef.current = true;
-            }}
-            onChange={(e) => updateDragSeek(Number(e.target.value), true)}
-            onPointerUp={(e) => commitDragSeek(Number(e.currentTarget.value))}
-            onPointerCancel={() => {
-              isPointerSeekRangeRef.current = false;
-              dragSeekRef.current = null;
-              setDragSeekSec(null);
-            }}
-            onBlur={() => commitDragSeek()}
-            onKeyUp={(e) => commitDragSeek(Number(e.currentTarget.value))}
-            aria-label="Wiedergabeposition"
-            className="sn-glass-range w-full cursor-pointer touch-none"
-          />
-          <div className="flex items-center justify-between text-[10.5px] font-mono tabular-nums text-[var(--sn-text-secondary)]">
-            <span>{elapsedLabel}</span>
-            <span>{remainLabel}</span>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-5 gap-2">
-          <button
-            type="button"
-            onClick={onPrevious}
-            className="py-3 rounded-[8px] flex items-center justify-center active:scale-95 transition cursor-pointer"
-            style={{
-              background: '#1c1f24',
-              border: '1px solid rgba(255,255,255,0.1)',
-            }}
-            aria-label="Vorheriger Titel"
-          >
-            <SkipBackIcon className="w-5 h-5" />
-          </button>
-          <button
-            type="button"
-            onClick={onTogglePlay}
-            className="col-span-2 py-3 rounded-[8px] flex items-center justify-center text-white active:scale-95 transition cursor-pointer"
-            style={{
-              background: '#e30613',
-              boxShadow: '0 0 20px rgba(227,6,19,0.35)',
-            }}
-            aria-label={isPlaying ? 'Pause' : 'Abspielen'}
-          >
-            {isPlaying ? (
-              <PauseIcon className="w-6 h-6" />
-            ) : (
-              <PlayIcon className="w-6 h-6" />
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={onStop}
-            className="py-3 rounded-[8px] flex items-center justify-center active:scale-95 transition cursor-pointer"
-            style={{
-              background: '#1c1f24',
-              border: '1px solid rgba(255,255,255,0.1)',
-            }}
-            aria-label="Stopp"
-          >
-            <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
-              <rect x="6" y="6" width="12" height="12" rx="1.5" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            onClick={onNext}
-            className="py-3 rounded-[8px] flex items-center justify-center active:scale-95 transition cursor-pointer"
-            style={{
-              background: '#1c1f24',
-              border: '1px solid rgba(255,255,255,0.1)',
-            }}
-            aria-label="Nächster Titel"
-          >
-            <SkipForwardIcon className="w-5 h-5" />
-          </button>
         </div>
       </div>
     </div>

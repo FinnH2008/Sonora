@@ -42,8 +42,9 @@ export function TeufelRadioRemote({
 
   return (
     <div
+      data-theme="dark"
       data-remote-profile="teufel-radio"
-      className="relative overflow-hidden rounded-3xl border border-[#e11d48]/35 bg-[#151619] text-[#f4f4f5] shadow-[0_28px_70px_rgba(0,0,0,0.6)]"
+      className="sn-hardware-chassis relative overflow-hidden rounded-3xl border border-[#e11d48]/35 bg-[#151619] text-[#f4f4f5] shadow-[0_28px_70px_rgba(0,0,0,0.6)]"
     >
       {/* Subtle Acoustic Grille Top Strip */}
       <div

@@ -279,7 +279,9 @@ export const MiniPlayer = memo(function MiniPlayer({
           : undefined
       }
       className={`sn-mini-player px-3 sm:px-6 items-center justify-between gap-2 sm:gap-4 ${
-        hasActiveMedia ? 'flex' : 'hidden lg:flex'
+        hasActiveMedia
+          ? 'flex lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(21rem,1.35fr)_minmax(0,1fr)]'
+          : 'hidden lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(21rem,1.35fr)_minmax(0,1fr)]'
       }`}
       data-art-tint={artworkTint}
     >
@@ -299,8 +301,8 @@ export const MiniPlayer = memo(function MiniPlayer({
       {activeRadioStation ? (
         <>
           {/* Left: Station Artwork, Pulsing LIVE Badge & Metadata */}
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 sm:w-1/3 sm:flex-none">
-            <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-[10px] shrink-0 overflow-hidden bg-gradient-to-br from-brand/25 via-[var(--sn-surface-2)] to-amber-500/15 border border-[var(--sn-border-strong)] flex items-center justify-center shadow-md">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 sm:w-1/3 lg:w-full sm:flex-none">
+            <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-[10px] shrink-0 overflow-hidden bg-gradient-to-br from-brand/25 via-[var(--sn-bg-elevated)] to-amber-500/15 border border-[var(--sn-border-strong)] flex items-center justify-center shadow-md">
               {safeRadioFavicon ? (
                 <img
                   src={safeRadioFavicon}
@@ -336,7 +338,7 @@ export const MiniPlayer = memo(function MiniPlayer({
           </div>
 
           {/* Center: Live Play/Pause & Stop Controls (No Seekbar for Infinite Radio) */}
-          <div className="flex items-center justify-center gap-2.5 sm:flex-1 px-1 sm:px-4">
+          <div className="flex items-center justify-center gap-2.5 sm:flex-1 lg:w-full px-1 sm:px-4">
             <button
               type="button"
               aria-label={
@@ -366,11 +368,11 @@ export const MiniPlayer = memo(function MiniPlayer({
           </div>
 
           {/* Right: Codec/Bitrate Badge & Volume Control */}
-          <div className="flex items-center justify-end gap-2 sm:w-1/3 shrink-0">
+          <div className="flex items-center justify-end gap-2 sm:w-1/3 lg:w-full shrink-0">
             <span
               className={`hidden md:inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold tracking-wide ${
                 activeRadioStation.codec === 'flac'
-                  ? 'border-amber-400/40 bg-amber-500/15 text-amber-200'
+                  ? 'sn-hires-badge sn-hires-badge--active'
                   : 'sn-hires-badge'
               }`}
             >
@@ -408,7 +410,7 @@ export const MiniPlayer = memo(function MiniPlayer({
       ) : currentItem ? (
         <>
           {/* Left: Artwork & Track Identity */}
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 sm:w-1/4 sm:flex-none">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 sm:w-1/4 lg:w-full sm:flex-none">
             <button
               type="button"
               onClick={onOpenFullscreen}
@@ -467,7 +469,7 @@ export const MiniPlayer = memo(function MiniPlayer({
           </div>
 
           {/* Center: Transport & Interactive Waveform Seekbar */}
-          <div className="flex flex-col items-center max-w-xl shrink-0 sm:flex-1 px-0.5 sm:px-4">
+          <div className="flex flex-col items-center max-w-xl w-auto lg:w-full lg:mx-auto shrink-0 sm:flex-1 px-0.5 sm:px-4">
             <div className="flex items-center gap-1.5 sm:gap-3 mb-0 sm:mb-1">
               <div className="hidden sm:block">
                 <IconButton
@@ -544,7 +546,7 @@ export const MiniPlayer = memo(function MiniPlayer({
           </div>
 
           {/* Right: Signal Path Pill + Quick-Access Tabs (Lyrics, Warteschlange, Audio FX) + Volume */}
-          <div className="flex items-center justify-end gap-1.5 sm:gap-2 sm:w-1/4 shrink-0">
+          <div className="flex items-center justify-end gap-1.5 sm:gap-2 sm:w-1/4 lg:w-full shrink-0">
             <button
               type="button"
               onClick={onOpenSignalPath}
@@ -639,7 +641,7 @@ export const MiniPlayer = memo(function MiniPlayer({
       ) : (
         /* Calm Standby Player Bar when no track is loaded yet */
         <>
-          <div className="flex items-center gap-2.5 sm:gap-3 flex-1 sm:w-1/3 min-w-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 flex-1 sm:w-1/3 lg:w-full min-w-0">
             <img
               src="/sonora-logo.png"
               alt=""
@@ -657,7 +659,7 @@ export const MiniPlayer = memo(function MiniPlayer({
 
           <div
             aria-hidden="true"
-            className="hidden sm:flex flex-col items-center max-w-xl flex-1 px-4 opacity-40"
+            className="hidden sm:flex flex-col items-center max-w-xl w-full lg:mx-auto flex-1 px-4 opacity-40"
           >
             <div className="flex items-center gap-6 mb-1.5 text-[var(--sn-text-muted)]">
               <SkipBackIcon className="w-5 h-5" />
@@ -677,7 +679,7 @@ export const MiniPlayer = memo(function MiniPlayer({
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2 sm:w-1/3 shrink-0">
+          <div className="flex items-center justify-end gap-2 sm:w-1/3 lg:w-full shrink-0">
             <button
               type="button"
               onClick={onOpenSignalPath}

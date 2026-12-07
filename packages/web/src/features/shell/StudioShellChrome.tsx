@@ -900,6 +900,7 @@ export function StudioMobileBottomTabs({
       isActive:
         moreOpen ||
         activeNav === 'jam' ||
+        activeNav === 'upnp-remote' ||
         activeNav === 'admin' ||
         activeNav === 'account',
     },
@@ -907,8 +908,8 @@ export function StudioMobileBottomTabs({
 
   const activeLensIdx = primaryTabs.findIndex((t) => t.isActive);
   const moreItems: readonly StudioNavSection[] = isAdmin
-    ? ['jam', 'admin']
-    : ['jam', 'account'];
+    ? ['jam', 'upnp-remote', 'account', 'admin']
+    : ['jam', 'upnp-remote', 'account'];
 
   const renderTabIcon = (
     key: 'overview' | 'library' | 'radio' | 'more',
@@ -952,7 +953,7 @@ export function StudioMobileBottomTabs({
           <div className={`sn-morph-tray ${moreOpen ? 'open' : ''}`}>
             <div className="sn-morph-tray-inner">
               <div
-                className="grid grid-cols-2 gap-1 pb-1.5 mb-1 border-b"
+                className={`grid ${moreItems.length === 3 ? 'grid-cols-3' : 'grid-cols-2'} gap-1 pb-1.5 mb-1 border-b`}
                 style={{ borderColor: 'var(--sn-border)' }}
               >
                 {moreItems.map((id) => {
@@ -961,9 +962,29 @@ export function StudioMobileBottomTabs({
                   const label =
                     id === 'jam'
                       ? 'Party & Remote'
-                      : id === 'admin'
-                        ? 'Admin Studio'
-                        : (desc?.label ?? 'Konto');
+                      : id === 'upnp-remote'
+                        ? 'Fernbedienung'
+                        : id === 'admin'
+                          ? 'Admin Studio'
+                          : (desc?.label ?? 'Konto');
+                  const renderedIcon = desc ? (
+                    desc.icon(active)
+                  ) : id === 'account' ? (
+                    <svg
+                      className="w-4 h-4 shrink-0"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth="2"
+                        d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
+                      />
+                    </svg>
+                  ) : null;
                   return (
                     <button
                       key={id}
@@ -974,7 +995,9 @@ export function StudioMobileBottomTabs({
                         onNavigate(id);
                       }}
                       className={`py-2 px-2 rounded-2xl flex flex-col items-center gap-1 transition active:scale-95 ${
-                        active ? 'bg-white/10' : 'hover:bg-white/5'
+                        active
+                          ? 'bg-[var(--sn-bg-interactive)]'
+                          : 'hover:bg-[var(--sn-bg-interactive)]/60'
                       }`}
                       style={{
                         color: active
@@ -982,7 +1005,7 @@ export function StudioMobileBottomTabs({
                           : 'var(--sn-text-secondary)',
                       }}
                     >
-                      {desc ? desc.icon(active) : null}
+                      {renderedIcon}
                       <span className="text-[11px] font-semibold truncate max-w-full">
                         {label}
                       </span>

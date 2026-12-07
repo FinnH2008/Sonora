@@ -946,7 +946,10 @@ export function UpnpCastDrawer({
                     padding: '10px 12px',
                     borderRadius: '12px',
                     border: `1px solid ${activeTheme.borderColor}`,
-                    background: 'rgba(0,0,0,0.42)',
+                    background:
+                      activeTheme.profile === 'generic-hifi'
+                        ? 'var(--sn-bg-surface)'
+                        : 'rgba(0,0,0,0.42)',
                     color: activeTheme.textPrimary,
                     fontSize: '16px',
                   }}

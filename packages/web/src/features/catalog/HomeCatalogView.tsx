@@ -364,7 +364,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
             onClick={() => {
               player.playTrackList(tracks, 0, metaByTrackId);
             }}
-            className="inline-flex min-h-9 items-center gap-2 rounded-full bg-white/[0.08] px-4 py-1.5 text-xs font-semibold text-white transition hover:bg-white/[0.14] cursor-pointer"
+            className="inline-flex min-h-9 items-center gap-2 rounded-full bg-[var(--sn-bg-interactive)] border border-[var(--sn-border-subtle)] px-4 py-1.5 text-xs font-semibold sn-text-primary transition hover:opacity-90 cursor-pointer"
           >
             <PlayIcon className="w-3.5 h-3.5 text-brand" />
             <span>Alle wiedergeben</span>
@@ -384,7 +384,8 @@ export function HomeCatalogView(props: CatalogSharedProps) {
       {/* Full-Bleed Editorial Cover Spotlight Hero */}
       {heroTrack ? (
         <section
-          className="sn-hero-editorial relative overflow-hidden rounded-[26px] border border-white/[0.12] bg-[#0e0e14] min-h-[212px] sm:min-h-[252px] flex items-end shadow-[0_24px_56px_-18px_rgba(0,0,0,0.72)]"
+          data-theme="dark"
+          className="sn-hero-editorial sn-force-white relative overflow-hidden rounded-[26px] border border-white/[0.12] bg-[#0e0e14] min-h-[212px] sm:min-h-[252px] flex items-end shadow-[0_24px_56px_-18px_rgba(0,0,0,0.72)]"
           data-art-tint={heroTint}
         >
           {/* Blurred Full-Bleed Artwork Backdrop */}
@@ -611,7 +612,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                   className={`sn-card-enter group flex items-center gap-3.5 rounded-[18px] p-2.5 pr-3.5 text-left border transition-all duration-200 cursor-pointer ${
                     card.isActiveTrack
                       ? 'bg-brand/[0.08] border-brand/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]'
-                      : 'bg-white/[0.04] hover:bg-white/[0.08] border-[var(--sn-border-subtle)] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+                      : 'bg-[var(--sn-bg-surface)] hover:bg-[var(--sn-bg-interactive)] border-[var(--sn-border-subtle)] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
                   }`}
                 >
                   <Cover
@@ -652,8 +653,8 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                     aria-hidden="true"
                     className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-all duration-200 ${
                       card.isActiveTrack
-                        ? 'bg-brand text-white shadow-md'
-                        : 'bg-white/[0.07] text-[var(--sn-text-secondary)] group-hover:bg-brand group-hover:text-white'
+                        ? 'bg-brand text-[var(--sn-accent-contrast)] shadow-md'
+                        : 'bg-[var(--sn-bg-interactive)] text-[var(--sn-text-secondary)] group-hover:bg-brand group-hover:text-[var(--sn-accent-contrast)]'
                     }`}
                   >
                     {card.isPlayingNow ? (
@@ -733,7 +734,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                         e.stopPropagation();
                         void handleQuickPlayAlbum(album.id);
                       }}
-                      className="sn-hover-reveal absolute bottom-3 right-3 z-10 w-11 h-11 rounded-full bg-black/75 hover:bg-brand text-[var(--sn-accent-contrast)] flex items-center justify-center shadow-lg opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transform translate-y-1.5 group-hover:translate-y-0 transition-all duration-300 cursor-pointer"
+                      className="sn-hover-reveal sn-force-white absolute bottom-3 right-3 z-10 w-11 h-11 rounded-full bg-black/75 hover:bg-brand text-white hover:text-[var(--sn-accent-contrast)] flex items-center justify-center shadow-lg opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transform translate-y-1.5 group-hover:translate-y-0 transition-all duration-300 cursor-pointer"
                     >
                       <PlayIcon className="w-4 h-4 ml-0.5" />
                     </button>
@@ -891,7 +892,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                     />
                     <span
                       aria-hidden="true"
-                      className="sn-hover-reveal absolute bottom-3 right-3 w-10 h-10 rounded-full bg-black/75 text-white flex items-center justify-center opacity-0 translate-y-1.5 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300 shadow-lg"
+                      className="sn-hover-reveal sn-force-white absolute bottom-3 right-3 w-10 h-10 rounded-full bg-black/75 text-white flex items-center justify-center opacity-0 translate-y-1.5 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300 shadow-lg"
                     >
                       <PlayIcon className="w-4 h-4 ml-0.5" />
                     </span>

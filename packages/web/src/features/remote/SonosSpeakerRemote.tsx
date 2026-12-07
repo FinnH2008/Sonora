@@ -43,6 +43,7 @@ export function SonosSpeakerRemote({
 
   return (
     <section
+      data-theme="dark"
       data-testid="remote-skin-sonos-speaker"
       style={{
         background: theme.surfaceGradient,

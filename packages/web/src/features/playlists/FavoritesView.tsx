@@ -73,10 +73,10 @@ export function FavoritesView({
 
   return (
     <div className="space-y-8">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="sn-hairline-b pb-3.5 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold">Gespeicherte Favoriten</h2>
-          <p className="sn-text-secondary text-xs">
+          <h1 className="sn-title-lg">Gespeicherte Favoriten</h1>
+          <p className="sn-text-secondary text-xs mt-0.5">
             Synchronisiert mit OpenSubsonic-Favoriten
           </p>
         </div>
@@ -244,7 +244,7 @@ export function FavoritesView({
             {artists.map((ar, idx) => (
               <div
                 key={ar.id}
-                className={`sn-cover-card group relative ${
+                className={`sn-cover-card sn-cover-card--round group relative ${
                   idx >= 12 ? 'sn-deferred-card' : ''
                 }`}
               >
@@ -259,8 +259,10 @@ export function FavoritesView({
                     <Cover
                       title={ar.name}
                       subtitle="Künstler"
+                      src={sonoraApi.getCoverUrl(ar.id, '256')}
                       tint={resolveArtworkTintFromString(ar.name)}
                       size="fill"
+                      className="rounded-full"
                     />
                   </div>
                   <div className="min-w-0 pr-8">

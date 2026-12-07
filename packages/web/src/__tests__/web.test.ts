@@ -1187,7 +1187,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
       }),
     );
     expect(miniHtml).toContain('sn-mini-player');
-    expect(miniHtml).toContain('hidden lg:flex');
+    expect(miniHtml).toContain('hidden lg:grid');
 
     // StudioTopbar exposes Admin Studio inside the mobile profile menu (lg:hidden) for admins
     const topbarAdminHtml = renderToStaticMarkup(
@@ -1684,5 +1684,53 @@ describe('@sonora/web api client, design system & playback engine', () => {
       }),
     );
     expect(rowHtml).toContain('data-track-row="true"');
+  });
+
+  it('scopes hardware player stages with dark chassis attributes and exposes UPnP remote & account in mobile Mehr navigation', async () => {
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { HardwareBrandPlayerStage } =
+      await import('../features/player/HardwareBrandPlayerStage.js');
+    const { StudioMobileBottomTabs } =
+      await import('../features/shell/StudioShellChrome.js');
+
+    const devialetStageHtml = renderToStaticMarkup(
+      createElement(HardwareBrandPlayerStage, {
+        brand: 'devialet',
+        title: 'Phantom II Stream',
+        subtitle: 'Artist — Album',
+        coverFallbackText: 'Artist',
+        isPlaying: true,
+        isFavorite: false,
+        qualityLabel: 'Lossless',
+        onOpenSignalPath: () => {},
+        currentTimeSec: 12,
+        durationSec: 180,
+        onSeekSeconds: () => {},
+        volumePercent: 50,
+        isMuted: false,
+        onSetVolumePercent: () => {},
+        onToggleMute: () => {},
+        onTogglePlay: () => {},
+        onPrevious: () => {},
+        onNext: () => {},
+        onStop: () => {},
+      }),
+    );
+    expect(devialetStageHtml).toContain('data-theme="dark"');
+    expect(devialetStageHtml).toContain('sn-hardware-chassis');
+    expect(devialetStageHtml).toContain('lg:grid-cols-2');
+
+    const mobileTabsHtml = renderToStaticMarkup(
+      createElement(StudioMobileBottomTabs, {
+        activeNav: 'overview',
+        onNavigate: () => {},
+        isAdmin: true,
+        allMobileNavItems: [],
+      }),
+    );
+    expect(mobileTabsHtml).toContain('Fernbedienung');
+    expect(mobileTabsHtml).toContain('Konto');
+    expect(mobileTabsHtml).toContain('Admin Studio');
   });
 });

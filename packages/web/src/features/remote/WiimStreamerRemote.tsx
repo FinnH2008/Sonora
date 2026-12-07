@@ -46,6 +46,7 @@ export function WiimStreamerRemote({
 
   return (
     <section
+      data-theme="dark"
       data-testid="remote-skin-wiim-streamer"
       style={{
         background: theme.surfaceGradient,

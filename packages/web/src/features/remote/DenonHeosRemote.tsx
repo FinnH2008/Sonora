@@ -45,6 +45,7 @@ export function DenonHeosRemote({
 
   return (
     <section
+      data-theme="dark"
       data-testid="remote-skin-denon-heos"
       style={{
         background: theme.surfaceGradient,

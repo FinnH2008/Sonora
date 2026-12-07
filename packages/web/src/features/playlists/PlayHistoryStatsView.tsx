@@ -285,12 +285,12 @@ export function PlayHistoryView({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="sn-hairline-b pb-3.5 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold">
+          <h1 className="sn-title-lg">
             Hörstatistiken, Jahresrückblick &amp; Scrobbling
-          </h2>
-          <p className="sn-text-secondary text-xs">
+          </h1>
+          <p className="sn-text-secondary text-xs mt-0.5">
             Persönliche Hörauswertung, Jahresarchiv, ListenBrainz-Scrobbling und
             Wiedergabeverlauf
           </p>

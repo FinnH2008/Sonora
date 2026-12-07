@@ -1096,8 +1096,8 @@ export function FullscreenPlayer({
                 key={stage.activePanel}
                 className={`sn-page-enter w-full lg:col-span-7 ${
                   stage.activePanel === 'lyrics'
-                    ? 'relative flex flex-col max-h-[calc(100dvh-13rem)] lg:max-h-[calc(100dvh-10.5rem)]'
-                    : 'sn-fullscreen-panel p-4 sm:p-6 max-h-[calc(100dvh-13rem)] lg:max-h-[calc(100dvh-10.5rem)] overflow-y-auto'
+                    ? 'relative flex flex-col max-h-[calc(100dvh-10.5rem)]'
+                    : 'sn-fullscreen-panel p-4 sm:p-6 max-h-[calc(100dvh-10.5rem)] overflow-y-auto'
                 }`}
               >
                 {stage.activePanel === 'lyrics' ? (

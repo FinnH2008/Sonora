@@ -527,7 +527,7 @@ export function ArtistsView(
                     }}
                     className="sn-card-interactive sn-cover-card sn-cover-card--round group items-center text-center cursor-pointer"
                   >
-                    <div className="sn-cover-frame w-28 h-28 sm:w-32 sm:h-32">
+                    <div className="sn-cover-frame w-full max-w-[7rem] sm:max-w-[8rem] aspect-square">
                       <Cover
                         title={simName}
                         subtitle="Künstler"
@@ -793,7 +793,7 @@ export function ArtistsView(
                   idx >= 8 ? 'sn-deferred-card' : ''
                 }`}
               >
-                <div className="sn-cover-frame w-36 h-36 sm:w-40 sm:h-40">
+                <div className="sn-cover-frame w-full max-w-[9rem] sm:max-w-[10rem] aspect-square">
                   <Cover
                     title={artist.name}
                     subtitle="Künstler"

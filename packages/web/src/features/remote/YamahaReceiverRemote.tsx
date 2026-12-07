@@ -51,8 +51,9 @@ export function YamahaReceiverRemote({
 
   return (
     <div
+      data-theme="dark"
       data-remote-profile="yamaha-avr"
-      className="relative overflow-hidden rounded-2xl border border-white/15 bg-gradient-to-b from-[#1a1d22] via-[#121418] to-[#0b0c0f] text-[#e5e7eb] shadow-[0_28px_80px_rgba(0,0,0,0.7)]"
+      className="sn-hardware-chassis relative overflow-hidden rounded-2xl border border-white/15 bg-gradient-to-b from-[#1a1d22] via-[#121418] to-[#0b0c0f] text-[#e5e7eb] shadow-[0_28px_80px_rgba(0,0,0,0.7)]"
     >
       {/* Brushed Aluminum Top Bevel */}
       <div className="flex items-center justify-between px-6 py-3 border-b border-white/10 bg-white/[0.02]">

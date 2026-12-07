@@ -312,7 +312,7 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
                   className={`inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer border ${
                     selected
                       ? 'border-brand/60 bg-brand/15 text-[var(--sn-text-primary)] shadow-sm'
-                      : 'border-[var(--sn-border-subtle)] bg-white/[0.04] hover:bg-white/[0.09] text-[var(--sn-text-secondary)]'
+                      : 'border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)]/60 hover:bg-[var(--sn-bg-interactive)] text-[var(--sn-text-secondary)]'
                   }`}
                 >
                   <span
@@ -378,7 +378,7 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
                 : 'var(--sn-border-strong)',
             }}
           >
-            <span className="w-6 h-6 rounded-full bg-white shadow" />
+            <span className="sn-force-white w-6 h-6 rounded-full bg-white shadow" />
           </button>
         </div>
 
@@ -400,12 +400,7 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
                 updateUiPref('swipeRightAction', next);
                 pushToast('Rechts-Wischgeste gespeichert', 'success');
               }}
-              className="rounded-xl px-3 py-2 text-sm font-medium outline-none"
-              style={{
-                background: 'var(--sn-bg-surface)',
-                color: 'var(--sn-text-primary)',
-                border: '0.5px solid var(--sn-border-strong)',
-              }}
+              className="sn-input rounded-xl px-3 py-2 text-sm font-medium outline-none"
             >
               {swipeActionOptions.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -432,12 +427,7 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
                 updateUiPref('swipeLeftAction', next);
                 pushToast('Links-Wischgeste gespeichert', 'success');
               }}
-              className="rounded-xl px-3 py-2 text-sm font-medium outline-none"
-              style={{
-                background: 'var(--sn-bg-surface)',
-                color: 'var(--sn-text-primary)',
-                border: '0.5px solid var(--sn-border-strong)',
-              }}
+              className="sn-input rounded-xl px-3 py-2 text-sm font-medium outline-none"
             >
               {swipeActionOptions.map((opt) => (
                 <option key={opt.value} value={opt.value}>

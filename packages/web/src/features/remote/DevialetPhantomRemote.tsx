@@ -67,8 +67,9 @@ export function DevialetPhantomRemote({
 
   return (
     <div
+      data-theme="dark"
       data-remote-profile="devialet-phantom"
-      className="relative overflow-hidden rounded-[2rem] border border-[#d4af7a]/25 bg-gradient-to-b from-[#17161a] via-[#0e0d11] to-[#08080a] text-[#f5efe6] shadow-[0_32px_90px_rgba(0,0,0,0.65)]"
+      className="sn-hardware-chassis relative overflow-hidden rounded-[2rem] border border-[#d4af7a]/25 bg-gradient-to-b from-[#17161a] via-[#0e0d11] to-[#08080a] text-[#f5efe6] shadow-[0_32px_90px_rgba(0,0,0,0.65)]"
     >
       {/* Subtle Champagne-Gold Architectural Halo */}
       <div

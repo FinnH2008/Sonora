@@ -424,6 +424,18 @@ export function CommandPalette({
         },
       },
       {
+        id: 'nav-upnp-remote',
+        category: 'nav',
+        categoryLabel: 'Live',
+        label: 'UPnP / Hi-Fi Fernbedienung',
+        subtitle: 'Devialet, Yamaha, Teufel & Netzwerkplayer steuern',
+        keywords: 'upnp dlna remote fernbedienung devialet yamaha teufel cast',
+        onSelect: () => {
+          onNavigate('upnp-remote');
+          onClose();
+        },
+      },
+      {
         id: 'nav-search',
         category: 'nav',
         categoryLabel: 'Bereich',
