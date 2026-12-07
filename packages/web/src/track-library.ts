@@ -41,6 +41,9 @@ export function isTrackLossless(track: Track): boolean {
     track.codec === 'flac' ||
     track.codec === 'wav' ||
     containerUpper === 'ALAC' ||
+    containerUpper === 'APE' ||
+    containerUpper === 'AIFF' ||
+    containerUpper === 'WAVPACK' ||
     isTrackDsdContainer(track)
   );
 }

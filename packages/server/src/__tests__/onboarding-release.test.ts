@@ -853,6 +853,7 @@ describe('Phase 10 & 11: First-Run Onboarding E2E, Admin Area, Security Hardenin
       const realLockedDir = fs.realpathSync(lockedDir);
       const origReaddir = fs.promises.readdir.bind(fs.promises);
       const origOpendirSync = fs.opendirSync.bind(fs);
+      const origOpendirAsync = fs.promises.opendir.bind(fs.promises);
       const readdirSpy = vi
         .spyOn(fs.promises, 'readdir')
         .mockImplementation((async (
@@ -887,6 +888,24 @@ describe('Phase 10 & 11: First-Run Onboarding E2E, Admin Area, Security Hardenin
           options as Parameters<typeof fs.opendirSync>[1],
         );
       }) as typeof fs.opendirSync);
+      const opendirAsyncSpy = vi
+        .spyOn(fs.promises, 'opendir')
+        .mockImplementation((async (
+          targetPath: fs.PathLike,
+          options?: unknown,
+        ) => {
+          if (path.resolve(String(targetPath)) === realLockedDir) {
+            const err = new Error(
+              `EACCES: permission denied, opendir '${String(targetPath)}'`,
+            ) as NodeJS.ErrnoException;
+            err.code = 'EACCES';
+            throw err;
+          }
+          return origOpendirAsync(
+            targetPath,
+            options as Parameters<typeof fs.promises.opendir>[1],
+          );
+        }) as typeof fs.promises.opendir);
       try {
         const mockedLockedBrowse = await app.inject({
           method: 'GET',
@@ -905,6 +924,7 @@ describe('Phase 10 & 11: First-Run Onboarding E2E, Admin Area, Security Hardenin
       } finally {
         readdirSpy.mockRestore();
         opendirSpy.mockRestore();
+        opendirAsyncSpy.mockRestore();
       }
     }
 

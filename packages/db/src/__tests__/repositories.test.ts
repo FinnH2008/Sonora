@@ -1689,4 +1689,252 @@ describe('@sonora/db typed repositories', () => {
     expect(repos.radioStations.count()).toBe(2);
     expect(() => repos.radioStations.getById(swissJazz.id)).toThrow();
   });
+
+  it('supports FTS5 punctuation search, album artist indexing, rename refresh, and soft-deleted enriched track resurrection', () => {
+    const lib = repos.libraries.createLibrary({
+      name: 'Search Vault',
+      rootPath: '/music/search',
+    });
+    const albumArtist = repos.catalog.upsertArtist({
+      name: 'Various Compilations',
+    });
+    const trackArtist = repos.catalog.upsertArtist({
+      name: 'AC/DC',
+    });
+    const dashedArtist = repos.catalog.upsertArtist({
+      name: 'Daft-Punk',
+    });
+
+    const album = repos.catalog.upsertAlbum({
+      title: 'Collab:Anthology',
+      albumArtistId: albumArtist.id,
+    });
+    repos.catalog.setAlbumArtists(album.id, [
+      { artistId: albumArtist.id, position: 0 },
+    ]);
+
+    const t1 = repos.catalog.upsertTrack({
+      libraryId: lib.id,
+      albumId: album.id,
+      primaryArtistId: trackArtist.id,
+      title: 'Back In Black foo:bar',
+      durationMs: 240_000,
+      filePath: 'acdc/back.flac',
+      fileSizeBytes: 1000,
+      fileMtimeMs: 1,
+      fileHashSha256: 'hash_fts_1',
+      codec: 'flac',
+      container: 'FLAC',
+    });
+    const t2 = repos.catalog.upsertTrack({
+      libraryId: lib.id,
+      albumId: album.id,
+      primaryArtistId: dashedArtist.id,
+      title: 'Harder Better',
+      durationMs: 200_000,
+      filePath: 'daft/harder.flac',
+      fileSizeBytes: 1000,
+      fileMtimeMs: 1,
+      fileHashSha256: 'hash_fts_2',
+      codec: 'flac',
+      container: 'FLAC',
+    });
+
+    expect(repos.catalog.searchTracks('AC/DC').map((t) => t.id)).toEqual([
+      t1.id,
+    ]);
+    expect(repos.catalog.searchTracks('Daft-Punk').map((t) => t.id)).toEqual([
+      t2.id,
+    ]);
+    expect(repos.catalog.searchTracks('foo:bar').map((t) => t.id)).toEqual([
+      t1.id,
+    ]);
+    expect(
+      repos.catalog.searchTracks('Various Compilations').map((t) => t.id),
+    ).toContain(t1.id);
+
+    repos.catalog.updateArtistMetadata(albumArtist.id, {
+      name: 'Curated Legends',
+    });
+    expect(
+      repos.catalog.searchTracks('Curated Legends').map((t) => t.id),
+    ).toContain(t1.id);
+
+    const ingested = repos.catalog.ingestSkeletonTracksBatch([
+      {
+        libraryId: lib.id,
+        filePath: 'resurrect/song.flac',
+        fileSizeBytes: 1500,
+        fileMtimeMs: 1,
+        fileHashSha256: 'pending:resurrect',
+        codec: 'flac',
+        container: 'FLAC',
+        title: 'Resurrected Song',
+        artistName: 'Phoenix',
+        albumTitle: 'Comeback',
+      },
+    ]);
+    const resurrected = ingested.tracks[0];
+    expect(resurrected).toBeDefined();
+    if (!resurrected) {
+      return;
+    }
+
+    db.prepare(
+      "UPDATE tracks SET metadata_status = 'enriched' WHERE id = ?",
+    ).run(resurrected.id);
+    repos.catalog.softDeleteTrack(resurrected.id);
+    expect(repos.catalog.searchTracks('Resurrected Song')).toHaveLength(0);
+
+    repos.catalog.ingestSkeletonTracksBatch([
+      {
+        libraryId: lib.id,
+        filePath: 'resurrect/song.flac',
+        fileSizeBytes: 1500,
+        fileMtimeMs: 2,
+        fileHashSha256: 'pending:resurrect2',
+        codec: 'flac',
+        container: 'FLAC',
+        title: 'Resurrected Song',
+        artistName: 'Phoenix',
+        albumTitle: 'Comeback',
+      },
+    ]);
+
+    expect(
+      repos.catalog.searchTracks('Resurrected Song').map((t) => t.id),
+    ).toEqual([resurrected.id]);
+  });
+
+  it('sorts artists via CTEs for recent and most_played without double-counting multi-role track credits', () => {
+    const lib = repos.libraries.createLibrary({
+      name: 'Sort Library',
+      rootPath: '/music/sort',
+    });
+    const user = repos.users.createUser({
+      username: 'sort_listener',
+      passwordHash: 'hash',
+      roleName: 'user',
+    });
+    const a1 = repos.catalog.upsertArtist({ name: 'Alpha Consistent' });
+    const a2 = repos.catalog.upsertArtist({ name: 'Beta MultiRole' });
+
+    const tr1 = repos.catalog.upsertTrack({
+      libraryId: lib.id,
+      primaryArtistId: a1.id,
+      title: 'Two Distinct Plays',
+      durationMs: 180_000,
+      filePath: 'a1/one.flac',
+      fileSizeBytes: 1000,
+      fileMtimeMs: 1,
+      fileHashSha256: 'sort_hash_1',
+      codec: 'flac',
+      container: 'FLAC',
+    });
+    const tr2 = repos.catalog.upsertTrack({
+      libraryId: lib.id,
+      primaryArtistId: a2.id,
+      title: 'Single MultiRole Play',
+      durationMs: 180_000,
+      filePath: 'a2/two.flac',
+      fileSizeBytes: 1000,
+      fileMtimeMs: 1,
+      fileHashSha256: 'sort_hash_2',
+      codec: 'flac',
+      container: 'FLAC',
+    });
+    repos.catalog.setTrackArtists(tr2.id, [
+      { artistId: a2.id, role: 'main', position: 0 },
+      { artistId: a2.id, role: 'remixer', position: 1 },
+    ]);
+
+    db.prepare('UPDATE tracks SET created_at = ? WHERE id = ?').run(
+      '2099-01-02T00:00:00.000Z',
+      tr2.id,
+    );
+
+    repos.playHistory.recordPlay({ userId: user.id, trackId: tr1.id });
+    repos.playHistory.recordPlay({ userId: user.id, trackId: tr1.id });
+    repos.playHistory.recordPlay({ userId: user.id, trackId: tr2.id });
+
+    expect(
+      repos.catalog.listArtists({ sortBy: 'recent' }).map((a) => a.id),
+    ).toEqual([a2.id, a1.id]);
+    expect(
+      repos.catalog.listArtists({ sortBy: 'most_played' }).map((a) => a.id),
+    ).toEqual([a1.id, a2.id]);
+  });
+
+  it('scopes getDiscoveryHubs directly in SQL using allowedLibraryIds', () => {
+    const user = repos.users.createUser({
+      username: 'hub_user',
+      passwordHash: 'hash',
+      roleName: 'user',
+    });
+    const lib1 = repos.libraries.createLibrary({
+      name: 'Allowed Hub Lib',
+      rootPath: '/music/hub1',
+    });
+    const lib2 = repos.libraries.createLibrary({
+      name: 'Restricted Hub Lib',
+      rootPath: '/music/hub2',
+    });
+
+    const a1 = repos.catalog.upsertArtist({ name: 'Allowed Artist' });
+    const a2 = repos.catalog.upsertArtist({ name: 'Restricted Artist' });
+    const al1 = repos.catalog.upsertAlbum({
+      title: 'Allowed Album',
+      albumArtistId: a1.id,
+      releaseYear: 2021,
+    });
+    const al2 = repos.catalog.upsertAlbum({
+      title: 'Restricted Album',
+      albumArtistId: a2.id,
+      releaseYear: 1995,
+    });
+
+    const tr1 = repos.catalog.upsertTrack({
+      libraryId: lib1.id,
+      albumId: al1.id,
+      primaryArtistId: a1.id,
+      title: 'Allowed Hit',
+      durationMs: 200_000,
+      filePath: 'hub1/allowed.flac',
+      fileSizeBytes: 1000,
+      fileMtimeMs: 1,
+      fileHashSha256: 'hub_hash_1',
+      codec: 'flac',
+      container: 'FLAC',
+    });
+    const tr2 = repos.catalog.upsertTrack({
+      libraryId: lib2.id,
+      albumId: al2.id,
+      primaryArtistId: a2.id,
+      title: 'Restricted Hit',
+      durationMs: 200_000,
+      filePath: 'hub2/restricted.flac',
+      fileSizeBytes: 1000,
+      fileMtimeMs: 1,
+      fileHashSha256: 'hub_hash_2',
+      codec: 'flac',
+      container: 'FLAC',
+    });
+
+    repos.playHistory.recordPlay({ userId: user.id, trackId: tr1.id });
+    repos.playHistory.recordPlay({ userId: user.id, trackId: tr2.id });
+
+    const scopedHubs = repos.radio.getDiscoveryHubs(user.id, undefined, [
+      lib1.id,
+    ]);
+    expect(scopedHubs.recentlyAddedAlbums.map((al) => al.id)).toEqual([al1.id]);
+    expect(scopedHubs.mostPlayedTracks.map((tr) => tr.id)).toEqual([tr1.id]);
+    expect(scopedHubs.decades.map((d) => d.decade)).toEqual([2020]);
+
+    const emptyHubs = repos.radio.getDiscoveryHubs(user.id, undefined, []);
+    expect(emptyHubs.recentlyAddedAlbums).toHaveLength(0);
+    expect(emptyHubs.mostPlayedTracks).toHaveLength(0);
+    expect(emptyHubs.forgottenGems).toHaveLength(0);
+    expect(emptyHubs.decades).toHaveLength(0);
+    expect(emptyHubs.genres).toHaveLength(0);
+  });
 });

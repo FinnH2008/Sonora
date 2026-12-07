@@ -235,16 +235,27 @@ async function main(): Promise<void> {
   librarySync.start();
 
   if (!startedBackgroundScan) {
+    const startPendingAnalysis = (): void => {
+      if (
+        !shuttingDown &&
+        analysisManager.isEnabled() &&
+        repos.audioFeatures.getCounts().pendingTracks > 0
+      ) {
+        void analysisManager.start().catch((err: unknown) => {
+          app.log.warn({ err }, 'Startup background audio analysis failed');
+        });
+      }
+    };
     if (enrichmentManager.getStatus().discoveredCount > 0) {
       enrichmentManager.start();
-    }
-    if (
-      analysisManager.isEnabled() &&
-      repos.audioFeatures.getCounts().pendingTracks > 0
-    ) {
-      void analysisManager.start().catch((err: unknown) => {
-        app.log.warn({ err }, 'Startup background audio analysis failed');
-      });
+      void enrichmentManager
+        .waitForIdle()
+        .then(startPendingAnalysis)
+        .catch((err: unknown) => {
+          app.log.warn({ err }, 'Startup background enrichment wait failed');
+        });
+    } else {
+      startPendingAnalysis();
     }
   }
 }

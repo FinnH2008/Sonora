@@ -1285,18 +1285,19 @@ export class BackgroundAnalysisManager {
     options: { signal?: AbortSignal } = {},
   ): Promise<TrackAudioFeatures> {
     const track = this.repos.catalog.getTrackById(trackId);
-    const library = this.repos.libraries.getLibraryById(track.libraryId);
-    const [realRoot, realTarget] = await Promise.all([
-      fs.promises.realpath(library.rootPath),
-      fs.promises.realpath(path.resolve(library.rootPath, track.filePath)),
-    ]);
-    const rel = path.relative(realRoot, realTarget);
-    if (rel.startsWith('..') || path.isAbsolute(rel)) {
-      throw new ForbiddenError('Track path escapes library root');
-    }
-    const fullFilePath = realTarget;
 
     try {
+      const library = this.repos.libraries.getLibraryById(track.libraryId);
+      const [realRoot, realTarget] = await Promise.all([
+        fs.promises.realpath(library.rootPath),
+        fs.promises.realpath(path.resolve(library.rootPath, track.filePath)),
+      ]);
+      const rel = path.relative(realRoot, realTarget);
+      if (rel.startsWith('..') || path.isAbsolute(rel)) {
+        throw new ForbiddenError('Track path escapes library root');
+      }
+      const fullFilePath = realTarget;
+
       const rawBpm = track.rawTags.bpm;
       const rawKey = track.rawTags.initialKey;
       const hints: AudioFeatureTagHints | undefined =
@@ -1352,7 +1353,7 @@ export class BackgroundAnalysisManager {
         errorMessage: null,
       });
     } catch (err) {
-      if (options.signal?.aborted) {
+      if (options.signal?.aborted || err instanceof ForbiddenError) {
         throw err;
       }
       const msg = err instanceof Error ? err.message : String(err);

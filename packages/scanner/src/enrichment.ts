@@ -262,7 +262,12 @@ async function prepareTrackEnrichment(
   }
 
   const durationSeconds = metadata.format.duration ?? 0;
-  if (!metadata.format.codec && durationSeconds <= 0) {
+  if (
+    durationSeconds <= 0 &&
+    (!metadata.format.codec ||
+      (metadata.format.sampleRate === undefined &&
+        metadata.format.bitrate === undefined))
+  ) {
     throw new ValidationError('Unrecognized or corrupt audio stream');
   }
 
@@ -300,9 +305,12 @@ async function prepareTrackEnrichment(
     ReturnType<typeof loadTrackSidecarMetadata>
   > | null = null;
   let folderSidecar: FolderSidecarMetadata | null = null;
-  const pathFallback = hasCompleteEmbeddedTags
-    ? null
-    : inferPathMetadataFallback(track.filePath);
+  const pathFallback =
+    !hasCompleteEmbeddedTags ||
+    common.track.no == null ||
+    common.disk.no == null
+      ? inferPathMetadataFallback(track.filePath)
+      : null;
 
   if (!hasCompleteEmbeddedTags || !embeddedLyrics) {
     if (!hasCompleteEmbeddedTags) {

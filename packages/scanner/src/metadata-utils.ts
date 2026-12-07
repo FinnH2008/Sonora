@@ -31,6 +31,21 @@ export const SUPPORTED_AUDIO_EXTENSIONS = new Set([
   '.mka',
 ]);
 
+const IGNORED_MEDIA_ENTRY_NAMES = new Set([
+  '@eadir',
+  '#recycle',
+  '$recycle.bin',
+  'system volume information',
+  'thumbs.db',
+  'desktop.ini',
+]);
+
+export function isIgnoredMediaEntryName(name: string): boolean {
+  return (
+    name.startsWith('.') || IGNORED_MEDIA_ENTRY_NAMES.has(name.toLowerCase())
+  );
+}
+
 /**
  * Resolves a relative media path against mediaRoot while enforcing strict
  * path-traversal and null-byte protection.
@@ -203,6 +218,30 @@ export function classifyCodec(
   if (lowerCodec.includes('flac') || lowerExt === '.flac') {
     return { codec: 'flac', container: 'FLAC' };
   }
+  if (lowerCodec.includes('alac') || lowerExt === '.alac') {
+    return { codec: 'aac', container: 'ALAC' };
+  }
+  if (lowerCodec.includes('opus') || lowerExt === '.opus') {
+    return { codec: 'opus', container: 'Ogg/Opus' };
+  }
+  if (
+    lowerCodec.includes('aac') ||
+    lowerCodec.includes('mp4') ||
+    lowerCodec.includes('mpeg 4') ||
+    lowerCodec.includes('mpeg-4') ||
+    lowerExt === '.m4a' ||
+    lowerExt === '.mp4' ||
+    lowerExt === '.aac'
+  ) {
+    return { codec: 'aac', container: 'M4A/AAC' };
+  }
+  if (
+    lowerCodec.includes('wma') ||
+    lowerCodec.includes('windows media') ||
+    lowerExt === '.wma'
+  ) {
+    return { codec: 'aac', container: 'WMA' };
+  }
   if (
     lowerCodec.includes('mpeg') ||
     lowerCodec.includes('mp3') ||
@@ -210,22 +249,12 @@ export function classifyCodec(
   ) {
     return { codec: 'mp3', container: 'MPEG' };
   }
-  if (lowerCodec.includes('opus') || lowerExt === '.opus') {
-    return { codec: 'opus', container: 'Ogg/Opus' };
-  }
-  if (lowerCodec.includes('vorbis') || lowerExt === '.ogg') {
-    return { codec: 'vorbis', container: 'Ogg' };
-  }
-  if (lowerCodec.includes('alac') || lowerExt === '.alac') {
-    return { codec: 'aac', container: 'ALAC' };
-  }
   if (
-    lowerCodec.includes('aac') ||
-    lowerCodec.includes('mp4') ||
-    lowerExt === '.m4a' ||
-    lowerExt === '.aac'
+    lowerCodec.includes('vorbis') ||
+    lowerExt === '.ogg' ||
+    lowerExt === '.oga'
   ) {
-    return { codec: 'aac', container: 'M4A/AAC' };
+    return { codec: 'vorbis', container: 'Ogg' };
   }
   if (
     lowerCodec.includes('dsd') ||
@@ -248,8 +277,14 @@ export function classifyCodec(
   ) {
     return { codec: 'wav', container: 'AIFF' };
   }
+  if (lowerCodec.includes('monkey') || lowerExt === '.ape') {
+    return { codec: 'wav', container: 'APE' };
+  }
   if (lowerCodec.includes('wavpack') || lowerExt === '.wv') {
     return { codec: 'wav', container: 'WavPack' };
+  }
+  if (lowerExt === '.mka' || lowerCodec.includes('matroska')) {
+    return { codec: 'opus', container: 'Matroska' };
   }
   return { codec: 'wav', container: 'WAV' };
 }
@@ -361,14 +396,17 @@ export function splitArtistNames(
     mergedSource.push(curr);
   }
 
+  const seenKeys = new Set<string>();
   const result: string[] = [];
   for (const item of mergedSource) {
     const parts = item
-      .split(/\s*(?:;\s*|\s+\/\s+|\s+(?:feat\.|ft\.)\s+)\s*/i)
-      .map((s) => s.trim())
+      .split(/\s*(?:;\s*|\s+\/\s+|\s+(?:feat\.|ft\.|featuring)\s+)\s*/i)
+      .map((s) => s.trim().normalize('NFC'))
       .filter(Boolean);
     for (const part of parts) {
-      if (!result.includes(part)) {
+      const key = part.toLowerCase();
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
         result.push(part);
       }
     }
@@ -429,7 +467,10 @@ export function inferPathMetadataFallback(
 
   const lastDir = dirSegments[dirSegments.length - 1];
   if (lastDir) {
-    const discMatch = /^(?:cd|disc|disk)\s*0*(\d+)$/i.exec(lastDir.trim());
+    const discMatch =
+      /^(?:cd|disc|disk|part|side|volume|vol\.?)\s*[-._]?\s*0*(\d+)(?:\s*[-–:]\s*.*)?$/i.exec(
+        lastDir.trim().normalize('NFC'),
+      );
     if (discMatch?.[1]) {
       discNumber = Number.parseInt(discMatch[1], 10);
       effectiveDirs = dirSegments.slice(0, -1);
@@ -530,9 +571,9 @@ export function inferPathMetadataFallback(
   }
 
   return {
-    artist,
-    album,
-    title: restTitle || rawBase || 'Unbekannter Titel',
+    artist: artist ? artist.normalize('NFC') : artist,
+    album: album ? album.normalize('NFC') : album,
+    title: (restTitle || rawBase || 'Unbekannter Titel').normalize('NFC'),
     trackNumber,
     discNumber,
     year,
@@ -1021,14 +1062,30 @@ export async function getCachedFolderEntries(
     const entries = await fs.promises.readdir(realDir, { withFileTypes: true });
     entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
+      if (isIgnoredMediaEntryName(entry.name)) {
+        continue;
+      }
       const lower = entry.name.toLowerCase();
-      if (entry.isDirectory()) {
+      let isDir = entry.isDirectory();
+      let isFileOrSymlink = entry.isFile() || entry.isSymbolicLink();
+      if (!isDir && !isFileOrSymlink) {
+        try {
+          const entryStat = await fs.promises.lstat(
+            path.join(realDir, entry.name),
+          );
+          isDir = entryStat.isDirectory();
+          isFileOrSymlink = entryStat.isFile() || entryStat.isSymbolicLink();
+        } catch {
+          continue;
+        }
+      }
+      if (isDir) {
         if (!index.dirLowerToActual.has(lower)) {
           index.dirLowerToActual.set(lower, entry.name);
         }
         continue;
       }
-      if (!entry.isFile() && !entry.isSymbolicLink()) {
+      if (!isFileOrSymlink) {
         continue;
       }
       if (!index.lowerSet.has(lower)) {

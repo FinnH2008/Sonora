@@ -1170,4 +1170,21 @@ export function escapeSqlLike(value: string): string {
   return value.replace(/[\\%_]/g, '\\$&');
 }
 
+export function buildAllowedLibrariesFragment(
+  columnExpr: string,
+  allowedLibraryIds: readonly string[] | null | undefined,
+): { sql: string; params: string[] } {
+  if (allowedLibraryIds === null || allowedLibraryIds === undefined) {
+    return { sql: '', params: [] };
+  }
+  if (allowedLibraryIds.length === 0) {
+    return { sql: ' AND 1 = 0', params: [] };
+  }
+  const placeholders = allowedLibraryIds.map(() => '?').join(', ');
+  return {
+    sql: ` AND ${columnExpr} IN (${placeholders})`,
+    params: [...allowedLibraryIds],
+  };
+}
+
 export type { SqliteDatabase };

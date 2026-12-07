@@ -8,8 +8,15 @@ export {
   extractAudioFeaturesFromPcm,
   type ExtractedAudioFeatures,
 } from './analyzer.js';
-export { detectDjRemixAndSetTag } from './metadata-utils.js';
-export { cacheCoverImageBytes, extractAndCacheCoverArt } from './cover.js';
+export {
+  detectDjRemixAndSetTag,
+  isIgnoredMediaEntryName,
+} from './metadata-utils.js';
+export {
+  cacheCoverImageBytes,
+  extractAndCacheCoverArt,
+  hasValidImageMagicBytes,
+} from './cover.js';
 export {
   BackgroundEnrichmentManager,
   type BackgroundEnrichmentManagerOptions,

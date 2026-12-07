@@ -185,13 +185,16 @@ function runFfmpegCoverCommand(
   });
 }
 
-function resizeCoverDualWithFfmpeg(
+async function resizeCoverDualWithFfmpeg(
   sourcePath: string,
   thumb256Path: string,
   thumb512Path: string,
   signal?: AbortSignal,
 ): Promise<boolean> {
-  return runFfmpegCoverCommand(
+  const suffix = `${String(process.pid)}.${crypto.randomUUID()}.tmp.jpg`;
+  const temp256 = `${thumb256Path}.${suffix}`;
+  const temp512 = `${thumb512Path}.${suffix}`;
+  const ok = await runFfmpegCoverCommand(
     [
       '-y',
       '-loglevel',
@@ -204,25 +207,46 @@ function resizeCoverDualWithFfmpeg(
       '[o256]',
       '-frames:v',
       '1',
-      thumb256Path,
+      temp256,
       '-map',
       '[o512]',
       '-frames:v',
       '1',
-      thumb512Path,
+      temp512,
     ],
-    [thumb256Path, thumb512Path],
+    [temp256, temp512],
     signal,
   );
+  if (!ok) {
+    await Promise.all([
+      fs.promises.unlink(temp256).catch(() => undefined),
+      fs.promises.unlink(temp512).catch(() => undefined),
+    ]);
+    return false;
+  }
+  try {
+    await Promise.all([
+      fs.promises.rename(temp256, thumb256Path),
+      fs.promises.rename(temp512, thumb512Path),
+    ]);
+    return true;
+  } catch {
+    await Promise.all([
+      fs.promises.unlink(temp256).catch(() => undefined),
+      fs.promises.unlink(temp512).catch(() => undefined),
+    ]);
+    return false;
+  }
 }
 
-function resizeCoverSingleWithFfmpeg(
+async function resizeCoverSingleWithFfmpeg(
   sourcePath: string,
   targetPath: string,
   sizePx: number,
   signal?: AbortSignal,
 ): Promise<boolean> {
-  return runFfmpegCoverCommand(
+  const tempTarget = `${targetPath}.${String(process.pid)}.${crypto.randomUUID()}.tmp.jpg`;
+  const ok = await runFfmpegCoverCommand(
     [
       '-y',
       '-loglevel',
@@ -233,11 +257,101 @@ function resizeCoverSingleWithFfmpeg(
       `scale=${String(sizePx)}:${String(sizePx)}:force_original_aspect_ratio=decrease`,
       '-frames:v',
       '1',
-      targetPath,
+      tempTarget,
     ],
-    [targetPath],
+    [tempTarget],
     signal,
   );
+  if (!ok) {
+    await fs.promises.unlink(tempTarget).catch(() => undefined);
+    return false;
+  }
+  try {
+    await fs.promises.rename(tempTarget, targetPath);
+    return true;
+  } catch {
+    await fs.promises.unlink(tempTarget).catch(() => undefined);
+    return false;
+  }
+}
+
+export function hasValidImageMagicBytes(bytes: Uint8Array): boolean {
+  if (bytes.byteLength < 4) {
+    return false;
+  }
+  const b0 = bytes[0];
+  const b1 = bytes[1];
+  const b2 = bytes[2];
+  const b3 = bytes[3];
+  // JPEG: FF D8 FF
+  if (b0 === 0xff && b1 === 0xd8 && b2 === 0xff) {
+    return true;
+  }
+  // PNG: 89 50 4E 47
+  if (b0 === 0x89 && b1 === 0x50 && b2 === 0x4e && b3 === 0x47) {
+    return true;
+  }
+  // GIF: 47 49 46 38 (GIF8)
+  if (b0 === 0x47 && b1 === 0x49 && b2 === 0x46 && b3 === 0x38) {
+    return true;
+  }
+  // BMP: 42 4D (BM)
+  if (b0 === 0x42 && b1 === 0x4d) {
+    return true;
+  }
+  // WebP: RIFF....WEBP
+  if (
+    bytes.byteLength >= 12 &&
+    b0 === 0x52 &&
+    b1 === 0x49 &&
+    b2 === 0x46 &&
+    b3 === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return true;
+  }
+  // ISO BMFF (AVIF/HEIF): ....ftyp
+  if (
+    bytes.byteLength >= 8 &&
+    bytes[4] === 0x66 &&
+    bytes[5] === 0x74 &&
+    bytes[6] === 0x79 &&
+    bytes[7] === 0x70
+  ) {
+    return true;
+  }
+  return false;
+}
+
+async function writeFileAtomic(
+  targetPath: string,
+  bytes: Uint8Array,
+): Promise<void> {
+  const tempPath = `${targetPath}.${String(process.pid)}.${crypto.randomUUID()}.tmp`;
+  try {
+    await fs.promises.writeFile(tempPath, bytes);
+    await fs.promises.rename(tempPath, targetPath);
+  } catch (err) {
+    await fs.promises.unlink(tempPath).catch(() => undefined);
+    throw err;
+  }
+}
+
+async function copyFileAtomic(
+  sourcePath: string,
+  targetPath: string,
+): Promise<void> {
+  const tempPath = `${targetPath}.${String(process.pid)}.${crypto.randomUUID()}.tmp`;
+  try {
+    await fs.promises.copyFile(sourcePath, tempPath);
+    await fs.promises.rename(tempPath, targetPath);
+  } catch (err) {
+    await fs.promises.unlink(tempPath).catch(() => undefined);
+    throw err;
+  }
 }
 
 export async function cacheCoverImageBytes(options: {
@@ -249,7 +363,12 @@ export async function cacheCoverImageBytes(options: {
 }): Promise<string | null> {
   const { imageBytes, ext, coverCacheDir, generatedHashes, signal } = options;
 
-  if (!imageBytes || imageBytes.byteLength === 0 || signal?.aborted) {
+  if (
+    !imageBytes ||
+    imageBytes.byteLength === 0 ||
+    signal?.aborted ||
+    !hasValidImageMagicBytes(imageBytes)
+  ) {
     return null;
   }
 
@@ -282,7 +401,7 @@ export async function cacheCoverImageBytes(options: {
     const thumb512Path = path.join(coverCacheDir, `${hash}-512.jpg`);
 
     if (!(await fileExistsAsync(originalPath))) {
-      await fs.promises.writeFile(originalPath, imageBytes);
+      await writeFileAtomic(originalPath, imageBytes);
     }
 
     const [has256, has512] = await Promise.all([
@@ -327,7 +446,7 @@ export async function cacheCoverImageBytes(options: {
             !signal?.aborted &&
             imageBytes.byteLength <= 1024 * 1024
           ) {
-            await fs.promises.copyFile(originalPath, thumb256Path);
+            await copyFileAtomic(originalPath, thumb256Path);
           }
         }
 
@@ -343,7 +462,7 @@ export async function cacheCoverImageBytes(options: {
             !signal?.aborted &&
             imageBytes.byteLength <= 1024 * 1024
           ) {
-            await fs.promises.copyFile(originalPath, thumb512Path);
+            await copyFileAtomic(originalPath, thumb512Path);
           }
         }
       }, signal);

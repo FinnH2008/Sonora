@@ -19,6 +19,7 @@ import {
   computeFileSha256,
   detectDjRemixAndSetTag,
   inferPathMetadataFallback,
+  isIgnoredMediaEntryName,
   resolveRealMediaPath,
   resolveSafeMediaPath,
   SUPPORTED_AUDIO_EXTENSIONS,
@@ -26,6 +27,7 @@ import {
 } from './metadata-utils.js';
 
 export {
+  isIgnoredMediaEntryName,
   resolveRealMediaPath,
   resolveSafeMediaPath,
   SUPPORTED_AUDIO_EXTENSIONS,
@@ -176,6 +178,10 @@ export async function* streamLibraryAudioFiles(
         }
       }
 
+      if (isIgnoredMediaEntryName(entry.name)) {
+        continue;
+      }
+
       const entryRelPath =
         current.relDir === ''
           ? entry.name
@@ -216,6 +222,37 @@ export async function* streamLibraryAudioFiles(
           safeFullPath,
           isSymlink: true,
           name: entry.name,
+        });
+        continue;
+      }
+
+      // DT_UNKNOWN fallback on NFS/CIFS/XFS/overlayfs mounts where readdir does not populate entry type
+      try {
+        const lstat = await fs.promises.lstat(safeFullPath);
+        if (lstat.isDirectory()) {
+          subDirs.push({ relDir: entryRelPath, fullDir: safeFullPath });
+        } else if (lstat.isFile()) {
+          const ext = path.extname(entry.name).toLowerCase();
+          if (SUPPORTED_AUDIO_EXTENSIONS.has(ext)) {
+            statCandidates.push({
+              entryRelPath,
+              safeFullPath,
+              isSymlink: false,
+              name: entry.name,
+            });
+          }
+        } else if (lstat.isSymbolicLink()) {
+          statCandidates.push({
+            entryRelPath,
+            safeFullPath,
+            isSymlink: true,
+            name: entry.name,
+          });
+        }
+      } catch (err) {
+        options.onError?.({
+          filePath: entryRelPath,
+          error: err instanceof Error ? err.message : String(err),
         });
       }
     }
@@ -506,6 +543,7 @@ export async function scanLibrary(
           filePath: '.',
           error: 'Scan aborted due to server shutdown',
         });
+        emitProgress('failed');
         return await safeFinishScanRun('failed');
       }
 
@@ -519,6 +557,7 @@ export async function scanLibrary(
             filePath: '.',
             error: 'Scan aborted due to server shutdown',
           });
+          emitProgress('failed');
           return await safeFinishScanRun('failed');
         }
 
@@ -760,6 +799,7 @@ export async function scanLibrary(
         filePath: '.',
         error: 'Scan aborted due to server shutdown',
       });
+      emitProgress('failed');
       return await safeFinishScanRun('failed');
     }
 
@@ -844,6 +884,7 @@ export async function scanLibrary(
         filePath: '.',
         error: 'Scan aborted due to server shutdown',
       });
+      emitProgress('failed');
       return await safeFinishScanRun('failed');
     }
 
@@ -862,6 +903,7 @@ export async function scanLibrary(
       error: err instanceof Error ? err.message : String(err),
     });
     try {
+      emitProgress('failed');
       return await safeFinishScanRun('failed');
     } catch {
       throw err;

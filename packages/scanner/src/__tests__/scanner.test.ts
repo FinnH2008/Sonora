@@ -13,14 +13,22 @@ import {
 import {
   BackgroundEnrichmentManager,
   BackgroundScanManager,
+  cacheCoverImageBytes,
   createSyntheticPngBuffer,
   extractAndCacheCoverArt,
+  hasValidImageMagicBytes,
+  isIgnoredMediaEntryName,
   resolveRealMediaPath,
   resolveSafeMediaPath,
   scanLibrary,
   streamLibraryAudioFiles,
   writeSyntheticAudioFile,
 } from '../index.js';
+import {
+  classifyCodec,
+  inferPathMetadataFallback,
+  splitArtistNames,
+} from '../metadata-utils.js';
 
 describe('@sonora/scanner', () => {
   let tempRoot: string;
@@ -817,5 +825,109 @@ FILE "01_track_one.wav" WAVE
 
     await enrichmentManager.close();
     await scanManager.shutdown();
+  });
+
+  it('classifies codecs and containers accurately including M4A MPEG 4 Audio, ALAC, WMA, APE, and OGA', () => {
+    expect(classifyCodec('.m4a', 'MPEG 4 Audio')).toEqual({
+      codec: 'aac',
+      container: 'M4A/AAC',
+    });
+    expect(classifyCodec('.m4a', 'ALAC')).toEqual({
+      codec: 'aac',
+      container: 'ALAC',
+    });
+    expect(classifyCodec('.wma', undefined)).toEqual({
+      codec: 'aac',
+      container: 'WMA',
+    });
+    expect(classifyCodec('.ape', undefined)).toEqual({
+      codec: 'wav',
+      container: 'APE',
+    });
+    expect(classifyCodec('.oga', undefined)).toEqual({
+      codec: 'vorbis',
+      container: 'Ogg',
+    });
+  });
+
+  it('splits artists with featuring, NFC normalization, case-insensitive deduplication, and AC/DC preservation', () => {
+    expect(
+      splitArtistNames(undefined, 'Daft Punk featuring Pharrell Williams'),
+    ).toEqual(['Daft Punk', 'Pharrell Williams']);
+
+    expect(
+      splitArtistNames(['Cafe\u0301', 'caf\u00e9', 'Max'], undefined),
+    ).toEqual(['Caf\u00e9', 'Max']);
+
+    expect(splitArtistNames(['AC', 'DC'], undefined, 'AC/DC')).toEqual([
+      'AC/DC',
+    ]);
+  });
+
+  it('parses extended disc folders and normalizes inferred path metadata to NFC', () => {
+    expect(
+      inferPathMetadataFallback('Artist/Album/Disc 02 - Bonus/01 Track.flac'),
+    ).toMatchObject({
+      artist: 'Artist',
+      album: 'Album',
+      title: 'Track',
+      trackNumber: 1,
+      discNumber: 2,
+    });
+
+    expect(
+      inferPathMetadataFallback('Artist/Album/CD_1/02 Track.flac').discNumber,
+    ).toBe(1);
+
+    expect(
+      inferPathMetadataFallback(
+        'Bjo\u0308rk/Homoge\u0301nic/Part 3/01 Joga.flac',
+      ),
+    ).toMatchObject({
+      artist: 'Bj\u00f6rk',
+      album: 'Homog\u00e9nic',
+      discNumber: 3,
+      trackNumber: 1,
+    });
+  });
+
+  it('validates image magic bytes and rejects corrupt cover art bytes', async () => {
+    const validPng = createSyntheticPngBuffer();
+    const validJpegHeader = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+    const bogusHtml = Buffer.from('<html>404</html>', 'utf8');
+
+    expect(hasValidImageMagicBytes(validPng)).toBe(true);
+    expect(hasValidImageMagicBytes(validJpegHeader)).toBe(true);
+    expect(hasValidImageMagicBytes(bogusHtml)).toBe(false);
+
+    const rejected = await cacheCoverImageBytes({
+      imageBytes: bogusHtml,
+      ext: 'jpg',
+      coverCacheDir,
+    });
+    expect(rejected).toBeNull();
+    expect(fs.readdirSync(coverCacheDir)).toHaveLength(0);
+
+    const accepted = await cacheCoverImageBytes({
+      imageBytes: validPng,
+      ext: 'png',
+      coverCacheDir,
+    });
+    expect(accepted).not.toBeNull();
+    if (accepted) {
+      expect(fs.existsSync(path.join(coverCacheDir, accepted))).toBe(true);
+    }
+  });
+
+  it('detects NAS/OS metadata directories and AppleDouble files in isIgnoredMediaEntryName', () => {
+    expect(isIgnoredMediaEntryName('.DS_Store')).toBe(true);
+    expect(isIgnoredMediaEntryName('._track.mp3')).toBe(true);
+    expect(isIgnoredMediaEntryName('@eaDir')).toBe(true);
+    expect(isIgnoredMediaEntryName('#recycle')).toBe(true);
+    expect(isIgnoredMediaEntryName('.Trash-1000')).toBe(true);
+    expect(isIgnoredMediaEntryName('System Volume Information')).toBe(true);
+
+    expect(isIgnoredMediaEntryName('Miles Davis')).toBe(false);
+    expect(isIgnoredMediaEntryName('01 - So What.flac')).toBe(false);
   });
 });

@@ -249,41 +249,9 @@ export function registerPlaylistsAndDiscoveryRoutes(
       const hubs = repos.radio.getDiscoveryHubs(
         authCtx.user.id,
         parsedQuery.data.libraryId,
+        allowedLibraryIds,
       );
-      if (allowedLibraryIds === null) {
-        return reply.status(200).send(hubs);
-      }
-      return reply.status(200).send({
-        ...hubs,
-        recentlyAddedAlbums: hubs.recentlyAddedAlbums.filter((album) =>
-          repos.catalog.hasActiveEnabledTracksForAlbum(
-            album.id,
-            allowedLibraryIds,
-          ),
-        ),
-        mostPlayedTracks: hubs.mostPlayedTracks.filter((track) =>
-          allowedLibraryIds.includes(track.libraryId),
-        ),
-        forgottenGems: hubs.forgottenGems.filter((track) =>
-          allowedLibraryIds.includes(track.libraryId),
-        ),
-        moodHubs: hubs.moodHubs
-          .map((moodHub) => {
-            const filteredTracks = moodHub.tracks.filter((track) =>
-              allowedLibraryIds.includes(track.libraryId),
-            );
-            return {
-              ...moodHub,
-              trackCount: filteredTracks.length,
-              tracks: filteredTracks,
-            };
-          })
-          .filter((moodHub) => moodHub.trackCount > 0),
-        genres: repos.catalog.listGenresWithCounts(
-          parsedQuery.data.libraryId,
-          allowedLibraryIds,
-        ),
-      });
+      return reply.status(200).send(hubs);
     },
   );
 

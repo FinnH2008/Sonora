@@ -41,6 +41,7 @@ type CatalogRepo = ReturnType<
   typeof createCatalogAndPlaylistRepositories
 >['catalog'];
 import {
+  buildAllowedLibrariesFragment,
   type CollectionRow,
   escapeSqlLike,
   nowIso,
@@ -2311,18 +2312,25 @@ export function createDiscoveryRepositories(
     getDiscoveryHubs(
       userId: string,
       libraryId?: string,
+      allowedLibraryIds?: readonly string[] | null,
     ): DiscoveryHubsResponse {
       const recentlyAddedAlbums = catalog.listAlbums({
         libraryId,
+        allowedLibraryIds,
         sortBy: 'recent',
         limit: 12,
       });
 
-      const libFilter = libraryId ? ' AND t.library_id = ?' : '';
-      const mostPlayedParams: string[] = [userId];
-      if (libraryId) {
-        mostPlayedParams.push(libraryId);
-      }
+      const allowedLibFrag = buildAllowedLibrariesFragment(
+        't.library_id',
+        allowedLibraryIds,
+      );
+      const libFilter = `${libraryId ? ' AND t.library_id = ?' : ''}${allowedLibFrag.sql}`;
+      const libFilterParams: string[] = [
+        ...(libraryId ? [libraryId] : []),
+        ...allowedLibFrag.params,
+      ];
+
       const mostPlayedRows = db
         .prepare<string[], TrackRow>(
           `SELECT t.*
@@ -2336,16 +2344,12 @@ export function createDiscoveryRepositories(
            ORDER BY COUNT(*) DESC, MAX(ph.played_at) DESC
            LIMIT 12`,
         )
-        .all(...mostPlayedParams);
+        .all(userId, ...libFilterParams);
       const mostPlayedTracks = mostPlayedRows.map(mapTrackRow);
 
       const staleThresholdIso = new Date(
         Date.now() - 14 * 86_400_000,
       ).toISOString();
-      const forgottenParams: string[] = [userId, staleThresholdIso];
-      if (libraryId) {
-        forgottenParams.push(libraryId);
-      }
       const forgottenRows = db
         .prepare<string[], TrackRow>(
           `SELECT t.*
@@ -2360,7 +2364,7 @@ export function createDiscoveryRepositories(
            ORDER BY MAX(ph.played_at) ASC, COUNT(*) DESC
            LIMIT 12`,
         )
-        .all(...forgottenParams);
+        .all(userId, ...libFilterParams, staleThresholdIso);
 
       const forgottenGems = forgottenRows.map(mapTrackRow);
       if (forgottenGems.length < 12) {
@@ -2368,10 +2372,6 @@ export function createDiscoveryRepositories(
           ...mostPlayedTracks.map((t) => t.id),
           ...forgottenGems.map((t) => t.id),
         ]);
-        const unplayedParams: string[] = [userId];
-        if (libraryId) {
-          unplayedParams.push(libraryId);
-        }
         const unplayedRows = db
           .prepare<string[], TrackRow>(
             `SELECT t.*
@@ -2386,7 +2386,7 @@ export function createDiscoveryRepositories(
              ORDER BY t.created_at ASC
              LIMIT 24`,
           )
-          .all(...unplayedParams);
+          .all(...libFilterParams, userId);
         for (const row of unplayedRows) {
           if (forgottenGems.length >= 12) break;
           if (!excludeIds.has(row.id)) {
@@ -2435,10 +2435,6 @@ export function createDiscoveryRepositories(
 
       const moodHubs: DiscoveryMoodHub[] = [];
       for (const mood of moodDefinitions) {
-        const moodParams: string[] = [];
-        if (libraryId) {
-          moodParams.push(libraryId);
-        }
         const countRow = db
           .prepare<string[], { cnt: number }>(
             `SELECT COUNT(*) AS cnt
@@ -2450,7 +2446,7 @@ export function createDiscoveryRepositories(
                AND taf.status = 'completed'
                AND ${mood.whereSql}${libFilter}`,
           )
-          .get(...moodParams);
+          .get(...libFilterParams);
         const trackCount = countRow?.cnt ?? 0;
         if (trackCount === 0) continue;
 
@@ -2467,7 +2463,7 @@ export function createDiscoveryRepositories(
              ORDER BY ${mood.orderSql}
              LIMIT 10`,
           )
-          .all(...moodParams);
+          .all(...libFilterParams);
 
         moodHubs.push({
           id: mood.id,
@@ -2478,10 +2474,6 @@ export function createDiscoveryRepositories(
         });
       }
 
-      const decadeParams: string[] = [];
-      if (libraryId) {
-        decadeParams.push(libraryId);
-      }
       const decadeRows = db
         .prepare<
           string[],
@@ -2502,7 +2494,7 @@ export function createDiscoveryRepositories(
            GROUP BY decade
            ORDER BY decade DESC`,
         )
-        .all(...decadeParams);
+        .all(...libFilterParams);
 
       const decades: DiscoveryDecadeHub[] = decadeRows.map((r) => ({
         decade: r.decade,
@@ -2511,7 +2503,7 @@ export function createDiscoveryRepositories(
         trackCount: r.track_count,
       }));
 
-      const genres = catalog.listGenresWithCounts(libraryId);
+      const genres = catalog.listGenresWithCounts(libraryId, allowedLibraryIds);
 
       const collectionRows = stmtCache
         .prepare<[string], CollectionRow>(

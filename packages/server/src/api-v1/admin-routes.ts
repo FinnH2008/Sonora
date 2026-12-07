@@ -13,10 +13,13 @@ import {
   UpdateWebhookRequestSchema,
   ValidationError,
 } from '@sonora/core';
-import { type ScanProgressSnapshot } from '@sonora/scanner';
+import {
+  isIgnoredMediaEntryName,
+  type ScanProgressSnapshot,
+} from '@sonora/scanner';
 import {
   assertAllowedMediaDirectoryPath,
-  checkDirectoryAccess,
+  checkDirectoryAccessAsync,
   countAudioFilesRecursiveAsync,
   discoverAudioMountCandidatesAsync,
   resolveBrowseRootPath,
@@ -27,29 +30,30 @@ import {
   triggerLibraryScanPipeline,
 } from './shared.js';
 
-function resolveInsideBrowseRoot(
+async function resolveInsideBrowseRootAsync(
   browseRootConfig: string,
   rawSubpath: string,
   allowCreateRoot: boolean,
-): {
+): Promise<{
   realBrowseRoot: string;
   realTarget: string;
   relativePath: string;
-} {
+}> {
   if (rawSubpath.includes('\0')) {
     throw new ForbiddenError('Path contains forbidden null byte');
   }
 
   const absRoot = path.resolve(browseRootConfig);
-  if (!fs.existsSync(absRoot) && allowCreateRoot) {
+  let rootAccess = await checkDirectoryAccessAsync(absRoot);
+  if (!rootAccess.exists && allowCreateRoot) {
     try {
-      fs.mkdirSync(absRoot, { recursive: true });
+      await fs.promises.mkdir(absRoot, { recursive: true });
     } catch {
       // Root parent may be read-only (:ro mount or system dir); access check handles below
     }
+    rootAccess = await checkDirectoryAccessAsync(absRoot);
   }
 
-  const rootAccess = checkDirectoryAccess(absRoot);
   if (!rootAccess.exists) {
     throw new NotFoundError('Configured media root does not exist on disk');
   }
@@ -59,7 +63,7 @@ function resolveInsideBrowseRoot(
     );
   }
 
-  const realBrowseRoot = fs.realpathSync(absRoot);
+  const realBrowseRoot = await fs.promises.realpath(absRoot);
   assertAllowedMediaDirectoryPath(realBrowseRoot);
 
   const trimmed = rawSubpath.trim();
@@ -88,7 +92,7 @@ function resolveInsideBrowseRoot(
 
   let stat: fs.Stats;
   try {
-    stat = fs.statSync(candidate);
+    stat = await fs.promises.stat(candidate);
   } catch (err) {
     const code = (err as NodeJS.ErrnoException | undefined)?.code;
     if (code === 'EACCES' || code === 'EPERM') {
@@ -105,7 +109,7 @@ function resolveInsideBrowseRoot(
 
   let realTarget: string;
   try {
-    realTarget = fs.realpathSync(candidate);
+    realTarget = await fs.promises.realpath(candidate);
   } catch (err) {
     const code = (err as NodeJS.ErrnoException | undefined)?.code;
     if (code === 'EACCES' || code === 'EPERM') {
@@ -263,7 +267,7 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
       });
 
       const { realBrowseRoot, realTarget, relativePath } =
-        resolveInsideBrowseRoot(
+        await resolveInsideBrowseRootAsync(
           rootPath,
           parsed.data.path,
           rootId === 'media_root',
@@ -299,10 +303,10 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
       }> = [];
 
       for (const entry of entries) {
-        if (entry.name.startsWith('.')) {
+        if (isIgnoredMediaEntryName(entry.name)) {
           continue;
         }
-        if (!entry.isDirectory() && !entry.isSymbolicLink()) {
+        if (entry.isFile()) {
           continue;
         }
         const childCandidate = path.join(realTarget, entry.name);
@@ -311,7 +315,7 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
           if (!childStat.isDirectory()) {
             continue;
           }
-          const childReal = fs.realpathSync(childCandidate);
+          const childReal = await fs.promises.realpath(childCandidate);
           const childRel = path.relative(realBrowseRoot, childReal);
           if (
             childRel === '..' ||
@@ -407,7 +411,7 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
         if (!stat.isDirectory()) {
           throw new ValidationError('Library rootPath must be a directory');
         }
-        const access = checkDirectoryAccess(resolvedRoot);
+        const access = await checkDirectoryAccessAsync(resolvedRoot);
         if (!access.readable) {
           throw new ForbiddenError(
             `Permission denied reading directory '${resolvedRoot}' (${access.errorCode ?? 'EACCES'})`,

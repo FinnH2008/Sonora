@@ -363,4 +363,45 @@ describe('Audio Feature & Embedding Extractor (Prompt 12)', () => {
       }),
     ).toEqual({ isDjRemix: false, setTag: null });
   });
+
+  it('marks missing audio files (ENOENT) as failed in analyzeTrackById without throwing unhandled exceptions', async () => {
+    const db = createDatabase(':memory:');
+    runMigrations(db);
+    const repos = createRepositories(db);
+    const mediaRoot = path.join(tempDir, 'media-enoent');
+    fs.mkdirSync(mediaRoot, { recursive: true });
+
+    const lib = repos.libraries.createLibrary({
+      name: 'Analyzer ENOENT',
+      rootPath: mediaRoot,
+    });
+    const missingFile = path.join(mediaRoot, 'disappeared.wav');
+    writeSyntheticAudioFile(missingFile, {
+      durationMs: 1000,
+      title: 'Missing',
+    });
+    const stat = fs.statSync(missingFile);
+    const track = repos.catalog.upsertTrack({
+      libraryId: lib.id,
+      title: 'Disappeared Track',
+      durationMs: 1000,
+      filePath: 'disappeared.wav',
+      fileSizeBytes: stat.size,
+      fileMtimeMs: Math.trunc(stat.mtimeMs),
+      fileHashSha256: 'hash_missing',
+      codec: 'wav',
+      container: 'WAV',
+    });
+
+    fs.unlinkSync(missingFile);
+
+    const manager = new BackgroundAnalysisManager(repos, { throttleMs: 0 });
+    const result = await manager.analyzeTrackById(track.id);
+    expect(result.status).toBe('failed');
+    expect(result.errorMessage).toBeTruthy();
+    expect(repos.audioFeatures.getByTrackId(track.id)?.status).toBe('failed');
+
+    await manager.shutdown();
+    db.close();
+  });
 });

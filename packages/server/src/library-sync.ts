@@ -15,6 +15,7 @@ import {
   type BackgroundAnalysisManager,
   type BackgroundEnrichmentManager,
   type BackgroundScanManager,
+  isIgnoredMediaEntryName,
   SUPPORTED_AUDIO_EXTENSIONS,
 } from '@sonora/scanner';
 import { sha256Hex } from './crypto.js';
@@ -147,7 +148,7 @@ export function checkDirectoryAccess(dirPath: string): DirectoryAccessStatus {
   }
 }
 
-async function checkDirectoryAccessAsync(
+export async function checkDirectoryAccessAsync(
   dirPath: string,
 ): Promise<DirectoryAccessStatus> {
   let stat: fs.Stats;
@@ -279,11 +280,24 @@ export async function countAudioFilesDetailsAsync(
       if (processedEntries % 64 === 0) {
         await yieldEventLoop();
       }
-      if (entry.name.startsWith('.')) {
+      if (isIgnoredMediaEntryName(entry.name)) {
         continue;
       }
       const entryPath = path.join(realDir, entry.name);
-      if (entry.isFile()) {
+      let isFile = entry.isFile();
+      let isDirectory = entry.isDirectory();
+      let isSymbolicLink = entry.isSymbolicLink();
+      if (!isFile && !isDirectory && !isSymbolicLink) {
+        try {
+          const entryStat = await fs.promises.lstat(entryPath);
+          isFile = entryStat.isFile();
+          isDirectory = entryStat.isDirectory();
+          isSymbolicLink = entryStat.isSymbolicLink();
+        } catch {
+          continue;
+        }
+      }
+      if (isFile) {
         const ext = path.extname(entry.name).toLowerCase();
         if (SUPPORTED_AUDIO_EXTENSIONS.has(ext)) {
           audioFileCount += 1;
@@ -291,9 +305,9 @@ export async function countAudioFilesDetailsAsync(
             directAudioFileCount += 1;
           }
         }
-      } else if (entry.isDirectory() && current.depth < maxDepth) {
+      } else if (isDirectory && current.depth < maxDepth) {
         stack.push({ dir: entryPath, depth: current.depth + 1 });
-      } else if (entry.isSymbolicLink()) {
+      } else if (isSymbolicLink) {
         try {
           const targetReal = await fs.promises.realpath(entryPath);
           if (!isContainedAllowedRealPath(targetReal)) {
@@ -444,10 +458,10 @@ export async function discoverAudioMountCandidatesAsync(
           withFileTypes: true,
         });
         for (const child of children) {
-          if (child.name.startsWith('.')) {
+          if (isIgnoredMediaEntryName(child.name)) {
             continue;
           }
-          if (!child.isDirectory() && !child.isSymbolicLink()) {
+          if (child.isFile()) {
             continue;
           }
           const childPath = path.join(sysRoot, child.name);
@@ -872,10 +886,21 @@ export class LibrarySyncService {
             withFileTypes: true,
           });
           for (const entry of entries) {
-            if (entry.name.startsWith('.')) {
+            if (isIgnoredMediaEntryName(entry.name)) {
               continue;
             }
-            if (entry.isDirectory()) {
+            let isDir = entry.isDirectory();
+            if (!isDir && !entry.isFile() && !entry.isSymbolicLink()) {
+              try {
+                const entryStat = await fs.promises.lstat(
+                  path.join(realDir, entry.name),
+                );
+                isDir = entryStat.isDirectory();
+              } catch {
+                continue;
+              }
+            }
+            if (isDir) {
               queue.push({
                 dir: path.join(realDir, entry.name),
                 depth: current.depth + 1,
