@@ -633,7 +633,7 @@ export function FullscreenPlayer({
             <p className="text-xs font-medium text-[var(--sn-text-secondary)] truncate">
               {currentItem.albumTitle ??
                 currentItem.artistCredit ??
-                'Sonora Studio'}
+                'Unbekannter Künstler'}
             </p>
           </div>
 
@@ -701,7 +701,7 @@ export function FullscreenPlayer({
           >
             <Cover
               title={currentItem.track.title}
-              subtitle={currentItem.artistCredit ?? 'Sonora Studio'}
+              subtitle={currentItem.artistCredit ?? 'Unbekannter Künstler'}
               src={
                 currentItem.track.coverArtPath
                   ? sonoraApi.getCoverUrl(currentItem.track.id, '128')
@@ -759,10 +759,12 @@ export function FullscreenPlayer({
                   ? `${upnpCast.status.currentArtist} — ${upnpCast.status.currentAlbum}`
                   : upnpCast.status.currentArtist
                 : currentItem.albumTitle
-                  ? `${currentItem.artistCredit ?? 'Sonora Studio'} — ${currentItem.albumTitle}`
-                  : (currentItem.artistCredit ?? 'Sonora Studio')
+                  ? `${currentItem.artistCredit ?? 'Unbekannter Künstler'} — ${currentItem.albumTitle}`
+                  : (currentItem.artistCredit ?? 'Unbekannter Künstler')
             }
-            coverFallbackText={currentItem.artistCredit ?? 'Sonora Studio'}
+            coverFallbackText={
+              currentItem.artistCredit ?? 'Unbekannter Künstler'
+            }
             coverUrl={
               isUpnpActivelyCasting && upnpCast.status?.currentArtUrl
                 ? upnpCast.status.currentArtUrl
@@ -920,7 +922,9 @@ export function FullscreenPlayer({
                   {stageViewMode === 'cover' ? (
                     <Cover
                       title={currentItem.track.title}
-                      subtitle={currentItem.artistCredit ?? 'Sonora Studio'}
+                      subtitle={
+                        currentItem.artistCredit ?? 'Unbekannter Künstler'
+                      }
                       src={coverSrc512}
                       tint={artworkTint}
                       size="fill"
@@ -929,7 +933,9 @@ export function FullscreenPlayer({
                   ) : stageViewMode === 'turntable' ? (
                     <VinylTurntableStage
                       title={currentItem.track.title}
-                      subtitle={currentItem.artistCredit ?? 'Sonora Studio'}
+                      subtitle={
+                        currentItem.artistCredit ?? 'Unbekannter Künstler'
+                      }
                       coverSrc={coverSrc512}
                       tint={artworkTint}
                       isPlaying={isPlaying}

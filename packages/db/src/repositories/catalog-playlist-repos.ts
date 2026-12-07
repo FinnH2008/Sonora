@@ -1876,7 +1876,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       }
 
       let orderByClause =
-        "COALESCE(t.album_id, '') ASC, t.disc_number ASC, COALESCE(t.track_number, 999999) ASC, LOWER(t.title) ASC, t.id ASC";
+        "LOWER(COALESCE(al.sort_title, al.title, '')) ASC, COALESCE(t.album_id, '') ASC, t.disc_number ASC, COALESCE(t.track_number, 999999) ASC, LOWER(t.title) ASC, t.id ASC";
       const sortBy: ExtendedCatalogSortBy = options?.sortBy ?? 'default';
       let extraJoinSql = '';
       if (sortBy === 'alphabetical') {
@@ -1885,7 +1885,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         orderByClause = 't.created_at DESC, t.id ASC';
       } else if (sortBy === 'year') {
         orderByClause =
-          "COALESCE(al.release_year, 0) DESC, COALESCE(t.album_id, '') ASC, t.disc_number ASC, COALESCE(t.track_number, 999999) ASC, t.id ASC";
+          "COALESCE(al.release_year, 0) DESC, LOWER(COALESCE(al.sort_title, al.title, '')) ASC, COALESCE(t.album_id, '') ASC, t.disc_number ASC, COALESCE(t.track_number, 999999) ASC, LOWER(t.title) ASC, t.id ASC";
       } else if (sortBy === 'most_played') {
         orderByClause =
           '(SELECT COUNT(*) FROM play_history ph WHERE ph.track_id = t.id) DESC, LOWER(t.title) ASC, t.id ASC';
@@ -4459,6 +4459,59 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         )
         .get(albumId, ...allowedFrag.params);
       return row?.cover_art_path ?? null;
+    },
+
+    findAlbumsWithTrackCoverBatch(
+      albumIds: readonly string[],
+      libraryId?: string,
+      allowedLibraryIds?: readonly string[] | null,
+    ): Set<string> {
+      const result = new Set<string>();
+      const uniqueIds = Array.from(new Set(albumIds));
+      if (uniqueIds.length === 0) {
+        return result;
+      }
+      if (
+        allowedLibraryIds !== undefined &&
+        allowedLibraryIds !== null &&
+        allowedLibraryIds.length === 0
+      ) {
+        return result;
+      }
+      const allowedFrag = buildAllowedLibrariesFragment(
+        't.library_id',
+        allowedLibraryIds,
+      );
+      const CHUNK_SIZE = 400;
+      for (let i = 0; i < uniqueIds.length; i += CHUNK_SIZE) {
+        const chunk = uniqueIds.slice(i, i + CHUNK_SIZE);
+        const placeholders = chunk.map(() => '?').join(',');
+        const params: string[] = [...chunk];
+        let libSql = '';
+        if (libraryId) {
+          libSql = ' AND t.library_id = ?';
+          params.push(libraryId);
+        }
+        if (allowedFrag.sql) {
+          libSql += allowedFrag.sql;
+          params.push(...allowedFrag.params);
+        }
+        const rows = db
+          .prepare<string[], { album_id: string }>(
+            `SELECT DISTINCT t.album_id
+             FROM tracks t
+             JOIN libraries l ON l.id = t.library_id
+             WHERE t.album_id IN (${placeholders})
+               AND t.deleted_at IS NULL
+               AND t.cover_art_path IS NOT NULL
+               AND l.is_enabled = 1${libSql}`,
+          )
+          .all(...params);
+        for (const row of rows) {
+          result.add(row.album_id);
+        }
+      }
+      return result;
     },
 
     updateTrackWaveformPeaks(trackId: string, peaks: number[]): void {

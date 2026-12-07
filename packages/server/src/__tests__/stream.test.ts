@@ -557,4 +557,119 @@ describe('@sonora/server audio streaming & transcoding', () => {
     cache.commitTempFile(key1, 'mp3', tmp1Replace);
     expect(cache.getStats().totalSizeBytes).toBe(600);
   });
+
+  it('honors explicit format=mp3 with maxBitrate=1411, recognizes ALAC as Hi-Res-Lossless, and avoids re-encoding lower-bitrate lossy files', async () => {
+    const libraryDir = makeTempDir('sonora-pass-lib-');
+    const cacheDir = makeTempDir('sonora-pass-cache-');
+    const wavBytes = createSineWaveWavBuffer(250, 22050);
+
+    const alacPath = path.join(libraryDir, 'alac-track.m4a');
+    fs.writeFileSync(alacPath, wavBytes);
+    const alacStat = fs.statSync(alacPath);
+    const alacSha = crypto.createHash('sha256').update(wavBytes).digest('hex');
+
+    const lossyPath = path.join(libraryDir, 'lossy-track.mp3');
+    fs.writeFileSync(lossyPath, wavBytes);
+    const lossyStat = fs.statSync(lossyPath);
+
+    const config = parseEnvConfig({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_PATH: ':memory:',
+      TRANSCODE_CACHE_DIR: cacheDir,
+    });
+    activeDb = createDatabase(':memory:');
+    runMigrations(activeDb);
+    const repos = createRepositories(activeDb);
+
+    const library = repos.libraries.createLibrary({
+      name: 'Passthrough Test Lib',
+      rootPath: libraryDir,
+    });
+    const alacTrack = repos.catalog.upsertTrack({
+      libraryId: library.id,
+      title: 'ALAC Source',
+      durationMs: 250,
+      filePath: alacPath,
+      fileSizeBytes: alacStat.size,
+      fileMtimeMs: Math.floor(alacStat.mtimeMs),
+      fileHashSha256: alacSha,
+      codec: 'aac',
+      container: 'ALAC',
+      sampleRateHz: 96000,
+      bitsPerSample: 24,
+      channels: 2,
+    });
+    const lossyTrack = repos.catalog.upsertTrack({
+      libraryId: library.id,
+      title: 'Lossy 192',
+      durationMs: 250,
+      filePath: lossyPath,
+      fileSizeBytes: lossyStat.size,
+      fileMtimeMs: Math.floor(lossyStat.mtimeMs),
+      fileHashSha256: `${alacSha.slice(0, 60)}beef`,
+      codec: 'mp3',
+      container: 'MPEG',
+      bitrateKbps: 192,
+      sampleRateHz: 44100,
+      channels: 2,
+    });
+
+    const app = await buildServer({
+      config,
+      db: activeDb,
+      staticDir: '/non-existent-static-dir',
+      argon2Params: TEST_ARGON2ID_PARAMS,
+      transcodeCache: new TranscodeCache(cacheDir, 20 * 1024 * 1024),
+      transcodeSemaphore: new AsyncSemaphore(2),
+    });
+
+    try {
+      const setupRes = await app.inject({
+        method: 'POST',
+        url: '/api/setup',
+        payload: { username: 'passadmin', password: 'PassAdminPassword123!' },
+      });
+      const sessionCookie =
+        extractCookieValue(
+          setupRes.headers['set-cookie'],
+          SESSION_COOKIE_NAME,
+        ) ?? '';
+
+      // 1. Explicit format=mp3&maxBitrate=1411 must transcode instead of bypassing
+      const explicitMp3Res = await app.inject({
+        method: 'GET',
+        url: `/api/stream/${alacTrack.id}?format=mp3&maxBitrate=1411`,
+        cookies: { [SESSION_COOKIE_NAME]: sessionCookie },
+      });
+      expect(explicitMp3Res.statusCode).toBe(200);
+      expect(explicitMp3Res.headers['content-type']).toBe('audio/mpeg');
+      expect(explicitMp3Res.headers['x-sonora-transcode-cache']).toBe('MISS');
+
+      // 2. ALAC raw passthrough advertises Hi-Res-Lossless
+      const alacRawRes = await app.inject({
+        method: 'GET',
+        url: `/api/stream/${alacTrack.id}?format=raw`,
+        cookies: { [SESSION_COOKIE_NAME]: sessionCookie },
+      });
+      expect(alacRawRes.statusCode).toBe(200);
+      expect(alacRawRes.headers['x-sonora-stream-quality']).toBe(
+        'Hi-Res-Lossless',
+      );
+
+      // 3. Lossy 192kbps with format=raw&maxBitrate=320 passes through directly
+      const lossyCapRes = await app.inject({
+        method: 'GET',
+        url: `/api/stream/${lossyTrack.id}?format=raw&maxBitrate=320`,
+        cookies: { [SESSION_COOKIE_NAME]: sessionCookie },
+      });
+      expect(lossyCapRes.statusCode).toBe(200);
+      expect(lossyCapRes.headers['x-sonora-stream-quality']).toBe(
+        'Direct-Play',
+      );
+      expect(Buffer.compare(lossyCapRes.rawPayload, wavBytes)).toBe(0);
+    } finally {
+      await app.close();
+    }
+  });
 });

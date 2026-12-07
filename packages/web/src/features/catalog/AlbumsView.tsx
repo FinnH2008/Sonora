@@ -287,6 +287,22 @@ export function AlbumsView(
     enabled: Boolean(props.selectedAlbumId),
   });
 
+  const rawDisplayedAlbums = isDefaultFilterState
+    ? albums
+    : (filteredAlbumsQuery.data?.items ?? []);
+  const displayedAlbums = useMemo(() => {
+    const mapped = rawDisplayedAlbums.map((al) => ({
+      ...al,
+      title: localizeCatalogLabel(al.title),
+    }));
+    if (!selectedReleaseType) return mapped;
+    return mapped.filter((al) => {
+      const effectiveType =
+        al.releaseType ?? (al.isCompilation ? 'compilation' : 'album');
+      return effectiveType === selectedReleaseType;
+    });
+  }, [rawDisplayedAlbums, selectedReleaseType]);
+
   if (props.selectedAlbumId && albumDetailQuery.isLoading) {
     return (
       <div className="space-y-8">
@@ -656,22 +672,6 @@ export function AlbumsView(
       </div>
     );
   }
-
-  const rawDisplayedAlbums = isDefaultFilterState
-    ? albums
-    : (filteredAlbumsQuery.data?.items ?? []);
-  const displayedAlbums = useMemo(() => {
-    const mapped = rawDisplayedAlbums.map((al) => ({
-      ...al,
-      title: localizeCatalogLabel(al.title),
-    }));
-    if (!selectedReleaseType) return mapped;
-    return mapped.filter((al) => {
-      const effectiveType =
-        al.releaseType ?? (al.isCompilation ? 'compilation' : 'album');
-      return effectiveType === selectedReleaseType;
-    });
-  }, [rawDisplayedAlbums, selectedReleaseType]);
 
   const secondaryFilterCount =
     (selectedGenre ? 1 : 0) +

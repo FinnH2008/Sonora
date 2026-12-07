@@ -5,6 +5,7 @@ import {
   BUILT_IN_AUDIO_PRESETS,
   CreateCustomAudioPresetRequestSchema,
   FavoriteEntityTypeSchema,
+  ForbiddenError,
   ListeningStatsQuerySchema,
   NotFoundError,
   type PlayHistoryItem,
@@ -26,7 +27,11 @@ import {
   getUserScrobbleStatus,
   submitListenBrainzPlayingNow,
 } from '../scrobbler.js';
-import type { ApiV1RouteContext } from './shared.js';
+import {
+  type ApiV1RouteContext,
+  assertTrackLibraryAccess,
+  resolveAllowedLibraries,
+} from './shared.js';
 
 export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
   const {
@@ -44,8 +49,20 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
     { preHandler: requireAuth },
     async (request, reply) => {
       const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const ratings = repos.ratings.listUserRatings(authCtx.user.id);
-      return reply.status(200).send({ ratings });
+      if (allowedLibraryIds === null || ratings.length === 0) {
+        return reply.status(200).send({ ratings });
+      }
+      const allowedSet = new Set(allowedLibraryIds);
+      const tracksById = repos.catalog.getActiveEnabledTracksByIds(
+        ratings.map((r) => r.trackId),
+      );
+      const filteredRatings = ratings.filter((r) => {
+        const track = tracksById.get(r.trackId);
+        return track !== undefined && allowedSet.has(track.libraryId);
+      });
+      return reply.status(200).send({ ratings: filteredRatings });
     },
   );
 
@@ -54,6 +71,7 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
     { preHandler: requireAuth },
     async (request, reply) => {
       const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const parsed = SetTrackRatingRequestSchema.safeParse(request.body ?? {});
       if (!parsed.success) {
         throw new ValidationError(
@@ -61,9 +79,12 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
         );
       }
 
+      const track = repos.catalog.getActiveEnabledTrackById(request.params.id);
+      assertTrackLibraryAccess(allowedLibraryIds, track.libraryId);
+
       const rating = repos.ratings.setTrackRating(
         authCtx.user.id,
-        request.params.id,
+        track.id,
         parsed.data.rating,
       );
       return reply.status(200).send({ rating });
@@ -76,6 +97,7 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
     { preHandler: requireAuth },
     async (request, reply) => {
       const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const favorites = repos.favorites.listForUser(authCtx.user.id);
 
       const trackIds: string[] = [];
@@ -98,7 +120,10 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
       const artistsById = repos.catalog.getArtistsByIds(artistIds);
       const artistSummaryById =
         repos.catalog.getArtistAlbumSummaryBatch(artistIds);
+      const allowedSet =
+        allowedLibraryIds !== null ? new Set(allowedLibraryIds) : null;
 
+      const visibleFavorites: typeof favorites = [];
       const tracks: Track[] = [];
       const albums: Album[] = [];
       const artists: Artist[] = [];
@@ -106,32 +131,39 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
       for (const fav of favorites) {
         if (fav.entityType === 'track' && fav.trackId) {
           const track = tracksById.get(fav.trackId);
-          if (track) {
+          if (track && (!allowedSet || allowedSet.has(track.libraryId))) {
+            visibleFavorites.push(fav);
             tracks.push(track);
           }
         } else if (fav.entityType === 'album' && fav.albumId) {
           const album = albumsById.get(fav.albumId);
-          if (
-            album &&
-            (activeAlbumTracks.has(album.id) ||
-              !repos.catalog.hasAnyTracksForAlbum(album.id))
-          ) {
+          const albumTracks = activeAlbumTracks.get(fav.albumId) ?? [];
+          const hasVisibleTracks = allowedSet
+            ? albumTracks.some((t) => allowedSet.has(t.libraryId))
+            : albumTracks.length > 0 ||
+              !repos.catalog.hasAnyTracksForAlbum(fav.albumId);
+          if (album && hasVisibleTracks) {
+            visibleFavorites.push(fav);
             albums.push(album);
           }
         } else if (fav.entityType === 'artist' && fav.artistId) {
           const artist = artistsById.get(fav.artistId);
-          if (
-            artist &&
-            (artistSummaryById.has(artist.id) ||
-              repos.catalog.hasActiveEnabledTracksForArtist(artist.id))
-          ) {
+          const hasArtistAccess = allowedLibraryIds
+            ? repos.catalog.hasActiveEnabledTracksForArtist(
+                fav.artistId,
+                allowedLibraryIds,
+              )
+            : artistSummaryById.has(fav.artistId) ||
+              repos.catalog.hasActiveEnabledTracksForArtist(fav.artistId);
+          if (artist && hasArtistAccess) {
+            visibleFavorites.push(fav);
             artists.push(artist);
           }
         }
       }
 
       return reply.status(200).send({
-        favorites,
+        favorites: visibleFavorites,
         tracks,
         albums,
         artists,
@@ -144,6 +176,7 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
     { preHandler: requireAuth },
     async (request, reply) => {
       const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const parsed = StarEntityRequestSchema.safeParse(request.body ?? {});
       if (!parsed.success) {
         throw new ValidationError(
@@ -153,7 +186,8 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
 
       const { entityType, entityId } = parsed.data;
       if (entityType === 'track') {
-        repos.catalog.getActiveEnabledTrackById(entityId);
+        const track = repos.catalog.getActiveEnabledTrackById(entityId);
+        assertTrackLibraryAccess(allowedLibraryIds, track.libraryId);
       } else if (entityType === 'album') {
         const album = repos.catalog.getAlbumById(entityId);
         if (
@@ -162,10 +196,28 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
         ) {
           throw new NotFoundError(`Album ${entityId} not found`);
         }
+        if (
+          allowedLibraryIds !== null &&
+          !repos.catalog.hasActiveEnabledTracksForAlbum(
+            album.id,
+            allowedLibraryIds,
+          )
+        ) {
+          throw new ForbiddenError('Access to requested library is forbidden');
+        }
       } else {
         const artist = repos.catalog.getArtistById(entityId);
         if (!repos.catalog.hasActiveEnabledTracksForArtist(artist.id)) {
           throw new NotFoundError(`Artist ${entityId} not found`);
+        }
+        if (
+          allowedLibraryIds !== null &&
+          !repos.catalog.hasActiveEnabledTracksForArtist(
+            artist.id,
+            allowedLibraryIds,
+          )
+        ) {
+          throw new ForbiddenError('Access to requested library is forbidden');
         }
       }
 
@@ -210,6 +262,7 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
     { preHandler: requireAuth },
     async (request, reply) => {
       const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const parsed = HistoryListQuerySchema.safeParse(request.query ?? {});
       if (!parsed.success) {
         throw new ValidationError('Invalid history limit parameter');
@@ -222,10 +275,12 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
       const tracksById = repos.catalog.getActiveEnabledTracksByIds(
         rawEntries.map((entry) => entry.trackId),
       );
+      const allowedSet =
+        allowedLibraryIds !== null ? new Set(allowedLibraryIds) : null;
       const items: PlayHistoryItem[] = [];
       for (const entry of rawEntries) {
         const track = tracksById.get(entry.trackId);
-        if (track) {
+        if (track && (!allowedSet || allowedSet.has(track.libraryId))) {
           items.push({ entry, track });
         }
       }
@@ -239,6 +294,7 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
     { preHandler: requireAuth },
     async (request, reply) => {
       const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const parsed = RecordPlayRequestSchema.safeParse(request.body ?? {});
       if (!parsed.success) {
         throw new ValidationError(
@@ -249,6 +305,7 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
       const track = repos.catalog.getActiveEnabledTrackById(
         parsed.data.trackId,
       );
+      assertTrackLibraryAccess(allowedLibraryIds, track.libraryId);
       const entry = repos.playHistory.recordPlay({
         userId: authCtx.user.id,
         trackId: track.id,
@@ -303,6 +360,7 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
     { preHandler: requireAuth },
     async (request, reply) => {
       const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const parsed = ContinueListeningQuerySchema.safeParse(
         request.query ?? {},
       );
@@ -314,7 +372,12 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
         authCtx.user.id,
         parsed.data.limit,
       );
-      return reply.status(200).send({ items });
+      const allowedSet =
+        allowedLibraryIds !== null ? new Set(allowedLibraryIds) : null;
+      const visibleItems = allowedSet
+        ? items.filter((item) => allowedSet.has(item.track.libraryId))
+        : items;
+      return reply.status(200).send({ items: visibleItems });
     },
   );
 
@@ -323,6 +386,7 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
     { preHandler: requireAuth },
     async (request, reply) => {
       const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const parsed = SavePlaybackProgressRequestSchema.safeParse(
         request.body ?? {},
       );
@@ -332,9 +396,14 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
         );
       }
 
+      const track = repos.catalog.getActiveEnabledTrackById(
+        parsed.data.trackId,
+      );
+      assertTrackLibraryAccess(allowedLibraryIds, track.libraryId);
+
       const progress = repos.playbackState.saveTrackProgress({
         userId: authCtx.user.id,
-        trackId: parsed.data.trackId,
+        trackId: track.id,
         positionMs: parsed.data.positionMs,
         durationMs: parsed.data.durationMs,
       });
@@ -347,8 +416,26 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
     { preHandler: requireAuth },
     async (request, reply) => {
       const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const state = repos.playbackState.getUserPlayQueue(authCtx.user.id);
-      return reply.status(200).send(state);
+      if (allowedLibraryIds === null) {
+        return reply.status(200).send(state);
+      }
+      const allowedSet = new Set(allowedLibraryIds);
+      const queueTracks = state.queueTracks.filter((t) =>
+        allowedSet.has(t.libraryId),
+      );
+      const currentTrack =
+        state.currentTrack && allowedSet.has(state.currentTrack.libraryId)
+          ? state.currentTrack
+          : null;
+      return reply.status(200).send({
+        ...state,
+        currentTrack,
+        currentTrackId: currentTrack?.id ?? null,
+        queueTracks,
+        queueTrackIds: queueTracks.map((t) => t.id),
+      });
     },
   );
 
@@ -357,6 +444,7 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
     { preHandler: requireAuth },
     async (request, reply) => {
       const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const parsed = SaveUserPlayQueueRequestSchema.safeParse(
         request.body ?? {},
       );
@@ -366,11 +454,33 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
         );
       }
 
+      let queueTrackIds = parsed.data.queueTrackIds;
+      if (allowedLibraryIds !== null) {
+        const allowedSet = new Set(allowedLibraryIds);
+        if (parsed.data.currentTrackId) {
+          const currentTrack = repos.catalog.getActiveEnabledTrackById(
+            parsed.data.currentTrackId,
+          );
+          assertTrackLibraryAccess(allowedLibraryIds, currentTrack.libraryId);
+        }
+        if (queueTrackIds.length > 0) {
+          const tracksById =
+            repos.catalog.getActiveEnabledTracksByIds(queueTrackIds);
+          for (const track of tracksById.values()) {
+            assertTrackLibraryAccess(allowedLibraryIds, track.libraryId);
+          }
+          queueTrackIds = queueTrackIds.filter((id) => {
+            const track = tracksById.get(id);
+            return track !== undefined && allowedSet.has(track.libraryId);
+          });
+        }
+      }
+
       const state = repos.playbackState.saveUserPlayQueue({
         userId: authCtx.user.id,
         currentTrackId: parsed.data.currentTrackId,
         positionMs: parsed.data.positionMs,
-        queueTrackIds: parsed.data.queueTrackIds,
+        queueTrackIds,
         clientName: parsed.data.clientName,
       });
       return reply.status(200).send(state);
@@ -459,6 +569,7 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
     { preHandler: requireAuth },
     async (request, reply) => {
       const authCtx = authenticateRequest(request);
+      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const parsed = ScrobblePlayingNowRequestSchema.safeParse(
         request.body ?? {},
       );
@@ -471,6 +582,7 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
       const track = repos.catalog.getActiveEnabledTrackById(
         parsed.data.trackId,
       );
+      assertTrackLibraryAccess(allowedLibraryIds, track.libraryId);
       const result = await submitListenBrainzPlayingNow({
         userId: authCtx.user.id,
         trackId: track.id,

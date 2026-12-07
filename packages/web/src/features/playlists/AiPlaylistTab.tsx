@@ -43,6 +43,8 @@ export interface AiPlaylistTabProps {
     playlistId: string,
     trackId: string,
   ) => Promise<void>;
+  onSelectAlbum?: ((albumId: string) => void) | undefined;
+  onSelectArtist?: ((artistId: string) => void) | undefined;
 }
 
 export function AiPlaylistTab({
@@ -51,6 +53,8 @@ export function AiPlaylistTab({
   favoriteTrackIds,
   onToggleFavoriteTrack,
   onAddTrackToAnyPlaylist,
+  onSelectAlbum,
+  onSelectArtist,
 }: AiPlaylistTabProps) {
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
@@ -421,6 +425,8 @@ export function AiPlaylistTab({
         onAddTrackToPlaylist={(playlistId, trackId) => {
           void onAddTrackToAnyPlaylist(playlistId, trackId);
         }}
+        onSelectAlbum={onSelectAlbum}
+        onSelectArtist={onSelectArtist}
       />
     </div>
   );

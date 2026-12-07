@@ -1,4 +1,4 @@
-/* global self, caches, fetch, URL, navigator */
+/* global self, caches, fetch, URL, navigator, Response, Headers */
 
 const BUILD_STAMP = '__BUILD_ID__';
 const CACHE_NAME = BUILD_STAMP.includes('BUILD_ID')
@@ -39,6 +39,72 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+async function buildRangeResponse(cachedResponse, rangeHeader) {
+  const buf = await cachedResponse.arrayBuffer();
+  const total = buf.byteLength;
+  const trimmed = rangeHeader.trim();
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(trimmed);
+  if (!match || trimmed.includes(',')) {
+    return cachedResponse;
+  }
+
+  const rawStart = match[1] ?? '';
+  const rawEnd = match[2] ?? '';
+  let start;
+  let end;
+
+  if (rawStart === '' && rawEnd !== '') {
+    const suffixLen = Number.parseInt(rawEnd, 10);
+    if (Number.isNaN(suffixLen) || suffixLen <= 0) {
+      return new Response(null, {
+        status: 416,
+        statusText: 'Range Not Satisfiable',
+        headers: { 'Content-Range': `bytes */${total}` },
+      });
+    }
+    start = Math.max(0, total - suffixLen);
+    end = total - 1;
+  } else if (rawStart !== '' && rawEnd === '') {
+    start = Number.parseInt(rawStart, 10);
+    end = total - 1;
+  } else if (rawStart !== '' && rawEnd !== '') {
+    start = Number.parseInt(rawStart, 10);
+    end = Math.min(total - 1, Number.parseInt(rawEnd, 10));
+  } else {
+    return new Response(null, {
+      status: 416,
+      statusText: 'Range Not Satisfiable',
+      headers: { 'Content-Range': `bytes */${total}` },
+    });
+  }
+
+  if (
+    total === 0 ||
+    Number.isNaN(start) ||
+    Number.isNaN(end) ||
+    start < 0 ||
+    start >= total ||
+    start > end
+  ) {
+    return new Response(null, {
+      status: 416,
+      statusText: 'Range Not Satisfiable',
+      headers: { 'Content-Range': `bytes */${total}` },
+    });
+  }
+
+  const chunk = buf.slice(start, end + 1);
+  const headers = new Headers(cachedResponse.headers);
+  headers.set('Accept-Ranges', 'bytes');
+  headers.set('Content-Range', `bytes ${start}-${end}/${total}`);
+  headers.set('Content-Length', String(chunk.byteLength));
+  return new Response(chunk, {
+    status: 206,
+    statusText: 'Partial Content',
+    headers,
+  });
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') {
@@ -54,9 +120,7 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/api/stream/') ||
     url.pathname.startsWith('/api/v1/cover/')
   ) {
-    if (request.headers.has('range')) {
-      return;
-    }
+    const rangeHeader = request.headers.get('range');
     event.respondWith(
       (async () => {
         if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -65,7 +129,7 @@ self.addEventListener('fetch', (event) => {
             (await cache.match(request)) ??
             (await cache.match(url.pathname, { ignoreSearch: true }));
           if (cached) {
-            return cached;
+            return rangeHeader ? buildRangeResponse(cached, rangeHeader) : cached;
           }
         }
         try {
@@ -76,7 +140,7 @@ self.addEventListener('fetch', (event) => {
             (await cache.match(request)) ??
             (await cache.match(url.pathname, { ignoreSearch: true }));
           if (cached) {
-            return cached;
+            return rangeHeader ? buildRangeResponse(cached, rangeHeader) : cached;
           }
           throw err;
         }

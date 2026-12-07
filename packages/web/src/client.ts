@@ -265,6 +265,21 @@ function writeStoredSessionToken(token: string | null): void {
   }
 }
 
+const coverCacheVersions = new Map<string, number>();
+
+export function bumpCoverCacheVersion(entityId: string): number {
+  const next = Math.max(
+    Date.now(),
+    (coverCacheVersions.get(entityId) ?? 0) + 1,
+  );
+  coverCacheVersions.set(entityId, next);
+  return next;
+}
+
+export function getCoverCacheVersion(entityId: string): number | undefined {
+  return coverCacheVersions.get(entityId);
+}
+
 export function createSonoraApiClient(options: SonoraClientOptions = {}) {
   const baseUrl = (options.baseUrl ?? '').replace(/\/+$/, '');
   const fetchFn = options.fetchImpl ?? fetch;
@@ -1221,9 +1236,11 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
     getCoverUrl(
       id: string,
       size: '128' | '256' | '512' | 'original' = '512',
+      version?: number | string,
     ): string {
       const qs = buildQuery({
         size,
+        v: version ?? getCoverCacheVersion(id),
         apiKey: options.apiKey,
         sessionToken: getActiveSessionToken(),
       });

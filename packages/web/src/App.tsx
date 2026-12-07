@@ -241,6 +241,51 @@ export function resolveStudioBreadcrumb(
   };
 }
 
+export function encodeStudioHash(entry: StudioHistoryEntry): string {
+  const normalizedSection: StudioNavSection = SECTION_META[entry.section]
+    ? entry.section
+    : 'overview';
+  if (normalizedSection === 'albums' && entry.selectedAlbumId) {
+    return `#/albums/${encodeURIComponent(entry.selectedAlbumId)}`;
+  }
+  if (normalizedSection === 'artists' && entry.selectedArtistId) {
+    return `#/artists/${encodeURIComponent(entry.selectedArtistId)}`;
+  }
+  return `#/${normalizedSection}`;
+}
+
+export function parseStudioHash(rawHash: string): StudioHistoryEntry | null {
+  const withoutHash = rawHash.replace(/^#/, '').trim();
+  const withoutQuery = (withoutHash.split('?')[0] ?? '').replace(/^\/+/, '');
+  if (!withoutQuery) {
+    return null;
+  }
+  const segments = withoutQuery.split('/').filter(Boolean);
+  const firstSegment = segments[0];
+  if (!firstSegment) {
+    return null;
+  }
+  const normalizedRaw = firstSegment === 'remote' ? 'jam' : firstSegment;
+  if (!Object.prototype.hasOwnProperty.call(SECTION_META, normalizedRaw)) {
+    return null;
+  }
+  const section = normalizedRaw as StudioNavSection;
+  let decodedDetailId: string | null = null;
+  if (segments[1]) {
+    try {
+      const candidate = decodeURIComponent(segments[1]).trim();
+      decodedDetailId = candidate.length > 0 ? candidate : null;
+    } catch {
+      return null;
+    }
+  }
+  return {
+    section,
+    selectedAlbumId: section === 'albums' ? decodedDetailId : null,
+    selectedArtistId: section === 'artists' ? decodedDetailId : null,
+  };
+}
+
 export function pushStudioHistoryEntry(
   history: readonly StudioHistoryEntry[],
   currentIndex: number,
@@ -409,6 +454,7 @@ function SonoraStudioRoot() {
             }}
             onJoinPartyCode={enterPartyGuestMode}
             onAuthenticated={() => {
+              queryClient.clear();
               void queryClient.invalidateQueries({ queryKey: ['auth'] });
               void queryClient.invalidateQueries({ queryKey: ['catalog'] });
             }}
@@ -431,6 +477,7 @@ function SonoraStudioRoot() {
       }}
       onJoinPartyCode={enterPartyGuestMode}
       onSignedOut={() => {
+        queryClient.clear();
         pushToast('Von der Sitzung abgemeldet', 'info');
         void queryClient.invalidateQueries({ queryKey: ['auth'] });
       }}
@@ -458,12 +505,35 @@ function AuthenticatedStudioApp({
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
 
-  const [activeNav, setActiveNav] = useState<StudioNavSection>(() => {
+  const initialRoute = useMemo<StudioHistoryEntry>(() => {
+    if (typeof window === 'undefined') {
+      return {
+        section: 'overview',
+        selectedAlbumId: null,
+        selectedArtistId: null,
+      };
+    }
+    const fromHash = parseStudioHash(window.location.hash);
+    if (fromHash) {
+      return fromHash;
+    }
     const params = new URLSearchParams(window.location.search);
-    return params.get('remote') === '1' ? 'jam' : 'overview';
-  });
-  const [selectedArtistId, setSelectedArtistId] = useState<string | null>(null);
-  const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(null);
+    return {
+      section: params.get('remote') === '1' ? 'jam' : 'overview',
+      selectedAlbumId: null,
+      selectedArtistId: null,
+    };
+  }, []);
+
+  const [activeNav, setActiveNav] = useState<StudioNavSection>(
+    initialRoute.section,
+  );
+  const [selectedArtistId, setSelectedArtistId] = useState<string | null>(
+    initialRoute.selectedArtistId,
+  );
+  const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(
+    initialRoute.selectedAlbumId,
+  );
 
   const favoritesQuery = useQuery({
     queryKey: ['favorites'],
@@ -704,12 +774,68 @@ function StudioShellFrame({
   const [navHistory, setNavHistory] = useState<StudioHistoryEntry[]>(() => [
     {
       section: activeNav,
-      selectedAlbumId: null,
-      selectedArtistId: null,
+      selectedAlbumId,
+      selectedArtistId,
     },
   ]);
   const [historyIdx, setHistoryIdx] = useState(0);
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
+  const prevIngestSigRef = useRef<string | null>(null);
+  const lastSyncedHashRef = useRef<string>(
+    typeof window !== 'undefined' ? window.location.hash : '',
+  );
+
+  function syncStudioHash(
+    entry: StudioHistoryEntry,
+    mode: 'push' | 'replace',
+  ): void {
+    if (typeof window === 'undefined') return;
+    const nextHash = encodeStudioHash(entry);
+    lastSyncedHashRef.current = nextHash;
+    if (window.location.hash !== nextHash) {
+      if (mode === 'push') {
+        window.history.pushState(null, '', nextHash);
+      } else {
+        window.history.replaceState(null, '', nextHash);
+      }
+    }
+  }
+
+  useEffect(() => {
+    const onExternalHashChange = () => {
+      const currentHash = window.location.hash;
+      if (currentHash === lastSyncedHashRef.current) {
+        return;
+      }
+      const parsed = parseStudioHash(currentHash);
+      if (!parsed) return;
+      lastSyncedHashRef.current = currentHash;
+      setActiveNav(parsed.section);
+      setProfileMenuOpen(false);
+      setSelectedAlbumId(parsed.selectedAlbumId);
+      setSelectedArtistId(parsed.selectedArtistId);
+      setNavHistory((prev) => {
+        const nextState = pushStudioHistoryEntry(prev, prev.length - 1, parsed);
+        setHistoryIdx(nextState.index);
+        return nextState.history;
+      });
+    };
+
+    const initialHash = parseStudioHash(window.location.hash);
+    if (!initialHash) {
+      syncStudioHash(
+        { section: activeNav, selectedAlbumId, selectedArtistId },
+        'replace',
+      );
+    }
+
+    window.addEventListener('hashchange', onExternalHashChange);
+    window.addEventListener('popstate', onExternalHashChange);
+    return () => {
+      window.removeEventListener('hashchange', onExternalHashChange);
+      window.removeEventListener('popstate', onExternalHashChange);
+    };
+  }, []);
 
   const ingestStatusQuery = useQuery({
     queryKey: ['ingest-status'],
@@ -732,6 +858,12 @@ function StudioShellFrame({
 
   useEffect(() => {
     if (!ingestBatchSignature) return;
+    if (prevIngestSigRef.current === null) {
+      prevIngestSigRef.current = ingestBatchSignature;
+      return;
+    }
+    if (prevIngestSigRef.current === ingestBatchSignature) return;
+    prevIngestSigRef.current = ingestBatchSignature;
     void queryClient.invalidateQueries({ queryKey: ['catalog'] });
   }, [ingestBatchSignature, queryClient]);
 
@@ -769,19 +901,21 @@ function StudioShellFrame({
   ) {
     const nextAlbumId = next === 'albums' ? (detail?.albumId ?? null) : null;
     const nextArtistId = next === 'artists' ? (detail?.artistId ?? null) : null;
+    const nextEntry: StudioHistoryEntry = {
+      section: next,
+      selectedAlbumId: nextAlbumId,
+      selectedArtistId: nextArtistId,
+    };
     setActiveNav(next);
     setProfileMenuOpen(false);
     setSelectedAlbumId(nextAlbumId);
     setSelectedArtistId(nextArtistId);
     setNavHistory((prev) => {
-      const nextState = pushStudioHistoryEntry(prev, historyIdx, {
-        section: next,
-        selectedAlbumId: nextAlbumId,
-        selectedArtistId: nextArtistId,
-      });
+      const nextState = pushStudioHistoryEntry(prev, historyIdx, nextEntry);
       setHistoryIdx(nextState.index);
       return nextState.history;
     });
+    syncStudioHash(nextEntry, 'push');
     scrollViewportToTop();
   }
 
@@ -794,6 +928,7 @@ function StudioShellFrame({
         setActiveNav(target.section);
         setSelectedAlbumId(target.selectedAlbumId);
         setSelectedArtistId(target.selectedArtistId);
+        syncStudioHash(target, 'replace');
         scrollViewportToTop();
       }
     }
@@ -808,6 +943,7 @@ function StudioShellFrame({
         setActiveNav(target.section);
         setSelectedAlbumId(target.selectedAlbumId);
         setSelectedArtistId(target.selectedArtistId);
+        syncStudioHash(target, 'replace');
         scrollViewportToTop();
       }
     }
@@ -1564,7 +1700,7 @@ function StudioShellFrame({
 
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
-              key={`${activeNav}-${selectedLibraryId ?? 'all'}-${selectedAlbumId ?? ''}-${selectedArtistId ?? ''}`}
+              key={`${activeNav}-${selectedLibraryId ?? 'all'}`}
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
@@ -1575,7 +1711,7 @@ function StudioShellFrame({
             >
               <ErrorBoundary
                 fallbackTitle="Bereich konnte nicht geladen werden"
-                resetKey={`${activeNav}-${selectedLibraryId ?? 'all'}-${selectedAlbumId ?? ''}-${selectedArtistId ?? ''}`}
+                resetKey={`${activeNav}-${selectedLibraryId ?? 'all'}`}
               >
                 <Suspense fallback={<ViewFallback />}>
                   {activeNav === 'overview' ? (
@@ -1597,7 +1733,11 @@ function StudioShellFrame({
                       }}
                     />
                   ) : activeNav === 'collections' ? (
-                    <CollectionsView api={sonoraApi} currentUser={user} />
+                    <CollectionsView
+                      api={sonoraApi}
+                      currentUser={user}
+                      {...sharedCatalogProps}
+                    />
                   ) : activeNav === 'folders' ? (
                     <FolderBrowserView {...sharedCatalogProps} />
                   ) : activeNav === 'search' ? (
@@ -1617,6 +1757,8 @@ function StudioShellFrame({
                       onToggleFavoriteTrack={(trackId) => {
                         onToggleFavorite('track', trackId);
                       }}
+                      onSelectAlbum={sharedCatalogProps.onSelectAlbum}
+                      onSelectArtist={sharedCatalogProps.onSelectArtist}
                     />
                   ) : activeNav === 'upnp-remote' ? (
                     <UpnpRemoteView />
@@ -1646,6 +1788,8 @@ function StudioShellFrame({
                       onToggleFavoriteTrack={(trackId) => {
                         onToggleFavorite('track', trackId);
                       }}
+                      onSelectAlbum={sharedCatalogProps.onSelectAlbum}
+                      onSelectArtist={sharedCatalogProps.onSelectArtist}
                     />
                   ) : activeNav === 'account' ? (
                     <ApiKeysAccountView user={user} />

@@ -239,14 +239,6 @@ export function HomeCatalogView(props: CatalogSharedProps) {
 
   async function handleQuickPlayAlbum(albumId: string) {
     const localAlbumTracks = tracks.filter((t) => t.albumId === albumId);
-    if (localAlbumTracks.length > 0) {
-      player.playTrackList(
-        localAlbumTracks,
-        0,
-        buildTrackMetaMap(localAlbumTracks),
-      );
-      return;
-    }
     try {
       const detail = await sonoraApi.getAlbum(albumId);
       if (detail.tracks.length > 0) {
@@ -255,10 +247,27 @@ export function HomeCatalogView(props: CatalogSharedProps) {
           0,
           buildTrackMetaMap(detail.tracks),
         );
+        return;
       }
     } catch {
-      props.onSelectAlbum(albumId);
+      if (localAlbumTracks.length > 0) {
+        player.playTrackList(
+          localAlbumTracks,
+          0,
+          buildTrackMetaMap(localAlbumTracks),
+        );
+        return;
+      }
     }
+    if (localAlbumTracks.length > 0) {
+      player.playTrackList(
+        localAlbumTracks,
+        0,
+        buildTrackMetaMap(localAlbumTracks),
+      );
+      return;
+    }
+    props.onSelectAlbum(albumId);
   }
 
   async function handleStartDecadeRadio(decade: number) {

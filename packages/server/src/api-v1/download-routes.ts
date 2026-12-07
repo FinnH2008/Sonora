@@ -257,9 +257,20 @@ export function registerDownloadRoutes(ctx: ApiV1RouteContext): void {
       const tracks: Track[] = [];
       for (const entry of rawEntries) {
         const track = tracksById.get(entry.trackId);
-        if (track) {
+        if (
+          track &&
+          (allowedLibraryIds === null ||
+            allowedLibraryIds.includes(track.libraryId))
+        ) {
           tracks.push(track);
         }
+      }
+      if (
+        rawEntries.length > 0 &&
+        tracks.length === 0 &&
+        allowedLibraryIds !== null
+      ) {
+        throw new ForbiddenError('Kein Zugriff auf die Titel dieser Playlist');
       }
 
       const slotState = { released: false };

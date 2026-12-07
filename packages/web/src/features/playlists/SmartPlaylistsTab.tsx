@@ -61,6 +61,8 @@ export interface SmartPlaylistsTabProps {
     playlistId: string,
     trackId: string,
   ) => Promise<void>;
+  onSelectAlbum?: ((albumId: string) => void) | undefined;
+  onSelectArtist?: ((artistId: string) => void) | undefined;
 }
 
 const SMART_WIZARD_STEPS: ReadonlyArray<{
@@ -80,6 +82,8 @@ export function SmartPlaylistsTab({
   favoriteTrackIds,
   onToggleFavoriteTrack,
   onAddTrackToAnyPlaylist,
+  onSelectAlbum,
+  onSelectArtist,
 }: SmartPlaylistsTabProps) {
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
@@ -1535,6 +1539,8 @@ export function SmartPlaylistsTab({
         onAddTrackToPlaylist={(playlistId, trackId) => {
           void onAddTrackToAnyPlaylist(playlistId, trackId);
         }}
+        onSelectAlbum={onSelectAlbum}
+        onSelectArtist={onSelectArtist}
       />
     </div>
   );

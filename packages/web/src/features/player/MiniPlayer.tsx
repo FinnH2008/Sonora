@@ -419,7 +419,7 @@ export const MiniPlayer = memo(function MiniPlayer({
             >
               <Cover
                 title={currentItem.track.title}
-                subtitle={currentItem.artistCredit ?? 'Sonora Studio'}
+                subtitle={currentItem.artistCredit ?? 'Unbekannter Künstler'}
                 src={
                   currentItem.track.coverArtPath
                     ? sonoraApi.getCoverUrl(currentItem.track.id, '128')

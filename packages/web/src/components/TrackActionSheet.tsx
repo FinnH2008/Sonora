@@ -83,7 +83,7 @@ function formatTrackTechnicalSummary(track: Track): string {
 
 export function TrackActionSheet({
   track,
-  artistCredit = 'Sonora Studio',
+  artistCredit = 'Unbekannter Künstler',
   albumTitle = 'Unbekanntes Album',
   playlists,
   isFavorite,

@@ -42,12 +42,16 @@ export interface PlayHistoryViewProps {
   libraryId?: string | undefined;
   favoriteTrackIds: Set<string>;
   onToggleFavoriteTrack: (trackId: string) => void;
+  onSelectAlbum?: ((albumId: string) => void) | undefined;
+  onSelectArtist?: ((artistId: string) => void) | undefined;
 }
 
 export function PlayHistoryView({
   libraryId,
   favoriteTrackIds,
   onToggleFavoriteTrack,
+  onSelectAlbum,
+  onSelectArtist,
 }: PlayHistoryViewProps) {
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
@@ -1138,6 +1142,8 @@ export function PlayHistoryView({
         onAddTrackToPlaylist={(playlistId, trackId) => {
           void handleAddTrackToAnyPlaylist(playlistId, trackId);
         }}
+        onSelectAlbum={onSelectAlbum}
+        onSelectArtist={onSelectArtist}
       />
     </div>
   );

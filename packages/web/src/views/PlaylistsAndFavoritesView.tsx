@@ -33,6 +33,8 @@ export interface PlaylistsViewProps {
   playlists: Playlist[];
   favoriteTrackIds: Set<string>;
   onToggleFavoriteTrack: (trackId: string) => void;
+  onSelectAlbum?: ((albumId: string) => void) | undefined;
+  onSelectArtist?: ((artistId: string) => void) | undefined;
 }
 
 export function PlaylistsView({
@@ -41,6 +43,8 @@ export function PlaylistsView({
   playlists,
   favoriteTrackIds,
   onToggleFavoriteTrack,
+  onSelectAlbum,
+  onSelectArtist,
 }: PlaylistsViewProps) {
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
@@ -137,6 +141,8 @@ export function PlaylistsView({
           onToggleFavoriteTrack={onToggleFavoriteTrack}
           onAddTrackToAnyPlaylist={handleAddTrackToAnyPlaylist}
           initialSelectedPlaylistId={preselectedPlaylistId}
+          onSelectAlbum={onSelectAlbum}
+          onSelectArtist={onSelectArtist}
         />
       ) : subTab === 'smart' ? (
         <SmartPlaylistsTab
@@ -146,6 +152,8 @@ export function PlaylistsView({
           favoriteTrackIds={favoriteTrackIds}
           onToggleFavoriteTrack={onToggleFavoriteTrack}
           onAddTrackToAnyPlaylist={handleAddTrackToAnyPlaylist}
+          onSelectAlbum={onSelectAlbum}
+          onSelectArtist={onSelectArtist}
         />
       ) : subTab === 'mix' ? (
         isCatalogError &&
@@ -174,6 +182,8 @@ export function PlaylistsView({
               setPreselectedPlaylistId(playlistId);
               setSubTab('standard');
             }}
+            onSelectAlbum={onSelectAlbum}
+            onSelectArtist={onSelectArtist}
           />
         )
       ) : (
@@ -183,6 +193,8 @@ export function PlaylistsView({
           favoriteTrackIds={favoriteTrackIds}
           onToggleFavoriteTrack={onToggleFavoriteTrack}
           onAddTrackToAnyPlaylist={handleAddTrackToAnyPlaylist}
+          onSelectAlbum={onSelectAlbum}
+          onSelectArtist={onSelectArtist}
         />
       )}
     </div>

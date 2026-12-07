@@ -579,6 +579,37 @@ export function registerSubsonicRoutes(
     }
   }
 
+  function matchesAudioQualityFilter(
+    track: Track,
+    quality: AudioQualityFilter,
+  ): boolean {
+    const upperContainer = (track.container ?? '').toUpperCase();
+    const isDsd =
+      upperContainer === 'DSF' ||
+      upperContainer === 'DFF' ||
+      upperContainer === 'DSD';
+    const isLossless =
+      track.codec === 'flac' ||
+      track.codec === 'wav' ||
+      upperContainer === 'ALAC' ||
+      upperContainer === 'APE' ||
+      upperContainer === 'AIFF' ||
+      upperContainer === 'WAVPACK' ||
+      isDsd;
+    if (quality === 'lossless') {
+      return isLossless;
+    }
+    if (quality === 'hires') {
+      return (
+        isLossless &&
+        ((track.sampleRateHz ?? 0) > 48000 ||
+          (track.bitsPerSample ?? 0) >= 24 ||
+          isDsd)
+      );
+    }
+    return !isLossless;
+  }
+
   function assertAlbumVisible(
     album: Album,
     allowedLibraryIds?: readonly string[] | null,
@@ -732,6 +763,13 @@ export function registerSubsonicRoutes(
         albumIds,
         libraryId,
       );
+      const missingCoverAlbumIds = albums
+        .filter((a) => !a.coverArtPath)
+        .map((a) => a.id);
+      const fallbackCoverAlbumIds = repos.catalog.findAlbumsWithTrackCoverBatch(
+        missingCoverAlbumIds,
+        libraryId,
+      );
 
       return albums.map((album) => {
         const summary = durationMap[album.id] ?? {
@@ -752,6 +790,7 @@ export function registerSubsonicRoutes(
           songCount: summary.trackCount,
           durationSeconds: Math.round(summary.durationMs / 1000),
           starredAt: albumStars.get(album.id),
+          hasFallbackCoverArt: fallbackCoverAlbumIds.has(album.id),
         });
       });
     }
@@ -784,6 +823,9 @@ export function registerSubsonicRoutes(
           songCount: albumTracks.length,
           durationSeconds,
           starredAt: albumStars.get(album.id),
+          hasFallbackCoverArt:
+            !album.coverArtPath &&
+            albumTracks.some((t) => t.coverArtPath !== null),
         });
       });
     }
@@ -850,6 +892,9 @@ export function registerSubsonicRoutes(
         genreName,
         starredAt: albumStars.get(album.id),
         songs,
+        hasFallbackCoverArt:
+          !album.coverArtPath &&
+          albumTracks.some((t) => t.coverArtPath !== null),
       });
     });
   }
@@ -948,27 +993,34 @@ export function registerSubsonicRoutes(
         return [];
       }
       const albumsById = repos.catalog.getAlbumsByIds(starredIds);
+      const tracksByAlbum = repos.catalog.listActiveTracksForAlbumsBatch(
+        starredIds,
+        musicFolderId,
+      );
+      const allowedSet =
+        allowedLibraryIds !== undefined && allowedLibraryIds !== null
+          ? new Set(allowedLibraryIds)
+          : null;
       const visible: Album[] = [];
       for (const id of starredIds) {
         const album = albumsById.get(id);
         if (!album) continue;
-        if (
-          repos.catalog.hasAnyTracksForAlbum(album.id) &&
-          !repos.catalog.hasActiveEnabledTracksForAlbum(album.id)
+        const albumTracks = tracksByAlbum.get(album.id) ?? [];
+        const hasVisibleTrack = albumTracks.some(
+          (t) =>
+            (!allowedSet || allowedSet.has(t.libraryId)) &&
+            (!qualityFilter || matchesAudioQualityFilter(t, qualityFilter)),
+        );
+        if (hasVisibleTrack) {
+          visible.push(album);
+        } else if (
+          !musicFolderId &&
+          !qualityFilter &&
+          !allowedSet &&
+          !repos.catalog.hasAnyTracksForAlbum(album.id)
         ) {
-          continue;
+          visible.push(album);
         }
-        if (
-          allowedLibraryIds !== undefined &&
-          allowedLibraryIds !== null &&
-          !repos.catalog.hasActiveEnabledTracksForAlbum(
-            album.id,
-            allowedLibraryIds,
-          )
-        ) {
-          continue;
-        }
-        visible.push(album);
       }
       return visible.slice(offset, offset + size);
     }
@@ -992,6 +1044,9 @@ export function registerSubsonicRoutes(
           allowedLibraryIds !== null &&
           !allowedLibraryIds.includes(track.libraryId)
         ) {
+          continue;
+        }
+        if (qualityFilter && !matchesAudioQualityFilter(track, qualityFilter)) {
           continue;
         }
         if (listType === 'recent') {
@@ -1174,6 +1229,7 @@ export function registerSubsonicRoutes(
                 { name: 'apiKeyAuthentication', versions: [1] },
                 { name: 'formPost', versions: [1] },
                 { name: 'audioEffectPresets', versions: [1] },
+                { name: 'songLyrics', versions: [1] },
               ],
             },
             envelopeOptions,
@@ -1288,9 +1344,58 @@ export function registerSubsonicRoutes(
             );
           }
 
-          // 2. Enabled Library root (`musicFolder.id`)
+          // 2. Enabled Library root or Virtual Quality folder (`musicFolder.id`)
           const enabledLibs = repos.libraries.listEnabledLibraries();
-          const matchingLib = enabledLibs.find((lib) => lib.id === rawDirId);
+          let matchingLib: (typeof enabledLibs)[number] | undefined;
+          if (/^\d+$/.test(rawDirId)) {
+            const numericId = Number.parseInt(rawDirId, 10);
+            const virtualFolder = VIRTUAL_QUALITY_FOLDERS.find(
+              (vf) => vf.id === numericId,
+            );
+            if (virtualFolder) {
+              const albums = repos.catalog.listAlbums({
+                quality: virtualFolder.quality,
+                allowedLibraryIds,
+                sortBy: 'alphabetical',
+              });
+              const mappedAlbums = enrichAlbumsBatch(
+                albums,
+                albumStars,
+                undefined,
+                false,
+                undefined,
+                allowedLibraryIds,
+              );
+              const childDirs: SubsonicDirectoryFolder[] = mappedAlbums.map(
+                (al) => ({
+                  id: al.id,
+                  parent: rawDirId,
+                  title: al.name,
+                  isDir: true,
+                  ...(al.artist ? { artist: al.artist } : {}),
+                  ...(al.coverArt ? { coverArt: al.coverArt } : {}),
+                  created: al.created,
+                }),
+              );
+              return sendSubsonicSuccess(
+                reply,
+                {
+                  directory: {
+                    id: rawDirId,
+                    name: virtualFolder.name,
+                    child: childDirs,
+                  },
+                },
+                envelopeOptions,
+              );
+            }
+            matchingLib =
+              numericId >= 1 && numericId <= enabledLibs.length
+                ? enabledLibs[numericId - 1]
+                : undefined;
+          } else {
+            matchingLib = enabledLibs.find((lib) => lib.id === rawDirId);
+          }
           if (matchingLib) {
             if (
               allowedLibraryIds !== null &&
@@ -1309,7 +1414,7 @@ export function registerSubsonicRoutes(
             const dirEntries: SubsonicDirectoryFolder[] =
               browse.directories.map((dir) => ({
                 id: encodeSubsonicDirId(matchingLib.id, dir.relativePath),
-                parent: matchingLib.id,
+                parent: rawDirId,
                 title: dir.name,
                 isDir: true,
               }));
@@ -1318,7 +1423,7 @@ export function registerSubsonicRoutes(
               reply,
               {
                 directory: {
-                  id: matchingLib.id,
+                  id: rawDirId,
                   name: matchingLib.name,
                   child: [...dirEntries, ...trackEntries],
                 },
@@ -2148,9 +2253,32 @@ export function registerSubsonicRoutes(
 
         case 'getStarred':
         case 'getStarred2': {
+          const folderScope = resolveMusicFolderScope(
+            params,
+            allowedLibraryIds,
+          );
           const { artistStars, albumStars, trackStars } = buildFavoriteMaps(
             user.id,
           );
+
+          const allowedArtistIds =
+            folderScope.libraryId || folderScope.quality
+              ? new Set(
+                  repos.catalog
+                    .listArtists({
+                      ...(folderScope.libraryId
+                        ? { libraryId: folderScope.libraryId }
+                        : {}),
+                      ...(folderScope.quality
+                        ? { quality: folderScope.quality }
+                        : {}),
+                      ...(allowedLibraryIds !== null
+                        ? { allowedLibraryIds }
+                        : {}),
+                    })
+                    .map((a) => a.id),
+                )
+              : null;
 
           const artistsMap = repos.catalog.getArtistsByIds(
             Array.from(artistStars.keys()),
@@ -2160,28 +2288,44 @@ export function registerSubsonicRoutes(
             .filter(
               (a): a is Artist =>
                 a !== undefined &&
-                repos.catalog.hasActiveEnabledTracksForArtist(
-                  a.id,
-                  allowedLibraryIds,
-                ),
+                (allowedArtistIds
+                  ? allowedArtistIds.has(a.id)
+                  : repos.catalog.hasActiveEnabledTracksForArtist(
+                      a.id,
+                      allowedLibraryIds,
+                    )),
             );
 
-          const albumsMap = repos.catalog.getAlbumsByIds(
-            Array.from(albumStars.keys()),
-          );
-          const visibleAlbums = Array.from(albumStars.keys())
-            .map((id) => albumsMap.get(id))
-            .filter(
-              (al): al is Album =>
-                al !== undefined &&
-                (!repos.catalog.hasAnyTracksForAlbum(al.id) ||
-                  repos.catalog.hasActiveEnabledTracksForAlbum(al.id)) &&
-                (allowedLibraryIds === null ||
-                  repos.catalog.hasActiveEnabledTracksForAlbum(
-                    al.id,
-                    allowedLibraryIds,
-                  )),
+          const starredAlbumIds = Array.from(albumStars.keys());
+          const albumsMap = repos.catalog.getAlbumsByIds(starredAlbumIds);
+          const starredAlbumTracksByAlbum =
+            repos.catalog.listActiveTracksForAlbumsBatch(
+              starredAlbumIds,
+              folderScope.libraryId,
             );
+          const allowedSet =
+            allowedLibraryIds !== null ? new Set(allowedLibraryIds) : null;
+          const visibleAlbums = starredAlbumIds
+            .map((id) => albumsMap.get(id))
+            .filter((al): al is Album => {
+              if (!al) return false;
+              const albumTracks = starredAlbumTracksByAlbum.get(al.id) ?? [];
+              const hasMatchingTrack = albumTracks.some(
+                (t) =>
+                  (!allowedSet || allowedSet.has(t.libraryId)) &&
+                  (!folderScope.quality ||
+                    matchesAudioQualityFilter(t, folderScope.quality)),
+              );
+              if (hasMatchingTrack) {
+                return true;
+              }
+              return (
+                !folderScope.libraryId &&
+                !folderScope.quality &&
+                !allowedSet &&
+                !repos.catalog.hasAnyTracksForAlbum(al.id)
+              );
+            });
 
           const tracksMap = repos.catalog.getActiveEnabledTracksByIds(
             Array.from(trackStars.keys()),
@@ -2192,14 +2336,18 @@ export function registerSubsonicRoutes(
               (t): t is Track =>
                 t !== undefined &&
                 (allowedLibraryIds === null ||
-                  allowedLibraryIds.includes(t.libraryId)),
+                  allowedLibraryIds.includes(t.libraryId)) &&
+                (!folderScope.libraryId ||
+                  t.libraryId === folderScope.libraryId) &&
+                (!folderScope.quality ||
+                  matchesAudioQualityFilter(t, folderScope.quality)),
             );
 
           const starredPayload = {
             artist: enrichArtistsBatch(
               visibleArtists,
               artistStars,
-              undefined,
+              folderScope.libraryId,
               allowedLibraryIds,
             ),
             album: enrichAlbumsBatch(
@@ -2207,7 +2355,7 @@ export function registerSubsonicRoutes(
               albumStars,
               undefined,
               false,
-              undefined,
+              folderScope.libraryId,
               allowedLibraryIds,
             ),
             song: enrichTracksBatch(visibleTracks, trackStars),
@@ -2416,6 +2564,7 @@ export function registerSubsonicRoutes(
             config,
             repos,
           });
+          const isXml = envelopeOptions.format === 'xml';
           return sendSubsonicSuccess(
             reply,
             {
@@ -2429,8 +2578,8 @@ export function registerSubsonicRoutes(
                           lang: 'und',
                           synced: resolved.isSynced,
                           line: resolved.lines.map((l) => ({
-                            start: l.timeMs,
-                            value: l.text,
+                            ...(resolved.isSynced ? { start: l.timeMs } : {}),
+                            ...(isXml ? { _value: l.text } : { value: l.text }),
                           })),
                         },
                       ]

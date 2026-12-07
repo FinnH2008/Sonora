@@ -4,7 +4,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parseEnvConfig } from '@sonora/core';
-import { createDatabase, runMigrations, type SqliteDatabase } from '@sonora/db';
+import {
+  createDatabase,
+  createRepositories,
+  runMigrations,
+  type SqliteDatabase,
+} from '@sonora/db';
 import {
   createSyntheticPngBuffer,
   writeSyntheticAudioFile,
@@ -522,6 +527,168 @@ describe('@sonora/server per-user library access control', () => {
       expect(
         (adminLibsRes.json().libraries as Array<{ id: string }>).length,
       ).toBe(2);
+
+      // 9b. Restricted user enforcement on ratings, favorites, history, continue/progress, player state, scrobbling, and playlist ZIP
+      const forbiddenPostChecks: Array<{
+        method: 'GET' | 'POST' | 'PUT';
+        url: string;
+        payload?: Record<string, unknown>;
+        expectedStatus: number;
+      }> = [
+        {
+          method: 'PUT',
+          url: `/api/v1/tracks/${encodeURIComponent(trackBId)}/rating`,
+          payload: { rating: 4 },
+          expectedStatus: 403,
+        },
+        {
+          method: 'POST',
+          url: '/api/v1/favorites',
+          payload: { entityType: 'track', entityId: trackBId },
+          expectedStatus: 403,
+        },
+        {
+          method: 'POST',
+          url: '/api/v1/favorites',
+          payload: { entityType: 'album', entityId: albumBId },
+          expectedStatus: 403,
+        },
+        {
+          method: 'POST',
+          url: '/api/v1/favorites',
+          payload: { entityType: 'artist', entityId: artistBId },
+          expectedStatus: 403,
+        },
+        {
+          method: 'POST',
+          url: '/api/v1/history',
+          payload: { trackId: trackBId, completed: true, positionMs: 1000 },
+          expectedStatus: 403,
+        },
+        {
+          method: 'POST',
+          url: '/api/v1/history/progress',
+          payload: {
+            trackId: trackBId,
+            positionMs: 1000,
+            durationMs: 10000,
+          },
+          expectedStatus: 403,
+        },
+        {
+          method: 'PUT',
+          url: '/api/v1/player/state',
+          payload: {
+            currentTrackId: trackBId,
+            positionMs: 500,
+            queueTrackIds: [trackBId],
+          },
+          expectedStatus: 403,
+        },
+        {
+          method: 'POST',
+          url: '/api/v1/scrobbling/playing-now',
+          payload: { trackId: trackBId },
+          expectedStatus: 403,
+        },
+      ];
+      for (const check of forbiddenPostChecks) {
+        const res = await app.inject({
+          method: check.method,
+          url: check.url,
+          cookies: { [SESSION_COOKIE_NAME]: aliceCookie },
+          ...(check.payload ? { payload: check.payload } : {}),
+        });
+        expect(
+          res.statusCode,
+          `Expected ${String(check.expectedStatus)} for ${check.method} ${check.url}`,
+        ).toBe(check.expectedStatus);
+      }
+
+      // Direct repo-seeded forbidden state is filtered out on GET endpoints
+      expect(activeDb).toBeDefined();
+      if (!activeDb) return;
+      const repos = createRepositories(activeDb);
+      repos.ratings.setTrackRating(aliceId, trackBId, 5);
+      repos.favorites.star({
+        userId: aliceId,
+        entityType: 'track',
+        targetId: trackBId,
+      });
+      repos.playHistory.recordPlay({
+        userId: aliceId,
+        trackId: trackBId,
+        completed: true,
+        positionMs: 1000,
+      });
+      repos.playbackState.saveTrackProgress({
+        userId: aliceId,
+        trackId: trackBId,
+        positionMs: 1000,
+        durationMs: 10000,
+      });
+      repos.playbackState.saveUserPlayQueue({
+        userId: aliceId,
+        currentTrackId: trackBId,
+        positionMs: 1000,
+        queueTrackIds: [trackAId, trackBId],
+      });
+
+      const aliceRatingsRes = await app.inject({
+        method: 'GET',
+        url: '/api/v1/ratings',
+        cookies: { [SESSION_COOKIE_NAME]: aliceCookie },
+      });
+      expect(aliceRatingsRes.statusCode).toBe(200);
+      expect(aliceRatingsRes.json().ratings).toEqual([]);
+
+      const aliceFavsRes = await app.inject({
+        method: 'GET',
+        url: '/api/v1/favorites',
+        cookies: { [SESSION_COOKIE_NAME]: aliceCookie },
+      });
+      expect(aliceFavsRes.statusCode).toBe(200);
+      expect(aliceFavsRes.json().tracks).toEqual([]);
+      expect(aliceFavsRes.json().favorites).toEqual([]);
+
+      const aliceHistoryRes = await app.inject({
+        method: 'GET',
+        url: '/api/v1/history',
+        cookies: { [SESSION_COOKIE_NAME]: aliceCookie },
+      });
+      expect(aliceHistoryRes.statusCode).toBe(200);
+      expect(aliceHistoryRes.json().items).toEqual([]);
+
+      const aliceContinueRes = await app.inject({
+        method: 'GET',
+        url: '/api/v1/history/continue',
+        cookies: { [SESSION_COOKIE_NAME]: aliceCookie },
+      });
+      expect(aliceContinueRes.statusCode).toBe(200);
+      expect(aliceContinueRes.json().items).toEqual([]);
+
+      const alicePlayerStateRes = await app.inject({
+        method: 'GET',
+        url: '/api/v1/player/state',
+        cookies: { [SESSION_COOKIE_NAME]: aliceCookie },
+      });
+      expect(alicePlayerStateRes.statusCode).toBe(200);
+      expect(alicePlayerStateRes.json().currentTrackId).toBeNull();
+      expect(alicePlayerStateRes.json().queueTrackIds).toEqual([trackAId]);
+
+      // Public playlist containing only forbidden Library B track cannot be ZIP-downloaded by alice
+      const restrictedPl = repos.playlists.createPlaylist({
+        ownerUserId: adminId,
+        name: 'Forbidden Brass Mix',
+        isPublic: true,
+      });
+      repos.playlists.addTrack(restrictedPl.id, trackBId);
+      const plZipRes = await app.inject({
+        method: 'GET',
+        url: `/api/v1/playlists/${encodeURIComponent(restrictedPl.id)}/download`,
+        cookies: { [SESSION_COOKIE_NAME]: aliceCookie },
+      });
+      expect(plZipRes.statusCode).toBe(403);
 
       // 10. Switching alice back to mode: 'all' restores access to Library B
       const restoreAliceRes = await app.inject({

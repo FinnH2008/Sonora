@@ -414,12 +414,34 @@ export async function serveTrackStream(
     maxBitrate !== undefined && maxBitrate > 0 ? maxBitrate : undefined;
   const hasLossyBitrateCap =
     normalizedBitrate !== undefined && normalizedBitrate < 1411;
-  const isSourceLossless = track.codec === 'flac' || track.codec === 'wav';
+  const upperContainer = (track.container ?? '').toUpperCase();
+  const isSourceLossless =
+    track.codec === 'flac' ||
+    track.codec === 'wav' ||
+    upperContainer === 'ALAC' ||
+    upperContainer === 'DSF' ||
+    upperContainer === 'DFF' ||
+    upperContainer === 'DSD' ||
+    upperContainer === 'APE' ||
+    upperContainer === 'AIFF' ||
+    upperContainer === 'WAVPACK';
+  const isExplicitLossyFormat =
+    requestedFormat === 'opus' ||
+    requestedFormat === 'aac' ||
+    requestedFormat === 'mp3';
+  const isLossyWithinCap =
+    !isSourceLossless &&
+    hasLossyBitrateCap &&
+    track.bitrateKbps !== null &&
+    track.bitrateKbps > 0 &&
+    track.bitrateKbps <= normalizedBitrate;
   const isDirectPassThrough =
     requestedFormat === 'flac' ||
     requestedFormat === 'hires' ||
-    (requestedFormat === 'raw' && !hasLossyBitrateCap) ||
-    (normalizedBitrate !== undefined && normalizedBitrate >= 1411);
+    (requestedFormat === 'raw' && (!hasLossyBitrateCap || isLossyWithinCap)) ||
+    (!isExplicitLossyFormat &&
+      normalizedBitrate !== undefined &&
+      normalizedBitrate >= 1411);
 
   if (isDirectPassThrough) {
     const contentType = resolveAudioContentType(track.codec, safeFilePath);

@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.js';
+import { SonoraApiClientError } from './client.js';
 import './index.css';
 
 const queryClient = new QueryClient({
@@ -11,7 +12,17 @@ const queryClient = new QueryClient({
       staleTime: 60_000,
       gcTime: 10 * 60_000,
       refetchOnWindowFocus: false,
-      retry: 1,
+      retry: (failureCount, error) => {
+        if (
+          error instanceof SonoraApiClientError &&
+          (error.statusCode === 401 ||
+            error.statusCode === 403 ||
+            error.statusCode === 404)
+        ) {
+          return false;
+        }
+        return failureCount < 1;
+      },
     },
   },
 });

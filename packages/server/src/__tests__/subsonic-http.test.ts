@@ -214,6 +214,7 @@ describe('OpenSubsonic API adapter (/rest/*)', () => {
       { name: 'apiKeyAuthentication', versions: [1] },
       { name: 'formPost', versions: [1] },
       { name: 'audioEffectPresets', versions: [1] },
+      { name: 'songLyrics', versions: [1] },
     ]);
 
     const licenseRes = await app.inject({
@@ -1370,5 +1371,208 @@ describe('OpenSubsonic API adapter (/rest/*)', () => {
     expect(arpeggiRevokedBody['subsonic-response'].error?.code).toBe(41);
 
     await app.close();
+  });
+
+  it('supports numeric getMusicDirectory, folder-scoped getStarred2, XML/unsynced getLyricsBySongId, and album cover fallback', async () => {
+    const repos = createRepositories(db);
+    const libOneDir = path.join(musicRoot, 'lib-one');
+    const libTwoDir = path.join(musicRoot, 'lib-two');
+    const wavOne = path.join(
+      libOneDir,
+      'ArtistOne',
+      'FallbackAlbum',
+      '01 - Synced Track.wav',
+    );
+    const wavTwo = path.join(
+      libTwoDir,
+      'ArtistTwo',
+      'SecondAlbum',
+      '01 - Plain Track.wav',
+    );
+    fs.mkdirSync(path.dirname(wavOne), { recursive: true });
+    fs.mkdirSync(path.dirname(wavTwo), { recursive: true });
+    writeSyntheticAudioFile(wavOne, {
+      durationMs: 300,
+      sampleRateHz: 96000,
+    });
+    writeSyntheticAudioFile(wavTwo, {
+      durationMs: 300,
+      sampleRateHz: 44100,
+    });
+
+    const libOne = repos.libraries.createLibrary({
+      name: 'Lib One',
+      rootPath: libOneDir,
+    });
+    const libTwo = repos.libraries.createLibrary({
+      name: 'Lib Two',
+      rootPath: libTwoDir,
+    });
+    await scanLibrary(repos, libOne.id, { coverCacheDir });
+    await scanLibrary(repos, libTwo.id, { coverCacheDir });
+
+    // Seed explicit cover file in coverCacheDir and attach ONLY to track 1 (not album 1)
+    const fakeCoverName = 'track-only-cover-512.jpg';
+    fs.writeFileSync(
+      path.join(coverCacheDir, fakeCoverName),
+      createSyntheticPngBuffer(),
+    );
+    const t1 = repos.catalog.listActiveTracks({ libraryId: libOne.id })[0];
+    const t2 = repos.catalog.listActiveTracks({ libraryId: libTwo.id })[0];
+    expect(t1).toBeDefined();
+    expect(t2).toBeDefined();
+    if (!t1 || !t2 || !t1.albumId || !t2.albumId) return;
+
+    db.prepare('UPDATE albums SET cover_art_path = NULL WHERE id = ?').run(
+      t1.albumId,
+    );
+    db.prepare('UPDATE tracks SET cover_art_path = ? WHERE id = ?').run(
+      fakeCoverName,
+      t1.id,
+    );
+
+    // Seed synced lyrics for t1 and unsynced lyrics for t2
+    repos.lyrics.upsertCache({
+      trackId: t1.id,
+      source: 'sidecar',
+      isSynced: true,
+      instrumental: false,
+      rawLyrics: '[00:01.00]Synced line',
+      lines: [{ timeMs: 1000, text: 'Synced line' }],
+    });
+    repos.lyrics.upsertCache({
+      trackId: t2.id,
+      source: 'sidecar',
+      isSynced: false,
+      instrumental: false,
+      rawLyrics: 'Unsynced verse',
+      lines: [{ timeMs: 0, text: 'Unsynced verse' }],
+    });
+
+    const config = parseEnvConfig({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_PATH: ':memory:',
+      COVER_CACHE_DIR: coverCacheDir,
+      TRANSCODE_CACHE_DIR: transcodeCacheDir,
+      MEDIA_ROOT: musicRoot,
+      SETUP_TOKEN_REQUIRED: 'false',
+      AUTO_CREATE_DEFAULT_LIBRARY: 'false',
+    });
+    const app = await buildServer({
+      config,
+      db,
+      staticDir: '/non-existent-static-dir',
+      argon2Params: TEST_ARGON2ID_PARAMS,
+    });
+
+    try {
+      const setupRes = await app.inject({
+        method: 'POST',
+        url: '/api/setup',
+        payload: { username: 'admin', password: 'AdminPassword!2026' },
+      });
+      expect(setupRes.statusCode).toBe(201);
+      const sessionCookie = setupRes.cookies.find(
+        (c) => c.name === 'sonora_session',
+      );
+      const csrfCookie = setupRes.cookies.find((c) => c.name === 'sonora_csrf');
+      const cookieHeader = `sonora_session=${String(sessionCookie?.value)}; sonora_csrf=${String(csrfCookie?.value)}`;
+      const keyRes = await app.inject({
+        method: 'POST',
+        url: '/api/auth/api-keys',
+        headers: {
+          cookie: cookieHeader,
+          'x-csrf-token': String(csrfCookie?.value),
+        },
+        payload: { label: 'Arpeggi Check' },
+      });
+      expect(keyRes.statusCode).toBe(201);
+      const apiKey = (keyRes.json() as { apiKey: string }).apiKey;
+
+      // 1. Numeric getMusicDirectory id=1 and virtual quality folder id=9001
+      const dir1Res = await app.inject({
+        method: 'GET',
+        url: `/rest/getMusicDirectory?apiKey=${encodeURIComponent(apiKey)}&id=1&f=json`,
+      });
+      expect(dir1Res.statusCode).toBe(200);
+      const dir1 = dir1Res.json<SubsonicJsonEnvelope>()['subsonic-response']
+        .directory as {
+        id: string;
+        child: Array<{ title: string }>;
+      };
+      expect(dir1.id).toBe('1');
+      expect(dir1.child.some((c) => c.title === 'ArtistOne')).toBe(true);
+
+      const dirLosslessRes = await app.inject({
+        method: 'GET',
+        url: `/rest/getMusicDirectory?apiKey=${encodeURIComponent(apiKey)}&id=9001&f=json`,
+      });
+      expect(dirLosslessRes.statusCode).toBe(200);
+      const dirLossless = dirLosslessRes.json<SubsonicJsonEnvelope>()[
+        'subsonic-response'
+      ].directory as { id: string; child: Array<{ id: string }> };
+      expect(dirLossless.id).toBe('9001');
+      expect(dirLossless.child.some((c) => c.id === t1.albumId)).toBe(true);
+
+      // 2. Fallback album coverArt populated when album cover_art_path is NULL but track has cover
+      const albumListRes = await app.inject({
+        method: 'GET',
+        url: `/rest/getAlbumList2?type=alphabeticalByName&apiKey=${encodeURIComponent(apiKey)}&f=json`,
+      });
+      const albumList = (
+        albumListRes.json<SubsonicJsonEnvelope>()['subsonic-response']
+          .albumList2 as {
+          album: Array<{ id: string; coverArt?: string }>;
+        }
+      ).album;
+      const fallbackAlbumDto = albumList.find((a) => a.id === t1.albumId);
+      expect(fallbackAlbumDto?.coverArt).toBe(t1.albumId);
+
+      // 3. Star both libraries, then verify getStarred2 scoped by musicFolderId=1
+      await app.inject({
+        method: 'GET',
+        url: `/rest/star?apiKey=${encodeURIComponent(apiKey)}&id=${encodeURIComponent(t1.id)}&id=${encodeURIComponent(t2.id)}&albumId=${encodeURIComponent(t1.albumId)}&albumId=${encodeURIComponent(t2.albumId)}&f=json`,
+      });
+      const starredLib1Res = await app.inject({
+        method: 'GET',
+        url: `/rest/getStarred2?apiKey=${encodeURIComponent(apiKey)}&musicFolderId=1&f=json`,
+      });
+      const starredLib1 = starredLib1Res.json<SubsonicJsonEnvelope>()[
+        'subsonic-response'
+      ].starred2 as {
+        album: Array<{ id: string }>;
+        song: Array<{ id: string }>;
+      };
+      expect(starredLib1.album.map((a) => a.id)).toEqual([t1.albumId]);
+      expect(starredLib1.song.map((s) => s.id)).toEqual([t1.id]);
+
+      // 4. getLyricsBySongId XML body & unsynced lyrics omitting start attribute
+      const lyricsXmlRes = await app.inject({
+        method: 'GET',
+        url: `/rest/getLyricsBySongId?apiKey=${encodeURIComponent(apiKey)}&id=${encodeURIComponent(t1.id)}&f=xml`,
+      });
+      expect(lyricsXmlRes.statusCode).toBe(200);
+      expect(lyricsXmlRes.body).toContain(
+        '<line start="1000">Synced line</line>',
+      );
+
+      const unsyncedRes = await app.inject({
+        method: 'GET',
+        url: `/rest/getLyricsBySongId?apiKey=${encodeURIComponent(apiKey)}&id=${encodeURIComponent(t2.id)}&f=json`,
+      });
+      const unsyncedLines = (
+        unsyncedRes.json<SubsonicJsonEnvelope>()['subsonic-response']
+          .lyricsList as {
+          structuredLyrics: Array<{
+            synced: boolean;
+            line: Array<{ start?: number; value: string }>;
+          }>;
+        }
+      ).structuredLyrics[0]?.line;
+      expect(unsyncedLines).toEqual([{ value: 'Unsynced verse' }]);
+    } finally {
+      await app.close();
+    }
   });
 });

@@ -1733,4 +1733,44 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(mobileTabsHtml).toContain('Konto');
     expect(mobileTabsHtml).toContain('Admin Studio');
   });
+
+  it('encodes and parses Studio URL hashes safely and bumps cover URL cache versions', async () => {
+    const { encodeStudioHash, parseStudioHash } = await import('../App.js');
+    const {
+      bumpCoverCacheVersion,
+      getCoverCacheVersion,
+      createSonoraApiClient,
+    } = await import('../client.js');
+
+    expect(
+      encodeStudioHash({
+        section: 'albums',
+        selectedAlbumId: 'alb-42/test',
+        selectedArtistId: null,
+      }),
+    ).toBe('#/albums/alb-42%2Ftest');
+    expect(parseStudioHash('#/artists/art%2099')).toEqual({
+      section: 'artists',
+      selectedAlbumId: null,
+      selectedArtistId: 'art 99',
+    });
+    expect(parseStudioHash('#/remote')).toEqual({
+      section: 'jam',
+      selectedAlbumId: null,
+      selectedArtistId: null,
+    });
+    expect(parseStudioHash('#/nonexistent-section')).toBeNull();
+    expect(parseStudioHash('#/albums/%E0%A4%A')).toBeNull();
+
+    const api = createSonoraApiClient({ baseUrl: '' });
+    const entityId = 'album-cache-test';
+    expect(getCoverCacheVersion(entityId)).toBeUndefined();
+    const beforeUrl = api.getCoverUrl(entityId, '256');
+    expect(beforeUrl).not.toContain('v=');
+
+    const ver = bumpCoverCacheVersion(entityId);
+    expect(getCoverCacheVersion(entityId)).toBe(ver);
+    const afterUrl = api.getCoverUrl(entityId, '256');
+    expect(afterUrl).toContain(`v=${String(ver)}`);
+  });
 });

@@ -152,6 +152,10 @@ export function TitlesView({
   } = useCatalogLookup(libraryId, { includeTracks: !useServerPaging });
 
   useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [libraryId, tab, deferredQuery, selectedCodec, qualityFilter, sortKey]);
+
+  useEffect(() => {
     let active = true;
     void listOfflineTrackIds()
       .then((ids) => {

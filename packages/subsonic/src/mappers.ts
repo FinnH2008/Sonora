@@ -153,6 +153,7 @@ export function mapAlbumToSubsonic(
     genreName?: string | undefined;
     starredAt?: string | undefined;
     songs?: SubsonicChild[] | undefined;
+    hasFallbackCoverArt?: boolean | undefined;
   },
 ): SubsonicAlbumID3 {
   const mapped: SubsonicAlbumID3 = {
@@ -168,7 +169,7 @@ export function mapAlbumToSubsonic(
   if (album.albumArtistId) {
     mapped.artistId = album.albumArtistId;
   }
-  if (album.coverArtPath) {
+  if (album.coverArtPath || options.hasFallbackCoverArt) {
     mapped.coverArt = album.id;
   }
   if (album.releaseYear !== null) {

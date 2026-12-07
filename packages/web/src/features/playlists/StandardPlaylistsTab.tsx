@@ -152,6 +152,8 @@ export interface StandardPlaylistsTabProps {
     trackId: string,
   ) => Promise<void>;
   initialSelectedPlaylistId?: string | null | undefined;
+  onSelectAlbum?: ((albumId: string) => void) | undefined;
+  onSelectArtist?: ((artistId: string) => void) | undefined;
 }
 
 export function StandardPlaylistsTab({
@@ -163,6 +165,8 @@ export function StandardPlaylistsTab({
   onToggleFavoriteTrack,
   onAddTrackToAnyPlaylist,
   initialSelectedPlaylistId = null,
+  onSelectAlbum,
+  onSelectArtist,
 }: StandardPlaylistsTabProps) {
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
@@ -1528,6 +1532,8 @@ export function StandardPlaylistsTab({
         onAddTrackToPlaylist={(playlistId, trackId) => {
           void onAddTrackToAnyPlaylist(playlistId, trackId);
         }}
+        onSelectAlbum={onSelectAlbum}
+        onSelectArtist={onSelectArtist}
       />
     </div>
   );

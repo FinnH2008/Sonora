@@ -175,6 +175,18 @@ export function ArtistsView(
     enabled: Boolean(props.selectedArtistId),
   });
 
+  const rawDisplayedArtists = isDefaultFilterState
+    ? artists
+    : (filteredArtistsQuery.data?.items ?? []);
+  const displayedArtists = useMemo(
+    () =>
+      rawDisplayedArtists.map((ar) => ({
+        ...ar,
+        name: localizeCatalogLabel(ar.name),
+      })),
+    [rawDisplayedArtists],
+  );
+
   async function handleStartArtistRadio(artistId: string, artistName: string) {
     setIsLaunchingRadio(true);
     try {
@@ -591,18 +603,6 @@ export function ArtistsView(
       </div>
     );
   }
-
-  const rawDisplayedArtists = isDefaultFilterState
-    ? artists
-    : (filteredArtistsQuery.data?.items ?? []);
-  const displayedArtists = useMemo(
-    () =>
-      rawDisplayedArtists.map((ar) => ({
-        ...ar,
-        name: localizeCatalogLabel(ar.name),
-      })),
-    [rawDisplayedArtists],
-  );
 
   const isErrorState = isDefaultFilterState
     ? isCatalogError

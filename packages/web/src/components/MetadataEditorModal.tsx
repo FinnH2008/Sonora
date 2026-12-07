@@ -7,7 +7,7 @@ import type {
 } from '@sonora/core';
 import { useQueryClient } from '@tanstack/react-query';
 import { type ChangeEvent, type FormEvent, useEffect, useState } from 'react';
-import { sonoraApi } from '../client.js';
+import { bumpCoverCacheVersion, sonoraApi } from '../client.js';
 import { Button, Input, Sheet, useToast } from '../design-system/components.js';
 import { ShieldIcon } from './StudioIcons.js';
 
@@ -568,6 +568,11 @@ export function MetadataEditorModal({
                             });
                       void req
                         .then(() => {
+                          bumpCoverCacheVersion(
+                            target.kind === 'album'
+                              ? target.album.id
+                              : target.artist.id,
+                          );
                           setLockedFields((prev) =>
                             new Set(prev).add(
                               target.kind === 'album'
@@ -626,6 +631,11 @@ export function MetadataEditorModal({
                           });
                     void req
                       .then(() => {
+                        bumpCoverCacheVersion(
+                          target.kind === 'album'
+                            ? target.album.id
+                            : target.artist.id,
+                        );
                         setArtworkUrlInput('');
                         setLockedFields((prev) =>
                           new Set(prev).add(
@@ -802,6 +812,7 @@ export function MetadataEditorModal({
                                 ),
                               })
                               .then(() => {
+                                bumpCoverCacheVersion(target.album.id);
                                 setLockedFields((prev) =>
                                   new Set(prev).add('coverArtPath'),
                                 );
