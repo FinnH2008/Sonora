@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import {
   PauseIcon,
   PlayIcon,
@@ -28,13 +29,21 @@ export function WiimStreamerRemote({
   onCastRadio,
 }: HardwareRemoteProps) {
   const theme = getHardwareRemoteTheme('wiim-streamer');
+  const [dragVolume, setDragVolume] = useState<number | null>(null);
+  const isPointerVolumeRangeRef = useRef(false);
   const isPlaying = status?.transportState === 'PLAYING';
-  const volume = status?.volume ?? 54;
+  const volume = dragVolume ?? status?.volume ?? 54;
   const muted = status?.muted ?? false;
   const positionSec = status?.positionSec ?? 0;
   const durationSec = status?.durationSec ?? 0;
   const progressPct =
     durationSec > 0 ? Math.min(100, (positionSec / durationSec) * 100) : 0;
+
+  useEffect(() => {
+    if (!isPointerVolumeRangeRef.current) {
+      setDragVolume(null);
+    }
+  }, [status?.volume]);
 
   const displayTitle =
     status?.currentTitle ?? activeSonoraMedia?.title ?? 'Bereit für Hi-Res';
@@ -48,6 +57,7 @@ export function WiimStreamerRemote({
     <section
       data-theme="dark"
       data-testid="remote-skin-wiim-streamer"
+      className="sn-hardware-chassis"
       style={{
         background: theme.surfaceGradient,
         border: `1px solid ${theme.borderColor}`,
@@ -227,9 +237,11 @@ export function WiimStreamerRemote({
                 fontFamily: 'ui-monospace, monospace',
               }}
             >
-              <span>{formatRemoteTime(positionSec)}</span>
+              <span className="sn-tabular">
+                {formatRemoteTime(positionSec)}
+              </span>
               <span>{isPlaying ? 'WIEDERGABE' : 'BEREIT'}</span>
-              <span>
+              <span className="sn-tabular">
                 {durationSec > 0 ? formatRemoteTime(durationSec) : 'LIVE'}
               </span>
             </div>
@@ -269,14 +281,16 @@ export function WiimStreamerRemote({
                 type="button"
                 disabled={isBusy || isPreviewMode}
                 onClick={() => onCommand({ command: 'mute', muted: !muted })}
+                className="sn-tabular"
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '6px',
+                  minHeight: '40px',
                   background: 'transparent',
                   border: `1px solid ${theme.borderColor}`,
                   borderRadius: '999px',
-                  padding: '4px 10px',
+                  padding: '6px 14px',
                   color: muted ? '#F87171' : theme.accent,
                   cursor: 'pointer',
                   fontSize: '0.8rem',
@@ -294,10 +308,26 @@ export function WiimStreamerRemote({
               max={100}
               value={muted ? 0 : volume}
               disabled={isBusy || isPreviewMode}
-              onChange={(e) =>
-                onCommand({ command: 'volume', volume: Number(e.target.value) })
-              }
-              style={{ width: '100%', accentColor: theme.accent }}
+              onPointerDown={() => {
+                isPointerVolumeRangeRef.current = true;
+              }}
+              onPointerUp={() => {
+                isPointerVolumeRangeRef.current = false;
+                onCommand({ command: 'volume', volume });
+              }}
+              onPointerCancel={() => {
+                isPointerVolumeRangeRef.current = false;
+                setDragVolume(null);
+              }}
+              onChange={(e) => {
+                const nextVal = Number(e.target.value);
+                setDragVolume(nextVal);
+                if (!isPointerVolumeRangeRef.current) {
+                  onCommand({ command: 'volume', volume: nextVal });
+                }
+              }}
+              className="sn-glass-range w-full cursor-pointer touch-none"
+              style={{ accentColor: theme.accent }}
             />
           </div>
 
@@ -407,7 +437,8 @@ export function WiimStreamerRemote({
             disabled={isBusy || isPreviewMode}
             onClick={() => onCastTrack(activeSonoraMedia.id)}
             style={{
-              padding: '8px 14px',
+              minHeight: '40px',
+              padding: '8px 16px',
               borderRadius: '999px',
               border: `1px solid ${theme.accent}`,
               background: theme.accentSoft,
@@ -430,7 +461,8 @@ export function WiimStreamerRemote({
               display: 'inline-flex',
               alignItems: 'center',
               gap: '6px',
-              padding: '7px 12px',
+              minHeight: '40px',
+              padding: '8px 14px',
               borderRadius: '999px',
               border: `1px solid ${theme.borderColor}`,
               background: theme.cardBg,

@@ -1,4 +1,9 @@
-import { type PointerEvent as ReactPointerEvent, useRef } from 'react';
+import {
+  type PointerEvent as ReactPointerEvent,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   PauseIcon,
   PlayIcon,
@@ -28,13 +33,19 @@ export function DevialetPhantomRemote({
   onCastRadio,
 }: HardwareRemoteProps) {
   const wheelRef = useRef<HTMLDivElement | null>(null);
+  const wheelDraggingRef = useRef(false);
+  const [dragVolume, setDragVolume] = useState<number | null>(null);
   const isPlaying = status?.transportState === 'PLAYING';
-  const volume = status?.volume ?? 48;
+  const volume = dragVolume ?? status?.volume ?? 48;
   const muted = status?.muted ?? false;
   const positionSec = status?.positionSec ?? 0;
   const durationSec = status?.durationSec ?? 0;
   const progressPct =
     durationSec > 0 ? Math.min(100, (positionSec / durationSec) * 100) : 0;
+
+  useEffect(() => {
+    setDragVolume(null);
+  }, [status?.volume]);
 
   const displayTitle =
     status?.currentTitle ?? activeSonoraMedia?.title ?? 'Bereit für Wiedergabe';
@@ -51,8 +62,10 @@ export function DevialetPhantomRemote({
   const arcLength = circumference * arcFraction;
   const filledLength = arcLength * ((muted ? 0 : volume) / 100);
 
-  function updateVolumeFromPointer(e: ReactPointerEvent<HTMLDivElement>) {
-    if (isPreviewMode || !wheelRef.current) return;
+  function computeVolumeFromPointer(
+    e: ReactPointerEvent<HTMLDivElement>,
+  ): number | null {
+    if (!wheelRef.current) return null;
     const rect = wheelRef.current.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
@@ -61,8 +74,44 @@ export function DevialetPhantomRemote({
     // Angle in degrees where bottom-left (-135 deg from top) is 0% and bottom-right (+135 deg) is 100%
     const degFromTop = (Math.atan2(dx, -dy) * 180) / Math.PI;
     const clamped = Math.max(-135, Math.min(135, degFromTop));
-    const nextVol = Math.round(((clamped + 135) / 270) * 100);
-    onCommand({ command: 'volume', volume: nextVol });
+    return Math.round(((clamped + 135) / 270) * 100);
+  }
+
+  function handleWheelPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
+    if (isPreviewMode || isBusy) return;
+    wheelDraggingRef.current = true;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Synthetic events without pointer capture support
+    }
+    const nextVol = computeVolumeFromPointer(e);
+    if (nextVol !== null) {
+      setDragVolume(nextVol);
+    }
+  }
+
+  function handleWheelPointerMove(e: ReactPointerEvent<HTMLDivElement>) {
+    if (!wheelDraggingRef.current || isPreviewMode) return;
+    const nextVol = computeVolumeFromPointer(e);
+    if (nextVol !== null) {
+      setDragVolume(nextVol);
+    }
+  }
+
+  function handleWheelPointerEnd(e: ReactPointerEvent<HTMLDivElement>) {
+    if (!wheelDraggingRef.current) return;
+    wheelDraggingRef.current = false;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore if not captured
+    }
+    const nextVol = computeVolumeFromPointer(e) ?? dragVolume;
+    if (nextVol !== null && !isPreviewMode && !isBusy) {
+      setDragVolume(nextVol);
+      onCommand({ command: 'volume', volume: nextVol });
+    }
   }
 
   return (
@@ -228,7 +277,11 @@ export function DevialetPhantomRemote({
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={muted ? 0 : volume}
-            onClick={updateVolumeFromPointer}
+            aria-valuetext={`${String(muted ? 0 : volume)} Prozent`}
+            onPointerDown={handleWheelPointerDown}
+            onPointerMove={handleWheelPointerMove}
+            onPointerUp={handleWheelPointerEnd}
+            onPointerCancel={handleWheelPointerEnd}
             onKeyDown={(e) => {
               if (e.key === 'ArrowUp' || e.key === 'ArrowRight') {
                 e.preventDefault();
@@ -244,7 +297,7 @@ export function DevialetPhantomRemote({
                 });
               }
             }}
-            className="relative w-56 h-56 sm:w-64 sm:h-64 flex items-center justify-center select-none cursor-pointer touch-none"
+            className="relative w-56 h-56 sm:w-64 sm:h-64 flex items-center justify-center rounded-full select-none cursor-grab active:cursor-grabbing touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d4af7a]"
           >
             <svg
               viewBox="0 0 220 220"
@@ -299,7 +352,7 @@ export function DevialetPhantomRemote({
                   volume: Math.max(0, volume - 5),
                 });
               }}
-              className="h-10 w-10 rounded-full border border-white/12 bg-white/[0.04] hover:border-[#d4af7a]/60 text-lg font-light transition cursor-pointer disabled:opacity-40"
+              className="min-h-11 min-w-11 h-11 w-11 rounded-full border border-white/12 bg-white/[0.04] hover:border-[#d4af7a]/60 text-lg font-light transition cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d4af7a]"
               aria-label="Leiser"
             >
               −
@@ -310,7 +363,7 @@ export function DevialetPhantomRemote({
               onClick={() => {
                 onCommand({ command: 'mute', muted: !muted });
               }}
-              className={`inline-flex items-center gap-1.5 h-10 px-4 rounded-full border text-xs font-medium tracking-wide transition cursor-pointer disabled:opacity-40 ${
+              className={`inline-flex items-center gap-1.5 min-h-11 h-11 px-4 rounded-full border text-xs font-medium tracking-wide transition cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d4af7a] ${
                 muted
                   ? 'border-[#d4af7a] bg-[#d4af7a]/20 text-[#f3d9a8]'
                   : 'border-white/12 bg-white/[0.04] text-white/75 hover:border-[#d4af7a]/50'
@@ -332,7 +385,7 @@ export function DevialetPhantomRemote({
                   volume: Math.min(100, volume + 5),
                 });
               }}
-              className="h-10 w-10 rounded-full border border-white/12 bg-white/[0.04] hover:border-[#d4af7a]/60 text-lg font-light transition cursor-pointer disabled:opacity-40"
+              className="min-h-11 min-w-11 h-11 w-11 rounded-full border border-white/12 bg-white/[0.04] hover:border-[#d4af7a]/60 text-lg font-light transition cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d4af7a]"
               aria-label="Lauter"
             >
               +

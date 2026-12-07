@@ -1,5 +1,12 @@
 import type { BuiltInAudioPresetId, InternetRadioStation } from '@sonora/core';
-import { memo, type TouchEvent, useEffect, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  memo,
+  type TouchEvent,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { sonoraApi } from '../../client.js';
 import {
   HeartIcon,
@@ -347,7 +354,7 @@ export const MiniPlayer = memo(function MiniPlayer({
                   : `${activeRadioStation.name} abspielen`
               }
               onClick={onTogglePlayPause}
-              className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 rounded-full bg-[var(--sn-text-primary)] text-[var(--sn-bg-canvas)] hover:scale-105 active:scale-95 transition-all duration-200 flex items-center justify-center shadow-md cursor-pointer"
+              className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 rounded-full bg-[var(--sn-text-primary)] text-[var(--sn-bg-canvas)] hover:scale-105 active:scale-95 transition-all duration-200 flex items-center justify-center shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-focus-ring)]"
             >
               {isPlaying ? (
                 <PauseIcon className="w-4 h-4" />
@@ -367,7 +374,7 @@ export const MiniPlayer = memo(function MiniPlayer({
             </span>
           </div>
 
-          {/* Right: Codec/Bitrate Badge & Volume Control */}
+          {/* Right: Codec/Bitrate Badge, Cast & Volume Control */}
           <div className="flex items-center justify-end gap-2 sm:w-1/3 lg:w-full shrink-0">
             <span
               className={`hidden md:inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold tracking-wide ${
@@ -379,6 +386,15 @@ export const MiniPlayer = memo(function MiniPlayer({
               <RadioIcon className="w-3.5 h-3.5" />
               <span>{radioCodecBadge}</span>
             </span>
+
+            <HardwareThemedCastButton
+              compact
+              target={{
+                kind: 'radio',
+                stationId: activeRadioStation.id,
+                label: activeRadioStation.name,
+              }}
+            />
 
             <div className="hidden lg:flex items-center gap-1.5">
               <IconButton
@@ -399,6 +415,11 @@ export const MiniPlayer = memo(function MiniPlayer({
                 max={100}
                 step={1}
                 value={isMuted ? 0 : volumePercent}
+                style={
+                  {
+                    '--sn-slider-pct': `${String(isMuted ? 0 : volumePercent)}%`,
+                  } as CSSProperties
+                }
                 onChange={(e) => {
                   onSetVolumePercent(Number(e.target.value));
                 }}
@@ -446,25 +467,31 @@ export const MiniPlayer = memo(function MiniPlayer({
                   </h4>
                 </div>
                 <p className="text-[12px] text-[var(--sn-text-muted)] truncate">
-                  {currentItem.artistCredit ?? 'Künstler'}
+                  {currentItem.artistCredit ?? 'Unbekannter Künstler'}
                 </p>
               </div>
             </button>
 
             <div className="sn-hide-mobile shrink-0">
-              <IconButton
-                label={
+              <button
+                type="button"
+                aria-label={
                   isCurrentStarred
                     ? `${currentItem.track.title} aus den Favoriten entfernen`
                     : `${currentItem.track.title} zu den Favoriten hinzufügen`
                 }
-                active={isCurrentStarred}
+                aria-pressed={isCurrentStarred}
                 onClick={() => {
                   onToggleFavoriteTrack(currentItem.track.id);
                 }}
+                className={`sn-icon-btn sn-icon-btn-ghost ${
+                  isCurrentStarred
+                    ? 'text-brand hover:bg-brand/10'
+                    : 'text-studio-muted'
+                }`}
               >
                 <HeartIcon filled={isCurrentStarred} className="w-4 h-4" />
-              </IconButton>
+              </button>
             </div>
           </div>
 
@@ -495,7 +522,7 @@ export const MiniPlayer = memo(function MiniPlayer({
                     : `${currentItem.track.title} abspielen`
                 }
                 onClick={onTogglePlayPause}
-                className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 rounded-full bg-[var(--sn-text-primary)] text-[var(--sn-bg-canvas)] hover:scale-105 active:scale-95 transition-all duration-200 flex items-center justify-center shadow-md cursor-pointer"
+                className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 rounded-full bg-[var(--sn-text-primary)] text-[var(--sn-bg-canvas)] hover:scale-105 active:scale-95 transition-all duration-200 flex items-center justify-center shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-focus-ring)]"
               >
                 {isPlaying ? (
                   <PauseIcon className="w-4 h-4" />
@@ -545,7 +572,7 @@ export const MiniPlayer = memo(function MiniPlayer({
             </div>
           </div>
 
-          {/* Right: Signal Path Pill + Quick-Access Tabs (Lyrics, Warteschlange, Audio FX) + Volume */}
+          {/* Right: Signal Path Pill + Quick-Access Tabs (Songtext, Warteschlange, Audio FX) + Volume */}
           <div className="flex items-center justify-end gap-1.5 sm:gap-2 sm:w-1/4 lg:w-full shrink-0">
             <button
               type="button"
@@ -583,7 +610,7 @@ export const MiniPlayer = memo(function MiniPlayer({
 
             <div className="hidden sm:flex items-center gap-0.5">
               <IconButton
-                label="Lyrics öffnen"
+                label="Songtext öffnen"
                 onClick={() => {
                   openTab('lyrics');
                 }}
@@ -630,6 +657,11 @@ export const MiniPlayer = memo(function MiniPlayer({
                 max={100}
                 step={1}
                 value={isMuted ? 0 : volumePercent}
+                style={
+                  {
+                    '--sn-slider-pct': `${String(isMuted ? 0 : volumePercent)}%`,
+                  } as CSSProperties
+                }
                 onChange={(e) => {
                   onSetVolumePercent(Number(e.target.value));
                 }}

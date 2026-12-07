@@ -189,8 +189,8 @@ export function SpectrumCanvas({
       ctx.clearRect(0, 0, width, height);
 
       const padX = 18;
-      const topPad = 24;
-      const bottomPad = 42;
+      const topPad = 30;
+      const bottomPad = 26;
       const plotW = Math.max(60, width - padX * 2);
       const plotH = Math.max(80, height - topPad - bottomPad);
       const waveCenterY = topPad + plotH * 0.28;
@@ -304,7 +304,7 @@ export function SpectrumCanvas({
       ref={containerRef}
       role="img"
       aria-label={`Live-Spektrum und Oszilloskop für ${title}`}
-      className="relative h-full w-full overflow-hidden rounded-[28px] border border-[var(--sn-border-strong)] bg-[var(--sn-bg-surface)]"
+      className="relative h-full w-full overflow-hidden bg-[var(--sn-bg-surface)]"
     >
       <div
         aria-hidden="true"
@@ -315,7 +315,7 @@ export function SpectrumCanvas({
         }}
       />
       <canvas ref={canvasRef} className="relative z-10 block h-full w-full" />
-      <div className="pointer-events-none absolute bottom-3 inset-x-4 z-20 flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--sn-text-muted)]">
+      <div className="pointer-events-none absolute top-3 inset-x-4 z-20 flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--sn-text-muted)]">
         <span className="truncate">
           {!isPlaying
             ? 'Wiedergabe pausiert'

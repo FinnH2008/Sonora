@@ -132,7 +132,7 @@ export function WaveformSeekbar({
         }
         setHoverNorm(null);
       }}
-      className={`group relative flex w-full items-center select-none touch-none ${
+      className={`group relative flex w-full items-center select-none touch-none rounded-lg has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--sn-focus-ring)] has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-[var(--sn-bg-canvas)] ${
         compact ? 'h-7' : 'h-10'
       } ${className}`.trim()}
     >
@@ -141,9 +141,9 @@ export function WaveformSeekbar({
         <div
           aria-hidden="true"
           style={{
-            left: `${String(Math.max(6, Math.min(94, activePreviewNorm * 100)))}%`,
+            left: `${String(Math.max(8, Math.min(92, activePreviewNorm * 100)))}%`,
           }}
-          className="pointer-events-none absolute -top-7 -translate-x-1/2 z-20 rounded-md border border-[var(--sn-border-strong)] bg-[var(--sn-bg-elevated)] px-2 py-0.5 text-[10px] font-bold sn-tabular text-[var(--sn-text-primary)] shadow-lg"
+          className="sn-dialog-surface pointer-events-none absolute -top-7 -translate-x-1/2 z-20 rounded-md px-2 py-0.5 text-[10px] font-bold sn-tabular text-[var(--sn-text-primary)] shadow-lg"
         >
           {formatDurationSeconds(activePreviewSec)}
         </div>
@@ -181,25 +181,38 @@ export function WaveformSeekbar({
           })}
         </div>
       ) : (
-        <div
-          aria-hidden="true"
-          className={`pointer-events-none relative w-full overflow-hidden rounded-full bg-[var(--sn-border-strong)] ${
-            compact
-              ? 'h-1.5 group-hover:h-2 transition-all'
-              : 'h-2 group-hover:h-2.5 transition-all'
-          }`}
-        >
-          {hoverNorm !== null && hoverNorm > progressRatio ? (
-            <div
-              style={{ width: `${String(Math.round(hoverNorm * 1000) / 10)}%` }}
-              className="absolute inset-y-0 left-0 bg-brand/30"
-            />
-          ) : null}
+        <div aria-hidden="true" className="pointer-events-none relative w-full">
           <div
+            className={`relative w-full overflow-hidden rounded-full bg-[var(--sn-border-strong)] ${
+              compact
+                ? 'h-1.5 group-hover:h-2 transition-all'
+                : 'h-2 group-hover:h-2.5 transition-all'
+            }`}
+          >
+            {hoverNorm !== null && hoverNorm > progressRatio ? (
+              <div
+                style={{
+                  width: `${String(Math.round(hoverNorm * 1000) / 10)}%`,
+                }}
+                className="absolute inset-y-0 left-0 bg-brand/30"
+              />
+            ) : null}
+            <div
+              style={{
+                width: `${String(Math.round(progressRatio * 1000) / 10)}%`,
+              }}
+              className="absolute inset-y-0 left-0 rounded-full bg-brand transition-[width] duration-100"
+            />
+          </div>
+          <span
             style={{
-              width: `${String(Math.round(progressRatio * 1000) / 10)}%`,
+              left: `${String(Math.round(progressRatio * 1000) / 10)}%`,
             }}
-            className="absolute inset-y-0 left-0 rounded-full bg-brand transition-[width] duration-100"
+            className={`pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-[var(--sn-text-primary)] shadow-md transition-opacity ${
+              draftSeekSec !== null
+                ? 'opacity-100'
+                : 'opacity-0 group-hover:opacity-100'
+            }`}
           />
         </div>
       )}

@@ -1928,4 +1928,57 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(albumRowHtml).not.toContain('—');
     expect(albumRowHtml).toContain('aria-label="Album Track abspielen"');
   });
+
+  it('renders UI-Phase 2 player surfaces with accessible controls', async () => {
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { createElement } = await import('react');
+    const { WaveformSeekbar } =
+      await import('../features/player/WaveformSeekbar.js');
+    const { HardwareBrandPlayerStage } =
+      await import('../features/player/HardwareBrandPlayerStage.js');
+
+    const seekHtml = renderToStaticMarkup(
+      createElement(WaveformSeekbar, {
+        positionSec: 10,
+        durationSec: 100,
+        onSeekToSeconds: () => {},
+      }),
+    );
+    expect(seekHtml).toContain('has-[:focus-visible]:ring-2');
+
+    const stageProps = {
+      title: 'Titel',
+      subtitle: 'Künstler',
+      coverFallbackText: 'T',
+      isPlaying: true,
+      isFavorite: false,
+      qualityLabel: 'FLAC',
+      onOpenSignalPath: () => {},
+      currentTimeSec: 5,
+      durationSec: 100,
+      onSeekSeconds: () => {},
+      volumePercent: 50,
+      isMuted: false,
+      onSetVolumePercent: () => {},
+      onToggleMute: () => {},
+      onTogglePlay: () => {},
+      onPrevious: () => {},
+      onNext: () => {},
+      onStop: () => {},
+    };
+    const devialetHtml = renderToStaticMarkup(
+      createElement(HardwareBrandPlayerStage, {
+        ...stageProps,
+        brand: 'devialet',
+      }),
+    );
+    expect(devialetHtml).toContain('Devialet Lautstärkering');
+    const teufelHtml = renderToStaticMarkup(
+      createElement(HardwareBrandPlayerStage, {
+        ...stageProps,
+        brand: 'teufel',
+      }),
+    );
+    expect(teufelHtml).toContain('Teufel Lautstärkeregler');
+  });
 });

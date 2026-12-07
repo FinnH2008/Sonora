@@ -5,6 +5,7 @@ import {
   ChevronUpIcon,
   CloseIcon,
   PlusIcon,
+  QueueListIcon,
   RepeatIcon,
   ShuffleIcon,
 } from '../../components/StudioIcons.js';
@@ -12,6 +13,7 @@ import {
   Button,
   ConfirmDialog,
   Cover,
+  EmptyState,
   IconButton,
   useToast,
 } from '../../design-system/components.js';
@@ -187,10 +189,8 @@ export const QueuePanel = memo(function QueuePanel({
             type="button"
             aria-pressed={queue.shuffle}
             onClick={onToggleShuffle}
-            className={`lg:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
-              queue.shuffle
-                ? 'bg-brand text-[var(--sn-accent-contrast)]'
-                : 'sn-topbar-dock text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
+            className={`lg:hidden sn-filter-pill ${
+              queue.shuffle ? 'sn-filter-pill--active' : ''
             }`}
           >
             <ShuffleIcon className="w-3.5 h-3.5" />
@@ -200,10 +200,8 @@ export const QueuePanel = memo(function QueuePanel({
             type="button"
             aria-pressed={queue.repeat !== 'off'}
             onClick={onCycleRepeat}
-            className={`lg:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
-              queue.repeat !== 'off'
-                ? 'bg-brand text-[var(--sn-accent-contrast)]'
-                : 'sn-topbar-dock text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
+            className={`lg:hidden sn-filter-pill ${
+              queue.repeat !== 'off' ? 'sn-filter-pill--active' : ''
             }`}
           >
             <RepeatIcon className="w-3.5 h-3.5" />
@@ -242,134 +240,142 @@ export const QueuePanel = memo(function QueuePanel({
         </div>
       </div>
 
-      <ul className="space-y-1.5">
-        {queue.items.map((item, idx) => {
-          const isActive = idx === queue.currentIndex;
-          const isPreloadedNext =
-            !isActive && nextItem?.queueItemId === item.queueItemId;
-          const rowOffsetX =
-            swipingRow?.id === item.queueItemId ? swipingRow.offsetX : 0;
-          return (
-            <li
-              key={item.queueItemId}
-              onTouchStart={(e) => {
-                handleRowTouchStart(e, item.queueItemId);
-              }}
-              onTouchMove={handleRowTouchMove}
-              onTouchEnd={handleRowTouchEnd}
-              onTouchCancel={handleRowTouchCancel}
-              onClickCapture={(e) => {
-                if (Date.now() - lastSwipeAtRef.current < 350) {
-                  e.preventDefault();
-                  e.stopPropagation();
-                }
-              }}
-              className={`relative overflow-hidden group rounded-2xl transition ${
-                isActive
-                  ? 'bg-white/[0.09] border border-[var(--sn-border-strong)]'
-                  : isPreloadedNext
-                    ? 'bg-brand/10 border border-brand/25'
-                    : 'hover:bg-white/[0.05] border border-transparent'
-              }`}
-            >
-              {rowOffsetX < -14 ? (
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 flex items-center justify-end px-4 text-[11px] font-bold uppercase tracking-wider text-red-400 bg-red-500/20"
-                >
-                  Entfernen
-                </div>
-              ) : null}
-              <div
-                style={
-                  rowOffsetX !== 0
-                    ? {
-                        transform: `translate3d(${String(rowOffsetX)}px, 0, 0)`,
-                        transition: 'none',
-                      }
-                    : undefined
-                }
-                className="relative z-10 flex items-center justify-between gap-3 px-3 py-2"
+      {queue.items.length === 0 ? (
+        <EmptyState
+          title="Warteschlange ist leer"
+          description="Wähle ein Album, einen Titel oder einen Radiosender aus, um die Wiedergabe zu starten."
+          icon={<QueueListIcon className="w-5 h-5" />}
+        />
+      ) : (
+        <ul className="space-y-1.5">
+          {queue.items.map((item, idx) => {
+            const isActive = idx === queue.currentIndex;
+            const isPreloadedNext =
+              !isActive && nextItem?.queueItemId === item.queueItemId;
+            const rowOffsetX =
+              swipingRow?.id === item.queueItemId ? swipingRow.offsetX : 0;
+            return (
+              <li
+                key={item.queueItemId}
+                onTouchStart={(e) => {
+                  handleRowTouchStart(e, item.queueItemId);
+                }}
+                onTouchMove={handleRowTouchMove}
+                onTouchEnd={handleRowTouchEnd}
+                onTouchCancel={handleRowTouchCancel}
+                onClickCapture={(e) => {
+                  if (Date.now() - lastSwipeAtRef.current < 350) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                  }
+                }}
+                className={`relative overflow-hidden group rounded-2xl transition ${
+                  isActive
+                    ? 'bg-[var(--sn-accent-soft)] border border-[var(--sn-border-strong)]'
+                    : isPreloadedNext
+                      ? 'bg-brand/10 border border-brand/25'
+                      : 'hover:bg-[var(--sn-bg-interactive)] border border-transparent'
+                }`}
               >
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSelectIndex(idx);
-                  }}
-                  className="sn-row-btn flex min-w-0 flex-1 items-center gap-3 text-left cursor-pointer"
-                >
-                  <Cover
-                    title={item.track.title}
-                    subtitle={item.artistCredit ?? 'Künstler'}
-                    src={
-                      item.track.coverArtPath
-                        ? sonoraApi.getCoverUrl(item.track.id, '128')
-                        : null
-                    }
-                    size="sm"
-                    className="w-10 h-10 rounded-lg shrink-0"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <p
-                        className={`truncate text-sm font-semibold ${
-                          isActive
-                            ? 'text-brand'
-                            : 'text-[var(--sn-text-primary)]'
-                        }`}
-                      >
-                        {item.track.title}
-                      </p>
-                      {isPreloadedNext ? (
-                        <span className="shrink-0 rounded-full bg-brand/15 px-2 py-0.5 text-[10px] font-semibold text-brand">
-                          Nächster
-                        </span>
-                      ) : null}
-                    </div>
-                    <p className="text-xs text-[var(--sn-text-muted)] truncate">
-                      {item.artistCredit ?? 'Künstler'} ·{' '}
-                      <span className="sn-tabular">
-                        {formatDurationSeconds(
-                          Math.round(item.track.durationMs / 1000),
-                        )}
-                      </span>
-                    </p>
+                {rowOffsetX < -14 ? (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 flex items-center justify-end px-4 text-[11px] font-bold uppercase tracking-wider sn-text-danger bg-[var(--sn-danger)]/15"
+                  >
+                    Entfernen
                   </div>
-                </button>
+                ) : null}
+                <div
+                  style={
+                    rowOffsetX !== 0
+                      ? {
+                          transform: `translate3d(${String(rowOffsetX)}px, 0, 0)`,
+                          transition: 'none',
+                        }
+                      : undefined
+                  }
+                  className="relative z-10 flex items-center justify-between gap-3 px-3 py-2"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectIndex(idx);
+                    }}
+                    className="sn-row-btn flex min-w-0 flex-1 items-center gap-3 text-left cursor-pointer"
+                  >
+                    <Cover
+                      title={item.track.title}
+                      subtitle={item.artistCredit ?? 'Unbekannter Künstler'}
+                      src={
+                        item.track.coverArtPath
+                          ? sonoraApi.getCoverUrl(item.track.id, '128')
+                          : null
+                      }
+                      size="sm"
+                      className="w-10 h-10 rounded-lg shrink-0"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <p
+                          className={`truncate text-sm font-semibold ${
+                            isActive
+                              ? 'text-brand'
+                              : 'text-[var(--sn-text-primary)]'
+                          }`}
+                        >
+                          {item.track.title}
+                        </p>
+                        {isPreloadedNext ? (
+                          <span className="shrink-0 rounded-full bg-brand/15 px-2 py-0.5 text-[10px] font-semibold text-brand">
+                            Nächster
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="text-xs text-[var(--sn-text-muted)] truncate">
+                        {item.artistCredit ?? 'Unbekannter Künstler'} ·{' '}
+                        <span className="sn-tabular">
+                          {formatDurationSeconds(
+                            Math.round(item.track.durationMs / 1000),
+                          )}
+                        </span>
+                      </p>
+                    </div>
+                  </button>
 
-                <div className="sn-hover-reveal flex items-center gap-1 shrink-0 opacity-80 sm:opacity-0 group-hover:opacity-100 transition-opacity">
-                  <IconButton
-                    label={`${item.track.title} nach oben`}
-                    disabled={idx === 0}
-                    onClick={() => {
-                      onMoveItem(idx, idx - 1);
-                    }}
-                  >
-                    <ChevronUpIcon className="w-4 h-4" />
-                  </IconButton>
-                  <IconButton
-                    label={`${item.track.title} nach unten`}
-                    disabled={idx === queue.items.length - 1}
-                    onClick={() => {
-                      onMoveItem(idx, idx + 1);
-                    }}
-                  >
-                    <ChevronDownIcon className="w-4 h-4" />
-                  </IconButton>
-                  <IconButton
-                    label={`${item.track.title} entfernen`}
-                    onClick={() => {
-                      onRemoveItem(item.queueItemId);
-                    }}
-                  >
-                    <CloseIcon className="w-4 h-4" />
-                  </IconButton>
+                  <div className="sn-hover-reveal flex items-center gap-1 shrink-0 opacity-80 sm:opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                    <IconButton
+                      label={`${item.track.title} nach oben`}
+                      disabled={idx === 0}
+                      onClick={() => {
+                        onMoveItem(idx, idx - 1);
+                      }}
+                    >
+                      <ChevronUpIcon className="w-4 h-4" />
+                    </IconButton>
+                    <IconButton
+                      label={`${item.track.title} nach unten`}
+                      disabled={idx === queue.items.length - 1}
+                      onClick={() => {
+                        onMoveItem(idx, idx + 1);
+                      }}
+                    >
+                      <ChevronDownIcon className="w-4 h-4" />
+                    </IconButton>
+                    <IconButton
+                      label={`${item.track.title} entfernen`}
+                      onClick={() => {
+                        onRemoveItem(item.queueItemId);
+                      }}
+                    >
+                      <CloseIcon className="w-4 h-4" />
+                    </IconButton>
+                  </div>
                 </div>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+              </li>
+            );
+          })}
+        </ul>
+      )}
 
       <ConfirmDialog
         open={confirmClearOpen}

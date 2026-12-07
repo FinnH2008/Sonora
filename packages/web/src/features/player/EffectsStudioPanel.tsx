@@ -10,6 +10,7 @@ import {
   type TenBandEqState,
 } from '@sonora/core';
 import {
+  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   useCallback,
   useEffect,
@@ -18,6 +19,7 @@ import {
   useState,
 } from 'react';
 import {
+  ChevronDownIcon,
   EditIcon,
   HeadphonesIcon,
   SlidersIcon,
@@ -30,6 +32,8 @@ import {
   IconButton,
   Input,
   Slider,
+  StatusBadge,
+  Switch,
 } from '../../design-system/components.js';
 import {
   computeEqFrequencyResponseCurve,
@@ -184,6 +188,12 @@ export function EffectsStudioPanel({
       return;
     }
 
+    const computedAccent =
+      typeof window !== 'undefined'
+        ? window.getComputedStyle(canvas).getPropertyValue('--sn-accent').trim()
+        : '';
+    const barColor = computedAccent || '#fa243c';
+
     let rafId = 0;
     let lastTick = 0;
     const drawFrame = (now: number) => {
@@ -191,7 +201,9 @@ export function EffectsStudioPanel({
         lastTick = now;
         const bars = sampleSpectrumBars(barCount);
         ctx.clearRect(0, 0, width, height);
-        ctx.fillStyle = 'rgba(250, 36, 60, 0.22)';
+        ctx.save();
+        ctx.fillStyle = barColor;
+        ctx.globalAlpha = 0.24;
         const barW = plotW / barCount;
         for (let idx = 0; idx < barCount; idx += 1) {
           const level = bars[idx] ?? 0;
@@ -207,6 +219,7 @@ export function EffectsStudioPanel({
           }
           ctx.fill();
         }
+        ctx.restore();
       }
       rafId = window.requestAnimationFrame(drawFrame);
     };
@@ -337,18 +350,16 @@ export function EffectsStudioPanel({
             <h3 className="text-base font-bold text-[var(--sn-text-primary)]">
               Klang &amp; EQ
             </h3>
-            <span className="rounded-full bg-brand/15 px-2.5 py-0.5 text-[11px] font-bold text-brand truncate max-w-[14rem]">
+            <StatusBadge tone="accent" className="max-w-[14rem] truncate">
               {activeTitle}
-            </span>
+            </StatusBadge>
             {tenBandEq.enabled ? (
-              <span className="rounded-full border border-brand/40 bg-brand/10 px-2 py-0.5 text-[10px] font-bold text-brand">
-                10-Band EQ
-              </span>
+              <StatusBadge tone="accent">10-Band EQ</StatusBadge>
             ) : null}
           </div>
           <p className="text-xs text-[var(--sn-text-muted)] mt-0.5">
             {localizedActiveMeta.subtitle}
-            {isEffectBypassed ? ' · A/B Bypass aktiv' : ''}
+            {isEffectBypassed ? ' · A/B-Bypass aktiv' : ''}
           </p>
         </div>
 
@@ -357,7 +368,7 @@ export function EffectsStudioPanel({
             variant={isEffectBypassed ? 'primary' : 'secondary'}
             onClick={onToggleEffectBypass}
           >
-            {isEffectBypassed ? 'Bypass: Ein' : 'A/B Vergleich'}
+            {isEffectBypassed ? 'Bypass: Ein' : 'A/B-Vergleich'}
           </Button>
           <Button
             variant="ghost"
@@ -452,10 +463,8 @@ export function EffectsStudioPanel({
                   onClick={() => {
                     setEqCategory(cat.id);
                   }}
-                  className={`rounded-full px-3 py-1 text-xs font-semibold transition cursor-pointer ${
-                    selected
-                      ? 'bg-brand text-[var(--sn-accent-contrast)]'
-                      : 'border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
+                  className={`sn-filter-pill ${
+                    selected ? 'sn-filter-pill--active' : ''
                   }`}
                 >
                   {cat.label}
@@ -485,7 +494,7 @@ export function EffectsStudioPanel({
                 }}
                 className={`rounded-xl border px-3 py-2.5 text-left transition cursor-pointer ${
                   isSelected
-                    ? 'border-brand bg-brand/15 text-[var(--sn-text-primary)] shadow-[0_0_16px_rgba(250,45,72,0.14)]'
+                    ? 'border-brand bg-brand/15 text-[var(--sn-text-primary)] shadow-sm'
                     : 'border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
                 }`}
               >
@@ -547,10 +556,17 @@ export function EffectsStudioPanel({
               {isStudioOpen ? 'Studio-EQ schließen' : 'Studio-EQ öffnen'}
             </span>
           </span>
-          <span className="text-xs text-[var(--sn-text-muted)]">
-            {isStudioOpen
-              ? 'Weniger anzeigen'
-              : `10-Band EQ · Kurve · ${String(activeSpecs.length)} Regler · Eigene Profile`}
+          <span className="inline-flex items-center gap-2 text-xs text-[var(--sn-text-muted)]">
+            <span className="hidden sm:inline">
+              {isStudioOpen
+                ? 'Weniger anzeigen'
+                : `10-Band EQ · Kurve · ${String(activeSpecs.length)} Regler · Eigene Profile`}
+            </span>
+            <ChevronDownIcon
+              className={`w-4 h-4 shrink-0 transition-transform duration-200 ${
+                isStudioOpen ? 'rotate-180' : ''
+              }`}
+            />
           </span>
         </button>
       </div>
@@ -820,17 +836,17 @@ export function EffectsStudioPanel({
                   Parametrische Oktavbänder mit Vorverstärker (Pre-Amp)
                 </p>
               </div>
-              <Button
-                variant={tenBandEq.enabled ? 'primary' : 'secondary'}
-                onClick={() => {
+              <Switch
+                checked={tenBandEq.enabled}
+                ariaLabel="10-Band Studio-Equalizer aktivieren"
+                label={tenBandEq.enabled ? 'Aktiv' : 'Aus'}
+                onChange={(checked) => {
                   updateTenBandEq((prev) => ({
                     ...prev,
-                    enabled: !prev.enabled,
+                    enabled: checked,
                   }));
                 }}
-              >
-                {tenBandEq.enabled ? '10-Band EQ: Aktiv' : '10-Band EQ: Aus'}
-              </Button>
+              />
             </div>
 
             {/* 10 Built-in EQ Preset Chips */}
@@ -858,10 +874,8 @@ export function EffectsStudioPanel({
                     onClick={() => {
                       applyTenBandPreset(preset.id);
                     }}
-                    className={`rounded-full px-3 py-1 text-xs font-semibold transition cursor-pointer ${
-                      isSelected
-                        ? 'bg-brand text-[var(--sn-accent-contrast)]'
-                        : 'border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
+                    className={`sn-filter-pill ${
+                      isSelected ? 'sn-filter-pill--active' : ''
                     }`}
                   >
                     {preset.label}
@@ -899,10 +913,14 @@ export function EffectsStudioPanel({
             </div>
 
             {/* 10 Vertical Band Faders */}
-            <div className="grid grid-cols-5 sm:grid-cols-10 gap-2 pt-1">
+            <div
+              data-no-sheet-swipe="true"
+              className="grid grid-cols-5 sm:grid-cols-10 gap-2 pt-1"
+            >
               {TEN_BAND_EQ_FREQUENCIES.map((freqHz, bandIdx) => {
                 const bandDb = tenBandEq.bands[bandIdx] ?? 0;
                 const freqLabel = formatEqBandFreqLabel(freqHz);
+                const bandPct = ((bandDb + 12) / 24) * 100;
                 return (
                   <div
                     key={freqHz}
@@ -940,6 +958,11 @@ export function EffectsStudioPanel({
                             };
                           });
                         }}
+                        style={
+                          {
+                            '--sn-slider-pct': `${String(bandPct)}%`,
+                          } as CSSProperties
+                        }
                         className="sn-slider w-20 -rotate-90 cursor-pointer"
                       />
                     </div>

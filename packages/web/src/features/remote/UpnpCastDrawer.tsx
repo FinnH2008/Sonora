@@ -145,6 +145,7 @@ export function UpnpCastDrawer({
   const [volumeDraft, setVolumeDraft] = useState<number | null>(null);
   const volumeDebounceRef = useRef<number | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const prevFocusRef = useRef<HTMLElement | null>(null);
   const closeRef = useRef(closeCastDrawer);
   closeRef.current = closeCastDrawer;
 
@@ -162,6 +163,13 @@ export function UpnpCastDrawer({
 
   useEffect(() => {
     if (!isDrawerOpen || typeof window === 'undefined') return;
+    prevFocusRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    const focusTimer = window.setTimeout(() => {
+      dialogRef.current?.focus();
+    }, 0);
     function onKeyDown(e: globalThis.KeyboardEvent) {
       if (e.key === 'Escape') {
         const modals = document.querySelectorAll('[aria-modal="true"]');
@@ -179,7 +187,9 @@ export function UpnpCastDrawer({
     }
     window.addEventListener('keydown', onKeyDown, true);
     return () => {
+      window.clearTimeout(focusTimer);
       window.removeEventListener('keydown', onKeyDown, true);
+      prevFocusRef.current?.focus();
     };
   }, [isDrawerOpen]);
 
@@ -300,8 +310,8 @@ export function UpnpCastDrawer({
             onOpenFullRemote();
           }}
           style={{
-            minHeight: '36px',
-            padding: '6px 12px',
+            minHeight: '40px',
+            padding: '8px 14px',
             borderRadius: '999px',
             border: `1px solid ${activeTheme.borderColor}`,
             background: activeTheme.accentSoft,
@@ -313,7 +323,7 @@ export function UpnpCastDrawer({
             flexShrink: 0,
           }}
         >
-          Voll-Remote
+          Fernbedienung
         </button>
       </div>
 
@@ -391,8 +401,8 @@ export function UpnpCastDrawer({
           disabled={isBusy}
           onClick={() => void sendCommand({ command: 'mute', muted: !muted })}
           style={{
-            minWidth: '36px',
-            minHeight: '36px',
+            minWidth: '40px',
+            minHeight: '40px',
             background: 'transparent',
             border: 'none',
             color: muted ? '#F87171' : activeTheme.accent,
@@ -410,9 +420,11 @@ export function UpnpCastDrawer({
           max={100}
           value={muted ? 0 : volume}
           onChange={(e) => handleVolumeSliderChange(Number(e.target.value))}
-          style={{ flex: 1, accentColor: activeTheme.accent }}
+          className="sn-glass-range flex-1 cursor-pointer touch-none"
+          style={{ accentColor: activeTheme.accent }}
         />
         <span
+          className="sn-tabular"
           style={{
             fontSize: '0.76rem',
             fontFamily: activeTheme.displayFont,
@@ -479,7 +491,7 @@ export function UpnpCastDrawer({
                 cursor: 'pointer',
               }}
             >
-              Liste ({String(currentQueueTrackIds.length)})
+              Warteschlange ({String(currentQueueTrackIds.length)})
             </button>
           )}
         </div>
@@ -515,8 +527,8 @@ export function UpnpCastDrawer({
             display: 'inline-flex',
             alignItems: 'center',
             gap: '6px',
-            minHeight: '36px',
-            padding: '6px 12px',
+            minHeight: '40px',
+            padding: '8px 14px',
             borderRadius: '999px',
             border: `1px solid ${activeTheme.borderColor}`,
             background: activeTheme.cardBg,
@@ -526,7 +538,9 @@ export function UpnpCastDrawer({
             cursor: 'pointer',
           }}
         >
-          <RefreshIcon />
+          <RefreshIcon
+            className={`w-3.5 h-3.5 ${isScanning ? 'animate-spin' : ''}`}
+          />
           {isScanning ? 'Suche…' : 'Scannen'}
         </button>
       </div>
@@ -673,8 +687,10 @@ export function UpnpCastDrawer({
       role="dialog"
       aria-modal="true"
       aria-label="UPnP Hi-Fi Wiedergabe & Fernbedienung"
+      tabIndex={-1}
       data-testid="upnp-cast-drawer"
       data-profile={activeTheme.profile}
+      data-theme={activeTheme.profile !== 'generic-hifi' ? 'dark' : undefined}
       onClick={closeCastDrawer}
       style={{
         position: 'fixed',
@@ -690,6 +706,7 @@ export function UpnpCastDrawer({
       }}
     >
       <div
+        className="sn-dialog-enter"
         onClick={(e) => e.stopPropagation()}
         style={{
           width: 'min(460px, 100%)',

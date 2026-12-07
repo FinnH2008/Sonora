@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import {
   PauseIcon,
   PlayIcon,
@@ -26,10 +27,18 @@ export function TeufelRadioRemote({
   onCastTrack,
   onCastRadio,
 }: HardwareRemoteProps) {
+  const [dragVolume, setDragVolume] = useState<number | null>(null);
+  const isPointerVolumeRangeRef = useRef(false);
   const isPlaying = status?.transportState === 'PLAYING';
-  const volume = status?.volume ?? 40;
+  const volume = dragVolume ?? status?.volume ?? 40;
   const muted = status?.muted ?? false;
   const positionSec = status?.positionSec ?? 0;
+
+  useEffect(() => {
+    if (!isPointerVolumeRangeRef.current) {
+      setDragVolume(null);
+    }
+  }, [status?.volume]);
 
   const displayTitle =
     status?.currentTitle ?? activeSonoraMedia?.title ?? 'TEUFEL RADIO BEREIT';
@@ -112,7 +121,7 @@ export function TeufelRadioRemote({
             <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-white/45">
               Stationstasten 1 – 5 (Sonora Radio)
             </p>
-            <div className="grid grid-cols-5 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
               {presetSlots.map((station, idx) => (
                 <button
                   key={idx}
@@ -124,7 +133,7 @@ export function TeufelRadioRemote({
                   title={
                     station ? station.name : `Taste ${String(idx + 1)} frei`
                   }
-                  className={`group flex flex-col items-center justify-center rounded-xl border px-2 py-2.5 text-center transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+                  className={`group min-h-12 flex flex-col items-center justify-center rounded-xl border px-2 py-2.5 text-center transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
                     station
                       ? 'border-white/12 bg-[#1f2025] hover:border-[#ef4444]/70 hover:bg-[#27171b] active:translate-y-0.5 shadow-sm'
                       : 'border-white/[0.06] bg-white/[0.02]'
@@ -169,7 +178,7 @@ export function TeufelRadioRemote({
                   onCommand({ command: 'mute', muted: !muted });
                 }}
                 aria-label={muted ? 'Ton einschalten' : 'Stummschalten'}
-                className={`h-9 w-9 rounded-lg border flex items-center justify-center shrink-0 transition cursor-pointer disabled:opacity-40 ${
+                className={`min-h-11 min-w-11 h-11 w-11 rounded-lg border flex items-center justify-center shrink-0 transition cursor-pointer disabled:opacity-40 ${
                   muted
                     ? 'border-[#ef4444] bg-[#ef4444]/20 text-[#fca5a5]'
                     : 'border-white/12 bg-white/[0.04] text-white/75'
@@ -188,13 +197,26 @@ export function TeufelRadioRemote({
                 max={100}
                 value={muted ? 0 : volume}
                 disabled={isBusy || isPreviewMode}
-                onChange={(e) => {
-                  onCommand({
-                    command: 'volume',
-                    volume: Number(e.target.value),
-                  });
+                onPointerDown={() => {
+                  isPointerVolumeRangeRef.current = true;
                 }}
-                className="flex-1 accent-[#ef4444] cursor-pointer"
+                onPointerUp={() => {
+                  isPointerVolumeRangeRef.current = false;
+                  onCommand({ command: 'volume', volume });
+                }}
+                onPointerCancel={() => {
+                  isPointerVolumeRangeRef.current = false;
+                  setDragVolume(null);
+                }}
+                onChange={(e) => {
+                  const nextVal = Number(e.target.value);
+                  setDragVolume(nextVal);
+                  if (!isPointerVolumeRangeRef.current) {
+                    onCommand({ command: 'volume', volume: nextVal });
+                  }
+                }}
+                className="sn-glass-range flex-1 cursor-pointer touch-none"
+                style={{ accentColor: '#ef4444' }}
               />
             </div>
           </div>
@@ -208,7 +230,7 @@ export function TeufelRadioRemote({
                 onCommand({ command: 'previous' });
               }}
               aria-label="Zurück"
-              className="h-10 rounded-lg border border-white/12 bg-[#1f2025] hover:border-[#ef4444]/60 flex items-center justify-center transition cursor-pointer disabled:opacity-40"
+              className="min-h-11 h-11 rounded-lg border border-white/12 bg-[#1f2025] hover:border-[#ef4444]/60 flex items-center justify-center transition cursor-pointer disabled:opacity-40"
             >
               <SkipBackIcon className="w-4 h-4" />
             </button>
@@ -219,7 +241,7 @@ export function TeufelRadioRemote({
                 onCommand({ command: isPlaying ? 'pause' : 'play' });
               }}
               aria-label={isPlaying ? 'Pause' : 'Abspielen'}
-              className="h-10 rounded-lg bg-[#dc2626] hover:bg-[#ef4444] text-white flex items-center justify-center shadow-md shadow-red-600/30 transition cursor-pointer disabled:opacity-40"
+              className="min-h-11 h-11 rounded-lg bg-[#dc2626] hover:bg-[#ef4444] text-white flex items-center justify-center shadow-md shadow-red-600/30 transition cursor-pointer disabled:opacity-40"
             >
               {isPlaying ? (
                 <PauseIcon className="w-4 h-4" />
@@ -234,7 +256,7 @@ export function TeufelRadioRemote({
                 onCommand({ command: 'stop' });
               }}
               aria-label="Stopp"
-              className="h-10 rounded-lg border border-white/12 bg-[#1f2025] hover:border-[#ef4444]/60 flex items-center justify-center transition cursor-pointer disabled:opacity-40"
+              className="min-h-11 h-11 rounded-lg border border-white/12 bg-[#1f2025] hover:border-[#ef4444]/60 flex items-center justify-center transition cursor-pointer disabled:opacity-40"
             >
               <StopIcon className="w-3.5 h-3.5" />
             </button>
@@ -245,7 +267,7 @@ export function TeufelRadioRemote({
                 onCommand({ command: 'next' });
               }}
               aria-label="Weiter"
-              className="h-10 rounded-lg border border-white/12 bg-[#1f2025] hover:border-[#ef4444]/60 flex items-center justify-center transition cursor-pointer disabled:opacity-40"
+              className="min-h-11 h-11 rounded-lg border border-white/12 bg-[#1f2025] hover:border-[#ef4444]/60 flex items-center justify-center transition cursor-pointer disabled:opacity-40"
             >
               <SkipForwardIcon className="w-4 h-4" />
             </button>

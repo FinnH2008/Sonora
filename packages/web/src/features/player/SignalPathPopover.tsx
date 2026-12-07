@@ -1,7 +1,12 @@
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { MoonIcon, WaveIcon } from '../../components/StudioIcons.js';
-import { Button, Slider } from '../../design-system/components.js';
+import { CloseIcon, MoonIcon, WaveIcon } from '../../components/StudioIcons.js';
+import {
+  Button,
+  IconButton,
+  SegmentedControl,
+  Slider,
+} from '../../design-system/components.js';
 import {
   clampSliderValue,
   formatDurationSeconds,
@@ -162,7 +167,7 @@ export function SignalPathPopover({
 
   const popoverNode = (
     <div
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 backdrop-blur-md p-4 cursor-pointer"
+      className="fixed inset-0 z-[84] flex items-center justify-center bg-black/60 backdrop-blur-md p-4 cursor-pointer"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -175,9 +180,9 @@ export function SignalPathPopover({
         aria-modal="true"
         aria-label="Signalpfad, Qualität & Schlaf-Timer"
         tabIndex={-1}
-        className="sn-liquid-glass w-full max-w-xl max-h-[84dvh] flex flex-col overflow-hidden rounded-[28px] shadow-2xl focus:outline-none cursor-default"
+        className="sn-dialog-surface sn-dialog-enter w-full max-w-xl max-h-[84dvh] flex flex-col overflow-hidden rounded-[28px] shadow-2xl focus:outline-none cursor-default"
       >
-        {/* Pinned Header (no X button — tap outside or press Escape to dismiss) */}
+        {/* Pinned Header */}
         <div className="shrink-0 flex items-center justify-between gap-3 border-b border-[var(--sn-border-subtle)] px-5 pt-4 pb-3.5 sm:px-6 sm:pt-5">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
@@ -192,9 +197,13 @@ export function SignalPathPopover({
                 : 'Globale Audio-Einstellungen & Schlaf-Timer'}
             </p>
           </div>
-          <span className="text-[10.5px] text-[var(--sn-text-muted)] shrink-0">
-            Außerhalb tippen
-          </span>
+          <IconButton
+            label="Signalpfad schließen"
+            variant="surface"
+            onClick={onClose}
+          >
+            <CloseIcon className="w-4 h-4" />
+          </IconButton>
         </div>
 
         <div
@@ -222,8 +231,8 @@ export function SignalPathPopover({
                 </span>
               </div>
 
-              <ol className="space-y-2">
-                <li className="flex items-center justify-between gap-3 rounded-xl border border-[var(--sn-border-subtle)] px-3 py-2 text-xs">
+              <ol className="sn-settings-group divide-y divide-[var(--sn-border-subtle)]">
+                <li className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs">
                   <span className="font-semibold text-[var(--sn-text-secondary)]">
                     1. Quelle
                   </span>
@@ -241,7 +250,7 @@ export function SignalPathPopover({
                   </span>
                 </li>
 
-                <li className="flex items-center justify-between gap-3 rounded-xl border border-[var(--sn-border-subtle)] px-3 py-2 text-xs">
+                <li className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs">
                   <span className="font-semibold text-[var(--sn-text-secondary)]">
                     2. ReplayGain (
                     {effectiveRgMode === 'album'
@@ -260,7 +269,7 @@ export function SignalPathPopover({
                   </span>
                 </li>
 
-                <li className="flex items-center justify-between gap-3 rounded-xl border border-[var(--sn-border-subtle)] px-3 py-2 text-xs">
+                <li className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs">
                   <span className="font-semibold text-[var(--sn-text-secondary)]">
                     3. Web Audio DSP
                   </span>
@@ -272,7 +281,7 @@ export function SignalPathPopover({
                   </span>
                 </li>
 
-                <li className="flex items-center justify-between gap-3 rounded-xl border border-[var(--sn-border-subtle)] px-3 py-2 text-xs">
+                <li className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs">
                   <span className="font-semibold text-[var(--sn-text-secondary)]">
                     4. Ausgang &amp; Übergang
                   </span>
@@ -280,7 +289,7 @@ export function SignalPathPopover({
                     {outputLabel} ·{' '}
                     {crossfadeSeconds > 0
                       ? `${String(crossfadeSeconds)}s Crossfade`
-                      : 'Gapless'}
+                      : 'Lückenlos'}
                   </span>
                 </li>
               </ol>
@@ -340,36 +349,22 @@ export function SignalPathPopover({
                     Lautstärke-Normalisierung nach Titel oder Album
                   </p>
                 </div>
-                <div
-                  className="inline-flex rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-0.5"
-                  role="group"
-                  aria-label="ReplayGain-Modus"
-                >
-                  {REPLAY_GAIN_MODES.map((m) => {
-                    const selected = effectiveRgMode === m.id;
-                    return (
-                      <button
-                        key={m.id}
-                        type="button"
-                        aria-pressed={selected}
-                        onClick={() => {
-                          if (onChangeReplayGainMode) {
-                            onChangeReplayGainMode(m.id);
-                          } else {
-                            onToggleReplayGain();
-                          }
-                        }}
-                        className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                          selected
-                            ? 'bg-brand text-[var(--sn-accent-contrast)]'
-                            : 'text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
-                        }`}
-                      >
-                        {m.label}
-                      </button>
-                    );
-                  })}
-                </div>
+                <SegmentedControl<ReplayGainMode>
+                  ariaLabel="ReplayGain-Modus"
+                  size="sm"
+                  value={effectiveRgMode}
+                  onChange={(mode) => {
+                    if (onChangeReplayGainMode) {
+                      onChangeReplayGainMode(mode);
+                    } else {
+                      onToggleReplayGain();
+                    }
+                  }}
+                  options={REPLAY_GAIN_MODES.map((m) => ({
+                    value: m.id,
+                    label: m.label,
+                  }))}
+                />
               </div>
 
               {effectiveRgMode !== 'off' && onChangeReplayGainPreampDb ? (
@@ -450,10 +445,8 @@ export function SignalPathPopover({
                         onClick={() => {
                           onChangePlaybackSpeed(spd);
                         }}
-                        className={`rounded-full px-3 py-1 text-xs font-semibold sn-tabular transition cursor-pointer ${
-                          selected
-                            ? 'bg-brand text-[var(--sn-accent-contrast)]'
-                            : 'border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
+                        className={`sn-filter-pill sn-tabular ${
+                          selected ? 'sn-filter-pill--active' : ''
                         }`}
                       >
                         {String(spd)}×
@@ -471,7 +464,7 @@ export function SignalPathPopover({
                 </span>
                 <span className="text-xs font-semibold text-brand sn-tabular">
                   {crossfadeSeconds === 0
-                    ? 'Aus (Gapless)'
+                    ? 'Aus (Lückenlos)'
                     : `${String(crossfadeSeconds)} Sekunden`}
                 </span>
               </div>
@@ -483,7 +476,7 @@ export function SignalPathPopover({
                 step={1}
                 ariaValueText={
                   crossfadeSeconds === 0
-                    ? 'Gapless ohne Überblendung'
+                    ? 'Lückenlos ohne Überblendung'
                     : `${String(crossfadeSeconds)} Sekunden Crossfade`
                 }
                 onChange={(val) => {
@@ -530,10 +523,8 @@ export function SignalPathPopover({
                     onClick={() => {
                       onSetSleepTimer(opt.id);
                     }}
-                    className={`rounded-full px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                      selected
-                        ? 'bg-brand text-[var(--sn-accent-contrast)]'
-                        : 'border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
+                    className={`sn-filter-pill ${
+                      selected ? 'sn-filter-pill--active' : ''
                     }`}
                   >
                     {opt.label}

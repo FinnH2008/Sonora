@@ -121,7 +121,7 @@ export function LyricsPanel({
               }}
               aria-label="Songtext 0,5 Sekunden später"
               title="Songtext 0,5s verzögern"
-              className="rounded-full px-2 py-0.5 hover:bg-white/[0.1] hover:text-[var(--sn-text-primary)] transition cursor-pointer"
+              className="min-h-9 rounded-full px-2.5 py-1 hover:bg-[var(--sn-bg-interactive)] hover:text-[var(--sn-text-primary)] transition cursor-pointer"
             >
               −0,5s
             </button>
@@ -132,7 +132,7 @@ export function LyricsPanel({
               }}
               disabled={lyricsOffsetMs === 0}
               title="Timing zurücksetzen"
-              className="sn-tabular rounded-full px-1.5 py-0.5 text-[10px] font-mono text-[var(--sn-text-primary)] hover:bg-white/[0.1] disabled:opacity-60 transition cursor-pointer"
+              className="sn-tabular min-h-9 rounded-full px-2 py-1 text-[10px] font-mono text-[var(--sn-text-primary)] hover:bg-[var(--sn-bg-interactive)] disabled:opacity-60 transition cursor-pointer"
             >
               {formattedOffsetLabel}
             </button>
@@ -143,7 +143,7 @@ export function LyricsPanel({
               }}
               aria-label="Songtext 0,5 Sekunden früher"
               title="Songtext 0,5s vorziehen"
-              className="rounded-full px-2 py-0.5 hover:bg-white/[0.1] hover:text-[var(--sn-text-primary)] transition cursor-pointer"
+              className="min-h-9 rounded-full px-2.5 py-1 hover:bg-[var(--sn-bg-interactive)] hover:text-[var(--sn-text-primary)] transition cursor-pointer"
             >
               +0,5s
             </button>
@@ -154,7 +154,7 @@ export function LyricsPanel({
           type="button"
           disabled={isLoadingLyrics}
           onClick={onRefreshLyrics}
-          className="sn-topbar-dock inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] transition cursor-pointer disabled:opacity-40"
+          className="sn-topbar-dock inline-flex items-center gap-1.5 min-h-9 rounded-full px-3 py-1.5 text-xs font-semibold text-[var(--sn-text-secondary)] hover:bg-[var(--sn-bg-interactive)] hover:text-[var(--sn-text-primary)] transition cursor-pointer disabled:opacity-40"
         >
           <RefreshIcon
             className={`w-3.5 h-3.5 ${isLoadingLyrics ? 'animate-spin' : ''}`}
@@ -239,7 +239,7 @@ export function LyricsPanel({
                     userInteractedRef.current = false;
                     onSeekToSeconds(lineSec);
                   }}
-                  className={`sn-lyric-line block w-full py-1 text-left cursor-pointer focus-visible:outline-none ${depthClass}`}
+                  className={`sn-lyric-line block w-full rounded-xl px-2 -mx-2 py-1 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 ${depthClass}`}
                 >
                   {isInstrumentalGap ? (
                     <span
@@ -294,8 +294,8 @@ export function LyricsPanel({
               Kein Songtext verfügbar
             </p>
             <p className="text-sm text-[var(--sn-text-muted)] max-w-sm mx-auto">
-              Für „{trackTitle}“ wurden weder eingebettete Lyrics noch eine
-              .lrc-Datei oder ein LRCLIB-Eintrag gefunden.
+              Für „{trackTitle}“ wurden weder ein eingebetteter Songtext noch
+              eine .lrc-Datei oder ein LRCLIB-Eintrag gefunden.
             </p>
           </div>
         )}

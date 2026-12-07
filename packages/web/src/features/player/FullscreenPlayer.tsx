@@ -620,7 +620,7 @@ export function FullscreenPlayer({
             type="button"
             aria-label="Vollbild minimieren"
             onClick={onClose}
-            className="sn-topbar-dock inline-flex items-center justify-center sm:gap-1.5 min-h-10 min-w-10 sm:px-3.5 sm:py-2 rounded-full hover:bg-white/[0.12] active:scale-95 text-xs font-semibold text-[var(--sn-text-primary)] transition-all cursor-pointer shrink-0"
+            className="sn-topbar-dock inline-flex items-center justify-center sm:gap-1.5 min-h-10 min-w-10 sm:px-3.5 sm:py-2 rounded-full hover:bg-[var(--sn-bg-interactive)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 active:scale-95 text-xs font-semibold text-[var(--sn-text-primary)] transition-all cursor-pointer shrink-0"
           >
             <ChevronDownIcon className="w-5 h-5 text-[var(--sn-text-primary)]" />
             <span className="hidden sm:inline">Minimieren</span>
@@ -716,7 +716,7 @@ export function FullscreenPlayer({
                 {currentItem.track.title}
               </p>
               <p className="text-[11px] text-[var(--sn-text-muted)] truncate">
-                {currentItem.artistCredit ?? 'Künstler'}
+                {currentItem.artistCredit ?? 'Unbekannter Künstler'}
               </p>
             </div>
           </button>
@@ -902,7 +902,7 @@ export function FullscreenPlayer({
                     stage.hasSidePanel
                       ? 'w-64 h-64 xl:w-80 xl:h-80'
                       : 'w-[min(68vw,17.25rem)] h-[min(68vw,17.25rem)] sm:w-80 sm:h-80 lg:w-[22rem] lg:h-[22rem]'
-                  } rounded-[22px] sm:rounded-[26px] overflow-hidden shadow-[0_24px_70px_rgba(0,0,0,0.52)] ring-1 ring-white/15 transition-transform duration-500 ease-out ${
+                  } rounded-[22px] sm:rounded-[26px] overflow-hidden shadow-[0_24px_70px_rgba(0,0,0,0.52)] ring-1 ring-[var(--sn-border-strong)] transition-transform duration-500 ease-out ${
                     stageViewMode === 'cover' && !isPlaying
                       ? 'scale-[0.94]'
                       : 'scale-100'
@@ -959,7 +959,7 @@ export function FullscreenPlayer({
                     }}
                     aria-label={`Bühnendarstellung wechseln (aktuell: ${stageViewLabel})`}
                     title={`Darstellung: ${stageViewLabel} — tippen zum Wechseln`}
-                    className="absolute bottom-3 right-3 z-20 inline-flex items-center gap-1.5 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md border border-white/15 px-2.5 py-1 text-[11px] font-medium text-white/90 transition cursor-pointer"
+                    className="absolute bottom-3 right-3 z-20 inline-flex items-center gap-1.5 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md border border-white/15 min-h-9 px-3 py-1.5 text-xs font-medium text-white/90 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-focus-ring)]"
                   >
                     <DiscIcon className="w-3.5 h-3.5 text-brand" />
                     <span>{stageViewLabel}</span>
@@ -974,7 +974,7 @@ export function FullscreenPlayer({
                     {currentItem.track.title}
                   </h2>
                   <p className="text-sm sm:text-base font-medium text-[var(--sn-text-secondary)] truncate mt-0.5">
-                    {currentItem.artistCredit ?? 'Künstler'}
+                    {currentItem.artistCredit ?? 'Unbekannter Künstler'}
                   </p>
                 </div>
 
@@ -989,7 +989,7 @@ export function FullscreenPlayer({
                   onClick={() => {
                     onToggleFavoriteTrack(currentItem.track.id);
                   }}
-                  className={`min-h-11 min-w-11 rounded-full transition shrink-0 flex items-center justify-center cursor-pointer ${
+                  className={`min-h-11 min-w-11 rounded-full transition shrink-0 flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-focus-ring)] ${
                     isCurrentStarred
                       ? 'bg-brand text-[var(--sn-accent-contrast)] shadow-lg shadow-brand/30'
                       : 'sn-topbar-dock text-[var(--sn-text-muted)] hover:text-[var(--sn-text-primary)]'
@@ -1031,7 +1031,7 @@ export function FullscreenPlayer({
                   type="button"
                   aria-label={isPlaying ? 'Pause' : 'Wiedergabe'}
                   onClick={onTogglePlayPause}
-                  className="w-16 h-16 rounded-full bg-[var(--sn-text-primary)] text-[var(--sn-bg-canvas)] hover:scale-105 active:scale-95 transition flex items-center justify-center shadow-2xl cursor-pointer"
+                  className="w-16 h-16 rounded-full bg-[var(--sn-text-primary)] text-[var(--sn-bg-canvas)] hover:scale-105 active:scale-95 transition flex items-center justify-center shadow-2xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-focus-ring)]"
                 >
                   {isPlaying ? (
                     <PauseIcon className="w-7 h-7" />
@@ -1084,6 +1084,11 @@ export function FullscreenPlayer({
                     max={100}
                     step={1}
                     value={isMuted ? 0 : volumePercent}
+                    style={
+                      {
+                        '--sn-slider-pct': `${String(isMuted ? 0 : volumePercent)}%`,
+                      } as CSSProperties
+                    }
                     onChange={(e) => {
                       onSetVolumePercent(Number(e.target.value));
                     }}
@@ -1165,7 +1170,7 @@ export function FullscreenPlayer({
         )}
       </div>
 
-      {/* Bottom Action Dock: Lyrics · Warteschlange · Klang & EQ */}
+      {/* Bottom Action Dock: Songtext · Warteschlange · Klang & EQ */}
       <footer
         className="relative z-10 shrink-0 px-3 sm:px-8 pt-2 sm:py-3 border-t border-[var(--sn-border-subtle)] bg-[color-mix(in_srgb,var(--sn-bg-canvas)_55%,transparent)] backdrop-blur-xl"
         style={{
@@ -1179,14 +1184,14 @@ export function FullscreenPlayer({
             onClick={() => {
               togglePanelTab('lyrics');
             }}
-            className={`inline-flex items-center justify-center gap-1.5 min-h-11 min-w-0 rounded-2xl px-2 sm:px-3 text-[11px] sm:text-xs font-semibold transition cursor-pointer overflow-hidden ${
+            className={`inline-flex items-center justify-center gap-1.5 min-h-11 min-w-0 rounded-2xl px-2 sm:px-3 text-[11px] sm:text-xs font-semibold transition cursor-pointer overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-focus-ring)] ${
               sheetTab === 'lyrics'
                 ? 'bg-brand text-[var(--sn-accent-contrast)] shadow-md shadow-brand/25'
-                : 'bg-white/[0.06] text-[var(--sn-text-secondary)] hover:bg-white/[0.11] hover:text-[var(--sn-text-primary)]'
+                : 'bg-[var(--sn-bg-interactive)] border border-[var(--sn-border-subtle)] text-[var(--sn-text-secondary)] hover:bg-[var(--sn-bg-elevated)] hover:text-[var(--sn-text-primary)]'
             }`}
           >
             <MusicNoteIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-            <span className="truncate">Lyrics</span>
+            <span className="truncate">Songtext</span>
           </button>
 
           <button
@@ -1196,17 +1201,23 @@ export function FullscreenPlayer({
             onClick={() => {
               togglePanelTab('queue');
             }}
-            className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 min-h-11 min-w-0 rounded-2xl px-2 sm:px-3 text-[11px] sm:text-xs font-semibold transition cursor-pointer overflow-hidden ${
+            className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 min-h-11 min-w-0 rounded-2xl px-2 sm:px-3 text-[11px] sm:text-xs font-semibold transition cursor-pointer overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-focus-ring)] ${
               sheetTab === 'queue'
                 ? 'bg-brand text-[var(--sn-accent-contrast)] shadow-md shadow-brand/25'
-                : 'bg-white/[0.06] text-[var(--sn-text-secondary)] hover:bg-white/[0.11] hover:text-[var(--sn-text-primary)]'
+                : 'bg-[var(--sn-bg-interactive)] border border-[var(--sn-border-subtle)] text-[var(--sn-text-secondary)] hover:bg-[var(--sn-bg-elevated)] hover:text-[var(--sn-text-primary)]'
             }`}
           >
             <QueueListIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-            <span className="sm:hidden truncate">Liste</span>
+            <span className="sm:hidden truncate">Nächste</span>
             <span className="hidden sm:inline truncate">Warteschlange</span>
             {queue.items.length > 0 ? (
-              <span className="sn-tabular rounded-full bg-black/20 px-1.5 py-0.5 text-[10px] leading-none opacity-90 shrink-0">
+              <span
+                className={`sn-tabular rounded-full px-1.5 py-0.5 text-[10px] leading-none opacity-90 shrink-0 ${
+                  sheetTab === 'queue'
+                    ? 'bg-black/20 text-[var(--sn-accent-contrast)]'
+                    : 'bg-[var(--sn-bg-surface)] text-studio-muted'
+                }`}
+              >
                 {String(queue.items.length)}
               </span>
             ) : null}
@@ -1218,12 +1229,12 @@ export function FullscreenPlayer({
             onClick={() => {
               togglePanelTab('effects');
             }}
-            className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 min-h-11 min-w-0 rounded-2xl px-2 sm:px-3 text-[11px] sm:text-xs font-semibold transition cursor-pointer overflow-hidden ${
+            className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 min-h-11 min-w-0 rounded-2xl px-2 sm:px-3 text-[11px] sm:text-xs font-semibold transition cursor-pointer overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-focus-ring)] ${
               sheetTab === 'effects'
                 ? 'bg-brand text-[var(--sn-accent-contrast)] shadow-md shadow-brand/25'
                 : activeEffectBadge
                   ? 'bg-brand/15 text-brand border border-brand/35 hover:bg-brand/25'
-                  : 'bg-white/[0.06] text-[var(--sn-text-secondary)] hover:bg-white/[0.11] hover:text-[var(--sn-text-primary)]'
+                  : 'bg-[var(--sn-bg-interactive)] border border-[var(--sn-border-subtle)] text-[var(--sn-text-secondary)] hover:bg-[var(--sn-bg-elevated)] hover:text-[var(--sn-text-primary)]'
             }`}
           >
             <SlidersIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />

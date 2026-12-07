@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import {
   PauseIcon,
   PlayIcon,
@@ -28,12 +29,20 @@ export function DenonHeosRemote({
   onCastRadio,
 }: HardwareRemoteProps) {
   const theme = getHardwareRemoteTheme('denon-heos');
+  const [dragVolume, setDragVolume] = useState<number | null>(null);
+  const isPointerVolumeRangeRef = useRef(false);
   const isPlaying = status?.transportState === 'PLAYING';
-  const volume = status?.volume ?? 52;
+  const volume = dragVolume ?? status?.volume ?? 52;
   const muted = status?.muted ?? false;
   const dbReadout = muted ? 'MUTE' : `${(volume * 0.8 - 80).toFixed(1)} dB`;
   const positionSec = status?.positionSec ?? 0;
   const durationSec = status?.durationSec ?? 0;
+
+  useEffect(() => {
+    if (!isPointerVolumeRangeRef.current) {
+      setDragVolume(null);
+    }
+  }, [status?.volume]);
 
   const displayTitle =
     status?.currentTitle ?? activeSonoraMedia?.title ?? 'HEOS NETWORK';
@@ -47,6 +56,7 @@ export function DenonHeosRemote({
     <section
       data-theme="dark"
       data-testid="remote-skin-denon-heos"
+      className="sn-hardware-chassis"
       style={{
         background: theme.surfaceGradient,
         border: `1px solid ${theme.borderColor}`,
@@ -154,7 +164,7 @@ export function DenonHeosRemote({
           >
             {displayArtist}
           </span>
-          <span>
+          <span className="sn-tabular">
             {formatRemoteTime(positionSec)}
             {durationSec > 0
               ? ` / ${formatRemoteTime(durationSec)}`
@@ -258,8 +268,8 @@ export function DenonHeosRemote({
             disabled={isBusy || isPreviewMode}
             onClick={() => onCommand({ command: 'mute', muted: !muted })}
             style={{
-              width: '38px',
-              height: '38px',
+              width: '44px',
+              height: '44px',
               borderRadius: '10px',
               border: `1px solid ${theme.borderColor}`,
               background: muted ? 'rgba(239,68,68,0.2)' : '#1E1C1B',
@@ -278,12 +288,29 @@ export function DenonHeosRemote({
             max={100}
             value={muted ? 0 : volume}
             disabled={isBusy || isPreviewMode}
-            onChange={(e) =>
-              onCommand({ command: 'volume', volume: Number(e.target.value) })
-            }
-            style={{ flex: 1, accentColor: theme.accent }}
+            onPointerDown={() => {
+              isPointerVolumeRangeRef.current = true;
+            }}
+            onPointerUp={() => {
+              isPointerVolumeRangeRef.current = false;
+              onCommand({ command: 'volume', volume });
+            }}
+            onPointerCancel={() => {
+              isPointerVolumeRangeRef.current = false;
+              setDragVolume(null);
+            }}
+            onChange={(e) => {
+              const nextVal = Number(e.target.value);
+              setDragVolume(nextVal);
+              if (!isPointerVolumeRangeRef.current) {
+                onCommand({ command: 'volume', volume: nextVal });
+              }
+            }}
+            className="sn-glass-range flex-1 cursor-pointer touch-none"
+            style={{ accentColor: theme.accent }}
           />
           <span
+            className="sn-tabular"
             style={{
               fontFamily: theme.displayFont,
               fontSize: '0.8rem',
@@ -305,7 +332,8 @@ export function DenonHeosRemote({
             disabled={isBusy || isPreviewMode}
             onClick={() => onCastTrack(activeSonoraMedia.id)}
             style={{
-              padding: '7px 12px',
+              minHeight: '40px',
+              padding: '8px 14px',
               borderRadius: '8px',
               border: `1px solid ${theme.accent}`,
               background: theme.accentSoft,
@@ -328,7 +356,8 @@ export function DenonHeosRemote({
               display: 'inline-flex',
               alignItems: 'center',
               gap: '6px',
-              padding: '7px 11px',
+              minHeight: '40px',
+              padding: '8px 12px',
               borderRadius: '8px',
               border: `1px solid ${theme.borderColor}`,
               background: '#1D1B1A',

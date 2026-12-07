@@ -22,7 +22,7 @@ export function VinylTurntableStage({
     <div
       role="region"
       aria-label={`Plattenspieler-Ansicht für ${title} — ${isPlaying ? 'Wiedergabe aktiv' : 'pausiert'}`}
-      className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-[28px] border border-[var(--sn-border-strong)] bg-[var(--sn-bg-surface)] p-4 sm:p-5 select-none"
+      className="relative flex h-full w-full items-center justify-center overflow-hidden bg-[var(--sn-bg-surface)] p-4 sm:p-5 select-none"
     >
       {/* Subtle brushed plinth glow */}
       <div
@@ -105,7 +105,7 @@ export function VinylTurntableStage({
       {/* Subtle RPM badge */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute bottom-3 left-4 z-20 rounded-full border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-glass)] px-2.5 py-0.5 text-[10px] font-semibold tracking-wider text-[var(--sn-text-secondary)] backdrop-blur-md"
+        className="pointer-events-none absolute bottom-3 left-3 z-20 rounded-full border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-glass)] px-2.5 py-0.5 text-[10px] font-semibold tracking-wider text-[var(--sn-text-secondary)] backdrop-blur-md"
       >
         33⅓ U/MIN
       </div>

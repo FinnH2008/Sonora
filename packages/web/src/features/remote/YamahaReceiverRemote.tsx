@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import {
   PauseIcon,
   PlayIcon,
@@ -34,11 +35,19 @@ export function YamahaReceiverRemote({
   onCastTrack,
   onCastRadio,
 }: HardwareRemoteProps) {
+  const [dragVolume, setDragVolume] = useState<number | null>(null);
+  const isPointerVolumeRangeRef = useRef(false);
   const isPlaying = status?.transportState === 'PLAYING';
-  const volume = status?.volume ?? 52;
+  const volume = dragVolume ?? status?.volume ?? 52;
   const muted = status?.muted ?? false;
   const positionSec = status?.positionSec ?? 0;
   const durationSec = status?.durationSec ?? 0;
+
+  useEffect(() => {
+    if (!isPointerVolumeRangeRef.current) {
+      setDragVolume(null);
+    }
+  }, [status?.volume]);
 
   const displayTitle =
     status?.currentTitle ?? activeSonoraMedia?.title ?? 'NET · SONORA SERVER';
@@ -206,7 +215,7 @@ export function YamahaReceiverRemote({
           </div>
 
           {/* Brushed-Metal AVR Transport Strip */}
-          <div className="flex items-center justify-center gap-2">
+          <div className="flex flex-wrap items-center justify-center gap-2">
             <button
               type="button"
               disabled={isBusy || isPreviewMode}
@@ -214,7 +223,7 @@ export function YamahaReceiverRemote({
                 onCommand({ command: 'previous' });
               }}
               aria-label="Vorheriger Titel"
-              className="h-10 px-3 rounded border border-white/15 bg-white/[0.04] hover:border-sky-400/60 flex items-center justify-center transition cursor-pointer disabled:opacity-40"
+              className="h-11 px-3.5 rounded border border-white/15 bg-white/[0.04] hover:border-sky-400/60 flex items-center justify-center transition cursor-pointer disabled:opacity-40"
             >
               <SkipBackIcon className="w-4 h-4" />
             </button>
@@ -225,7 +234,7 @@ export function YamahaReceiverRemote({
                 onCommand({ command: 'play' });
               }}
               aria-label="Wiedergabe"
-              className={`h-10 px-4 rounded border flex items-center justify-center transition cursor-pointer disabled:opacity-40 ${
+              className={`h-11 px-4 rounded border flex items-center justify-center transition cursor-pointer disabled:opacity-40 ${
                 isPlaying
                   ? 'border-sky-400 bg-sky-400/20 text-sky-200'
                   : 'border-white/15 bg-white/[0.06] hover:border-sky-400/60'
@@ -240,7 +249,7 @@ export function YamahaReceiverRemote({
                 onCommand({ command: 'pause' });
               }}
               aria-label="Pause"
-              className="h-10 px-3.5 rounded border border-white/15 bg-white/[0.04] hover:border-sky-400/60 flex items-center justify-center transition cursor-pointer disabled:opacity-40"
+              className="h-11 px-3.5 rounded border border-white/15 bg-white/[0.04] hover:border-sky-400/60 flex items-center justify-center transition cursor-pointer disabled:opacity-40"
             >
               <PauseIcon className="w-4 h-4" />
             </button>
@@ -251,7 +260,7 @@ export function YamahaReceiverRemote({
                 onCommand({ command: 'stop' });
               }}
               aria-label="Stopp"
-              className="h-10 px-3 rounded border border-white/15 bg-white/[0.04] hover:border-sky-400/60 flex items-center justify-center transition cursor-pointer disabled:opacity-40"
+              className="h-11 px-3.5 rounded border border-white/15 bg-white/[0.04] hover:border-sky-400/60 flex items-center justify-center transition cursor-pointer disabled:opacity-40"
             >
               <StopIcon className="w-3.5 h-3.5" />
             </button>
@@ -262,7 +271,7 @@ export function YamahaReceiverRemote({
                 onCommand({ command: 'next' });
               }}
               aria-label="Nächster Titel"
-              className="h-10 px-3 rounded border border-white/15 bg-white/[0.04] hover:border-sky-400/60 flex items-center justify-center transition cursor-pointer disabled:opacity-40"
+              className="h-11 px-3.5 rounded border border-white/15 bg-white/[0.04] hover:border-sky-400/60 flex items-center justify-center transition cursor-pointer disabled:opacity-40"
             >
               <SkipForwardIcon className="w-4 h-4" />
             </button>
@@ -273,7 +282,7 @@ export function YamahaReceiverRemote({
                 onCommand({ command: 'mute', muted: !muted });
               }}
               aria-label={muted ? 'Stummschaltung aufheben' : 'Stummschalten'}
-              className={`h-10 px-3 rounded border flex items-center justify-center transition cursor-pointer disabled:opacity-40 ${
+              className={`h-11 px-3.5 rounded border flex items-center justify-center transition cursor-pointer disabled:opacity-40 ${
                 muted
                   ? 'border-rose-400 bg-rose-400/20 text-rose-300'
                   : 'border-white/15 bg-white/[0.04] hover:border-sky-400/60'
@@ -314,10 +323,26 @@ export function YamahaReceiverRemote({
             max={100}
             value={muted ? 0 : volume}
             disabled={isBusy || isPreviewMode}
-            onChange={(e) => {
-              onCommand({ command: 'volume', volume: Number(e.target.value) });
+            onPointerDown={() => {
+              isPointerVolumeRangeRef.current = true;
             }}
-            className="w-full max-w-[12rem] accent-sky-400 cursor-pointer"
+            onPointerUp={() => {
+              isPointerVolumeRangeRef.current = false;
+              onCommand({ command: 'volume', volume });
+            }}
+            onPointerCancel={() => {
+              isPointerVolumeRangeRef.current = false;
+              setDragVolume(null);
+            }}
+            onChange={(e) => {
+              const nextVal = Number(e.target.value);
+              setDragVolume(nextVal);
+              if (!isPointerVolumeRangeRef.current) {
+                onCommand({ command: 'volume', volume: nextVal });
+              }
+            }}
+            className="sn-glass-range w-full max-w-[12rem] cursor-pointer touch-none"
+            style={{ accentColor: '#38bdf8' }}
           />
           <div className="flex items-center gap-2">
             <button
@@ -329,7 +354,7 @@ export function YamahaReceiverRemote({
                   volume: Math.max(0, volume - 3),
                 });
               }}
-              className="rounded border border-white/15 bg-white/[0.04] hover:border-sky-400/60 px-2.5 py-1 text-[11px] font-mono cursor-pointer disabled:opacity-40"
+              className="min-h-10 rounded border border-white/15 bg-white/[0.04] hover:border-sky-400/60 px-3 py-1.5 text-[11px] font-mono cursor-pointer disabled:opacity-40"
             >
               − dB
             </button>
@@ -342,7 +367,7 @@ export function YamahaReceiverRemote({
                   volume: Math.min(100, volume + 3),
                 });
               }}
-              className="rounded border border-white/15 bg-white/[0.04] hover:border-sky-400/60 px-2.5 py-1 text-[11px] font-mono cursor-pointer disabled:opacity-40"
+              className="min-h-10 rounded border border-white/15 bg-white/[0.04] hover:border-sky-400/60 px-3 py-1.5 text-[11px] font-mono cursor-pointer disabled:opacity-40"
             >
               + dB
             </button>

@@ -1,13 +1,20 @@
-import type {
-  UpnpCommandRequest,
-  UpnpRendererDevice,
-  UpnpRendererProfile,
+import {
+  type UpnpCommandRequest,
+  type UpnpRendererDevice,
+  type UpnpRendererProfile,
+  ValidationError,
 } from '@sonora/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { sonoraApi } from '../../client.js';
 import { RefreshIcon } from '../../components/StudioIcons.js';
-import { Button, Tabs, useToast } from '../../design-system/components.js';
+import {
+  Button,
+  FormAlert,
+  StatusBadge,
+  Tabs,
+  useToast,
+} from '../../design-system/components.js';
 import { usePlayer } from '../../player/PlayerContext.js';
 import { DenonHeosRemote } from './DenonHeosRemote.js';
 import { DevialetPhantomRemote } from './DevialetPhantomRemote.js';
@@ -242,7 +249,7 @@ export function UpnpRemoteView() {
     queryKey: ['upnp', 'status', selectedRenderer?.id ?? 'none'],
     queryFn: () => {
       if (!selectedRenderer) {
-        throw new Error('No renderer selected');
+        throw new ValidationError('Kein UPnP-Wiedergabegerät ausgewählt');
       }
       return sonoraApi.getUpnpRendererStatus(selectedRenderer.id);
     },
@@ -252,7 +259,9 @@ export function UpnpRemoteView() {
 
   const commandMutation = useMutation({
     mutationFn: (cmd: UpnpCommandRequest) => {
-      if (!selectedRenderer) throw new Error('Kein Gerät ausgewählt');
+      if (!selectedRenderer) {
+        throw new ValidationError('Kein Gerät ausgewählt');
+      }
       return sonoraApi.sendUpnpRendererCommand(selectedRenderer.id, cmd);
     },
     onSuccess: (nextStatus) => {
@@ -273,7 +282,9 @@ export function UpnpRemoteView() {
 
   const castMutation = useMutation({
     mutationFn: (payload: { trackId?: string; radioStationId?: string }) => {
-      if (!selectedRenderer) throw new Error('Kein Gerät ausgewählt');
+      if (!selectedRenderer) {
+        throw new ValidationError('Kein Gerät ausgewählt');
+      }
       return sonoraApi.castToUpnpRenderer(selectedRenderer.id, {
         ...payload,
         autoPlay: true,
@@ -343,7 +354,17 @@ export function UpnpRemoteView() {
     <div className="space-y-6">
       <div className="sn-hairline-b pb-3.5 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="sn-title-lg">UPnP-Fernbedienung</h1>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="sn-title-lg">UPnP-Fernbedienung</h1>
+            <StatusBadge
+              tone={renderers.length > 0 ? 'success' : 'neutral'}
+              dot
+            >
+              {renderers.length > 0
+                ? `${String(renderers.length)} Gerät${renderers.length === 1 ? '' : 'e'} erkannt`
+                : 'Vorschau-Modus'}
+            </StatusBadge>
+          </div>
           <p className="sn-text-secondary text-xs mt-0.5">
             Erkennt Devialet Phantom, Teufel Radio, Yamaha Receiver, WiiM, Denon
             HEOS &amp; Sonos im LAN und passt die Oberfläche automatisch an
@@ -417,13 +438,10 @@ export function UpnpRemoteView() {
           })}
         </div>
       ) : (
-        <div className="sn-surface rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs sn-text-secondary">
-          <span>
-            Noch kein aktives UPnP-Gerät im LAN gefunden — du siehst unten die
-            interaktive Design-Vorschau. Klicke auf „Geräte suchen“, sobald dein
-            Phantom, Teufel, Yamaha, WiiM, Denon oder Sonos eingeschaltet ist.
-          </span>
-        </div>
+        <FormAlert
+          tone="info"
+          message="Noch kein aktives UPnP-Gerät im LAN gefunden — du siehst unten die interaktive Design-Vorschau. Klicke auf „Geräte suchen“, sobald dein Phantom, Teufel, Yamaha, WiiM, Denon oder Sonos eingeschaltet ist."
+        />
       )}
 
       {/* Design / Hardware Profile Switcher */}

@@ -5,6 +5,7 @@ import {
   PlayIcon,
   SkipBackIcon,
   SkipForwardIcon,
+  StopIcon,
   WaveIcon,
 } from '../../components/StudioIcons.js';
 import { Cover } from '../../design-system/components.js';
@@ -203,11 +204,33 @@ export function HardwareBrandPlayerStage({
 
           <div
             data-no-sheet-swipe="true"
+            role="slider"
+            tabIndex={0}
+            aria-label="Devialet Lautstärkering"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={effectiveVol}
+            aria-valuetext={`${String(effectiveVol)} Prozent`}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                onSetVolumePercent(Math.min(100, effectiveVol + 2));
+              } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+                e.preventDefault();
+                onSetVolumePercent(Math.max(0, effectiveVol - 2));
+              } else if (e.key === 'PageUp') {
+                e.preventDefault();
+                onSetVolumePercent(Math.min(100, effectiveVol + 10));
+              } else if (e.key === 'PageDown') {
+                e.preventDefault();
+                onSetVolumePercent(Math.max(0, effectiveVol - 10));
+              }
+            }}
             onPointerDown={handleRingDown}
             onPointerMove={handleRingMove}
             onPointerUp={handleRingUp}
             onPointerCancel={handleRingCancel}
-            className="relative w-[224px] h-[224px] sm:w-[252px] sm:h-[252px] lg:w-[280px] lg:h-[280px] shrink-0 flex items-center justify-center touch-none select-none cursor-grab active:cursor-grabbing"
+            className="relative w-[224px] h-[224px] sm:w-[252px] sm:h-[252px] lg:w-[280px] lg:h-[280px] shrink-0 flex items-center justify-center rounded-full touch-none select-none cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d4af37]"
           >
             {isPlaying ? (
               <div
@@ -275,7 +298,7 @@ export function HardwareBrandPlayerStage({
             <button
               type="button"
               onClick={() => onSetVolumePercent(Math.max(0, effectiveVol - 5))}
-              className="w-8 h-8 rounded-full text-xs font-semibold active:scale-90 transition cursor-pointer"
+              className="min-h-11 min-w-11 w-11 h-11 rounded-full text-sm font-semibold active:scale-90 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d4af37]"
               style={{
                 border: '1px solid rgba(212,175,55,0.3)',
                 color: '#d4af37',
@@ -287,7 +310,7 @@ export function HardwareBrandPlayerStage({
             <button
               type="button"
               onClick={onToggleMute}
-              className="text-[11px] uppercase tracking-[0.2em] tabular-nums min-w-[116px] text-center cursor-pointer"
+              className="min-h-11 px-3 rounded-full text-[11px] uppercase tracking-[0.2em] tabular-nums min-w-[116px] text-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d4af37]"
               style={{ color: '#d4af37' }}
             >
               {isMuted ? 'STUMM' : `PEGEL · ${String(effectiveVol)} %`}
@@ -297,7 +320,7 @@ export function HardwareBrandPlayerStage({
               onClick={() =>
                 onSetVolumePercent(Math.min(100, effectiveVol + 5))
               }
-              className="w-8 h-8 rounded-full text-xs font-semibold active:scale-90 transition cursor-pointer"
+              className="min-h-11 min-w-11 w-11 h-11 rounded-full text-sm font-semibold active:scale-90 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d4af37]"
               style={{
                 border: '1px solid rgba(212,175,55,0.3)',
                 color: '#d4af37',
@@ -332,7 +355,7 @@ export function HardwareBrandPlayerStage({
               <button
                 type="button"
                 onClick={onToggleFavorite}
-                className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 active:scale-90 transition cursor-pointer"
+                className="min-h-10 min-w-10 w-10 h-10 rounded-full flex items-center justify-center shrink-0 active:scale-90 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d4af37]"
                 style={{
                   border: '1px solid rgba(212,175,55,0.3)',
                   color: isFavorite ? '#d4af37' : 'rgba(235,224,204,0.5)',
@@ -714,13 +737,7 @@ export function HardwareBrandPlayerStage({
                 }}
                 aria-label="Stopp"
               >
-                <svg
-                  className="w-4 h-4"
-                  viewBox="0 0 24 24"
-                  fill="currentColor"
-                >
-                  <rect x="6" y="6" width="12" height="12" rx="1.5" />
-                </svg>
+                <StopIcon className="w-4 h-4" />
               </button>
               <button
                 type="button"
@@ -894,11 +911,34 @@ export function HardwareBrandPlayerStage({
             </div>
             <div
               data-no-sheet-swipe="true"
+              role="slider"
+              tabIndex={0}
+              aria-label="Teufel Lautstärkeregler"
+              aria-orientation="vertical"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={effectiveVol}
+              aria-valuetext={`${String(effectiveVol)} Prozent`}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowUp' || e.key === 'ArrowRight') {
+                  e.preventDefault();
+                  onSetVolumePercent(Math.min(100, effectiveVol + 2));
+                } else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') {
+                  e.preventDefault();
+                  onSetVolumePercent(Math.max(0, effectiveVol - 2));
+                } else if (e.key === 'PageUp') {
+                  e.preventDefault();
+                  onSetVolumePercent(Math.min(100, effectiveVol + 10));
+                } else if (e.key === 'PageDown') {
+                  e.preventDefault();
+                  onSetVolumePercent(Math.max(0, effectiveVol - 10));
+                }
+              }}
               onPointerDown={handlePillarDown}
               onPointerMove={handlePillarMove}
               onPointerUp={handlePillarUp}
               onPointerCancel={handlePillarCancel}
-              className="flex-1 w-full my-2 flex flex-col justify-between gap-[3px] cursor-ns-resize touch-none select-none py-0.5 min-h-[11rem]"
+              className="flex-1 w-full my-2 flex flex-col justify-between gap-[3px] cursor-ns-resize touch-none select-none py-0.5 min-h-[11rem] rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e30613]"
               title="Hoch/runter ziehen für Lautstärke"
             >
               {Array.from({ length: ledSegments }).map((_, i) => {

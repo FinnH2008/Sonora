@@ -1,3 +1,4 @@
+import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import {
   PauseIcon,
   PlayIcon,
@@ -8,9 +9,31 @@ import {
   VolumeMutedIcon,
   VolumeOnIcon,
 } from '../../components/StudioIcons.js';
-import { Button, Cover, IconButton } from '../../design-system/components.js';
+import {
+  Button,
+  Cover,
+  IconButton,
+  StatusBadge,
+} from '../../design-system/components.js';
 import { resolveArtworkTintFromString } from '../../design-system/theme.js';
 import { formatRemoteTime, type HardwareRemoteProps } from './types.js';
+
+function translateTransportStateDe(state: string | undefined): string {
+  switch (state) {
+    case 'PLAYING':
+      return 'Wiedergabe aktiv';
+    case 'PAUSED_PLAYBACK':
+      return 'Pausiert';
+    case 'STOPPED':
+      return 'Gestoppt';
+    case 'TRANSITIONING':
+      return 'Verbinde…';
+    case 'NO_MEDIA_PRESENT':
+      return 'Kein Medium';
+    default:
+      return state ?? 'Bereit';
+  }
+}
 
 /**
  * Clean Sonora Studio Deck remote UI for generic UPnP/DLNA MediaRenderers
@@ -27,11 +50,19 @@ export function GenericHiFiRemote({
   onCastTrack,
   onCastRadio,
 }: HardwareRemoteProps) {
+  const [dragVolume, setDragVolume] = useState<number | null>(null);
+  const isPointerVolumeRangeRef = useRef(false);
   const isPlaying = status?.transportState === 'PLAYING';
-  const volume = status?.volume ?? 50;
+  const volume = dragVolume ?? status?.volume ?? 50;
   const muted = status?.muted ?? false;
   const positionSec = status?.positionSec ?? 0;
   const durationSec = status?.durationSec ?? 0;
+
+  useEffect(() => {
+    if (!isPointerVolumeRangeRef.current) {
+      setDragVolume(null);
+    }
+  }, [status?.volume]);
 
   const displayTitle =
     status?.currentTitle ?? activeSonoraMedia?.title ?? 'Bereit für Wiedergabe';
@@ -59,11 +90,9 @@ export function GenericHiFiRemote({
             {device.ipAddress}
           </p>
         </div>
-        <span className="sn-chip">
-          {isPlaying
-            ? 'Wiedergabe aktiv'
-            : (status?.transportState ?? 'Bereit')}
-        </span>
+        <StatusBadge tone={isPlaying ? 'accent' : 'neutral'} dot={isPlaying}>
+          {translateTransportStateDe(status?.transportState)}
+        </StatusBadge>
       </div>
 
       <div className="flex flex-col sm:flex-row items-center gap-5">
@@ -155,10 +184,30 @@ export function GenericHiFiRemote({
           max={100}
           value={muted ? 0 : volume}
           disabled={isBusy || isPreviewMode}
-          onChange={(e) => {
-            onCommand({ command: 'volume', volume: Number(e.target.value) });
+          onPointerDown={() => {
+            isPointerVolumeRangeRef.current = true;
           }}
-          className="sn-slider flex-1"
+          onPointerUp={() => {
+            isPointerVolumeRangeRef.current = false;
+            onCommand({ command: 'volume', volume });
+          }}
+          onPointerCancel={() => {
+            isPointerVolumeRangeRef.current = false;
+            setDragVolume(null);
+          }}
+          onChange={(e) => {
+            const nextVal = Number(e.target.value);
+            setDragVolume(nextVal);
+            if (!isPointerVolumeRangeRef.current) {
+              onCommand({ command: 'volume', volume: nextVal });
+            }
+          }}
+          style={
+            {
+              '--sn-slider-pct': `${String(muted ? 0 : volume)}%`,
+            } as CSSProperties
+          }
+          className="sn-slider flex-1 touch-none"
         />
         <span className="text-xs font-medium sn-tabular sn-text-muted w-10 text-right">
           {muted ? '0%' : `${String(volume)}%`}
@@ -195,7 +244,7 @@ export function GenericHiFiRemote({
                 onClick={() => {
                   onCastRadio(st.id);
                 }}
-                className="sn-chip cursor-pointer hover:border-brand/50 disabled:opacity-40"
+                className="sn-filter-pill text-xs disabled:opacity-40"
               >
                 <RadioIcon className="w-3 h-3 text-brand" />
                 <span className="truncate max-w-[8rem]">{st.name}</span>

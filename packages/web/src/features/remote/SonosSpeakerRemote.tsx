@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import {
   PauseIcon,
   PlayIcon,
@@ -27,11 +28,19 @@ export function SonosSpeakerRemote({
   onCastRadio,
 }: HardwareRemoteProps) {
   const theme = getHardwareRemoteTheme('sonos-speaker');
+  const [dragVolume, setDragVolume] = useState<number | null>(null);
+  const isPointerVolumeRangeRef = useRef(false);
   const isPlaying = status?.transportState === 'PLAYING';
-  const volume = status?.volume ?? 42;
+  const volume = dragVolume ?? status?.volume ?? 42;
   const muted = status?.muted ?? false;
   const positionSec = status?.positionSec ?? 0;
   const durationSec = status?.durationSec ?? 0;
+
+  useEffect(() => {
+    if (!isPointerVolumeRangeRef.current) {
+      setDragVolume(null);
+    }
+  }, [status?.volume]);
 
   const displayTitle =
     status?.currentTitle ?? activeSonoraMedia?.title ?? 'Bereit im Raum';
@@ -45,6 +54,7 @@ export function SonosSpeakerRemote({
     <section
       data-theme="dark"
       data-testid="remote-skin-sonos-speaker"
+      className="sn-hardware-chassis"
       style={{
         background: theme.surfaceGradient,
         border: `1px solid ${theme.borderColor}`,
@@ -162,6 +172,7 @@ export function SonosSpeakerRemote({
             {displayArtist}
           </div>
           <div
+            className="sn-tabular"
             style={{
               fontSize: '0.74rem',
               color: theme.textMuted,
@@ -262,11 +273,13 @@ export function SonosSpeakerRemote({
             type="button"
             disabled={isBusy || isPreviewMode}
             onClick={() => onCommand({ command: 'mute', muted: !muted })}
+            className="sn-tabular"
             style={{
               display: 'inline-flex',
               alignItems: 'center',
               gap: '6px',
-              padding: '6px 12px',
+              minHeight: '40px',
+              padding: '6px 14px',
               borderRadius: '999px',
               border: `1px solid ${theme.borderColor}`,
               background: 'transparent',
@@ -288,10 +301,26 @@ export function SonosSpeakerRemote({
           max={100}
           value={muted ? 0 : volume}
           disabled={isBusy || isPreviewMode}
-          onChange={(e) =>
-            onCommand({ command: 'volume', volume: Number(e.target.value) })
-          }
-          style={{ width: '100%', accentColor: theme.accent }}
+          onPointerDown={() => {
+            isPointerVolumeRangeRef.current = true;
+          }}
+          onPointerUp={() => {
+            isPointerVolumeRangeRef.current = false;
+            onCommand({ command: 'volume', volume });
+          }}
+          onPointerCancel={() => {
+            isPointerVolumeRangeRef.current = false;
+            setDragVolume(null);
+          }}
+          onChange={(e) => {
+            const nextVal = Number(e.target.value);
+            setDragVolume(nextVal);
+            if (!isPointerVolumeRangeRef.current) {
+              onCommand({ command: 'volume', volume: nextVal });
+            }
+          }}
+          className="sn-glass-range w-full cursor-pointer touch-none"
+          style={{ accentColor: theme.accent }}
         />
       </div>
 
@@ -303,7 +332,8 @@ export function SonosSpeakerRemote({
             disabled={isBusy || isPreviewMode}
             onClick={() => onCastTrack(activeSonoraMedia.id)}
             style={{
-              padding: '8px 14px',
+              minHeight: '40px',
+              padding: '8px 16px',
               borderRadius: '999px',
               border: 'none',
               background: theme.accent,
@@ -326,7 +356,8 @@ export function SonosSpeakerRemote({
               display: 'inline-flex',
               alignItems: 'center',
               gap: '6px',
-              padding: '7px 12px',
+              minHeight: '40px',
+              padding: '8px 14px',
               borderRadius: '999px',
               border: `1px solid ${theme.borderColor}`,
               background: theme.cardBg,
