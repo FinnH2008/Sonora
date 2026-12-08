@@ -3,6 +3,10 @@ import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { sonoraApi } from '../../client.js';
 import {
+  MorphPlayPauseIcon,
+  TiltCoverCard,
+} from '../../components/MotionPrimitives.js';
+import {
   FolderIcon,
   PauseIcon,
   PlayIcon,
@@ -15,7 +19,6 @@ import {
   Cover,
   ErrorState,
   formatTrackHiResBadge,
-  isTrackHiRes,
   List,
   SectionHeader,
   Skeleton,
@@ -56,6 +59,13 @@ function ResumeProgressBar({
       />
     </div>
   );
+}
+
+function getTimeOfDayGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 11) return 'Guten Morgen';
+  if (hour < 18) return 'Guten Tag';
+  return 'Guten Abend';
 }
 
 export function HomeCatalogView(props: CatalogSharedProps) {
@@ -366,14 +376,16 @@ export function HomeCatalogView(props: CatalogSharedProps) {
     <div className="space-y-10">
       {/* Studio Page Header */}
       <div className="sn-hairline-b pb-3.5 flex items-end justify-between gap-4">
-        <h1 className="sn-title-lg">Start</h1>
+        <h1 className="sn-title-lg text-[2rem] sm:text-[2.5rem] font-black tracking-[-0.04em] leading-none">
+          {getTimeOfDayGreeting()}
+        </h1>
         {tracks.length > 0 ? (
           <button
             type="button"
             onClick={() => {
               player.playTrackList(tracks, 0, metaByTrackId);
             }}
-            className="inline-flex min-h-9 items-center gap-2 rounded-full bg-[var(--sn-bg-interactive)] border border-[var(--sn-border-subtle)] px-4 py-1.5 text-xs font-semibold sn-text-primary transition hover:opacity-90 cursor-pointer"
+            className="inline-flex min-h-9 items-center gap-2 rounded-full bg-[var(--sn-bg-interactive)] border border-[var(--sn-border-subtle)] px-4 py-1.5 text-xs font-semibold sn-text-primary transition hover:opacity-90 cursor-pointer shrink-0"
           >
             <PlayIcon className="w-3.5 h-3.5 text-brand" />
             <span>Alle wiedergeben</span>
@@ -394,10 +406,10 @@ export function HomeCatalogView(props: CatalogSharedProps) {
       {heroTrack ? (
         <section
           data-theme="dark"
-          className="sn-hero-editorial sn-force-white relative overflow-hidden rounded-[26px] border border-white/[0.12] bg-[#0e0e14] min-h-[212px] sm:min-h-[252px] flex items-end shadow-[0_24px_56px_-18px_rgba(0,0,0,0.72)]"
+          className="sn-hero-editorial sn-force-white relative overflow-hidden rounded-[26px] border border-white/[0.12] bg-[#0e0e14] min-h-[196px] sm:min-h-[244px] flex items-end shadow-[0_20px_48px_-20px_rgba(0,0,0,0.7)]"
           data-art-tint={heroTint}
         >
-          {/* Blurred Full-Bleed Artwork Backdrop */}
+          {/* Blurred Full-Bleed Artwork Backdrop or Solid Accent Backdrop */}
           {heroTrack.coverArtPath ? (
             <img
               src={sonoraApi.getCoverUrl(
@@ -411,20 +423,24 @@ export function HomeCatalogView(props: CatalogSharedProps) {
           ) : (
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-gradient-to-br from-brand/25 via-[#181822] to-[#0a0a0f]"
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background:
+                  'linear-gradient(135deg, color-mix(in srgb, var(--sn-accent) 26%, #111114) 0%, #111114 68%, #0a0a0d 100%)',
+              }}
             />
           )}
           {/* Editorial Vignette Scrim for Guaranteed Contrast */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-gradient-to-r from-black/84 via-black/58 to-black/36"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-r from-black/80 via-black/52 to-black/30"
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/88 via-black/24 to-black/10"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/84 via-black/22 to-black/10"
           />
 
-          <div className="relative z-10 w-full p-5 sm:p-7 flex flex-col sm:flex-row sm:items-end justify-between gap-5">
+          <div className="relative z-10 w-full p-5 sm:p-7 flex flex-col sm:flex-row sm:items-end justify-between gap-4 sm:gap-5">
             <div className="flex flex-row items-center sm:items-end gap-4 sm:gap-6 min-w-0 flex-1">
               <Cover
                 title={localizeCatalogLabel(
@@ -445,28 +461,14 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                 size="lg"
                 className="w-24 h-24 sm:w-36 sm:h-36 rounded-2xl shadow-[0_20px_48px_rgba(0,0,0,0.65)] ring-1 ring-white/20 shrink-0"
               />
-              <div className="space-y-1.5 sm:space-y-2 min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center rounded-full bg-white/[0.12] backdrop-blur-md border border-white/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.08em] text-white/90">
-                    Heute im Fokus
-                  </span>
+              <div className="space-y-1.5 min-w-0 flex-1">
+                <p className="sn-tabular font-mono text-[11px] font-medium text-white/75 flex flex-wrap items-center gap-x-1.5">
+                  <span>Heute im Fokus</span>
                   {(() => {
                     const badge = formatTrackHiResBadge(heroTrack);
-                    if (!badge) return null;
-                    const hiRes = isTrackHiRes(heroTrack);
-                    return (
-                      <span
-                        className={`inline-flex items-center rounded-full backdrop-blur-md px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.06em] ${
-                          hiRes
-                            ? 'bg-brand/25 border border-brand/45 text-white'
-                            : 'bg-white/[0.1] border border-white/15 text-white/80'
-                        }`}
-                      >
-                        {badge}
-                      </span>
-                    );
+                    return badge ? <span>· {badge}</span> : null;
                   })()}
-                </div>
+                </p>
 
                 <h2 className="text-xl sm:text-[32px] font-extrabold tracking-tight leading-[1.08] text-white line-clamp-2 sm:line-clamp-1 break-words">
                   {heroTrack.title}
@@ -477,26 +479,25 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                   )}{' '}
                   · {localizeCatalogLabel(heroMeta?.albumTitle ?? 'Album')}
                 </p>
-
-                {heroTrack.albumId ? (
-                  <div className="pt-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (heroTrack.albumId) {
-                          props.onSelectAlbum(heroTrack.albumId);
-                        }
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.12] hover:bg-white/[0.2] border border-white/15 backdrop-blur-md px-3.5 py-1.5 text-xs font-semibold text-white transition-all active:scale-95 cursor-pointer"
-                    >
-                      Album öffnen
-                    </button>
-                  </div>
-                ) : null}
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-3 shrink-0">
+            <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 w-full sm:w-auto pt-1 sm:pt-0">
+              {heroTrack.albumId ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (heroTrack.albumId) {
+                      props.onSelectAlbum(heroTrack.albumId);
+                    }
+                  }}
+                  className="inline-flex min-h-11 sm:min-h-10 items-center gap-1.5 rounded-full bg-white/[0.12] hover:bg-white/[0.2] border border-white/15 backdrop-blur-md px-4 py-2 text-xs font-semibold text-white transition-all active:scale-95 cursor-pointer"
+                >
+                  Album öffnen
+                </button>
+              ) : (
+                <span />
+              )}
               <button
                 type="button"
                 aria-label={
@@ -520,13 +521,13 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                     player.playTrack(heroTrack, heroMeta);
                   }
                 }}
-                className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-brand hover:bg-brand-hover text-white flex items-center justify-center shadow-[0_14px_34px_rgba(250,36,60,0.48)] hover:scale-105 active:scale-95 transition-all cursor-pointer"
+                className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[var(--sn-accent)] hover:bg-[var(--sn-accent-hover)] text-[var(--sn-accent-contrast)] flex items-center justify-center shadow-lg hover:scale-105 active:scale-95 transition-all cursor-pointer"
               >
-                {isHeroPlaying ? (
-                  <PauseIcon className="w-6 h-6 shrink-0" />
-                ) : (
-                  <PlayIcon className="w-6 h-6 ml-0.5 shrink-0" />
-                )}
+                <MorphPlayPauseIcon
+                  isPlaying={isHeroPlaying}
+                  className="w-6 h-6"
+                  playOffsetClassName="ml-0.5"
+                />
               </button>
             </div>
           </div>
@@ -709,7 +710,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                   }}
                   className="sn-card-enter sn-card-interactive sn-cover-card group"
                 >
-                  <div className="sn-cover-frame w-full bg-studio-elevated">
+                  <TiltCoverCard className="sn-cover-frame w-full bg-studio-elevated">
                     <button
                       type="button"
                       onClick={() => {
@@ -733,7 +734,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                         }
                         tint={tint}
                         size="fill"
-                        className="rounded-none transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                        className="rounded-none"
                       />
                     </button>
                     <button
@@ -747,7 +748,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                     >
                       <PlayIcon className="w-4 h-4 ml-0.5" />
                     </button>
-                  </div>
+                  </TiltCoverCard>
                   <button
                     type="button"
                     onClick={() => {
@@ -772,10 +773,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
       {/* SECTION 3: STIMMUNGS-STATIONEN (Discovery Mood Hubs) */}
       {moodHubs.length > 0 ? (
         <section className="space-y-4">
-          <SectionHeader
-            eyebrow="Audio-DNA Kuratierung"
-            title="Stimmungs-Stationen"
-          />
+          <SectionHeader title="Stimmungs-Stationen" />
           <div className="sn-grid-tiles">
             {moodHubs.map((hub) => {
               const tint = resolveArtworkTintFromString(hub.label);
@@ -824,7 +822,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
       {/* SECTION 4: DEKADEN-ZEITREISE */}
       {decades.length > 0 ? (
         <section className="space-y-4">
-          <SectionHeader eyebrow="Ära-Radio" title="Dekaden-Zeitreise" />
+          <SectionHeader title="Dekaden-Zeitreise" />
           <div className="sn-grid-compact">
             {decades.map((dec) => {
               const isBusy = activeDecadeLoading === dec.decade;
@@ -863,7 +861,6 @@ export function HomeCatalogView(props: CatalogSharedProps) {
       {forgottenGems.length > 0 ? (
         <section className="space-y-4">
           <SectionHeader
-            eyebrow="Wiederentdecken"
             title="Vergessene Schätze"
             actionLabel="Alle abspielen"
             onAction={() => {
@@ -886,7 +883,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                   }}
                   className="sn-card-interactive sn-cover-card group text-left cursor-pointer"
                 >
-                  <div className="sn-cover-frame w-full bg-studio-elevated">
+                  <TiltCoverCard className="sn-cover-frame w-full bg-studio-elevated">
                     <Cover
                       title={gem.title}
                       subtitle={meta?.artistCredit}
@@ -897,7 +894,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                       }
                       tint={tint}
                       size="fill"
-                      className="rounded-none transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                      className="rounded-none"
                     />
                     <span
                       aria-hidden="true"
@@ -905,7 +902,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                     >
                       <PlayIcon className="w-4 h-4 ml-0.5" />
                     </span>
-                  </div>
+                  </TiltCoverCard>
                   <div className="min-w-0">
                     <h3 className="sn-text-primary font-medium text-[14px] leading-snug truncate">
                       {gem.title}
@@ -927,7 +924,6 @@ export function HomeCatalogView(props: CatalogSharedProps) {
       {curatedCollections.length > 0 ? (
         <section className="space-y-4">
           <SectionHeader
-            eyebrow="Redaktionell"
             title="Sammlungen"
             actionLabel={
               props.onOpenCollections ? 'Alle Sammlungen' : undefined

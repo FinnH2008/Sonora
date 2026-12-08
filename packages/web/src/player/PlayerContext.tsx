@@ -14,6 +14,7 @@ import {
   type Track,
   type TrackLyrics,
 } from '@sonora/core';
+import { AnimatePresence } from 'motion/react';
 import {
   createContext,
   type ReactNode,
@@ -3079,79 +3080,82 @@ export function PlayerProvider({
           onToggleMute={toggleMute}
         />
 
-        {isPlayerSheetOpen && currentItem && !activeRadioStation ? (
-          <FullscreenPlayer
-            open={isPlayerSheetOpen}
-            onClose={() => {
-              setPlayerSheetOpen(false);
-            }}
-            sheetTab={sheetTab}
-            onChangeSheetTab={setSheetTab}
-            onOpenSignalPath={() => {
-              setSignalPathOpen(true);
-            }}
-            currentItem={currentItem}
-            nextItem={nextItem}
-            queue={queue}
-            isPlaying={isPlaying}
-            positionSec={positionSec}
-            durationSec={durationSec}
-            volumePercent={volumePercent}
-            isMuted={isMuted}
-            streamFormat={streamFormat}
-            artworkTint={artworkTint}
-            coverPalette={coverPalette}
-            isCurrentStarred={isCurrentStarred}
-            crossfadeSeconds={crossfadeSeconds}
-            sleepTimerMode={sleepTimerMode}
-            sleepTimerRemainingSec={sleepTimerRemainingSec}
-            trackLyrics={trackLyrics}
-            isLoadingLyrics={isLoadingLyrics}
-            activeLyricIndex={activeLyricIndex}
-            activeLyricLineRef={activeLyricLineRef}
-            lyricsOffsetMs={lyricsOffsetMs}
-            onAdjustLyricsOffset={adjustLyricsOffset}
-            activePreset={activePreset}
-            activeCustomPresetId={activeCustomPresetId}
-            customPresets={customPresets}
-            effectIntensityPercent={effectIntensityPercent}
-            isEffectBypassed={isEffectBypassed}
-            resolvedEffectSpec={resolvedEffectSpec}
-            platformCaps={platformCaps}
-            sampleSpectrumBars={sampleSpectrumBars}
-            sampleWaveformData={sampleWaveformData}
-            tenBandEq={tenBandEq}
-            onSetTenBandEq={setTenBandEq}
-            onApplyTenBandEqPreset={applyTenBandEqPreset}
-            onToggleFavoriteTrack={onToggleFavoriteTrack}
-            onTogglePlayPause={togglePlayPause}
-            onNextTrack={nextTrack}
-            onPrevTrack={prevTrack}
-            onToggleShuffle={toggleShuffle}
-            onCycleRepeat={cycleRepeat}
-            onSeekToSeconds={seekToSeconds}
-            onSetVolumePercent={setVolumePercent}
-            onToggleMute={toggleMute}
-            onRefreshLyrics={() => {
-              loadCurrentTrackLyrics(currentItem.track.id, true);
-            }}
-            onSelectQueueIndex={selectQueueIndex}
-            onMoveQueueItem={moveInQueue}
-            onRemoveQueueItem={removeFromQueue}
-            onClearQueue={clearQueue}
-            onSelectBuiltInPreset={selectBuiltInPreset}
-            onSelectCustomPreset={selectCustomPreset}
-            onUpdatePresetParameter={updatePresetParameter}
-            onNudgeEqNode={nudgeEqNode}
-            onApplyEqStageNorm={applyEqStageNorm}
-            onResetPresetParameters={resetPresetParameters}
-            onSetEffectIntensityPercent={setEffectIntensityPercent}
-            onToggleEffectBypass={toggleEffectBypass}
-            onCreateCustomPreset={handleSaveCustomPreset}
-            onUpdateCustomPreset={handleUpdateCustomPreset}
-            onDeleteCustomPreset={handleDeleteCustomPreset}
-          />
-        ) : null}
+        <AnimatePresence>
+          {isPlayerSheetOpen && currentItem && !activeRadioStation ? (
+            <FullscreenPlayer
+              key="fullscreen-player"
+              open={isPlayerSheetOpen}
+              onClose={() => {
+                setPlayerSheetOpen(false);
+              }}
+              sheetTab={sheetTab}
+              onChangeSheetTab={setSheetTab}
+              onOpenSignalPath={() => {
+                setSignalPathOpen(true);
+              }}
+              currentItem={currentItem}
+              nextItem={nextItem}
+              queue={queue}
+              isPlaying={isPlaying}
+              positionSec={positionSec}
+              durationSec={durationSec}
+              volumePercent={volumePercent}
+              isMuted={isMuted}
+              streamFormat={streamFormat}
+              artworkTint={artworkTint}
+              coverPalette={coverPalette}
+              isCurrentStarred={isCurrentStarred}
+              crossfadeSeconds={crossfadeSeconds}
+              sleepTimerMode={sleepTimerMode}
+              sleepTimerRemainingSec={sleepTimerRemainingSec}
+              trackLyrics={trackLyrics}
+              isLoadingLyrics={isLoadingLyrics}
+              activeLyricIndex={activeLyricIndex}
+              activeLyricLineRef={activeLyricLineRef}
+              lyricsOffsetMs={lyricsOffsetMs}
+              onAdjustLyricsOffset={adjustLyricsOffset}
+              activePreset={activePreset}
+              activeCustomPresetId={activeCustomPresetId}
+              customPresets={customPresets}
+              effectIntensityPercent={effectIntensityPercent}
+              isEffectBypassed={isEffectBypassed}
+              resolvedEffectSpec={resolvedEffectSpec}
+              platformCaps={platformCaps}
+              sampleSpectrumBars={sampleSpectrumBars}
+              sampleWaveformData={sampleWaveformData}
+              tenBandEq={tenBandEq}
+              onSetTenBandEq={setTenBandEq}
+              onApplyTenBandEqPreset={applyTenBandEqPreset}
+              onToggleFavoriteTrack={onToggleFavoriteTrack}
+              onTogglePlayPause={togglePlayPause}
+              onNextTrack={nextTrack}
+              onPrevTrack={prevTrack}
+              onToggleShuffle={toggleShuffle}
+              onCycleRepeat={cycleRepeat}
+              onSeekToSeconds={seekToSeconds}
+              onSetVolumePercent={setVolumePercent}
+              onToggleMute={toggleMute}
+              onRefreshLyrics={() => {
+                loadCurrentTrackLyrics(currentItem.track.id, true);
+              }}
+              onSelectQueueIndex={selectQueueIndex}
+              onMoveQueueItem={moveInQueue}
+              onRemoveQueueItem={removeFromQueue}
+              onClearQueue={clearQueue}
+              onSelectBuiltInPreset={selectBuiltInPreset}
+              onSelectCustomPreset={selectCustomPreset}
+              onUpdatePresetParameter={updatePresetParameter}
+              onNudgeEqNode={nudgeEqNode}
+              onApplyEqStageNorm={applyEqStageNorm}
+              onResetPresetParameters={resetPresetParameters}
+              onSetEffectIntensityPercent={setEffectIntensityPercent}
+              onToggleEffectBypass={toggleEffectBypass}
+              onCreateCustomPreset={handleSaveCustomPreset}
+              onUpdateCustomPreset={handleUpdateCustomPreset}
+              onDeleteCustomPreset={handleDeleteCustomPreset}
+            />
+          ) : null}
+        </AnimatePresence>
 
         <SignalPathPopover
           open={isSignalPathOpen}

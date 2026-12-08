@@ -2059,4 +2059,48 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(css).toContain('var(--sn-user-accent, #fa243c)');
     expect(css).toContain('@property --color-brand');
   });
+
+  it('renders geometric editorial covers, morphing transport icons, and 3D tilt glare cards', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { Cover } = await import('../design-system/components.js');
+    const { MorphPlayPauseIcon, TiltCoverCard } =
+      await import('../components/MotionPrimitives.js');
+
+    const coverHtml = renderToStaticMarkup(
+      createElement(Cover, {
+        title: 'Mitternacht',
+        subtitle: 'Nova Reyes',
+        size: 'fill',
+      }),
+    );
+    expect(coverHtml).toContain('sn-cover-fallback');
+    expect(coverHtml).not.toContain('<radialGradient');
+
+    const playHtml = renderToStaticMarkup(
+      createElement(MorphPlayPauseIcon, { isPlaying: false }),
+    );
+    const pauseHtml = renderToStaticMarkup(
+      createElement(MorphPlayPauseIcon, { isPlaying: true }),
+    );
+    expect(playHtml).toContain('<svg');
+    expect(pauseHtml).toContain('<svg');
+    expect(playHtml).not.toEqual(pauseHtml);
+
+    const tiltHtml = renderToStaticMarkup(
+      createElement(TiltCoverCard, {
+        children: createElement('span', null, 'Sleeve'),
+      }),
+    );
+    expect(tiltHtml).toContain('sn-tilt-card');
+    expect(tiltHtml).toContain('sn-tilt-glint');
+    expect(tiltHtml).toContain('Sleeve');
+
+    const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
+    expect(css).toContain('.sn-tilt-card');
+    expect(css).toContain('.sn-heart-burst');
+    expect(css).toContain('.sn-mini-enter');
+    expect(css).toContain('.eq-bar-4');
+  });
 });

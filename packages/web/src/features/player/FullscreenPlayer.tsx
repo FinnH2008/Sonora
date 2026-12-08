@@ -6,6 +6,12 @@ import {
   type TrackLyrics,
 } from '@sonora/core';
 import {
+  AnimatePresence,
+  motion,
+  type MotionStyle,
+  useReducedMotion,
+} from 'motion/react';
+import {
   type CSSProperties,
   type RefObject,
   type TouchEvent,
@@ -14,6 +20,7 @@ import {
   useState,
 } from 'react';
 import { sonoraApi } from '../../client.js';
+import { MorphPlayPauseIcon } from '../../components/MotionPrimitives.js';
 import {
   clampElasticOffset,
   resolveSwipeAxis,
@@ -28,8 +35,6 @@ import {
   HeartIcon,
   MoonIcon,
   MusicNoteIcon,
-  PauseIcon,
-  PlayIcon,
   QueueListIcon,
   RepeatIcon,
   ShuffleIcon,
@@ -295,6 +300,8 @@ export function FullscreenPlayer({
     };
   }, []);
 
+  const prefersReducedMotion = useReducedMotion();
+  const [trackDirection, setTrackDirection] = useState<1 | -1>(1);
   const [sheetPullY, setSheetPullY] = useState(0);
   const [coverSwipeX, setCoverSwipeX] = useState(0);
   const [showHeartBurst, setShowHeartBurst] = useState(false);
@@ -326,6 +333,15 @@ export function FullscreenPlayer({
 
   if (!open) return null;
 
+  const handlePrevTrack = () => {
+    setTrackDirection(-1);
+    onPrevTrack();
+  };
+  const handleNextTrack = () => {
+    setTrackDirection(1);
+    onNextTrack();
+  };
+
   const stage = resolveFullscreenStageLayout(sheetTab);
   const isHiResPlaying =
     isPlaying && streamFormat === 'raw' && isTrackHiRes(currentItem.track);
@@ -356,7 +372,7 @@ export function FullscreenPlayer({
 
   const beatDurationSec = '0.526';
 
-  const dynamicMeshStyle: CSSProperties = {
+  const dynamicMeshStyle: MotionStyle = {
     ...(coverPalette?.fromCanvas
       ? {
           '--sn-mesh-1': coverPalette.mesh1Hex,
@@ -367,7 +383,7 @@ export function FullscreenPlayer({
         }
       : {}),
     '--sn-beat-dur': `${beatDurationSec}s`,
-  } as CSSProperties;
+  } as MotionStyle;
 
   const nextStageViewMode: ArtworkStageViewMode =
     stageViewMode === 'cover'
@@ -515,9 +531,9 @@ export function FullscreenPlayer({
       if (shouldTriggerSwipe(state.dx, elapsed, 48)) {
         triggerHapticFeedback(12);
         if (state.dx < 0) {
-          onNextTrack();
+          handleNextTrack();
         } else {
-          onPrevTrack();
+          handlePrevTrack();
         }
       }
     } else if (state.axis === 'vertical') {
@@ -541,18 +557,8 @@ export function FullscreenPlayer({
     setSheetPullY(0);
   };
 
-  const sheetContainerStyle: CSSProperties =
-    sheetPullY > 0
-      ? {
-          ...dynamicMeshStyle,
-          transform: `translate3d(0, ${String(sheetPullY)}px, 0)`,
-          opacity: Math.max(0.6, 1 - sheetPullY / 420),
-          transition: 'none',
-        }
-      : dynamicMeshStyle;
-
   return (
-    <div
+    <motion.div
       ref={dialogRef}
       role="dialog"
       aria-modal="true"
@@ -564,8 +570,37 @@ export function FullscreenPlayer({
       onTouchMove={handleSheetTouchMove}
       onTouchEnd={handleSheetTouchEnd}
       onTouchCancel={handleSheetTouchCancel}
-      style={sheetContainerStyle}
-      className="sn-fullscreen-enter sn-fullscreen-shell fixed inset-0 z-[70] flex flex-col overflow-hidden focus:outline-none"
+      style={dynamicMeshStyle}
+      initial={
+        prefersReducedMotion
+          ? { opacity: 0 }
+          : { opacity: 0, y: '8%', scale: 0.96, borderRadius: 32 }
+      }
+      animate={
+        prefersReducedMotion
+          ? { opacity: 1 }
+          : sheetPullY > 0
+            ? {
+                opacity: Math.max(0.6, 1 - sheetPullY / 420),
+                y: sheetPullY,
+                scale: Math.max(0.94, 1 - sheetPullY / 2400),
+                borderRadius: 24,
+              }
+            : { opacity: 1, y: 0, scale: 1, borderRadius: 0 }
+      }
+      exit={
+        prefersReducedMotion
+          ? { opacity: 0 }
+          : { opacity: 0, y: '10%', scale: 0.95, borderRadius: 32 }
+      }
+      transition={
+        sheetPullY > 0
+          ? { duration: 0 }
+          : prefersReducedMotion
+            ? { duration: 0.15 }
+            : { type: 'spring', stiffness: 320, damping: 32, mass: 0.85 }
+      }
+      className="sn-fullscreen-shell fixed inset-0 z-[70] flex flex-col overflow-hidden focus:outline-none"
     >
       {/* Cover-Adaptive Beat-Pulsing 3-Orb Ambient Mesh Backdrop */}
       <div
@@ -721,7 +756,7 @@ export function FullscreenPlayer({
             </div>
           </button>
           <div className="flex items-center gap-1 shrink-0">
-            <IconButton label="Vorheriger Titel" onClick={onPrevTrack}>
+            <IconButton label="Vorheriger Titel" onClick={handlePrevTrack}>
               <SkipBackIcon className="w-5 h-5" />
             </IconButton>
             <button
@@ -730,13 +765,13 @@ export function FullscreenPlayer({
               onClick={onTogglePlayPause}
               className="min-h-10 min-w-10 rounded-full bg-[var(--sn-text-primary)] text-[var(--sn-bg-canvas)] flex items-center justify-center shadow cursor-pointer"
             >
-              {isPlaying ? (
-                <PauseIcon className="w-4 h-4" />
-              ) : (
-                <PlayIcon className="w-4 h-4 ml-0.5" />
-              )}
+              <MorphPlayPauseIcon
+                isPlaying={isPlaying}
+                className="w-4 h-4"
+                playOffsetClassName="ml-0.5"
+              />
             </button>
-            <IconButton label="Nächster Titel" onClick={onNextTrack}>
+            <IconButton label="Nächster Titel" onClick={handleNextTrack}>
               <SkipForwardIcon className="w-5 h-5" />
             </IconButton>
           </div>
@@ -848,14 +883,14 @@ export function FullscreenPlayer({
               if (isUpnpActivelyCasting) {
                 void upnpCast.sendCommand({ command: 'previous' });
               } else {
-                onPrevTrack();
+                handlePrevTrack();
               }
             }}
             onNext={() => {
               if (isUpnpActivelyCasting) {
                 void upnpCast.sendCommand({ command: 'next' });
               } else {
-                onNextTrack();
+                handleNextTrack();
               }
             }}
             onStop={() => {
@@ -911,46 +946,96 @@ export function FullscreenPlayer({
                   {showHeartBurst ? (
                     <div
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-black/20 animate-pulse"
+                      className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-black/20"
                     >
+                      <span className="sn-heart-ring absolute w-24 h-24 rounded-full border-2 border-[var(--sn-accent)]" />
                       <HeartIcon
                         filled
-                        className="w-16 h-16 text-brand drop-shadow-[0_8px_24px_rgba(250,36,60,0.65)]"
+                        className="sn-heart-burst relative w-16 h-16 text-brand drop-shadow-[0_8px_20px_rgba(0,0,0,0.45)]"
                       />
                     </div>
                   ) : null}
-                  {stageViewMode === 'cover' ? (
-                    <Cover
-                      title={currentItem.track.title}
-                      subtitle={
-                        currentItem.artistCredit ?? 'Unbekannter Künstler'
+
+                  <AnimatePresence
+                    mode="popLayout"
+                    initial={false}
+                    custom={trackDirection}
+                  >
+                    <motion.div
+                      key={`${stageViewMode}-${currentItem.track.id}`}
+                      custom={trackDirection}
+                      variants={
+                        prefersReducedMotion
+                          ? {
+                              enter: { opacity: 0 },
+                              center: { opacity: 1 },
+                              exit: { opacity: 0 },
+                            }
+                          : {
+                              enter: (dir: number) => ({
+                                opacity: 0,
+                                x: dir * 56,
+                                rotate: dir * 2.5,
+                                scale: 0.94,
+                              }),
+                              center: { opacity: 1, x: 0, rotate: 0, scale: 1 },
+                              exit: (dir: number) => ({
+                                opacity: 0,
+                                x: -dir * 56,
+                                rotate: -dir * 2.5,
+                                scale: 0.94,
+                              }),
+                            }
                       }
-                      src={coverSrc512}
-                      tint={artworkTint}
-                      size="fill"
-                      className="border-0 rounded-none"
-                    />
-                  ) : stageViewMode === 'turntable' ? (
-                    <VinylTurntableStage
-                      title={currentItem.track.title}
-                      subtitle={
-                        currentItem.artistCredit ?? 'Unbekannter Künstler'
+                      initial="enter"
+                      animate="center"
+                      exit="exit"
+                      transition={
+                        prefersReducedMotion
+                          ? { duration: 0.15 }
+                          : {
+                              type: 'spring',
+                              stiffness: 340,
+                              damping: 30,
+                              mass: 0.85,
+                            }
                       }
-                      coverSrc={coverSrc512}
-                      tint={artworkTint}
-                      isPlaying={isPlaying}
-                      accentHex={coverPalette?.accentHex}
-                    />
-                  ) : (
-                    <SpectrumCanvas
-                      isPlaying={isPlaying}
-                      title={currentItem.track.title}
-                      sampleSpectrumBars={sampleSpectrumBars}
-                      sampleWaveformData={sampleWaveformData}
-                      accentHex={coverPalette?.mesh1Hex}
-                      secondaryHex={coverPalette?.mesh2Hex}
-                    />
-                  )}
+                      className="w-full h-full"
+                    >
+                      {stageViewMode === 'cover' ? (
+                        <Cover
+                          title={currentItem.track.title}
+                          subtitle={
+                            currentItem.artistCredit ?? 'Unbekannter Künstler'
+                          }
+                          src={coverSrc512}
+                          tint={artworkTint}
+                          size="fill"
+                          className="border-0 rounded-none"
+                        />
+                      ) : stageViewMode === 'turntable' ? (
+                        <VinylTurntableStage
+                          title={currentItem.track.title}
+                          subtitle={
+                            currentItem.artistCredit ?? 'Unbekannter Künstler'
+                          }
+                          coverSrc={coverSrc512}
+                          tint={artworkTint}
+                          isPlaying={isPlaying}
+                          accentHex={coverPalette?.accentHex}
+                        />
+                      ) : (
+                        <SpectrumCanvas
+                          isPlaying={isPlaying}
+                          title={currentItem.track.title}
+                          sampleSpectrumBars={sampleSpectrumBars}
+                          sampleWaveformData={sampleWaveformData}
+                          accentHex={coverPalette?.mesh1Hex}
+                          secondaryHex={coverPalette?.mesh2Hex}
+                        />
+                      )}
+                    </motion.div>
+                  </AnimatePresence>
 
                   <button
                     type="button"
@@ -969,13 +1054,31 @@ export function FullscreenPlayer({
 
               {/* Track Identity & Favorite */}
               <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <h2 className="text-xl sm:text-2xl font-bold text-[var(--sn-text-primary)] tracking-tight truncate">
-                    {currentItem.track.title}
-                  </h2>
-                  <p className="text-sm sm:text-base font-medium text-[var(--sn-text-secondary)] truncate mt-0.5">
-                    {currentItem.artistCredit ?? 'Unbekannter Künstler'}
-                  </p>
+                <div className="min-w-0 flex-1 overflow-hidden">
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.div
+                      key={currentItem.track.id}
+                      initial={
+                        prefersReducedMotion
+                          ? { opacity: 0 }
+                          : { opacity: 0, y: 10 }
+                      }
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={
+                        prefersReducedMotion
+                          ? { opacity: 0 }
+                          : { opacity: 0, y: -8 }
+                      }
+                      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                    >
+                      <h2 className="text-xl sm:text-2xl font-bold text-[var(--sn-text-primary)] tracking-tight truncate">
+                        {currentItem.track.title}
+                      </h2>
+                      <p className="text-sm sm:text-base font-medium text-[var(--sn-text-secondary)] truncate mt-0.5">
+                        {currentItem.artistCredit ?? 'Unbekannter Künstler'}
+                      </p>
+                    </motion.div>
+                  </AnimatePresence>
                 </div>
 
                 <button
@@ -995,7 +1098,10 @@ export function FullscreenPlayer({
                       : 'sn-topbar-dock text-[var(--sn-text-muted)] hover:text-[var(--sn-text-primary)]'
                   }`}
                 >
-                  <HeartIcon filled={isCurrentStarred} className="w-5 h-5" />
+                  <HeartIcon
+                    filled={isCurrentStarred}
+                    className={`w-5 h-5 ${isCurrentStarred ? 'sn-heart-pop' : ''}`}
+                  />
                 </button>
               </div>
 
@@ -1023,24 +1129,30 @@ export function FullscreenPlayer({
                   <ShuffleIcon className="w-5 h-5" />
                 </IconButton>
 
-                <IconButton label="Vorheriger Titel" onClick={onPrevTrack}>
+                <IconButton label="Vorheriger Titel" onClick={handlePrevTrack}>
                   <SkipBackIcon className="w-7 h-7 sm:w-8 sm:h-8" />
                 </IconButton>
 
-                <button
+                <motion.button
                   type="button"
                   aria-label={isPlaying ? 'Pause' : 'Wiedergabe'}
                   onClick={onTogglePlayPause}
-                  className="w-16 h-16 rounded-full bg-[var(--sn-text-primary)] text-[var(--sn-bg-canvas)] hover:scale-105 active:scale-95 transition flex items-center justify-center shadow-2xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-focus-ring)]"
+                  {...(prefersReducedMotion
+                    ? {}
+                    : {
+                        whileHover: { scale: 1.06 },
+                        whileTap: { scale: 0.91 },
+                      })}
+                  className="w-16 h-16 rounded-full bg-[var(--sn-text-primary)] text-[var(--sn-bg-canvas)] transition-colors flex items-center justify-center shadow-2xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-focus-ring)]"
                 >
-                  {isPlaying ? (
-                    <PauseIcon className="w-7 h-7" />
-                  ) : (
-                    <PlayIcon className="w-7 h-7 ml-0.5" />
-                  )}
-                </button>
+                  <MorphPlayPauseIcon
+                    isPlaying={isPlaying}
+                    className="w-7 h-7"
+                    playOffsetClassName="ml-0.5"
+                  />
+                </motion.button>
 
-                <IconButton label="Nächster Titel" onClick={onNextTrack}>
+                <IconButton label="Nächster Titel" onClick={handleNextTrack}>
                   <SkipForwardIcon className="w-7 h-7 sm:w-8 sm:h-8" />
                 </IconButton>
 
@@ -1102,70 +1214,93 @@ export function FullscreenPlayer({
             </div>
 
             {/* RIGHT STAGE: Contextual Side Panel */}
-            {stage.hasSidePanel ? (
-              <div
-                key={stage.activePanel}
-                className={`sn-page-enter w-full lg:col-span-7 ${
-                  stage.activePanel === 'lyrics'
-                    ? 'relative flex flex-col max-h-[calc(100dvh-10.5rem)]'
-                    : 'sn-fullscreen-panel p-4 sm:p-6 max-h-[calc(100dvh-10.5rem)] overflow-y-auto'
-                }`}
-              >
-                {stage.activePanel === 'lyrics' ? (
-                  <LyricsPanel
-                    trackId={currentItem.track.id}
-                    trackTitle={currentItem.track.title}
-                    trackLyrics={trackLyrics}
-                    isLoadingLyrics={isLoadingLyrics}
-                    activeLyricIndex={activeLyricIndex}
-                    activeLyricLineRef={activeLyricLineRef}
-                    lyricsOffsetMs={lyricsOffsetMs}
-                    onAdjustLyricsOffset={onAdjustLyricsOffset}
-                    onRefreshLyrics={onRefreshLyrics}
-                    onSeekToSeconds={onSeekToSeconds}
-                  />
-                ) : stage.activePanel === 'queue' ? (
-                  <QueuePanel
-                    queue={queue}
-                    nextItem={nextItem}
-                    crossfadeSeconds={crossfadeSeconds}
-                    onSelectIndex={onSelectQueueIndex}
-                    onMoveItem={onMoveQueueItem}
-                    onRemoveItem={onRemoveQueueItem}
-                    onClearQueue={onClearQueue}
-                    onToggleShuffle={onToggleShuffle}
-                    onCycleRepeat={onCycleRepeat}
-                  />
-                ) : (
-                  <EffectsStudioPanel
-                    trackId={currentItem.track.id}
-                    isPlaying={isPlaying}
-                    activePreset={activePreset}
-                    activeCustomPresetId={activeCustomPresetId}
-                    customPresets={customPresets}
-                    effectIntensityPercent={effectIntensityPercent}
-                    isEffectBypassed={isEffectBypassed}
-                    resolvedEffectSpec={resolvedEffectSpec}
-                    platformCaps={platformCaps}
-                    sampleSpectrumBars={sampleSpectrumBars}
-                    tenBandEq={tenBandEq}
-                    onSetTenBandEq={onSetTenBandEq}
-                    onApplyTenBandEqPreset={onApplyTenBandEqPreset}
-                    onSelectBuiltInPreset={onSelectBuiltInPreset}
-                    onSelectCustomPreset={onSelectCustomPreset}
-                    onUpdatePresetParameter={onUpdatePresetParameter}
-                    onNudgeEqNode={onNudgeEqNode}
-                    onApplyEqStageNorm={onApplyEqStageNorm}
-                    onResetPresetParameters={onResetPresetParameters}
-                    onSetEffectIntensityPercent={onSetEffectIntensityPercent}
-                    onToggleEffectBypass={onToggleEffectBypass}
-                    onCreateCustomPreset={onCreateCustomPreset}
-                    onUpdateCustomPreset={onUpdateCustomPreset}
-                    onDeleteCustomPreset={onDeleteCustomPreset}
-                  />
-                )}
-              </div>
-            ) : null}
+            <AnimatePresence mode="wait">
+              {stage.hasSidePanel ? (
+                <motion.div
+                  key={stage.activePanel}
+                  initial={
+                    prefersReducedMotion
+                      ? { opacity: 0 }
+                      : { opacity: 0, x: 20, scale: 0.98 }
+                  }
+                  animate={{ opacity: 1, x: 0, scale: 1 }}
+                  exit={
+                    prefersReducedMotion
+                      ? { opacity: 0 }
+                      : { opacity: 0, x: -12, scale: 0.98 }
+                  }
+                  transition={
+                    prefersReducedMotion
+                      ? { duration: 0.14 }
+                      : {
+                          type: 'spring',
+                          stiffness: 360,
+                          damping: 32,
+                          mass: 0.8,
+                        }
+                  }
+                  className={`w-full lg:col-span-7 ${
+                    stage.activePanel === 'lyrics'
+                      ? 'relative flex flex-col max-h-[calc(100dvh-10.5rem)]'
+                      : 'sn-fullscreen-panel p-4 sm:p-6 max-h-[calc(100dvh-10.5rem)] overflow-y-auto'
+                  }`}
+                >
+                  {stage.activePanel === 'lyrics' ? (
+                    <LyricsPanel
+                      trackId={currentItem.track.id}
+                      trackTitle={currentItem.track.title}
+                      trackLyrics={trackLyrics}
+                      isLoadingLyrics={isLoadingLyrics}
+                      activeLyricIndex={activeLyricIndex}
+                      activeLyricLineRef={activeLyricLineRef}
+                      lyricsOffsetMs={lyricsOffsetMs}
+                      onAdjustLyricsOffset={onAdjustLyricsOffset}
+                      onRefreshLyrics={onRefreshLyrics}
+                      onSeekToSeconds={onSeekToSeconds}
+                    />
+                  ) : stage.activePanel === 'queue' ? (
+                    <QueuePanel
+                      queue={queue}
+                      nextItem={nextItem}
+                      crossfadeSeconds={crossfadeSeconds}
+                      onSelectIndex={onSelectQueueIndex}
+                      onMoveItem={onMoveQueueItem}
+                      onRemoveItem={onRemoveQueueItem}
+                      onClearQueue={onClearQueue}
+                      onToggleShuffle={onToggleShuffle}
+                      onCycleRepeat={onCycleRepeat}
+                    />
+                  ) : (
+                    <EffectsStudioPanel
+                      trackId={currentItem.track.id}
+                      isPlaying={isPlaying}
+                      activePreset={activePreset}
+                      activeCustomPresetId={activeCustomPresetId}
+                      customPresets={customPresets}
+                      effectIntensityPercent={effectIntensityPercent}
+                      isEffectBypassed={isEffectBypassed}
+                      resolvedEffectSpec={resolvedEffectSpec}
+                      platformCaps={platformCaps}
+                      sampleSpectrumBars={sampleSpectrumBars}
+                      tenBandEq={tenBandEq}
+                      onSetTenBandEq={onSetTenBandEq}
+                      onApplyTenBandEqPreset={onApplyTenBandEqPreset}
+                      onSelectBuiltInPreset={onSelectBuiltInPreset}
+                      onSelectCustomPreset={onSelectCustomPreset}
+                      onUpdatePresetParameter={onUpdatePresetParameter}
+                      onNudgeEqNode={onNudgeEqNode}
+                      onApplyEqStageNorm={onApplyEqStageNorm}
+                      onResetPresetParameters={onResetPresetParameters}
+                      onSetEffectIntensityPercent={onSetEffectIntensityPercent}
+                      onToggleEffectBypass={onToggleEffectBypass}
+                      onCreateCustomPreset={onCreateCustomPreset}
+                      onUpdateCustomPreset={onUpdateCustomPreset}
+                      onDeleteCustomPreset={onDeleteCustomPreset}
+                    />
+                  )}
+                </motion.div>
+              ) : null}
+            </AnimatePresence>
           </div>
         )}
       </div>
@@ -1242,6 +1377,6 @@ export function FullscreenPlayer({
           </button>
         </div>
       </footer>
-    </div>
+    </motion.div>
   );
 }

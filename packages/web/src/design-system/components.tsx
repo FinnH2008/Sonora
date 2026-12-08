@@ -378,67 +378,53 @@ export interface CoverProps {
   className?: string | undefined;
 }
 
-const EDITORIAL_PALETTES: ReadonlyArray<{
-  baseStart: string;
-  baseEnd: string;
-  orb1: string;
-  orb2: string;
-  orb3: string;
+const EDITORIAL_PRINT_PALETTES: ReadonlyArray<{
+  bg: string;
+  surface: string;
   accent: string;
+  ink: string;
 }> = [
   {
-    // Apple Music Crimson & Electric Violet
-    baseStart: '#180614',
-    baseEnd: '#090712',
-    orb1: '#fa243c',
-    orb2: '#9333ea',
-    orb3: '#f59e0b',
-    accent: '#ff8da1',
+    // Terracotta & Espresso
+    bg: '#24130d',
+    surface: '#9a3412',
+    accent: '#fed7aa',
+    ink: 'rgba(254, 215, 170, 0.24)',
   },
   {
-    // Spatial Cobalt & Cyan Glow
-    baseStart: '#071326',
-    baseEnd: '#060a14',
-    orb1: '#2563eb',
-    orb2: '#06b6d4',
-    orb3: '#6366f1',
-    accent: '#93c5fd',
+    // Cobalt & Paper
+    bg: '#0f1b33',
+    surface: '#1d4ed8',
+    accent: '#dbeafe',
+    ink: 'rgba(219, 234, 254, 0.24)',
   },
   {
-    // Nordic Aurora Emerald & Deep Teal
-    baseStart: '#061f1a',
-    baseEnd: '#060d10',
-    orb1: '#10b981',
-    orb2: '#0ea5e9',
-    orb3: '#a855f7',
-    accent: '#6ee7b7',
+    // Pine & Sage
+    bg: '#0d211d',
+    surface: '#0f766e',
+    accent: '#ccfbf1',
+    ink: 'rgba(204, 251, 241, 0.24)',
   },
   {
-    // Sunset Coral, Rose & Indigo
-    baseStart: '#230b14',
-    baseEnd: '#0c0816',
-    orb1: '#f43f5e',
-    orb2: '#fb923c',
-    orb3: '#4f46e5',
-    accent: '#fda4af',
+    // Ochre & Charcoal
+    bg: '#1c1711',
+    surface: '#b45309',
+    accent: '#fef3c7',
+    ink: 'rgba(254, 243, 199, 0.24)',
   },
   {
-    // Midnight Indigo & Rose Quartz
-    baseStart: '#110d24',
-    baseEnd: '#080711',
-    orb1: '#6366f1',
-    orb2: '#ec4899',
-    orb3: '#38bdf8',
-    accent: '#c7d2fe',
+    // Carmine & Slate
+    bg: '#1e1018',
+    surface: '#be123c',
+    accent: '#ffe4e6',
+    ink: 'rgba(255, 228, 230, 0.24)',
   },
   {
-    // Warm Analog Gold & Ruby
-    baseStart: '#241208',
-    baseEnd: '#0d090a',
-    orb1: '#f59e0b',
-    orb2: '#e11d48',
-    orb3: '#8b5cf6',
-    accent: '#fde68a',
+    // Violet & Sand
+    bg: '#171226',
+    surface: '#6d28d9',
+    accent: '#ede9fe',
+    ink: 'rgba(237, 233, 254, 0.24)',
   },
 ];
 
@@ -459,7 +445,6 @@ export const Cover = memo(function Cover({
   src,
   className = '',
 }: CoverProps) {
-  const uid = useId().replace(/:/g, '');
   const displayTitle =
     title.trim().toLowerCase() === 'unknown album'
       ? 'Unbekanntes Album'
@@ -486,20 +471,17 @@ export const Cover = memo(function Cover({
   const seed = computeTitleHash(
     `${displayTitle}:${displaySubtitle ?? ''}:${tint}`,
   );
-  const palette = EDITORIAL_PALETTES[seed % EDITORIAL_PALETTES.length] ?? {
-    baseStart: '#140b18',
-    baseEnd: '#09090b',
-    orb1: '#fa243c',
-    orb2: '#7c3aed',
-    orb3: '#f59e0b',
-    accent: '#fda4af',
+  const palette = EDITORIAL_PRINT_PALETTES[
+    seed % EDITORIAL_PRINT_PALETTES.length
+  ] ?? {
+    bg: '#1e1018',
+    surface: '#be123c',
+    accent: '#ffe4e6',
+    ink: 'rgba(255, 228, 230, 0.24)',
   };
-  const orb1X = 22 + (seed % 56);
-  const orb1Y = 18 + ((seed >> 3) % 48);
-  const orb2X = 35 + ((seed >> 6) % 58);
-  const orb2Y = 42 + ((seed >> 9) % 48);
-  const orb3X = 18 + ((seed >> 12) % 64);
-  const orb3Y = 58 + ((seed >> 15) % 34);
+  const variant = (seed >>> 4) % 6;
+  const initialChar = (displayTitle.trim()[0] ?? 'S').toUpperCase();
+  const catalogIndex = String(1 + (seed % 98)).padStart(2, '0');
   const isCircular = className.includes('rounded-full');
   const showEditorialText =
     !isCircular && (size === 'lg' || size === 'xl' || size === 'fill');
@@ -541,69 +523,210 @@ export const Cover = memo(function Cover({
             aria-hidden="true"
             preserveAspectRatio="xMidYMid slice"
           >
-            <defs>
-              <linearGradient
-                id={`bg-${uid}`}
-                x1="0%"
-                y1="0%"
-                x2="100%"
-                y2="100%"
-              >
-                <stop offset="0%" stopColor={palette.baseStart} />
-                <stop offset="100%" stopColor={palette.baseEnd} />
-              </linearGradient>
-              <radialGradient id={`o1-${uid}`} cx="50%" cy="50%" r="55%">
-                <stop offset="0%" stopColor={palette.orb1} stopOpacity="0.82" />
-                <stop offset="100%" stopColor={palette.orb1} stopOpacity="0" />
-              </radialGradient>
-              <radialGradient id={`o2-${uid}`} cx="50%" cy="50%" r="55%">
-                <stop offset="0%" stopColor={palette.orb2} stopOpacity="0.72" />
-                <stop offset="100%" stopColor={palette.orb2} stopOpacity="0" />
-              </radialGradient>
-              <radialGradient id={`o3-${uid}`} cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stopColor={palette.orb3} stopOpacity="0.55" />
-                <stop offset="100%" stopColor={palette.orb3} stopOpacity="0" />
-              </radialGradient>
-            </defs>
-            <rect width="120" height="120" fill={`url(#bg-${uid})`} />
-            <circle cx={orb1X} cy={orb1Y} r="58" fill={`url(#o1-${uid})`} />
-            <circle cx={orb2X} cy={orb2Y} r="52" fill={`url(#o2-${uid})`} />
-            <circle cx={orb3X} cy={orb3Y} r="46" fill={`url(#o3-${uid})`} />
-            {/* Subtle Apple Music Editorial Glass Arc */}
-            <path
-              d={`M -10 ${String(65 + (seed % 25))} Q 60 ${String(25 + (seed % 30))} 130 ${String(75 - (seed % 20))}`}
-              fill="none"
-              stroke="rgba(255,255,255,0.16)"
-              strokeWidth="1.2"
-            />
-            <circle
-              cx={92 - (seed % 28)}
-              cy={28 + (seed % 22)}
-              r={14 + (seed % 10)}
-              fill="rgba(255,255,255,0.06)"
-              stroke="rgba(255,255,255,0.14)"
-              strokeWidth="0.75"
-            />
+            <rect width="120" height="120" fill={palette.bg} />
+            {variant === 0 ? (
+              <>
+                <polygon
+                  points="0,0 120,0 120,74 0,42"
+                  fill={palette.surface}
+                />
+                <line
+                  x1="0"
+                  y1="42"
+                  x2="120"
+                  y2="74"
+                  stroke={palette.ink}
+                  strokeWidth="1.2"
+                />
+                <line
+                  x1="78"
+                  y1="0"
+                  x2="78"
+                  y2="120"
+                  stroke={palette.ink}
+                  strokeWidth="0.75"
+                />
+              </>
+            ) : variant === 1 ? (
+              <>
+                <rect
+                  x="0"
+                  y="0"
+                  width="64"
+                  height="120"
+                  fill={palette.surface}
+                  fillOpacity="0.45"
+                />
+                <circle
+                  cx="108"
+                  cy="24"
+                  r="34"
+                  fill="none"
+                  stroke={palette.ink}
+                  strokeWidth="1.4"
+                />
+                <circle
+                  cx="108"
+                  cy="24"
+                  r="52"
+                  fill="none"
+                  stroke={palette.ink}
+                  strokeWidth="1.2"
+                />
+                <circle
+                  cx="108"
+                  cy="24"
+                  r="72"
+                  fill="none"
+                  stroke={palette.ink}
+                  strokeWidth="0.9"
+                />
+              </>
+            ) : variant === 2 ? (
+              <>
+                <rect
+                  x="0"
+                  y="0"
+                  width="120"
+                  height="52"
+                  fill={palette.surface}
+                  fillOpacity="0.55"
+                />
+                <text
+                  x="96"
+                  y="84"
+                  textAnchor="middle"
+                  fill={palette.accent}
+                  fillOpacity="0.2"
+                  fontSize="106"
+                  fontWeight="800"
+                >
+                  {initialChar}
+                </text>
+                <line
+                  x1="0"
+                  y1="52"
+                  x2="120"
+                  y2="52"
+                  stroke={palette.ink}
+                  strokeWidth="1"
+                />
+              </>
+            ) : variant === 3 ? (
+              <>
+                <rect
+                  x="16"
+                  y="24"
+                  width="14"
+                  height="54"
+                  rx="2"
+                  fill={palette.surface}
+                />
+                <rect
+                  x="36"
+                  y="14"
+                  width="14"
+                  height="64"
+                  rx="2"
+                  fill={palette.surface}
+                  fillOpacity="0.82"
+                />
+                <rect
+                  x="56"
+                  y="32"
+                  width="14"
+                  height="46"
+                  rx="2"
+                  fill={palette.surface}
+                  fillOpacity="0.64"
+                />
+                <rect
+                  x="76"
+                  y="18"
+                  width="14"
+                  height="60"
+                  rx="2"
+                  fill={palette.accent}
+                  fillOpacity="0.3"
+                />
+                <rect
+                  x="96"
+                  y="28"
+                  width="8"
+                  height="50"
+                  rx="2"
+                  fill={palette.accent}
+                  fillOpacity="0.2"
+                />
+              </>
+            ) : variant === 4 ? (
+              <>
+                <rect
+                  x="60"
+                  y="0"
+                  width="60"
+                  height="120"
+                  fill={palette.surface}
+                  fillOpacity="0.72"
+                />
+                <circle
+                  cx="60"
+                  cy="54"
+                  r="34"
+                  fill={palette.accent}
+                  fillOpacity="0.16"
+                  stroke={palette.ink}
+                  strokeWidth="1"
+                />
+              </>
+            ) : (
+              <>
+                <line
+                  x1="-10"
+                  y1="80"
+                  x2="70"
+                  y2="0"
+                  stroke={palette.surface}
+                  strokeWidth="18"
+                />
+                <line
+                  x1="24"
+                  y1="96"
+                  x2="104"
+                  y2="16"
+                  stroke={palette.surface}
+                  strokeOpacity="0.75"
+                  strokeWidth="14"
+                />
+                <line
+                  x1="56"
+                  y1="112"
+                  x2="132"
+                  y2="36"
+                  stroke={palette.ink}
+                  strokeWidth="6"
+                />
+              </>
+            )}
           </svg>
 
           {showEditorialText ? (
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 flex flex-col justify-between p-3.5 sm:p-4 bg-gradient-to-t from-black/55 via-black/10 to-transparent"
+              className="pointer-events-none absolute inset-0 flex flex-col justify-between p-3.5 sm:p-4 bg-gradient-to-t from-black/60 via-black/10 to-transparent"
             >
-              <div className="flex items-center justify-between">
-                <span className="text-[9px] font-semibold uppercase tracking-[0.16em] text-white/75">
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate text-[10px] font-semibold tracking-tight text-white/80">
                   {displaySubtitle
-                    ? displaySubtitle.slice(0, 20)
+                    ? displaySubtitle.slice(0, 24)
                     : 'Sonora Musik'}
                 </span>
-                <span
-                  className="h-2 w-2 rounded-full"
-                  style={{ backgroundColor: palette.accent }}
-                />
+                <span className="sn-tabular text-[10px] font-mono font-semibold text-white/55">
+                  {catalogIndex}
+                </span>
               </div>
               <div className={size === 'fill' ? 'pr-11' : ''}>
-                <p className="line-clamp-2 text-xs sm:text-sm font-bold leading-tight tracking-tight text-white drop-shadow-sm">
+                <p className="line-clamp-2 text-xs sm:text-sm font-bold leading-tight tracking-tight text-white">
                   {displayTitle}
                 </p>
               </div>
@@ -936,9 +1059,15 @@ export const TrackRow = memo(function TrackRow({
       className={`relative overflow-hidden group rounded-xl transition-colors ${
         isPlaying
           ? 'bg-[var(--sn-accent-soft)]'
-          : 'hover:bg-white/[0.05] even:bg-white/[0.015]'
+          : 'hover:bg-[var(--sn-bg-interactive)]/65 even:bg-[var(--sn-bg-surface)]/45'
       } ${className}`.trim()}
     >
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-full bg-[var(--sn-accent)] origin-center transition-transform duration-300 ${
+          isPlaying ? 'scale-y-100' : 'scale-y-0'
+        }`}
+      />
       {swipeOffsetX !== 0 && activeSwipeHint ? (
         <div
           aria-hidden="true"
@@ -980,12 +1109,13 @@ export const TrackRow = memo(function TrackRow({
           >
             {isPlaying ? (
               <span
-                className="inline-flex h-3 items-end gap-0.5"
+                className="inline-flex h-3.5 items-end gap-[2px]"
                 aria-hidden="true"
               >
-                <span className="eq-bar-1 w-0.5 rounded-full bg-brand" />
-                <span className="eq-bar-2 w-0.5 rounded-full bg-brand" />
-                <span className="eq-bar-3 w-0.5 rounded-full bg-brand" />
+                <span className="eq-bar-1 w-[2.5px] rounded-full bg-brand" />
+                <span className="eq-bar-2 w-[2.5px] rounded-full bg-brand" />
+                <span className="eq-bar-3 w-[2.5px] rounded-full bg-brand" />
+                <span className="eq-bar-4 w-[2.5px] rounded-full bg-brand" />
               </span>
             ) : (
               <>
@@ -1085,7 +1215,10 @@ export const TrackRow = memo(function TrackRow({
                   : 'sn-hover-reveal text-studio-muted opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
               }`}
             >
-              <HeartIcon filled={isFavorite} className="w-4 h-4" />
+              <HeartIcon
+                filled={isFavorite}
+                className={`w-4 h-4 ${isFavorite ? 'sn-heart-pop' : ''}`}
+              />
             </button>
           ) : null}
 

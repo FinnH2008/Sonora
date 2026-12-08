@@ -14,6 +14,7 @@ import {
   type MetadataEditorTarget,
 } from '../../components/MetadataEditorModal.js';
 import { HardwareThemedCastButton } from '../remote/UpnpCastDrawer.js';
+import { TiltCoverCard } from '../../components/MotionPrimitives.js';
 import {
   CheckCircleIcon,
   ChevronLeftIcon,
@@ -1058,7 +1059,7 @@ export function AlbumsView(
                   idx >= 8 ? 'sn-deferred-card' : ''
                 }`}
               >
-                <div className="sn-cover-frame w-full bg-studio-elevated">
+                <TiltCoverCard className="sn-cover-frame w-full bg-studio-elevated">
                   <button
                     type="button"
                     onClick={() => {
@@ -1082,7 +1083,7 @@ export function AlbumsView(
                       }
                       tint={tint}
                       size="fill"
-                      className="rounded-none transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                      className="rounded-none"
                     />
                   </button>
                   <button
@@ -1107,11 +1108,11 @@ export function AlbumsView(
                           props.onSelectAlbum(album.id);
                         });
                     }}
-                    className="sn-hover-reveal absolute bottom-3 right-3 z-10 w-11 h-11 rounded-full bg-black/75 hover:bg-brand text-[var(--sn-accent-contrast)] flex items-center justify-center shadow-lg opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transform translate-y-1.5 group-hover:translate-y-0 transition-all duration-300 cursor-pointer"
+                    className="sn-hover-reveal sn-force-white absolute bottom-3 right-3 z-10 w-11 h-11 rounded-full bg-black/75 hover:bg-brand text-white hover:text-[var(--sn-accent-contrast)] flex items-center justify-center shadow-lg opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transform translate-y-1.5 group-hover:translate-y-0 transition-all duration-300 cursor-pointer"
                   >
                     <PlayIcon className="w-4 h-4 ml-0.5" />
                   </button>
-                </div>
+                </TiltCoverCard>
                 <button
                   type="button"
                   onClick={() => {

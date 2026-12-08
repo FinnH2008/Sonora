@@ -1,4 +1,5 @@
 import type { BuiltInAudioPresetId, InternetRadioStation } from '@sonora/core';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   type CSSProperties,
   memo,
@@ -8,11 +9,11 @@ import {
   useState,
 } from 'react';
 import { sonoraApi } from '../../client.js';
+import { MorphPlayPauseIcon } from '../../components/MotionPrimitives.js';
 import {
   HeartIcon,
   MoonIcon,
   MusicNoteIcon,
-  PauseIcon,
   PlayIcon,
   QueueListIcon,
   RadioIcon,
@@ -287,7 +288,7 @@ export const MiniPlayer = memo(function MiniPlayer({
       }
       className={`sn-mini-player px-3 sm:px-6 items-center justify-between gap-2 sm:gap-4 ${
         hasActiveMedia
-          ? 'flex lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(21rem,1.35fr)_minmax(0,1fr)]'
+          ? 'sn-mini-enter flex lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(21rem,1.35fr)_minmax(0,1fr)]'
           : 'hidden lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(21rem,1.35fr)_minmax(0,1fr)]'
       }`}
       data-art-tint={artworkTint}
@@ -324,8 +325,8 @@ export const MiniPlayer = memo(function MiniPlayer({
               )}
             </div>
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
-                <span className="inline-flex items-center gap-1 rounded-full bg-brand/20 border border-brand/40 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-brand shrink-0">
+              <div className="flex items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 rounded-full bg-brand/15 border border-brand/35 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-brand shrink-0">
                   <span
                     aria-hidden="true"
                     className={`w-1.5 h-1.5 rounded-full bg-brand ${
@@ -356,11 +357,11 @@ export const MiniPlayer = memo(function MiniPlayer({
               onClick={onTogglePlayPause}
               className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 rounded-full bg-[var(--sn-text-primary)] text-[var(--sn-bg-canvas)] hover:scale-105 active:scale-95 transition-all duration-200 flex items-center justify-center shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-focus-ring)]"
             >
-              {isPlaying ? (
-                <PauseIcon className="w-4 h-4" />
-              ) : (
-                <PlayIcon className="w-4 h-4 ml-0.5" />
-              )}
+              <MorphPlayPauseIcon
+                isPlaying={isPlaying}
+                className="w-4 h-4"
+                playOffsetClassName="ml-0.5"
+              />
             </button>
 
             {onStopRadio ? (
@@ -484,25 +485,37 @@ export const MiniPlayer = memo(function MiniPlayer({
                 </svg>
               </span>
 
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  {isPlaying ? (
-                    <span
-                      className="inline-flex items-end gap-0.5 h-3 shrink-0"
-                      aria-hidden="true"
-                    >
-                      <span className="w-0.5 bg-brand eq-bar-1 rounded-full" />
-                      <span className="w-0.5 bg-brand eq-bar-2 rounded-full" />
-                      <span className="w-0.5 bg-brand eq-bar-3 rounded-full" />
-                    </span>
-                  ) : null}
-                  <h4 className="font-semibold text-[var(--sn-text-primary)] text-[13px] truncate group-hover:text-brand transition-colors">
-                    {currentItem.track.title}
-                  </h4>
-                </div>
-                <p className="text-[12px] text-[var(--sn-text-muted)] truncate">
-                  {currentItem.artistCredit ?? 'Unbekannter Künstler'}
-                </p>
+              <div className="min-w-0 flex-1 overflow-hidden">
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.div
+                    key={currentItem.track.id}
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                    className="min-w-0"
+                  >
+                    <div className="flex items-center gap-2">
+                      {isPlaying ? (
+                        <span
+                          className="inline-flex items-end gap-[2px] h-3 shrink-0"
+                          aria-hidden="true"
+                        >
+                          <span className="w-0.5 bg-brand eq-bar-1 rounded-full" />
+                          <span className="w-0.5 bg-brand eq-bar-2 rounded-full" />
+                          <span className="w-0.5 bg-brand eq-bar-3 rounded-full" />
+                          <span className="w-0.5 bg-brand eq-bar-4 rounded-full" />
+                        </span>
+                      ) : null}
+                      <h4 className="font-semibold text-[var(--sn-text-primary)] text-[13px] truncate group-hover:text-brand transition-colors">
+                        {currentItem.track.title}
+                      </h4>
+                    </div>
+                    <p className="text-[12px] text-[var(--sn-text-muted)] truncate">
+                      {currentItem.artistCredit ?? 'Unbekannter Künstler'}
+                    </p>
+                  </motion.div>
+                </AnimatePresence>
               </div>
             </button>
 
@@ -524,7 +537,10 @@ export const MiniPlayer = memo(function MiniPlayer({
                     : 'text-studio-muted'
                 }`}
               >
-                <HeartIcon filled={isCurrentStarred} className="w-4 h-4" />
+                <HeartIcon
+                  filled={isCurrentStarred}
+                  className={`w-4 h-4 ${isCurrentStarred ? 'sn-heart-pop' : ''}`}
+                />
               </button>
             </div>
           </div>
@@ -558,11 +574,11 @@ export const MiniPlayer = memo(function MiniPlayer({
                 onClick={onTogglePlayPause}
                 className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 rounded-full bg-[var(--sn-text-primary)] text-[var(--sn-bg-canvas)] hover:scale-105 active:scale-95 transition-all duration-200 flex items-center justify-center shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-focus-ring)]"
               >
-                {isPlaying ? (
-                  <PauseIcon className="w-4 h-4" />
-                ) : (
-                  <PlayIcon className="w-4 h-4 ml-0.5" />
-                )}
+                <MorphPlayPauseIcon
+                  isPlaying={isPlaying}
+                  className="w-4 h-4"
+                  playOffsetClassName="ml-0.5"
+                />
               </button>
 
               <IconButton label="Nächster Titel" onClick={onNextTrack}>
