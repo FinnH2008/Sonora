@@ -22,7 +22,9 @@ import {
   SunIcon,
   UserIcon,
 } from '../../components/StudioIcons.js';
+import { ACCENT_PRESETS } from '../../design-system/accent.js';
 import type { ThemeMode } from '../../design-system/theme.js';
+import { loadUiPrefs, saveUiPrefs } from '../../prefs.js';
 
 export interface StudioNavDescriptor {
   id: StudioNavSection;
@@ -368,6 +370,17 @@ export function StudioTopbar({
   ingestStatus,
   onLogout,
 }: StudioTopbarProps) {
+  const [accentPrefs, setAccentPrefs] = useState(() => loadUiPrefs());
+  useEffect(() => {
+    const sync = () => {
+      setAccentPrefs(loadUiPrefs());
+    };
+    window.addEventListener('sonora:ui-prefs-changed', sync);
+    return () => {
+      window.removeEventListener('sonora:ui-prefs-changed', sync);
+    };
+  }, []);
+
   const userInitials = user.username.slice(0, 2).toUpperCase();
   const isIngestActive = Boolean(
     ingestStatus &&
@@ -605,7 +618,7 @@ export function StudioTopbar({
                   damping: 30,
                   mass: 0.7,
                 }}
-                className="sn-dialog-surface absolute right-0 top-12 w-60 rounded-2xl p-1.5 z-50 text-[13px] origin-top-right"
+                className="sn-dialog-surface absolute right-0 top-12 w-64 rounded-2xl p-1.5 z-50 text-[13px] origin-top-right"
               >
                 <div className="px-3 py-2 border-b border-[var(--sn-border-subtle)] mb-1">
                   <p className="font-semibold text-[var(--sn-text-primary)] truncate">
@@ -654,6 +667,90 @@ export function StudioTopbar({
                     {theme === 'dark' ? 'Hell' : 'Dunkel'}
                   </span>
                 </button>
+
+                <div className="px-3 py-2 space-y-2 border-y border-[var(--sn-border-subtle)] my-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-[var(--sn-text-secondary)]">
+                      Akzent
+                    </span>
+                    <div
+                      role="radiogroup"
+                      aria-label="Akzentmodus"
+                      className="inline-flex rounded-full p-0.5 bg-[var(--sn-bg-interactive)] border border-[var(--sn-border-subtle)]"
+                    >
+                      {(
+                        [
+                          { id: 'cover', label: 'Cover' },
+                          { id: 'fixed', label: 'Fest' },
+                        ] as const
+                      ).map((modeOpt) => {
+                        const active = accentPrefs.accentMode === modeOpt.id;
+                        return (
+                          <button
+                            key={modeOpt.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => {
+                              saveUiPrefs({ accentMode: modeOpt.id });
+                            }}
+                            className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold transition cursor-pointer ${
+                              active
+                                ? 'bg-[var(--sn-accent)] text-[var(--sn-accent-contrast)] shadow-sm'
+                                : 'text-[var(--sn-text-muted)] hover:text-[var(--sn-text-primary)]'
+                            }`}
+                          >
+                            {modeOpt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div
+                    role="radiogroup"
+                    aria-label="Akzentfarbe"
+                    className={`flex items-center justify-between transition-opacity ${
+                      accentPrefs.accentMode === 'cover'
+                        ? 'opacity-55 hover:opacity-100'
+                        : ''
+                    }`}
+                  >
+                    {ACCENT_PRESETS.map((preset) => {
+                      const active =
+                        accentPrefs.accentMode === 'fixed' &&
+                        accentPrefs.accentColor === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          aria-label={preset.label}
+                          title={preset.label}
+                          onClick={() => {
+                            saveUiPrefs({
+                              accentMode: 'fixed',
+                              accentColor: preset.id,
+                            });
+                          }}
+                          className="min-h-9 min-w-9 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-focus-ring)] cursor-pointer"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="w-6 h-6 rounded-full border-2 transition-transform"
+                            style={{
+                              backgroundColor: preset.hex,
+                              borderColor: active
+                                ? 'var(--sn-text-primary)'
+                                : 'transparent',
+                              transform: active ? 'scale(1.12)' : undefined,
+                            }}
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
                 <button
                   type="button"

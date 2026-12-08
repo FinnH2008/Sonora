@@ -102,9 +102,10 @@ describe('ui preferences', () => {
     expect(loadUiPrefs(createMemoryStorage())).toEqual(DEFAULT_UI_PREFS);
   });
 
-  it('persists theme, sidebar, adaptiveDeviceUi, deviceTheme, and custom swipe shortcuts independently', () => {
+  it('persists theme, sidebar, adaptiveDeviceUi, deviceTheme, accent, and custom swipe shortcuts independently', () => {
     const storage = createMemoryStorage();
     saveUiPrefs({ theme: 'light' }, storage);
+    saveUiPrefs({ accentMode: 'fixed', accentColor: 'amber' }, storage);
     saveUiPrefs({ isSidebarCollapsed: true }, storage);
     saveUiPrefs({ adaptiveDeviceUi: true }, storage);
     saveUiPrefs({ deviceTheme: 'devialet' }, storage);
@@ -114,6 +115,8 @@ describe('ui preferences', () => {
     );
     expect(loadUiPrefs(storage)).toEqual({
       theme: 'light',
+      accentMode: 'fixed',
+      accentColor: 'amber',
       isSidebarCollapsed: true,
       adaptiveDeviceUi: true,
       deviceTheme: 'devialet',
@@ -122,9 +125,11 @@ describe('ui preferences', () => {
     });
   });
 
-  it('falls back safely when untrusted swipe actions or deviceTheme are stored', () => {
+  it('falls back safely when untrusted swipe actions, accent, or deviceTheme are stored', () => {
     const storage = createMemoryStorage({
       'sonora.ui.prefs.v1': JSON.stringify({
+        accentMode: 'invalid_mode',
+        accentColor: 'neon_pink',
         adaptiveDeviceUi: 'yes',
         deviceTheme: 'unknown_brand',
         swipeRightAction: 'invalid_action',

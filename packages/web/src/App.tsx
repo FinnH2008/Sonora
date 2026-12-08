@@ -51,6 +51,7 @@ import {
   ToastProvider,
   useToast,
 } from './design-system/components.js';
+import { useAccentTheme } from './design-system/accent.js';
 import type { ThemeMode } from './design-system/theme.js';
 import { CommandPalette } from './features/command/CommandPalette.js';
 import { ShortcutsHelpDialog } from './features/command/ShortcutsHelpDialog.js';
@@ -723,6 +724,10 @@ function StudioShellFrame({
   onAddTrackToPlaylist: (playlistId: string, trackId: string) => void;
 }) {
   const player = usePlayer();
+  useAccentTheme(
+    theme,
+    player.currentItem ? player.coverPalette.accentHex : null,
+  );
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
   const isAdmin = user.roleName === 'admin';
@@ -770,11 +775,13 @@ function StudioShellFrame({
   const [deviceThemePref, setDeviceThemePref] = useState(
     () => loadUiPrefs().deviceTheme,
   );
+  const [accentMode, setAccentMode] = useState(() => loadUiPrefs().accentMode);
   useEffect(() => {
     const syncPrefs = () => {
       const next = loadUiPrefs();
       setAdaptiveDeviceUi(next.adaptiveDeviceUi);
       setDeviceThemePref(next.deviceTheme);
+      setAccentMode(next.accentMode);
     };
     window.addEventListener('sonora:ui-prefs-changed', syncPrefs);
     return () => {
@@ -1354,16 +1361,22 @@ function StudioShellFrame({
       : undefined,
   };
 
-  const ambientMeshStyle: CSSProperties | undefined = player.coverPalette
-    .fromCanvas
-    ? ({
-        '--sn-mesh-1': player.coverPalette.mesh1Hex,
-        '--sn-mesh-2': player.coverPalette.mesh2Hex,
-        '--sn-mesh-3': player.coverPalette.mesh3Hex,
-        '--sn-art-tint': `color-mix(in srgb, ${player.coverPalette.accentHex} 20%, transparent)`,
-        '--sn-art-border': `color-mix(in srgb, ${player.coverPalette.accentHex} 38%, transparent)`,
-      } as CSSProperties)
-    : undefined;
+  const ambientMeshStyle: CSSProperties | undefined =
+    accentMode === 'fixed'
+      ? ({
+          '--sn-mesh-1': 'var(--sn-accent)',
+          '--sn-art-tint': 'var(--sn-accent-soft)',
+          '--sn-art-border': 'var(--color-brand-border)',
+        } as CSSProperties)
+      : player.coverPalette.fromCanvas
+        ? ({
+            '--sn-mesh-1': player.coverPalette.mesh1Hex,
+            '--sn-mesh-2': player.coverPalette.mesh2Hex,
+            '--sn-mesh-3': player.coverPalette.mesh3Hex,
+            '--sn-art-tint': `color-mix(in srgb, ${player.coverPalette.accentHex} 20%, transparent)`,
+            '--sn-art-border': `color-mix(in srgb, ${player.coverPalette.accentHex} 38%, transparent)`,
+          } as CSSProperties)
+        : undefined;
 
   const [edgeSwipeIndicator, setEdgeSwipeIndicator] = useState<{
     direction: EdgeSwipeDirection;

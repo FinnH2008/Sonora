@@ -13,6 +13,7 @@ import {
   sonoraApi,
 } from '../client.js';
 import { CopyIcon } from '../components/StudioIcons.js';
+import { ACCENT_PRESETS } from '../design-system/accent.js';
 import {
   Button,
   ConfirmDialog,
@@ -196,6 +197,16 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
   const keys = keysQuery.data?.apiKeys ?? [];
 
   const [uiPrefs, setUiPrefs] = useState(() => loadUiPrefs());
+  useEffect(() => {
+    const sync = () => {
+      setUiPrefs(loadUiPrefs());
+    };
+    window.addEventListener('sonora:ui-prefs-changed', sync);
+    return () => {
+      window.removeEventListener('sonora:ui-prefs-changed', sync);
+    };
+  }, []);
+
   const swipeActionOptions: readonly {
     value: TrackSwipeAction;
     label: string;
@@ -253,6 +264,112 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
             Passe das Vollbild-UI für UPnP-Lautsprecher und deine persönlichen
             Song-Wischgesten an.
           </p>
+        </div>
+
+        <div
+          className="rounded-2xl p-4 space-y-3"
+          style={{
+            background: 'var(--sn-bg-elevated)',
+            border: '0.5px solid var(--sn-border)',
+          }}
+        >
+          <div className="min-w-0">
+            <span className="text-sm font-semibold sn-text-primary">
+              Akzentfarbe
+            </span>
+            <p className="mt-0.5 text-xs sn-text-secondary">
+              Entweder passt sich die Farbe live dem laufenden Cover an oder du
+              nutzt dauerhaft eine feste Farbe.
+            </p>
+          </div>
+          <div
+            role="radiogroup"
+            aria-label="Akzentfarbe-Modus"
+            className="flex flex-wrap gap-2"
+          >
+            {(
+              [
+                { id: 'cover', label: 'Aus dem Cover' },
+                { id: 'fixed', label: 'Feste Farbe' },
+              ] as const
+            ).map((opt) => {
+              const selected = uiPrefs.accentMode === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  onClick={() => {
+                    updateUiPref('accentMode', opt.id);
+                    pushToast(
+                      opt.id === 'cover'
+                        ? 'Akzentfarbe folgt jetzt live dem Cover'
+                        : 'Feste Akzentfarbe aktiviert',
+                      'info',
+                    );
+                  }}
+                  className={`inline-flex min-h-10 items-center rounded-full px-4 text-xs font-semibold transition-all cursor-pointer border ${
+                    selected
+                      ? 'border-brand/60 bg-brand/15 text-[var(--sn-text-primary)]'
+                      : 'border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)]/60 hover:bg-[var(--sn-bg-interactive)] text-[var(--sn-text-secondary)]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+          <div
+            role="radiogroup"
+            aria-label="Feste Akzentfarbe"
+            className={`flex flex-wrap gap-3 transition-opacity ${
+              uiPrefs.accentMode === 'cover'
+                ? 'opacity-55 hover:opacity-100'
+                : ''
+            }`}
+          >
+            {ACCENT_PRESETS.map((preset) => {
+              const selected = uiPrefs.accentColor === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected && uiPrefs.accentMode === 'fixed'}
+                  aria-label={preset.label}
+                  title={preset.label}
+                  onClick={() => {
+                    saveUiPrefs({
+                      accentMode: 'fixed',
+                      accentColor: preset.id,
+                    });
+                    setUiPrefs((prev) => ({
+                      ...prev,
+                      accentMode: 'fixed',
+                      accentColor: preset.id,
+                    }));
+                    pushToast(
+                      `Feste Akzentfarbe „${preset.label}“ aktiviert`,
+                      'success',
+                    );
+                  }}
+                  className="h-11 w-11 rounded-full border-2 transition-transform duration-300 hover:scale-110 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-focus-ring)] cursor-pointer"
+                  style={{
+                    background: preset.hex,
+                    borderColor:
+                      selected && uiPrefs.accentMode === 'fixed'
+                        ? 'var(--sn-text-primary)'
+                        : 'transparent',
+                    transform:
+                      selected && uiPrefs.accentMode === 'fixed'
+                        ? 'scale(1.1)'
+                        : undefined,
+                  }}
+                />
+              );
+            })}
+          </div>
         </div>
 
         <div

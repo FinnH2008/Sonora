@@ -1992,4 +1992,71 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(motion).toContain('.sn-cover::after');
     expect(motion).toContain('animation-timeline: scroll(root block)');
   });
+
+  it('resolves switchable cover/fixed accent tokens with accessible contrast', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { parseUiPrefs } = await import('../prefs.js');
+    const { ensureAccentContrast, relativeLuminance, resolveAccentVariables } =
+      await import('../design-system/accent.js');
+
+    const defaults = parseUiPrefs({});
+    expect(defaults.accentMode).toBe('cover');
+    expect(defaults.accentColor).toBe('rose');
+
+    const parsed = parseUiPrefs({
+      accentMode: 'fixed',
+      accentColor: 'cobalt',
+    });
+    expect(parsed.accentMode).toBe('fixed');
+    expect(parsed.accentColor).toBe('cobalt');
+
+    const fallback = parseUiPrefs({
+      accentMode: 'invalid',
+      accentColor: 'unknown',
+    });
+    expect(fallback.accentMode).toBe('cover');
+    expect(fallback.accentColor).toBe('rose');
+
+    const hexToRgb = (hex: string): [number, number, number] => [
+      parseInt(hex.slice(1, 3), 16),
+      parseInt(hex.slice(3, 5), 16),
+      parseInt(hex.slice(5, 7), 16),
+    ];
+
+    const darkSafe = ensureAccentContrast('#111111', 'dark');
+    const darkLum = relativeLuminance(hexToRgb(darkSafe));
+    expect((darkLum + 0.05) / 0.05).toBeGreaterThanOrEqual(4.5);
+
+    const lightSafe = ensureAccentContrast('#ffffcc', 'light');
+    const lightLum = relativeLuminance(hexToRgb(lightSafe));
+    expect(1.05 / (lightLum + 0.05)).toBeGreaterThanOrEqual(4.5);
+
+    const coverVars = resolveAccentVariables({
+      mode: 'cover',
+      colorId: 'cobalt',
+      coverHex: '#10b981',
+      theme: 'dark',
+    });
+    expect(coverVars?.['--sn-user-accent']).toBe('#10b981');
+
+    const idleFallbackVars = resolveAccentVariables({
+      mode: 'cover',
+      colorId: 'cobalt',
+      coverHex: null,
+      theme: 'dark',
+    });
+    expect(idleFallbackVars?.['--sn-user-accent']).toBe('#3b82f6');
+
+    const fixedVars = resolveAccentVariables({
+      mode: 'fixed',
+      colorId: 'amber',
+      coverHex: '#10b981',
+      theme: 'dark',
+    });
+    expect(fixedVars?.['--sn-user-accent']).toBe('#f59e0b');
+
+    const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
+    expect(css).toContain('var(--sn-user-accent, #fa243c)');
+    expect(css).toContain('@property --color-brand');
+  });
 });
