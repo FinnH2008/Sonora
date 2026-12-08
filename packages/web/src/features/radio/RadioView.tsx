@@ -6,14 +6,15 @@ import type {
   UpdateInternetRadioStationRequest,
 } from '@sonora/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { type FormEvent, useMemo, useState } from 'react';
 import { sonoraApi } from '../../client.js';
+import { MorphPlayPauseIcon } from '../../components/MotionPrimitives.js';
 import {
   CheckCircleIcon,
   CopyIcon,
   EditIcon,
   HeartIcon,
-  PauseIcon,
   PlayIcon,
   PlusIcon,
   RadioIcon,
@@ -82,6 +83,37 @@ const DIRECTORY_QUICK_FILTERS: readonly DirectoryQuickFilter[] = [
   { id: 'chillout', label: 'Chillout', params: { tag: 'chillout' } },
 ];
 
+const STATION_MONOGRAM_SWATCHES = [
+  'linear-gradient(135deg, #9f1239 0%, #4c0519 100%)',
+  'linear-gradient(135deg, #1d4ed8 0%, #172554 100%)',
+  'linear-gradient(135deg, #0f766e 0%, #042f2e 100%)',
+  'linear-gradient(135deg, #6d28d9 0%, #2e1065 100%)',
+  'linear-gradient(135deg, #b45309 0%, #451a03 100%)',
+] as const;
+
+function resolveStationMonogram(name: string): {
+  letters: string;
+  gradient: string;
+} {
+  const cleaned = name.replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const words = cleaned ? cleaned.split(/\s+/) : [];
+  const first = words[0] ?? '';
+  const second = words[1] ?? '';
+  const letters =
+    second.length > 0
+      ? `${first.slice(0, 1)}${second.slice(0, 1)}`.toUpperCase()
+      : cleaned.slice(0, 2).toUpperCase() || 'FM';
+
+  let hash = 0;
+  for (let i = 0; i < name.length; i += 1) {
+    hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+  }
+  const gradient =
+    STATION_MONOGRAM_SWATCHES[hash % STATION_MONOGRAM_SWATCHES.length] ??
+    STATION_MONOGRAM_SWATCHES[0];
+  return { letters, gradient };
+}
+
 function resolveDlnaRadioExtension(codec: RadioStreamCodec): string {
   switch (codec) {
     case 'flac':
@@ -117,14 +149,16 @@ function StationFavicon({
   const [failed, setFailed] = useState(false);
   const safeSrc =
     faviconUrl?.startsWith('https://') && !failed ? faviconUrl : null;
+  const monogram = useMemo(() => resolveStationMonogram(name), [name]);
 
   return (
     <div
       className={`relative w-12 h-12 rounded-xl shrink-0 overflow-hidden border flex items-center justify-center ${
         isLive
-          ? 'bg-gradient-to-br from-brand/30 via-[var(--sn-bg-elevated)] to-amber-500/20 border-brand/60 shadow-sm'
-          : 'bg-[var(--sn-bg-interactive)] border-[var(--sn-border-subtle)]'
+          ? 'border-[var(--sn-accent)] ring-2 ring-[var(--sn-accent)]/35 shadow-sm'
+          : 'border-[var(--sn-border-subtle)]'
       }`}
+      style={safeSrc ? undefined : { backgroundImage: monogram.gradient }}
     >
       {safeSrc ? (
         <img
@@ -137,9 +171,12 @@ function StationFavicon({
           }}
         />
       ) : (
-        <RadioIcon
-          className={`w-5 h-5 ${isLive ? 'text-brand' : 'text-[var(--sn-text-muted)]'}`}
-        />
+        <span
+          aria-hidden="true"
+          className="text-xs font-extrabold tracking-tight text-white select-none"
+        >
+          {monogram.letters}
+        </span>
       )}
     </div>
   );
@@ -149,6 +186,7 @@ export function RadioView() {
   const player = usePlayer();
   const queryClient = useQueryClient();
   const { pushToast } = useToast();
+  const prefersReducedMotion = useReducedMotion();
 
   // Saved stations filter state
   const [savedFilterMode, setSavedFilterMode] = useState<
@@ -446,250 +484,339 @@ export function RadioView() {
     });
   }
 
+  const activeStation = player.activeRadioStation;
+  const activeStationPlaying = Boolean(activeStation && player.isPlaying);
+
   return (
     <div className="space-y-8 pb-12">
-      {/* Header & UPnP Controller Hint */}
-      <section className="sn-surface rounded-3xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)]/80 p-5 sm:p-7 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div className="space-y-1.5 min-w-0">
-            <p className="sn-eyebrow flex items-center gap-2">
-              <RadioIcon className="w-3.5 h-3.5 text-brand" />
-              <span>Live-Audiostreams &amp; UPnP-Radio</span>
-            </p>
-            <h1 className="sn-title-lg">Internet-Radio</h1>
-            <p className="text-sm sn-text-secondary max-w-3xl leading-relaxed">
-              Spiele Live-Streams direkt im Studio-Player (inkl. Equalizer) ab
-              oder streame deine gespeicherten Sender automatisch über deine
-              UPnP/DLNA-Controller-App (z. B. für{' '}
-              <span className="font-semibold text-[var(--sn-text-primary)]">
-                Devialet Phantom II
-              </span>
-              , mconnect, BubbleUPnP oder JPLAY) unter{' '}
-              <span className="font-mono text-xs px-1.5 py-0.5 rounded bg-[var(--sn-bg-interactive)] border border-[var(--sn-border-subtle)] text-[var(--sn-text-primary)]">
-                7. Internet-Radio
-              </span>
-              .
-            </p>
+      {/* Editorial Header */}
+      <header className="sn-hairline-b pb-4 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <h1 className="sn-title-lg">Internet-Radio</h1>
+          <p className="sn-text-secondary text-xs sm:text-sm">
+            Live-Streams direkt im Studio-Player &amp; automatisch unter
+            UPnP/DLNA · 7. Internet-Radio
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Button
+            variant="primary"
+            onClick={() => {
+              if (formOpen && !editingStation) {
+                setFormOpen(false);
+              } else {
+                openCreateForm();
+              }
+            }}
+          >
+            <PlusIcon className="w-4 h-4" />
+            <span>Eigenen Sender hinzufügen</span>
+          </Button>
+        </div>
+      </header>
+
+      {/* Active On-Air Banner */}
+      {activeStation ? (
+        <section
+          aria-label="Aktiver Radiosender"
+          className="sn-surface-tinted px-4 py-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <StationFavicon
+              faviconUrl={activeStation.faviconUrl}
+              name={activeStation.name}
+              isLive={true}
+            />
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="sn-badge-accent inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider shrink-0">
+                  <span
+                    aria-hidden="true"
+                    className="inline-flex items-end gap-0.5 h-3.5"
+                  >
+                    <span
+                      className={`w-[2.5px] rounded-full bg-[var(--sn-accent)] eq-bar-1 ${
+                        activeStationPlaying
+                          ? ''
+                          : 'opacity-40 [animation-play-state:paused]'
+                      }`}
+                    />
+                    <span
+                      className={`w-[2.5px] rounded-full bg-[var(--sn-accent)] eq-bar-2 ${
+                        activeStationPlaying
+                          ? ''
+                          : 'opacity-40 [animation-play-state:paused]'
+                      }`}
+                    />
+                    <span
+                      className={`w-[2.5px] rounded-full bg-[var(--sn-accent)] eq-bar-3 ${
+                        activeStationPlaying
+                          ? ''
+                          : 'opacity-40 [animation-play-state:paused]'
+                      }`}
+                    />
+                    <span
+                      className={`w-[2.5px] rounded-full bg-[var(--sn-accent)] eq-bar-4 ${
+                        activeStationPlaying
+                          ? ''
+                          : 'opacity-40 [animation-play-state:paused]'
+                      }`}
+                    />
+                  </span>
+                  LIVE
+                </span>
+                <p className="font-bold text-sm sm:text-base text-[var(--sn-text-primary)] truncate">
+                  {activeStation.name}
+                </p>
+              </div>
+              <p className="text-xs sn-text-secondary truncate sn-tabular">
+                {[
+                  activeStation.codec === 'unknown'
+                    ? 'LIVE'
+                    : activeStation.codec.toUpperCase(),
+                  activeStation.bitrateKbps
+                    ? `${String(activeStation.bitrateKbps)} kbps`
+                    : null,
+                  activeStation.genre,
+                ]
+                  .filter(Boolean)
+                  .join(' · ') || 'Live-Audiostream'}
+              </p>
+            </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {player.activeRadioStation ? (
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  player.stopRadio();
-                }}
-              >
-                <StopIcon className="w-4 h-4 text-brand" />
-                <span>Radio stoppen</span>
-              </Button>
-            ) : null}
             <Button
               variant="primary"
+              aria-label={
+                activeStationPlaying
+                  ? `${activeStation.name} pausieren`
+                  : `${activeStation.name} fortsetzen`
+              }
               onClick={() => {
-                if (formOpen && !editingStation) {
-                  setFormOpen(false);
-                } else {
-                  openCreateForm();
-                }
+                player.togglePlayPause();
               }}
             >
-              <PlusIcon className="w-4 h-4" />
-              <span>Eigenen Sender hinzufügen</span>
+              <MorphPlayPauseIcon
+                isPlaying={activeStationPlaying}
+                className="w-4 h-4"
+              />
+              <span>{activeStationPlaying ? 'Pause' : 'Fortsetzen'}</span>
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                player.stopRadio();
+              }}
+            >
+              <StopIcon className="w-4 h-4" />
+              <span>Radio stoppen</span>
             </Button>
           </div>
-        </div>
-      </section>
+        </section>
+      ) : null}
 
       {/* Inline Custom Station Add / Edit Form */}
-      {formOpen ? (
-        <section
-          aria-label={
-            editingStation
-              ? `Sender ${editingStation.name} bearbeiten`
-              : 'Eigenen Sender hinzufügen'
-          }
-          className="sn-surface rounded-3xl border border-[var(--sn-border-strong)] bg-[var(--sn-bg-surface)] p-5 sm:p-6 space-y-4"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="sn-title text-lg font-bold">
-              {editingStation
-                ? `Sender „${editingStation.name}“ bearbeiten`
-                : 'Eigenen Sender hinzufügen'}
-            </h2>
-            <Button
-              variant="ghost"
-              onClick={() => {
-                setFormOpen(false);
-                setEditingStation(null);
-                setFormState(EMPTY_FORM_STATE);
-              }}
-            >
-              Abbrechen
-            </Button>
-          </div>
+      <AnimatePresence initial={false}>
+        {formOpen ? (
+          <motion.section
+            key={editingStation ? `edit-${editingStation.id}` : 'create'}
+            initial={
+              prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: -8 }
+            }
+            animate={{ opacity: 1, y: 0 }}
+            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -8 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            aria-label={
+              editingStation
+                ? `Sender ${editingStation.name} bearbeiten`
+                : 'Eigenen Sender hinzufügen'
+            }
+            className="sn-surface rounded-3xl border border-[var(--sn-border-strong)] bg-[var(--sn-bg-surface)] p-5 sm:p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="sn-title text-lg font-bold">
+                {editingStation
+                  ? `Sender „${editingStation.name}“ bearbeiten`
+                  : 'Eigenen Sender hinzufügen'}
+              </h2>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setFormOpen(false);
+                  setEditingStation(null);
+                  setFormState(EMPTY_FORM_STATE);
+                }}
+              >
+                Abbrechen
+              </Button>
+            </div>
 
-          <form onSubmit={handleFormSubmit} className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <Input
-                label="Sendername *"
-                required
-                placeholder="z. B. FIP Hi-Res oder Deutschlandfunk Nova"
-                value={formState.name}
-                onChange={(e) => {
-                  setFormState((prev) => ({ ...prev, name: e.target.value }));
-                }}
-              />
-              <Input
-                label="Stream-URL *"
-                required
-                type="url"
-                placeholder="https://stream.radiofrance.fr/fip/fip_hifi.flac"
-                hint="Direkte HTTP/HTTPS Audio-Streams (MP3, AAC, FLAC, OGG, Opus) sowie .pls/.m3u (kein HLS/.m3u8)"
-                value={formState.streamUrl}
-                onChange={(e) => {
-                  setFormState((prev) => ({
-                    ...prev,
-                    streamUrl: e.target.value,
-                  }));
-                }}
-              />
-              <Input
-                label="Genre"
-                placeholder="z. B. Jazz, Elektronik, Klassik"
-                value={formState.genre}
-                onChange={(e) => {
-                  setFormState((prev) => ({ ...prev, genre: e.target.value }));
-                }}
-              />
-              <Input
-                label="Land"
-                placeholder="z. B. Deutschland"
-                value={formState.country}
-                onChange={(e) => {
-                  setFormState((prev) => ({
-                    ...prev,
-                    country: e.target.value,
-                  }));
-                }}
-              />
-              <Input
-                label="Sprache"
-                placeholder="z. B. Deutsch"
-                value={formState.language}
-                onChange={(e) => {
-                  setFormState((prev) => ({
-                    ...prev,
-                    language: e.target.value,
-                  }));
-                }}
-              />
-              <div className="grid grid-cols-2 gap-3">
-                <div className="flex flex-col gap-1.5">
-                  <label
-                    htmlFor="radio-form-codec"
-                    className="sn-text-secondary text-sm font-medium"
-                  >
-                    Audio-Codec
-                  </label>
-                  <select
-                    id="radio-form-codec"
-                    value={formState.codec}
-                    onChange={(e) => {
-                      setFormState((prev) => ({
-                        ...prev,
-                        codec: e.target.value as RadioStreamCodec,
-                      }));
-                    }}
-                    className="sn-input h-10 rounded-xl px-3 text-sm bg-[var(--sn-bg-interactive)] border border-[var(--sn-border-subtle)] text-[var(--sn-text-primary)]"
-                  >
-                    <option value="flac">FLAC (Lossless)</option>
-                    <option value="mp3">MP3</option>
-                    <option value="aac">AAC</option>
-                    <option value="ogg">OGG Vorbis</option>
-                    <option value="opus">Opus</option>
-                    <option value="unknown">Automatisch</option>
-                  </select>
-                </div>
+            <form onSubmit={handleFormSubmit} className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <Input
-                  label="Bitrate (kbps)"
-                  type="number"
-                  min={0}
-                  max={20000}
-                  placeholder="z. B. 320"
-                  value={formState.bitrateKbps}
+                  label="Sendername *"
+                  required
+                  placeholder="z. B. FIP Hi-Res oder Deutschlandfunk Nova"
+                  value={formState.name}
+                  onChange={(e) => {
+                    setFormState((prev) => ({ ...prev, name: e.target.value }));
+                  }}
+                />
+                <Input
+                  label="Stream-URL *"
+                  required
+                  type="url"
+                  placeholder="https://stream.radiofrance.fr/fip/fip_hifi.flac"
+                  hint="Direkte HTTP/HTTPS Audio-Streams (MP3, AAC, FLAC, OGG, Opus) sowie .pls/.m3u (kein HLS/.m3u8)"
+                  value={formState.streamUrl}
                   onChange={(e) => {
                     setFormState((prev) => ({
                       ...prev,
-                      bitrateKbps: e.target.value,
+                      streamUrl: e.target.value,
+                    }));
+                  }}
+                />
+                <Input
+                  label="Genre"
+                  placeholder="z. B. Jazz, Elektronik, Klassik"
+                  value={formState.genre}
+                  onChange={(e) => {
+                    setFormState((prev) => ({
+                      ...prev,
+                      genre: e.target.value,
+                    }));
+                  }}
+                />
+                <Input
+                  label="Land"
+                  placeholder="z. B. Deutschland"
+                  value={formState.country}
+                  onChange={(e) => {
+                    setFormState((prev) => ({
+                      ...prev,
+                      country: e.target.value,
+                    }));
+                  }}
+                />
+                <Input
+                  label="Sprache"
+                  placeholder="z. B. Deutsch"
+                  value={formState.language}
+                  onChange={(e) => {
+                    setFormState((prev) => ({
+                      ...prev,
+                      language: e.target.value,
+                    }));
+                  }}
+                />
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="flex flex-col gap-1.5">
+                    <label
+                      htmlFor="radio-form-codec"
+                      className="sn-text-secondary text-sm font-medium"
+                    >
+                      Audio-Codec
+                    </label>
+                    <select
+                      id="radio-form-codec"
+                      value={formState.codec}
+                      onChange={(e) => {
+                        setFormState((prev) => ({
+                          ...prev,
+                          codec: e.target.value as RadioStreamCodec,
+                        }));
+                      }}
+                      className="sn-input h-10 rounded-xl px-3 text-sm bg-[var(--sn-bg-interactive)] border border-[var(--sn-border-subtle)] text-[var(--sn-text-primary)]"
+                    >
+                      <option value="flac">FLAC (Lossless)</option>
+                      <option value="mp3">MP3</option>
+                      <option value="aac">AAC</option>
+                      <option value="ogg">OGG Vorbis</option>
+                      <option value="opus">Opus</option>
+                      <option value="unknown">Automatisch</option>
+                    </select>
+                  </div>
+                  <Input
+                    label="Bitrate (kbps)"
+                    type="number"
+                    min={0}
+                    max={20000}
+                    placeholder="z. B. 320"
+                    value={formState.bitrateKbps}
+                    onChange={(e) => {
+                      setFormState((prev) => ({
+                        ...prev,
+                        bitrateKbps: e.target.value,
+                      }));
+                    }}
+                  />
+                </div>
+                <Input
+                  label="Website-URL (optional)"
+                  type="url"
+                  placeholder="https://example.org"
+                  value={formState.homepageUrl}
+                  onChange={(e) => {
+                    setFormState((prev) => ({
+                      ...prev,
+                      homepageUrl: e.target.value,
+                    }));
+                  }}
+                />
+                <Input
+                  label="Sender-Logo URL (optional)"
+                  type="url"
+                  placeholder="https://example.org/logo.png"
+                  value={formState.faviconUrl}
+                  onChange={(e) => {
+                    setFormState((prev) => ({
+                      ...prev,
+                      faviconUrl: e.target.value,
                     }));
                   }}
                 />
               </div>
-              <Input
-                label="Website-URL (optional)"
-                type="url"
-                placeholder="https://example.org"
-                value={formState.homepageUrl}
-                onChange={(e) => {
-                  setFormState((prev) => ({
-                    ...prev,
-                    homepageUrl: e.target.value,
-                  }));
-                }}
-              />
-              <Input
-                label="Sender-Logo URL (optional)"
-                type="url"
-                placeholder="https://example.org/logo.png"
-                value={formState.faviconUrl}
-                onChange={(e) => {
-                  setFormState((prev) => ({
-                    ...prev,
-                    faviconUrl: e.target.value,
-                  }));
-                }}
-              />
-            </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
-              <label className="inline-flex items-center gap-2 text-sm text-[var(--sn-text-secondary)] cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={formState.isFavorite}
-                  onChange={(e) => {
-                    setFormState((prev) => ({
-                      ...prev,
-                      isFavorite: e.target.checked,
-                    }));
-                  }}
-                  className="rounded border-[var(--sn-border-strong)] accent-brand"
-                />
-                <span>Als Favorit in Sonora &amp; UPnP markieren</span>
-              </label>
+              <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
+                <label className="inline-flex items-center gap-2 text-sm text-[var(--sn-text-secondary)] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={formState.isFavorite}
+                    onChange={(e) => {
+                      setFormState((prev) => ({
+                        ...prev,
+                        isFavorite: e.target.checked,
+                      }));
+                    }}
+                    className="rounded border-[var(--sn-border-strong)] accent-brand"
+                  />
+                  <span>Als Favorit in Sonora &amp; UPnP markieren</span>
+                </label>
 
-              <Button
-                type="submit"
-                variant="primary"
-                disabled={createMutation.isPending || updateMutation.isPending}
-              >
-                {editingStation ? 'Änderungen speichern' : 'Sender speichern'}
-              </Button>
-            </div>
-          </form>
-        </section>
-      ) : null}
+                <Button
+                  type="submit"
+                  variant="primary"
+                  disabled={
+                    createMutation.isPending || updateMutation.isPending
+                  }
+                >
+                  {editingStation ? 'Änderungen speichern' : 'Sender speichern'}
+                </Button>
+              </div>
+            </form>
+          </motion.section>
+        ) : null}
+      </AnimatePresence>
 
       {/* Section 1: Saved Stations */}
       <section className="space-y-4">
-        <SectionHeader
-          eyebrow={`UPnP-Kategorie 7. Internet-Radio (${String(allStations.length)})`}
-          title="Meine Sender"
-        />
+        <SectionHeader title={`Meine Sender (${String(allStations.length)})`} />
 
         {/* Filters Row */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
             {(
               [
                 { id: 'all', label: `Alle (${String(allStations.length)})` },
@@ -708,13 +835,12 @@ export function RadioView() {
                 <button
                   key={mode.id}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => {
                     setSavedFilterMode(mode.id);
                   }}
-                  className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer ${
-                    active
-                      ? 'bg-brand text-[var(--sn-accent-contrast)] border-brand'
-                      : 'bg-[var(--sn-bg-interactive)] text-[var(--sn-text-secondary)] border-[var(--sn-border-subtle)] hover:text-[var(--sn-text-primary)]'
+                  className={`sn-filter-pill ${
+                    active ? 'sn-filter-pill--active' : ''
                   }`}
                 >
                   {mode.label}
@@ -729,7 +855,7 @@ export function RadioView() {
                 onChange={(e) => {
                   setSelectedGenre(e.target.value);
                 }}
-                className="h-8 rounded-full px-3 text-xs font-medium bg-[var(--sn-bg-interactive)] border border-[var(--sn-border-subtle)] text-[var(--sn-text-secondary)]"
+                className="h-9 shrink-0 rounded-full px-3 text-xs font-medium bg-[var(--sn-bg-interactive)] border border-[var(--sn-border-subtle)] text-[var(--sn-text-secondary)]"
               >
                 <option value="">Alle Genres</option>
                 {availableGenres.map((g) => (
@@ -794,7 +920,7 @@ export function RadioView() {
               return (
                 <article
                   key={station.id}
-                  className={`sn-surface rounded-2xl border p-4 flex flex-col justify-between gap-3 transition ${
+                  className={`sn-surface sn-card-lift rounded-2xl border p-4 flex flex-col justify-between gap-3 ${
                     isCurrentStation
                       ? 'border-brand/60 bg-brand/[0.06]'
                       : 'border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)]/85 hover:border-[var(--sn-border-strong)]'
@@ -809,15 +935,40 @@ export function RadioView() {
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex items-center gap-2 min-w-0">
                         {isCurrentStation ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-brand/20 border border-brand/40 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-brand shrink-0">
+                          <span className="sn-badge-accent inline-flex items-center gap-1.5 rounded-full border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider shrink-0">
                             <span
                               aria-hidden="true"
-                              className={`w-1.5 h-1.5 rounded-full bg-brand ${
-                                isStationPlaying
-                                  ? 'animate-pulse'
-                                  : 'opacity-50'
-                              }`}
-                            />
+                              className="inline-flex items-end gap-0.5 h-3"
+                            >
+                              <span
+                                className={`w-[2px] rounded-full bg-[var(--sn-accent)] eq-bar-1 ${
+                                  isStationPlaying
+                                    ? ''
+                                    : 'opacity-40 [animation-play-state:paused]'
+                                }`}
+                              />
+                              <span
+                                className={`w-[2px] rounded-full bg-[var(--sn-accent)] eq-bar-2 ${
+                                  isStationPlaying
+                                    ? ''
+                                    : 'opacity-40 [animation-play-state:paused]'
+                                }`}
+                              />
+                              <span
+                                className={`w-[2px] rounded-full bg-[var(--sn-accent)] eq-bar-3 ${
+                                  isStationPlaying
+                                    ? ''
+                                    : 'opacity-40 [animation-play-state:paused]'
+                                }`}
+                              />
+                              <span
+                                className={`w-[2px] rounded-full bg-[var(--sn-accent)] eq-bar-4 ${
+                                  isStationPlaying
+                                    ? ''
+                                    : 'opacity-40 [animation-play-state:paused]'
+                                }`}
+                              />
+                            </span>
                             LIVE
                           </span>
                         ) : null}
@@ -834,10 +985,10 @@ export function RadioView() {
 
                       <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                         <span
-                          className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide border ${
+                          className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide border sn-tabular ${
                             station.codec === 'flac'
-                              ? 'border-amber-400/40 bg-amber-500/15 text-amber-200'
-                              : 'border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] text-[var(--sn-text-secondary)]'
+                              ? 'sn-badge-warning'
+                              : 'sn-badge-neutral'
                           }`}
                         >
                           {station.codec === 'unknown'
@@ -863,11 +1014,10 @@ export function RadioView() {
                           }
                         }}
                       >
-                        {isStationPlaying ? (
-                          <PauseIcon className="w-3.5 h-3.5" />
-                        ) : (
-                          <PlayIcon className="w-3.5 h-3.5" />
-                        )}
+                        <MorphPlayPauseIcon
+                          isPlaying={isStationPlaying}
+                          className="w-3.5 h-3.5"
+                        />
                         <span>
                           {isStationPlaying
                             ? 'Pause'
@@ -901,10 +1051,19 @@ export function RadioView() {
                           void handleToggleFavorite(station);
                         }}
                       >
-                        <HeartIcon
-                          filled={station.isFavorite}
-                          className="w-4 h-4"
-                        />
+                        <span
+                          key={station.isFavorite ? 'fav' : 'nofav'}
+                          className={
+                            station.isFavorite
+                              ? 'sn-heart-pop inline-flex'
+                              : 'inline-flex'
+                          }
+                        >
+                          <HeartIcon
+                            filled={station.isFavorite}
+                            className="w-4 h-4"
+                          />
+                        </span>
                       </IconButton>
 
                       <IconButton
@@ -951,10 +1110,7 @@ export function RadioView() {
 
       {/* Section 2: Discover Stations via Radio Browser Community Directory */}
       <section className="space-y-4">
-        <SectionHeader
-          eyebrow="Freies Community-Verzeichnis (ohne API-Key)"
-          title="Sender entdecken (Radio Browser)"
-        />
+        <SectionHeader title="Sender entdecken" />
 
         <div className="sn-surface rounded-3xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)]/80 p-4 sm:p-5 space-y-4">
           <form
@@ -981,20 +1137,19 @@ export function RadioView() {
           </form>
 
           {/* 1-Click Quick-Filter Chips */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
             {DIRECTORY_QUICK_FILTERS.map((chip) => {
               const active = activeQuickFilterId === chip.id;
               return (
                 <button
                   key={chip.id}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => {
                     handleSelectQuickFilter(chip);
                   }}
-                  className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer ${
-                    active
-                      ? 'bg-brand text-[var(--sn-accent-contrast)] border-brand'
-                      : 'bg-[var(--sn-bg-interactive)] text-[var(--sn-text-secondary)] border-[var(--sn-border-subtle)] hover:text-[var(--sn-text-primary)]'
+                  className={`sn-filter-pill ${
+                    active ? 'sn-filter-pill--active' : ''
                   }`}
                 >
                   {chip.label}
@@ -1034,7 +1189,7 @@ export function RadioView() {
                 return (
                   <article
                     key={item.stationUuid}
-                    className="rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)]/60 p-4 flex flex-col justify-between gap-3"
+                    className="sn-card-lift rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)]/60 hover:border-[var(--sn-border-strong)] p-4 flex flex-col justify-between gap-3"
                   >
                     <div className="flex items-start gap-3 min-w-0">
                       <StationFavicon
@@ -1052,10 +1207,10 @@ export function RadioView() {
                         </p>
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span
-                            className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide border ${
+                            className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide border sn-tabular ${
                               item.codec === 'flac'
-                                ? 'border-amber-400/40 bg-amber-500/15 text-amber-200'
-                                : 'border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] text-[var(--sn-text-secondary)]'
+                                ? 'sn-badge-warning'
+                                : 'sn-badge-neutral'
                             }`}
                           >
                             {item.codec === 'unknown'
@@ -1066,7 +1221,7 @@ export function RadioView() {
                               : ''}
                           </span>
                           {alreadySaved ? (
-                            <span className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                            <span className="sn-badge-success inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold border">
                               <CheckCircleIcon className="w-3 h-3" />
                               Gespeichert
                             </span>

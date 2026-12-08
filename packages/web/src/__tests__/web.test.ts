@@ -2103,4 +2103,40 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(css).toContain('.sn-mini-enter');
     expect(css).toContain('.eq-bar-4');
   });
+
+  it('keeps bottom tab lens glide calm and wires TabPanelTransition and theme-safe RadioView badges', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { TabPanelTransition } =
+      await import('../components/MotionPrimitives.js');
+
+    const panelHtml = renderToStaticMarkup(
+      createElement(TabPanelTransition, {
+        activeKey: 'stats',
+        className: 'test-panel',
+        children: createElement('section', null, 'Inhalt'),
+      }),
+    );
+    expect(panelHtml).toContain('test-panel');
+    expect(panelHtml).toContain('Inhalt');
+
+    const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
+    const motion = css.slice(css.indexOf('Motion System'));
+    expect(motion).toContain('transform 0.3s cubic-bezier(0.22, 1, 0.36, 1)');
+    expect(motion).not.toContain('0.7s var(--sn-spring)');
+    expect(motion).toContain('@keyframes sn-bar-rise');
+    expect(motion).toContain('.sn-card-lift');
+
+    const radioSource = readFileSync(
+      new URL('../features/radio/RadioView.tsx', import.meta.url),
+      'utf8',
+    );
+    expect(radioSource).toContain('sn-badge-warning');
+    expect(radioSource).toContain('sn-badge-success');
+    expect(radioSource).not.toContain('text-amber-200');
+    expect(css).toContain(
+      "[data-theme='light'] .sn-filter-pill.sn-filter-pill--active",
+    );
+  });
 });

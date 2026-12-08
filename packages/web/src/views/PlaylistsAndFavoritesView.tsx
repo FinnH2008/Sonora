@@ -2,6 +2,7 @@ import type { Playlist } from '@sonora/core';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { sonoraApi } from '../client.js';
+import { TabPanelTransition } from '../components/MotionPrimitives.js';
 import {
   DiscIcon,
   MusicNoteIcon,
@@ -131,72 +132,74 @@ export function PlaylistsView({
         />
       </div>
 
-      {subTab === 'standard' ? (
-        <StandardPlaylistsTab
-          currentUserId={currentUserId}
-          playlists={playlists}
-          allCatalogTracks={allCatalogTracks}
-          metaByTrackId={metaByTrackId}
-          favoriteTrackIds={favoriteTrackIds}
-          onToggleFavoriteTrack={onToggleFavoriteTrack}
-          onAddTrackToAnyPlaylist={handleAddTrackToAnyPlaylist}
-          initialSelectedPlaylistId={preselectedPlaylistId}
-          onSelectAlbum={onSelectAlbum}
-          onSelectArtist={onSelectArtist}
-        />
-      ) : subTab === 'smart' ? (
-        <SmartPlaylistsTab
-          currentUserId={currentUserId}
-          playlists={playlists}
-          metaByTrackId={metaByTrackId}
-          favoriteTrackIds={favoriteTrackIds}
-          onToggleFavoriteTrack={onToggleFavoriteTrack}
-          onAddTrackToAnyPlaylist={handleAddTrackToAnyPlaylist}
-          onSelectAlbum={onSelectAlbum}
-          onSelectArtist={onSelectArtist}
-        />
-      ) : subTab === 'mix' ? (
-        isCatalogError &&
-        allCatalogArtists.length === 0 &&
-        allCatalogAlbums.length === 0 ? (
-          <ErrorState
-            title="Katalog für Mix-Builder konnte nicht geladen werden"
-            message={catalogError?.message}
-            onRetry={refetchCatalog}
+      <TabPanelTransition activeKey={subTab}>
+        {subTab === 'standard' ? (
+          <StandardPlaylistsTab
+            currentUserId={currentUserId}
+            playlists={playlists}
+            allCatalogTracks={allCatalogTracks}
+            metaByTrackId={metaByTrackId}
+            favoriteTrackIds={favoriteTrackIds}
+            onToggleFavoriteTrack={onToggleFavoriteTrack}
+            onAddTrackToAnyPlaylist={handleAddTrackToAnyPlaylist}
+            initialSelectedPlaylistId={preselectedPlaylistId}
+            onSelectAlbum={onSelectAlbum}
+            onSelectArtist={onSelectArtist}
           />
-        ) : isCatalogLoading &&
-          allCatalogArtists.length === 0 &&
-          allCatalogAlbums.length === 0 ? (
-          <Skeleton variant="row" count={5} />
-        ) : (
-          <MixBuilderTab
-            artists={allCatalogArtists}
-            albums={allCatalogAlbums}
-            tracks={allCatalogTracks}
+        ) : subTab === 'smart' ? (
+          <SmartPlaylistsTab
+            currentUserId={currentUserId}
             playlists={playlists}
             metaByTrackId={metaByTrackId}
             favoriteTrackIds={favoriteTrackIds}
             onToggleFavoriteTrack={onToggleFavoriteTrack}
             onAddTrackToAnyPlaylist={handleAddTrackToAnyPlaylist}
-            onSavedPlaylist={(playlistId) => {
-              setPreselectedPlaylistId(playlistId);
-              setSubTab('standard');
-            }}
             onSelectAlbum={onSelectAlbum}
             onSelectArtist={onSelectArtist}
           />
-        )
-      ) : (
-        <AiPlaylistTab
-          playlists={playlists}
-          metaByTrackId={metaByTrackId}
-          favoriteTrackIds={favoriteTrackIds}
-          onToggleFavoriteTrack={onToggleFavoriteTrack}
-          onAddTrackToAnyPlaylist={handleAddTrackToAnyPlaylist}
-          onSelectAlbum={onSelectAlbum}
-          onSelectArtist={onSelectArtist}
-        />
-      )}
+        ) : subTab === 'mix' ? (
+          isCatalogError &&
+          allCatalogArtists.length === 0 &&
+          allCatalogAlbums.length === 0 ? (
+            <ErrorState
+              title="Katalog für Mix-Builder konnte nicht geladen werden"
+              message={catalogError?.message}
+              onRetry={refetchCatalog}
+            />
+          ) : isCatalogLoading &&
+            allCatalogArtists.length === 0 &&
+            allCatalogAlbums.length === 0 ? (
+            <Skeleton variant="row" count={5} />
+          ) : (
+            <MixBuilderTab
+              artists={allCatalogArtists}
+              albums={allCatalogAlbums}
+              tracks={allCatalogTracks}
+              playlists={playlists}
+              metaByTrackId={metaByTrackId}
+              favoriteTrackIds={favoriteTrackIds}
+              onToggleFavoriteTrack={onToggleFavoriteTrack}
+              onAddTrackToAnyPlaylist={handleAddTrackToAnyPlaylist}
+              onSavedPlaylist={(playlistId) => {
+                setPreselectedPlaylistId(playlistId);
+                setSubTab('standard');
+              }}
+              onSelectAlbum={onSelectAlbum}
+              onSelectArtist={onSelectArtist}
+            />
+          )
+        ) : (
+          <AiPlaylistTab
+            playlists={playlists}
+            metaByTrackId={metaByTrackId}
+            favoriteTrackIds={favoriteTrackIds}
+            onToggleFavoriteTrack={onToggleFavoriteTrack}
+            onAddTrackToAnyPlaylist={handleAddTrackToAnyPlaylist}
+            onSelectAlbum={onSelectAlbum}
+            onSelectArtist={onSelectArtist}
+          />
+        )}
+      </TabPanelTransition>
     </div>
   );
 }

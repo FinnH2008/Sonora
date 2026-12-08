@@ -174,3 +174,41 @@ export function TiltCoverCard({
     </div>
   );
 }
+
+export interface TabPanelTransitionProps {
+  activeKey: string;
+  children: ReactNode;
+  className?: string | undefined;
+}
+
+/**
+ * Smoothly crossfades and lifts tab/sub-view content when switching keys,
+ * respecting prefers-reduced-motion.
+ */
+export function TabPanelTransition({
+  activeKey,
+  children,
+  className,
+}: TabPanelTransitionProps) {
+  const prefersReducedMotion = useReducedMotion();
+  const classProps = className ? { className } : {};
+
+  if (prefersReducedMotion) {
+    return <div {...classProps}>{children}</div>;
+  }
+
+  return (
+    <AnimatePresence mode="wait" initial={false}>
+      <motion.div
+        key={activeKey}
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: -6 }}
+        transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+        {...classProps}
+      >
+        {children}
+      </motion.div>
+    </AnimatePresence>
+  );
+}

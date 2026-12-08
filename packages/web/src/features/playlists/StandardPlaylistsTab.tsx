@@ -11,7 +11,12 @@ import {
 import { sonoraApi } from '../../client.js';
 import { HardwareThemedCastButton } from '../remote/UpnpCastDrawer.js';
 import {
+  TabPanelTransition,
+  TiltCoverCard,
+} from '../../components/MotionPrimitives.js';
+import {
   ChevronDownIcon,
+  ChevronRightIcon,
   ChevronUpIcon,
   CloseIcon,
   DownloadIcon,
@@ -48,6 +53,24 @@ import {
   buildPlaylistFlowProfile,
   sortPlaylistEntriesHarmonically,
 } from './harmonic-sort.js';
+
+const COLLAGE_FALLBACK_SWATCHES = [
+  'linear-gradient(135deg, #4b1d2f 0%, #26101b 100%)',
+  'linear-gradient(135deg, #1d3557 0%, #0f1b2e 100%)',
+  'linear-gradient(135deg, #134e4a 0%, #092624 100%)',
+  'linear-gradient(135deg, #4c1d95 0%, #241047 100%)',
+] as const;
+
+function resolveCollageFallbackGradient(title: string): string {
+  let hash = 0;
+  for (let i = 0; i < title.length; i += 1) {
+    hash = (hash * 31 + title.charCodeAt(i)) >>> 0;
+  }
+  return (
+    COLLAGE_FALLBACK_SWATCHES[hash % COLLAGE_FALLBACK_SWATCHES.length] ??
+    COLLAGE_FALLBACK_SWATCHES[0]
+  );
+}
 
 function PlaylistCoverCollage({
   playlistName,
@@ -130,7 +153,10 @@ function PlaylistCoverCollage({
         ) : (
           <div
             key={`${track.id}-${String(idx)}`}
-            className="sn-cover-fallback flex h-full w-full items-center justify-center bg-gradient-to-br from-[#2a1b24] to-[#141726] text-[10px] font-bold text-white/90"
+            style={{
+              backgroundImage: resolveCollageFallbackGradient(track.title),
+            }}
+            className="sn-cover-fallback flex h-full w-full items-center justify-center text-[10px] font-bold tracking-tight text-white/95"
           >
             {track.title.slice(0, 2).toUpperCase()}
           </div>
@@ -787,38 +813,49 @@ export function StandardPlaylistsTab({
                 const listThumbTracks =
                   isSelected && playlistTracks.length > 0 ? playlistTracks : [];
                 return (
-                  <li
-                    key={pl.id}
-                    className={`rounded-2xl border p-3.5 transition-colors flex items-center justify-between gap-3 ${
-                      isSelected
-                        ? 'border-[var(--sn-accent)] bg-[var(--sn-bg-interactive)]'
-                        : 'border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)]'
-                    }`}
-                  >
-                    <div className="flex min-w-0 flex-1 items-center gap-3">
-                      <PlaylistCoverCollage
-                        playlistName={pl.name}
-                        tracks={listThumbTracks}
-                        size="sm"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-semibold text-sm">
-                          {pl.name}
-                        </p>
-                        <p className="sn-text-secondary truncate text-xs">
-                          {pl.isPublic ? 'Öffentlich' : 'Privat'}
-                          {pl.description ? ` · ${pl.description}` : ''}
-                        </p>
-                      </div>
-                    </div>
-                    <Button
-                      variant={isSelected ? 'primary' : 'secondary'}
+                  <li key={pl.id}>
+                    <button
+                      type="button"
+                      aria-current={isSelected ? 'true' : undefined}
                       onClick={() => {
                         setSelectedPlaylistId(pl.id);
                       }}
+                      className={`sn-card-lift relative w-full overflow-hidden rounded-2xl border p-3.5 pl-4 text-left flex items-center justify-between gap-3 cursor-pointer ${
+                        isSelected
+                          ? 'border-[var(--sn-accent)] bg-[var(--sn-bg-interactive)]'
+                          : 'border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] hover:border-[var(--sn-border-strong)]'
+                      }`}
                     >
-                      {isSelected ? 'Geöffnet' : 'Öffnen'}
-                    </Button>
+                      <span
+                        aria-hidden="true"
+                        className={`pointer-events-none absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[var(--sn-accent)] transition-transform duration-200 origin-center ${
+                          isSelected ? 'scale-y-100' : 'scale-y-0'
+                        }`}
+                      />
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                        <PlaylistCoverCollage
+                          playlistName={pl.name}
+                          tracks={listThumbTracks}
+                          size="sm"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-semibold text-sm">
+                            {pl.name}
+                          </p>
+                          <p className="sn-text-secondary truncate text-xs">
+                            {pl.isPublic ? 'Öffentlich' : 'Privat'}
+                            {pl.description ? ` · ${pl.description}` : ''}
+                          </p>
+                        </div>
+                      </div>
+                      {isSelected ? (
+                        <span className="sn-badge-accent shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold">
+                          Geöffnet
+                        </span>
+                      ) : (
+                        <ChevronRightIcon className="w-4 h-4 shrink-0 text-[var(--sn-text-muted)]" />
+                      )}
+                    </button>
                   </li>
                 );
               })}
@@ -829,665 +866,714 @@ export function StandardPlaylistsTab({
 
       {/* Rechte Spalte: Ausgewählte Playlist im Detail */}
       <div className="space-y-5">
-        {!selectedPlaylistId ? (
-          <EmptyState
-            title="Keine Playlist ausgewählt"
-            description="Wähle links eine Playlist aus oder erstelle eine neue, um Titel hinzuzufügen und neu zu sortieren."
-          />
-        ) : detailQuery.isLoading ? (
-          <div className="sn-surface p-6 space-y-4">
-            <Skeleton variant="title" />
-            <Skeleton variant="row" count={5} />
-          </div>
-        ) : detailQuery.isError || !activeDetail ? (
-          <ErrorState
-            title="Playlist konnte nicht geladen werden"
-            message={
-              detailQuery.error instanceof Error
-                ? detailQuery.error.message
-                : undefined
-            }
-            onRetry={() => {
-              void detailQuery.refetch();
-            }}
-          />
-        ) : (
-          <div className="sn-surface space-y-5 p-5 sm:p-6">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="flex min-w-0 flex-1 items-start gap-4">
-                <PlaylistCoverCollage
-                  playlistName={activeDetail.playlist.name}
-                  tracks={playlistTracks}
-                  size="lg"
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="sn-text-accent text-xs font-semibold uppercase tracking-widest">
-                      {activeDetail.playlist.isPublic
-                        ? 'Öffentliche Playlist'
-                        : 'Private Playlist'}
-                    </p>
-                    <span className="sn-chip sn-tabular text-[11px]">
-                      {String(activeDetail.entries.length)} Titel ·{' '}
-                      {formatDurationSeconds(totalDurationSec)}
-                    </span>
-                  </div>
-                  {!isEditingMeta ? (
-                    <>
-                      <div className="mt-1 flex items-center gap-2">
-                        <h3 className="text-2xl font-bold truncate">
-                          {activeDetail.playlist.name}
-                        </h3>
-                        {isOwner ? (
-                          <IconButton
-                            label="Playlist umbenennen oder Beschreibung bearbeiten"
-                            onClick={() => {
-                              setEditName(activeDetail.playlist.name);
-                              setEditDescription(
-                                activeDetail.playlist.description ?? '',
-                              );
-                              setIsEditingMeta(true);
-                            }}
-                          >
-                            <EditIcon className="w-4 h-4" />
-                          </IconButton>
-                        ) : null}
-                      </div>
-                      {activeDetail.playlist.description ? (
-                        <p className="sn-text-secondary mt-1 text-sm">
-                          {activeDetail.playlist.description}
-                        </p>
-                      ) : null}
-                    </>
-                  ) : (
-                    <form
-                      onSubmit={handleSaveMeta}
-                      className="mt-2 space-y-3 rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] p-3.5"
-                      noValidate
-                    >
-                      <Input
-                        label="Neuer Name"
-                        value={editName}
-                        onChange={(e) => {
-                          setEditName(e.target.value);
-                        }}
-                      />
-                      <Input
-                        label="Beschreibung (optional)"
-                        value={editDescription}
-                        onChange={(e) => {
-                          setEditDescription(e.target.value);
-                        }}
-                      />
-                      <div className="flex flex-wrap gap-2">
-                        <Button
-                          type="submit"
-                          variant="primary"
-                          disabled={isSavingMeta}
-                        >
-                          {isSavingMeta ? 'Speichere…' : 'Speichern'}
-                        </Button>
-                        <Button
-                          variant="secondary"
-                          onClick={() => {
-                            setIsEditingMeta(false);
-                          }}
-                        >
-                          Abbrechen
-                        </Button>
-                      </div>
-                    </form>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  variant="primary"
-                  disabled={activeDetail.entries.length === 0}
-                  onClick={() => {
-                    player.playTrackList(playlistTracks, 0, metaByTrackId);
-                  }}
-                >
-                  <PlayIcon className="w-4 h-4" />
-                  <span>Abspielen ({String(activeDetail.entries.length)})</span>
-                </Button>
-                <Button
-                  variant="secondary"
-                  disabled={activeDetail.entries.length < 2}
-                  onClick={handleShufflePlay}
-                >
-                  <ShuffleIcon className="w-4 h-4" />
-                  <span>Zufallswiedergabe</span>
-                </Button>
-                <a
-                  href={sonoraApi.getPlaylistExportM3u8Url(
-                    activeDetail.playlist.id,
-                  )}
-                  download={`${activeDetail.playlist.name}.m3u8`}
-                  className="sn-btn sn-btn-secondary"
-                >
-                  <DownloadIcon className="w-4 h-4" />
-                  <span>M3U8 Export</span>
-                </a>
-                {playlistTracks.length > 0 && (
-                  <>
-                    <a
-                      href={sonoraApi.getPlaylistDownloadUrl(
-                        activeDetail.playlist.id,
-                      )}
-                      download={`${activeDetail.playlist.name}.zip`}
-                      className="sn-btn sn-btn-secondary"
-                    >
-                      <DownloadIcon className="w-4 h-4" />
-                      <span>ZIP laden</span>
-                    </a>
-                    <HardwareThemedCastButton
-                      target={{
-                        kind: 'queue',
-                        trackIds: playlistTracks.map((t) => t.id),
-                        startIndex: 0,
-                        label: `Playlist: ${activeDetail.playlist.name}`,
-                      }}
-                    />
-                  </>
-                )}
-                {isOwner ? (
-                  <>
-                    {activeDetail.entries.length >= 3 ? (
-                      <Button
-                        variant="secondary"
-                        disabled={
-                          isHarmonicSorting ||
-                          featuresQuery.isLoading ||
-                          flowProfile.analyzedCount < 2
-                        }
-                        onClick={() => {
-                          void handleHarmonicSort();
-                        }}
-                      >
-                        <WandIcon className="w-4 h-4" />
-                        <span>
-                          {isHarmonicSorting
-                            ? 'Sortiere…'
-                            : 'Harmonisch sortieren'}
-                        </span>
-                      </Button>
-                    ) : null}
-                    <Button
-                      variant="secondary"
-                      onClick={() => {
-                        void handleToggleVisibility(activeDetail.playlist);
-                      }}
-                    >
-                      {activeDetail.playlist.isPublic
-                        ? 'Privat schalten'
-                        : 'Öffentlich teilen'}
-                    </Button>
-                    <Button
-                      variant="danger"
-                      onClick={() => {
-                        setDeleteTarget({
-                          id: activeDetail.playlist.id,
-                          name: activeDetail.playlist.name,
-                        });
-                      }}
-                    >
-                      <TrashIcon className="w-4 h-4" />
-                      <span>Löschen</span>
-                    </Button>
-                  </>
-                ) : null}
-              </div>
+        <TabPanelTransition activeKey={selectedPlaylistId ?? 'empty'}>
+          {!selectedPlaylistId ? (
+            <EmptyState
+              title="Keine Playlist ausgewählt"
+              description="Wähle links eine Playlist aus oder erstelle eine neue, um Titel hinzuzufügen und neu zu sortieren."
+            />
+          ) : detailQuery.isLoading ? (
+            <div className="sn-surface p-6 space-y-4">
+              <Skeleton variant="title" />
+              <Skeleton variant="row" count={5} />
             </div>
-
-            {activeDetail.entries.length >= 2 ? (
-              <div className="rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] px-4 py-3 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs font-semibold text-[var(--sn-text-primary)]">
-                    Stimmungs- &amp; Tempo-Verlauf
-                  </p>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {flowProfile.analyzedCount >= 2 ? (
+          ) : detailQuery.isError || !activeDetail ? (
+            <ErrorState
+              title="Playlist konnte nicht geladen werden"
+              message={
+                detailQuery.error instanceof Error
+                  ? detailQuery.error.message
+                  : undefined
+              }
+              onRetry={() => {
+                void detailQuery.refetch();
+              }}
+            />
+          ) : (
+            <div
+              className="sn-surface space-y-5 p-5 sm:p-6"
+              style={{
+                backgroundImage:
+                  'radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--sn-accent) 12%, transparent), transparent 62%)',
+              }}
+            >
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="flex min-w-0 flex-1 items-start gap-4">
+                  <TiltCoverCard className="rounded-2xl shrink-0">
+                    <PlaylistCoverCollage
+                      playlistName={activeDetail.playlist.name}
+                      tracks={playlistTracks}
+                      size="lg"
+                    />
+                  </TiltCoverCard>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="sn-badge-neutral rounded-full border px-2 py-0.5 text-[11px] font-medium">
+                        {activeDetail.playlist.isPublic
+                          ? 'Öffentlich'
+                          : 'Privat'}
+                      </span>
+                      <span className="sn-chip sn-tabular text-[11px]">
+                        {String(activeDetail.entries.length)} Titel ·{' '}
+                        {formatDurationSeconds(totalDurationSec)}
+                      </span>
+                    </div>
+                    {!isEditingMeta ? (
                       <>
-                        {flowProfile.minBpm !== null &&
-                        flowProfile.maxBpm !== null ? (
-                          <span className="sn-chip sn-tabular">
-                            {flowProfile.minBpm === flowProfile.maxBpm
-                              ? `${String(flowProfile.minBpm)} BPM`
-                              : `${String(flowProfile.minBpm)}–${String(flowProfile.maxBpm)} BPM`}
-                          </span>
+                        <div className="mt-1 flex items-center gap-2">
+                          <h3 className="text-2xl font-bold truncate">
+                            {activeDetail.playlist.name}
+                          </h3>
+                          {isOwner ? (
+                            <IconButton
+                              label="Playlist umbenennen oder Beschreibung bearbeiten"
+                              onClick={() => {
+                                setEditName(activeDetail.playlist.name);
+                                setEditDescription(
+                                  activeDetail.playlist.description ?? '',
+                                );
+                                setIsEditingMeta(true);
+                              }}
+                            >
+                              <EditIcon className="w-4 h-4" />
+                            </IconButton>
+                          ) : null}
+                        </div>
+                        {activeDetail.playlist.description ? (
+                          <p className="sn-text-secondary mt-1 text-sm">
+                            {activeDetail.playlist.description}
+                          </p>
                         ) : null}
-                        {flowProfile.distinctKeys > 0 ? (
-                          <span className="sn-chip sn-tabular">
-                            {String(flowProfile.distinctKeys)}{' '}
-                            {flowProfile.distinctKeys === 1
-                              ? 'Tonart'
-                              : 'Tonarten'}
-                          </span>
-                        ) : null}
-                        <span className="sn-chip sn-tabular">
-                          {String(flowProfile.analyzedCount)}/
-                          {String(activeDetail.entries.length)} analysiert
-                        </span>
                       </>
                     ) : (
-                      <span className="sn-caption">
-                        {featuresQuery.isLoading
-                          ? 'Analysedaten werden geladen…'
-                          : `${String(flowProfile.analyzedCount)}/${String(activeDetail.entries.length)} Titel analysiert`}
-                      </span>
+                      <form
+                        onSubmit={handleSaveMeta}
+                        className="mt-2 space-y-3 rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] p-3.5"
+                        noValidate
+                      >
+                        <Input
+                          label="Neuer Name"
+                          value={editName}
+                          onChange={(e) => {
+                            setEditName(e.target.value);
+                          }}
+                        />
+                        <Input
+                          label="Beschreibung (optional)"
+                          value={editDescription}
+                          onChange={(e) => {
+                            setEditDescription(e.target.value);
+                          }}
+                        />
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            type="submit"
+                            variant="primary"
+                            disabled={isSavingMeta}
+                          >
+                            {isSavingMeta ? 'Speichere…' : 'Speichern'}
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            onClick={() => {
+                              setIsEditingMeta(false);
+                            }}
+                          >
+                            Abbrechen
+                          </Button>
+                        </div>
+                      </form>
                     )}
                   </div>
                 </div>
 
-                {flowProfile.analyzedCount >= 2 &&
-                flowProfile.points.length >= 2 ? (
-                  (() => {
-                    const width = 320;
-                    const height = 56;
-                    const padX = 8;
-                    const padY = 8;
-                    const usableW = width - padX * 2;
-                    const usableH = height - padY * 2;
-                    const count = flowProfile.points.length;
-                    const coords = flowProfile.points.map((pt, i) => {
-                      const x =
-                        padX + (count <= 1 ? 0 : (i / (count - 1)) * usableW);
-                      const y = padY + (1 - pt.energy) * usableH;
-                      return { x, y, pt };
-                    });
-                    const linePoints = coords
-                      .map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`)
-                      .join(' ');
-                    const firstCoord = coords[0];
-                    const lastCoord = coords[coords.length - 1];
-                    const areaPath =
-                      firstCoord && lastCoord
-                        ? `M ${firstCoord.x.toFixed(1)},${String(height - 2)} ` +
-                          coords
-                            .map((c) => `L ${c.x.toFixed(1)},${c.y.toFixed(1)}`)
-                            .join(' ') +
-                          ` L ${lastCoord.x.toFixed(1)},${String(height - 2)} Z`
-                        : '';
-
-                    return (
-                      <svg
-                        viewBox={`0 0 ${String(width)} ${String(height)}`}
-                        className="h-14 w-full overflow-visible"
-                        role="img"
-                        aria-label="Energie- und Tempo-Verlauf über die Playlist"
-                      >
-                        <defs>
-                          <linearGradient
-                            id={`pl-flow-${sparkGradId}`}
-                            x1="0%"
-                            y1="0%"
-                            x2="0%"
-                            y2="100%"
-                          >
-                            <stop
-                              offset="0%"
-                              stopColor="var(--sn-accent)"
-                              stopOpacity="0.32"
-                            />
-                            <stop
-                              offset="100%"
-                              stopColor="var(--sn-accent)"
-                              stopOpacity="0.02"
-                            />
-                          </linearGradient>
-                        </defs>
-                        {areaPath ? (
-                          <path
-                            d={areaPath}
-                            fill={`url(#pl-flow-${sparkGradId})`}
-                          />
-                        ) : null}
-                        <polyline
-                          fill="none"
-                          stroke="var(--sn-accent)"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          points={linePoints}
-                        />
-                        {coords.map((c) => (
-                          <circle
-                            key={c.pt.index}
-                            cx={c.x}
-                            cy={c.y}
-                            r="2.8"
-                            fill="var(--sn-bg-surface)"
-                            stroke="var(--sn-accent)"
-                            strokeWidth="1.5"
-                          >
-                            <title>
-                              {[
-                                `#${String(c.pt.index + 1)}`,
-                                c.pt.bpm !== null
-                                  ? `${String(c.pt.bpm)} BPM`
-                                  : null,
-                                c.pt.camelotCode
-                                  ? `Camelot ${c.pt.camelotCode}`
-                                  : null,
-                              ]
-                                .filter(Boolean)
-                                .join(' · ')}
-                            </title>
-                          </circle>
-                        ))}
-                      </svg>
-                    );
-                  })()
-                ) : !featuresQuery.isLoading ? (
-                  <p className="sn-caption">
-                    Für Verlaufskurve &amp; harmonische Sortierung werden
-                    mindestens zwei audioanalysierte Titel benötigt (Admin
-                    Studio → Audioanalyse).
-                  </p>
-                ) : null}
-              </div>
-            ) : null}
-
-            {activeDetail.entries.length === 0 ? (
-              <EmptyState
-                title="Noch keine Titel in dieser Playlist"
-                description="Nutze die Mediathek-Suche unten, um passende Titel hinzuzufügen."
-              />
-            ) : (
-              <ul className="divide-y divide-[var(--sn-border-subtle)] rounded-xl border border-[var(--sn-border-subtle)]">
-                {activeDetail.entries.map((item, idx) => {
-                  const isFav = favoriteTrackIds.has(item.track.id);
-                  const isCurrent =
-                    player.currentItem?.track.id === item.track.id;
-                  const isDragOver = dragOverIdx === idx && draggedIdx !== idx;
-                  return (
-                    <li
-                      key={item.entry.id}
-                      draggable={isOwner}
-                      onDragStart={(e) => {
-                        if (!isOwner) return;
-                        setDraggedIdx(idx);
-                        e.dataTransfer.effectAllowed = 'move';
-                        e.dataTransfer.setData('text/plain', String(idx));
-                      }}
-                      onDragOver={(e) => {
-                        if (!isOwner || draggedIdx === null) return;
-                        e.preventDefault();
-                        e.dataTransfer.dropEffect = 'move';
-                        if (dragOverIdx !== idx) {
-                          setDragOverIdx(idx);
-                        }
-                      }}
-                      onDragLeave={() => {
-                        if (dragOverIdx === idx) {
-                          setDragOverIdx(null);
-                        }
-                      }}
-                      onDrop={(e) => {
-                        e.preventDefault();
-                        const fromIdx = draggedIdx;
-                        setDraggedIdx(null);
-                        setDragOverIdx(null);
-                        if (!isOwner || fromIdx === null || fromIdx === idx) {
-                          return;
-                        }
-                        void handleMoveEntry(
-                          activeDetail.playlist.id,
-                          allEntryIds,
-                          fromIdx,
-                          idx,
-                        );
-                      }}
-                      onDragEnd={() => {
-                        setDraggedIdx(null);
-                        setDragOverIdx(null);
-                      }}
-                      className={`flex items-center justify-between gap-2 px-3 py-2.5 transition-colors ${
-                        isCurrent ? 'bg-[var(--sn-bg-interactive)]' : ''
-                      } ${isDragOver ? 'ring-2 ring-inset ring-[var(--sn-accent)] bg-[var(--sn-accent-soft)]' : ''} ${
-                        idx >= 12 ? 'sn-deferred-row' : ''
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          player.playTrackList(
-                            playlistTracks,
-                            idx,
-                            metaByTrackId,
-                          );
-                        }}
-                        className="sn-row-btn flex min-w-0 flex-1 items-center gap-3 text-left"
-                      >
-                        <span className="sn-tabular sn-text-muted w-6 shrink-0 text-xs">
-                          {String(idx + 1).padStart(2, '0')}
-                        </span>
-                        <Cover
-                          title={item.track.title}
-                          src={
-                            item.track.coverArtPath
-                              ? sonoraApi.getCoverUrl(
-                                  item.track.albumId ?? item.track.id,
-                                  '128',
-                                )
-                              : null
-                          }
-                          tint={resolveArtworkTintFromString(item.track.title)}
-                          size="sm"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <p
-                            className={`truncate text-sm font-medium ${
-                              isCurrent ? 'sn-text-accent font-semibold' : ''
-                            }`}
-                          >
-                            {item.track.title}
-                          </p>
-                          <p className="sn-text-secondary truncate text-xs">
-                            {metaByTrackId[item.track.id]?.artistCredit ??
-                              'Sonora Künstler'}{' '}
-                            ·{' '}
-                            {formatDurationSeconds(
-                              Math.round(item.track.durationMs / 1000),
-                            )}
-                          </p>
-                        </div>
-                      </button>
-
-                      <div className="flex items-center gap-1">
-                        <IconButton
-                          label={
-                            isFav
-                              ? `${item.track.title} aus Favoriten entfernen`
-                              : `${item.track.title} favorisieren`
-                          }
-                          active={isFav}
-                          onClick={() => {
-                            onToggleFavoriteTrack(item.track.id);
-                          }}
-                        >
-                          <HeartIcon filled={isFav} className="w-4 h-4" />
-                        </IconButton>
-
-                        <IconButton
-                          label={`Optionen für ${item.track.title}`}
-                          onClick={() => {
-                            setActionTrack(item.track);
-                          }}
-                        >
-                          <MoreHorizontalIcon className="w-4 h-4" />
-                        </IconButton>
-
-                        {isOwner ? (
-                          <>
-                            <IconButton
-                              label={`${item.track.title} nach oben schieben`}
-                              disabled={idx === 0}
-                              onClick={() => {
-                                void handleMoveEntry(
-                                  activeDetail.playlist.id,
-                                  allEntryIds,
-                                  idx,
-                                  idx - 1,
-                                );
-                              }}
-                            >
-                              <ChevronUpIcon className="w-4 h-4" />
-                            </IconButton>
-                            <IconButton
-                              label={`${item.track.title} nach unten schieben`}
-                              disabled={idx === activeDetail.entries.length - 1}
-                              onClick={() => {
-                                void handleMoveEntry(
-                                  activeDetail.playlist.id,
-                                  allEntryIds,
-                                  idx,
-                                  idx + 1,
-                                );
-                              }}
-                            >
-                              <ChevronDownIcon className="w-4 h-4" />
-                            </IconButton>
-                            <IconButton
-                              label={`${item.track.title} aus Playlist entfernen`}
-                              onClick={() => {
-                                void handleRemoveEntry(
-                                  activeDetail.playlist.id,
-                                  item.entry.id,
-                                );
-                              }}
-                            >
-                              <CloseIcon className="w-4 h-4" />
-                            </IconButton>
-                          </>
-                        ) : null}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-
-            {isOwner && allCatalogTracks.length > 0 ? (
-              <div className="sn-hairline-t space-y-3 pt-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h4 className="text-xs font-semibold uppercase tracking-wider">
-                    Titel aus Mediathek hinzufügen
-                  </h4>
-                  <span className="sn-text-muted sn-tabular text-xs">
-                    {String(filteredCatalogTracks.length)} Treffer
-                  </span>
-                </div>
-
-                <div className="relative">
-                  <SearchIcon className="w-4 h-4 sn-text-muted pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    aria-label="Titel zum Hinzufügen suchen"
-                    value={trackSearchQuery}
-                    onChange={(e) => {
-                      setTrackSearchQuery(e.target.value);
-                      setShowPickerLimit(20);
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="primary"
+                    disabled={activeDetail.entries.length === 0}
+                    onClick={() => {
+                      player.playTrackList(playlistTracks, 0, metaByTrackId);
                     }}
-                    placeholder="Nach Titel, Künstler oder Album suchen…"
-                    className="sn-input w-full pl-9 pr-11 text-xs"
-                  />
-                  {trackSearchQuery ? (
-                    <button
-                      type="button"
-                      aria-label="Titelsuche leeren"
-                      onClick={() => {
-                        setTrackSearchQuery('');
-                      }}
-                      className="sn-text-muted absolute right-0 top-1/2 -translate-y-1/2 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl hover:bg-[var(--sn-bg-interactive)] cursor-pointer"
-                    >
-                      <CloseIcon className="w-4 h-4" />
-                    </button>
+                  >
+                    <PlayIcon className="w-4 h-4" />
+                    <span>
+                      Abspielen ({String(activeDetail.entries.length)})
+                    </span>
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={activeDetail.entries.length < 2}
+                    onClick={handleShufflePlay}
+                  >
+                    <ShuffleIcon className="w-4 h-4" />
+                    <span>Zufallswiedergabe</span>
+                  </Button>
+                  <a
+                    href={sonoraApi.getPlaylistExportM3u8Url(
+                      activeDetail.playlist.id,
+                    )}
+                    download={`${activeDetail.playlist.name}.m3u8`}
+                    className="sn-btn sn-btn-secondary"
+                  >
+                    <DownloadIcon className="w-4 h-4" />
+                    <span>M3U8 Export</span>
+                  </a>
+                  {playlistTracks.length > 0 && (
+                    <>
+                      <a
+                        href={sonoraApi.getPlaylistDownloadUrl(
+                          activeDetail.playlist.id,
+                        )}
+                        download={`${activeDetail.playlist.name}.zip`}
+                        className="sn-btn sn-btn-secondary"
+                      >
+                        <DownloadIcon className="w-4 h-4" />
+                        <span>ZIP laden</span>
+                      </a>
+                      <HardwareThemedCastButton
+                        target={{
+                          kind: 'queue',
+                          trackIds: playlistTracks.map((t) => t.id),
+                          startIndex: 0,
+                          label: `Playlist: ${activeDetail.playlist.name}`,
+                        }}
+                      />
+                    </>
+                  )}
+                  {isOwner ? (
+                    <>
+                      {activeDetail.entries.length >= 3 ? (
+                        <Button
+                          variant="secondary"
+                          disabled={
+                            isHarmonicSorting ||
+                            featuresQuery.isLoading ||
+                            flowProfile.analyzedCount < 2
+                          }
+                          onClick={() => {
+                            void handleHarmonicSort();
+                          }}
+                        >
+                          <WandIcon className="w-4 h-4" />
+                          <span>
+                            {isHarmonicSorting
+                              ? 'Sortiere…'
+                              : 'Harmonisch sortieren'}
+                          </span>
+                        </Button>
+                      ) : null}
+                      <Button
+                        variant="secondary"
+                        onClick={() => {
+                          void handleToggleVisibility(activeDetail.playlist);
+                        }}
+                      >
+                        {activeDetail.playlist.isPublic
+                          ? 'Privat schalten'
+                          : 'Öffentlich teilen'}
+                      </Button>
+                      <Button
+                        variant="danger"
+                        onClick={() => {
+                          setDeleteTarget({
+                            id: activeDetail.playlist.id,
+                            name: activeDetail.playlist.name,
+                          });
+                        }}
+                      >
+                        <TrashIcon className="w-4 h-4" />
+                        <span>Löschen</span>
+                      </Button>
+                    </>
                   ) : null}
                 </div>
+              </div>
 
-                {filteredCatalogTracks.length === 0 ? (
-                  <p className="sn-text-secondary py-3 text-center text-xs">
-                    Keine passenden Titel in der Mediathek gefunden.
-                  </p>
-                ) : (
-                  <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
-                    {filteredCatalogTracks
-                      .slice(0, showPickerLimit)
-                      .map((track) => {
-                        const meta = metaByTrackId[track.id];
-                        const isBusy = addingTrackId === track.id;
-                        return (
-                          <div
-                            key={track.id}
-                            className="flex items-center justify-between gap-3 rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] px-3 py-2"
-                          >
-                            <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                              <Cover
-                                title={track.title}
-                                src={
-                                  track.coverArtPath
-                                    ? sonoraApi.getCoverUrl(track.id, '128')
-                                    : null
-                                }
-                                tint={resolveArtworkTintFromString(track.title)}
-                                size="sm"
-                              />
-                              <div className="min-w-0 flex-1">
-                                <p className="truncate text-xs font-semibold">
-                                  {track.title}
-                                </p>
-                                <p className="sn-text-muted truncate text-[11px]">
-                                  {meta?.artistCredit ?? 'Sonora Künstler'} ·{' '}
-                                  {formatDurationSeconds(
-                                    Math.round(track.durationMs / 1000),
-                                  )}
-                                </p>
-                              </div>
-                            </div>
-                            <Button
-                              variant="secondary"
-                              disabled={isBusy}
-                              onClick={() => {
-                                void handleAddTrackToSelected(
-                                  activeDetail.playlist.id,
-                                  track.id,
-                                );
-                              }}
-                            >
-                              <PlusIcon className="w-3.5 h-3.5" />
-                              <span>
-                                {isBusy ? 'Füge hinzu…' : 'Hinzufügen'}
-                              </span>
-                            </Button>
-                          </div>
-                        );
-                      })}
+              {activeDetail.entries.length >= 2 ? (
+                <div className="rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] px-4 py-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-[var(--sn-text-primary)]">
+                      Stimmungs- &amp; Tempo-Verlauf
+                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {flowProfile.analyzedCount >= 2 ? (
+                        <>
+                          {flowProfile.minBpm !== null &&
+                          flowProfile.maxBpm !== null ? (
+                            <span className="sn-chip sn-tabular">
+                              {flowProfile.minBpm === flowProfile.maxBpm
+                                ? `${String(flowProfile.minBpm)} BPM`
+                                : `${String(flowProfile.minBpm)}–${String(flowProfile.maxBpm)} BPM`}
+                            </span>
+                          ) : null}
+                          {flowProfile.distinctKeys > 0 ? (
+                            <span className="sn-chip sn-tabular">
+                              {String(flowProfile.distinctKeys)}{' '}
+                              {flowProfile.distinctKeys === 1
+                                ? 'Tonart'
+                                : 'Tonarten'}
+                            </span>
+                          ) : null}
+                          <span className="sn-chip sn-tabular">
+                            {String(flowProfile.analyzedCount)}/
+                            {String(activeDetail.entries.length)} analysiert
+                          </span>
+                        </>
+                      ) : (
+                        <span className="sn-caption">
+                          {featuresQuery.isLoading
+                            ? 'Analysedaten werden geladen…'
+                            : `${String(flowProfile.analyzedCount)}/${String(activeDetail.entries.length)} Titel analysiert`}
+                        </span>
+                      )}
+                    </div>
+                  </div>
 
-                    {filteredCatalogTracks.length > showPickerLimit ? (
-                      <div className="pt-1 text-center">
-                        <Button
-                          variant="ghost"
-                          onClick={() => {
-                            setShowPickerLimit((prev) => prev + 25);
-                          }}
+                  {flowProfile.analyzedCount >= 2 &&
+                  flowProfile.points.length >= 2 ? (
+                    (() => {
+                      const width = 320;
+                      const height = 56;
+                      const padX = 8;
+                      const padY = 8;
+                      const usableW = width - padX * 2;
+                      const usableH = height - padY * 2;
+                      const count = flowProfile.points.length;
+                      const coords = flowProfile.points.map((pt, i) => {
+                        const x =
+                          padX + (count <= 1 ? 0 : (i / (count - 1)) * usableW);
+                        const y = padY + (1 - pt.energy) * usableH;
+                        return { x, y, pt };
+                      });
+                      const linePoints = coords
+                        .map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`)
+                        .join(' ');
+                      const firstCoord = coords[0];
+                      const lastCoord = coords[coords.length - 1];
+                      const areaPath =
+                        firstCoord && lastCoord
+                          ? `M ${firstCoord.x.toFixed(1)},${String(height - 2)} ` +
+                            coords
+                              .map(
+                                (c) => `L ${c.x.toFixed(1)},${c.y.toFixed(1)}`,
+                              )
+                              .join(' ') +
+                            ` L ${lastCoord.x.toFixed(1)},${String(height - 2)} Z`
+                          : '';
+
+                      return (
+                        <svg
+                          viewBox={`0 0 ${String(width)} ${String(height)}`}
+                          className="sn-sparkline-draw h-14 w-full overflow-visible"
+                          role="img"
+                          aria-label="Energie- und Tempo-Verlauf über die Playlist"
                         >
-                          Weitere Titel anzeigen (
-                          {String(
-                            filteredCatalogTracks.length - showPickerLimit,
-                          )}{' '}
-                          übrig)
-                        </Button>
-                      </div>
+                          <defs>
+                            <linearGradient
+                              id={`pl-flow-${sparkGradId}`}
+                              x1="0%"
+                              y1="0%"
+                              x2="0%"
+                              y2="100%"
+                            >
+                              <stop
+                                offset="0%"
+                                stopColor="var(--sn-accent)"
+                                stopOpacity="0.32"
+                              />
+                              <stop
+                                offset="100%"
+                                stopColor="var(--sn-accent)"
+                                stopOpacity="0.02"
+                              />
+                            </linearGradient>
+                          </defs>
+                          {areaPath ? (
+                            <path
+                              d={areaPath}
+                              fill={`url(#pl-flow-${sparkGradId})`}
+                            />
+                          ) : null}
+                          <polyline
+                            fill="none"
+                            stroke="var(--sn-accent)"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            points={linePoints}
+                          />
+                          {coords.map((c) => (
+                            <circle
+                              key={c.pt.index}
+                              cx={c.x}
+                              cy={c.y}
+                              r="2.8"
+                              fill="var(--sn-bg-surface)"
+                              stroke="var(--sn-accent)"
+                              strokeWidth="1.5"
+                            >
+                              <title>
+                                {[
+                                  `#${String(c.pt.index + 1)}`,
+                                  c.pt.bpm !== null
+                                    ? `${String(c.pt.bpm)} BPM`
+                                    : null,
+                                  c.pt.camelotCode
+                                    ? `Camelot ${c.pt.camelotCode}`
+                                    : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </title>
+                            </circle>
+                          ))}
+                        </svg>
+                      );
+                    })()
+                  ) : !featuresQuery.isLoading ? (
+                    <p className="sn-caption">
+                      Für Verlaufskurve &amp; harmonische Sortierung werden
+                      mindestens zwei audioanalysierte Titel benötigt (Admin
+                      Studio → Audioanalyse).
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {activeDetail.entries.length === 0 ? (
+                <EmptyState
+                  title="Noch keine Titel in dieser Playlist"
+                  description="Nutze die Mediathek-Suche unten, um passende Titel hinzuzufügen."
+                />
+              ) : (
+                <ul className="divide-y divide-[var(--sn-border-subtle)] rounded-xl border border-[var(--sn-border-subtle)] overflow-hidden">
+                  {activeDetail.entries.map((item, idx) => {
+                    const isFav = favoriteTrackIds.has(item.track.id);
+                    const isCurrent =
+                      player.currentItem?.track.id === item.track.id;
+                    const isCurrentPlaying = isCurrent && player.isPlaying;
+                    const isDragOver =
+                      dragOverIdx === idx && draggedIdx !== idx;
+                    return (
+                      <li
+                        key={item.entry.id}
+                        draggable={isOwner}
+                        onDragStart={(e) => {
+                          if (!isOwner) return;
+                          setDraggedIdx(idx);
+                          e.dataTransfer.effectAllowed = 'move';
+                          e.dataTransfer.setData('text/plain', String(idx));
+                        }}
+                        onDragOver={(e) => {
+                          if (!isOwner || draggedIdx === null) return;
+                          e.preventDefault();
+                          e.dataTransfer.dropEffect = 'move';
+                          if (dragOverIdx !== idx) {
+                            setDragOverIdx(idx);
+                          }
+                        }}
+                        onDragLeave={() => {
+                          if (dragOverIdx === idx) {
+                            setDragOverIdx(null);
+                          }
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          const fromIdx = draggedIdx;
+                          setDraggedIdx(null);
+                          setDragOverIdx(null);
+                          if (!isOwner || fromIdx === null || fromIdx === idx) {
+                            return;
+                          }
+                          void handleMoveEntry(
+                            activeDetail.playlist.id,
+                            allEntryIds,
+                            fromIdx,
+                            idx,
+                          );
+                        }}
+                        onDragEnd={() => {
+                          setDraggedIdx(null);
+                          setDragOverIdx(null);
+                        }}
+                        className={`relative flex items-center justify-between gap-2 px-3 pl-3.5 py-2.5 transition-colors hover:bg-[var(--sn-bg-interactive)]/65 ${
+                          isCurrent ? 'bg-[var(--sn-bg-interactive)]' : ''
+                        } ${isDragOver ? 'ring-2 ring-inset ring-[var(--sn-accent)] bg-[var(--sn-accent-soft)]' : ''} ${
+                          idx >= 12 ? 'sn-deferred-row' : ''
+                        }`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`pointer-events-none absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-[var(--sn-accent)] transition-transform duration-200 origin-center ${
+                            isCurrent ? 'scale-y-100' : 'scale-y-0'
+                          }`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            player.playTrackList(
+                              playlistTracks,
+                              idx,
+                              metaByTrackId,
+                            );
+                          }}
+                          className="sn-row-btn flex min-w-0 flex-1 items-center gap-3 text-left"
+                        >
+                          {isCurrentPlaying ? (
+                            <span
+                              aria-hidden="true"
+                              className="inline-flex w-6 shrink-0 items-end justify-center gap-0.5 h-3.5"
+                            >
+                              <span className="w-[2px] rounded-full bg-[var(--sn-accent)] eq-bar-1" />
+                              <span className="w-[2px] rounded-full bg-[var(--sn-accent)] eq-bar-2" />
+                              <span className="w-[2px] rounded-full bg-[var(--sn-accent)] eq-bar-3" />
+                              <span className="w-[2px] rounded-full bg-[var(--sn-accent)] eq-bar-4" />
+                            </span>
+                          ) : (
+                            <span className="sn-tabular sn-text-muted w-6 shrink-0 text-xs">
+                              {String(idx + 1).padStart(2, '0')}
+                            </span>
+                          )}
+                          <Cover
+                            title={item.track.title}
+                            src={
+                              item.track.coverArtPath
+                                ? sonoraApi.getCoverUrl(
+                                    item.track.albumId ?? item.track.id,
+                                    '128',
+                                  )
+                                : null
+                            }
+                            tint={resolveArtworkTintFromString(
+                              item.track.title,
+                            )}
+                            size="sm"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p
+                              className={`truncate text-sm font-medium ${
+                                isCurrent ? 'sn-text-accent font-semibold' : ''
+                              }`}
+                            >
+                              {item.track.title}
+                            </p>
+                            <p className="sn-text-secondary truncate text-xs">
+                              {metaByTrackId[item.track.id]?.artistCredit ??
+                                'Sonora Künstler'}{' '}
+                              ·{' '}
+                              {formatDurationSeconds(
+                                Math.round(item.track.durationMs / 1000),
+                              )}
+                            </p>
+                          </div>
+                        </button>
+
+                        <div className="flex items-center gap-1">
+                          <IconButton
+                            label={
+                              isFav
+                                ? `${item.track.title} aus Favoriten entfernen`
+                                : `${item.track.title} favorisieren`
+                            }
+                            active={isFav}
+                            onClick={() => {
+                              onToggleFavoriteTrack(item.track.id);
+                            }}
+                          >
+                            <span
+                              key={isFav ? 'fav' : 'nofav'}
+                              className={
+                                isFav
+                                  ? 'sn-heart-pop inline-flex'
+                                  : 'inline-flex'
+                              }
+                            >
+                              <HeartIcon filled={isFav} className="w-4 h-4" />
+                            </span>
+                          </IconButton>
+
+                          <IconButton
+                            label={`Optionen für ${item.track.title}`}
+                            onClick={() => {
+                              setActionTrack(item.track);
+                            }}
+                          >
+                            <MoreHorizontalIcon className="w-4 h-4" />
+                          </IconButton>
+
+                          {isOwner ? (
+                            <>
+                              <IconButton
+                                label={`${item.track.title} nach oben schieben`}
+                                disabled={idx === 0}
+                                onClick={() => {
+                                  void handleMoveEntry(
+                                    activeDetail.playlist.id,
+                                    allEntryIds,
+                                    idx,
+                                    idx - 1,
+                                  );
+                                }}
+                              >
+                                <ChevronUpIcon className="w-4 h-4" />
+                              </IconButton>
+                              <IconButton
+                                label={`${item.track.title} nach unten schieben`}
+                                disabled={
+                                  idx === activeDetail.entries.length - 1
+                                }
+                                onClick={() => {
+                                  void handleMoveEntry(
+                                    activeDetail.playlist.id,
+                                    allEntryIds,
+                                    idx,
+                                    idx + 1,
+                                  );
+                                }}
+                              >
+                                <ChevronDownIcon className="w-4 h-4" />
+                              </IconButton>
+                              <IconButton
+                                label={`${item.track.title} aus Playlist entfernen`}
+                                onClick={() => {
+                                  void handleRemoveEntry(
+                                    activeDetail.playlist.id,
+                                    item.entry.id,
+                                  );
+                                }}
+                              >
+                                <CloseIcon className="w-4 h-4" />
+                              </IconButton>
+                            </>
+                          ) : null}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+
+              {isOwner && allCatalogTracks.length > 0 ? (
+                <div className="sn-hairline-t space-y-3 pt-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-xs font-semibold uppercase tracking-wider">
+                      Titel aus Mediathek hinzufügen
+                    </h4>
+                    <span className="sn-text-muted sn-tabular text-xs">
+                      {String(filteredCatalogTracks.length)} Treffer
+                    </span>
+                  </div>
+
+                  <div className="relative">
+                    <SearchIcon className="w-4 h-4 sn-text-muted pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      aria-label="Titel zum Hinzufügen suchen"
+                      value={trackSearchQuery}
+                      onChange={(e) => {
+                        setTrackSearchQuery(e.target.value);
+                        setShowPickerLimit(20);
+                      }}
+                      placeholder="Nach Titel, Künstler oder Album suchen…"
+                      className="sn-input w-full pl-9 pr-11 text-xs"
+                    />
+                    {trackSearchQuery ? (
+                      <button
+                        type="button"
+                        aria-label="Titelsuche leeren"
+                        onClick={() => {
+                          setTrackSearchQuery('');
+                        }}
+                        className="sn-text-muted absolute right-0 top-1/2 -translate-y-1/2 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl hover:bg-[var(--sn-bg-interactive)] cursor-pointer"
+                      >
+                        <CloseIcon className="w-4 h-4" />
+                      </button>
                     ) : null}
                   </div>
-                )}
-              </div>
-            ) : null}
-          </div>
-        )}
+
+                  {filteredCatalogTracks.length === 0 ? (
+                    <p className="sn-text-secondary py-3 text-center text-xs">
+                      Keine passenden Titel in der Mediathek gefunden.
+                    </p>
+                  ) : (
+                    <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
+                      {filteredCatalogTracks
+                        .slice(0, showPickerLimit)
+                        .map((track) => {
+                          const meta = metaByTrackId[track.id];
+                          const isBusy = addingTrackId === track.id;
+                          return (
+                            <div
+                              key={track.id}
+                              className="flex items-center justify-between gap-3 rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] px-3 py-2"
+                            >
+                              <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                                <Cover
+                                  title={track.title}
+                                  src={
+                                    track.coverArtPath
+                                      ? sonoraApi.getCoverUrl(track.id, '128')
+                                      : null
+                                  }
+                                  tint={resolveArtworkTintFromString(
+                                    track.title,
+                                  )}
+                                  size="sm"
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate text-xs font-semibold">
+                                    {track.title}
+                                  </p>
+                                  <p className="sn-text-muted truncate text-[11px]">
+                                    {meta?.artistCredit ?? 'Sonora Künstler'} ·{' '}
+                                    {formatDurationSeconds(
+                                      Math.round(track.durationMs / 1000),
+                                    )}
+                                  </p>
+                                </div>
+                              </div>
+                              <Button
+                                variant="secondary"
+                                disabled={isBusy}
+                                onClick={() => {
+                                  void handleAddTrackToSelected(
+                                    activeDetail.playlist.id,
+                                    track.id,
+                                  );
+                                }}
+                              >
+                                <PlusIcon className="w-3.5 h-3.5" />
+                                <span>
+                                  {isBusy ? 'Füge hinzu…' : 'Hinzufügen'}
+                                </span>
+                              </Button>
+                            </div>
+                          );
+                        })}
+
+                      {filteredCatalogTracks.length > showPickerLimit ? (
+                        <div className="pt-1 text-center">
+                          <Button
+                            variant="ghost"
+                            onClick={() => {
+                              setShowPickerLimit((prev) => prev + 25);
+                            }}
+                          >
+                            Weitere Titel anzeigen (
+                            {String(
+                              filteredCatalogTracks.length - showPickerLimit,
+                            )}{' '}
+                            übrig)
+                          </Button>
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
+              ) : null}
+            </div>
+          )}
+        </TabPanelTransition>
       </div>
 
       <ConfirmDialog

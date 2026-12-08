@@ -7,7 +7,12 @@ import type {
 } from '@sonora/core';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { sonoraApi } from '../../client.js';
-import { HeartIcon, PlayIcon } from '../../components/StudioIcons.js';
+import { TiltCoverCard } from '../../components/MotionPrimitives.js';
+import {
+  HeartIcon,
+  PlayIcon,
+  ShuffleIcon,
+} from '../../components/StudioIcons.js';
 import { TrackActionSheet } from '../../components/TrackActionSheet.js';
 import {
   Button,
@@ -71,25 +76,49 @@ export function FavoritesView({
     });
   }, [tracks, deferredQuery, metaByTrackId]);
 
+  function handleShufflePlay() {
+    if (visibleTracks.length === 0) return;
+    const shuffled = [...visibleTracks];
+    for (let i = shuffled.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = shuffled[i];
+      const target = shuffled[j];
+      if (tmp && target) {
+        shuffled[i] = target;
+        shuffled[j] = tmp;
+      }
+    }
+    player.playTrackList(shuffled, 0, metaByTrackId);
+  }
+
   return (
     <div className="space-y-8">
       <div className="sn-hairline-b pb-3.5 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="sn-title-lg">Gespeicherte Favoriten</h1>
-          <p className="sn-text-secondary text-xs mt-0.5">
-            Synchronisiert mit OpenSubsonic-Favoriten
+          <p className="sn-text-secondary sn-tabular text-xs mt-0.5">
+            {String(tracks.length)} Titel · {String(albums.length)} Alben ·{' '}
+            {String(artists.length)} Künstler · Synchronisiert mit OpenSubsonic
           </p>
         </div>
         {visibleTracks.length > 0 ? (
-          <Button
-            variant="primary"
-            onClick={() => {
-              player.playTrackList(visibleTracks, 0, metaByTrackId);
-            }}
-          >
-            <PlayIcon className="w-4 h-4" />
-            <span>Favoriten abspielen ({String(visibleTracks.length)})</span>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {visibleTracks.length >= 2 ? (
+              <Button variant="secondary" onClick={handleShufflePlay}>
+                <ShuffleIcon className="w-4 h-4" />
+                <span>Zufallswiedergabe</span>
+              </Button>
+            ) : null}
+            <Button
+              variant="primary"
+              onClick={() => {
+                player.playTrackList(visibleTracks, 0, metaByTrackId);
+              }}
+            >
+              <PlayIcon className="w-4 h-4" />
+              <span>Favoriten abspielen ({String(visibleTracks.length)})</span>
+            </Button>
+          </div>
         ) : null}
       </div>
 
@@ -191,7 +220,7 @@ export function FavoritesView({
                   }}
                   className="w-full text-left cursor-pointer space-y-2.5"
                 >
-                  <div className="sn-cover-card__art">
+                  <TiltCoverCard className="sn-cover-card__art">
                     <Cover
                       title={al.title}
                       subtitle="Album"
@@ -203,7 +232,7 @@ export function FavoritesView({
                       tint={resolveArtworkTintFromString(al.title)}
                       size="fill"
                     />
-                  </div>
+                  </TiltCoverCard>
                   <div className="min-w-0 pr-8">
                     <p className="truncate font-semibold text-sm">{al.title}</p>
                     <p className="sn-text-secondary truncate text-xs">
@@ -221,7 +250,9 @@ export function FavoritesView({
                       onToggleFavorite('album', al.id);
                     }}
                   >
-                    <HeartIcon filled className="w-4 h-4" />
+                    <span className="sn-heart-pop inline-flex">
+                      <HeartIcon filled className="w-4 h-4" />
+                    </span>
                   </IconButton>
                 </div>
               </div>
@@ -280,7 +311,9 @@ export function FavoritesView({
                       onToggleFavorite('artist', ar.id);
                     }}
                   >
-                    <HeartIcon filled className="w-4 h-4" />
+                    <span className="sn-heart-pop inline-flex">
+                      <HeartIcon filled className="w-4 h-4" />
+                    </span>
                   </IconButton>
                 </div>
               </div>

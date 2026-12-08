@@ -131,19 +131,14 @@ export function AiPlaylistTab({
         noValidate
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <p className="sn-text-accent text-xs font-semibold uppercase tracking-widest">
-              OpenAI-kompatibles lokales LLM (Ollama)
-            </p>
-            <h3 className="text-base font-bold">
-              Playlist-Assistent in natürlicher Sprache
-            </h3>
-          </div>
+          <h3 className="text-base font-bold">
+            Playlist-Assistent in natürlicher Sprache
+          </h3>
           <span
             className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase ${
               aiStatusQuery.data?.enabled
-                ? 'border-[var(--sn-accent)] text-[var(--sn-accent)]'
-                : 'sn-text-muted border-[var(--sn-border-subtle)]'
+                ? 'sn-badge-accent'
+                : 'sn-badge-neutral'
             }`}
           >
             {aiStatusQuery.data?.enabled
@@ -176,17 +171,24 @@ export function AiPlaylistTab({
             Schnell-Prompts
           </p>
           <div className="flex flex-wrap gap-1.5">
-            {AI_SAMPLE_PROMPTS.map((sample) => (
-              <Button
-                key={sample}
-                variant={aiPrompt === sample ? 'primary' : 'secondary'}
-                onClick={() => {
-                  setAiPrompt(sample);
-                }}
-              >
-                {sample}
-              </Button>
-            ))}
+            {AI_SAMPLE_PROMPTS.map((sample) => {
+              const active = aiPrompt === sample;
+              return (
+                <button
+                  key={sample}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setAiPrompt(sample);
+                  }}
+                  className={`sn-filter-pill text-left ${
+                    active ? 'sn-filter-pill--active' : ''
+                  }`}
+                >
+                  {sample}
+                </button>
+              );
+            })}
           </div>
         </div>
 

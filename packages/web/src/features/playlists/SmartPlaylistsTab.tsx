@@ -7,8 +7,10 @@ import type {
   Track,
 } from '@sonora/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, useState } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
+import { type FormEvent, useId, useState } from 'react';
 import { sonoraApi } from '../../client.js';
+import { TabPanelTransition } from '../../components/MotionPrimitives.js';
 import {
   ChevronRightIcon,
   CloseIcon,
@@ -88,6 +90,8 @@ export function SmartPlaylistsTab({
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
   const player = usePlayer();
+  const wizardTabId = useId();
+  const prefersReducedMotion = useReducedMotion();
 
   const smartPlaylistsQuery = useQuery({
     queryKey: ['smart-playlists'],
@@ -397,18 +401,11 @@ export function SmartPlaylistsTab({
       <div className="space-y-6">
         <div className="sn-surface space-y-5 p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="sn-text-accent text-xs font-semibold uppercase tracking-widest">
-                {editingSmartId
-                  ? 'Smart-Playlist bearbeiten'
-                  : 'Dynamische Regel-Engine'}
-              </p>
-              <h3 className="text-lg font-bold">
-                {editingSmartId
-                  ? `Regeln von „${smartName || 'Smart-Playlist'}“ anpassen`
-                  : 'Smart-Playlist Schritt für Schritt'}
-              </h3>
-            </div>
+            <h3 className="text-lg font-bold">
+              {editingSmartId
+                ? `Regeln von „${smartName || 'Smart-Playlist'}“ anpassen`
+                : 'Smart-Playlist Schritt für Schritt'}
+            </h3>
             {editingSmartId ? (
               <Button variant="ghost" onClick={resetWizard}>
                 Bearbeitung abbrechen
@@ -437,377 +434,360 @@ export function SmartPlaylistsTab({
                       setWizardStep(entry.step);
                     }
                   }}
-                  className={`min-h-[40px] rounded-lg px-2.5 text-xs font-semibold transition cursor-pointer ${
+                  className={`relative min-h-[40px] rounded-lg px-2.5 text-xs font-semibold transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[var(--sn-accent)] text-[var(--sn-accent-contrast)] shadow-sm'
-                      : 'sn-text-secondary hover:bg-[var(--sn-bg-elevated)]'
+                      ? 'text-[var(--sn-accent-contrast)]'
+                      : 'sn-text-secondary hover:text-[var(--sn-text-primary)]'
                   }`}
                 >
-                  {entry.label}
+                  {active ? (
+                    <motion.span
+                      layoutId={`smart-wizard-step-${wizardTabId}`}
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 rounded-lg bg-[var(--sn-accent)] shadow-sm"
+                      transition={
+                        prefersReducedMotion
+                          ? { duration: 0 }
+                          : { type: 'spring', stiffness: 420, damping: 32 }
+                      }
+                    />
+                  ) : null}
+                  <span className="relative z-10">{entry.label}</span>
                 </button>
               );
             })}
           </div>
 
-          {wizardStep === 1 ? (
-            <div className="space-y-4">
-              <p className="sn-text-secondary text-xs leading-relaxed">
-                Starte mit einer bewährten Vorlage oder baue deine Regeln ab
-                Schritt 2 komplett frei zusammen. Smart-Playlists aktualisieren
-                sich bei neuen Alben automatisch.
-              </p>
+          <TabPanelTransition activeKey={String(wizardStep)}>
+            {wizardStep === 1 ? (
+              <div className="space-y-4">
+                <p className="sn-text-secondary text-xs leading-relaxed">
+                  Starte mit einer bewährten Vorlage oder baue deine Regeln ab
+                  Schritt 2 komplett frei zusammen. Smart-Playlists
+                  aktualisieren sich bei neuen Alben automatisch.
+                </p>
 
-              <div className="grid gap-2.5 sm:grid-cols-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    applyStarterTemplate({
-                      name: 'Frisch hinzugefügt (30 Tage)',
-                      match: 'all',
-                      conditions: [
-                        {
-                          field: 'recentlyAddedDays',
-                          operator: 'within_days',
-                          value: 30,
-                        },
-                      ],
-                      sortBy: 'recently_added',
-                    });
-                  }}
-                  className="sn-surface-interactive p-3.5 text-left space-y-1 cursor-pointer"
-                >
-                  <p className="text-sm font-semibold">
-                    Frisch in der Mediathek
-                  </p>
-                  <p className="sn-text-muted text-xs">
-                    Alle Alben &amp; Titel der letzten 30 Tage
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    applyStarterTemplate({
-                      name: 'Top bewertet & Favoriten',
-                      match: 'any',
-                      conditions: [
-                        { field: 'rating', operator: 'gte', value: 4 },
-                        { field: 'isFavorite', operator: 'eq', value: true },
-                      ],
-                      sortBy: 'rating_desc',
-                    });
-                  }}
-                  className="sn-surface-interactive p-3.5 text-left space-y-1 cursor-pointer"
-                >
-                  <p className="text-sm font-semibold">Lieblingssongs</p>
-                  <p className="sn-text-muted text-xs">
-                    Bewertung ≥ 4 ★ oder als Favorit markiert
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    applyStarterTemplate({
-                      name: 'Treibendes Tempo (≥ 115 BPM)',
-                      match: 'all',
-                      conditions: [
-                        { field: 'bpm', operator: 'gte', value: 115 },
-                        { field: 'energy', operator: 'gte', value: 0.6 },
-                      ],
-                      sortBy: 'bpm_desc',
-                    });
-                  }}
-                  className="sn-surface-interactive p-3.5 text-left space-y-1 cursor-pointer"
-                >
-                  <p className="text-sm font-semibold">Energie &amp; Tempo</p>
-                  <p className="sn-text-muted text-xs">
-                    Ab 115 BPM mit mindestens 60 % Energie
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    applyStarterTemplate({
-                      name: 'Electronic & Ambient-Titel',
-                      match: 'any',
-                      conditions: [
-                        {
-                          field: 'genre',
-                          operator: 'contains',
-                          value: 'Electronic',
-                        },
-                        {
-                          field: 'genre',
-                          operator: 'contains',
-                          value: 'Ambient',
-                        },
-                      ],
-                      sortBy: 'recently_added',
-                    });
-                  }}
-                  className="sn-surface-interactive p-3.5 text-left space-y-1 cursor-pointer"
-                >
-                  <p className="text-sm font-semibold">Genre-Fokus</p>
-                  <p className="sn-text-muted text-xs">
-                    Electronic oder Ambient dynamisch gesammelt
-                  </p>
-                </button>
-              </div>
-
-              <div className="flex justify-end pt-1">
-                <Button
-                  variant="primary"
-                  onClick={() => {
-                    setWizardStep(2);
-                  }}
-                >
-                  <span>Weiter zu Schritt 2 (Regeln)</span>
-                  <ChevronRightIcon className="w-4 h-4" />
-                </Button>
-              </div>
-            </div>
-          ) : null}
-
-          {wizardStep === 2 ? (
-            <div className="space-y-4">
-              <div className="grid gap-3 sm:grid-cols-3">
-                <label className="space-y-1 text-xs">
-                  <span className="sn-text-secondary font-medium">
-                    Verknüpfung
-                  </span>
-                  <select
-                    aria-label="Regelverknüpfung"
-                    value={smartMatch}
-                    onChange={(e) => {
-                      setSmartMatch(e.target.value === 'any' ? 'any' : 'all');
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      applyStarterTemplate({
+                        name: 'Frisch hinzugefügt (30 Tage)',
+                        match: 'all',
+                        conditions: [
+                          {
+                            field: 'recentlyAddedDays',
+                            operator: 'within_days',
+                            value: 30,
+                          },
+                        ],
+                        sortBy: 'recently_added',
+                      });
                     }}
-                    className="sn-input w-full text-xs"
+                    className="sn-surface-interactive p-3.5 text-left space-y-1 cursor-pointer"
                   >
-                    <option value="all">Alle Bedingungen (UND)</option>
-                    <option value="any">Mindestens eine (ODER)</option>
-                  </select>
-                </label>
+                    <p className="text-sm font-semibold">
+                      Frisch in der Mediathek
+                    </p>
+                    <p className="sn-text-muted text-xs">
+                      Alle Alben &amp; Titel der letzten 30 Tage
+                    </p>
+                  </button>
 
-                <label className="space-y-1 text-xs">
-                  <span className="sn-text-secondary font-medium">
-                    Sortierung
-                  </span>
-                  <select
-                    aria-label="Sortierung der Smart-Playlist"
-                    value={smartSortBy}
-                    onChange={(e) => {
-                      setSmartSortBy(e.target.value as SmartPlaylistSortBy);
+                  <button
+                    type="button"
+                    onClick={() => {
+                      applyStarterTemplate({
+                        name: 'Top bewertet & Favoriten',
+                        match: 'any',
+                        conditions: [
+                          { field: 'rating', operator: 'gte', value: 4 },
+                          { field: 'isFavorite', operator: 'eq', value: true },
+                        ],
+                        sortBy: 'rating_desc',
+                      });
                     }}
-                    className="sn-input w-full text-xs"
+                    className="sn-surface-interactive p-3.5 text-left space-y-1 cursor-pointer"
                   >
-                    <option value="recently_added">Zuletzt hinzugefügt</option>
-                    <option value="title_asc">Titel (A–Z)</option>
-                    <option value="year_desc">Erscheinungsjahr</option>
-                    <option value="rating_desc">Bewertung (★)</option>
-                    <option value="play_count_desc">Wiedergaben</option>
-                    <option value="bpm_desc">Tempo (BPM absteigend)</option>
-                    <option value="bpm_asc">Tempo (BPM aufsteigend)</option>
-                    <option value="energy_desc">Energie (hoch–niedrig)</option>
-                    <option value="danceability_desc">Tanzbarkeit</option>
-                  </select>
-                </label>
+                    <p className="text-sm font-semibold">Lieblingssongs</p>
+                    <p className="sn-text-muted text-xs">
+                      Bewertung ≥ 4 ★ oder als Favorit markiert
+                    </p>
+                  </button>
 
-                <label className="space-y-1 text-xs">
-                  <span className="sn-text-secondary font-medium">
-                    Max. Titel (Limit)
-                  </span>
-                  <input
-                    type="number"
-                    aria-label="Maximale Titelanzahl der Smart-Playlist"
-                    min={1}
-                    max={200}
-                    value={smartLimit}
-                    onChange={(e) => {
-                      setSmartLimit(Number(e.target.value) || 50);
+                  <button
+                    type="button"
+                    onClick={() => {
+                      applyStarterTemplate({
+                        name: 'Treibendes Tempo (≥ 115 BPM)',
+                        match: 'all',
+                        conditions: [
+                          { field: 'bpm', operator: 'gte', value: 115 },
+                          { field: 'energy', operator: 'gte', value: 0.6 },
+                        ],
+                        sortBy: 'bpm_desc',
+                      });
                     }}
-                    className="sn-input w-full text-xs"
-                  />
-                </label>
+                    className="sn-surface-interactive p-3.5 text-left space-y-1 cursor-pointer"
+                  >
+                    <p className="text-sm font-semibold">Energie &amp; Tempo</p>
+                    <p className="sn-text-muted text-xs">
+                      Ab 115 BPM mit mindestens 60 % Energie
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      applyStarterTemplate({
+                        name: 'Electronic & Ambient-Titel',
+                        match: 'any',
+                        conditions: [
+                          {
+                            field: 'genre',
+                            operator: 'contains',
+                            value: 'Electronic',
+                          },
+                          {
+                            field: 'genre',
+                            operator: 'contains',
+                            value: 'Ambient',
+                          },
+                        ],
+                        sortBy: 'recently_added',
+                      });
+                    }}
+                    className="sn-surface-interactive p-3.5 text-left space-y-1 cursor-pointer"
+                  >
+                    <p className="text-sm font-semibold">Genre-Fokus</p>
+                    <p className="sn-text-muted text-xs">
+                      Electronic oder Ambient dynamisch gesammelt
+                    </p>
+                  </button>
+                </div>
+
+                <div className="flex justify-end pt-1">
+                  <Button
+                    variant="primary"
+                    onClick={() => {
+                      setWizardStep(2);
+                    }}
+                  >
+                    <span>Weiter zu Schritt 2 (Regeln)</span>
+                    <ChevronRightIcon className="w-4 h-4" />
+                  </Button>
+                </div>
               </div>
+            ) : null}
 
-              {/* Dynamische Bedingungen */}
-              <div className="space-y-2.5">
-                {smartConditions.map((cond, idx) => {
-                  const numericField = isNumericConditionField(cond.field)
-                    ? cond.field
-                    : null;
-                  const bounds = numericField
-                    ? NUMERIC_CONDITION_BOUNDS[numericField]
-                    : null;
-                  const includeStudioOptions = isStudioConditionField(
-                    cond.field,
-                  );
-
-                  return (
-                    <div
-                      key={idx}
-                      className="space-y-2 rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] p-3"
+            {wizardStep === 2 ? (
+              <div className="space-y-4">
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <label className="space-y-1 text-xs">
+                    <span className="sn-text-secondary font-medium">
+                      Verknüpfung
+                    </span>
+                    <select
+                      aria-label="Regelverknüpfung"
+                      value={smartMatch}
+                      onChange={(e) => {
+                        setSmartMatch(e.target.value === 'any' ? 'any' : 'all');
+                      }}
+                      className="sn-input w-full text-xs"
                     >
-                      <div className="flex flex-wrap items-center gap-2">
-                        <select
-                          aria-label={`Bedingung ${String(idx + 1)} Feld`}
-                          value={cond.field}
-                          onChange={(e) => {
-                            const nextField = e.target
-                              .value as SmartPlaylistCondition['field'];
-                            setSmartConditions((prev) =>
-                              prev.map((item, i) =>
-                                i === idx
-                                  ? createDefaultCondition(nextField)
-                                  : item,
-                              ),
-                            );
-                          }}
-                          className="sn-input w-auto text-xs font-semibold"
-                        >
-                          <option value="genre">Genre</option>
-                          <option value="year">Erscheinungsjahr</option>
-                          <option value="rating">Bewertung (1–5 ★)</option>
-                          <option value="recentlyAddedDays">
-                            Zuletzt hinzugefügt (Tage)
-                          </option>
-                          <option value="isFavorite">Favorit</option>
-                          <option value="bpm">Tempo (BPM)</option>
-                          <option value="energy">Energie (%)</option>
-                          <option value="valence">Stimmung (%)</option>
-                          <option value="danceability">Tanzbarkeit (%)</option>
-                          <option value="acousticness">Akustik (%)</option>
-                          {includeStudioOptions ? (
+                      <option value="all">Alle Bedingungen (UND)</option>
+                      <option value="any">Mindestens eine (ODER)</option>
+                    </select>
+                  </label>
+
+                  <label className="space-y-1 text-xs">
+                    <span className="sn-text-secondary font-medium">
+                      Sortierung
+                    </span>
+                    <select
+                      aria-label="Sortierung der Smart-Playlist"
+                      value={smartSortBy}
+                      onChange={(e) => {
+                        setSmartSortBy(e.target.value as SmartPlaylistSortBy);
+                      }}
+                      className="sn-input w-full text-xs"
+                    >
+                      <option value="recently_added">
+                        Zuletzt hinzugefügt
+                      </option>
+                      <option value="title_asc">Titel (A–Z)</option>
+                      <option value="year_desc">Erscheinungsjahr</option>
+                      <option value="rating_desc">Bewertung (★)</option>
+                      <option value="play_count_desc">Wiedergaben</option>
+                      <option value="bpm_desc">Tempo (BPM absteigend)</option>
+                      <option value="bpm_asc">Tempo (BPM aufsteigend)</option>
+                      <option value="energy_desc">
+                        Energie (hoch–niedrig)
+                      </option>
+                      <option value="danceability_desc">Tanzbarkeit</option>
+                    </select>
+                  </label>
+
+                  <label className="space-y-1 text-xs">
+                    <span className="sn-text-secondary font-medium">
+                      Max. Titel (Limit)
+                    </span>
+                    <input
+                      type="number"
+                      aria-label="Maximale Titelanzahl der Smart-Playlist"
+                      min={1}
+                      max={200}
+                      value={smartLimit}
+                      onChange={(e) => {
+                        setSmartLimit(Number(e.target.value) || 50);
+                      }}
+                      className="sn-input w-full text-xs"
+                    />
+                  </label>
+                </div>
+
+                {/* Dynamische Bedingungen */}
+                <div className="space-y-2.5">
+                  {smartConditions.map((cond, idx) => {
+                    const numericField = isNumericConditionField(cond.field)
+                      ? cond.field
+                      : null;
+                    const bounds = numericField
+                      ? NUMERIC_CONDITION_BOUNDS[numericField]
+                      : null;
+                    const includeStudioOptions = isStudioConditionField(
+                      cond.field,
+                    );
+
+                    return (
+                      <div
+                        key={idx}
+                        className="space-y-2 rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] p-3"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <select
+                            aria-label={`Bedingung ${String(idx + 1)} Feld`}
+                            value={cond.field}
+                            onChange={(e) => {
+                              const nextField = e.target
+                                .value as SmartPlaylistCondition['field'];
+                              setSmartConditions((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx
+                                    ? createDefaultCondition(nextField)
+                                    : item,
+                                ),
+                              );
+                            }}
+                            className="sn-input w-auto text-xs font-semibold"
+                          >
+                            <option value="genre">Genre</option>
+                            <option value="year">Erscheinungsjahr</option>
+                            <option value="rating">Bewertung (1–5 ★)</option>
+                            <option value="recentlyAddedDays">
+                              Zuletzt hinzugefügt (Tage)
+                            </option>
+                            <option value="isFavorite">Favorit</option>
+                            <option value="bpm">Tempo (BPM)</option>
+                            <option value="energy">Energie (%)</option>
+                            <option value="valence">Stimmung (%)</option>
+                            <option value="danceability">
+                              Tanzbarkeit (%)
+                            </option>
+                            <option value="acousticness">Akustik (%)</option>
+                            {includeStudioOptions ? (
+                              <>
+                                <option value="playCount">Wiedergaben</option>
+                                <option value="musicalKey">Tonart</option>
+                                <option value="musicalScale">
+                                  Tongeschlecht
+                                </option>
+                                <option value="loudnessLufs">
+                                  Lautheit (LUFS)
+                                </option>
+                              </>
+                            ) : null}
+                          </select>
+
+                          {cond.field === 'genre' ? (
                             <>
-                              <option value="playCount">Wiedergaben</option>
-                              <option value="musicalKey">Tonart</option>
-                              <option value="musicalScale">
-                                Tongeschlecht
-                              </option>
-                              <option value="loudnessLufs">
-                                Lautheit (LUFS)
-                              </option>
+                              <select
+                                aria-label={`Bedingung ${String(idx + 1)} Operator`}
+                                value={cond.operator}
+                                onChange={(e) => {
+                                  const op = e.target.value as
+                                    'is' | 'is_not' | 'contains';
+                                  setSmartConditions((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx
+                                        ? { ...cond, operator: op }
+                                        : item,
+                                    ),
+                                  );
+                                }}
+                                className="sn-input w-auto text-xs"
+                              >
+                                <option value="contains">enthält</option>
+                                <option value="is">ist</option>
+                                <option value="is_not">ist nicht</option>
+                              </select>
+                              <input
+                                type="text"
+                                aria-label={`Bedingung ${String(idx + 1)} Genre-Wert`}
+                                value={cond.value}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setSmartConditions((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx
+                                        ? { ...cond, value: val }
+                                        : item,
+                                    ),
+                                  );
+                                }}
+                                className="sn-input min-w-[8rem] flex-1 text-xs"
+                              />
                             </>
                           ) : null}
-                        </select>
 
-                        {cond.field === 'genre' ? (
-                          <>
+                          {cond.field === 'recentlyAddedDays' ? (
+                            <>
+                              <span className="sn-text-secondary text-xs">
+                                in den letzten
+                              </span>
+                              <input
+                                type="number"
+                                min={1}
+                                max={3650}
+                                aria-label={`Bedingung ${String(idx + 1)} Tage`}
+                                value={cond.value}
+                                onChange={(e) => {
+                                  const val = Math.max(
+                                    1,
+                                    Number(e.target.value) || 1,
+                                  );
+                                  setSmartConditions((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx
+                                        ? { ...cond, value: val }
+                                        : item,
+                                    ),
+                                  );
+                                }}
+                                className="sn-input w-24 text-xs"
+                              />
+                              <span className="sn-text-secondary text-xs">
+                                Tagen
+                              </span>
+                            </>
+                          ) : null}
+
+                          {cond.field === 'isFavorite' ? (
                             <select
-                              aria-label={`Bedingung ${String(idx + 1)} Operator`}
-                              value={cond.operator}
+                              aria-label={`Bedingung ${String(idx + 1)} Favoritenstatus`}
+                              value={cond.value ? 'true' : 'false'}
                               onChange={(e) => {
-                                const op = e.target.value as
-                                  'is' | 'is_not' | 'contains';
-                                setSmartConditions((prev) =>
-                                  prev.map((item, i) =>
-                                    i === idx
-                                      ? { ...cond, operator: op }
-                                      : item,
-                                  ),
-                                );
-                              }}
-                              className="sn-input w-auto text-xs"
-                            >
-                              <option value="contains">enthält</option>
-                              <option value="is">ist</option>
-                              <option value="is_not">ist nicht</option>
-                            </select>
-                            <input
-                              type="text"
-                              aria-label={`Bedingung ${String(idx + 1)} Genre-Wert`}
-                              value={cond.value}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setSmartConditions((prev) =>
-                                  prev.map((item, i) =>
-                                    i === idx ? { ...cond, value: val } : item,
-                                  ),
-                                );
-                              }}
-                              className="sn-input min-w-[8rem] flex-1 text-xs"
-                            />
-                          </>
-                        ) : null}
-
-                        {cond.field === 'recentlyAddedDays' ? (
-                          <>
-                            <span className="sn-text-secondary text-xs">
-                              in den letzten
-                            </span>
-                            <input
-                              type="number"
-                              min={1}
-                              max={3650}
-                              aria-label={`Bedingung ${String(idx + 1)} Tage`}
-                              value={cond.value}
-                              onChange={(e) => {
-                                const val = Math.max(
-                                  1,
-                                  Number(e.target.value) || 1,
-                                );
-                                setSmartConditions((prev) =>
-                                  prev.map((item, i) =>
-                                    i === idx ? { ...cond, value: val } : item,
-                                  ),
-                                );
-                              }}
-                              className="sn-input w-24 text-xs"
-                            />
-                            <span className="sn-text-secondary text-xs">
-                              Tagen
-                            </span>
-                          </>
-                        ) : null}
-
-                        {cond.field === 'isFavorite' ? (
-                          <select
-                            aria-label={`Bedingung ${String(idx + 1)} Favoritenstatus`}
-                            value={cond.value ? 'true' : 'false'}
-                            onChange={(e) => {
-                              const val = e.target.value === 'true';
-                              setSmartConditions((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx ? { ...cond, value: val } : item,
-                                ),
-                              );
-                            }}
-                            className="sn-input w-auto text-xs"
-                          >
-                            <option value="true">Nur Favoriten</option>
-                            <option value="false">Keine Favoriten</option>
-                          </select>
-                        ) : null}
-
-                        {cond.field === 'musicalKey' ? (
-                          <>
-                            <select
-                              aria-label={`Bedingung ${String(idx + 1)} Tonart-Operator`}
-                              value={cond.operator}
-                              onChange={(e) => {
-                                const op =
-                                  e.target.value === 'is_not' ? 'is_not' : 'is';
-                                setSmartConditions((prev) =>
-                                  prev.map((item, i) =>
-                                    i === idx
-                                      ? { ...cond, operator: op }
-                                      : item,
-                                  ),
-                                );
-                              }}
-                              className="sn-input w-auto text-xs"
-                            >
-                              <option value="is">ist</option>
-                              <option value="is_not">ist nicht</option>
-                            </select>
-                            <select
-                              aria-label={`Bedingung ${String(idx + 1)} Tonart`}
-                              value={cond.value}
-                              onChange={(e) => {
-                                const val = e.target
-                                  .value as (typeof MUSICAL_KEYS)[number];
+                                const val = e.target.value === 'true';
                                 setSmartConditions((prev) =>
                                   prev.map((item, i) =>
                                     i === idx ? { ...cond, value: val } : item,
@@ -816,263 +796,364 @@ export function SmartPlaylistsTab({
                               }}
                               className="sn-input w-auto text-xs"
                             >
-                              {MUSICAL_KEYS.map((k) => (
-                                <option key={k} value={k}>
-                                  {k}
-                                </option>
-                              ))}
+                              <option value="true">Nur Favoriten</option>
+                              <option value="false">Keine Favoriten</option>
                             </select>
-                          </>
-                        ) : null}
+                          ) : null}
 
-                        {cond.field === 'musicalScale' ? (
-                          <select
-                            aria-label={`Bedingung ${String(idx + 1)} Tongeschlecht`}
-                            value={cond.value}
-                            onChange={(e) => {
-                              const val =
-                                e.target.value === 'minor' ? 'minor' : 'major';
-                              setSmartConditions((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx ? { ...cond, value: val } : item,
-                                ),
-                              );
-                            }}
-                            className="sn-input w-auto text-xs"
-                          >
-                            <option value="major">Dur</option>
-                            <option value="minor">Moll</option>
-                          </select>
-                        ) : null}
+                          {cond.field === 'musicalKey' ? (
+                            <>
+                              <select
+                                aria-label={`Bedingung ${String(idx + 1)} Tonart-Operator`}
+                                value={cond.operator}
+                                onChange={(e) => {
+                                  const op =
+                                    e.target.value === 'is_not'
+                                      ? 'is_not'
+                                      : 'is';
+                                  setSmartConditions((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx
+                                        ? { ...cond, operator: op }
+                                        : item,
+                                    ),
+                                  );
+                                }}
+                                className="sn-input w-auto text-xs"
+                              >
+                                <option value="is">ist</option>
+                                <option value="is_not">ist nicht</option>
+                              </select>
+                              <select
+                                aria-label={`Bedingung ${String(idx + 1)} Tonart`}
+                                value={cond.value}
+                                onChange={(e) => {
+                                  const val = e.target
+                                    .value as (typeof MUSICAL_KEYS)[number];
+                                  setSmartConditions((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx
+                                        ? { ...cond, value: val }
+                                        : item,
+                                    ),
+                                  );
+                                }}
+                                className="sn-input w-auto text-xs"
+                              >
+                                {MUSICAL_KEYS.map((k) => (
+                                  <option key={k} value={k}>
+                                    {k}
+                                  </option>
+                                ))}
+                              </select>
+                            </>
+                          ) : null}
 
-                        {numericField && bounds ? (
-                          <>
+                          {cond.field === 'musicalScale' ? (
                             <select
-                              aria-label={`Bedingung ${String(idx + 1)} Vergleichsoperator`}
-                              value={cond.operator}
+                              aria-label={`Bedingung ${String(idx + 1)} Tongeschlecht`}
+                              value={cond.value}
                               onChange={(e) => {
-                                const op = e.target.value as
-                                  'eq' | 'gte' | 'lte' | 'between';
-                                handleNumericOperatorChange(idx, cond, op);
+                                const val =
+                                  e.target.value === 'minor'
+                                    ? 'minor'
+                                    : 'major';
+                                setSmartConditions((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx ? { ...cond, value: val } : item,
+                                  ),
+                                );
                               }}
                               className="sn-input w-auto text-xs"
                             >
-                              <option value="gte">mindestens (≥)</option>
-                              <option value="lte">höchstens (≤)</option>
-                              {numericField === 'year' ||
-                              numericField === 'rating' ||
-                              numericField === 'playCount' ? (
-                                <option value="eq">genau (=)</option>
-                              ) : null}
-                              {numericField !== 'rating' &&
-                              numericField !== 'playCount' ? (
-                                <option value="between">zwischen</option>
-                              ) : null}
+                              <option value="major">Dur</option>
+                              <option value="minor">Moll</option>
                             </select>
+                          ) : null}
 
-                            {bounds.isRatioUnit ? (
-                              <div className="flex flex-1 flex-wrap items-center gap-2 min-w-[12rem]">
-                                <input
-                                  type="range"
-                                  aria-label={`Bedingung ${String(idx + 1)} Prozentwert`}
-                                  min={0}
-                                  max={100}
-                                  step={5}
-                                  value={Math.round(Number(cond.value) * 100)}
-                                  onChange={(e) => {
-                                    handleNumericValueChange(
-                                      idx,
-                                      cond,
-                                      Number(e.target.value) / 100,
-                                    );
-                                  }}
-                                  className="sn-slider flex-1 min-w-[6rem]"
-                                />
-                                <span className="sn-tabular text-xs font-semibold w-10 text-right">
-                                  {String(Math.round(Number(cond.value) * 100))}
-                                  %
-                                </span>
-                                {cond.operator === 'between' ? (
-                                  <>
-                                    <span className="sn-text-muted text-xs">
-                                      bis
-                                    </span>
-                                    <input
-                                      type="range"
-                                      aria-label={`Bedingung ${String(idx + 1)} Maximal-Prozentwert`}
-                                      min={0}
-                                      max={100}
-                                      step={5}
-                                      value={Math.round(
-                                        Number(
-                                          'valueTo' in cond &&
-                                            cond.valueTo !== undefined
-                                            ? cond.valueTo
-                                            : cond.value,
-                                        ) * 100,
-                                      )}
-                                      onChange={(e) => {
-                                        handleNumericValueToChange(
-                                          idx,
-                                          cond,
-                                          Number(e.target.value) / 100,
-                                        );
-                                      }}
-                                      className="sn-slider flex-1 min-w-[6rem]"
-                                    />
-                                    <span className="sn-tabular text-xs font-semibold w-10 text-right">
-                                      {String(
-                                        Math.round(
+                          {numericField && bounds ? (
+                            <>
+                              <select
+                                aria-label={`Bedingung ${String(idx + 1)} Vergleichsoperator`}
+                                value={cond.operator}
+                                onChange={(e) => {
+                                  const op = e.target.value as
+                                    'eq' | 'gte' | 'lte' | 'between';
+                                  handleNumericOperatorChange(idx, cond, op);
+                                }}
+                                className="sn-input w-auto text-xs"
+                              >
+                                <option value="gte">mindestens (≥)</option>
+                                <option value="lte">höchstens (≤)</option>
+                                {numericField === 'year' ||
+                                numericField === 'rating' ||
+                                numericField === 'playCount' ? (
+                                  <option value="eq">genau (=)</option>
+                                ) : null}
+                                {numericField !== 'rating' &&
+                                numericField !== 'playCount' ? (
+                                  <option value="between">zwischen</option>
+                                ) : null}
+                              </select>
+
+                              {bounds.isRatioUnit ? (
+                                <div className="flex flex-1 flex-wrap items-center gap-2 min-w-[12rem]">
+                                  <input
+                                    type="range"
+                                    aria-label={`Bedingung ${String(idx + 1)} Prozentwert`}
+                                    min={0}
+                                    max={100}
+                                    step={5}
+                                    value={Math.round(Number(cond.value) * 100)}
+                                    onChange={(e) => {
+                                      handleNumericValueChange(
+                                        idx,
+                                        cond,
+                                        Number(e.target.value) / 100,
+                                      );
+                                    }}
+                                    className="sn-slider flex-1 min-w-[6rem]"
+                                  />
+                                  <span className="sn-tabular text-xs font-semibold w-10 text-right">
+                                    {String(
+                                      Math.round(Number(cond.value) * 100),
+                                    )}
+                                    %
+                                  </span>
+                                  {cond.operator === 'between' ? (
+                                    <>
+                                      <span className="sn-text-muted text-xs">
+                                        bis
+                                      </span>
+                                      <input
+                                        type="range"
+                                        aria-label={`Bedingung ${String(idx + 1)} Maximal-Prozentwert`}
+                                        min={0}
+                                        max={100}
+                                        step={5}
+                                        value={Math.round(
                                           Number(
                                             'valueTo' in cond &&
                                               cond.valueTo !== undefined
                                               ? cond.valueTo
                                               : cond.value,
                                           ) * 100,
-                                        ),
-                                      )}
-                                      %
-                                    </span>
-                                  </>
-                                ) : null}
-                              </div>
-                            ) : (
-                              <>
-                                <input
-                                  type="number"
-                                  min={bounds.min}
-                                  max={bounds.max}
-                                  step={bounds.step}
-                                  aria-label={`Bedingung ${String(idx + 1)} Zahlenwert`}
-                                  value={Number(cond.value)}
-                                  onChange={(e) => {
-                                    handleNumericValueChange(
-                                      idx,
-                                      cond,
-                                      Number(e.target.value),
-                                    );
-                                  }}
-                                  className="sn-input w-24 text-xs"
-                                />
-                                {cond.operator === 'between' ? (
-                                  <>
-                                    <span className="sn-text-muted text-xs">
-                                      und
-                                    </span>
-                                    <input
-                                      type="number"
-                                      min={bounds.min}
-                                      max={bounds.max}
-                                      step={bounds.step}
-                                      aria-label={`Bedingung ${String(idx + 1)} Maximalwert`}
-                                      value={Number(
-                                        'valueTo' in cond &&
-                                          cond.valueTo !== undefined
-                                          ? cond.valueTo
-                                          : cond.value,
-                                      )}
-                                      onChange={(e) => {
-                                        handleNumericValueToChange(
-                                          idx,
-                                          cond,
-                                          Number(e.target.value),
-                                        );
-                                      }}
-                                      className="sn-input w-24 text-xs"
-                                    />
-                                  </>
-                                ) : null}
-                              </>
-                            )}
-                          </>
-                        ) : null}
+                                        )}
+                                        onChange={(e) => {
+                                          handleNumericValueToChange(
+                                            idx,
+                                            cond,
+                                            Number(e.target.value) / 100,
+                                          );
+                                        }}
+                                        className="sn-slider flex-1 min-w-[6rem]"
+                                      />
+                                      <span className="sn-tabular text-xs font-semibold w-10 text-right">
+                                        {String(
+                                          Math.round(
+                                            Number(
+                                              'valueTo' in cond &&
+                                                cond.valueTo !== undefined
+                                                ? cond.valueTo
+                                                : cond.value,
+                                            ) * 100,
+                                          ),
+                                        )}
+                                        %
+                                      </span>
+                                    </>
+                                  ) : null}
+                                </div>
+                              ) : (
+                                <>
+                                  <input
+                                    type="number"
+                                    min={bounds.min}
+                                    max={bounds.max}
+                                    step={bounds.step}
+                                    aria-label={`Bedingung ${String(idx + 1)} Zahlenwert`}
+                                    value={Number(cond.value)}
+                                    onChange={(e) => {
+                                      handleNumericValueChange(
+                                        idx,
+                                        cond,
+                                        Number(e.target.value),
+                                      );
+                                    }}
+                                    className="sn-input w-24 text-xs"
+                                  />
+                                  {cond.operator === 'between' ? (
+                                    <>
+                                      <span className="sn-text-muted text-xs">
+                                        und
+                                      </span>
+                                      <input
+                                        type="number"
+                                        min={bounds.min}
+                                        max={bounds.max}
+                                        step={bounds.step}
+                                        aria-label={`Bedingung ${String(idx + 1)} Maximalwert`}
+                                        value={Number(
+                                          'valueTo' in cond &&
+                                            cond.valueTo !== undefined
+                                            ? cond.valueTo
+                                            : cond.value,
+                                        )}
+                                        onChange={(e) => {
+                                          handleNumericValueToChange(
+                                            idx,
+                                            cond,
+                                            Number(e.target.value),
+                                          );
+                                        }}
+                                        className="sn-input w-24 text-xs"
+                                      />
+                                    </>
+                                  ) : null}
+                                </>
+                              )}
+                            </>
+                          ) : null}
 
-                        {smartConditions.length > 1 ? (
-                          <IconButton
-                            label={`Bedingung ${String(idx + 1)} entfernen`}
-                            onClick={() => {
-                              setSmartConditions((prev) =>
-                                prev.filter((_, i) => i !== idx),
-                              );
-                            }}
-                          >
-                            <CloseIcon className="w-4 h-4" />
-                          </IconButton>
-                        ) : null}
+                          {smartConditions.length > 1 ? (
+                            <IconButton
+                              label={`Bedingung ${String(idx + 1)} entfernen`}
+                              onClick={() => {
+                                setSmartConditions((prev) =>
+                                  prev.filter((_, i) => i !== idx),
+                                );
+                              }}
+                            >
+                              <CloseIcon className="w-4 h-4" />
+                            </IconButton>
+                          ) : null}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  variant="secondary"
-                  onClick={() => {
-                    setSmartConditions((prev) => [
-                      ...prev,
-                      createDefaultCondition('bpm'),
-                    ]);
-                  }}
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      setSmartConditions((prev) => [
+                        ...prev,
+                        createDefaultCondition('bpm'),
+                      ]);
+                    }}
+                  >
+                    <PlusIcon className="w-4 h-4" />
+                    <span>Regel hinzufügen</span>
+                  </Button>
+                </div>
+
+                <Disclosure
+                  title="Studio-Merkmale hinzufügen (Tonart, LUFS, Wiedergaben)"
+                  summary="Optionale Audio-Analyse-Filter für DJs & Kuratoren"
                 >
-                  <PlusIcon className="w-4 h-4" />
-                  <span>Regel hinzufügen</span>
-                </Button>
-              </div>
+                  <div className="flex flex-wrap gap-2">
+                    {(
+                      [
+                        { field: 'musicalKey', label: '+ Tonart (C–B)' },
+                        {
+                          field: 'musicalScale',
+                          label: '+ Tongeschlecht (Dur/Moll)',
+                        },
+                        { field: 'loudnessLufs', label: '+ Lautheit (LUFS)' },
+                        { field: 'playCount', label: '+ Wiedergaben' },
+                        { field: 'acousticness', label: '+ Akustik (%)' },
+                      ] as const
+                    ).map((entry) => (
+                      <Button
+                        key={entry.field}
+                        variant="secondary"
+                        onClick={() => {
+                          setSmartConditions((prev) => [
+                            ...prev,
+                            createDefaultCondition(entry.field),
+                          ]);
+                        }}
+                      >
+                        {entry.label}
+                      </Button>
+                    ))}
+                  </div>
+                </Disclosure>
 
-              <Disclosure
-                title="Studio-Merkmale hinzufügen (Tonart, LUFS, Wiedergaben)"
-                summary="Optionale Audio-Analyse-Filter für DJs & Kuratoren"
-              >
-                <div className="flex flex-wrap gap-2">
-                  {(
-                    [
-                      { field: 'musicalKey', label: '+ Tonart (C–B)' },
-                      {
-                        field: 'musicalScale',
-                        label: '+ Tongeschlecht (Dur/Moll)',
-                      },
-                      { field: 'loudnessLufs', label: '+ Lautheit (LUFS)' },
-                      { field: 'playCount', label: '+ Wiedergaben' },
-                      { field: 'acousticness', label: '+ Akustik (%)' },
-                    ] as const
-                  ).map((entry) => (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      setWizardStep(1);
+                    }}
+                  >
+                    Zurück
+                  </Button>
+                  <div className="flex flex-wrap items-center gap-2">
                     <Button
-                      key={entry.field}
                       variant="secondary"
+                      disabled={isPreviewingSmart}
                       onClick={() => {
-                        setSmartConditions((prev) => [
-                          ...prev,
-                          createDefaultCondition(entry.field),
-                        ]);
+                        void handlePreviewSmartRules(true);
                       }}
                     >
-                      {entry.label}
+                      {isPreviewingSmart
+                        ? 'Werte Regeln aus…'
+                        : 'Regeltreffer prüfen →'}
                     </Button>
-                  ))}
+                    <Button
+                      variant="primary"
+                      onClick={() => {
+                        setWizardStep(4);
+                      }}
+                    >
+                      <span>Weiter zum Speichern</span>
+                      <ChevronRightIcon className="w-4 h-4" />
+                    </Button>
+                  </div>
                 </div>
-              </Disclosure>
+              </div>
+            ) : null}
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-                <Button
-                  variant="ghost"
-                  onClick={() => {
-                    setWizardStep(1);
-                  }}
-                >
-                  Zurück
-                </Button>
-                <div className="flex flex-wrap items-center gap-2">
+            {wizardStep === 3 ? (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {smartConditions.map((cond, idx) => (
+                      <span key={idx} className="sn-chip">
+                        {summarizeSmartConditionDe(
+                          normalizeSmartCondition(cond),
+                        )}
+                      </span>
+                    ))}
+                  </div>
                   <Button
                     variant="secondary"
                     disabled={isPreviewingSmart}
                     onClick={() => {
-                      void handlePreviewSmartRules(true);
+                      void handlePreviewSmartRules(false);
                     }}
                   >
-                    {isPreviewingSmart
-                      ? 'Werte Regeln aus…'
-                      : 'Regeltreffer prüfen →'}
+                    {isPreviewingSmart ? 'Lädt…' : 'Neu auswerten'}
+                  </Button>
+                </div>
+
+                <p className="sn-text-secondary text-xs">
+                  Die passenden Titel deiner Regelkombination siehst du direkt
+                  in der <strong>Live-Regelvorschau</strong> (rechts). Wenn die
+                  Auswahl stimmt, kannst du die Smart-Playlist im nächsten
+                  Schritt speichern.
+                </p>
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      setWizardStep(2);
+                    }}
+                  >
+                    Regeln anpassen
                   </Button>
                   <Button
                     variant="primary"
@@ -1085,12 +1166,14 @@ export function SmartPlaylistsTab({
                   </Button>
                 </div>
               </div>
-            </div>
-          ) : null}
+            ) : null}
 
-          {wizardStep === 3 ? (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+            {wizardStep === 4 ? (
+              <form
+                onSubmit={handleSaveSmartPlaylist}
+                className="space-y-4"
+                noValidate
+              >
                 <div className="flex flex-wrap gap-1.5">
                   {smartConditions.map((cond, idx) => (
                     <span key={idx} className="sn-chip">
@@ -1098,119 +1181,67 @@ export function SmartPlaylistsTab({
                     </span>
                   ))}
                 </div>
-                <Button
-                  variant="secondary"
-                  disabled={isPreviewingSmart}
-                  onClick={() => {
-                    void handlePreviewSmartRules(false);
-                  }}
-                >
-                  {isPreviewingSmart ? 'Lädt…' : 'Neu auswerten'}
-                </Button>
-              </div>
 
-              <p className="sn-text-secondary text-xs">
-                Die passenden Titel deiner Regelkombination siehst du direkt in
-                der <strong>Live-Regelvorschau</strong> (rechts). Wenn die
-                Auswahl stimmt, kannst du die Smart-Playlist im nächsten Schritt
-                speichern.
-              </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Input
+                    label="Name der Smart-Playlist"
+                    placeholder="Dynamischer Studio-Techno ≥ 120 BPM"
+                    value={smartName}
+                    onChange={(e) => {
+                      setSmartName(e.target.value);
+                    }}
+                  />
+                  <Input
+                    label="Beschreibung (optional)"
+                    placeholder="Aktualisiert sich automatisch über Audio-Merkmale & Tags"
+                    value={smartDesc}
+                    onChange={(e) => {
+                      setSmartDesc(e.target.value);
+                    }}
+                  />
+                </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <Button
-                  variant="ghost"
-                  onClick={() => {
-                    setWizardStep(2);
-                  }}
-                >
-                  Regeln anpassen
-                </Button>
-                <Button
-                  variant="primary"
-                  onClick={() => {
-                    setWizardStep(4);
-                  }}
-                >
-                  <span>Weiter zum Speichern</span>
-                  <ChevronRightIcon className="w-4 h-4" />
-                </Button>
-              </div>
-            </div>
-          ) : null}
-
-          {wizardStep === 4 ? (
-            <form
-              onSubmit={handleSaveSmartPlaylist}
-              className="space-y-4"
-              noValidate
-            >
-              <div className="flex flex-wrap gap-1.5">
-                {smartConditions.map((cond, idx) => (
-                  <span key={idx} className="sn-chip">
-                    {summarizeSmartConditionDe(normalizeSmartCondition(cond))}
-                  </span>
-                ))}
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Input
-                  label="Name der Smart-Playlist"
-                  placeholder="Dynamischer Studio-Techno ≥ 120 BPM"
-                  value={smartName}
-                  onChange={(e) => {
-                    setSmartName(e.target.value);
-                  }}
-                />
-                <Input
-                  label="Beschreibung (optional)"
-                  placeholder="Aktualisiert sich automatisch über Audio-Merkmale & Tags"
-                  value={smartDesc}
-                  onChange={(e) => {
-                    setSmartDesc(e.target.value);
-                  }}
-                />
-              </div>
-
-              <label className="flex cursor-pointer items-center gap-2.5 text-sm">
-                <input
-                  type="checkbox"
-                  checked={smartPublic}
-                  onChange={(e) => {
-                    setSmartPublic(e.target.checked);
-                  }}
-                  className="h-4 w-4 accent-[var(--sn-accent)]"
-                />
-                <span>
-                  Smart-Playlist öffentlich für alle Server-Benutzer freigeben
-                </span>
-              </label>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-                <Button
-                  variant="ghost"
-                  onClick={() => {
-                    setWizardStep(2);
-                  }}
-                >
-                  Zurück zu Regeln
-                </Button>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  disabled={isSavingSmart}
-                >
-                  <WandIcon className="w-4 h-4" />
+                <label className="flex cursor-pointer items-center gap-2.5 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={smartPublic}
+                    onChange={(e) => {
+                      setSmartPublic(e.target.checked);
+                    }}
+                    className="h-4 w-4 accent-[var(--sn-accent)]"
+                  />
                   <span>
-                    {isSavingSmart
-                      ? 'Speichere…'
-                      : editingSmartId
-                        ? 'Änderungen speichern'
-                        : 'Smart-Playlist speichern'}
+                    Smart-Playlist öffentlich für alle Server-Benutzer freigeben
                   </span>
-                </Button>
-              </div>
-            </form>
-          ) : null}
+                </label>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      setWizardStep(2);
+                    }}
+                  >
+                    Zurück zu Regeln
+                  </Button>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    disabled={isSavingSmart}
+                  >
+                    <WandIcon className="w-4 h-4" />
+                    <span>
+                      {isSavingSmart
+                        ? 'Speichere…'
+                        : editingSmartId
+                          ? 'Änderungen speichern'
+                          : 'Smart-Playlist speichern'}
+                    </span>
+                  </Button>
+                </div>
+              </form>
+            ) : null}
+          </TabPanelTransition>
         </div>
 
         {/* Gespeicherte Smart-Playlists */}
