@@ -2139,4 +2139,97 @@ describe('@sonora/web api client, design system & playback engine', () => {
       "[data-theme='light'] .sn-filter-pill.sn-filter-pill--active",
     );
   });
+
+  it('enforces Etappe 2 catalog view contracts and renders FavoritesView embedded without H1', async () => {
+    const { readFileSync } = await import('node:fs');
+    const folderSrc = readFileSync(
+      new URL('../features/catalog/FolderBrowserView.tsx', import.meta.url),
+      'utf8',
+    );
+    const albumsSrc = readFileSync(
+      new URL('../features/catalog/AlbumsView.tsx', import.meta.url),
+      'utf8',
+    );
+    const artistsSrc = readFileSync(
+      new URL('../features/catalog/ArtistsView.tsx', import.meta.url),
+      'utf8',
+    );
+    const collectionsSrc = readFileSync(
+      new URL('../features/catalog/CollectionsView.tsx', import.meta.url),
+      'utf8',
+    );
+    const searchSrc = readFileSync(
+      new URL('../features/catalog/SearchCatalogView.tsx', import.meta.url),
+      'utf8',
+    );
+    const titlesSrc = readFileSync(
+      new URL('../views/TitlesView.tsx', import.meta.url),
+      'utf8',
+    );
+
+    expect(folderSrc).not.toContain('hover:text-white');
+    expect(folderSrc).toContain('ShuffleIcon');
+    expect(folderSrc).toContain('TabPanelTransition');
+
+    expect(albumsSrc).not.toContain('bg-white/[0.04] text-studio-light');
+    expect(albumsSrc).toContain('TabPanelTransition');
+    expect(albumsSrc).toContain('AnimatePresence');
+    expect(albumsSrc).toContain('sn-filter-pill--active');
+
+    for (const src of [artistsSrc, collectionsSrc]) {
+      expect(src).toContain('TiltCoverCard');
+      expect(src).toContain('TabPanelTransition');
+      expect(src).not.toContain('Math.random() - 0.5');
+    }
+    expect(albumsSrc).not.toContain('Math.random() - 0.5');
+
+    expect(searchSrc).toContain('TabPanelTransition');
+    expect(searchSrc).toContain('sn-filter-pill--active');
+    expect(titlesSrc).toContain('TabPanelTransition');
+    expect(titlesSrc).toContain('sn-filter-pill--active');
+    expect(titlesSrc).toContain('embedded');
+
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { QueryClient, QueryClientProvider } =
+      await import('@tanstack/react-query');
+    const { ToastProvider } = await import('../design-system/components.js');
+    const { PlayerProvider } = await import('../player/PlayerContext.js');
+    const { FavoritesView } =
+      await import('../features/playlists/FavoritesView.js');
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const renderFavorites = (embedded: boolean) =>
+      renderToStaticMarkup(
+        createElement(QueryClientProvider, {
+          client: queryClient,
+          children: createElement(ToastProvider, {
+            children: createElement(PlayerProvider, {
+              favoriteTrackIds: new Set<string>(['tr-fav-1']),
+              onToggleFavoriteTrack: () => {},
+              children: createElement(FavoritesView, {
+                embedded,
+                tracks: [makeFixtureTrack('tr-fav-1', 'Mitternacht')],
+                albums: [],
+                artists: [],
+                playlists: [],
+                onToggleFavorite: () => {},
+                onSelectAlbum: () => {},
+                onSelectArtist: () => {},
+              }),
+            }),
+          }),
+        }),
+      );
+
+    const embeddedHtml = renderFavorites(true);
+    expect(embeddedHtml).not.toContain('<h1');
+    expect(embeddedHtml).toContain('Synchronisiert mit OpenSubsonic');
+
+    const standaloneHtml = renderFavorites(false);
+    expect(standaloneHtml).toContain('<h1');
+    expect(standaloneHtml).toContain('Gespeicherte Favoriten</h1>');
+  });
 });

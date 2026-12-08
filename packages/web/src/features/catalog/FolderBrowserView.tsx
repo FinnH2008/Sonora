@@ -2,12 +2,14 @@ import type { Track } from '@sonora/core';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { sonoraApi } from '../../client.js';
+import { TabPanelTransition } from '../../components/MotionPrimitives.js';
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
   FolderIcon,
   PlayIcon,
   PlusIcon,
+  ShuffleIcon,
 } from '../../components/StudioIcons.js';
 import { TrackActionSheet } from '../../components/TrackActionSheet.js';
 import {
@@ -21,6 +23,20 @@ import {
 import { usePlayer } from '../../player/PlayerContext.js';
 import type { CatalogSharedProps } from './catalogTypes.js';
 import { useCatalogLookup } from './useCatalogLookup.js';
+
+function shuffleTracks(items: readonly Track[]): Track[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const a = copy[i];
+    const b = copy[j];
+    if (a !== undefined && b !== undefined) {
+      copy[i] = b;
+      copy[j] = a;
+    }
+  }
+  return copy;
+}
 
 export function FolderBrowserView(props: CatalogSharedProps) {
   const player = usePlayer();
@@ -128,10 +144,10 @@ export function FolderBrowserView(props: CatalogSharedProps) {
                 onClick={() => {
                   setCurrentPath('');
                 }}
-                className={`px-2 py-1 rounded-lg font-medium transition cursor-pointer ${
+                className={`px-2.5 py-1 rounded-lg font-medium transition-colors cursor-pointer ${
                   pathSegments.length === 0
-                    ? 'sn-text-accent font-semibold bg-white/[0.06]'
-                    : 'sn-text-secondary hover:text-white'
+                    ? 'bg-[var(--sn-accent-soft)] sn-text-accent font-semibold'
+                    : 'sn-text-secondary hover:text-[var(--sn-text-primary)] hover:bg-[var(--sn-bg-interactive)]'
                 }`}
               >
                 {data.selectedLibrary?.name ?? 'Stammverzeichnis'}
@@ -152,10 +168,10 @@ export function FolderBrowserView(props: CatalogSharedProps) {
                       onClick={() => {
                         setCurrentPath(targetPath);
                       }}
-                      className={`px-2 py-1 rounded-lg font-medium transition cursor-pointer ${
+                      className={`px-2.5 py-1 rounded-lg font-medium transition-colors cursor-pointer ${
                         isLast
-                          ? 'sn-text-accent font-semibold bg-white/[0.06]'
-                          : 'sn-text-secondary hover:text-white'
+                          ? 'bg-[var(--sn-accent-soft)] sn-text-accent font-semibold'
+                          : 'sn-text-secondary hover:text-[var(--sn-text-primary)] hover:bg-[var(--sn-bg-interactive)]'
                       }`}
                     >
                       {segment}
@@ -176,6 +192,21 @@ export function FolderBrowserView(props: CatalogSharedProps) {
                   <PlayIcon className="w-3.5 h-3.5 shrink-0" />
                   <span>Ordner abspielen ({String(data.tracks.length)})</span>
                 </Button>
+                {data.tracks.length >= 2 ? (
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      player.playTrackList(
+                        shuffleTracks(data.tracks),
+                        0,
+                        metaByTrackId,
+                      );
+                    }}
+                  >
+                    <ShuffleIcon className="w-4 h-4 shrink-0" />
+                    <span>Zufall</span>
+                  </Button>
+                ) : null}
                 <Button
                   variant="secondary"
                   onClick={() => {
@@ -189,105 +220,114 @@ export function FolderBrowserView(props: CatalogSharedProps) {
             ) : null}
           </div>
 
-          {/* Subfolders */}
-          {data.directories.length > 0 ? (
-            <section className="space-y-3">
-              <h2 className="sn-headline">
-                Unterordner ({String(data.directories.length)})
-              </h2>
-              <div className="sn-grid-tiles gap-3">
-                {data.directories.map((dir) => (
-                  <button
-                    key={dir.relativePath}
-                    type="button"
-                    onClick={() => {
-                      setCurrentPath(dir.relativePath);
-                    }}
-                    className="sn-surface-interactive flex items-center justify-between gap-3 p-4 text-left hover:border-brand/40 transition cursor-pointer"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span
-                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand/15 text-brand"
-                        aria-hidden="true"
-                      >
-                        <FolderIcon className="w-5 h-5" />
-                      </span>
-                      <div className="min-w-0">
-                        <p className="sn-text-primary truncate text-sm font-semibold">
-                          {dir.name}
-                        </p>
-                        <p className="sn-text-secondary sn-tabular text-xs">
-                          {String(dir.trackCount)} Titel
-                          {dir.subdirectoryCount > 0
-                            ? ` · ${String(dir.subdirectoryCount)} Ordner`
-                            : ''}
-                        </p>
+          <TabPanelTransition
+            activeKey={currentPath || '__root__'}
+            className="space-y-6"
+          >
+            {/* Subfolders */}
+            {data.directories.length > 0 ? (
+              <section className="space-y-3">
+                <h2 className="sn-headline">
+                  Unterordner ({String(data.directories.length)})
+                </h2>
+                <div className="sn-grid-tiles gap-3">
+                  {data.directories.map((dir) => (
+                    <button
+                      key={dir.relativePath}
+                      type="button"
+                      onClick={() => {
+                        setCurrentPath(dir.relativePath);
+                      }}
+                      className="group sn-surface-interactive sn-card-lift flex items-center justify-between gap-3 p-4 text-left hover:border-[var(--sn-border-strong)] cursor-pointer"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand/15 border border-[var(--sn-accent)]/25 text-brand"
+                          aria-hidden="true"
+                        >
+                          <FolderIcon className="w-5 h-5" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="sn-text-primary truncate text-sm font-semibold">
+                            {dir.name}
+                          </p>
+                          <p className="sn-text-secondary sn-tabular text-xs">
+                            {String(dir.trackCount)} Titel
+                            {dir.subdirectoryCount > 0
+                              ? ` · ${String(dir.subdirectoryCount)} Ordner`
+                              : ''}
+                          </p>
+                        </div>
                       </div>
-                    </div>
-                    <ChevronRightIcon className="w-4 h-4 shrink-0 sn-text-muted" />
-                  </button>
-                ))}
-              </div>
-            </section>
-          ) : null}
+                      <ChevronRightIcon className="w-4 h-4 shrink-0 sn-text-muted group-hover:translate-x-0.5 transition-transform" />
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ) : null}
 
-          {/* Tracks in Current Folder */}
-          {data.tracks.length > 0 ? (
-            <section className="space-y-3">
-              <h2 className="sn-headline">
-                Titel in diesem Ordner ({String(data.tracks.length)})
-              </h2>
-              <List ariaLabel="Titel im Ordner">
-                {data.tracks.map((track, idx) => (
-                  <TrackRow
-                    key={track.id}
-                    index={idx + 1}
-                    title={track.title}
-                    artist={
-                      metaByTrackId[track.id]?.artistCredit ?? 'Sonora Künstler'
-                    }
-                    album={metaByTrackId[track.id]?.albumTitle}
-                    coverSrc={
-                      track.coverArtPath
-                        ? sonoraApi.getCoverUrl(track.id, '128')
-                        : null
-                    }
-                    codec={track.codec}
-                    sampleRateHz={track.sampleRateHz}
-                    bitsPerSample={track.bitsPerSample}
-                    durationSeconds={Math.max(
-                      1,
-                      Math.round(track.durationMs / 1000),
-                    )}
-                    showInlineQualityBadge={false}
-                    showFormatChip={false}
-                    isPlaying={player.currentItem?.track.id === track.id}
-                    isFavorite={props.favoriteTrackIds.has(track.id)}
-                    onPlay={() => {
-                      player.playTrackList(data.tracks, idx, metaByTrackId);
-                    }}
-                    onToggleFavorite={() => {
-                      props.onToggleFavorite('track', track.id);
-                    }}
-                    onAddToQueue={() => {
-                      player.enqueue(track, metaByTrackId[track.id]);
-                    }}
-                    onPlayNext={() => {
-                      player.playNext(track, metaByTrackId[track.id]);
-                    }}
-                    onOpenMenu={() => {
-                      setActionTrack(track);
-                    }}
-                  />
-                ))}
-              </List>
-            </section>
-          ) : data.directories.length === 0 ? (
-            <EmptyState
-              title="Dieser Ordner enthält noch keine gescannten Titel"
-              description="Lege hier Audiodateien (FLAC, MP3, WAV, M4A, Opus) ab oder starte im Admin Studio einen neuen Scan."
-            />
-          ) : null}
+            {/* Tracks in Current Folder */}
+            {data.tracks.length > 0 ? (
+              <section className="space-y-3">
+                <h2 className="sn-headline">
+                  Titel in diesem Ordner ({String(data.tracks.length)})
+                </h2>
+                <List ariaLabel="Titel im Ordner">
+                  {data.tracks.map((track, idx) => (
+                    <TrackRow
+                      key={track.id}
+                      index={idx + 1}
+                      title={track.title}
+                      artist={
+                        metaByTrackId[track.id]?.artistCredit ??
+                        'Sonora Künstler'
+                      }
+                      album={metaByTrackId[track.id]?.albumTitle}
+                      coverSrc={
+                        track.coverArtPath
+                          ? sonoraApi.getCoverUrl(
+                              track.albumId ?? track.id,
+                              '128',
+                            )
+                          : null
+                      }
+                      codec={track.codec}
+                      sampleRateHz={track.sampleRateHz}
+                      bitsPerSample={track.bitsPerSample}
+                      durationSeconds={Math.max(
+                        1,
+                        Math.round(track.durationMs / 1000),
+                      )}
+                      showInlineQualityBadge={false}
+                      showFormatChip={false}
+                      isPlaying={player.currentItem?.track.id === track.id}
+                      isFavorite={props.favoriteTrackIds.has(track.id)}
+                      onPlay={() => {
+                        player.playTrackList(data.tracks, idx, metaByTrackId);
+                      }}
+                      onToggleFavorite={() => {
+                        props.onToggleFavorite('track', track.id);
+                      }}
+                      onAddToQueue={() => {
+                        player.enqueue(track, metaByTrackId[track.id]);
+                      }}
+                      onPlayNext={() => {
+                        player.playNext(track, metaByTrackId[track.id]);
+                      }}
+                      onOpenMenu={() => {
+                        setActionTrack(track);
+                      }}
+                    />
+                  ))}
+                </List>
+              </section>
+            ) : data.directories.length === 0 ? (
+              <EmptyState
+                title="Dieser Ordner enthält noch keine gescannten Titel"
+                description="Lege hier Audiodateien (FLAC, MP3, WAV, M4A, Opus) ab oder starte im Admin Studio einen neuen Scan."
+              />
+            ) : null}
+          </TabPanelTransition>
         </div>
       )}
 

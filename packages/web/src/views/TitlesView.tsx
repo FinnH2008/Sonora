@@ -17,7 +17,8 @@ import {
   useState,
 } from 'react';
 import { sonoraApi } from '../client.js';
-import { PlayIcon } from '../components/StudioIcons.js';
+import { TabPanelTransition } from '../components/MotionPrimitives.js';
+import { PlayIcon, ShuffleIcon } from '../components/StudioIcons.js';
 import { TrackActionSheet } from '../components/TrackActionSheet.js';
 import {
   Button,
@@ -340,336 +341,341 @@ export function TitlesView({
         />
       </div>
 
-      {tab === 'favorites' ? (
-        <Suspense fallback={<Skeleton variant="row" count={5} />}>
-          <FavoritesView
-            libraryId={libraryId}
-            tracks={favoriteTracks}
-            albums={favoriteAlbums}
-            artists={favoriteArtists}
-            playlists={playlists}
-            onToggleFavorite={onToggleFavorite}
-            onAddTrackToPlaylist={onAddTrackToPlaylist}
-            onSelectAlbum={onSelectAlbum}
-            onSelectArtist={onSelectArtist}
-          />
-        </Suspense>
-      ) : (
-        <section className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
-            <Input
-              label="Titel filtern"
-              type="search"
-              placeholder="z. B. Künstler Titel, Album, FLAC oder Hi-Res"
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setVisibleCount(PAGE_SIZE);
-              }}
+      <TabPanelTransition activeKey={tab}>
+        {tab === 'favorites' ? (
+          <Suspense fallback={<Skeleton variant="row" count={5} />}>
+            <FavoritesView
+              embedded
+              libraryId={libraryId}
+              tracks={favoriteTracks}
+              albums={favoriteAlbums}
+              artists={favoriteArtists}
+              playlists={playlists}
+              onToggleFavorite={onToggleFavorite}
+              onAddTrackToPlaylist={onAddTrackToPlaylist}
+              onSelectAlbum={onSelectAlbum}
+              onSelectArtist={onSelectArtist}
             />
-            <label className="flex flex-col gap-1.5 text-sm">
-              <span className="sn-text-secondary font-medium">Sortierung</span>
-              <select
-                value={sortKey}
+          </Suspense>
+        ) : (
+          <section className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+              <Input
+                label="Titel filtern"
+                type="search"
+                placeholder="z. B. Künstler Titel, Album, FLAC oder Hi-Res"
+                value={query}
                 onChange={(e) => {
-                  const next = SORT_OPTIONS.find(
-                    (o) => o.id === e.target.value,
-                  );
-                  if (next) {
-                    setSortKey(next.id);
-                    saveCatalogSortPrefs({ tracksSort: next.id });
-                  }
-                }}
-                className="sn-input"
-              >
-                {SORT_OPTIONS.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-
-          <div
-            role="group"
-            aria-label="Schnellfilter"
-            className="flex flex-wrap items-center gap-1.5"
-          >
-            {(
-              [
-                {
-                  id: 'all',
-                  label: 'Alle',
-                  count:
-                    useServerPaging && !hasActiveFilters
-                      ? serverTotal
-                      : tracks.length,
-                  showCount: !useServerPaging || !hasActiveFilters,
-                },
-                {
-                  id: 'hires',
-                  label: 'Hi-Res',
-                  count: qualityCounts.hires,
-                  showCount: !useServerPaging,
-                },
-                {
-                  id: 'lossless',
-                  label: 'Lossless',
-                  count: qualityCounts.lossless,
-                  showCount: !useServerPaging,
-                },
-                {
-                  id: 'lossy',
-                  label: 'Komprimiert',
-                  count: qualityCounts.lossy,
-                  showCount: !useServerPaging,
-                },
-                {
-                  id: 'favorites',
-                  label: 'Favoriten',
-                  count: qualityCounts.favorites,
-                  showCount: true,
-                },
-                {
-                  id: 'offline',
-                  label: 'Offline verfügbar',
-                  count: qualityCounts.offline,
-                  showCount: true,
-                },
-              ] as const
-            )
-              .filter(
-                (chip) =>
-                  chip.id === 'all' ||
-                  chip.id === 'hires' ||
-                  chip.id === 'lossless' ||
-                  chip.id === 'lossy' ||
-                  chip.count > 0 ||
-                  qualityFilter === chip.id,
-              )
-              .map((chip) => {
-                const active = qualityFilter === chip.id;
-                return (
-                  <button
-                    key={chip.id}
-                    type="button"
-                    onClick={() => {
-                      setQualityFilter(chip.id);
-                      setVisibleCount(PAGE_SIZE);
-                    }}
-                    aria-pressed={active}
-                    className={`sn-chip cursor-pointer transition-colors ${
-                      active
-                        ? 'border-[var(--sn-accent)] bg-[var(--sn-accent)]/15 sn-text-primary font-semibold'
-                        : 'hover:border-[var(--sn-border-strong)]'
-                    }`}
-                  >
-                    {chip.showCount && chip.count > 0
-                      ? `${chip.label} (${String(chip.count)})`
-                      : chip.label}
-                  </button>
-                );
-              })}
-
-            {hasActiveFilters ? (
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="sn-chip cursor-pointer border-brand/40 text-brand hover:bg-brand/10 transition-colors"
-              >
-                Filter zurücksetzen ×
-              </button>
-            ) : null}
-          </div>
-
-          {availableCodecs.length > 1 ? (
-            <div
-              role="group"
-              aria-label="Dateiformat-Filter"
-              className="flex flex-wrap items-center gap-1.5"
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedCodec('all');
+                  setQuery(e.target.value);
                   setVisibleCount(PAGE_SIZE);
                 }}
-                aria-pressed={selectedCodec === 'all'}
-                className={`sn-chip cursor-pointer transition-colors ${
-                  selectedCodec === 'all'
-                    ? 'border-[var(--sn-accent)] bg-[var(--sn-accent)]/15 sn-text-primary font-semibold'
-                    : 'hover:border-[var(--sn-border-strong)]'
-                }`}
-              >
-                {useServerPaging
-                  ? 'Alle Formate'
-                  : `Alle Formate (${String(tracks.length)})`}
-              </button>
-              {availableCodecs.map((item) => {
-                const active = selectedCodec === item.codec;
-                return (
-                  <button
-                    key={item.codec}
-                    type="button"
-                    onClick={() => {
-                      setSelectedCodec(item.codec);
-                      setVisibleCount(PAGE_SIZE);
-                    }}
-                    aria-pressed={active}
-                    className={`sn-chip cursor-pointer transition-colors ${
-                      active
-                        ? 'border-[var(--sn-accent)] bg-[var(--sn-accent)]/15 sn-text-primary font-semibold'
-                        : 'hover:border-[var(--sn-border-strong)]'
-                    }`}
-                  >
-                    {item.count > 0
-                      ? `${item.label} (${String(item.count)})`
-                      : item.label}
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="primary"
-              disabled={visibleTracks.length === 0}
-              onClick={() => {
-                player.playTrackList(visibleTracks, 0, metaByTrackId);
-              }}
-            >
-              <PlayIcon className="w-3.5 h-3.5 shrink-0" />
-              <span>Alle abspielen ({String(visibleTracks.length)})</span>
-            </Button>
-            <Button
-              variant="secondary"
-              disabled={visibleTracks.length === 0}
-              onClick={() => {
-                player.playTrackList(shuffled(visibleTracks), 0, metaByTrackId);
-              }}
-            >
-              Zufällig
-            </Button>
-          </div>
-
-          {isError && visibleTracks.length === 0 ? (
-            <ErrorState
-              title="Titel konnten nicht geladen werden"
-              message={error instanceof Error ? error.message : undefined}
-              onRetry={refetch}
-            />
-          ) : isLoading && visibleTracks.length === 0 ? (
-            <Skeleton variant="row" count={8} />
-          ) : visibleTracks.length === 0 ? (
-            <EmptyState
-              title={
-                !hasActiveFilters
-                  ? 'Noch keine Titel in dieser Mediathek'
-                  : 'Keine passenden Titel gefunden'
-              }
-              description={
-                !hasActiveFilters
-                  ? 'Starte einen Scan im Admin Studio oder wechsle oben auf eine andere Mediathek.'
-                  : 'Passe den Suchfilter an, um weitere Titel anzuzeigen.'
-              }
-              action={
-                query.trim().length > 0 || selectedCodec !== 'all'
-                  ? {
-                      label: 'Filter zurücksetzen',
-                      onClick: () => {
-                        setQuery('');
-                        setSelectedCodec('all');
-                      },
+              />
+              <label className="flex flex-col gap-1.5 text-sm">
+                <span className="sn-text-secondary font-medium">
+                  Sortierung
+                </span>
+                <select
+                  value={sortKey}
+                  onChange={(e) => {
+                    const next = SORT_OPTIONS.find(
+                      (o) => o.id === e.target.value,
+                    );
+                    if (next) {
+                      setSortKey(next.id);
+                      saveCatalogSortPrefs({ tracksSort: next.id });
                     }
-                  : undefined
-              }
-            />
-          ) : (
-            <>
-              <List ariaLabel="Alle Titel">
-                {shown.map((track, idx) => {
-                  const meta = metaByTrackId[track.id];
+                  }}
+                  className="sn-input"
+                >
+                  {SORT_OPTIONS.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div
+              role="group"
+              aria-label="Schnellfilter"
+              className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0"
+            >
+              {(
+                [
+                  {
+                    id: 'all',
+                    label: 'Alle',
+                    count:
+                      useServerPaging && !hasActiveFilters
+                        ? serverTotal
+                        : tracks.length,
+                    showCount: !useServerPaging || !hasActiveFilters,
+                  },
+                  {
+                    id: 'hires',
+                    label: 'Hi-Res',
+                    count: qualityCounts.hires,
+                    showCount: !useServerPaging,
+                  },
+                  {
+                    id: 'lossless',
+                    label: 'Lossless',
+                    count: qualityCounts.lossless,
+                    showCount: !useServerPaging,
+                  },
+                  {
+                    id: 'lossy',
+                    label: 'Komprimiert',
+                    count: qualityCounts.lossy,
+                    showCount: !useServerPaging,
+                  },
+                  {
+                    id: 'favorites',
+                    label: 'Favoriten',
+                    count: qualityCounts.favorites,
+                    showCount: true,
+                  },
+                  {
+                    id: 'offline',
+                    label: 'Offline verfügbar',
+                    count: qualityCounts.offline,
+                    showCount: true,
+                  },
+                ] as const
+              )
+                .filter(
+                  (chip) =>
+                    chip.id === 'all' ||
+                    chip.id === 'hires' ||
+                    chip.id === 'lossless' ||
+                    chip.id === 'lossy' ||
+                    chip.count > 0 ||
+                    qualityFilter === chip.id,
+                )
+                .map((chip) => {
+                  const active = qualityFilter === chip.id;
                   return (
-                    <TrackRow
-                      key={track.id}
-                      index={idx + 1}
-                      title={track.title}
-                      artist={meta?.artistCredit ?? 'Sonora Künstler'}
-                      album={meta?.albumTitle}
-                      coverSrc={
-                        track.coverArtPath
-                          ? sonoraApi.getCoverUrl(
-                              track.albumId ?? track.id,
-                              '128',
-                            )
-                          : null
-                      }
-                      durationSeconds={Math.max(
-                        1,
-                        Math.round(track.durationMs / 1000),
-                      )}
-                      codec={track.codec}
-                      sampleRateHz={track.sampleRateHz}
-                      bitsPerSample={track.bitsPerSample}
-                      showInlineQualityBadge={false}
-                      showFormatChip={false}
-                      isPlaying={player.currentItem?.track.id === track.id}
-                      isFavorite={favoriteTrackIds.has(track.id)}
-                      className={idx >= 12 ? 'sn-deferred-row' : undefined}
-                      onPlay={() => {
-                        player.playTrackList(visibleTracks, idx, metaByTrackId);
+                    <button
+                      key={chip.id}
+                      type="button"
+                      onClick={() => {
+                        setQualityFilter(chip.id);
+                        setVisibleCount(PAGE_SIZE);
                       }}
-                      onToggleFavorite={() => {
-                        onToggleFavorite('track', track.id);
-                      }}
-                      onAddToQueue={() => {
-                        player.enqueue(track, meta);
-                      }}
-                      onPlayNext={() => {
-                        player.playNext(track, meta);
-                      }}
-                      onOpenMenu={() => {
-                        setActionTrack(track);
-                      }}
-                    />
+                      aria-pressed={active}
+                      className={`sn-filter-pill shrink-0 ${
+                        active ? 'sn-filter-pill--active' : ''
+                      }`}
+                    >
+                      {chip.showCount && chip.count > 0
+                        ? `${chip.label} (${String(chip.count)})`
+                        : chip.label}
+                    </button>
                   );
                 })}
-              </List>
-              {useServerPaging ? (
-                serverTracksQuery.hasNextPage ? (
+
+              {hasActiveFilters ? (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="sn-filter-pill shrink-0 border-brand/40 text-brand hover:bg-brand/10"
+                >
+                  Filter zurücksetzen ×
+                </button>
+              ) : null}
+            </div>
+
+            {availableCodecs.length > 1 ? (
+              <div
+                role="group"
+                aria-label="Dateiformat-Filter"
+                className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedCodec('all');
+                    setVisibleCount(PAGE_SIZE);
+                  }}
+                  aria-pressed={selectedCodec === 'all'}
+                  className={`sn-filter-pill shrink-0 ${
+                    selectedCodec === 'all' ? 'sn-filter-pill--active' : ''
+                  }`}
+                >
+                  {useServerPaging
+                    ? 'Alle Formate'
+                    : `Alle Formate (${String(tracks.length)})`}
+                </button>
+                {availableCodecs.map((item) => {
+                  const active = selectedCodec === item.codec;
+                  return (
+                    <button
+                      key={item.codec}
+                      type="button"
+                      onClick={() => {
+                        setSelectedCodec(item.codec);
+                        setVisibleCount(PAGE_SIZE);
+                      }}
+                      aria-pressed={active}
+                      className={`sn-filter-pill shrink-0 ${
+                        active ? 'sn-filter-pill--active' : ''
+                      }`}
+                    >
+                      {item.count > 0
+                        ? `${item.label} (${String(item.count)})`
+                        : item.label}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="primary"
+                disabled={visibleTracks.length === 0}
+                onClick={() => {
+                  player.playTrackList(visibleTracks, 0, metaByTrackId);
+                }}
+              >
+                <PlayIcon className="w-3.5 h-3.5 shrink-0" />
+                <span>Alle abspielen ({String(visibleTracks.length)})</span>
+              </Button>
+              <Button
+                variant="secondary"
+                disabled={visibleTracks.length === 0}
+                onClick={() => {
+                  player.playTrackList(
+                    shuffled(visibleTracks),
+                    0,
+                    metaByTrackId,
+                  );
+                }}
+              >
+                <ShuffleIcon className="w-4 h-4 shrink-0" />
+                <span>Zufällig</span>
+              </Button>
+            </div>
+
+            {isError && visibleTracks.length === 0 ? (
+              <ErrorState
+                title="Titel konnten nicht geladen werden"
+                message={error instanceof Error ? error.message : undefined}
+                onRetry={refetch}
+              />
+            ) : isLoading && visibleTracks.length === 0 ? (
+              <Skeleton variant="row" count={8} />
+            ) : visibleTracks.length === 0 ? (
+              <EmptyState
+                title={
+                  !hasActiveFilters
+                    ? 'Noch keine Titel in dieser Mediathek'
+                    : 'Keine passenden Titel gefunden'
+                }
+                description={
+                  !hasActiveFilters
+                    ? 'Starte einen Scan im Admin Studio oder wechsle oben auf eine andere Mediathek.'
+                    : 'Passe den Suchfilter an, um weitere Titel anzuzeigen.'
+                }
+                action={
+                  hasActiveFilters
+                    ? {
+                        label: 'Filter zurücksetzen',
+                        onClick: resetFilters,
+                      }
+                    : undefined
+                }
+              />
+            ) : (
+              <>
+                <List ariaLabel="Alle Titel">
+                  {shown.map((track, idx) => {
+                    const meta = metaByTrackId[track.id];
+                    return (
+                      <TrackRow
+                        key={track.id}
+                        index={idx + 1}
+                        title={track.title}
+                        artist={meta?.artistCredit ?? 'Sonora Künstler'}
+                        album={meta?.albumTitle}
+                        coverSrc={
+                          track.coverArtPath
+                            ? sonoraApi.getCoverUrl(
+                                track.albumId ?? track.id,
+                                '128',
+                              )
+                            : null
+                        }
+                        durationSeconds={Math.max(
+                          1,
+                          Math.round(track.durationMs / 1000),
+                        )}
+                        codec={track.codec}
+                        sampleRateHz={track.sampleRateHz}
+                        bitsPerSample={track.bitsPerSample}
+                        showInlineQualityBadge={false}
+                        showFormatChip={false}
+                        isPlaying={player.currentItem?.track.id === track.id}
+                        isFavorite={favoriteTrackIds.has(track.id)}
+                        className={idx >= 12 ? 'sn-deferred-row' : undefined}
+                        onPlay={() => {
+                          player.playTrackList(
+                            visibleTracks,
+                            idx,
+                            metaByTrackId,
+                          );
+                        }}
+                        onToggleFavorite={() => {
+                          onToggleFavorite('track', track.id);
+                        }}
+                        onAddToQueue={() => {
+                          player.enqueue(track, meta);
+                        }}
+                        onPlayNext={() => {
+                          player.playNext(track, meta);
+                        }}
+                        onOpenMenu={() => {
+                          setActionTrack(track);
+                        }}
+                      />
+                    );
+                  })}
+                </List>
+                {useServerPaging ? (
+                  serverTracksQuery.hasNextPage ? (
+                    <div className="flex justify-center">
+                      <Button
+                        variant="secondary"
+                        disabled={serverTracksQuery.isFetchingNextPage}
+                        onClick={() => {
+                          void serverTracksQuery.fetchNextPage();
+                        }}
+                      >
+                        {serverTracksQuery.isFetchingNextPage
+                          ? 'Lade weitere Titel…'
+                          : `Mehr laden (${String(Math.max(0, totalMatchingCount - shown.length))} weitere)`}
+                      </Button>
+                    </div>
+                  ) : null
+                ) : visibleCount < visibleTracks.length ? (
                   <div className="flex justify-center">
                     <Button
                       variant="secondary"
-                      disabled={serverTracksQuery.isFetchingNextPage}
                       onClick={() => {
-                        void serverTracksQuery.fetchNextPage();
+                        setVisibleCount((n) => n + PAGE_SIZE);
                       }}
                     >
-                      {serverTracksQuery.isFetchingNextPage
-                        ? 'Lade weitere Titel…'
-                        : `Mehr laden (${String(Math.max(0, totalMatchingCount - shown.length))} weitere)`}
+                      Mehr anzeigen (
+                      {String(visibleTracks.length - visibleCount)} weitere)
                     </Button>
                   </div>
-                ) : null
-              ) : visibleCount < visibleTracks.length ? (
-                <div className="flex justify-center">
-                  <Button
-                    variant="secondary"
-                    onClick={() => {
-                      setVisibleCount((n) => n + PAGE_SIZE);
-                    }}
-                  >
-                    Mehr anzeigen ({String(visibleTracks.length - visibleCount)}{' '}
-                    weitere)
-                  </Button>
-                </div>
-              ) : null}
-            </>
-          )}
-        </section>
-      )}
+                ) : null}
+              </>
+            )}
+          </section>
+        )}
+      </TabPanelTransition>
 
       <TrackActionSheet
         track={actionTrack}

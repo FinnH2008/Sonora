@@ -33,6 +33,7 @@ export interface FavoritesViewProps {
   albums: Album[];
   artists: Artist[];
   playlists?: Playlist[] | undefined;
+  embedded?: boolean | undefined;
   onToggleFavorite: (entityType: FavoriteEntityType, entityId: string) => void;
   onAddTrackToPlaylist?:
     ((playlistId: string, trackId: string) => void) | undefined;
@@ -46,6 +47,7 @@ export function FavoritesView({
   albums,
   artists,
   playlists = [],
+  embedded = false,
   onToggleFavorite,
   onAddTrackToPlaylist,
   onSelectAlbum,
@@ -91,36 +93,50 @@ export function FavoritesView({
     player.playTrackList(shuffled, 0, metaByTrackId);
   }
 
+  const headerActions =
+    visibleTracks.length > 0 ? (
+      <div className="flex flex-wrap items-center gap-2">
+        {visibleTracks.length >= 2 ? (
+          <Button variant="secondary" onClick={handleShufflePlay}>
+            <ShuffleIcon className="w-4 h-4" />
+            <span>Zufallswiedergabe</span>
+          </Button>
+        ) : null}
+        <Button
+          variant="primary"
+          onClick={() => {
+            player.playTrackList(visibleTracks, 0, metaByTrackId);
+          }}
+        >
+          <PlayIcon className="w-4 h-4" />
+          <span>Favoriten abspielen ({String(visibleTracks.length)})</span>
+        </Button>
+      </div>
+    ) : null;
+
   return (
     <div className="space-y-8">
-      <div className="sn-hairline-b pb-3.5 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="sn-title-lg">Gespeicherte Favoriten</h1>
-          <p className="sn-text-secondary sn-tabular text-xs mt-0.5">
+      {embedded ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="sn-text-secondary sn-tabular text-xs">
             {String(tracks.length)} Titel · {String(albums.length)} Alben ·{' '}
             {String(artists.length)} Künstler · Synchronisiert mit OpenSubsonic
           </p>
+          {headerActions}
         </div>
-        {visibleTracks.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-2">
-            {visibleTracks.length >= 2 ? (
-              <Button variant="secondary" onClick={handleShufflePlay}>
-                <ShuffleIcon className="w-4 h-4" />
-                <span>Zufallswiedergabe</span>
-              </Button>
-            ) : null}
-            <Button
-              variant="primary"
-              onClick={() => {
-                player.playTrackList(visibleTracks, 0, metaByTrackId);
-              }}
-            >
-              <PlayIcon className="w-4 h-4" />
-              <span>Favoriten abspielen ({String(visibleTracks.length)})</span>
-            </Button>
+      ) : (
+        <div className="sn-hairline-b pb-3.5 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="sn-title-lg">Gespeicherte Favoriten</h1>
+            <p className="sn-text-secondary sn-tabular text-xs mt-0.5">
+              {String(tracks.length)} Titel · {String(albums.length)} Alben ·{' '}
+              {String(artists.length)} Künstler · Synchronisiert mit
+              OpenSubsonic
+            </p>
           </div>
-        ) : null}
-      </div>
+          {headerActions}
+        </div>
+      )}
 
       {tracks.length > 6 ? (
         <div className="max-w-md">
