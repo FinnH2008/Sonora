@@ -91,7 +91,7 @@ export function TrackPickerCard({
             setVisibleLimit(DEFAULT_VISIBLE_LIMIT);
           }}
           placeholder="Titel, Künstler oder Album suchen…"
-          className="sn-input w-full pl-9 pr-11 text-sm"
+          className="sn-input w-full pl-9 pr-11 text-sm [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
         />
         {query ? (
           <button
@@ -138,7 +138,10 @@ export function TrackPickerCard({
                     title={track.title}
                     src={
                       track.coverArtPath
-                        ? sonoraApi.getCoverUrl(track.id, '128')
+                        ? sonoraApi.getCoverUrl(
+                            track.albumId ?? track.id,
+                            '128',
+                          )
                         : null
                     }
                     tint={resolveArtworkTintFromString(track.title)}

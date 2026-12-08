@@ -524,7 +524,6 @@ export function VolumesAndLibrariesSection({
           onSetDrawerOpen(false);
         }}
         title="Mediathek-Ordner verbinden"
-        eyebrow="Admin Studio · Server-Verzeichnisse"
       >
         <form
           onSubmit={handleSubmitManualLibrary}

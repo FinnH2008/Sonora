@@ -1,9 +1,8 @@
 import { BUILT_IN_AUDIO_PRESETS } from '@sonora/core';
 import { useEffect, useRef, useState } from 'react';
 import { sonoraApi } from '../../client.js';
+import { MorphPlayPauseIcon } from '../../components/MotionPrimitives.js';
 import {
-  PauseIcon,
-  PlayIcon,
   QrCodeIcon,
   RefreshIcon,
   SkipBackIcon,
@@ -90,12 +89,9 @@ function LocalStudioDirectDeck() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <span className="sn-eyebrow">Direkt-Steuerung</span>
-          <h3 className="sn-headline mt-0.5">
-            Aktiver Studio-Player &amp; Master-Pegel
-          </h3>
-        </div>
+        <h3 className="sn-headline">
+          Aktiver Studio-Player &amp; Master-Pegel
+        </h3>
         <span className="sn-chip">DSP: {activePresetLabel}</span>
       </div>
 
@@ -186,17 +182,11 @@ function LocalStudioDirectDeck() {
           aria-label={player.isPlaying ? 'Pause' : 'Wiedergeben'}
           className="col-span-4 sm:col-span-1 order-first sm:order-none min-h-[48px] rounded-2xl bg-[var(--sn-accent)] text-[var(--sn-accent-contrast)] text-xs font-extrabold shadow-md active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer transition"
         >
-          {player.isPlaying ? (
-            <>
-              <PauseIcon className="w-4 h-4 shrink-0" />
-              <span>Pause</span>
-            </>
-          ) : (
-            <>
-              <PlayIcon className="w-4 h-4 shrink-0" />
-              <span>Wiedergeben</span>
-            </>
-          )}
+          <MorphPlayPauseIcon
+            isPlaying={player.isPlaying}
+            className="w-4 h-4"
+          />
+          <span>{player.isPlaying ? 'Pause' : 'Wiedergeben'}</span>
         </button>
         <button
           type="button"
@@ -279,10 +269,8 @@ function LocalStudioDirectDeck() {
                   onClick={() => {
                     player.selectBuiltInPreset(entry.presetId);
                   }}
-                  className={`min-h-[44px] rounded-xl px-3 py-1.5 text-xs font-semibold transition cursor-pointer border ${
-                    isSelected
-                      ? 'border-[var(--sn-accent)] bg-[var(--sn-accent)] text-[var(--sn-accent-contrast)]'
-                      : 'border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] sn-text-secondary hover:bg-[var(--sn-bg-elevated)] hover:sn-text-primary'
+                  className={`sn-filter-pill min-h-[44px] ${
+                    isSelected ? 'sn-filter-pill--active' : ''
                   }`}
                 >
                   {meta.shortLabel}
@@ -320,8 +308,12 @@ export function JamLobby({
   return (
     <div className="space-y-6 pb-10">
       {/* Einheitlicher Hero: Party & Remote */}
-      <section className="sn-hero p-6 sm:p-8">
-        <div className="max-w-2xl space-y-2.5">
+      <section className="sn-hero relative overflow-hidden p-6 sm:p-8">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-24 right-0 h-56 w-56 rounded-full bg-[var(--sn-accent-glow)] blur-3xl opacity-70"
+        />
+        <div className="relative z-10 max-w-2xl space-y-2.5">
           <div className="inline-flex items-center gap-2 rounded-full border border-[var(--sn-border-subtle)] bg-[var(--sn-accent-soft)] px-3 py-1 text-xs font-semibold sn-text-accent">
             <QrCodeIcon className="w-3.5 h-3.5" />
             <span>QR-Code Gästeliste · Song-Wünsche &amp; Studio-Pult</span>
@@ -492,7 +484,7 @@ export function JamLobby({
               return (
                 <div
                   key={item.id}
-                  className="sn-surface-interactive flex flex-col justify-between gap-3 p-4"
+                  className="sn-surface-interactive sn-card-lift flex flex-col justify-between gap-3 p-4"
                 >
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">

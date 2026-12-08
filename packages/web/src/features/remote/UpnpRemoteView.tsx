@@ -7,6 +7,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { sonoraApi } from '../../client.js';
+import { TabPanelTransition } from '../../components/MotionPrimitives.js';
 import { RefreshIcon } from '../../components/StudioIcons.js';
 import {
   Button,
@@ -333,7 +334,10 @@ export function UpnpRemoteView() {
           player.currentItem.albumTitle ??
           'Sonora Mediathek',
         coverUrl: player.currentItem.track.coverArtPath
-          ? sonoraApi.getCoverUrl(player.currentItem.track.id, '512')
+          ? sonoraApi.getCoverUrl(
+              player.currentItem.track.albumId ?? player.currentItem.track.id,
+              '512',
+            )
           : null,
       };
     }
@@ -418,7 +422,7 @@ export function UpnpRemoteView() {
                   color: deviceTheme.textPrimary,
                   boxShadow: active ? deviceTheme.glowShadow : 'none',
                 }}
-                className="inline-flex items-center gap-2 rounded-2xl border px-3.5 py-2 text-left transition cursor-pointer"
+                className="sn-card-lift inline-flex items-center gap-2 rounded-2xl border px-3.5 py-2 text-left transition cursor-pointer"
               >
                 <span
                   className="h-2 w-2 rounded-full shrink-0"
@@ -472,23 +476,25 @@ export function UpnpRemoteView() {
       </div>
 
       {/* Hardware-Adaptive Remote Surface */}
-      {renderHardwareRemoteForProfile(effectiveProfile, {
-        device: activeDevice,
-        status: selectedRenderer ? (statusQuery.data ?? null) : null,
-        isBusy,
-        isPreviewMode,
-        radioStations: radioStationsQuery.data?.items ?? [],
-        activeSonoraMedia,
-        onCommand: (cmd) => {
-          commandMutation.mutate(cmd);
-        },
-        onCastTrack: (trackId) => {
-          castMutation.mutate({ trackId });
-        },
-        onCastRadio: (radioStationId) => {
-          castMutation.mutate({ radioStationId });
-        },
-      })}
+      <TabPanelTransition activeKey={effectiveProfile}>
+        {renderHardwareRemoteForProfile(effectiveProfile, {
+          device: activeDevice,
+          status: selectedRenderer ? (statusQuery.data ?? null) : null,
+          isBusy,
+          isPreviewMode,
+          radioStations: radioStationsQuery.data?.items ?? [],
+          activeSonoraMedia,
+          onCommand: (cmd) => {
+            commandMutation.mutate(cmd);
+          },
+          onCastTrack: (trackId) => {
+            castMutation.mutate({ trackId });
+          },
+          onCastRadio: (radioStationId) => {
+            castMutation.mutate({ radioStationId });
+          },
+        })}
+      </TabPanelTransition>
     </div>
   );
 }

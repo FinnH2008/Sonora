@@ -5,6 +5,7 @@ import type {
   UpdateUserLibraryAccessRequest,
 } from '@sonora/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { motion, useReducedMotion } from 'motion/react';
 import { type FormEvent, useEffect, useState } from 'react';
 import {
   type FsMountRoot,
@@ -12,6 +13,7 @@ import {
   type PublicUserDto,
   sonoraApi,
 } from '../client.js';
+import { TabPanelTransition } from '../components/MotionPrimitives.js';
 import { CopyIcon } from '../components/StudioIcons.js';
 import { ACCENT_PRESETS } from '../design-system/accent.js';
 import {
@@ -52,6 +54,7 @@ import { translateUserRole } from '../utils/i18n.js';
 export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
+  const prefersReducedMotion = useReducedMotion();
   const [label, setLabel] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [newlyCreatedKey, setNewlyCreatedKey] = useState<{
@@ -236,22 +239,32 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
         </p>
       </div>
 
-      <section className="sn-surface flex flex-wrap items-center justify-between gap-4 p-6">
-        <div>
-          <p className="sn-text-accent text-xs font-semibold uppercase tracking-widest">
-            Angemeldetes Studio-Profil
-          </p>
-          <h2 className="mt-1 text-2xl font-bold sn-text-primary">
-            {user.username}
-          </h2>
-          <p className="sn-text-secondary text-xs">
-            Rolle:{' '}
-            <span className="font-semibold">
-              {translateUserRole(user.roleName)}
-            </span>{' '}
-            · Mitglied seit{' '}
-            {new Date(user.createdAt).toLocaleDateString('de-DE')}
-          </p>
+      <section className="sn-hero relative overflow-hidden flex flex-wrap items-center justify-between gap-4 p-6">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-20 right-0 h-48 w-48 rounded-full bg-[var(--sn-accent-glow)] blur-3xl opacity-70"
+        />
+        <div className="relative z-10 flex items-center gap-4 min-w-0">
+          <div
+            aria-hidden="true"
+            className="w-14 h-14 rounded-2xl bg-[var(--sn-accent)] text-[var(--sn-accent-contrast)] font-bold text-lg flex items-center justify-center shadow-lg shrink-0"
+          >
+            {user.username.slice(0, 2).toUpperCase()}
+          </div>
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-2xl font-bold sn-text-primary truncate">
+                {user.username}
+              </h2>
+              <span className="sn-chip sn-chip--accent">
+                {translateUserRole(user.roleName)}
+              </span>
+            </div>
+            <p className="sn-text-secondary text-xs">
+              Mitglied seit{' '}
+              {new Date(user.createdAt).toLocaleDateString('de-DE')}
+            </p>
+          </div>
         </div>
       </section>
 
@@ -309,10 +322,8 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
                       'info',
                     );
                   }}
-                  className={`inline-flex min-h-10 items-center rounded-full px-4 text-xs font-semibold transition-all cursor-pointer border ${
-                    selected
-                      ? 'border-brand/60 bg-brand/15 text-[var(--sn-text-primary)]'
-                      : 'border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)]/60 hover:bg-[var(--sn-bg-interactive)] text-[var(--sn-text-secondary)]'
+                  className={`sn-filter-pill min-h-10 ${
+                    selected ? 'sn-filter-pill--active' : ''
                   }`}
                 >
                   {opt.label}
@@ -426,10 +437,8 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
                       'success',
                     );
                   }}
-                  className={`inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer border ${
-                    selected
-                      ? 'border-brand/60 bg-brand/15 text-[var(--sn-text-primary)] shadow-sm'
-                      : 'border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)]/60 hover:bg-[var(--sn-bg-interactive)] text-[var(--sn-text-secondary)]'
+                  className={`sn-filter-pill inline-flex items-center gap-2 ${
+                    selected ? 'sn-filter-pill--active' : ''
                   }`}
                 >
                   <span
@@ -495,7 +504,15 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
                 : 'var(--sn-border-strong)',
             }}
           >
-            <span className="sn-force-white w-6 h-6 rounded-full bg-white shadow" />
+            <motion.span
+              layout
+              transition={
+                prefersReducedMotion
+                  ? { duration: 0 }
+                  : { type: 'spring', stiffness: 520, damping: 32 }
+              }
+              className="sn-force-white w-6 h-6 rounded-full bg-white shadow"
+            />
           </button>
         </div>
 
@@ -573,7 +590,7 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
         </div>
 
         <div className="grid gap-4 md:grid-cols-2">
-          <div className="sn-surface-tinted space-y-2 rounded-xl p-4">
+          <div className="sn-surface-tinted sn-card-lift space-y-2 rounded-xl p-4">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold uppercase tracking-wider sn-text-muted">
                 OpenSubsonic-Server-URL
@@ -602,7 +619,7 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
             </code>
           </div>
 
-          <div className="sn-surface-tinted space-y-2 rounded-xl p-4">
+          <div className="sn-surface-tinted sn-card-lift space-y-2 rounded-xl p-4">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold uppercase tracking-wider sn-text-muted">
                 DLNA / UPnP Geräte-URL
@@ -654,8 +671,8 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
               <span
                 className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                   subsonicAppPasswordQuery.data?.configured
-                    ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                    : 'bg-white/[0.06] sn-text-muted border border-[var(--sn-border-subtle)]'
+                    ? 'sn-badge-success'
+                    : 'border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] sn-text-muted'
                 }`}
               >
                 {subsonicAppPasswordQuery.data?.configured
@@ -1666,245 +1683,255 @@ export function AdminConsoleView() {
         />
       </div>
 
-      {adminTab === 'libraries' ? (
-        <div className="space-y-5">
-          <Tabs
-            ariaLabel="Unterbereiche der Mediathek-Verwaltung"
-            activeId={librariesSubTab}
-            onChange={(id) => {
-              setLibrariesSubTab(id as LibrariesSubTab);
-            }}
-            items={[
-              {
-                id: 'volumes',
-                label: 'Volumes & Ordner',
-                badge: String(libraries.length),
-              },
-              {
-                id: 'scans',
-                label: 'Scanner & Verlauf',
-                badge: String(scanRuns.length),
-              },
-              {
-                id: 'analysis',
-                label: 'Audioanalyse',
-                badge: analysisQuery.data?.status.running ? 'Aktiv' : undefined,
-              },
-            ]}
-          />
+      <TabPanelTransition activeKey={adminTab}>
+        {adminTab === 'libraries' ? (
+          <div className="space-y-5">
+            <Tabs
+              ariaLabel="Unterbereiche der Mediathek-Verwaltung"
+              activeId={librariesSubTab}
+              onChange={(id) => {
+                setLibrariesSubTab(id as LibrariesSubTab);
+              }}
+              items={[
+                {
+                  id: 'volumes',
+                  label: 'Volumes & Ordner',
+                  badge: String(libraries.length),
+                },
+                {
+                  id: 'scans',
+                  label: 'Scanner & Verlauf',
+                  badge: String(scanRuns.length),
+                },
+                {
+                  id: 'analysis',
+                  label: 'Audioanalyse',
+                  badge: analysisQuery.data?.status.running
+                    ? 'Aktiv'
+                    : undefined,
+                },
+              ]}
+            />
 
-          {librariesSubTab === 'volumes' ? (
-            <VolumesAndLibrariesSection
-              fsRoots={fsRoots}
-              isLoadingRoots={fsRootsQuery.isLoading}
-              isFetchingRoots={fsRootsQuery.isFetching}
-              isErrorRoots={fsRootsQuery.isError}
-              rootsErrorMessage={
-                fsRootsQuery.error instanceof Error
-                  ? fsRootsQuery.error.message
-                  : undefined
-              }
-              onRefetchRoots={() => {
-                void fsRootsQuery.refetch();
-              }}
-              libraries={libraries}
-              isLoadingLibraries={librariesQuery.isLoading}
-              isErrorLibraries={librariesQuery.isError}
-              librariesErrorMessage={
-                librariesQuery.error instanceof Error
-                  ? librariesQuery.error.message
-                  : undefined
-              }
-              onRefetchLibraries={() => {
-                void librariesQuery.refetch();
-              }}
-              activeProgress={activeProgress}
-              connectingMountId={connectingMountId}
-              onConnectMountRoot={handleConnectMountRoot}
-              onCreateLibrary={handleCreateLibrary}
-              onRenameLibrary={handleRenameLibrary}
-              onToggleLibraryEnabled={handleToggleLibraryEnabled}
-              onDeleteLibrary={handleDeleteLibrary}
-              onTriggerScan={handleTriggerScan}
-              isRunningLocalEnrichment={isRunningLocalEnrichment}
-              onRunLocalMetadataEnrichment={handleRunLocalMetadataEnrichment}
-              browseRootId={browseRootId}
-              browseSubpath={browseSubpath}
-              browseData={browseQuery.data}
-              isLoadingBrowse={browseQuery.isLoading}
-              onChangeBrowseRoot={setBrowseRootId}
-              onChangeBrowseSubpath={setBrowseSubpath}
-              isDrawerOpen={isFolderDrawerOpen}
-              onSetDrawerOpen={setIsFolderDrawerOpen}
-            />
-          ) : librariesSubTab === 'scans' ? (
-            <ScanRunsSection
-              scanRuns={scanRuns}
-              syncStatus={syncStatus}
-              enrichmentStatus={enrichmentQuery.data}
-              scanWatcherEnabled={scanWatcherEnabled}
-              scanScheduleIntervalMinutes={scanScheduleIntervalMinutes}
-              isSavingSyncSettings={isSavingSyncSettings}
-              isRunningEnrichment={isRunningEnrichment}
-              isRunningLocalEnrichment={isRunningLocalEnrichment}
-              isLoading={scansQuery.isLoading}
-              isError={scansQuery.isError}
-              errorMessage={
-                scansQuery.error instanceof Error
-                  ? scansQuery.error.message
-                  : undefined
-              }
-              onRetry={() => {
-                void scansQuery.refetch();
-              }}
-              onChangeWatcherEnabled={setScanWatcherEnabled}
-              onChangeScheduleInterval={setScanScheduleIntervalMinutes}
-              onSaveSyncSettings={handleSaveSyncSettings}
-              onRunMissingCoverEnrichment={handleRunMissingCoverEnrichment}
-              onRunLocalMetadataEnrichment={handleRunLocalMetadataEnrichment}
-            />
-          ) : (
-            <AudioAnalysisSection
-              status={analysisQuery.data?.status}
-              isLoading={analysisQuery.isLoading}
-              isError={analysisQuery.isError}
-              errorMessage={
-                analysisQuery.error instanceof Error
-                  ? analysisQuery.error.message
-                  : undefined
-              }
-              isStarting={isStartingAnalysis}
-              onRetry={() => {
-                void analysisQuery.refetch();
-              }}
-              onStart={handleStartAnalysis}
-              onPause={handlePauseAnalysis}
-            />
-          )}
-          <LibraryInspectorSection />
-        </div>
-      ) : adminTab === 'users' ? (
-        <UsersAndInvitesSection
-          users={users}
-          libraries={libraries}
-          invitations={invitations}
-          isLoadingUsers={usersQuery.isLoading}
-          isErrorUsers={usersQuery.isError}
-          usersErrorMessage={
-            usersQuery.error instanceof Error
-              ? usersQuery.error.message
-              : undefined
-          }
-          onRetryUsers={() => {
-            void usersQuery.refetch();
-          }}
-          generatedInvite={generatedInvite}
-          onCreateUser={handleCreateUser}
-          onToggleUserActive={handleToggleUserActive}
-          onUpdateUserLibraries={handleUpdateUserLibraries}
-          onCreateInvite={handleCreateInvite}
-        />
-      ) : adminTab === 'apikeys' ? (
-        <AdminApiKeysSection
-          apiKeys={allApiKeys}
-          users={users}
-          isLoading={adminApiKeysQuery.isLoading}
-          isError={adminApiKeysQuery.isError}
-          errorMessage={
-            adminApiKeysQuery.error instanceof Error
-              ? adminApiKeysQuery.error.message
-              : undefined
-          }
-          onRetry={() => {
-            void adminApiKeysQuery.refetch();
-          }}
-          onRevokeKey={handleAdminRevokeApiKey}
-        />
-      ) : adminTab === 'dlna' ? (
-        <DlnaSection
-          status={dlnaStatusQuery.data}
-          isLoading={dlnaStatusQuery.isLoading}
-          isError={dlnaStatusQuery.isError}
-          errorMessage={
-            dlnaStatusQuery.error instanceof Error
-              ? dlnaStatusQuery.error.message
-              : undefined
-          }
-          isSaving={isSavingDlna}
-          onRetry={() => {
-            void dlnaStatusQuery.refetch();
-          }}
-          onSave={handleSaveDlnaSettings}
-        />
-      ) : adminTab === 'webhooks' ? (
-        <WebhooksSection
-          webhooks={webhooks}
-          isLoading={webhooksQuery.isLoading}
-          isError={webhooksQuery.isError}
-          errorMessage={
-            webhooksQuery.error instanceof Error
-              ? webhooksQuery.error.message
-              : undefined
-          }
-          onRetry={() => {
-            void webhooksQuery.refetch();
-          }}
-          onCreate={handleCreateWebhook}
-          onToggleEnabled={handleToggleWebhookEnabled}
-          onDelete={handleDeleteWebhook}
-        />
-      ) : adminTab === 'settings' ? (
-        <ServerSettingsSection
-          settings={settings}
-          isLoading={settingsQuery.isLoading}
-          isError={settingsQuery.isError}
-          errorMessage={
-            settingsQuery.error instanceof Error
-              ? settingsQuery.error.message
-              : undefined
-          }
-          onRetry={() => {
-            void settingsQuery.refetch();
-          }}
-          transcodeFormat={transcodeFormat}
-          transcodeBitrate={transcodeBitrate}
-          metadataLookup={metadataLookup}
-          preferEmbeddedArt={preferEmbeddedArt}
-          onChangeTranscodeFormat={setTranscodeFormat}
-          onChangeTranscodeBitrate={setTranscodeBitrate}
-          onChangePreferEmbeddedArt={setPreferEmbeddedArt}
-          onChangeMetadataLookup={setMetadataLookup}
-          onSaveCoreSettings={handleSaveCoreSettings}
-          aiEnabled={aiEnabled}
-          aiBaseUrl={aiBaseUrl}
-          aiModel={aiModel}
-          aiTimeoutMs={aiTimeoutMs}
-          onChangeAiEnabled={setAiEnabled}
-          onChangeAiBaseUrl={setAiBaseUrl}
-          onChangeAiModel={setAiModel}
-          onChangeAiTimeoutMs={setAiTimeoutMs}
-          onSaveAiSettings={handleSaveAiSettings}
-          isRunningEnrichment={isRunningEnrichment}
-          isRunningLocalEnrichment={isRunningLocalEnrichment}
-          onRunMissingCoverEnrichment={handleRunMissingCoverEnrichment}
-          onRunLocalMetadataEnrichment={handleRunLocalMetadataEnrichment}
-          onSaveCustomSetting={handleSaveCustomSetting}
-        />
-      ) : (
-        <AuditLogSection
-          auditLog={auditLog}
-          isLoading={auditQuery.isLoading}
-          isError={auditQuery.isError}
-          errorMessage={
-            auditQuery.error instanceof Error
-              ? auditQuery.error.message
-              : undefined
-          }
-          onRetry={() => {
-            void auditQuery.refetch();
-          }}
-        />
-      )}
+            <TabPanelTransition activeKey={librariesSubTab}>
+              {librariesSubTab === 'volumes' ? (
+                <VolumesAndLibrariesSection
+                  fsRoots={fsRoots}
+                  isLoadingRoots={fsRootsQuery.isLoading}
+                  isFetchingRoots={fsRootsQuery.isFetching}
+                  isErrorRoots={fsRootsQuery.isError}
+                  rootsErrorMessage={
+                    fsRootsQuery.error instanceof Error
+                      ? fsRootsQuery.error.message
+                      : undefined
+                  }
+                  onRefetchRoots={() => {
+                    void fsRootsQuery.refetch();
+                  }}
+                  libraries={libraries}
+                  isLoadingLibraries={librariesQuery.isLoading}
+                  isErrorLibraries={librariesQuery.isError}
+                  librariesErrorMessage={
+                    librariesQuery.error instanceof Error
+                      ? librariesQuery.error.message
+                      : undefined
+                  }
+                  onRefetchLibraries={() => {
+                    void librariesQuery.refetch();
+                  }}
+                  activeProgress={activeProgress}
+                  connectingMountId={connectingMountId}
+                  onConnectMountRoot={handleConnectMountRoot}
+                  onCreateLibrary={handleCreateLibrary}
+                  onRenameLibrary={handleRenameLibrary}
+                  onToggleLibraryEnabled={handleToggleLibraryEnabled}
+                  onDeleteLibrary={handleDeleteLibrary}
+                  onTriggerScan={handleTriggerScan}
+                  isRunningLocalEnrichment={isRunningLocalEnrichment}
+                  onRunLocalMetadataEnrichment={
+                    handleRunLocalMetadataEnrichment
+                  }
+                  browseRootId={browseRootId}
+                  browseSubpath={browseSubpath}
+                  browseData={browseQuery.data}
+                  isLoadingBrowse={browseQuery.isLoading}
+                  onChangeBrowseRoot={setBrowseRootId}
+                  onChangeBrowseSubpath={setBrowseSubpath}
+                  isDrawerOpen={isFolderDrawerOpen}
+                  onSetDrawerOpen={setIsFolderDrawerOpen}
+                />
+              ) : librariesSubTab === 'scans' ? (
+                <ScanRunsSection
+                  scanRuns={scanRuns}
+                  syncStatus={syncStatus}
+                  enrichmentStatus={enrichmentQuery.data}
+                  scanWatcherEnabled={scanWatcherEnabled}
+                  scanScheduleIntervalMinutes={scanScheduleIntervalMinutes}
+                  isSavingSyncSettings={isSavingSyncSettings}
+                  isRunningEnrichment={isRunningEnrichment}
+                  isRunningLocalEnrichment={isRunningLocalEnrichment}
+                  isLoading={scansQuery.isLoading}
+                  isError={scansQuery.isError}
+                  errorMessage={
+                    scansQuery.error instanceof Error
+                      ? scansQuery.error.message
+                      : undefined
+                  }
+                  onRetry={() => {
+                    void scansQuery.refetch();
+                  }}
+                  onChangeWatcherEnabled={setScanWatcherEnabled}
+                  onChangeScheduleInterval={setScanScheduleIntervalMinutes}
+                  onSaveSyncSettings={handleSaveSyncSettings}
+                  onRunMissingCoverEnrichment={handleRunMissingCoverEnrichment}
+                  onRunLocalMetadataEnrichment={
+                    handleRunLocalMetadataEnrichment
+                  }
+                />
+              ) : (
+                <AudioAnalysisSection
+                  status={analysisQuery.data?.status}
+                  isLoading={analysisQuery.isLoading}
+                  isError={analysisQuery.isError}
+                  errorMessage={
+                    analysisQuery.error instanceof Error
+                      ? analysisQuery.error.message
+                      : undefined
+                  }
+                  isStarting={isStartingAnalysis}
+                  onRetry={() => {
+                    void analysisQuery.refetch();
+                  }}
+                  onStart={handleStartAnalysis}
+                  onPause={handlePauseAnalysis}
+                />
+              )}
+            </TabPanelTransition>
+            <LibraryInspectorSection />
+          </div>
+        ) : adminTab === 'users' ? (
+          <UsersAndInvitesSection
+            users={users}
+            libraries={libraries}
+            invitations={invitations}
+            isLoadingUsers={usersQuery.isLoading}
+            isErrorUsers={usersQuery.isError}
+            usersErrorMessage={
+              usersQuery.error instanceof Error
+                ? usersQuery.error.message
+                : undefined
+            }
+            onRetryUsers={() => {
+              void usersQuery.refetch();
+            }}
+            generatedInvite={generatedInvite}
+            onCreateUser={handleCreateUser}
+            onToggleUserActive={handleToggleUserActive}
+            onUpdateUserLibraries={handleUpdateUserLibraries}
+            onCreateInvite={handleCreateInvite}
+          />
+        ) : adminTab === 'apikeys' ? (
+          <AdminApiKeysSection
+            apiKeys={allApiKeys}
+            users={users}
+            isLoading={adminApiKeysQuery.isLoading}
+            isError={adminApiKeysQuery.isError}
+            errorMessage={
+              adminApiKeysQuery.error instanceof Error
+                ? adminApiKeysQuery.error.message
+                : undefined
+            }
+            onRetry={() => {
+              void adminApiKeysQuery.refetch();
+            }}
+            onRevokeKey={handleAdminRevokeApiKey}
+          />
+        ) : adminTab === 'dlna' ? (
+          <DlnaSection
+            status={dlnaStatusQuery.data}
+            isLoading={dlnaStatusQuery.isLoading}
+            isError={dlnaStatusQuery.isError}
+            errorMessage={
+              dlnaStatusQuery.error instanceof Error
+                ? dlnaStatusQuery.error.message
+                : undefined
+            }
+            isSaving={isSavingDlna}
+            onRetry={() => {
+              void dlnaStatusQuery.refetch();
+            }}
+            onSave={handleSaveDlnaSettings}
+          />
+        ) : adminTab === 'webhooks' ? (
+          <WebhooksSection
+            webhooks={webhooks}
+            isLoading={webhooksQuery.isLoading}
+            isError={webhooksQuery.isError}
+            errorMessage={
+              webhooksQuery.error instanceof Error
+                ? webhooksQuery.error.message
+                : undefined
+            }
+            onRetry={() => {
+              void webhooksQuery.refetch();
+            }}
+            onCreate={handleCreateWebhook}
+            onToggleEnabled={handleToggleWebhookEnabled}
+            onDelete={handleDeleteWebhook}
+          />
+        ) : adminTab === 'settings' ? (
+          <ServerSettingsSection
+            settings={settings}
+            isLoading={settingsQuery.isLoading}
+            isError={settingsQuery.isError}
+            errorMessage={
+              settingsQuery.error instanceof Error
+                ? settingsQuery.error.message
+                : undefined
+            }
+            onRetry={() => {
+              void settingsQuery.refetch();
+            }}
+            transcodeFormat={transcodeFormat}
+            transcodeBitrate={transcodeBitrate}
+            metadataLookup={metadataLookup}
+            preferEmbeddedArt={preferEmbeddedArt}
+            onChangeTranscodeFormat={setTranscodeFormat}
+            onChangeTranscodeBitrate={setTranscodeBitrate}
+            onChangePreferEmbeddedArt={setPreferEmbeddedArt}
+            onChangeMetadataLookup={setMetadataLookup}
+            onSaveCoreSettings={handleSaveCoreSettings}
+            aiEnabled={aiEnabled}
+            aiBaseUrl={aiBaseUrl}
+            aiModel={aiModel}
+            aiTimeoutMs={aiTimeoutMs}
+            onChangeAiEnabled={setAiEnabled}
+            onChangeAiBaseUrl={setAiBaseUrl}
+            onChangeAiModel={setAiModel}
+            onChangeAiTimeoutMs={setAiTimeoutMs}
+            onSaveAiSettings={handleSaveAiSettings}
+            isRunningEnrichment={isRunningEnrichment}
+            isRunningLocalEnrichment={isRunningLocalEnrichment}
+            onRunMissingCoverEnrichment={handleRunMissingCoverEnrichment}
+            onRunLocalMetadataEnrichment={handleRunLocalMetadataEnrichment}
+            onSaveCustomSetting={handleSaveCustomSetting}
+          />
+        ) : (
+          <AuditLogSection
+            auditLog={auditLog}
+            isLoading={auditQuery.isLoading}
+            isError={auditQuery.isError}
+            errorMessage={
+              auditQuery.error instanceof Error
+                ? auditQuery.error.message
+                : undefined
+            }
+            onRetry={() => {
+              void auditQuery.refetch();
+            }}
+          />
+        )}
+      </TabPanelTransition>
     </div>
   );
 }

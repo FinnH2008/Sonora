@@ -2232,4 +2232,84 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(standaloneHtml).toContain('<h1');
     expect(standaloneHtml).toContain('Gespeicherte Favoriten</h1>');
   });
+
+  it('verifies Etappe 3 theme parity, motion wrappers, hover token fixes, and AuthSetupView SSR render', async () => {
+    const { readFileSync } = await import('node:fs');
+    const guestSrc = readFileSync(
+      new URL('../views/jam/PartyGuestMobileView.tsx', import.meta.url),
+      'utf8',
+    );
+    const cockpitSrc = readFileSync(
+      new URL('../features/jam/HostSessionCockpit.tsx', import.meta.url),
+      'utf8',
+    );
+    const lobbySrc = readFileSync(
+      new URL('../views/jam/JamLobby.tsx', import.meta.url),
+      'utf8',
+    );
+    const pickerSrc = readFileSync(
+      new URL('../features/jam/TrackPickerCard.tsx', import.meta.url),
+      'utf8',
+    );
+    const jamSrc = readFileSync(
+      new URL('../views/JamView.tsx', import.meta.url),
+      'utf8',
+    );
+    const upnpSrc = readFileSync(
+      new URL('../features/remote/UpnpRemoteView.tsx', import.meta.url),
+      'utf8',
+    );
+    const accountAdminSrc = readFileSync(
+      new URL('../views/AccountAndAdminView.tsx', import.meta.url),
+      'utf8',
+    );
+    const authSrc = readFileSync(
+      new URL('../views/AuthSetupView.tsx', import.meta.url),
+      'utf8',
+    );
+
+    expect(guestSrc).not.toContain('bg-[#08080c]');
+    expect(guestSrc).not.toContain('hover:text-white');
+    expect(guestSrc).not.toContain('border-white/10');
+    expect(guestSrc).toContain('TabPanelTransition');
+    expect(guestSrc).toContain('MorphPlayPauseIcon');
+    expect(guestSrc).toContain('sn-liquid-glass');
+
+    for (const src of [cockpitSrc, lobbySrc, authSrc]) {
+      expect(src).not.toContain('hover:sn-text-primary');
+    }
+
+    expect(pickerSrc).toContain('[&::-webkit-search-cancel-button]:hidden');
+
+    for (const src of [jamSrc, upnpSrc, accountAdminSrc]) {
+      expect(src).toContain('TabPanelTransition');
+    }
+    expect(accountAdminSrc).not.toContain('bg-white/[0.06]');
+
+    expect(authSrc).toContain('useReducedMotion');
+    expect(authSrc).toContain('FormAlert');
+
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { ToastProvider } = await import('../design-system/components.js');
+    const { AuthSetupView } = await import('../views/AuthSetupView.js');
+
+    const loginHtml = renderToStaticMarkup(
+      createElement(ToastProvider, {
+        children: createElement(AuthSetupView, {
+          brandName: DEFAULT_APP_NAME,
+          setupRequired: false,
+          setupTokenRequired: false,
+          theme: 'dark',
+          onToggleTheme: () => {},
+          onAuthenticated: () => {},
+        }),
+      }),
+    );
+
+    expect(loginHtml).toContain('Willkommen bei Sonora');
+    expect(loginHtml).toContain('Anmelden');
+    expect(loginHtml).toContain('Party-Code');
+    expect(loginHtml).toContain('Einladung');
+  });
 });

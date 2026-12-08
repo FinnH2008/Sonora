@@ -9,6 +9,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { type PublicUserDto, sonoraApi } from '../client.js';
+import { TabPanelTransition } from '../components/MotionPrimitives.js';
 import { useToast } from '../design-system/components.js';
 import { useCatalogLookup } from '../features/catalog/useCatalogLookup.js';
 import {
@@ -623,75 +624,77 @@ export function JamView({ currentUser, mode = 'party' }: JamViewProps) {
     );
   }
 
-  // Aktives Live-Jam-Studio (Party-Modus & Admin Remote vereint)
-  if (activeSessionId && liveSession) {
-    return (
-      <HostSessionCockpit
-        currentUser={currentUser}
-        isRemoteMode={isRemoteMode}
-        liveSession={liveSession}
-        lanBaseUrl={jamsQuery.data?.lanBaseUrl ?? null}
-        activeTab={activeTab}
-        onTabChange={setActiveTab}
-        sseConnected={sseConnected}
-        onReconnectSse={() => {
-          setSseRetryKey((n) => n + 1);
-          pushToast('Live-Verbindung wird neu aufgebaut…', 'info');
-        }}
-        lastDrift={lastDrift}
-        catalogTracks={catalogTracks}
-        metaByTrackId={metaByTrackId}
-        inviteUsername={inviteUsername}
-        onInviteUsernameChange={setInviteUsername}
-        isInviting={isInviting}
-        onInviteUser={handleInviteUser}
-        suggestNote={suggestNote}
-        onSuggestNoteChange={setSuggestNote}
-        isSuggesting={isSuggesting}
-        onSuggestTrack={handleSuggestTrack}
-        isSavingPermissions={isSavingPermissions}
-        onUpdatePartyPermissions={handleUpdatePartyPermissions}
-        onManageGuest={handleManageGuest}
-        onResolveSuggestion={handleResolveSuggestion}
-        onHostControl={handleHostControl}
-        onTransferHost={handleTransferHost}
-        onBackToLobby={() => {
-          setActiveSessionId(null);
-          void queryClient.invalidateQueries({ queryKey: ['jams'] });
-        }}
-        onLeaveSession={handleLeaveSession}
-        onCloseSession={handleCloseSession}
-        onOpenGuestPreview={setPreviewGuestInviteCode}
-        onForceResync={() => {
-          applySessionSync(liveSession, true);
-          pushToast('Audio-Position auf Serverstand synchronisiert', 'info');
-        }}
-      />
-    );
-  }
-
+  // Aktives Live-Jam-Studio (Party-Modus & Admin Remote vereint) oder Lobby
   return (
-    <JamLobby
-      isRemoteMode={isRemoteMode}
-      isCreating={isCreating}
-      newJamName={newJamName}
-      onNewJamNameChange={setNewJamName}
-      seedWithCatalog={seedWithCatalog}
-      onSeedWithCatalogChange={setSeedWithCatalog}
-      joinCodeInput={joinCodeInput}
-      onJoinCodeInputChange={setJoinCodeInput}
-      isJoiningByCode={isJoiningByCode}
-      sessions={jamsQuery.data?.items ?? []}
-      isLoading={jamsQuery.isLoading}
-      isError={jamsQuery.isError}
-      error={jamsQuery.error instanceof Error ? jamsQuery.error : null}
-      onRefresh={() => {
-        void jamsQuery.refetch();
-      }}
-      onCreate={handleCreateJam}
-      onJoinByCode={handleJoinByCode}
-      onEnterSession={handleEnterOrJoinSession}
-      onPreviewGuest={setPreviewGuestInviteCode}
-    />
+    <TabPanelTransition
+      activeKey={activeSessionId && liveSession ? 'cockpit' : 'lobby'}
+    >
+      {activeSessionId && liveSession ? (
+        <HostSessionCockpit
+          currentUser={currentUser}
+          isRemoteMode={isRemoteMode}
+          liveSession={liveSession}
+          lanBaseUrl={jamsQuery.data?.lanBaseUrl ?? null}
+          activeTab={activeTab}
+          onTabChange={setActiveTab}
+          sseConnected={sseConnected}
+          onReconnectSse={() => {
+            setSseRetryKey((n) => n + 1);
+            pushToast('Live-Verbindung wird neu aufgebaut…', 'info');
+          }}
+          lastDrift={lastDrift}
+          catalogTracks={catalogTracks}
+          metaByTrackId={metaByTrackId}
+          inviteUsername={inviteUsername}
+          onInviteUsernameChange={setInviteUsername}
+          isInviting={isInviting}
+          onInviteUser={handleInviteUser}
+          suggestNote={suggestNote}
+          onSuggestNoteChange={setSuggestNote}
+          isSuggesting={isSuggesting}
+          onSuggestTrack={handleSuggestTrack}
+          isSavingPermissions={isSavingPermissions}
+          onUpdatePartyPermissions={handleUpdatePartyPermissions}
+          onManageGuest={handleManageGuest}
+          onResolveSuggestion={handleResolveSuggestion}
+          onHostControl={handleHostControl}
+          onTransferHost={handleTransferHost}
+          onBackToLobby={() => {
+            setActiveSessionId(null);
+            void queryClient.invalidateQueries({ queryKey: ['jams'] });
+          }}
+          onLeaveSession={handleLeaveSession}
+          onCloseSession={handleCloseSession}
+          onOpenGuestPreview={setPreviewGuestInviteCode}
+          onForceResync={() => {
+            applySessionSync(liveSession, true);
+            pushToast('Audio-Position auf Serverstand synchronisiert', 'info');
+          }}
+        />
+      ) : (
+        <JamLobby
+          isRemoteMode={isRemoteMode}
+          isCreating={isCreating}
+          newJamName={newJamName}
+          onNewJamNameChange={setNewJamName}
+          seedWithCatalog={seedWithCatalog}
+          onSeedWithCatalogChange={setSeedWithCatalog}
+          joinCodeInput={joinCodeInput}
+          onJoinCodeInputChange={setJoinCodeInput}
+          isJoiningByCode={isJoiningByCode}
+          sessions={jamsQuery.data?.items ?? []}
+          isLoading={jamsQuery.isLoading}
+          isError={jamsQuery.isError}
+          error={jamsQuery.error instanceof Error ? jamsQuery.error : null}
+          onRefresh={() => {
+            void jamsQuery.refetch();
+          }}
+          onCreate={handleCreateJam}
+          onJoinByCode={handleJoinByCode}
+          onEnterSession={handleEnterOrJoinSession}
+          onPreviewGuest={setPreviewGuestInviteCode}
+        />
+      )}
+    </TabPanelTransition>
   );
 }

@@ -1,5 +1,5 @@
 import type { FsMountRoot, Library, ScanRun } from '@sonora/core';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   type FormEvent,
   useCallback,
@@ -24,6 +24,7 @@ import {
 } from '../components/StudioIcons.js';
 import {
   Button,
+  FormAlert,
   IconButton,
   Input,
   Tabs,
@@ -128,6 +129,7 @@ export function AuthSetupView({
   initialWizardOpen = false,
 }: AuthSetupViewProps) {
   const { pushToast } = useToast();
+  const prefersReducedMotion = useReducedMotion();
 
   // Single-window mode state
   const [interactiveWizardActive, setInteractiveWizardActive] =
@@ -742,25 +744,35 @@ export function AuthSetupView({
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 overflow-hidden z-0"
       >
-        <div className="sn-ambient-orb-primary absolute -top-44 left-1/4 w-[42rem] h-[42rem] rounded-full" />
-        <div className="sn-ambient-orb-secondary absolute bottom-[-12rem] right-1/4 w-[36rem] h-[36rem] rounded-full" />
+        <div
+          className={`${prefersReducedMotion ? '' : 'sn-orb-float '}sn-ambient-orb-primary absolute -top-44 left-1/4 w-[42rem] h-[42rem] rounded-full`}
+        />
+        <div
+          className={`${prefersReducedMotion ? '' : 'sn-orb-float-slow '}sn-ambient-orb-secondary absolute bottom-[-12rem] right-1/4 w-[36rem] h-[36rem] rounded-full`}
+        />
       </div>
 
       {/* SINGLE DYNAMICALLY SCALING WINDOW */}
       <motion.main
-        initial={{ opacity: 0, scale: 0.96, y: 10 }}
+        initial={
+          prefersReducedMotion ? false : { opacity: 0, scale: 0.96, y: 10 }
+        }
         animate={{
           opacity: 1,
           scale: 1,
           y: 0,
           maxWidth: targetMaxWidthPx,
         }}
-        transition={{
-          type: 'spring',
-          stiffness: 320,
-          damping: 32,
-          mass: 0.9,
-        }}
+        transition={
+          prefersReducedMotion
+            ? { duration: 0 }
+            : {
+                type: 'spring',
+                stiffness: 320,
+                damping: 32,
+                mass: 0.9,
+              }
+        }
         className="relative z-10 w-full sn-apple-glass rounded-[28px] border border-[var(--sn-border-strong)] shadow-2xl overflow-hidden"
       >
         {/* Thin Continuous Progress Line at Top Window Edge */}
@@ -775,11 +787,15 @@ export function AuthSetupView({
               width: `${String(progressPercentage)}%`,
               opacity: showOnboardingWizard ? 1 : 0,
             }}
-            transition={{
-              type: 'spring',
-              stiffness: 260,
-              damping: 30,
-            }}
+            transition={
+              prefersReducedMotion
+                ? { duration: 0 }
+                : {
+                    type: 'spring',
+                    stiffness: 260,
+                    damping: 30,
+                  }
+            }
           />
         </div>
 
@@ -789,12 +805,16 @@ export function AuthSetupView({
           animate={{
             height: measuredHeight !== null ? measuredHeight : 'auto',
           }}
-          transition={{
-            type: 'spring',
-            stiffness: 320,
-            damping: 32,
-            mass: 0.9,
-          }}
+          transition={
+            prefersReducedMotion
+              ? { duration: 0 }
+              : {
+                  type: 'spring',
+                  stiffness: 320,
+                  damping: 32,
+                  mass: 0.9,
+                }
+          }
           className="overflow-hidden"
         >
           <div ref={contentMeasureRef} className="p-6 sm:p-9 space-y-6">
@@ -825,7 +845,7 @@ export function AuthSetupView({
                       setInteractiveWizardActive(false);
                       setCreatedAdmin(null);
                     }}
-                    className="min-h-9 px-3 py-1.5 rounded-lg text-xs font-medium sn-text-muted hover:sn-text-primary hover:bg-[var(--sn-bg-interactive)] transition cursor-pointer"
+                    className="min-h-9 px-3 py-1.5 rounded-lg text-xs font-medium sn-text-muted hover:text-[var(--sn-text-primary)] hover:bg-[var(--sn-bg-interactive)] transition cursor-pointer"
                   >
                     Schließen
                   </button>
@@ -833,7 +853,7 @@ export function AuthSetupView({
                 <button
                   type="button"
                   onClick={onToggleTheme}
-                  className="min-h-9 px-3 py-1.5 rounded-lg text-xs font-medium sn-text-muted hover:sn-text-primary hover:bg-[var(--sn-bg-interactive)] transition cursor-pointer"
+                  className="min-h-9 px-3 py-1.5 rounded-lg text-xs font-medium sn-text-muted hover:text-[var(--sn-text-primary)] hover:bg-[var(--sn-bg-interactive)] transition cursor-pointer"
                 >
                   {theme === 'dark' ? 'Hell' : 'Dunkel'}
                 </button>
@@ -849,27 +869,39 @@ export function AuthSetupView({
                 <motion.div
                   key={`step-${String(wizardStep)}`}
                   custom={stepDirection}
-                  initial={{
-                    opacity: 0,
-                    x: stepDirection * 24,
-                    scale: 0.985,
-                  }}
+                  initial={
+                    prefersReducedMotion
+                      ? false
+                      : {
+                          opacity: 0,
+                          x: stepDirection * 24,
+                          scale: 0.985,
+                        }
+                  }
                   animate={{
                     opacity: 1,
                     x: 0,
                     scale: 1,
                   }}
-                  exit={{
-                    opacity: 0,
-                    x: stepDirection * -24,
-                    scale: 0.985,
-                  }}
-                  transition={{
-                    type: 'spring',
-                    stiffness: 360,
-                    damping: 34,
-                    mass: 0.85,
-                  }}
+                  exit={
+                    prefersReducedMotion
+                      ? { opacity: 0 }
+                      : {
+                          opacity: 0,
+                          x: stepDirection * -24,
+                          scale: 0.985,
+                        }
+                  }
+                  transition={
+                    prefersReducedMotion
+                      ? { duration: 0 }
+                      : {
+                          type: 'spring',
+                          stiffness: 360,
+                          damping: 34,
+                          mass: 0.85,
+                        }
+                  }
                   className="space-y-6"
                 >
                   <div className="space-y-1">
@@ -1034,12 +1066,7 @@ export function AuthSetupView({
                       ) : null}
 
                       {formError ? (
-                        <p
-                          role="alert"
-                          className="sn-text-danger rounded-xl border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
-                        >
-                          {formError}
-                        </p>
+                        <FormAlert tone="danger" message={formError} />
                       ) : null}
 
                       <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--sn-border-subtle)]">
@@ -1159,15 +1186,27 @@ export function AuthSetupView({
                 /* SINGLE-WINDOW FOCUSED LOGIN / PARTY-CODE / INVITE */
                 <motion.div
                   key={`auth-${authMode}`}
-                  initial={{ opacity: 0, y: 8, scale: 0.99 }}
+                  initial={
+                    prefersReducedMotion
+                      ? false
+                      : { opacity: 0, y: 8, scale: 0.99 }
+                  }
                   animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: -8, scale: 0.99 }}
-                  transition={{
-                    type: 'spring',
-                    stiffness: 360,
-                    damping: 34,
-                    mass: 0.85,
-                  }}
+                  exit={
+                    prefersReducedMotion
+                      ? { opacity: 0 }
+                      : { opacity: 0, y: -8, scale: 0.99 }
+                  }
+                  transition={
+                    prefersReducedMotion
+                      ? { duration: 0 }
+                      : {
+                          type: 'spring',
+                          stiffness: 360,
+                          damping: 34,
+                          mass: 0.85,
+                        }
+                  }
                   className="space-y-5"
                 >
                   <div className="space-y-1">
@@ -1225,12 +1264,7 @@ export function AuthSetupView({
                       />
 
                       {formError ? (
-                        <p
-                          role="alert"
-                          className="sn-text-danger rounded-xl border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
-                        >
-                          {formError}
-                        </p>
+                        <FormAlert tone="danger" message={formError} />
                       ) : null}
 
                       <Button
@@ -1314,12 +1348,7 @@ export function AuthSetupView({
                       />
 
                       {formError ? (
-                        <p
-                          role="alert"
-                          className="sn-text-danger rounded-xl border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
-                        >
-                          {formError}
-                        </p>
+                        <FormAlert tone="danger" message={formError} />
                       ) : null}
 
                       <Button
