@@ -721,7 +721,7 @@ export function AlbumsView(
             }}
           />
 
-          <label className="flex flex-col gap-1 text-xs">
+          <label className="flex flex-col gap-1.5 text-sm">
             <span className="sn-text-secondary font-medium">Sortierung</span>
             <select
               aria-label="Alben sortieren"

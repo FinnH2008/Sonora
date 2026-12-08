@@ -468,10 +468,10 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                   })()}
                 </div>
 
-                <h2 className="text-xl sm:text-[32px] font-extrabold tracking-tight leading-[1.08] text-white truncate">
+                <h2 className="text-xl sm:text-[32px] font-extrabold tracking-tight leading-[1.08] text-white line-clamp-2 sm:line-clamp-1 break-words">
                   {heroTrack.title}
                 </h2>
-                <p className="text-sm sm:text-[15px] text-white/75 font-medium truncate">
+                <p className="text-sm sm:text-[15px] text-white/75 font-medium line-clamp-1">
                   {localizeCatalogLabel(
                     heroMeta?.artistCredit ?? 'Sonora Künstler',
                   )}{' '}

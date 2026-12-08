@@ -602,7 +602,7 @@ export const Cover = memo(function Cover({
                   style={{ backgroundColor: palette.accent }}
                 />
               </div>
-              <div>
+              <div className={size === 'fill' ? 'pr-11' : ''}>
                 <p className="line-clamp-2 text-xs sm:text-sm font-bold leading-tight tracking-tight text-white drop-shadow-sm">
                   {displayTitle}
                 </p>

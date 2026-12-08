@@ -32,7 +32,7 @@
   --sn-bg-elevated: #1c1c21;
   --sn-bg-grouped: #16161b;
   --sn-bg-interactive: #24242b;
-  --sn-bg-glass: rgba(20, 20, 24, 0.78);
+  --sn-bg-glass: rgba(20, 20, 24, 0.9);
 
   /* Explicit Tailwind palette resets so nested [data-theme='dark'] works inside Light Mode */
   --color-white: #ffffff;
@@ -88,7 +88,7 @@
   --sn-bg-elevated: #ffffff;
   --sn-bg-grouped: #f2f2f7;
   --sn-bg-interactive: #e8e8ed;
-  --sn-bg-glass: rgba(255, 255, 255, 0.8);
+  --sn-bg-glass: rgba(255, 255, 255, 0.92);
 
   /* Typography — WCAG AA verified against #f5f5f7 / #ffffff */
   --sn-text-primary: #1d1d1f; /* 16.8:1 */
@@ -936,7 +936,7 @@ input[type='search']:focus-visible,
   z-index: 49;
   min-height: 3.625rem;
   padding-bottom: 0;
-  background-color: rgba(20, 20, 24, 0.9);
+  background-color: rgba(20, 20, 24, 0.96);
   backdrop-filter: blur(40px) saturate(200%);
   -webkit-backdrop-filter: blur(40px) saturate(200%);
   border: 1px solid rgba(255, 255, 255, 0.1);
@@ -955,8 +955,8 @@ input[type='search']:focus-visible,
     padding-bottom: 0;
     background: linear-gradient(
       180deg,
-      rgba(34, 34, 42, 0.72) 0%,
-      rgba(20, 20, 26, 0.84) 100%
+      rgba(34, 34, 42, 0.94) 0%,
+      rgba(20, 20, 26, 0.97) 100%
     );
     backdrop-filter: blur(40px) saturate(210%);
     -webkit-backdrop-filter: blur(40px) saturate(210%);
