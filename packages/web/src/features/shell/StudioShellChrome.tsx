@@ -1014,7 +1014,9 @@ export function StudioMobileBottomTabs({
                   transform: `translateX(${String(lensIndex * 100)}%)`,
                 }}
                 aria-hidden="true"
-              />
+              >
+                <span key={lensIndex} className="sn-tab-lens-blob" />
+              </span>
               {primaryTabs.map((tab) => (
                 <button
                   key={tab.key}

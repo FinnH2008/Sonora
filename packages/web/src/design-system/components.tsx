@@ -513,7 +513,7 @@ export const Cover = memo(function Cover({
 
   return (
     <div
-      className={`relative shrink-0 select-none overflow-hidden ring-1 ring-white/10 bg-studio-elevated ${sizeClasses} ${className}`.trim()}
+      className={`sn-cover relative shrink-0 select-none overflow-hidden ring-1 ring-white/10 bg-studio-elevated ${sizeClasses} ${className}`.trim()}
       aria-label={
         displaySubtitle
           ? `${displayTitle} von ${displaySubtitle} Cover`

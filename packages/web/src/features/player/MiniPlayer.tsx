@@ -438,18 +438,52 @@ export const MiniPlayer = memo(function MiniPlayer({
               className="sn-row-btn flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3 rounded-xl text-left cursor-pointer group"
               aria-label={`Vollbildplayer öffnen für ${currentItem.track.title}`}
             >
-              <Cover
-                title={currentItem.track.title}
-                subtitle={currentItem.artistCredit ?? 'Unbekannter Künstler'}
-                src={
-                  currentItem.track.coverArtPath
-                    ? sonoraApi.getCoverUrl(currentItem.track.id, '128')
-                    : null
-                }
-                tint={artworkTint}
-                size="sm"
-                className="w-10 h-10 sm:w-12 sm:h-12 rounded-[10px] shrink-0 shadow-md group-hover:scale-[1.03] transition-transform"
-              />
+              <span className="sn-cover-ring relative shrink-0 inline-flex">
+                <Cover
+                  title={currentItem.track.title}
+                  subtitle={currentItem.artistCredit ?? 'Unbekannter Künstler'}
+                  src={
+                    currentItem.track.coverArtPath
+                      ? sonoraApi.getCoverUrl(currentItem.track.id, '128')
+                      : null
+                  }
+                  tint={artworkTint}
+                  size="sm"
+                  className="w-10 h-10 sm:w-12 sm:h-12 rounded-[10px] shrink-0 shadow-md group-hover:scale-[1.03] transition-transform"
+                />
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 48 48"
+                  className={`pointer-events-none absolute -inset-[3px] w-[calc(100%+6px)] h-[calc(100%+6px)] -rotate-90 ${isPlaying ? 'sn-ring-live' : ''}`}
+                >
+                  <rect
+                    x="1.5"
+                    y="1.5"
+                    width="45"
+                    height="45"
+                    rx="13"
+                    fill="none"
+                    stroke="var(--sn-border)"
+                    strokeWidth="1.5"
+                  />
+                  <rect
+                    x="1.5"
+                    y="1.5"
+                    width="45"
+                    height="45"
+                    rx="13"
+                    fill="none"
+                    stroke="var(--sn-accent)"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    pathLength={100}
+                    strokeDasharray={100}
+                    strokeDashoffset={100 - mobileProgressPct}
+                    style={{ transition: 'stroke-dashoffset 0.9s linear' }}
+                  />
+                </svg>
+              </span>
+
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   {isPlaying ? (

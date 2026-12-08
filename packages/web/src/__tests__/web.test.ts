@@ -1981,4 +1981,15 @@ describe('@sonora/web api client, design system & playback engine', () => {
     );
     expect(teufelHtml).toContain('Teufel Lautstärkeregler');
   });
+
+  it('ships a reduced-motion-safe motion system', async () => {
+    const { readFileSync } = await import('node:fs');
+    const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
+    const motion = css.slice(css.indexOf('Motion System'));
+    expect(motion).toContain('@media (prefers-reduced-motion: no-preference)');
+    expect(motion).toContain('@keyframes sn-rise');
+    expect(motion).toContain('@keyframes sn-lens-blob');
+    expect(motion).toContain('.sn-cover::after');
+    expect(motion).toContain('animation-timeline: scroll(root block)');
+  });
 });
