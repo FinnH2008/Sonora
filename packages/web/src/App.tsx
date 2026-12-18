@@ -7,9 +7,7 @@ import {
   type Track,
 } from '@sonora/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AnimatePresence, motion } from 'motion/react';
 import {
-  type CSSProperties,
   lazy,
   Suspense,
   type TouchEvent,
@@ -20,6 +18,7 @@ import {
 } from 'react';
 import { fetchHealth } from './api.js';
 import { type PublicUserDto, sonoraApi } from './client.js';
+import { TabPanelTransition } from './components/MotionPrimitives.js';
 import { ErrorBoundary } from './components/ErrorBoundary.js';
 import {
   AirPlayAudioIcon,
@@ -34,6 +33,7 @@ import {
   SearchIcon,
   SettingsIcon,
   SparklesIcon,
+  UserIcon,
   UsersIcon,
 } from './components/StudioIcons.js';
 import {
@@ -164,17 +164,17 @@ const SECTION_META: Record<
   overview: {
     category: 'Entdecken',
     label: 'Start',
-    subtitle: 'Studio-Übersicht & Empfehlungen',
+    subtitle: 'Übersicht und Empfehlungen',
   },
   search: {
     category: 'Entdecken',
     label: 'Suche',
-    subtitle: 'Echtzeit-Katalogsuche',
+    subtitle: 'Titel, Alben und Künstler finden',
   },
   radio: {
     category: 'Entdecken',
     label: 'Radio',
-    subtitle: 'Live-Audiostreams, Radio Browser & UPnP-Radio',
+    subtitle: 'Internetradio und Sender',
   },
   albums: {
     category: 'Mediathek',
@@ -189,12 +189,12 @@ const SECTION_META: Record<
   collections: {
     category: 'Mediathek',
     label: 'Sammlungen',
-    subtitle: 'Kuratierte Alben-, Künstler- & Titel-Kollektionen',
+    subtitle: 'Eigene Zusammenstellungen',
   },
   folders: {
     category: 'Mediathek',
     label: 'Ordner',
-    subtitle: 'Verzeichnisstruktur & Dateibrowser',
+    subtitle: 'Nach Ordnern durchsuchen',
   },
   favorites: {
     category: 'Mediathek',
@@ -204,32 +204,32 @@ const SECTION_META: Record<
   playlists: {
     category: 'Mediathek',
     label: 'Playlists',
-    subtitle: 'Kuratierte Sammlungen',
+    subtitle: 'Eigene und intelligente Playlists',
   },
   history: {
     category: 'Mediathek',
     label: 'Hörverlauf',
-    subtitle: 'Statistiken & Scrobbling',
+    subtitle: 'Zuletzt gehört und Statistiken',
   },
   jam: {
-    category: 'Live & Studio',
-    label: 'Party & Remote',
-    subtitle: 'QR-Code-Gästeliste, Song-Wünsche & Studio-Fernbedienung',
+    category: 'Mehr',
+    label: 'Party',
+    subtitle: 'Gemeinsam hören mit Gästen und Musikwünschen',
   },
   'upnp-remote': {
-    category: 'Live & Studio',
-    label: 'UPnP-Fernbedienung',
-    subtitle: 'Devialet Phantom, Teufel Radio, Yamaha Receiver & Hi-Fi im LAN',
+    category: 'Mehr',
+    label: 'Fernbedienung',
+    subtitle: 'Lautsprecher und Receiver im Heimnetz steuern',
   },
   account: {
     category: 'Konto',
-    label: 'Konto & API-Schlüssel',
-    subtitle: 'Subsonic-Zugang & Sicherheit',
+    label: 'Konto & Zugänge',
+    subtitle: 'Passwort, App-Zugänge und API-Schlüssel',
   },
   admin: {
     category: 'System',
-    label: 'Admin Studio',
-    subtitle: 'Server, Bibliotheken & Benutzer',
+    label: 'Verwaltung',
+    subtitle: 'Mediatheken, Benutzer und Servereinstellungen',
   },
 };
 
@@ -724,10 +724,7 @@ function StudioShellFrame({
   onAddTrackToPlaylist: (playlistId: string, trackId: string) => void;
 }) {
   const player = usePlayer();
-  useAccentTheme(
-    theme,
-    player.currentItem ? player.coverPalette.accentHex : null,
-  );
+  useAccentTheme(theme);
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
   const isAdmin = user.roleName === 'admin';
@@ -775,13 +772,11 @@ function StudioShellFrame({
   const [deviceThemePref, setDeviceThemePref] = useState(
     () => loadUiPrefs().deviceTheme,
   );
-  const [accentMode, setAccentMode] = useState(() => loadUiPrefs().accentMode);
   useEffect(() => {
     const syncPrefs = () => {
       const next = loadUiPrefs();
       setAdaptiveDeviceUi(next.adaptiveDeviceUi);
       setDeviceThemePref(next.deviceTheme);
-      setAccentMode(next.accentMode);
     };
     window.addEventListener('sonora:ui-prefs-changed', syncPrefs);
     return () => {
@@ -1110,47 +1105,23 @@ function StudioShellFrame({
     }
   }
 
+  const navIconClass = 'w-[18px] h-[18px] shrink-0';
   const discoverNavItems: StudioNavDescriptor[] = [
     {
       id: 'overview',
       label: 'Start',
-      icon: (active) => (
-        <HomeIcon
-          className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active
-              ? 'text-brand scale-105'
-              : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
-          }`}
-        />
-      ),
+      icon: () => <HomeIcon className={navIconClass} />,
     },
     {
       id: 'search',
       label: 'Suche',
-      icon: (active) => (
-        <SearchIcon
-          className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active
-              ? 'text-brand scale-105'
-              : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
-          }`}
-        />
-      ),
+      icon: () => <SearchIcon className={navIconClass} />,
     },
     {
       id: 'radio',
       label: 'Radio',
-      badge: player.activeRadioStation ? 'LIVE' : undefined,
-      isAccentBadge: Boolean(player.activeRadioStation),
-      icon: (active) => (
-        <RadioIcon
-          className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active
-              ? 'text-brand scale-105'
-              : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
-          }`}
-        />
-      ),
+      badge: player.activeRadioStation ? 'Live' : undefined,
+      icon: () => <RadioIcon className={navIconClass} />,
     },
   ];
 
@@ -1159,154 +1130,72 @@ function StudioShellFrame({
       id: 'albums',
       label: 'Alben',
       badge: albums.length > 0 ? String(albums.length) : undefined,
-      icon: (active) => (
-        <DiscIcon
-          className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active
-              ? 'text-brand scale-105'
-              : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
-          }`}
-        />
-      ),
+      icon: () => <DiscIcon className={navIconClass} />,
     },
     {
       id: 'artists',
       label: 'Künstler',
       badge: artists.length > 0 ? String(artists.length) : undefined,
-      icon: (active) => (
-        <UsersIcon
-          className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active
-              ? 'text-brand scale-105'
-              : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
-          }`}
-        />
-      ),
-    },
-    {
-      id: 'collections',
-      label: 'Sammlungen',
-      icon: (active) => (
-        <SparklesIcon
-          className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active
-              ? 'text-brand scale-105'
-              : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
-          }`}
-        />
-      ),
-    },
-    {
-      id: 'folders',
-      label: 'Ordner',
-      badge: libraries.length > 0 ? String(libraries.length) : undefined,
-      icon: (active) => (
-        <FolderIcon
-          className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active
-              ? 'text-brand scale-105'
-              : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
-          }`}
-        />
-      ),
+      icon: () => <UsersIcon className={navIconClass} />,
     },
     {
       id: 'favorites',
       label: 'Titel',
       badge: totalTracksCount > 0 ? String(totalTracksCount) : undefined,
-      icon: (active) => (
-        <MusicNoteIcon
-          className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active
-              ? 'text-brand scale-105'
-              : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
-          }`}
-        />
-      ),
+      icon: () => <MusicNoteIcon className={navIconClass} />,
     },
     {
       id: 'playlists',
       label: 'Playlists',
       badge: playlists.length > 0 ? String(playlists.length) : undefined,
-      icon: (active) => (
-        <QueueListIcon
-          className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active
-              ? 'text-brand scale-105'
-              : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
-          }`}
-        />
-      ),
+      icon: () => <QueueListIcon className={navIconClass} />,
+    },
+    {
+      id: 'collections',
+      label: 'Sammlungen',
+      icon: () => <SparklesIcon className={navIconClass} />,
+    },
+    {
+      id: 'folders',
+      label: 'Ordner',
+      icon: () => <FolderIcon className={navIconClass} />,
     },
     {
       id: 'history',
       label: 'Hörverlauf',
-      icon: (active) => (
-        <ClockIcon
-          className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active
-              ? 'text-brand scale-105'
-              : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
-          }`}
-        />
-      ),
+      icon: () => <ClockIcon className={navIconClass} />,
     },
   ];
 
   const studioLiveNavItems: StudioNavDescriptor[] = [
     {
-      id: 'upnp-remote',
-      label: 'UPnP-Fernbedienung',
-      badge: 'Hi-Fi',
-      isAccentBadge: true,
-      icon: (active) => (
-        <AirPlayAudioIcon
-          className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active
-              ? 'text-brand scale-105'
-              : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
-          }`}
-        />
-      ),
+      id: 'jam',
+      label: 'Party',
+      icon: () => <QrCodeIcon className={navIconClass} />,
     },
     {
-      id: 'jam',
-      label: 'Party & Remote',
-      badge: 'QR',
-      isAccentBadge: true,
-      icon: (active) => (
-        <QrCodeIcon
-          className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-            active
-              ? 'text-brand scale-105'
-              : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
-          }`}
-        />
-      ),
+      id: 'upnp-remote',
+      label: 'Fernbedienung',
+      icon: () => <AirPlayAudioIcon className={navIconClass} />,
     },
     ...(isAdmin
       ? [
           {
             id: 'admin' as const,
-            label: 'Admin Studio',
-            icon: (active: boolean) => (
-              <SettingsIcon
-                className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
-                  active
-                    ? 'text-brand scale-105'
-                    : 'text-studio-muted group-hover:text-[var(--sn-text-primary)]'
-                }`}
-              />
-            ),
+            label: 'Verwaltung',
+            icon: () => <SettingsIcon className={navIconClass} />,
           },
         ]
       : []),
   ];
 
-  const allMobileNavItems = [
-    ...discoverNavItems,
-    ...libraryNavItems,
+  const mobileMoreNavItems: StudioNavDescriptor[] = [
     ...studioLiveNavItems,
+    {
+      id: 'account',
+      label: 'Konto & Zugänge',
+      icon: () => <UserIcon className={navIconClass} />,
+    },
   ];
 
   const libraryNavIds = new Set<StudioNavSection>(
@@ -1360,23 +1249,6 @@ function StudioShellFrame({
         }
       : undefined,
   };
-
-  const ambientMeshStyle: CSSProperties | undefined =
-    accentMode === 'fixed'
-      ? ({
-          '--sn-mesh-1': 'var(--sn-accent)',
-          '--sn-art-tint': 'var(--sn-accent-soft)',
-          '--sn-art-border': 'var(--color-brand-border)',
-        } as CSSProperties)
-      : player.coverPalette.fromCanvas
-        ? ({
-            '--sn-mesh-1': player.coverPalette.mesh1Hex,
-            '--sn-mesh-2': player.coverPalette.mesh2Hex,
-            '--sn-mesh-3': player.coverPalette.mesh3Hex,
-            '--sn-art-tint': `color-mix(in srgb, ${player.coverPalette.accentHex} 20%, transparent)`,
-            '--sn-art-border': `color-mix(in srgb, ${player.coverPalette.accentHex} 38%, transparent)`,
-          } as CSSProperties)
-        : undefined;
 
   const [edgeSwipeIndicator, setEdgeSwipeIndicator] = useState<{
     direction: EdgeSwipeDirection;
@@ -1467,10 +1339,9 @@ function StudioShellFrame({
 
   return (
     <div
-      className="sn-app-shell relative flex flex-col min-h-screen overflow-x-clip"
+      className="sn-app-shell relative min-h-screen overflow-x-clip"
       data-theme={theme}
-      data-art-tint={player.artworkTint}
-      style={ambientMeshStyle}
+      data-sidebar={isSidebarCollapsed ? 'collapsed' : 'expanded'}
       onTouchStart={handleShellTouchStart}
       onTouchMove={handleShellTouchMove}
       onTouchEnd={handleShellTouchEnd}
@@ -1480,7 +1351,7 @@ function StudioShellFrame({
       {edgeSwipeIndicator && edgeSwipeIndicator.progress > 0.15 ? (
         <div
           aria-hidden="true"
-          className={`sn-force-white pointer-events-none fixed top-1/2 -translate-y-1/2 z-[65] rounded-full border border-white/20 bg-black/75 backdrop-blur-xl px-3.5 py-2 text-xs font-semibold text-white shadow-2xl transition-opacity ${
+          className={`sn-force-white pointer-events-none fixed top-1/2 -translate-y-1/2 z-[65] rounded-full bg-black/75 px-3.5 py-2 text-xs font-semibold text-white transition-opacity ${
             edgeSwipeIndicator.direction === 'back' ? 'left-3' : 'right-3'
           }`}
           style={{
@@ -1490,18 +1361,8 @@ function StudioShellFrame({
           {edgeSwipeIndicator.direction === 'back' ? '‹ Zurück' : 'Vor ›'}
         </div>
       ) : null}
-      {/* Subtle Apple Music Ambient Mesh Glow (Zero-Filter Radial Gradients) */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 overflow-hidden z-0"
-      >
-        <div className="sn-ambient-orb-primary absolute -top-36 left-1/4 w-[38rem] h-[38rem] rounded-full" />
-        <div className="sn-ambient-orb-secondary absolute bottom-10 right-10 w-[30rem] h-[30rem] rounded-full" />
-      </div>
-
       <StudioSidebar
         brandName={brandName}
-        user={user}
         isCollapsed={isSidebarCollapsed}
         onToggleCollapse={() => {
           setIsSidebarCollapsed((prev) => !prev);
@@ -1517,17 +1378,12 @@ function StudioShellFrame({
         discoverNavItems={discoverNavItems}
         libraryNavItems={libraryNavItems}
         studioLiveNavItems={studioLiveNavItems}
-        tracksCount={totalTracksCount}
-        albumsCount={albums.length}
-        artistsCount={artists.length}
       />
 
       <StudioTopbar
         brandName={brandName}
         user={user}
         isAdmin={isAdmin}
-        isSidebarCollapsed={isSidebarCollapsed}
-        activeNav={activeNav}
         breadcrumb={breadcrumb}
         historyIdx={historyIdx}
         historyLength={navHistory.length}
@@ -1538,10 +1394,6 @@ function StudioShellFrame({
         }}
         onClearDetailSelection={() => {
           navigateTo(activeNav);
-        }}
-        onOpenCommandPalette={() => {
-          setProfileMenuOpen(false);
-          setCommandPaletteOpen(true);
         }}
         onOpenShortcutsHelp={() => {
           setProfileMenuOpen(false);
@@ -1569,13 +1421,8 @@ function StudioShellFrame({
         }}
       />
 
-      {/* 3. MAIN APPLE MUSIC STAGE WITH FAST VIEW TRANSITIONS */}
-      <div className="relative z-10 flex flex-1 sn-stage-offset">
-        <main
-          className={`${
-            isSidebarCollapsed ? 'lg:ml-[100px]' : 'lg:ml-[284px]'
-          } sn-main-scroll flex-1 min-w-0 px-4 sm:px-6 lg:px-8 py-4 sm:py-6 w-full transition-[margin-left] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]`}
-        >
+      <main className="sn-main min-w-0 px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-[1400px] pt-5 sm:pt-7">
           {/* Mobile library sub-navigation across all Mediathek sections including Playlists */}
           {isLibraryNavActive ? (
             <div className="mb-4 lg:hidden">
@@ -1588,8 +1435,6 @@ function StudioShellFrame({
                 items={libraryNavItems.map((item) => ({
                   id: item.id,
                   label: item.label,
-                  badge: item.badge,
-                  icon: item.icon(activeNav === item.id),
                 }))}
               />
             </div>
@@ -1607,117 +1452,105 @@ function StudioShellFrame({
             />
           ) : null}
 
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={`${activeNav}-${selectedLibraryId ?? 'all'}`}
-              className="sn-stagger"
-              initial={{ opacity: 0, y: 16, filter: 'blur(8px)' }}
-              animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-              exit={{ opacity: 0, y: -6, filter: 'blur(4px)' }}
-              transition={{
-                duration: 0.42,
-                ease: [0.16, 1, 0.3, 1],
-              }}
+          <TabPanelTransition
+            activeKey={`${activeNav}-${selectedLibraryId ?? 'all'}`}
+          >
+            <ErrorBoundary
+              fallbackTitle="Bereich konnte nicht geladen werden"
+              resetKey={`${activeNav}-${selectedLibraryId ?? 'all'}`}
             >
-              <ErrorBoundary
-                fallbackTitle="Bereich konnte nicht geladen werden"
-                resetKey={`${activeNav}-${selectedLibraryId ?? 'all'}`}
-              >
-                <Suspense fallback={<ViewFallback />}>
-                  {activeNav === 'overview' ? (
-                    <HomeCatalogView {...sharedCatalogProps} />
-                  ) : activeNav === 'artists' ? (
-                    <ArtistsView
-                      {...sharedCatalogProps}
-                      selectedArtistId={selectedArtistId}
-                      onClearSelectedArtist={() => {
-                        navigateTo('artists');
-                      }}
-                    />
-                  ) : activeNav === 'albums' ? (
-                    <AlbumsView
-                      {...sharedCatalogProps}
-                      selectedAlbumId={selectedAlbumId}
-                      onClearSelectedAlbum={() => {
-                        navigateTo('albums');
-                      }}
-                    />
-                  ) : activeNav === 'collections' ? (
-                    <CollectionsView
-                      api={sonoraApi}
-                      currentUser={user}
-                      {...sharedCatalogProps}
-                    />
-                  ) : activeNav === 'folders' ? (
-                    <FolderBrowserView {...sharedCatalogProps} />
-                  ) : activeNav === 'search' ? (
-                    <SearchCatalogView
-                      {...sharedCatalogProps}
-                      externalQuery={globalSearchQuery}
-                      onExternalQueryChange={setGlobalSearchQuery}
-                    />
-                  ) : activeNav === 'radio' ? (
-                    <RadioView />
-                  ) : activeNav === 'playlists' ? (
-                    <PlaylistsView
-                      libraryId={selectedLibraryId}
-                      currentUserId={user.id}
-                      playlists={playlists}
-                      favoriteTrackIds={favoriteTrackIds}
-                      onToggleFavoriteTrack={(trackId) => {
-                        onToggleFavorite('track', trackId);
-                      }}
-                      onSelectAlbum={sharedCatalogProps.onSelectAlbum}
-                      onSelectArtist={sharedCatalogProps.onSelectArtist}
-                    />
-                  ) : activeNav === 'upnp-remote' ? (
-                    <UpnpRemoteView />
-                  ) : activeNav === 'jam' ? (
-                    <JamView currentUser={user} />
-                  ) : activeNav === 'favorites' ? (
-                    <TitlesView
-                      libraryId={selectedLibraryId}
-                      favoriteTracks={favoritesData?.tracks ?? []}
-                      favoriteAlbums={favoritesData?.albums ?? []}
-                      favoriteArtists={favoritesData?.artists ?? []}
-                      favoriteTrackIds={favoriteTrackIds}
-                      playlists={playlists}
-                      onToggleFavorite={onToggleFavorite}
-                      onAddTrackToPlaylist={onAddTrackToPlaylist}
-                      onSelectAlbum={(albumId) => {
-                        navigateTo('albums', { albumId });
-                      }}
-                      onSelectArtist={(artistId) => {
-                        navigateTo('artists', { artistId });
-                      }}
-                    />
-                  ) : activeNav === 'history' ? (
-                    <PlayHistoryView
-                      libraryId={selectedLibraryId}
-                      favoriteTrackIds={favoriteTrackIds}
-                      onToggleFavoriteTrack={(trackId) => {
-                        onToggleFavorite('track', trackId);
-                      }}
-                      onSelectAlbum={sharedCatalogProps.onSelectAlbum}
-                      onSelectArtist={sharedCatalogProps.onSelectArtist}
-                    />
-                  ) : activeNav === 'account' ? (
-                    <ApiKeysAccountView user={user} />
-                  ) : activeNav === 'admin' && isAdmin ? (
-                    <AdminConsoleView />
-                  ) : null}
-                </Suspense>
-              </ErrorBoundary>
-            </motion.div>
-          </AnimatePresence>
-        </main>
-      </div>
+              <Suspense fallback={<ViewFallback />}>
+                {activeNav === 'overview' ? (
+                  <HomeCatalogView {...sharedCatalogProps} />
+                ) : activeNav === 'artists' ? (
+                  <ArtistsView
+                    {...sharedCatalogProps}
+                    selectedArtistId={selectedArtistId}
+                    onClearSelectedArtist={() => {
+                      navigateTo('artists');
+                    }}
+                  />
+                ) : activeNav === 'albums' ? (
+                  <AlbumsView
+                    {...sharedCatalogProps}
+                    selectedAlbumId={selectedAlbumId}
+                    onClearSelectedAlbum={() => {
+                      navigateTo('albums');
+                    }}
+                  />
+                ) : activeNav === 'collections' ? (
+                  <CollectionsView
+                    api={sonoraApi}
+                    currentUser={user}
+                    {...sharedCatalogProps}
+                  />
+                ) : activeNav === 'folders' ? (
+                  <FolderBrowserView {...sharedCatalogProps} />
+                ) : activeNav === 'search' ? (
+                  <SearchCatalogView
+                    {...sharedCatalogProps}
+                    externalQuery={globalSearchQuery}
+                    onExternalQueryChange={setGlobalSearchQuery}
+                  />
+                ) : activeNav === 'radio' ? (
+                  <RadioView />
+                ) : activeNav === 'playlists' ? (
+                  <PlaylistsView
+                    libraryId={selectedLibraryId}
+                    currentUserId={user.id}
+                    playlists={playlists}
+                    favoriteTrackIds={favoriteTrackIds}
+                    onToggleFavoriteTrack={(trackId) => {
+                      onToggleFavorite('track', trackId);
+                    }}
+                    onSelectAlbum={sharedCatalogProps.onSelectAlbum}
+                    onSelectArtist={sharedCatalogProps.onSelectArtist}
+                  />
+                ) : activeNav === 'upnp-remote' ? (
+                  <UpnpRemoteView />
+                ) : activeNav === 'jam' ? (
+                  <JamView currentUser={user} />
+                ) : activeNav === 'favorites' ? (
+                  <TitlesView
+                    libraryId={selectedLibraryId}
+                    favoriteTracks={favoritesData?.tracks ?? []}
+                    favoriteAlbums={favoritesData?.albums ?? []}
+                    favoriteArtists={favoritesData?.artists ?? []}
+                    favoriteTrackIds={favoriteTrackIds}
+                    playlists={playlists}
+                    onToggleFavorite={onToggleFavorite}
+                    onAddTrackToPlaylist={onAddTrackToPlaylist}
+                    onSelectAlbum={(albumId) => {
+                      navigateTo('albums', { albumId });
+                    }}
+                    onSelectArtist={(artistId) => {
+                      navigateTo('artists', { artistId });
+                    }}
+                  />
+                ) : activeNav === 'history' ? (
+                  <PlayHistoryView
+                    libraryId={selectedLibraryId}
+                    favoriteTrackIds={favoriteTrackIds}
+                    onToggleFavoriteTrack={(trackId) => {
+                      onToggleFavorite('track', trackId);
+                    }}
+                    onSelectAlbum={sharedCatalogProps.onSelectAlbum}
+                    onSelectArtist={sharedCatalogProps.onSelectArtist}
+                  />
+                ) : activeNav === 'account' ? (
+                  <ApiKeysAccountView user={user} />
+                ) : activeNav === 'admin' && isAdmin ? (
+                  <AdminConsoleView />
+                ) : null}
+              </Suspense>
+            </ErrorBoundary>
+          </TabPanelTransition>
+        </div>
+      </main>
 
       <StudioMobileBottomTabs
-        allMobileNavItems={allMobileNavItems}
+        moreNavItems={mobileMoreNavItems}
         activeNav={activeNav}
-        isAdmin={user.roleName === 'admin'}
-        onQuickSearch={setGlobalSearchQuery}
         onNavigate={(next) => {
           navigateTo(next);
         }}

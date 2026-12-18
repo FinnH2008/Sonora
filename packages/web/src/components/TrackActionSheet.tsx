@@ -325,13 +325,7 @@ export function TrackActionSheet({
 
   return (
     <>
-      <Sheet
-        open={Boolean(track)}
-        onClose={onClose}
-        eyebrow="Titel-Optionen"
-        title={activeTrack.title}
-        tint={tint}
-      >
+      <Sheet open={Boolean(track)} onClose={onClose} title={activeTrack.title}>
         <div className="space-y-5">
           {/* Frameless Track Header & Technical Specifications */}
           <div className="flex items-center gap-4 pb-1">

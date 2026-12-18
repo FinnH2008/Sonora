@@ -4,6 +4,7 @@ import type {
   UpdateDlnaSettingsRequest,
   UpdateUserLibraryAccessRequest,
 } from '@sonora/core';
+import { BrandLogo, LOGO_VARIANTS } from '../components/BrandLogo.js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion, useReducedMotion } from 'motion/react';
 import { type FormEvent, useEffect, useState } from 'react';
@@ -279,66 +280,19 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
           </p>
         </div>
 
-        <div
-          className="rounded-2xl p-4 space-y-3"
-          style={{
-            background: 'var(--sn-bg-elevated)',
-            border: '0.5px solid var(--sn-border)',
-          }}
-        >
+        <div className="sn-surface p-4 space-y-3">
           <div className="min-w-0">
             <span className="text-sm font-semibold sn-text-primary">
               Akzentfarbe
             </span>
             <p className="mt-0.5 text-xs sn-text-secondary">
-              Entweder passt sich die Farbe live dem laufenden Cover an oder du
-              nutzt dauerhaft eine feste Farbe.
+              Farbe für aktive Elemente, Fortschritt und Hauptaktionen.
             </p>
           </div>
           <div
             role="radiogroup"
-            aria-label="Akzentfarbe-Modus"
+            aria-label="Akzentfarbe"
             className="flex flex-wrap gap-2"
-          >
-            {(
-              [
-                { id: 'cover', label: 'Aus dem Cover' },
-                { id: 'fixed', label: 'Feste Farbe' },
-              ] as const
-            ).map((opt) => {
-              const selected = uiPrefs.accentMode === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  onClick={() => {
-                    updateUiPref('accentMode', opt.id);
-                    pushToast(
-                      opt.id === 'cover'
-                        ? 'Akzentfarbe folgt jetzt live dem Cover'
-                        : 'Feste Akzentfarbe aktiviert',
-                      'info',
-                    );
-                  }}
-                  className={`sn-filter-pill min-h-10 ${
-                    selected ? 'sn-filter-pill--active' : ''
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-          <div
-            role="radiogroup"
-            aria-label="Feste Akzentfarbe"
-            className={`flex flex-wrap gap-3 transition-opacity ${
-              uiPrefs.accentMode === 'cover'
-                ? 'opacity-55 hover:opacity-100'
-                : ''
-            }`}
           >
             {ACCENT_PRESETS.map((preset) => {
               const selected = uiPrefs.accentColor === preset.id;
@@ -347,37 +301,62 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
                   key={preset.id}
                   type="button"
                   role="radio"
-                  aria-checked={selected && uiPrefs.accentMode === 'fixed'}
+                  aria-checked={selected}
                   aria-label={preset.label}
                   title={preset.label}
                   onClick={() => {
-                    saveUiPrefs({
-                      accentMode: 'fixed',
-                      accentColor: preset.id,
-                    });
-                    setUiPrefs((prev) => ({
-                      ...prev,
-                      accentMode: 'fixed',
-                      accentColor: preset.id,
-                    }));
-                    pushToast(
-                      `Feste Akzentfarbe „${preset.label}“ aktiviert`,
-                      'success',
-                    );
+                    updateUiPref('accentColor', preset.id);
                   }}
-                  className="h-11 w-11 rounded-full border-2 transition-transform duration-300 hover:scale-110 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-focus-ring)] cursor-pointer"
-                  style={{
-                    background: preset.hex,
-                    borderColor:
-                      selected && uiPrefs.accentMode === 'fixed'
-                        ? 'var(--sn-text-primary)'
-                        : 'transparent',
-                    transform:
-                      selected && uiPrefs.accentMode === 'fixed'
-                        ? 'scale(1.1)'
+                  className="h-11 w-11 rounded-full flex items-center justify-center cursor-pointer"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="h-7 w-7 rounded-full"
+                    style={{
+                      background: preset.hex,
+                      boxShadow: selected
+                        ? '0 0 0 2px var(--sn-bg-surface), 0 0 0 4px var(--sn-text-primary)'
                         : undefined,
+                    }}
+                  />
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="sn-surface p-4 space-y-3">
+          <div className="min-w-0">
+            <span className="text-sm font-semibold sn-text-primary">Logo</span>
+            <p className="mt-0.5 text-xs sn-text-secondary">
+              Erscheint in der Seitenleiste und als Tab-Symbol im Browser.
+            </p>
+          </div>
+          <div
+            role="radiogroup"
+            aria-label="Logo"
+            className="grid grid-cols-3 gap-2 max-w-sm"
+          >
+            {LOGO_VARIANTS.map((option) => {
+              const selected = uiPrefs.logoVariant === option.id;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  onClick={() => {
+                    updateUiPref('logoVariant', option.id);
                   }}
-                />
+                  className={`flex flex-col items-center gap-1.5 rounded-lg border p-3 text-xs cursor-pointer transition-colors ${
+                    selected
+                      ? 'border-[var(--sn-text-primary)] sn-text-primary'
+                      : 'border-[var(--sn-border)] sn-text-muted hover:text-[var(--sn-text-primary)]'
+                  }`}
+                >
+                  <BrandLogo variant={option.id} className="w-10 h-10" />
+                  <span className="font-medium">{option.label}</span>
+                </button>
               );
             })}
           </div>

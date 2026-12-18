@@ -326,7 +326,7 @@ export function WiimStreamerRemote({
                   onCommand({ command: 'volume', volume: nextVal });
                 }
               }}
-              className="sn-glass-range w-full cursor-pointer touch-none"
+              className="sn-range w-full cursor-pointer touch-none"
               style={{ accentColor: theme.accent }}
             />
           </div>

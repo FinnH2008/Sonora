@@ -12,54 +12,58 @@ export interface ColorTokenSpec {
   lightContrastRatio: number;
 }
 
+/**
+ * Kontrastwerte gegen `--sn-bg-canvas` des jeweiligen Themes (WCAG 2.x).
+ * Die Werte müssen mit `index.css` übereinstimmen; ein Test gleicht beides ab.
+ */
 export const COLOR_TOKENS_SPEC: readonly ColorTokenSpec[] = [
   {
     variable: '--sn-bg-canvas',
-    role: 'Primary viewport canvas (Apple Music OLED Obsidian / Alabaster)',
-    darkValue: '#000000',
-    lightValue: '#f5f5f7',
+    role: 'Seitenhintergrund (warmes Schwarz / warmes Papier)',
+    darkValue: '#0e0e0d',
+    lightValue: '#f7f6f3',
     darkContrastRatio: 1.0,
     lightContrastRatio: 1.0,
   },
   {
     variable: '--sn-bg-elevated',
-    role: 'Elevated surface / Liquid Glass sheet (30% budget)',
-    darkValue: '#1c1c21',
+    role: 'Menüs, Dialoge und schwebende Flächen',
+    darkValue: '#1e1e1c',
     lightValue: '#ffffff',
-    darkContrastRatio: 1.18,
-    lightContrastRatio: 1.06,
+    darkContrastRatio: 1.16,
+    lightContrastRatio: 1.08,
   },
   {
     variable: '--sn-text-primary',
-    role: 'Primary titles, track names, active controls',
-    darkValue: '#f5f5f7',
-    lightValue: '#1d1d1f',
-    darkContrastRatio: 17.4,
-    lightContrastRatio: 16.8,
+    role: 'Titel, Tracknamen, aktive Bedienelemente',
+    darkValue: '#f4f2ee',
+    lightValue: '#1c1b19',
+    darkContrastRatio: 17.27,
+    lightContrastRatio: 15.92,
   },
   {
     variable: '--sn-text-secondary',
-    role: 'Artist names, album subtitles, navigation',
-    darkValue: '#a1a1aa',
-    lightValue: '#515154',
-    darkContrastRatio: 7.6,
-    lightContrastRatio: 7.5,
+    role: 'Künstler, Untertitel, Navigation',
+    darkValue: '#b9b5ad',
+    lightValue: '#4d4a45',
+    darkContrastRatio: 9.45,
+    lightContrastRatio: 8.16,
   },
   {
     variable: '--sn-text-muted',
-    role: 'Durations, secondary metadata',
-    darkValue: '#7e7e87',
-    lightValue: '#6e6e73',
-    darkContrastRatio: 4.8,
-    lightContrastRatio: 4.8,
+    role: 'Dauer, Metadaten, Hinweise',
+    darkValue: '#8e8a82',
+    lightValue: '#6b6760',
+    darkContrastRatio: 5.62,
+    lightContrastRatio: 5.2,
   },
   {
     variable: '--sn-accent',
-    role: 'Primary Apple Music Crimson CTA & active highlight (10% budget)',
-    darkValue: '#fa243c',
-    lightValue: '#d70015',
-    darkContrastRatio: 5.4,
-    lightContrastRatio: 5.3,
+    role: 'Einzige Akzentfarbe: Wiedergabe, aktiver Zustand, Fokus',
+    darkValue: '#f26b3a',
+    lightValue: '#c2410c',
+    darkContrastRatio: 6.38,
+    lightContrastRatio: 4.79,
   },
 ] as const;
 

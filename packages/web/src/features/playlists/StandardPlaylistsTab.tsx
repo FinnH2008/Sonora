@@ -10,10 +10,7 @@ import {
 } from 'react';
 import { sonoraApi } from '../../client.js';
 import { HardwareThemedCastButton } from '../remote/UpnpCastDrawer.js';
-import {
-  TabPanelTransition,
-  TiltCoverCard,
-} from '../../components/MotionPrimitives.js';
+import { TabPanelTransition } from '../../components/MotionPrimitives.js';
 import {
   ChevronDownIcon,
   ChevronRightIcon,
@@ -899,13 +896,13 @@ export function StandardPlaylistsTab({
             >
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="flex min-w-0 flex-1 items-start gap-4">
-                  <TiltCoverCard className="rounded-2xl shrink-0">
+                  <div className="rounded-2xl shrink-0">
                     <PlaylistCoverCollage
                       playlistName={activeDetail.playlist.name}
                       tracks={playlistTracks}
                       size="lg"
                     />
-                  </TiltCoverCard>
+                  </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="sn-badge-neutral rounded-full border px-2 py-0.5 text-[11px] font-medium">

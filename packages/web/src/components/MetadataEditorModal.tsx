@@ -303,12 +303,7 @@ export function MetadataEditorModal({
         : `Künstler bearbeiten: ${target.artist.name}`;
 
   return (
-    <Sheet
-      open={open}
-      onClose={onClose}
-      eyebrow="Metadaten-Studio"
-      title={modalTitle}
-    >
+    <Sheet open={open} onClose={onClose} title={modalTitle}>
       <form onSubmit={handleSubmit} className="space-y-4">
         {target.kind === 'track' ? (
           <div className="space-y-3.5">

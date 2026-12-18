@@ -7,7 +7,6 @@ import type {
 } from '@sonora/core';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { sonoraApi } from '../../client.js';
-import { TiltCoverCard } from '../../components/MotionPrimitives.js';
 import {
   HeartIcon,
   PlayIcon,
@@ -236,7 +235,7 @@ export function FavoritesView({
                   }}
                   className="w-full text-left cursor-pointer space-y-2.5"
                 >
-                  <TiltCoverCard className="sn-cover-card__art">
+                  <div className="sn-cover-card__art">
                     <Cover
                       title={al.title}
                       subtitle="Album"
@@ -248,7 +247,7 @@ export function FavoritesView({
                       tint={resolveArtworkTintFromString(al.title)}
                       size="fill"
                     />
-                  </TiltCoverCard>
+                  </div>
                   <div className="min-w-0 pr-8">
                     <p className="truncate font-semibold text-sm">{al.title}</p>
                     <p className="sn-text-secondary truncate text-xs">

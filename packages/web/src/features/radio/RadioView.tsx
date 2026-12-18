@@ -9,7 +9,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { type FormEvent, useMemo, useState } from 'react';
 import { sonoraApi } from '../../client.js';
-import { MorphPlayPauseIcon } from '../../components/MotionPrimitives.js';
+import { PlayPauseIcon } from '../../components/MotionPrimitives.js';
 import {
   CheckCircleIcon,
   CopyIcon,
@@ -598,7 +598,7 @@ export function RadioView() {
                 player.togglePlayPause();
               }}
             >
-              <MorphPlayPauseIcon
+              <PlayPauseIcon
                 isPlaying={activeStationPlaying}
                 className="w-4 h-4"
               />
@@ -1014,7 +1014,7 @@ export function RadioView() {
                           }
                         }}
                       >
-                        <MorphPlayPauseIcon
+                        <PlayPauseIcon
                           isPlaying={isStationPlaying}
                           className="w-3.5 h-3.5"
                         />

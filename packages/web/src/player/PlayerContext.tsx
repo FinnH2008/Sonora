@@ -3058,7 +3058,6 @@ export function PlayerProvider({
           volumePercent={volumePercent}
           isMuted={isMuted}
           streamFormat={streamFormat}
-          artworkTint={artworkTint}
           isCurrentStarred={isCurrentStarred}
           activePresetId={activePreset.presetId}
           activeCustomPresetName={activeCustomPresetName}

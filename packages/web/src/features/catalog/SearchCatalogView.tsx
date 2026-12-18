@@ -272,7 +272,7 @@ export function SearchCatalogView(
                         }
                       }}
                       data-art-tint={tint}
-                      className="sn-surface-tinted sn-card-interactive sn-card-lift group p-5 text-left flex flex-col justify-between gap-4 cursor-pointer disabled:opacity-50"
+                      className="sn-surface-tinted sn-card-lift sn-card-lift group p-5 text-left flex flex-col justify-between gap-4 cursor-pointer disabled:opacity-50"
                     >
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
@@ -319,7 +319,7 @@ export function SearchCatalogView(
                         void handleLaunchGenreRadio(genre);
                       }}
                       data-art-tint={tint}
-                      className="sn-surface-tinted sn-card-interactive sn-card-lift group p-4 rounded-2xl text-left flex flex-col justify-between gap-3 cursor-pointer disabled:opacity-50"
+                      className="sn-surface-tinted sn-card-lift sn-card-lift group p-4 rounded-2xl text-left flex flex-col justify-between gap-3 cursor-pointer disabled:opacity-50"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <RadioIcon className="w-4 h-4 text-brand shrink-0" />

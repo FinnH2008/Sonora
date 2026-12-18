@@ -386,7 +386,7 @@ export function HardwareBrandPlayerStage({
               onBlur={() => commitDragSeek()}
               onKeyUp={(e) => commitDragSeek(Number(e.currentTarget.value))}
               aria-label="Wiedergabeposition"
-              className="sn-glass-range w-full cursor-pointer touch-none"
+              className="sn-range w-full cursor-pointer touch-none"
             />
             <div
               className="flex items-center justify-between text-[10.5px] tabular-nums"
@@ -666,7 +666,7 @@ export function HardwareBrandPlayerStage({
               onBlur={() => commitDragVolume()}
               onKeyUp={(e) => commitDragVolume(Number(e.currentTarget.value))}
               aria-label="Yamaha Lautstärke"
-              className="sn-glass-range w-56 mt-3.5 cursor-pointer touch-none"
+              className="sn-range w-56 mt-3.5 cursor-pointer touch-none"
             />
           </div>
 
@@ -696,7 +696,7 @@ export function HardwareBrandPlayerStage({
                 onBlur={() => commitDragSeek()}
                 onKeyUp={(e) => commitDragSeek(Number(e.currentTarget.value))}
                 aria-label="Wiedergabeposition"
-                className="sn-glass-range flex-1 cursor-pointer touch-none"
+                className="sn-range flex-1 cursor-pointer touch-none"
               />
               <span>{remainLabel}</span>
             </div>
@@ -995,7 +995,7 @@ export function HardwareBrandPlayerStage({
               onBlur={() => commitDragSeek()}
               onKeyUp={(e) => commitDragSeek(Number(e.currentTarget.value))}
               aria-label="Wiedergabeposition"
-              className="sn-glass-range w-full cursor-pointer touch-none"
+              className="sn-range w-full cursor-pointer touch-none"
             />
             <div className="flex items-center justify-between text-[10.5px] font-mono tabular-nums text-[var(--sn-text-secondary)]">
               <span>{elapsedLabel}</span>

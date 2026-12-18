@@ -110,7 +110,7 @@ export function LyricsPanel({
 
         {trackLyrics?.isSynced && onAdjustLyricsOffset ? (
           <div
-            className="sn-topbar-dock inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[11px] font-semibold text-[var(--sn-text-secondary)]"
+            className="sn-surface-interactive inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[11px] font-semibold text-[var(--sn-text-secondary)]"
             role="group"
             aria-label="Songtext-Timing anpassen"
           >
@@ -154,7 +154,7 @@ export function LyricsPanel({
           type="button"
           disabled={isLoadingLyrics}
           onClick={onRefreshLyrics}
-          className="sn-topbar-dock inline-flex items-center gap-1.5 min-h-9 rounded-full px-3 py-1.5 text-xs font-semibold text-[var(--sn-text-secondary)] hover:bg-[var(--sn-bg-interactive)] hover:text-[var(--sn-text-primary)] transition cursor-pointer disabled:opacity-40"
+          className="sn-surface-interactive inline-flex items-center gap-1.5 min-h-9 rounded-full px-3 py-1.5 text-xs font-semibold text-[var(--sn-text-secondary)] hover:bg-[var(--sn-bg-interactive)] hover:text-[var(--sn-text-primary)] transition cursor-pointer disabled:opacity-40"
         >
           <RefreshIcon
             className={`w-3.5 h-3.5 ${isLoadingLyrics ? 'animate-spin' : ''}`}

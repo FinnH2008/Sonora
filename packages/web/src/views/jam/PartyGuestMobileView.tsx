@@ -8,7 +8,7 @@ import { motion, useReducedMotion } from 'motion/react';
 import { useEffect, useMemo, useState } from 'react';
 import { sonoraApi } from '../../client.js';
 import {
-  MorphPlayPauseIcon,
+  PlayPauseIcon,
   TabPanelTransition,
 } from '../../components/MotionPrimitives.js';
 import {
@@ -347,7 +347,7 @@ export function PartyGuestMobileView({
       {/* Main Mobile Centered Column */}
       <div className="relative z-10 mx-auto w-full max-w-md px-4 space-y-4 flex-1 flex flex-col">
         {/* Top Mobile Pill Bar */}
-        <header className="sn-liquid-glass rounded-2xl border border-[var(--sn-border-subtle)] px-4 py-3 flex items-center justify-between gap-2 shadow-lg">
+        <header className="sn-card rounded-2xl border border-[var(--sn-border-subtle)] px-4 py-3 flex items-center justify-between gap-2 shadow-lg">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-xl bg-[var(--sn-accent)] text-[var(--sn-accent-contrast)] flex items-center justify-center shadow-md shrink-0">
               <MusicNoteIcon className="w-4 h-4" />
@@ -387,7 +387,7 @@ export function PartyGuestMobileView({
             <Skeleton className="h-48 w-full rounded-3xl" />
           </div>
         ) : guestStateQuery.isError || !state || !session ? (
-          <div className="sn-liquid-glass rounded-3xl border border-[var(--sn-border-subtle)] p-6 text-center space-y-3 my-auto">
+          <div className="sn-card rounded-3xl border border-[var(--sn-border-subtle)] p-6 text-center space-y-3 my-auto">
             <p className="text-base font-bold sn-text-danger">
               Party nicht erreichbar oder abgelaufen
             </p>
@@ -403,7 +403,7 @@ export function PartyGuestMobileView({
           </div>
         ) : !identity || !state.guest ? (
           /* Step 1: Quick Mobile Guest Onboarding Card */
-          <section className="sn-liquid-glass rounded-3xl border border-[var(--sn-border-subtle)] p-6 space-y-4 shadow-2xl my-auto">
+          <section className="sn-card rounded-3xl border border-[var(--sn-border-subtle)] p-6 space-y-4 shadow-2xl my-auto">
             <div className="space-y-1 text-center">
               <span className="inline-block rounded-full bg-[var(--sn-accent-soft)] px-3 py-1 text-[11px] font-semibold sn-text-accent">
                 Gast-Zugang per QR-Code
@@ -447,7 +447,7 @@ export function PartyGuestMobileView({
           /* Step 2: Connected Mobile Party Guest Interface */
           <>
             {/* Live Now Playing Card */}
-            <section className="sn-liquid-glass rounded-3xl border border-[var(--sn-border-subtle)] p-4 space-y-3 shadow-xl">
+            <section className="sn-card rounded-3xl border border-[var(--sn-border-subtle)] p-4 space-y-3 shadow-xl">
               <div className="flex items-center gap-3.5">
                 <Cover
                   title={session.currentTrack?.title ?? 'Party'}
@@ -531,7 +531,7 @@ export function PartyGuestMobileView({
                       }}
                       className="flex-1 min-h-[44px] rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] hover:bg-[var(--sn-bg-elevated)] active:scale-95 text-xs font-semibold sn-text-primary flex items-center justify-center gap-2 cursor-pointer transition"
                     >
-                      <MorphPlayPauseIcon
+                      <PlayPauseIcon
                         isPlaying={session.isPlaying}
                         className="w-4 h-4"
                       />
@@ -556,7 +556,7 @@ export function PartyGuestMobileView({
 
             {/* Live Admin Rules, Quota & Cooldown Status Pill Bar */}
             <section
-              className="sn-liquid-glass rounded-2xl border border-[var(--sn-border-subtle)] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+              className="sn-card rounded-2xl border border-[var(--sn-border-subtle)] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
               data-testid="party-guest-quota-banner"
             >
               <div className="flex items-center gap-2">
@@ -591,7 +591,7 @@ export function PartyGuestMobileView({
             </section>
 
             {/* Main Content Area: Add Songs or View Queue & Wishes */}
-            <section className="sn-liquid-glass rounded-3xl border border-[var(--sn-border-subtle)] p-4 flex-1 flex flex-col space-y-3 min-h-[320px]">
+            <section className="sn-card rounded-3xl border border-[var(--sn-border-subtle)] p-4 flex-1 flex flex-col space-y-3 min-h-[320px]">
               <TabPanelTransition
                 activeKey={guestTab}
                 className="flex-1 flex flex-col space-y-3"
@@ -863,7 +863,7 @@ export function PartyGuestMobileView({
             {/* Bottom Mobile Thumb Navigation Bar */}
             <nav
               aria-label="Party Gast Navigation"
-              className="sn-liquid-glass rounded-2xl border border-[var(--sn-border-subtle)] p-1.5 grid grid-cols-2 gap-1.5 shadow-2xl"
+              className="sn-card rounded-2xl border border-[var(--sn-border-subtle)] p-1.5 grid grid-cols-2 gap-1.5 shadow-2xl"
             >
               <button
                 type="button"

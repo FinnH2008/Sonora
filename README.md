@@ -324,7 +324,7 @@ Das Monorepo ist sauber in **6 `pnpm`-Workspace-Pakete** mit strikten Paketgrenz
 | **`@sonora/scanner`**  | Non-blocking 2-Phasen-Audio-Scanner (`scanLibrary` + `BackgroundEnrichmentManager`), Symlink-Schutz (`realpathSync`), `ffmpeg`-Cover-Resizing und 24-D-Audioanalyse (`analyzer-worker`).               |
 | **`@sonora/subsonic`** | OpenSubsonic (`v1.16.1`) XML/JSON-Serializer und Domain-Mapper (`apiKeyAuthentication` + Argon2id).                                                                                                    |
 | **`@sonora/server`**   | Fastify-5-HTTP-Server (`/api/v1/*`, `/api/stream/*`, `/rest/*`, `/dlna/*`, `/healthz`, `/metrics`), HTTP-206-Streaming, `ffmpeg`-Transcoding/Rendering, UPnP/DLNA, Radio-Relay & Jam/Party-SSE-Engine. |
-| **`@sonora/web`**      | React 19 + Vite + TanStack Query Mobile-First-PWA, Design System v2 (Liquid Glass), Web Audio DSP & 10-Band-EQ, Offline-Cache und adaptive UPnP-Vollbild-Player.                                       |
+| **`@sonora/web`**      | React 19 + Vite + TanStack Query Mobile-First-PWA, Design System v3, Web Audio DSP & 10-Band-EQ, Offline-Cache und adaptive UPnP-Vollbild-Player.                                                      |
 
 ### Weiterführende Dokumentation
 
@@ -332,7 +332,7 @@ Das Monorepo ist sauber in **6 `pnpm`-Workspace-Pakete** mit strikten Paketgrenz
 | :------------------------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Architektur & Datenmodell | [Architecture Overview](./docs/architecture/overview.md) · [Data Model & ERD](./docs/architecture/data-model.md) · [Streaming & Transcoding](./docs/architecture/streaming.md) |
 | Sicherheit & Betrieb      | [Security Architecture](./docs/architecture/security.md) · [Security Policy](./SECURITY.md) · [Operations & Backup](./docs/architecture/operations.md)                         |
-| Frontend & PWA            | [Design System v2](./docs/architecture/design-system.md) · [iOS/PWA Limits](./docs/pwa-limits.md) · [Interaktive Demo](./docs/demo/index.html)                                 |
+| Frontend & PWA            | [Design System v3](./docs/architecture/design-system.md) · [iOS/PWA Limits](./docs/pwa-limits.md) · [Interaktive Demo](./docs/demo/index.html)                                 |
 | API-Referenzen            | [REST API v1](./docs/api/rest-v1.md) · [OpenAPI 3.1 Spec](./docs/api/openapi.v1.json) · [OpenSubsonic Matrix](./docs/api/opensubsonic.md)                                      |
 | Projekt & Governance      | [Engineering Charter (`AGENTS.md`)](./AGENTS.md) · [Contributing](./CONTRIBUTING.md) · [Changelog](./CHANGELOG.md) · [Third-Party Licenses](./THIRD-PARTY.md)                  |
 

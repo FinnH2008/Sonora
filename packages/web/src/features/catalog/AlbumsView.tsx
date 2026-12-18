@@ -15,10 +15,7 @@ import {
 } from '../../components/MetadataEditorModal.js';
 import { HardwareThemedCastButton } from '../remote/UpnpCastDrawer.js';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import {
-  TabPanelTransition,
-  TiltCoverCard,
-} from '../../components/MotionPrimitives.js';
+import { TabPanelTransition } from '../../components/MotionPrimitives.js';
 import {
   CheckCircleIcon,
   ChevronLeftIcon,
@@ -1099,11 +1096,11 @@ export function AlbumsView(
                   style={{
                     animationDelay: `${String(Math.min(idx, 8) * 30)}ms`,
                   }}
-                  className={`sn-card-enter sn-card-interactive sn-cover-card group ${
+                  className={`sn-card-enter sn-card-lift sn-cover-card group ${
                     idx >= 8 ? 'sn-deferred-card' : ''
                   }`}
                 >
-                  <TiltCoverCard className="sn-cover-frame w-full bg-studio-elevated">
+                  <div className="sn-cover-frame w-full bg-studio-elevated">
                     <button
                       type="button"
                       onClick={() => {
@@ -1156,7 +1153,7 @@ export function AlbumsView(
                     >
                       <PlayIcon className="w-4 h-4 ml-0.5" />
                     </button>
-                  </TiltCoverCard>
+                  </div>
                   <button
                     type="button"
                     onClick={() => {

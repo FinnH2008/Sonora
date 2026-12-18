@@ -1,5 +1,4 @@
 import { ConfigError } from '@sonora/core';
-import { motion } from 'motion/react';
 import {
   type AriaAttributes,
   createContext,
@@ -267,7 +266,7 @@ export function Slider({
 }
 
 /* ==========================================================================
-   5. Tabs (Segmented ARIA Tablist with Arrow-Key Navigation & Spring Pill)
+   5. Tabs (ARIA Tablist mit Pfeiltasten-Navigation)
    ========================================================================== */
 export interface TabItem {
   id: string;
@@ -284,7 +283,6 @@ export interface TabsProps {
 }
 
 export function Tabs({ ariaLabel, items, activeId, onChange }: TabsProps) {
-  const tablistId = useId();
   const resolvedTabs = items;
 
   function handleKeyDown(e: KeyboardEvent<HTMLDivElement>) {
@@ -333,30 +331,15 @@ export function Tabs({ ariaLabel, items, activeId, onChange }: TabsProps) {
             onClick={() => {
               onChange(tab.id);
             }}
-            className="sn-tab relative inline-flex items-center gap-1.5"
+            className="sn-tab"
           >
-            {selected ? (
-              <motion.span
-                layoutId={`sn-tab-pill-${tablistId}`}
-                aria-hidden="true"
-                className="sn-tab-active-pill pointer-events-none absolute inset-0 rounded-[0.55rem]"
-                transition={{
-                  type: 'spring',
-                  stiffness: 420,
-                  damping: 32,
-                  mass: 0.75,
-                }}
-              />
-            ) : null}
             {tab.icon ? (
-              <span className="relative z-10 flex items-center shrink-0">
-                {tab.icon}
-              </span>
+              <span className="flex items-center shrink-0">{tab.icon}</span>
             ) : null}
-            <span className="relative z-10">{tab.label}</span>
+            <span>{tab.label}</span>
             {tab.badge ? (
-              <span className="sn-tabular relative z-10 ml-1 opacity-80">
-                ({tab.badge})
+              <span className="sn-tabular sn-text-muted text-xs font-normal">
+                {tab.badge}
               </span>
             ) : null}
           </button>
@@ -367,7 +350,7 @@ export function Tabs({ ariaLabel, items, activeId, onChange }: TabsProps) {
 }
 
 /* ==========================================================================
-   6. Cover (1:1 Apple Music Editorial Mesh Artwork Frame)
+   6. Cover (1:1 Artwork mit ruhigem Ersatzbild aus Farbfläche & Initialen)
    ========================================================================== */
 export interface CoverProps {
   title: string;
@@ -378,57 +361,19 @@ export interface CoverProps {
   className?: string | undefined;
 }
 
-const EDITORIAL_PRINT_PALETTES: ReadonlyArray<{
-  bg: string;
-  surface: string;
-  accent: string;
-  ink: string;
-}> = [
-  {
-    // Terracotta & Espresso
-    bg: '#24130d',
-    surface: '#9a3412',
-    accent: '#fed7aa',
-    ink: 'rgba(254, 215, 170, 0.24)',
-  },
-  {
-    // Cobalt & Paper
-    bg: '#0f1b33',
-    surface: '#1d4ed8',
-    accent: '#dbeafe',
-    ink: 'rgba(219, 234, 254, 0.24)',
-  },
-  {
-    // Pine & Sage
-    bg: '#0d211d',
-    surface: '#0f766e',
-    accent: '#ccfbf1',
-    ink: 'rgba(204, 251, 241, 0.24)',
-  },
-  {
-    // Ochre & Charcoal
-    bg: '#1c1711',
-    surface: '#b45309',
-    accent: '#fef3c7',
-    ink: 'rgba(254, 243, 199, 0.24)',
-  },
-  {
-    // Carmine & Slate
-    bg: '#1e1018',
-    surface: '#be123c',
-    accent: '#ffe4e6',
-    ink: 'rgba(255, 228, 230, 0.24)',
-  },
-  {
-    // Violet & Sand
-    bg: '#171226',
-    surface: '#6d28d9',
-    accent: '#ede9fe',
-    ink: 'rgba(237, 233, 254, 0.24)',
-  },
+/** Gedeckte, druckfarbenähnliche Töne für Ersatz-Cover (weiße Initialen ≥ 4.5:1). */
+export const FALLBACK_COVER_COLORS: readonly string[] = [
+  '#3f5245', // Moos
+  '#523f57', // Pflaume
+  '#5c4630', // Umbra
+  '#2f4a5c', // Schieferblau
+  '#5e3636', // Ochsenblut
+  '#355651', // Petrol
+  '#55512e', // Oliv
+  '#40405a', // Indigo
 ];
 
-function computeTitleHash(input: string): number {
+export function computeTitleHash(input: string): number {
   let hash = 2166136261;
   for (let i = 0; i < input.length; i++) {
     hash ^= input.charCodeAt(i);
@@ -437,65 +382,61 @@ function computeTitleHash(input: string): number {
   return Math.abs(hash);
 }
 
+/** Bis zu zwei Initialen aus einem Titel, z. B. „Low Orbit II“ → „LO“. */
+export function computeCoverInitials(title: string): string {
+  const words = title
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length > 0 && !/^[IVX]+$/.test(w));
+  const first = words[0]?.[0] ?? title.trim()[0] ?? '♪';
+  const second = words[1]?.[0] ?? '';
+  return `${first}${second}`.toUpperCase();
+}
+
+function localizeUnknown(value: string): string {
+  const normalized = value.trim().toLowerCase();
+  if (normalized === 'unknown album') return 'Unbekanntes Album';
+  if (normalized === 'unknown artist') return 'Unbekannter Künstler';
+  return value;
+}
+
 export const Cover = memo(function Cover({
   title,
   subtitle,
-  tint = 'amber',
   size = 'md',
   src,
   className = '',
 }: CoverProps) {
-  const displayTitle =
-    title.trim().toLowerCase() === 'unknown album'
-      ? 'Unbekanntes Album'
-      : title.trim().toLowerCase() === 'unknown artist'
-        ? 'Unbekannter Künstler'
-        : title;
+  const displayTitle = localizeUnknown(title);
   const displaySubtitle =
-    subtitle?.trim().toLowerCase() === 'unknown artist'
-      ? 'Unbekannter Künstler'
-      : subtitle?.trim().toLowerCase() === 'unknown album'
-        ? 'Unbekanntes Album'
-        : subtitle;
+    subtitle === undefined ? undefined : localizeUnknown(subtitle);
   const sizeClasses =
     size === 'sm'
-      ? 'w-10 h-10 rounded-lg'
+      ? 'w-10 h-10 rounded-md'
       : size === 'md'
-        ? 'w-16 h-16 rounded-xl'
+        ? 'w-16 h-16 rounded-md'
         : size === 'lg'
-          ? 'w-36 h-36 rounded-2xl'
+          ? 'w-36 h-36 rounded-lg'
           : size === 'fill'
-            ? 'w-full h-full rounded-xl'
-            : 'w-64 h-64 sm:w-72 sm:h-72 rounded-3xl';
+            ? 'w-full h-full rounded-lg'
+            : 'w-64 h-64 sm:w-72 sm:h-72 rounded-lg';
 
-  const seed = computeTitleHash(
-    `${displayTitle}:${displaySubtitle ?? ''}:${tint}`,
-  );
-  const palette = EDITORIAL_PRINT_PALETTES[
-    seed % EDITORIAL_PRINT_PALETTES.length
-  ] ?? {
-    bg: '#1e1018',
-    surface: '#be123c',
-    accent: '#ffe4e6',
-    ink: 'rgba(255, 228, 230, 0.24)',
-  };
-  const variant = (seed >>> 4) % 6;
-  const initialChar = (displayTitle.trim()[0] ?? 'S').toUpperCase();
-  const catalogIndex = String(1 + (seed % 98)).padStart(2, '0');
+  const seed = computeTitleHash(`${displayTitle}:${displaySubtitle ?? ''}`);
+  const color =
+    FALLBACK_COVER_COLORS[seed % FALLBACK_COVER_COLORS.length] ?? '#40405a';
+  const initials = computeCoverInitials(displayTitle);
   const isCircular = className.includes('rounded-full');
-  const showEditorialText =
-    !isCircular && (size === 'lg' || size === 'xl' || size === 'fill');
 
   const resolvedSrc = src ? src : undefined;
-  const [useFallbackSvg, setUseFallbackSvg] = useState(false);
+  const [useFallback, setUseFallback] = useState(false);
 
   useEffect(() => {
-    setUseFallbackSvg(false);
+    setUseFallback(false);
   }, [resolvedSrc]);
 
   return (
     <div
-      className={`sn-cover relative shrink-0 select-none overflow-hidden ring-1 ring-white/10 bg-studio-elevated ${sizeClasses} ${className}`.trim()}
+      className={`sn-cover relative shrink-0 select-none overflow-hidden bg-studio-elevated ${sizeClasses} ${className}`.trim()}
       aria-label={
         displaySubtitle
           ? `${displayTitle} von ${displaySubtitle} Cover`
@@ -504,7 +445,7 @@ export const Cover = memo(function Cover({
       role="img"
       data-cover-src={resolvedSrc}
     >
-      {resolvedSrc && !useFallbackSvg ? (
+      {resolvedSrc && !useFallback ? (
         <img
           src={resolvedSrc}
           alt={displayTitle}
@@ -512,234 +453,71 @@ export const Cover = memo(function Cover({
           loading="lazy"
           decoding="async"
           onError={() => {
-            setUseFallbackSvg(true);
+            setUseFallback(true);
           }}
         />
       ) : (
-        <div className="sn-cover-fallback relative h-full w-full overflow-hidden">
-          <svg
-            viewBox="0 0 120 120"
-            className="block h-full w-full"
-            aria-hidden="true"
-            preserveAspectRatio="xMidYMid slice"
-          >
-            <rect width="120" height="120" fill={palette.bg} />
-            {variant === 0 ? (
-              <>
-                <polygon
-                  points="0,0 120,0 120,74 0,42"
-                  fill={palette.surface}
-                />
-                <line
-                  x1="0"
-                  y1="42"
-                  x2="120"
-                  y2="74"
-                  stroke={palette.ink}
-                  strokeWidth="1.2"
-                />
-                <line
-                  x1="78"
-                  y1="0"
-                  x2="78"
-                  y2="120"
-                  stroke={palette.ink}
-                  strokeWidth="0.75"
-                />
-              </>
-            ) : variant === 1 ? (
-              <>
-                <rect
-                  x="0"
-                  y="0"
-                  width="64"
-                  height="120"
-                  fill={palette.surface}
-                  fillOpacity="0.45"
-                />
-                <circle
-                  cx="108"
-                  cy="24"
-                  r="34"
-                  fill="none"
-                  stroke={palette.ink}
-                  strokeWidth="1.4"
-                />
-                <circle
-                  cx="108"
-                  cy="24"
-                  r="52"
-                  fill="none"
-                  stroke={palette.ink}
-                  strokeWidth="1.2"
-                />
-                <circle
-                  cx="108"
-                  cy="24"
-                  r="72"
-                  fill="none"
-                  stroke={palette.ink}
-                  strokeWidth="0.9"
-                />
-              </>
-            ) : variant === 2 ? (
-              <>
-                <rect
-                  x="0"
-                  y="0"
-                  width="120"
-                  height="52"
-                  fill={palette.surface}
-                  fillOpacity="0.55"
-                />
-                <text
-                  x="96"
-                  y="84"
-                  textAnchor="middle"
-                  fill={palette.accent}
-                  fillOpacity="0.2"
-                  fontSize="106"
-                  fontWeight="800"
-                >
-                  {initialChar}
-                </text>
-                <line
-                  x1="0"
-                  y1="52"
-                  x2="120"
-                  y2="52"
-                  stroke={palette.ink}
-                  strokeWidth="1"
-                />
-              </>
-            ) : variant === 3 ? (
-              <>
-                <rect
-                  x="16"
-                  y="24"
-                  width="14"
-                  height="54"
-                  rx="2"
-                  fill={palette.surface}
-                />
-                <rect
-                  x="36"
-                  y="14"
-                  width="14"
-                  height="64"
-                  rx="2"
-                  fill={palette.surface}
-                  fillOpacity="0.82"
-                />
-                <rect
-                  x="56"
-                  y="32"
-                  width="14"
-                  height="46"
-                  rx="2"
-                  fill={palette.surface}
-                  fillOpacity="0.64"
-                />
-                <rect
-                  x="76"
-                  y="18"
-                  width="14"
-                  height="60"
-                  rx="2"
-                  fill={palette.accent}
-                  fillOpacity="0.3"
-                />
-                <rect
-                  x="96"
-                  y="28"
-                  width="8"
-                  height="50"
-                  rx="2"
-                  fill={palette.accent}
-                  fillOpacity="0.2"
-                />
-              </>
-            ) : variant === 4 ? (
-              <>
-                <rect
-                  x="60"
-                  y="0"
-                  width="60"
-                  height="120"
-                  fill={palette.surface}
-                  fillOpacity="0.72"
-                />
-                <circle
-                  cx="60"
-                  cy="54"
-                  r="34"
-                  fill={palette.accent}
-                  fillOpacity="0.16"
-                  stroke={palette.ink}
-                  strokeWidth="1"
-                />
-              </>
-            ) : (
-              <>
-                <line
-                  x1="-10"
-                  y1="80"
-                  x2="70"
-                  y2="0"
-                  stroke={palette.surface}
-                  strokeWidth="18"
-                />
-                <line
-                  x1="24"
-                  y1="96"
-                  x2="104"
-                  y2="16"
-                  stroke={palette.surface}
-                  strokeOpacity="0.75"
-                  strokeWidth="14"
-                />
-                <line
-                  x1="56"
-                  y1="112"
-                  x2="132"
-                  y2="36"
-                  stroke={palette.ink}
-                  strokeWidth="6"
-                />
-              </>
-            )}
-          </svg>
-
-          {showEditorialText ? (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 flex flex-col justify-between p-3.5 sm:p-4 bg-gradient-to-t from-black/60 via-black/10 to-transparent"
+        <svg
+          viewBox="0 0 100 100"
+          className="sn-cover-fallback block h-full w-full"
+          aria-hidden="true"
+          preserveAspectRatio="xMidYMid slice"
+        >
+          <rect width="100" height="100" fill={color} />
+          {isCircular ? (
+            <text
+              x="50"
+              y="50"
+              dy="0.35em"
+              textAnchor="middle"
+              fill="#ffffff"
+              fillOpacity="0.9"
+              fontSize="34"
+              fontWeight="600"
+              fontFamily="system-ui, sans-serif"
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate text-[10px] font-semibold tracking-tight text-white/80">
-                  {displaySubtitle
-                    ? displaySubtitle.slice(0, 24)
-                    : 'Sonora Musik'}
-                </span>
-                <span className="sn-tabular text-[10px] font-mono font-semibold text-white/55">
-                  {catalogIndex}
-                </span>
-              </div>
-              <div className={size === 'fill' ? 'pr-11' : ''}>
-                <p className="line-clamp-2 text-xs sm:text-sm font-bold leading-tight tracking-tight text-white">
-                  {displayTitle}
-                </p>
-              </div>
-            </div>
-          ) : null}
-        </div>
+              {initials}
+            </text>
+          ) : (
+            <>
+              <circle
+                cx="74"
+                cy="26"
+                r="14"
+                fill="none"
+                stroke="#ffffff"
+                strokeOpacity="0.16"
+                strokeWidth="1.5"
+              />
+              <circle
+                cx="74"
+                cy="26"
+                r="2.5"
+                fill="#ffffff"
+                fillOpacity="0.2"
+              />
+              <text
+                x="10"
+                y="88"
+                fill="#ffffff"
+                fillOpacity="0.92"
+                fontSize="30"
+                fontWeight="600"
+                letterSpacing="-1"
+                fontFamily="system-ui, sans-serif"
+              >
+                {initials}
+              </text>
+            </>
+          )}
+        </svg>
       )}
     </div>
   );
 });
 
 /* ==========================================================================
-   7. List & TrackRow (Apple Music Track Row with Hover Play & Clean Rhythm)
+   7. List & TrackRow (Titelzeile mit Hover-Play und Wischgesten)
    ========================================================================== */
 export interface TrackQualityInput {
   codec?: string | null | undefined;
@@ -793,7 +571,7 @@ export function formatTrackHiResBadge(input: TrackQualityInput): string {
 
 export function HiResBadge({
   active = false,
-  label = 'HI-RES',
+  label = 'Hi-Res',
   detail,
 }: {
   active?: boolean | undefined;
@@ -802,34 +580,17 @@ export function HiResBadge({
 }) {
   return (
     <span
-      title={
-        detail ??
-        'Hi-Res Lossless Audio (unkomprimierter Bit-Perfect Studio-Stream)'
-      }
-      className={`inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider sn-tabular shrink-0 border transition-all duration-300 ${
-        active ? 'sn-hires-active sn-hires-badge--active' : 'sn-hires-badge'
+      title={detail ?? 'Verlustfreie Wiedergabe in hoher Auflösung'}
+      className={`inline-flex items-center gap-1 rounded-[0.3rem] px-1.5 py-px text-[10px] font-semibold sn-tabular shrink-0 border ${
+        active ? 'sn-hires-badge--active' : 'sn-hires-badge'
       }`}
     >
       {active ? (
-        <span className="relative flex h-1.5 w-1.5 shrink-0" aria-hidden="true">
-          <span className="sn-hires-dot animate-ping absolute inline-flex h-full w-full rounded-full opacity-75" />
-          <span className="sn-hires-dot relative inline-flex rounded-full h-1.5 w-1.5" />
-        </span>
-      ) : null}
-      <svg
-        className={`w-2.5 h-2.5 shrink-0 ${active ? 'sn-hires-wave' : ''}`}
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2.5"
-        aria-hidden="true"
-      >
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="M2 12c2.5-4 5.5-4 8 0s5.5 4 8 0 4-4 4-4"
+        <span
+          className="sn-hires-dot inline-flex h-1.5 w-1.5 rounded-full shrink-0"
+          aria-hidden="true"
         />
-      </svg>
+      ) : null}
       <span>{label}</span>
     </span>
   );
@@ -1056,22 +817,12 @@ export const TrackRow = memo(function TrackRow({
           e.stopPropagation();
         }
       }}
-      className={`relative overflow-hidden group rounded-xl transition-colors ${
-        isPlaying
-          ? 'bg-[var(--sn-accent-soft)]'
-          : 'hover:bg-[var(--sn-bg-interactive)]/65 even:bg-[var(--sn-bg-surface)]/45'
-      } ${className}`.trim()}
+      className={`relative overflow-hidden group rounded-md transition-colors hover:bg-[var(--sn-bg-hover)] ${className}`.trim()}
     >
-      <span
-        aria-hidden="true"
-        className={`pointer-events-none absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-full bg-[var(--sn-accent)] origin-center transition-transform duration-300 ${
-          isPlaying ? 'scale-y-100' : 'scale-y-0'
-        }`}
-      />
       {swipeOffsetX !== 0 && activeSwipeHint ? (
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute inset-0 flex items-center px-4 text-[11px] font-bold uppercase tracking-wider text-brand ${
+          className={`pointer-events-none absolute inset-0 flex items-center px-4 text-xs font-semibold text-brand ${
             swipeOffsetX > 0 ? 'justify-start' : 'justify-end'
           }`}
           style={{
@@ -1163,9 +914,10 @@ export const TrackRow = memo(function TrackRow({
               {showInlineQualityBadge && resolvedHiRes ? (
                 <HiResBadge
                   active={isPlaying}
-                  label={isPlaying ? 'HI-RES AKTIV' : 'HI-RES'}
                   detail={
-                    codec ? `Hi-Res Lossless (${codec})` : 'Hi-Res Lossless'
+                    codec
+                      ? `Hi-Res, verlustfrei (${codec})`
+                      : 'Hi-Res, verlustfrei'
                   }
                 />
               ) : null}
@@ -1188,11 +940,7 @@ export const TrackRow = memo(function TrackRow({
 
         <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
           {resolvedQualityChip ? (
-            <span
-              className={`sn-chip hidden sm:inline-flex ${
-                resolvedHiRes ? 'sn-chip--accent' : ''
-              }`}
-            >
+            <span className="sn-chip hidden sm:inline-flex">
               {resolvedQualityChip}
             </span>
           ) : null}
@@ -1267,7 +1015,7 @@ export function List({
 }
 
 /* ==========================================================================
-   8. Sheet (Accessible Bottom Sheet with Focus Trap, Eyebrow & Escape Key)
+   8. Sheet (Barrierefreies Bottom-Sheet mit Fokusfalle & Escape)
    ========================================================================== */
 function getFocusableElements(container: HTMLElement): HTMLElement[] {
   return Array.from(
@@ -1281,8 +1029,7 @@ export interface SheetProps {
   open: boolean;
   onClose: () => void;
   title: string;
-  eyebrow?: string | null | undefined;
-  tint?: ArtworkTintId | undefined;
+  subtitle?: string | null | undefined;
   children: ReactNode;
 }
 
@@ -1290,8 +1037,7 @@ export function Sheet({
   open,
   onClose,
   title,
-  eyebrow = 'Aktuelle Wiedergabe',
-  tint = 'amber',
+  subtitle,
   children,
 }: SheetProps) {
   const sheetRef = useRef<HTMLDivElement | null>(null);
@@ -1413,7 +1159,6 @@ export function Sheet({
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
-        data-art-tint={tint}
         style={
           sheetPullY > 0
             ? {
@@ -1437,12 +1182,12 @@ export function Sheet({
           />
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
-              {eyebrow ? (
-                <p className="sn-text-muted text-xs truncate">{eyebrow}</p>
-              ) : null}
               <h2 className="sn-text-primary text-base font-semibold truncate">
                 {title}
               </h2>
+              {subtitle ? (
+                <p className="sn-text-muted text-xs truncate">{subtitle}</p>
+              ) : null}
             </div>
             <Button
               variant="secondary"
@@ -1514,7 +1259,7 @@ function ToastViewport({
         <div
           key={t.id}
           role={t.tone === 'danger' ? 'alert' : 'status'}
-          className={`pointer-events-auto sn-dialog-surface sn-dialog-enter flex items-start justify-between gap-3 rounded-2xl p-3.5 ${
+          className={`pointer-events-auto sn-dialog-surface sn-dialog-enter flex items-start justify-between gap-3 rounded-xl p-3.5 ${
             t.tone === 'danger'
               ? 'border-[var(--sn-danger)]'
               : t.tone === 'success'
@@ -1706,10 +1451,10 @@ export function EmptyState({
   return (
     <div
       role="status"
-      className={`sn-surface rounded-2xl flex flex-col items-center gap-2.5 p-8 text-center ${className ?? ''}`.trim()}
+      className={`sn-surface rounded-xl flex flex-col items-center gap-2.5 p-8 text-center ${className ?? ''}`.trim()}
     >
       {icon ? (
-        <div className="mb-1 flex h-11 w-11 items-center justify-center rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-accent-soft)] text-[var(--sn-accent)]">
+        <div className="mb-1 flex h-10 w-10 items-center justify-center rounded-lg text-[var(--sn-text-muted)]">
           {icon}
         </div>
       ) : null}
@@ -1746,7 +1491,7 @@ export function ErrorState({
   return (
     <div
       role="alert"
-      className={`flex flex-col items-center gap-2 rounded-2xl border border-[var(--sn-danger)]/35 bg-[var(--sn-danger)]/10 p-8 text-center ${className ?? ''}`}
+      className={`flex flex-col items-center gap-2 rounded-xl border border-[var(--sn-danger)]/35 bg-[var(--sn-danger)]/10 p-8 text-center ${className ?? ''}`}
     >
       <p className="sn-text-danger text-sm font-semibold">{title}</p>
       {message ? (
@@ -1766,11 +1511,10 @@ export function ErrorState({
 }
 
 /* ==========================================================================
-   12. SectionHeader (Apple-Music-style title with optional "Alle anzeigen")
+   12. SectionHeader (Abschnittstitel mit optionalem „Alle anzeigen“)
    ========================================================================== */
 export interface SectionHeaderProps {
   title: string;
-  eyebrow?: string | undefined;
   actionLabel?: string | undefined;
   onAction?: (() => void) | undefined;
   level?: 'title' | 'headline' | undefined;
@@ -1778,7 +1522,6 @@ export interface SectionHeaderProps {
 
 export function SectionHeader({
   title,
-  eyebrow,
   actionLabel = 'Alle anzeigen',
   onAction,
   level = 'title',
@@ -1786,8 +1529,7 @@ export function SectionHeader({
   const Heading = level === 'title' ? 'h2' : 'h3';
   return (
     <div className="sn-section-header">
-      <div className="min-w-0 space-y-1">
-        {eyebrow ? <p className="sn-eyebrow">{eyebrow}</p> : null}
+      <div className="min-w-0">
         <Heading className={level === 'title' ? 'sn-title' : 'sn-headline'}>
           {title}
         </Heading>
@@ -1878,7 +1620,7 @@ export function ConfirmDialog({
 
   const dialogNode = (
     <div
-      className="fixed inset-0 z-[88] flex items-center justify-center bg-black/65 backdrop-blur-md p-4"
+      className="fixed inset-0 z-[88] flex items-center justify-center bg-black/60 p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget && !busy) {
           onCancel();
@@ -1959,7 +1701,7 @@ export function Disclosure({
 
   return (
     <div
-      className={`rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] overflow-hidden ${className}`.trim()}
+      className={`rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] overflow-hidden ${className}`.trim()}
     >
       <button
         type="button"
@@ -2008,7 +1750,7 @@ export function TrackListHeader({
   return (
     <div
       aria-hidden="true"
-      className={`hidden md:flex items-center justify-between gap-3 px-3 py-2 border-b border-[var(--sn-border-subtle)] text-[11px] font-semibold uppercase tracking-[0.08em] text-studio-muted ${className}`.trim()}
+      className={`hidden md:flex items-center justify-between gap-3 px-3 py-2 border-b border-[var(--sn-border-subtle)] text-xs font-medium text-studio-muted ${className}`.trim()}
     >
       <div className="flex items-center gap-3 min-w-0 flex-1">
         <span className="w-6 text-center shrink-0">#</span>
@@ -2292,7 +2034,7 @@ const STATUS_BADGE_TONE_CLASSES: Record<StatusBadgeTone, string> = {
   success: 'sn-badge-success',
   warning: 'sn-badge-warning',
   danger: 'sn-badge-danger',
-  hires: 'sn-badge-warning tracking-wider uppercase',
+  hires: 'sn-badge-neutral',
 };
 
 export function StatusBadge({
@@ -2335,7 +2077,7 @@ export function SettingsGroup({
   return (
     <section className={`space-y-1.5 ${className}`.trim()}>
       {title ? (
-        <h3 className="px-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-studio-muted">
+        <h3 className="px-1 text-[13px] font-semibold text-[var(--sn-text-secondary)]">
           {title}
         </h3>
       ) : null}
@@ -2457,91 +2199,6 @@ export function FormAlert({
   );
 }
 
-const EDITORIAL_HERO_TINTS: Record<ArtworkTintId, string> = {
-  amber: 'rgba(245, 158, 11, 0.22)',
-  cobalt: 'rgba(59, 130, 246, 0.22)',
-  emerald: 'rgba(16, 185, 129, 0.22)',
-  rose: 'rgba(250, 45, 72, 0.22)',
-  slate: 'rgba(148, 163, 184, 0.18)',
-};
-
-export function EditorialHero({
-  eyebrow,
-  title,
-  subtitle,
-  meta,
-  artwork,
-  backdropImageUrl,
-  tint = 'rose',
-  actions,
-  topBar,
-  className = '',
-}: {
-  eyebrow?: string;
-  title: string;
-  subtitle?: string;
-  meta?: ReactNode;
-  artwork: ReactNode;
-  backdropImageUrl?: string | null;
-  tint?: ArtworkTintId;
-  actions?: ReactNode;
-  topBar?: ReactNode;
-  className?: string;
-}) {
-  return (
-    <section
-      className={`relative overflow-hidden rounded-3xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] p-5 sm:p-7 ${className}`.trim()}
-    >
-      {backdropImageUrl ? (
-        <img
-          src={backdropImageUrl}
-          alt=""
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover opacity-20 blur-3xl saturate-150"
-        />
-      ) : null}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
-        style={{
-          background: `radial-gradient(circle at 18% 20%, ${EDITORIAL_HERO_TINTS[tint]}, transparent 64%)`,
-        }}
-      />
-      <div className="relative z-10 space-y-5">
-        {topBar ? <div>{topBar}</div> : null}
-        <div className="flex flex-col sm:flex-row sm:items-end gap-5 sm:gap-7">
-          <div className="shrink-0 self-start sm:self-end">{artwork}</div>
-          <div className="min-w-0 flex-1 space-y-2.5">
-            {eyebrow ? (
-              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-brand">
-                {eyebrow}
-              </p>
-            ) : null}
-            <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-[var(--sn-text-primary)] leading-tight break-words">
-              {title}
-            </h1>
-            {subtitle ? (
-              <p className="text-sm sm:text-base text-[var(--sn-text-secondary)] max-w-2xl leading-relaxed">
-                {subtitle}
-              </p>
-            ) : null}
-            {meta ? (
-              <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs text-studio-muted">
-                {meta}
-              </div>
-            ) : null}
-            {actions ? (
-              <div className="flex flex-wrap items-center gap-2.5 pt-2">
-                {actions}
-              </div>
-            ) : null}
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
 export function CoverCardSkeleton({
   count = 6,
   round = false,
@@ -2560,7 +2217,7 @@ export function CoverCardSkeleton({
         <div key={idx} className="space-y-2.5">
           <Skeleton
             className={`aspect-square w-full ${
-              round ? 'rounded-full' : 'rounded-2xl'
+              round ? 'rounded-full' : 'rounded-xl'
             }`}
           />
           <Skeleton className="h-3.5 w-4/5 rounded-md" />
@@ -2575,10 +2232,10 @@ export function HeroSkeleton({ className = '' }: { className?: string }) {
   return (
     <div
       aria-hidden="true"
-      className={`rounded-3xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] p-5 sm:p-7 ${className}`.trim()}
+      className={`rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] p-5 sm:p-7 ${className}`.trim()}
     >
       <div className="flex flex-col sm:flex-row sm:items-end gap-5 sm:gap-7">
-        <Skeleton className="w-40 h-40 sm:w-48 sm:h-48 rounded-2xl shrink-0" />
+        <Skeleton className="w-40 h-40 sm:w-48 sm:h-48 rounded-xl shrink-0" />
         <div className="flex-1 space-y-3 min-w-0">
           <Skeleton className="h-3 w-24 rounded-full" />
           <Skeleton className="h-8 w-3/4 max-w-md rounded-xl" />

@@ -9,7 +9,7 @@ import {
   useState,
 } from 'react';
 import { sonoraApi } from '../../client.js';
-import { MorphPlayPauseIcon } from '../../components/MotionPrimitives.js';
+import { PlayPauseIcon } from '../../components/MotionPrimitives.js';
 import {
   HeartIcon,
   MoonIcon,
@@ -25,7 +25,6 @@ import {
   StopIcon,
   VolumeMutedIcon,
   VolumeOnIcon,
-  WaveIcon,
 } from '../../components/StudioIcons.js';
 import {
   Cover,
@@ -33,10 +32,7 @@ import {
   IconButton,
   isTrackHiRes,
 } from '../../design-system/components.js';
-import {
-  type ArtworkTintPreset,
-  formatDurationSeconds,
-} from '../../design-system/theme.js';
+import { formatDurationSeconds } from '../../design-system/theme.js';
 import type {
   QueueItem,
   QueueState,
@@ -64,7 +60,6 @@ export interface MiniPlayerProps {
   volumePercent: number;
   isMuted: boolean;
   streamFormat: StreamFormatProfile;
-  artworkTint: ArtworkTintPreset;
   isCurrentStarred: boolean;
   activePresetId: BuiltInAudioPresetId;
   activeCustomPresetName: string | null;
@@ -96,7 +91,6 @@ export const MiniPlayer = memo(function MiniPlayer({
   volumePercent,
   isMuted,
   streamFormat,
-  artworkTint,
   isCurrentStarred,
   activePresetId,
   activeCustomPresetName,
@@ -291,13 +285,12 @@ export const MiniPlayer = memo(function MiniPlayer({
           ? 'sn-mini-enter flex lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(21rem,1.35fr)_minmax(0,1fr)]'
           : 'hidden lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(21rem,1.35fr)_minmax(0,1fr)]'
       }`}
-      data-art-tint={artworkTint}
     >
       {/* 2px Top-Edge Mobile Progress Hairline */}
       {currentItem && !activeRadioStation ? (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute top-0 left-0 right-0 h-[2px] bg-[var(--sn-border-subtle)] sm:hidden overflow-hidden"
+          className="pointer-events-none absolute top-0 left-0 right-0 h-[2px] bg-[var(--sn-border-subtle)] lg:hidden overflow-hidden"
         >
           <div
             style={{ width: `${String(mobileProgressPct)}%` }}
@@ -310,7 +303,7 @@ export const MiniPlayer = memo(function MiniPlayer({
         <>
           {/* Left: Station Artwork, Pulsing LIVE Badge & Metadata */}
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 sm:w-1/3 lg:w-full sm:flex-none">
-            <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-[10px] shrink-0 overflow-hidden bg-gradient-to-br from-brand/25 via-[var(--sn-bg-elevated)] to-amber-500/15 border border-[var(--sn-border-strong)] flex items-center justify-center shadow-md">
+            <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-md shrink-0 overflow-hidden bg-[var(--sn-bg-interactive)] flex items-center justify-center">
               {safeRadioFavicon ? (
                 <img
                   src={safeRadioFavicon}
@@ -326,14 +319,14 @@ export const MiniPlayer = memo(function MiniPlayer({
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
-                <span className="inline-flex items-center gap-1 rounded-full bg-brand/15 border border-brand/35 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-brand shrink-0">
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand shrink-0">
                   <span
                     aria-hidden="true"
                     className={`w-1.5 h-1.5 rounded-full bg-brand ${
-                      isPlaying ? 'animate-pulse' : 'opacity-50'
+                      isPlaying ? '' : 'opacity-50'
                     }`}
                   />
-                  LIVE
+                  Live
                 </span>
                 <h4 className="font-semibold text-[var(--sn-text-primary)] text-[13px] truncate">
                   {activeRadioStation.name}
@@ -355,9 +348,9 @@ export const MiniPlayer = memo(function MiniPlayer({
                   : `${activeRadioStation.name} abspielen`
               }
               onClick={onTogglePlayPause}
-              className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 rounded-full bg-[var(--sn-text-primary)] text-[var(--sn-bg-canvas)] hover:scale-105 active:scale-95 transition-all duration-200 flex items-center justify-center shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-focus-ring)]"
+              className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 rounded-full bg-[var(--sn-text-primary)] text-[var(--sn-bg-canvas)] hover:opacity-90 transition-opacity flex items-center justify-center cursor-pointer"
             >
-              <MorphPlayPauseIcon
+              <PlayPauseIcon
                 isPlaying={isPlaying}
                 className="w-4 h-4"
                 playOffsetClassName="ml-0.5"
@@ -377,15 +370,8 @@ export const MiniPlayer = memo(function MiniPlayer({
 
           {/* Right: Codec/Bitrate Badge, Cast & Volume Control */}
           <div className="flex items-center justify-end gap-2 sm:w-1/3 lg:w-full shrink-0">
-            <span
-              className={`hidden md:inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold tracking-wide ${
-                activeRadioStation.codec === 'flac'
-                  ? 'sn-hires-badge sn-hires-badge--active'
-                  : 'sn-hires-badge'
-              }`}
-            >
-              <RadioIcon className="w-3.5 h-3.5" />
-              <span>{radioCodecBadge}</span>
+            <span className="sn-chip hidden md:inline-flex">
+              {radioCodecBadge}
             </span>
 
             <HardwareThemedCastButton
@@ -439,51 +425,17 @@ export const MiniPlayer = memo(function MiniPlayer({
               className="sn-row-btn flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3 rounded-xl text-left cursor-pointer group"
               aria-label={`Vollbildplayer öffnen für ${currentItem.track.title}`}
             >
-              <span className="sn-cover-ring relative shrink-0 inline-flex">
-                <Cover
-                  title={currentItem.track.title}
-                  subtitle={currentItem.artistCredit ?? 'Unbekannter Künstler'}
-                  src={
-                    currentItem.track.coverArtPath
-                      ? sonoraApi.getCoverUrl(currentItem.track.id, '128')
-                      : null
-                  }
-                  tint={artworkTint}
-                  size="sm"
-                  className="w-10 h-10 sm:w-12 sm:h-12 rounded-[10px] shrink-0 shadow-md group-hover:scale-[1.03] transition-transform"
-                />
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 48 48"
-                  className={`pointer-events-none absolute -inset-[3px] w-[calc(100%+6px)] h-[calc(100%+6px)] -rotate-90 ${isPlaying ? 'sn-ring-live' : ''}`}
-                >
-                  <rect
-                    x="1.5"
-                    y="1.5"
-                    width="45"
-                    height="45"
-                    rx="13"
-                    fill="none"
-                    stroke="var(--sn-border)"
-                    strokeWidth="1.5"
-                  />
-                  <rect
-                    x="1.5"
-                    y="1.5"
-                    width="45"
-                    height="45"
-                    rx="13"
-                    fill="none"
-                    stroke="var(--sn-accent)"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    pathLength={100}
-                    strokeDasharray={100}
-                    strokeDashoffset={100 - mobileProgressPct}
-                    style={{ transition: 'stroke-dashoffset 0.9s linear' }}
-                  />
-                </svg>
-              </span>
+              <Cover
+                title={currentItem.track.title}
+                subtitle={currentItem.artistCredit ?? 'Unbekannter Künstler'}
+                src={
+                  currentItem.track.coverArtPath
+                    ? sonoraApi.getCoverUrl(currentItem.track.id, '128')
+                    : null
+                }
+                size="sm"
+                className="w-10 h-10 sm:w-12 sm:h-12 rounded-md shrink-0"
+              />
 
               <div className="min-w-0 flex-1 overflow-hidden">
                 <AnimatePresence mode="wait" initial={false}>
@@ -507,7 +459,7 @@ export const MiniPlayer = memo(function MiniPlayer({
                           <span className="w-0.5 bg-brand eq-bar-4 rounded-full" />
                         </span>
                       ) : null}
-                      <h4 className="font-semibold text-[var(--sn-text-primary)] text-[13px] truncate group-hover:text-brand transition-colors">
+                      <h4 className="font-semibold text-[var(--sn-text-primary)] text-[13px] truncate">
                         {currentItem.track.title}
                       </h4>
                     </div>
@@ -572,9 +524,9 @@ export const MiniPlayer = memo(function MiniPlayer({
                     : `${currentItem.track.title} abspielen`
                 }
                 onClick={onTogglePlayPause}
-                className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 rounded-full bg-[var(--sn-text-primary)] text-[var(--sn-bg-canvas)] hover:scale-105 active:scale-95 transition-all duration-200 flex items-center justify-center shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-focus-ring)]"
+                className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 rounded-full bg-[var(--sn-text-primary)] text-[var(--sn-bg-canvas)] hover:opacity-90 transition-opacity flex items-center justify-center cursor-pointer"
               >
-                <MorphPlayPauseIcon
+                <PlayPauseIcon
                   isPlaying={isPlaying}
                   className="w-4 h-4"
                   playOffsetClassName="ml-0.5"
@@ -629,15 +581,14 @@ export const MiniPlayer = memo(function MiniPlayer({
               onClick={onOpenSignalPath}
               title="Signalpfad, Qualität & Schlaf-Timer öffnen"
               aria-label={`Signalpfad und Qualität öffnen (${qualityPillLabel})`}
-              className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-[11px] font-bold tracking-wide transition cursor-pointer ${
-                isHiResPlaying
-                  ? 'sn-hires-badge--active sn-hires-active'
-                  : 'sn-hires-badge'
-              }`}
+              className="hidden md:inline-flex items-center gap-1.5 h-7 px-2 rounded-md text-[11px] font-medium text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] hover:bg-[var(--sn-bg-hover)] transition-colors cursor-pointer"
             >
-              <WaveIcon
-                className={`w-3.5 h-3.5 ${isHiResPlaying ? 'sn-hires-wave' : ''}`}
-              />
+              {isHiResPlaying ? (
+                <span
+                  aria-hidden="true"
+                  className="sn-hires-dot w-1.5 h-1.5 rounded-full"
+                />
+              ) : null}
               <span className="truncate max-w-[8rem]">{qualityPillLabel}</span>
               {sleepActive ? (
                 <span className="inline-flex items-center gap-0.5 pl-1 border-l border-current/25 sn-tabular">
@@ -721,65 +672,43 @@ export const MiniPlayer = memo(function MiniPlayer({
           </div>
         </>
       ) : (
-        /* Calm Standby Player Bar when no track is loaded yet */
+        /* Ruhezustand, solange nichts geladen ist (nur Desktop sichtbar) */
         <>
-          <div className="flex items-center gap-2.5 sm:gap-3 flex-1 sm:w-1/3 lg:w-full min-w-0">
-            <img
-              src="/sonora-logo.png"
-              alt=""
-              className="w-9 h-9 sm:w-11 sm:h-11 rounded-[10px] object-cover shadow-md border border-[var(--sn-border-subtle)] shrink-0"
-            />
-            <div className="min-w-0">
-              <h4 className="font-semibold text-[var(--sn-text-primary)] text-[12px] sm:text-[13px] truncate">
-                Bereit für Wiedergabe
-              </h4>
-              <p className="text-[11px] sm:text-[12px] text-[var(--sn-text-muted)] truncate">
-                Wähle ein Album oder einen Titel
-              </p>
-            </div>
+          <div className="flex items-center gap-3 min-w-0">
+            <span
+              aria-hidden="true"
+              className="w-12 h-12 rounded-md shrink-0 bg-[var(--sn-bg-interactive)] flex items-center justify-center text-[var(--sn-text-muted)]"
+            >
+              <MusicNoteIcon className="w-5 h-5" />
+            </span>
+            <p className="text-[13px] text-[var(--sn-text-muted)] truncate">
+              Nichts in Wiedergabe
+            </p>
           </div>
 
           <div
             aria-hidden="true"
-            className="hidden sm:flex flex-col items-center max-w-xl w-full lg:mx-auto flex-1 px-4 opacity-40"
+            className="flex items-center justify-center gap-5 text-[var(--sn-text-muted)] opacity-40"
           >
-            <div className="flex items-center gap-6 mb-1.5 text-[var(--sn-text-muted)]">
-              <SkipBackIcon className="w-5 h-5" />
-              <span className="w-9 h-9 rounded-full bg-[var(--sn-bg-interactive)] flex items-center justify-center">
-                <PlayIcon className="w-4 h-4 ml-0.5" />
-              </span>
-              <SkipForwardIcon className="w-5 h-5" />
-            </div>
-            <div className="w-full flex items-center gap-2.5">
-              <span className="text-[11px] sn-tabular text-[var(--sn-text-muted)] w-8 text-right">
-                00:00
-              </span>
-              <div className="flex-1 h-1 bg-[var(--sn-border-subtle)] rounded-full overflow-hidden" />
-              <span className="text-[11px] sn-tabular text-[var(--sn-text-muted)] w-8">
-                00:00
-              </span>
-            </div>
+            <SkipBackIcon className="w-5 h-5" />
+            <span className="w-9 h-9 rounded-full bg-[var(--sn-bg-interactive)] flex items-center justify-center">
+              <PlayIcon className="w-4 h-4 ml-0.5" />
+            </span>
+            <SkipForwardIcon className="w-5 h-5" />
           </div>
 
-          <div className="flex items-center justify-end gap-2 sm:w-1/3 lg:w-full shrink-0">
+          <div className="flex items-center justify-end">
             <button
               type="button"
               onClick={onOpenSignalPath}
-              className="inline-flex items-center gap-1.5 rounded-full border sn-hires-badge px-2.5 sm:px-3 py-1 sm:py-1.5 text-[10px] sm:text-[11px] font-bold uppercase tracking-wide cursor-pointer"
+              title="Wiedergabequalität"
+              className="inline-flex items-center h-7 px-2 rounded-md text-[11px] font-medium text-[var(--sn-text-muted)] hover:text-[var(--sn-text-primary)] hover:bg-[var(--sn-bg-hover)] transition-colors cursor-pointer"
             >
-              <WaveIcon className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">
-                {streamFormat === 'raw'
-                  ? 'Lossless bereit'
-                  : streamFormat === 'opus'
-                    ? 'Opus 512K'
-                    : `${streamFormat.toUpperCase()} 320K`}
-              </span>
-              <span className="sm:hidden">
-                {streamFormat === 'raw'
-                  ? 'Lossless'
+              {streamFormat === 'raw'
+                ? 'Original'
+                : streamFormat === 'opus'
+                  ? 'Opus'
                   : streamFormat.toUpperCase()}
-              </span>
             </button>
           </div>
         </>

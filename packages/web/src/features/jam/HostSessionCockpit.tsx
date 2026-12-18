@@ -11,7 +11,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { type PublicUserDto, sonoraApi } from '../../client.js';
 import {
-  MorphPlayPauseIcon,
+  PlayPauseIcon,
   TabPanelTransition,
 } from '../../components/MotionPrimitives.js';
 import {
@@ -728,7 +728,7 @@ export function HostSessionCockpit({
                       }}
                       className="col-span-4 sm:col-span-1 order-first sm:order-none min-h-[52px] rounded-2xl bg-[var(--sn-accent)] text-[var(--sn-accent-contrast)] text-xs font-extrabold shadow-md active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer transition"
                     >
-                      <MorphPlayPauseIcon
+                      <PlayPauseIcon
                         isPlaying={liveSession.isPlaying}
                         className="w-4 h-4"
                       />

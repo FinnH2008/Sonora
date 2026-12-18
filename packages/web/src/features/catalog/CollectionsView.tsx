@@ -7,10 +7,7 @@ import {
   type SonoraApiClient,
   sonoraApi,
 } from '../../client.js';
-import {
-  TabPanelTransition,
-  TiltCoverCard,
-} from '../../components/MotionPrimitives.js';
+import { TabPanelTransition } from '../../components/MotionPrimitives.js';
 import {
   ChevronDownIcon,
   ChevronLeftIcon,
@@ -511,13 +508,13 @@ export function CollectionsView(props: CollectionsViewProps) {
             className="sn-hero p-6 sm:p-8 flex flex-col sm:flex-row items-start sm:items-end gap-6 sm:gap-8"
             data-art-tint={tint}
           >
-            <TiltCoverCard className="w-44 h-44 sm:w-56 sm:h-56 rounded-2xl shadow-2xl shrink-0">
+            <div className="w-44 h-44 sm:w-56 sm:h-56 rounded-2xl shadow-2xl shrink-0">
               <CollectionCollage
                 title={collection.name}
                 coverUrls={detailCoverUrls}
                 className="w-full h-full rounded-2xl"
               />
-            </TiltCoverCard>
+            </div>
 
             <div className="space-y-3 flex-1 min-w-0">
               <div className="flex flex-wrap items-center gap-2">
@@ -874,9 +871,9 @@ export function CollectionsView(props: CollectionsViewProps) {
                       return (
                         <div
                           key={entry.item.id}
-                          className="sn-card-interactive sn-cover-card group"
+                          className="sn-card-lift sn-cover-card group"
                         >
-                          <TiltCoverCard className="sn-cover-frame w-full">
+                          <div className="sn-cover-frame w-full">
                             <button
                               type="button"
                               onClick={() => {
@@ -897,7 +894,7 @@ export function CollectionsView(props: CollectionsViewProps) {
                                 className="rounded-none"
                               />
                             </button>
-                          </TiltCoverCard>
+                          </div>
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
                               <p className="sn-text-primary text-sm font-medium truncate">
@@ -1294,7 +1291,7 @@ export function CollectionsView(props: CollectionsViewProps) {
               <div
                 key={col.id}
                 style={{ animationDelay: `${String(Math.min(idx, 8) * 30)}ms` }}
-                className={`sn-card-enter sn-card-interactive sn-cover-card group ${
+                className={`sn-card-enter sn-card-lift sn-cover-card group ${
                   idx >= 8 ? 'sn-deferred-card' : ''
                 }`}
               >
@@ -1305,13 +1302,13 @@ export function CollectionsView(props: CollectionsViewProps) {
                   }}
                   className="block w-full text-left cursor-pointer space-y-2.5"
                 >
-                  <TiltCoverCard className="sn-cover-frame w-full">
+                  <div className="sn-cover-frame w-full">
                     <CollectionCollage
                       title={col.name}
                       coverUrls={fallbackCollageUrls}
                       className="w-full h-full rounded-none transition-transform duration-500 ease-out group-hover:scale-[1.03]"
                     />
-                  </TiltCoverCard>
+                  </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <FolderIcon className="w-3.5 h-3.5 text-brand shrink-0" />

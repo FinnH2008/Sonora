@@ -21,13 +21,14 @@ export type TrackSwipeAction =
 export type DeviceThemePreference =
   'auto' | 'sonora' | 'devialet' | 'yamaha' | 'teufel';
 
-export type AccentMode = 'cover' | 'fixed';
-export type AccentColorId = 'rose' | 'amber' | 'cobalt' | 'emerald' | 'violet';
+export type AccentColorId =
+  'ember' | 'rose' | 'amber' | 'cobalt' | 'emerald' | 'violet';
+export type LogoVariant = 'rille' | 'welle' | 'pegel';
 
 export interface UiPrefs {
   theme: 'dark' | 'light';
-  accentMode: AccentMode;
   accentColor: AccentColorId;
+  logoVariant: LogoVariant;
   isSidebarCollapsed: boolean;
   adaptiveDeviceUi: boolean;
   deviceTheme: DeviceThemePreference;
@@ -44,8 +45,8 @@ export const DEFAULT_PLAYER_PREFS: PlayerPrefs = {
 
 export const DEFAULT_UI_PREFS: UiPrefs = {
   theme: 'dark',
-  accentMode: 'cover',
-  accentColor: 'rose',
+  accentColor: 'ember',
+  logoVariant: 'rille',
   isSidebarCollapsed: false,
   adaptiveDeviceUi: false,
   deviceTheme: 'auto',
@@ -65,12 +66,17 @@ function isTrackSwipeAction(value: unknown): value is TrackSwipeAction {
 
 function isAccentColorId(value: unknown): value is AccentColorId {
   return (
+    value === 'ember' ||
     value === 'rose' ||
     value === 'amber' ||
     value === 'cobalt' ||
     value === 'emerald' ||
     value === 'violet'
   );
+}
+
+export function isLogoVariant(value: unknown): value is LogoVariant {
+  return value === 'rille' || value === 'welle' || value === 'pegel';
 }
 
 function isDeviceThemePreference(
@@ -145,8 +151,8 @@ export function parsePlayerPrefs(record: Record<string, unknown>): PlayerPrefs {
 export function parseUiPrefs(record: Record<string, unknown>): UiPrefs {
   const {
     theme,
-    accentMode,
     accentColor,
+    logoVariant,
     isSidebarCollapsed,
     adaptiveDeviceUi,
     deviceTheme,
@@ -156,13 +162,12 @@ export function parseUiPrefs(record: Record<string, unknown>): UiPrefs {
   return {
     theme:
       theme === 'dark' || theme === 'light' ? theme : DEFAULT_UI_PREFS.theme,
-    accentMode:
-      accentMode === 'cover' || accentMode === 'fixed'
-        ? accentMode
-        : DEFAULT_UI_PREFS.accentMode,
     accentColor: isAccentColorId(accentColor)
       ? accentColor
       : DEFAULT_UI_PREFS.accentColor,
+    logoVariant: isLogoVariant(logoVariant)
+      ? logoVariant
+      : DEFAULT_UI_PREFS.logoVariant,
     isSidebarCollapsed:
       typeof isSidebarCollapsed === 'boolean'
         ? isSidebarCollapsed

@@ -252,13 +252,13 @@ describe('@sonora/web api client, design system & playback engine', () => {
       detailLabel: null,
     });
     expect(resolveStudioBreadcrumb('jam')).toEqual({
-      category: 'Live & Studio',
-      sectionLabel: 'Party & Remote',
+      category: 'Mehr',
+      sectionLabel: 'Party',
       detailLabel: null,
     });
     expect(resolveStudioBreadcrumb('remote')).toEqual({
-      category: 'Live & Studio',
-      sectionLabel: 'Party & Remote',
+      category: 'Mehr',
+      sectionLabel: 'Party',
       detailLabel: null,
     });
     expect(resolveStudioBreadcrumb('radio')).toEqual({
@@ -1114,7 +1114,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
     }
   });
 
-  it('keeps mobile TrackRow, MiniPlayer, and StudioTopbar Admin Studio navigation accessible and uncluttered', async () => {
+  it('keeps mobile TrackRow, MiniPlayer, and StudioTopbar admin navigation accessible and uncluttered', async () => {
     const { createElement } = await import('react');
     const { renderToStaticMarkup } = await import('react-dom/server');
     const { TrackRow } = await import('../design-system/components.js');
@@ -1166,7 +1166,6 @@ describe('@sonora/web api client, design system & playback engine', () => {
         volumePercent: 100,
         isMuted: false,
         streamFormat: 'raw',
-        artworkTint: 'amber',
         isCurrentStarred: false,
         activePresetId: 'off',
         activeCustomPresetName: null,
@@ -1189,7 +1188,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(miniHtml).toContain('sn-mini-player');
     expect(miniHtml).toContain('hidden lg:grid');
 
-    // StudioTopbar exposes Admin Studio inside the mobile profile menu (lg:hidden) for admins
+    // StudioTopbar exposes Verwaltung inside the mobile profile menu (lg:hidden) for admins
     const topbarAdminHtml = renderToStaticMarkup(
       createElement(StudioTopbar, {
         brandName: 'Sonora',
@@ -1203,8 +1202,6 @@ describe('@sonora/web api client, design system & playback engine', () => {
           updatedAt: '2026-01-01T00:00:00.000Z',
         },
         isAdmin: true,
-        isSidebarCollapsed: false,
-        activeNav: 'overview',
         breadcrumb: {
           category: 'Entdecken',
           sectionLabel: 'Start',
@@ -1216,7 +1213,6 @@ describe('@sonora/web api client, design system & playback engine', () => {
         onHistoryForward: () => {},
         onNavigate: () => {},
         onClearDetailSelection: () => {},
-        onOpenCommandPalette: () => {},
         onOpenShortcutsHelp: () => {},
         theme: 'dark',
         onToggleTheme: () => {},
@@ -1229,7 +1225,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
         onLogout: () => {},
       }),
     );
-    expect(topbarAdminHtml).toContain('Admin Studio');
+    expect(topbarAdminHtml).toContain('Verwaltung');
 
     const { ScanRunsSection } =
       await import('../features/admin/ScanRunsSection.js');
@@ -1454,7 +1450,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
     );
   });
 
-  it('renders floating iOS 26 Liquid Glass desktop StudioSidebar with frosted active lens, ⌘K trigger, and library stats footer', async () => {
+  it('renders a flat desktop StudioSidebar with search trigger, grouped navigation and a calm topbar', async () => {
     const { createElement } = await import('react');
     const { renderToStaticMarkup } = await import('react-dom/server');
     const { StudioSidebar, StudioTopbar } =
@@ -1472,7 +1468,6 @@ describe('@sonora/web api client, design system & playback engine', () => {
     const sidebarHtml = renderToStaticMarkup(
       createElement(StudioSidebar, {
         brandName: 'Sonora',
-        user: mockUser,
         isCollapsed: false,
         onToggleCollapse: () => {},
         activeNav: 'overview',
@@ -1494,28 +1489,22 @@ describe('@sonora/web api client, design system & playback engine', () => {
           },
         ],
         studioLiveNavItems: [],
-        tracksCount: 42,
-        albumsCount: 12,
-        artistsCount: 8,
       }),
     );
 
-    expect(sidebarHtml).toContain('rounded-[26px]');
-    expect(sidebarHtml).toContain('left-3 top-3 bottom-3');
-    expect(sidebarHtml).toContain('sn-sidebar-active-pill');
-    expect(sidebarHtml).toContain('text-brand font-semibold');
+    expect(sidebarHtml).toContain('sn-sidebar');
+    expect(sidebarHtml).toContain('aria-current="page"');
     expect(sidebarHtml).toContain('⌘K');
-    expect(sidebarHtml).toContain('Mediathek-Bestand');
+    expect(sidebarHtml).toContain('Mediathek');
     expect(sidebarHtml).not.toContain('Audio Studio');
-    expect(sidebarHtml).toContain('12 Alben');
+    expect(sidebarHtml).not.toContain('rounded-[26px]');
+    expect(sidebarHtml).not.toContain('backdrop-blur');
 
     const topbarHtml = renderToStaticMarkup(
       createElement(StudioTopbar, {
         brandName: 'Sonora',
         user: mockUser,
         isAdmin: true,
-        isSidebarCollapsed: false,
-        activeNav: 'overview',
         breadcrumb: {
           category: 'Entdecken',
           sectionLabel: 'Start',
@@ -1527,7 +1516,6 @@ describe('@sonora/web api client, design system & playback engine', () => {
         onHistoryForward: () => {},
         onNavigate: () => {},
         onClearDetailSelection: () => {},
-        onOpenCommandPalette: () => {},
         onOpenShortcutsHelp: () => {},
         theme: 'dark',
         onToggleTheme: () => {},
@@ -1540,9 +1528,9 @@ describe('@sonora/web api client, design system & playback engine', () => {
         onLogout: () => {},
       }),
     );
-    expect(topbarHtml).toContain('lg:left-[284px]');
+    expect(topbarHtml).toContain('sn-topbar');
     expect(topbarHtml).toContain('finn');
-    expect(topbarHtml).toContain('Abgleichen');
+    expect(topbarHtml).toContain('Mediathek abgleichen');
   });
 
   it('supports manual Studio-Design theme override without UPnP and renders LyricsPanel sync offset controls', async () => {
@@ -1689,7 +1677,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(rowHtml).toContain('data-track-row="true"');
   });
 
-  it('scopes hardware player stages with dark chassis attributes and exposes UPnP remote & account in mobile Mehr navigation', async () => {
+  it('scopes hardware player stages with dark chassis attributes and keeps secondary sections behind the mobile Mehr tab', async () => {
     const { createElement } = await import('react');
     const { renderToStaticMarkup } = await import('react-dom/server');
     const { HardwareBrandPlayerStage } =
@@ -1726,15 +1714,24 @@ describe('@sonora/web api client, design system & playback engine', () => {
 
     const mobileTabsHtml = renderToStaticMarkup(
       createElement(StudioMobileBottomTabs, {
-        activeNav: 'overview',
+        activeNav: 'upnp-remote',
         onNavigate: () => {},
-        isAdmin: true,
-        allMobileNavItems: [],
+        moreNavItems: [
+          {
+            id: 'upnp-remote',
+            label: 'Fernbedienung',
+            icon: () => createElement('span', null, 'icon'),
+          },
+        ],
       }),
     );
-    expect(mobileTabsHtml).toContain('Fernbedienung');
-    expect(mobileTabsHtml).toContain('Konto');
-    expect(mobileTabsHtml).toContain('Admin Studio');
+    // Five fixed tabs; secondary sections live behind "Mehr", which is
+    // highlighted while one of them is open.
+    for (const label of ['Start', 'Suche', 'Mediathek', 'Radio', 'Mehr']) {
+      expect(mobileTabsHtml).toContain(`<span>${label}</span>`);
+    }
+    expect(mobileTabsHtml).toContain('aria-expanded="false"');
+    expect(mobileTabsHtml).not.toContain('Fernbedienung');
   });
 
   it('encodes and parses Studio URL hashes safely and bumps cover URL cache versions', async () => {
@@ -1783,8 +1780,10 @@ describe('@sonora/web api client, design system & playback engine', () => {
 
     expect(css).toContain("[data-theme='dark']");
     expect(css).toContain("[data-theme='light'] ::-webkit-scrollbar-thumb");
-    expect(css).toContain("[data-theme='light'][data-art-tint='rose']");
-    expect(css).toContain("[data-theme='light'][data-device-theme='devialet']");
+    // Accent aliases must be re-declared per theme scope, otherwise the light
+    // shell would inherit the dark accent through --color-brand.
+    expect(css).toContain(':root,\n[data-theme] {');
+    expect(css).toContain('--color-brand: var(--sn-accent)');
     expect(css).toContain('select.sn-input');
     expect(css).toContain('appearance: none');
     expect(css).toContain('min-height: 2.75rem');
@@ -1793,13 +1792,22 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(css).toContain('.sn-dialog-surface');
     expect(css).toContain('.sn-settings-group');
 
-    expect(COLOR_TOKENS_SPEC[0]?.darkValue).toBe('#000000');
+    // Token spec and stylesheet stay in sync.
+    for (const token of COLOR_TOKENS_SPEC) {
+      expect(css).toContain(token.darkValue);
+      expect(css).toContain(token.lightValue);
+    }
+    expect(COLOR_TOKENS_SPEC[0]?.darkValue).toBe('#0e0e0d');
+
+    // Flat surfaces: no frosted glass, glow orbs or scroll-driven effects.
+    expect(css).not.toContain('backdrop-filter');
+    expect(css).not.toContain('.sn-orb');
+    expect(css).not.toContain('animation-timeline');
 
     const { createElement } = await import('react');
     const { renderToStaticMarkup } = await import('react-dom/server');
     const {
       CoverCardSkeleton,
-      EditorialHero,
       FormAlert,
       HeroSkeleton,
       SegmentedControl,
@@ -1884,18 +1892,6 @@ describe('@sonora/web api client, design system & playback engine', () => {
     );
     expect(alertHtml).toContain('role="alert"');
     expect(alertHtml).toContain('sn-badge-danger');
-
-    const heroHtml = renderToStaticMarkup(
-      createElement(EditorialHero, {
-        eyebrow: 'Studio Album',
-        title: 'Mitternacht',
-        artwork: createElement('div', null, 'Cover'),
-        actions: createElement('button', { type: 'button' }, 'Abspielen'),
-      }),
-    );
-    expect(heroHtml).toContain('Studio Album');
-    expect(heroHtml).toContain('Mitternacht');
-    expect(heroHtml).toContain('Abspielen');
 
     const listHeaderHtml = renderToStaticMarkup(
       createElement(TrackListHeader, { showAlbumColumn: true }),
@@ -1985,88 +1981,100 @@ describe('@sonora/web api client, design system & playback engine', () => {
   it('ships a reduced-motion-safe motion system', async () => {
     const { readFileSync } = await import('node:fs');
     const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
-    const motion = css.slice(css.indexOf('Motion System'));
+    const reduce = css.slice(
+      css.indexOf('@media (prefers-reduced-motion: reduce)'),
+    );
+    expect(reduce).toContain('animation-duration: 0.01ms !important');
+    expect(reduce).toContain('transform: none !important');
+    const motion = css.slice(css.indexOf('6. Bewegung'));
     expect(motion).toContain('@media (prefers-reduced-motion: no-preference)');
-    expect(motion).toContain('@keyframes sn-rise');
-    expect(motion).toContain('@keyframes sn-lens-blob');
-    expect(motion).toContain('.sn-cover::after');
-    expect(motion).toContain('animation-timeline: scroll(root block)');
+    expect(motion).toContain('@keyframes eq-play');
+    expect(motion).toContain('@keyframes sn-fade-in');
+    // Decorative motion of the previous design is gone.
+    for (const removed of [
+      'sn-rise',
+      'sn-lens-blob',
+      'sn-tilt',
+      'sn-stagger',
+    ]) {
+      expect(css).not.toContain(removed);
+    }
   });
 
-  it('resolves switchable cover/fixed accent tokens with accessible contrast', async () => {
+  it('resolves fixed accent presets with accessible contrast in both themes', async () => {
     const { readFileSync } = await import('node:fs');
     const { parseUiPrefs } = await import('../prefs.js');
-    const { ensureAccentContrast, relativeLuminance, resolveAccentVariables } =
-      await import('../design-system/accent.js');
+    const {
+      ACCENT_PRESETS,
+      ensureAccentContrast,
+      relativeLuminance,
+      resolveAccentVariables,
+    } = await import('../design-system/accent.js');
 
     const defaults = parseUiPrefs({});
-    expect(defaults.accentMode).toBe('cover');
-    expect(defaults.accentColor).toBe('rose');
-
-    const parsed = parseUiPrefs({
-      accentMode: 'fixed',
-      accentColor: 'cobalt',
-    });
-    expect(parsed.accentMode).toBe('fixed');
-    expect(parsed.accentColor).toBe('cobalt');
-
-    const fallback = parseUiPrefs({
-      accentMode: 'invalid',
-      accentColor: 'unknown',
-    });
-    expect(fallback.accentMode).toBe('cover');
-    expect(fallback.accentColor).toBe('rose');
+    expect(defaults.accentColor).toBe('ember');
+    expect(defaults.logoVariant).toBe('rille');
+    expect(parseUiPrefs({ accentColor: 'cobalt' }).accentColor).toBe('cobalt');
+    expect(parseUiPrefs({ accentColor: 'unknown' }).accentColor).toBe('ember');
+    expect(parseUiPrefs({ logoVariant: 'welle' }).logoVariant).toBe('welle');
+    expect(parseUiPrefs({ logoVariant: 'unknown' }).logoVariant).toBe('rille');
 
     const hexToRgb = (hex: string): [number, number, number] => [
       parseInt(hex.slice(1, 3), 16),
       parseInt(hex.slice(3, 5), 16),
       parseInt(hex.slice(5, 7), 16),
     ];
+    const ratio = (a: string, b: string) => {
+      const la = relativeLuminance(hexToRgb(a));
+      const lb = relativeLuminance(hexToRgb(b));
+      return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+    };
 
     const darkSafe = ensureAccentContrast('#111111', 'dark');
-    const darkLum = relativeLuminance(hexToRgb(darkSafe));
-    expect((darkLum + 0.05) / 0.05).toBeGreaterThanOrEqual(4.5);
-
+    expect(ratio(darkSafe, '#000000')).toBeGreaterThanOrEqual(4.5);
     const lightSafe = ensureAccentContrast('#ffffcc', 'light');
-    const lightLum = relativeLuminance(hexToRgb(lightSafe));
-    expect(1.05 / (lightLum + 0.05)).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(lightSafe, '#ffffff')).toBeGreaterThanOrEqual(4.5);
 
-    const coverVars = resolveAccentVariables({
-      mode: 'cover',
-      colorId: 'cobalt',
-      coverHex: '#10b981',
-      theme: 'dark',
-    });
-    expect(coverVars?.['--sn-user-accent']).toBe('#10b981');
-
-    const idleFallbackVars = resolveAccentVariables({
-      mode: 'cover',
-      colorId: 'cobalt',
-      coverHex: null,
-      theme: 'dark',
-    });
-    expect(idleFallbackVars?.['--sn-user-accent']).toBe('#3b82f6');
-
-    const fixedVars = resolveAccentVariables({
-      mode: 'fixed',
-      colorId: 'amber',
-      coverHex: '#10b981',
-      theme: 'dark',
-    });
-    expect(fixedVars?.['--sn-user-accent']).toBe('#f59e0b');
+    for (const preset of ACCENT_PRESETS) {
+      for (const theme of ['dark', 'light'] as const) {
+        const vars = resolveAccentVariables({ colorId: preset.id, theme });
+        expect(vars).not.toBeNull();
+        const accent = vars?.['--sn-user-accent'] ?? '';
+        const onAccent = vars?.['--sn-user-accent-contrast'] ?? '';
+        // Text on an accent-filled button stays readable (large/bold text).
+        expect(ratio(accent, onAccent)).toBeGreaterThanOrEqual(3);
+      }
+    }
+    expect(
+      resolveAccentVariables({ colorId: 'amber', theme: 'dark' })?.[
+        '--sn-user-accent'
+      ],
+    ).toBe('#e2a336');
 
     const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
-    expect(css).toContain('var(--sn-user-accent, #fa243c)');
-    expect(css).toContain('@property --color-brand');
+    expect(css).toContain('var(--sn-user-accent, #f26b3a)');
+    expect(css).toContain('var(--sn-user-accent, #c2410c)');
+    expect(css).not.toContain('@property --color-brand');
   });
 
-  it('renders geometric editorial covers, morphing transport icons, and 3D tilt glare cards', async () => {
+  it('renders calm initials covers and a plain play/pause icon', async () => {
     const { readFileSync } = await import('node:fs');
     const { createElement } = await import('react');
     const { renderToStaticMarkup } = await import('react-dom/server');
-    const { Cover } = await import('../design-system/components.js');
-    const { MorphPlayPauseIcon, TiltCoverCard } =
-      await import('../components/MotionPrimitives.js');
+    const {
+      Cover,
+      computeCoverInitials,
+      computeTitleHash,
+      FALLBACK_COVER_COLORS,
+    } = await import('../design-system/components.js');
+    const { PlayPauseIcon } = await import('../components/MotionPrimitives.js');
+
+    expect(computeCoverInitials('Low Orbit II')).toBe('LO');
+    expect(computeCoverInitials('mitternacht')).toBe('M');
+    expect(computeCoverInitials('— Live —')).toBe('L');
+    expect(computeTitleHash('Mitternacht')).toBe(
+      computeTitleHash('Mitternacht'),
+    );
 
     const coverHtml = renderToStaticMarkup(
       createElement(Cover, {
@@ -2076,35 +2084,54 @@ describe('@sonora/web api client, design system & playback engine', () => {
       }),
     );
     expect(coverHtml).toContain('sn-cover-fallback');
+    expect(coverHtml).toContain('>M<');
     expect(coverHtml).not.toContain('<radialGradient');
+    expect(
+      FALLBACK_COVER_COLORS.some((color) => coverHtml.includes(color)),
+    ).toBe(true);
 
     const playHtml = renderToStaticMarkup(
-      createElement(MorphPlayPauseIcon, { isPlaying: false }),
+      createElement(PlayPauseIcon, { isPlaying: false }),
     );
     const pauseHtml = renderToStaticMarkup(
-      createElement(MorphPlayPauseIcon, { isPlaying: true }),
+      createElement(PlayPauseIcon, { isPlaying: true }),
     );
     expect(playHtml).toContain('<svg');
     expect(pauseHtml).toContain('<svg');
     expect(playHtml).not.toEqual(pauseHtml);
 
-    const tiltHtml = renderToStaticMarkup(
-      createElement(TiltCoverCard, {
-        children: createElement('span', null, 'Sleeve'),
-      }),
-    );
-    expect(tiltHtml).toContain('sn-tilt-card');
-    expect(tiltHtml).toContain('sn-tilt-glint');
-    expect(tiltHtml).toContain('Sleeve');
-
     const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
-    expect(css).toContain('.sn-tilt-card');
     expect(css).toContain('.sn-heart-burst');
     expect(css).toContain('.sn-mini-enter');
     expect(css).toContain('.eq-bar-4');
   });
 
-  it('keeps bottom tab lens glide calm and wires TabPanelTransition and theme-safe RadioView badges', async () => {
+  it('renders the three switchable logo variants as self-contained SVG', async () => {
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { BrandLogo, LOGO_VARIANTS, logoDataUrl, renderLogoSvgMarkup } =
+      await import('../components/BrandLogo.js');
+
+    expect(LOGO_VARIANTS.map((v) => v.id)).toEqual(['rille', 'welle', 'pegel']);
+    const markups = LOGO_VARIANTS.map((v) => renderLogoSvgMarkup(v.id));
+    expect(new Set(markups).size).toBe(3);
+    for (const markup of markups) {
+      expect(markup.startsWith('<svg')).toBe(true);
+      expect(markup).toContain('xmlns="http://www.w3.org/2000/svg"');
+      // No external references (CDN, fonts, images).
+      expect(markup).not.toMatch(/https?:\/\/(?!www\.w3\.org)/);
+      expect(markup).not.toContain('<script');
+    }
+    expect(logoDataUrl('welle').startsWith('data:image/svg+xml')).toBe(true);
+
+    const html = renderToStaticMarkup(
+      createElement(BrandLogo, { variant: 'pegel', className: 'w-7 h-7' }),
+    );
+    expect(html).toContain('<img');
+    expect(html).toContain('data:image/svg+xml');
+  });
+
+  it('wires TabPanelTransition, flat tabs/filter pills and theme-safe RadioView badges', async () => {
     const { readFileSync } = await import('node:fs');
     const { createElement } = await import('react');
     const { renderToStaticMarkup } = await import('react-dom/server');
@@ -2122,18 +2149,16 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(panelHtml).toContain('Inhalt');
 
     const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
-    const motion = css.slice(css.indexOf('Motion System'));
-    expect(motion).toContain('transform 0.3s cubic-bezier(0.22, 1, 0.36, 1)');
-    expect(motion).not.toContain('0.7s var(--sn-spring)');
-    expect(motion).toContain('@keyframes sn-bar-rise');
-    expect(motion).toContain('.sn-card-lift');
+    expect(css).toContain(".sn-tab[aria-selected='true']");
+    expect(css).toContain('@keyframes sn-bar-rise');
+    expect(css).toContain('.sn-card-lift');
+    expect(css).not.toContain('sn-tab-lens');
 
     const radioSource = readFileSync(
       new URL('../features/radio/RadioView.tsx', import.meta.url),
       'utf8',
     );
     expect(radioSource).toContain('sn-badge-warning');
-    expect(radioSource).toContain('sn-badge-success');
     expect(radioSource).not.toContain('text-amber-200');
     expect(css).toContain(
       "[data-theme='light'] .sn-filter-pill.sn-filter-pill--active",
@@ -2177,7 +2202,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(albumsSrc).toContain('sn-filter-pill--active');
 
     for (const src of [artistsSrc, collectionsSrc]) {
-      expect(src).toContain('TiltCoverCard');
+      expect(src).not.toContain('TiltCoverCard');
       expect(src).toContain('TabPanelTransition');
       expect(src).not.toContain('Math.random() - 0.5');
     }
@@ -2272,8 +2297,9 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(guestSrc).not.toContain('hover:text-white');
     expect(guestSrc).not.toContain('border-white/10');
     expect(guestSrc).toContain('TabPanelTransition');
-    expect(guestSrc).toContain('MorphPlayPauseIcon');
-    expect(guestSrc).toContain('sn-liquid-glass');
+    expect(guestSrc).toContain('PlayPauseIcon');
+    expect(guestSrc).not.toContain('MorphPlayPauseIcon');
+    expect(guestSrc).not.toContain('sn-liquid-glass');
 
     for (const src of [cockpitSrc, lobbySrc, authSrc]) {
       expect(src).not.toContain('hover:sn-text-primary');

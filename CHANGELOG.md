@@ -8,6 +8,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **Neues Design System v3 „Plattenladen“ und überarbeiteter App-Rahmen (`@sonora/web`)**:
+  - Flache, warme Neutraltöne (`#0e0e0d` / `#f7f6f3`) mit einer einzigen Akzentfarbe (Orange, wählbar aus sechs festen Tönen) ersetzen das bisherige Glas-Design; entfernt wurden Frosted Glass, Farbkugeln, Neigungs-/Glanzkarten, gestaffelte Einblendungen, scroll-gesteuerte Effekte, Eyebrow-Kicker und die cover-abhängige Akzentfarbe.
+  - Gemeinsame Maße (`--sn-sidebar-w`, `--sn-topbar-h`, `--sn-tabbar-h`, `--sn-mini-h`, `--sn-player-h`) für alle festen Leisten: Der mobile Mini-Player überdeckt die Tab-Leiste nicht mehr, die Desktop-Player-Leiste verdeckt keinen Inhalt mehr.
+  - Neue Seitenleiste (Suchfeld-Schaltfläche, Gruppen Mediathek/Mehr), ruhige obere Leiste mit Profilmenü (Akzentfarbe, Logo, Tastenkürzel), mobile Tab-Leiste mit fünf festen Tabs und „Mehr“-Menü, schlichter Mini-Player mit Ruhezustand „Nichts in Wiedergabe“.
+  - Ersatz-Cover ohne Bild zeigen ein gedecktes Farbfeld mit Initialen statt zufälliger Formen und doppeltem Titeltext.
+  - Drei wählbare Logo-Varianten (Rille, Welle, Pegel) als eingebettetes SVG, umschaltbar im Profilmenü und unter „Konto & Zugänge“; die Wahl setzt auch das Favicon.
+  - Bereichsnamen vereinheitlicht („Party“, „Fernbedienung“, „Konto & Zugänge“, „Verwaltung“); `design.md` und `docs/architecture/design-system.md` ohne Bezug auf fremde Marken neu geschrieben.
+
 ### Added
 
 - **iOS 26 Liquid Glass Ultra UI & Adaptive UPnP Hardware Fullscreen Profiles (`@sonora/web`, `@sonora/server`)**:

@@ -1,27 +1,27 @@
 # Sonora PWA Design System (`@sonora/web`)
 
-## 1. Visual Philosophy & Anti-Slop Principles
+## 1. Visual Philosophy
 
-Sonora's web interface is engineered as an **Apple-Music-inspired hi-fi audio workbench with pro studio features**:
+The web UI follows Design System v3 ("Plattenladen", see [`/design.md`](../../design.md)). It deliberately imitates no existing product or brand.
 
-- **60–30–10 Surface Hierarchy**:
-  - **60% Canvas (`--sn-bg-canvas`)**: Deep obsidian (`#09090b`) in Dark Mode and alabaster (`#f5f5f7`) in Light Mode.
-  - **30% Structural & Liquid Glass Surfaces (`--sn-bg-surface`, `--sn-bg-elevated`, `--sn-bg-glass`)**: Hairline-bordered containers (`1px solid var(--sn-border-subtle)`), frosted glass bars (`sn-apple-glass`), and interactive controls.
-  - **10% Studio Crimson Accent (`--sn-accent`) & Album-Art Ambient Tint (`--sn-art-tint`)**: Apple Music crimson (`#fa243c` dark / `#d70015` light) paired with a low-chroma tint pulled from the active album sleeve.
-- **Zero External Font Requests**: Uses native system font stacks (`--font-sans`, `--font-mono`) with `font-variant-numeric: tabular-nums` enforced on all track numbers, durations, bitrates, and scrubbers.
-- **Typography Scale (`v2`)**: `.sn-title-lg` (34px/700), `.sn-title` (22px/700), `.sn-headline` (17px/600), `.sn-body` (15px), `.sn-caption` (12px), and `.sn-eyebrow` (11px uppercase crimson).
-- **Surface & Quality Primitives**: `.sn-hero` (spotlight stage with artwork tint), `.sn-cover-card` (hover-elevated artwork tile), `.sn-carousel` (horizontal snap row), `.sn-ambient-orb-primary` / `.sn-ambient-orb-secondary` (zero-filter radial ambient orbs tinted dynamically via `--sn-mesh-1..3`), and `.sn-chip` / `.sn-chip--accent` (compact quality & DSP pills such as `FLAC · 96 kHz`).
+- **Flat, warm neutrals**: canvas `#0e0e0d` (dark) / `#f7f6f3` (light), surfaces separated by hairline borders, shadows only on floating layers (menus, dialogs, player bar). No frosted glass, glow orbs, tilt cards, staggered entrances or scroll-driven effects.
+- **One accent**: orange `#f26b3a` / `#c2410c` for playback, active state and focus only. Users can pick one of six fixed accents (`design-system/accent.ts`); the accent never follows the cover art.
+- **Zero external font requests**: native system font stack with `tabular-nums` on durations, track numbers and bitrates.
+- **Typography**: `.sn-title-lg` (28px/700, 24px on mobile), `.sn-title` (20px/650), list titles 14px/500, captions 12–13px. No uppercase letter-spaced kickers ("eyebrows") and no decorative monospace.
+- **Shell geometry**: `--sn-sidebar-w`, `--sn-topbar-h`, `--sn-tabbar-h`, `--sn-mini-h` and `--sn-player-h` drive every fixed bar and the content padding, so the mobile mini player sits above the tab bar and the desktop player bar never covers content.
 
 ---
 
 ## 2. WCAG 2.1 AA Contrast Matrix
 
-| Token                 | Role                                   | Dark Value (`#09090b`) | Dark Contrast    | Light Value (`#f5f5f7`) | Light Contrast   |
-| --------------------- | -------------------------------------- | ---------------------- | ---------------- | ----------------------- | ---------------- |
-| `--sn-text-primary`   | Track titles, headings, active labels  | `#f5f5f7`              | **17.4:1** (AAA) | `#1d1d1f`               | **16.8:1** (AAA) |
-| `--sn-text-secondary` | Artist & album names, tabs             | `#a1a1aa`              | **7.6:1** (AAA)  | `#515154`               | **7.5:1** (AAA)  |
-| `--sn-text-muted`     | Durations, codecs, secondary hints     | `#7e7e87`              | **4.8:1** (AA)   | `#6e6e73`               | **4.8:1** (AA)   |
-| `--sn-accent`         | Play CTA, scrubber thumb, active track | `#fa243c`              | **5.4:1** (AA)   | `#d70015`               | **5.3:1** (AA)   |
+Ratios against `--sn-bg-canvas` of the respective theme; mirrored in `design-system/theme.ts` (`COLOR_TOKENS_SPEC`) and checked against `index.css` by a test.
+
+| Token                 | Role                                  | Dark      | Dark Contrast    | Light     | Light Contrast   |
+| --------------------- | ------------------------------------- | --------- | ---------------- | --------- | ---------------- |
+| `--sn-text-primary`   | Track titles, headings, active labels | `#f4f2ee` | **17.3:1** (AAA) | `#1c1b19` | **15.9:1** (AAA) |
+| `--sn-text-secondary` | Artist & album names, navigation      | `#b9b5ad` | **9.5:1** (AAA)  | `#4d4a45` | **8.2:1** (AAA)  |
+| `--sn-text-muted`     | Durations, codecs, secondary hints    | `#8e8a82` | **5.6:1** (AA)   | `#6b6760` | **5.2:1** (AA)   |
+| `--sn-accent`         | Play CTA, scrubber fill, active state | `#f26b3a` | **6.4:1** (AA)   | `#c2410c` | **4.8:1** (AA)   |
 
 ---
 
@@ -31,8 +31,8 @@ Sonora's web interface is engineered as an **Apple-Music-inspired hi-fi audio wo
 2. **`IconButton`**: Enforces accessible minimum hit targets (`44px × 44px` on coarse pointers), mandatory `label` (`aria-label`), and `aria-pressed` state.
 3. **`Input`**: Accessible `<label>` binding via `useId()`, optional right action slot, and `role="alert"` error message binding.
 4. **`Slider`**: Seek and volume range input with `44px` touch hit area on coarse pointers, keyboard arrow/Home/End support, `aria-valuetext` spoken progress, and tabular-numeral leading/trailing labels.
-5. **`Tabs`**: Segmented `role="tablist"` / `role="tab"` control with `ArrowLeft`, `ArrowRight`, `Home`, and `End` keyboard navigation.
-6. **`Cover` & Canvas Palette Extraction (`features/player/cover-colors.ts`)**: Aspect-locked `1:1` album sleeve (`sm`, `md`, `lg`, `xl`) with deterministic SVG vinyl/sleeve fallback paired with a bounded 48-entry LRU `16×16` canvas color extractor (`--sn-mesh-1..3`, `--sn-art-tint`, `--sn-art-border`).
+5. **`Tabs`**: Underline `role="tablist"` / `role="tab"` control with `ArrowLeft`, `ArrowRight`, `Home`, and `End` keyboard navigation.
+6. **`Cover`**: Aspect-locked `1:1` album sleeve (`sm`, `md`, `lg`, `xl`, `fill`). Without artwork it renders a calm SVG fallback: one of eight muted colours (`FALLBACK_COVER_COLORS`, chosen by title hash), a small record-ring motif and up to two initials (`computeCoverInitials`).
 7. **`List`, `TrackRow`, `TrackActionSheet` & `MetadataEditSheet`**: Unified media list row with `tabular-nums` track number, cover thumbnail, unboxed metadata, favorite toggle, queue action, and a single shared `···` bottom/modal action sheet (`TrackActionSheet`) covering play, queue, playlist/collection (`Sammlungen`) assignment, track radio, similar songs, rating, original download (`?download=1`), PWA offline audio caching (`sonora-offline-audio-v1`), `:ro`-safe admin metadata overlay editing (`MetadataEditSheet` with per-field lock toggles), and album/artist navigation.
 8. **`WaveformSeekbar`, `EffectsStudioPanel` (10-Band EQ + 12 Studio FX) & `SignalPathPopover`**: Interactive 64-bin RMS/peak envelope waveform scrubber (`WaveformSeekbar`), 10-band parametric EQ (`32 Hz–16 kHz` + 10 built-in EQ presets) chained with 12 Studio FX profiles (`EffectsStudioPanel`), ReplayGain loudness mode selector (`Aus`/`Titel`/`Album`), and playback speed control (`0.5×–2.0×`).
 9. **`Sheet` & `ConfirmDialog`**: Accessible modal dialogs (`role="dialog"` / `role="alertdialog"`, `aria-modal="true"`) with focus trap, focus restoration, Escape dismissal, and backdrop click guards.
@@ -40,11 +40,12 @@ Sonora's web interface is engineered as an **Apple-Music-inspired hi-fi audio wo
 11. **`CommandPalette` (`⌘K` / `Strg+K`) & `ShortcutsHelpDialog` (`?`)**: Keyboard-navigable overlays (`role="dialog"`, `aria-modal="true"`) with focus management that cleanly layer above `FullscreenPlayer` (`z-[80]` / `z-[85]` vs `z-[70]`) without dismissing underlying modals on `Escape`.
 12. **`ToastProvider` & `useToast`**: Non-intrusive `aria-live="polite"` notifications stacked at `z-[90]` with explicit dismiss button.
 13. **`Skeleton`**: Calm luminance shimmer placeholders (`row`, `cover`, `title`, `line`) that respect `prefers-reduced-motion: reduce`.
-14. **Unified Navigation (`StudioSidebar` & `StudioMobileBottomTabs`)**: Consolidates live listening and remote control into a single **Party & Remote** destination (zero duplicate navigation paths) alongside **Sammlungen** (`CollectionsView`), **Discovery Hubs**, **Sonic Journey**, and **M3U/M3U8 Import & Export**.
+14. **Navigation (`StudioSidebar` & `StudioMobileBottomTabs`)**: Desktop sidebar with search trigger (`⌘K`) and the groups Start/Suche/Radio · Mediathek · Mehr (Party, Fernbedienung, Verwaltung); on mobile five fixed tabs (Start, Suche, Mediathek, Radio, Mehr) where „Mehr“ opens a menu with the secondary sections.
+15. **`BrandLogo`** (`components/BrandLogo.tsx`): three self-contained SVG logo variants (`rille`, `welle`, `pegel`), switchable in the profile menu and in „Konto & Zugänge“; the choice also sets the favicon.
 
 ## 4. Brand & Foreground Tokens
 
-The brand colour and text hierarchy live cleanly in CSS tokens (`packages/web/src/index.css`): `brand`, `brand-hover`, `brand-light`, `brand-strong`, `brand-soft`, `brand-border`, alongside semantic surface/text tokens (`--sn-text-primary`, `--sn-text-secondary`, `--sn-text-muted`, `--sn-border-subtle`, `--sn-border-strong`). Views should use `var(--sn-text-primary)` (never hard-coded `text-white` outside guaranteed dark/crimson surfaces) so both Dark Mode and Light Mode preserve full contrast. Artwork tints (`--sn-mesh-*`, `--sn-art-tint`) derive dynamically from the active cover image or deterministic fallback hash.
+The brand colour and text hierarchy live cleanly in CSS tokens (`packages/web/src/index.css`): `brand`, `brand-hover`, `brand-light`, `brand-strong`, `brand-soft`, `brand-border`, alongside semantic surface/text tokens (`--sn-text-primary`, `--sn-text-secondary`, `--sn-text-muted`, `--sn-border-subtle`, `--sn-border-strong`). Views should use `var(--sn-text-primary)` (never hard-coded `text-white` outside guaranteed dark surfaces) so both Dark Mode and Light Mode preserve full contrast. The accent aliases (`--color-brand`, `--sn-accent-primary`, `--sn-focus-ring`) are re-declared in every `[data-theme]` scope.
 
 ## 5. State Components
 
@@ -60,6 +61,6 @@ Views should use these instead of ad-hoc `<p>` blocks so that loading, empty and
 
 - A global `:focus-visible` outline covers every `button`, `a`, `select`, `summary`, checkbox, `role="tab"` and `role="button"`.
 - Stacked modal overlays (`CommandPalette`, `ShortcutsHelpDialog`, `SignalPathPopover`, `ConfirmDialog`) guard `FullscreenPlayer`'s `Escape` and `Tab` listeners so dismissing a foreground overlay never unexpectedly closes the underlying player.
-- On coarse pointers (phones, tablets) buttons, tabs and selects have a minimum height of 44 px (`2.75rem`).
+- On coarse pointers (phones, tablets) buttons, icon buttons, filter chips and selects have a minimum height of 44 px (`2.75rem`); text inputs use 16 px type so iOS does not zoom.
 - All animations respect `prefers-reduced-motion: reduce`.
 - UI copy is German throughout; `data-testid` attributes stay stable.

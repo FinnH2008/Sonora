@@ -1,7 +1,7 @@
 import { BUILT_IN_AUDIO_PRESETS } from '@sonora/core';
 import { useEffect, useRef, useState } from 'react';
 import { sonoraApi } from '../../client.js';
-import { MorphPlayPauseIcon } from '../../components/MotionPrimitives.js';
+import { PlayPauseIcon } from '../../components/MotionPrimitives.js';
 import {
   QrCodeIcon,
   RefreshIcon,
@@ -182,10 +182,7 @@ function LocalStudioDirectDeck() {
           aria-label={player.isPlaying ? 'Pause' : 'Wiedergeben'}
           className="col-span-4 sm:col-span-1 order-first sm:order-none min-h-[48px] rounded-2xl bg-[var(--sn-accent)] text-[var(--sn-accent-contrast)] text-xs font-extrabold shadow-md active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer transition"
         >
-          <MorphPlayPauseIcon
-            isPlaying={player.isPlaying}
-            className="w-4 h-4"
-          />
+          <PlayPauseIcon isPlaying={player.isPlaying} className="w-4 h-4" />
           <span>{player.isPlaying ? 'Pause' : 'Wiedergeben'}</span>
         </button>
         <button

@@ -420,7 +420,7 @@ export function UpnpCastDrawer({
           max={100}
           value={muted ? 0 : volume}
           onChange={(e) => handleVolumeSliderChange(Number(e.target.value))}
-          className="sn-glass-range flex-1 cursor-pointer touch-none"
+          className="sn-range flex-1 cursor-pointer touch-none"
           style={{ accentColor: activeTheme.accent }}
         />
         <span

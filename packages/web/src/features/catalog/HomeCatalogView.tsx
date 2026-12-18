@@ -2,10 +2,7 @@ import type { Track } from '@sonora/core';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { sonoraApi } from '../../client.js';
-import {
-  MorphPlayPauseIcon,
-  TiltCoverCard,
-} from '../../components/MotionPrimitives.js';
+import { PlayPauseIcon } from '../../components/MotionPrimitives.js';
 import {
   FolderIcon,
   PauseIcon,
@@ -523,7 +520,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                 }}
                 className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[var(--sn-accent)] hover:bg-[var(--sn-accent-hover)] text-[var(--sn-accent-contrast)] flex items-center justify-center shadow-lg hover:scale-105 active:scale-95 transition-all cursor-pointer"
               >
-                <MorphPlayPauseIcon
+                <PlayPauseIcon
                   isPlaying={isHeroPlaying}
                   className="w-6 h-6"
                   playOffsetClassName="ml-0.5"
@@ -708,9 +705,9 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                   style={{
                     animationDelay: `${String(Math.min(albumIdx, 8) * 30)}ms`,
                   }}
-                  className="sn-card-enter sn-card-interactive sn-cover-card group"
+                  className="sn-card-enter sn-card-lift sn-cover-card group"
                 >
-                  <TiltCoverCard className="sn-cover-frame w-full bg-studio-elevated">
+                  <div className="sn-cover-frame w-full bg-studio-elevated">
                     <button
                       type="button"
                       onClick={() => {
@@ -748,7 +745,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                     >
                       <PlayIcon className="w-4 h-4 ml-0.5" />
                     </button>
-                  </TiltCoverCard>
+                  </div>
                   <button
                     type="button"
                     onClick={() => {
@@ -792,7 +789,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                     }
                   }}
                   data-art-tint={tint}
-                  className="sn-surface-tinted sn-card-interactive p-5 text-left flex flex-col justify-between gap-4 cursor-pointer disabled:opacity-50"
+                  className="sn-surface-tinted sn-card-lift p-5 text-left flex flex-col justify-between gap-4 cursor-pointer disabled:opacity-50"
                 >
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
@@ -881,9 +878,9 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                   onClick={() => {
                     player.playTrackList(forgottenGems, idx, metaByTrackId);
                   }}
-                  className="sn-card-interactive sn-cover-card group text-left cursor-pointer"
+                  className="sn-card-lift sn-cover-card group text-left cursor-pointer"
                 >
-                  <TiltCoverCard className="sn-cover-frame w-full bg-studio-elevated">
+                  <div className="sn-cover-frame w-full bg-studio-elevated">
                     <Cover
                       title={gem.title}
                       subtitle={meta?.artistCredit}
@@ -902,7 +899,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                     >
                       <PlayIcon className="w-4 h-4 ml-0.5" />
                     </span>
-                  </TiltCoverCard>
+                  </div>
                   <div className="min-w-0">
                     <h3 className="sn-text-primary font-medium text-[14px] leading-snug truncate">
                       {gem.title}

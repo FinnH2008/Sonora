@@ -341,7 +341,7 @@ export function YamahaReceiverRemote({
                 onCommand({ command: 'volume', volume: nextVal });
               }
             }}
-            className="sn-glass-range w-full max-w-[12rem] cursor-pointer touch-none"
+            className="sn-range w-full max-w-[12rem] cursor-pointer touch-none"
             style={{ accentColor: '#38bdf8' }}
           />
           <div className="flex items-center gap-2">

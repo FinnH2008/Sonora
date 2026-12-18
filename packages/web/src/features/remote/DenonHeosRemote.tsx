@@ -306,7 +306,7 @@ export function DenonHeosRemote({
                 onCommand({ command: 'volume', volume: nextVal });
               }
             }}
-            className="sn-glass-range flex-1 cursor-pointer touch-none"
+            className="sn-range flex-1 cursor-pointer touch-none"
             style={{ accentColor: theme.accent }}
           />
           <span

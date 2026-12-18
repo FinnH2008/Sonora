@@ -10,7 +10,7 @@ Project: **Sonora**, an open-source (`AGPL-3.0-only`), self-hosted, multi-user a
 - **`@sonora/scanner`**: Non-blocking filesystem walker (`setImmediate` yields), symlink/path-traversal protection (`realpathSync`), `music-metadata`, `ffmpeg` cover resizing, 24-D background audio analysis (`analyzer-worker`), and synthetic CC0 WAV fixtures (`writeSyntheticAudioFile`).
 - **`@sonora/subsonic`**: Pure OpenSubsonic (`v1.16.1`) XML/JSON serializer and domain mappers (`apiKeyAuthentication` + Argon2id password auth; never store reversible passwords or accept legacy MD5 `t+s`).
 - **`@sonora/server`**: Fastify 5 HTTP server, Argon2id/SHA-256 auth, HTTP `206` Range streaming, `ffmpeg` on-the-fly transcoding & effect rendering with bounded concurrency/LRU caches, Jam/Party SSE engine, and static serving of `@sonora/web` (`packages/web/dist`).
-- **`@sonora/web`**: React 19 + Vite + TanStack Query mobile-first PWA (Vite root `packages/web`, static assets in `packages/web/public`), Design System v2 (`design.md`, `docs/architecture/design-system.md`), Web Audio DSP with iOS PWA background fallback (`docs/pwa-limits.md`).
+- **`@sonora/web`**: React 19 + Vite + TanStack Query mobile-first PWA (Vite root `packages/web`, static assets in `packages/web/public`), Design System v3 (`design.md`, `docs/architecture/design-system.md`), Web Audio DSP with iOS PWA background fallback (`docs/pwa-limits.md`).
 - **Delivery**: Multi-stage Docker image (`node:22-bookworm-slim` + `ffmpeg`, non-root `node` user) storing SQLite/caches in `/data` and mounting master music libraries read-only (`:ro`) at `/music`.
 
 ## Working Rules

@@ -20,7 +20,7 @@ import {
   useState,
 } from 'react';
 import { sonoraApi } from '../../client.js';
-import { MorphPlayPauseIcon } from '../../components/MotionPrimitives.js';
+import { PlayPauseIcon } from '../../components/MotionPrimitives.js';
 import {
   clampElasticOffset,
   resolveSwipeAxis,
@@ -655,7 +655,7 @@ export function FullscreenPlayer({
             type="button"
             aria-label="Vollbild minimieren"
             onClick={onClose}
-            className="sn-topbar-dock inline-flex items-center justify-center sm:gap-1.5 min-h-10 min-w-10 sm:px-3.5 sm:py-2 rounded-full hover:bg-[var(--sn-bg-interactive)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 active:scale-95 text-xs font-semibold text-[var(--sn-text-primary)] transition-all cursor-pointer shrink-0"
+            className="sn-surface-interactive inline-flex items-center justify-center sm:gap-1.5 min-h-10 min-w-10 sm:px-3.5 sm:py-2 rounded-full hover:bg-[var(--sn-bg-interactive)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 active:scale-95 text-xs font-semibold text-[var(--sn-text-primary)] transition-all cursor-pointer shrink-0"
           >
             <ChevronDownIcon className="w-5 h-5 text-[var(--sn-text-primary)]" />
             <span className="hidden sm:inline">Minimieren</span>
@@ -688,7 +688,7 @@ export function FullscreenPlayer({
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11px] font-semibold tracking-wide transition-all cursor-pointer shrink-0 ${
                 isHiResPlaying
                   ? 'sn-hires-active sn-hires-badge--active'
-                  : 'sn-topbar-dock text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
+                  : 'sn-surface-interactive text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
               }`}
             >
               <WaveIcon
@@ -765,7 +765,7 @@ export function FullscreenPlayer({
               onClick={onTogglePlayPause}
               className="min-h-10 min-w-10 rounded-full bg-[var(--sn-text-primary)] text-[var(--sn-bg-canvas)] flex items-center justify-center shadow cursor-pointer"
             >
-              <MorphPlayPauseIcon
+              <PlayPauseIcon
                 isPlaying={isPlaying}
                 className="w-4 h-4"
                 playOffsetClassName="ml-0.5"
@@ -1095,7 +1095,7 @@ export function FullscreenPlayer({
                   className={`min-h-11 min-w-11 rounded-full transition shrink-0 flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-focus-ring)] ${
                     isCurrentStarred
                       ? 'bg-brand text-[var(--sn-accent-contrast)] shadow-lg shadow-brand/30'
-                      : 'sn-topbar-dock text-[var(--sn-text-muted)] hover:text-[var(--sn-text-primary)]'
+                      : 'sn-surface-interactive text-[var(--sn-text-muted)] hover:text-[var(--sn-text-primary)]'
                   }`}
                 >
                   <HeartIcon
@@ -1145,7 +1145,7 @@ export function FullscreenPlayer({
                       })}
                   className="w-16 h-16 rounded-full bg-[var(--sn-text-primary)] text-[var(--sn-bg-canvas)] transition-colors flex items-center justify-center shadow-2xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-focus-ring)]"
                 >
-                  <MorphPlayPauseIcon
+                  <PlayPauseIcon
                     isPlaying={isPlaying}
                     className="w-7 h-7"
                     playOffsetClassName="ml-0.5"

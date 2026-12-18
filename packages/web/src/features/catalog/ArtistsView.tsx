@@ -11,10 +11,7 @@ import {
   MetadataEditorModal,
   type MetadataEditorTarget,
 } from '../../components/MetadataEditorModal.js';
-import {
-  TabPanelTransition,
-  TiltCoverCard,
-} from '../../components/MotionPrimitives.js';
+import { TabPanelTransition } from '../../components/MotionPrimitives.js';
 import {
   ChevronLeftIcon,
   EditIcon,
@@ -520,9 +517,9 @@ export function ArtistsView(
                       onClick={() => {
                         props.onSelectAlbum(al.id);
                       }}
-                      className="sn-card-interactive sn-cover-card group text-left cursor-pointer"
+                      className="sn-card-lift sn-cover-card group text-left cursor-pointer"
                     >
-                      <TiltCoverCard className="sn-cover-frame w-full">
+                      <div className="sn-cover-frame w-full">
                         <Cover
                           title={displayAlbumTitle}
                           subtitle={displayName}
@@ -535,7 +532,7 @@ export function ArtistsView(
                           size="fill"
                           className="rounded-none transition-transform duration-500 group-hover:scale-[1.03]"
                         />
-                      </TiltCoverCard>
+                      </div>
                       <div className="min-w-0">
                         <p className="sn-text-primary truncate text-[14px] font-medium">
                           {displayAlbumTitle}
@@ -565,7 +562,7 @@ export function ArtistsView(
                       onClick={() => {
                         props.onSelectArtist(item.artist.id);
                       }}
-                      className="sn-card-interactive sn-card-lift sn-cover-card sn-cover-card--round group items-center text-center cursor-pointer"
+                      className="sn-card-lift sn-card-lift sn-cover-card sn-cover-card--round group items-center text-center cursor-pointer"
                     >
                       <div className="sn-cover-frame w-full max-w-[7rem] sm:max-w-[8rem] aspect-square">
                         <Cover
@@ -823,7 +820,7 @@ export function ArtistsView(
                   onClick={() => {
                     props.onSelectArtist(artist.id);
                   }}
-                  className={`sn-card-enter sn-card-interactive sn-card-lift sn-cover-card sn-cover-card--round group items-center text-center cursor-pointer ${
+                  className={`sn-card-enter sn-card-lift sn-card-lift sn-cover-card sn-cover-card--round group items-center text-center cursor-pointer ${
                     idx >= 8 ? 'sn-deferred-card' : ''
                   }`}
                 >

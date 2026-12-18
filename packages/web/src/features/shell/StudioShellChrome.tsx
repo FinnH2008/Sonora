@@ -1,26 +1,23 @@
 import type { LibraryPublicSummary } from '@sonora/core';
-import { AnimatePresence, motion } from 'motion/react';
-import {
-  type ReactNode,
-  type RefObject,
-  useEffect,
-  useRef,
-  useState,
-} from 'react';
+import { type ReactNode, type RefObject, useEffect, useState } from 'react';
 import type { StudioBreadcrumbInfo, StudioNavSection } from '../../App.js';
 import type { PublicUserDto } from '../../client.js';
 import {
-  ChevronDownIcon,
+  BrandLogo,
+  LOGO_VARIANTS,
+  useLogoVariant,
+} from '../../components/BrandLogo.js';
+import {
   ChevronLeftIcon,
   ChevronRightIcon,
-  CloseIcon,
-  KeyboardIcon,
+  DiscIcon,
+  HomeIcon,
   MoonIcon,
   MoreHorizontalIcon,
+  RadioIcon,
   RefreshIcon,
   SearchIcon,
   SunIcon,
-  UserIcon,
 } from '../../components/StudioIcons.js';
 import { ACCENT_PRESETS } from '../../design-system/accent.js';
 import type { ThemeMode } from '../../design-system/theme.js';
@@ -30,13 +27,14 @@ export interface StudioNavDescriptor {
   id: StudioNavSection;
   label: string;
   badge?: string | undefined;
-  isAccentBadge?: boolean | undefined;
-  icon: (active: boolean) => ReactNode;
+  icon: () => ReactNode;
 }
 
+/* ==========================================================================
+   Seitenleiste (Desktop)
+   ========================================================================== */
 export interface StudioSidebarProps {
   brandName: string;
-  user?: PublicUserDto | undefined;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
   activeNav: StudioNavSection;
@@ -45,14 +43,10 @@ export interface StudioSidebarProps {
   discoverNavItems: readonly StudioNavDescriptor[];
   libraryNavItems: readonly StudioNavDescriptor[];
   studioLiveNavItems: readonly StudioNavDescriptor[];
-  tracksCount: number;
-  albumsCount: number;
-  artistsCount: number;
 }
 
 export function StudioSidebar({
   brandName,
-  user: _user,
   isCollapsed,
   onToggleCollapse,
   activeNav,
@@ -61,13 +55,11 @@ export function StudioSidebar({
   discoverNavItems,
   libraryNavItems,
   studioLiveNavItems,
-  tracksCount,
-  albumsCount,
-  artistsCount,
 }: StudioSidebarProps) {
-  function renderSidebarNavButton(item: StudioNavDescriptor) {
-    const isActive = activeNav === item.id;
+  const logoVariant = useLogoVariant();
 
+  function renderNavButton(item: StudioNavDescriptor) {
+    const isActive = activeNav === item.id;
     return (
       <button
         key={item.id}
@@ -78,236 +70,122 @@ export function StudioSidebar({
         onClick={() => {
           onNavigate(item.id);
         }}
-        className={`sn-nav-item relative w-full flex items-center ${
-          isCollapsed
-            ? 'justify-center px-2 py-2.5'
-            : 'justify-between px-3 py-2.5'
-        } rounded-[14px] text-[13px] cursor-pointer group select-none ${
+        className={`sn-nav-item w-full flex items-center gap-3 rounded-md text-[13px] cursor-pointer ${
+          isCollapsed ? 'justify-center h-10' : 'h-9 px-2.5'
+        } ${
           isActive
-            ? 'text-brand font-semibold'
-            : 'text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] hover:bg-white/[0.06] font-medium'
+            ? 'font-semibold'
+            : 'text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] hover:bg-[var(--sn-bg-hover)] font-medium'
         }`}
       >
-        {isActive ? (
-          <motion.span
-            layoutId="sn-sidebar-active-pill"
-            aria-hidden="true"
-            className="sn-sidebar-active-pill pointer-events-none absolute inset-0 rounded-[14px]"
-            transition={{
-              type: 'spring',
-              stiffness: 380,
-              damping: 32,
-              mass: 0.8,
-            }}
-          />
-        ) : null}
-
-        <span
-          className={`relative z-10 flex items-center ${
-            isCollapsed ? 'justify-center' : 'gap-3 min-w-0'
-          }`}
-        >
-          {item.icon(isActive)}
-          {!isCollapsed ? (
-            <span className="truncate tracking-[-0.01em]">{item.label}</span>
-          ) : null}
-        </span>
-
-        {!isCollapsed && item.badge ? (
-          <span
-            className={`relative z-10 sn-tabular shrink-0 ${
-              item.isAccentBadge
-                ? 'rounded-md px-1.5 py-0.5 text-[10px] font-bold bg-brand/15 text-brand'
-                : `text-[11px] ${
-                    isActive
-                      ? 'text-brand/85 font-semibold'
-                      : 'text-studio-muted'
-                  }`
-            }`}
-          >
-            {item.badge}
-          </span>
+        {item.icon()}
+        {!isCollapsed ? (
+          <>
+            <span className="flex-1 truncate text-left">{item.label}</span>
+            {item.badge ? (
+              <span className="sn-tabular text-[11px] font-normal text-[var(--sn-text-muted)]">
+                {item.badge}
+              </span>
+            ) : null}
+          </>
         ) : null}
       </button>
     );
   }
 
+  function renderGroup(
+    label: string | null,
+    items: readonly StudioNavDescriptor[],
+  ) {
+    if (items.length === 0) return null;
+    return (
+      <div className="space-y-0.5">
+        {label && !isCollapsed ? (
+          <p className="px-2.5 pt-4 pb-1 text-[11px] font-semibold text-[var(--sn-text-muted)]">
+            {label}
+          </p>
+        ) : label ? (
+          <div className="mx-2 my-2 border-t border-[var(--sn-border)]" />
+        ) : null}
+        {items.map(renderNavButton)}
+      </div>
+    );
+  }
+
   return (
-    <motion.aside
-      aria-label="Studio-Seitenleiste"
-      initial={false}
-      animate={{ width: isCollapsed ? 76 : 256 }}
-      transition={{
-        duration: 0.24,
-        ease: [0.22, 1, 0.36, 1],
-      }}
-      className="sn-sidebar-luxury fixed left-3 top-3 bottom-3 z-40 hidden lg:flex flex-col justify-between rounded-[26px] py-4 px-3 select-none overflow-y-auto overflow-x-hidden"
-    >
-      <div className="space-y-4">
-        <div
-          className={`flex items-center ${
-            isCollapsed ? 'justify-center' : 'justify-between gap-2 px-1'
-          } pt-0.5`}
+    <aside aria-label="Seitenleiste" className="sn-sidebar px-2.5 py-3">
+      <div
+        className={`flex items-center h-10 mb-2 ${
+          isCollapsed ? 'justify-center' : 'justify-between pl-1'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => {
+            onNavigate('overview');
+          }}
+          title={brandName}
+          className="flex items-center gap-2.5 min-w-0 cursor-pointer"
         >
+          <BrandLogo
+            variant={logoVariant}
+            className="w-7 h-7"
+            title={`${brandName} Logo`}
+          />
+          {!isCollapsed ? (
+            <span className="font-semibold text-[15px] tracking-tight truncate">
+              {brandName}
+            </span>
+          ) : null}
+        </button>
+        {!isCollapsed ? (
           <button
             type="button"
-            onClick={() => {
-              onNavigate('overview');
-            }}
-            title={brandName}
-            className="group flex items-center gap-2.5 py-1 cursor-pointer text-left min-w-0"
+            onClick={onToggleCollapse}
+            aria-label="Seitenleiste einklappen"
+            title="Seitenleiste einklappen (⌘B)"
+            className="sn-icon-btn sn-icon-btn-ghost"
           >
-            <div className="relative isolate shrink-0">
-              <img
-                src="/sonora-logo.png"
-                alt={`${brandName} Logo`}
-                className="w-8 h-8 rounded-[10px] object-cover shadow-md border border-[var(--sn-border-strong)] transition-transform duration-300 group-hover:scale-105 group-active:scale-95 shrink-0"
-              />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute -inset-0.5 rounded-[12px] bg-gradient-to-tr from-brand/30 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 -z-10 blur-[2px]"
-              />
-            </div>
-            {!isCollapsed ? (
-              <div className="min-w-0">
-                <span className="block font-bold text-[15px] leading-tight tracking-tight text-[var(--sn-text-primary)] truncate">
-                  {brandName}
-                </span>
-              </div>
-            ) : null}
+            <ChevronLeftIcon className="w-4 h-4" />
           </button>
-
-          {!isCollapsed ? (
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={onOpenCommandPalette}
-                aria-label="Befehlspalette öffnen (⌘K)"
-                title="Schnellsuche, Klangprofile & Befehle (⌘K)"
-                className="inline-flex min-h-8 items-center gap-1 px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-[var(--sn-border-subtle)] text-[10px] font-mono font-semibold text-studio-muted hover:text-[var(--sn-text-primary)] active:scale-95 transition-all cursor-pointer"
-              >
-                <SearchIcon className="w-3 h-3 text-studio-muted" />
-                <span>⌘K</span>
-              </button>
-              <button
-                type="button"
-                onClick={onToggleCollapse}
-                aria-label="Seitenleiste einklappen"
-                title="Seitenleiste einklappen (⌘B)"
-                className="min-h-8 min-w-8 inline-flex items-center justify-center rounded-lg text-studio-muted hover:text-[var(--sn-text-primary)] hover:bg-white/[0.07] active:scale-95 transition-all cursor-pointer shrink-0"
-              >
-                <svg
-                  className="w-4 h-4"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth="2"
-                    d="M11 19l-7-7 7-7m8 14l-7-7 7-7"
-                  />
-                </svg>
-              </button>
-            </div>
-          ) : null}
-        </div>
-
-        {isCollapsed ? (
-          <div className="flex flex-col items-center gap-1.5">
-            <button
-              type="button"
-              onClick={onOpenCommandPalette}
-              aria-label="Befehlspalette öffnen (⌘K)"
-              title="Schnellsuche & Befehle (⌘K)"
-              className="min-h-9 min-w-9 inline-flex items-center justify-center rounded-xl bg-white/[0.05] hover:bg-white/[0.11] border border-[var(--sn-border-subtle)] text-studio-muted hover:text-[var(--sn-text-primary)] active:scale-95 transition-all cursor-pointer"
-            >
-              <SearchIcon className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={onToggleCollapse}
-              aria-label="Seitenleiste ausklappen"
-              title="Seitenleiste ausklappen (⌘B)"
-              className="min-h-9 min-w-9 inline-flex items-center justify-center rounded-lg text-studio-muted hover:text-[var(--sn-text-primary)] hover:bg-white/[0.07] active:scale-95 transition-all cursor-pointer"
-            >
-              <svg
-                className="w-4 h-4"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="2"
-                  d="M13 5l7 7-7 7M5 5l7 7-7 7"
-                />
-              </svg>
-            </button>
-          </div>
         ) : null}
-
-        <nav className="space-y-4 pt-1" aria-label="Hauptbereiche">
-          <div className="space-y-0.5">
-            {!isCollapsed ? (
-              <div className="pb-1 px-3 flex items-center justify-between">
-                <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-studio-muted/70">
-                  Entdecken
-                </span>
-              </div>
-            ) : null}
-            {discoverNavItems.map(renderSidebarNavButton)}
-          </div>
-
-          <div className="space-y-0.5">
-            {!isCollapsed ? (
-              <div className="pt-1 pb-1 px-3 flex items-center justify-between">
-                <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-studio-muted/70">
-                  Mediathek
-                </span>
-              </div>
-            ) : (
-              <div className="mx-3 my-2 border-t border-[var(--sn-border-subtle)]" />
-            )}
-            {libraryNavItems.map(renderSidebarNavButton)}
-          </div>
-
-          <div className="space-y-0.5">
-            {!isCollapsed ? (
-              <div className="pt-1 pb-1 px-3">
-                <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-studio-muted/70">
-                  Live &amp; Studio
-                </span>
-              </div>
-            ) : (
-              <div className="mx-3 my-2 border-t border-[var(--sn-border-subtle)]" />
-            )}
-            {studioLiveNavItems.map(renderSidebarNavButton)}
-          </div>
-        </nav>
       </div>
 
-      {!isCollapsed ? (
-        <div className="pt-3 mt-3 border-t border-[var(--sn-border-subtle)]">
-          <div className="rounded-[18px] bg-[var(--sn-bg-grouped)] border border-[var(--sn-border-subtle)] p-2.5">
-            <p className="text-[11px] font-semibold text-[var(--sn-text-primary)] truncate">
-              Mediathek-Bestand
-            </p>
-            <p className="sn-tabular text-[10px] text-studio-muted truncate">
-              {String(albumsCount)} Alben · {String(artistsCount)} Künstler ·{' '}
-              {String(tracksCount)} Titel
-            </p>
-          </div>
-        </div>
-      ) : null}
-    </motion.aside>
+      {isCollapsed ? (
+        <button
+          type="button"
+          onClick={onToggleCollapse}
+          aria-label="Seitenleiste ausklappen"
+          title="Seitenleiste ausklappen (⌘B)"
+          className="sn-icon-btn sn-icon-btn-ghost mx-auto mb-2"
+        >
+          <ChevronRightIcon className="w-4 h-4" />
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={onOpenCommandPalette}
+          aria-label="Befehle und Schnellsuche öffnen (⌘K)"
+          className="mb-1 w-full h-9 flex items-center gap-2 rounded-md border border-[var(--sn-border-strong)] px-2.5 text-[13px] text-[var(--sn-text-muted)] hover:text-[var(--sn-text-primary)] hover:border-[var(--sn-text-muted)] transition-colors cursor-pointer"
+        >
+          <SearchIcon className="w-4 h-4" />
+          <span className="flex-1 text-left">Suchen …</span>
+          <kbd className="text-[11px] font-sans">⌘K</kbd>
+        </button>
+      )}
+
+      <nav aria-label="Hauptbereiche" className="flex-1 pt-1">
+        {renderGroup(null, discoverNavItems)}
+        {renderGroup('Mediathek', libraryNavItems)}
+        {renderGroup('Mehr', studioLiveNavItems)}
+      </nav>
+    </aside>
   );
 }
 
+/* ==========================================================================
+   Kopfzeile
+   ========================================================================== */
 export interface LiveIngestStatusPillInfo {
   running: boolean;
   scanRunning: boolean;
@@ -321,8 +199,6 @@ export interface StudioTopbarProps {
   brandName: string;
   user: PublicUserDto;
   isAdmin: boolean;
-  isSidebarCollapsed: boolean;
-  activeNav: StudioNavSection;
   breadcrumb: StudioBreadcrumbInfo;
   historyIdx: number;
   historyLength: number;
@@ -330,7 +206,6 @@ export interface StudioTopbarProps {
   onHistoryForward: () => void;
   onNavigate: (next: StudioNavSection) => void;
   onClearDetailSelection: () => void;
-  onOpenCommandPalette: () => void;
   onOpenShortcutsHelp: () => void;
   theme: ThemeMode;
   onToggleTheme: () => void;
@@ -344,12 +219,13 @@ export interface StudioTopbarProps {
   onLogout: () => void;
 }
 
+const MENU_ITEM_CLASS =
+  'w-full flex items-center justify-between gap-3 px-3 h-9 rounded-md text-[13px] text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] hover:bg-[var(--sn-bg-hover)] transition-colors cursor-pointer';
+
 export function StudioTopbar({
   brandName,
   user,
   isAdmin,
-  isSidebarCollapsed,
-  activeNav,
   breadcrumb,
   historyIdx,
   historyLength,
@@ -357,7 +233,6 @@ export function StudioTopbar({
   onHistoryForward,
   onNavigate,
   onClearDetailSelection,
-  onOpenCommandPalette,
   onOpenShortcutsHelp,
   theme,
   onToggleTheme,
@@ -370,10 +245,11 @@ export function StudioTopbar({
   ingestStatus,
   onLogout,
 }: StudioTopbarProps) {
-  const [accentPrefs, setAccentPrefs] = useState(() => loadUiPrefs());
+  const logoVariant = useLogoVariant();
+  const [uiPrefs, setUiPrefs] = useState(() => loadUiPrefs());
   useEffect(() => {
     const sync = () => {
-      setAccentPrefs(loadUiPrefs());
+      setUiPrefs(loadUiPrefs());
     };
     window.addEventListener('sonora:ui-prefs-changed', sync);
     return () => {
@@ -397,129 +273,99 @@ export function StudioTopbar({
 
   return (
     <header
-      className={`sn-topbar-luxury fixed top-0 left-0 ${
-        isSidebarCollapsed ? 'lg:left-[100px]' : 'lg:left-[284px]'
-      } right-0 ${
-        profileMenuOpen ? 'z-[55]' : 'z-30'
-      } px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-3 transition-[left] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]`}
+      className={`sn-topbar px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3 ${
+        profileMenuOpen ? 'z-[55]' : ''
+      }`}
     >
-      <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+      <div className="flex items-center gap-2 min-w-0">
         <button
           type="button"
           onClick={() => {
             onNavigate('overview');
           }}
-          className="lg:hidden flex items-center gap-2 cursor-pointer shrink-0 max-w-[10.5rem]"
+          className="lg:hidden flex items-center gap-2 cursor-pointer shrink-0"
         >
-          <img
-            src="/sonora-logo.png"
-            alt={`${brandName} Logo`}
-            className="w-7 h-7 rounded-[10px] object-cover shadow-sm border border-[var(--sn-border-strong)] shrink-0"
+          <BrandLogo
+            variant={logoVariant}
+            className="w-7 h-7"
+            title={`${brandName} Logo`}
           />
-          <span className="font-bold text-sm tracking-tight text-[var(--sn-text-primary)] truncate">
+          <span className="font-semibold text-[15px] tracking-tight">
             {brandName}
           </span>
         </button>
 
-        <div className="hidden sm:inline-flex items-center rounded-full bg-white/[0.045] border border-[var(--sn-border-subtle)] p-0.5 shrink-0">
+        <div className="hidden lg:flex items-center gap-0.5 shrink-0">
           <button
             type="button"
             onClick={onHistoryBack}
             disabled={historyIdx <= 0}
-            aria-label="Zurück navigieren"
+            aria-label="Zurück"
             title="Zurück"
-            className="min-h-8 min-w-8 inline-flex items-center justify-center rounded-full text-studio-muted hover:text-[var(--sn-text-primary)] hover:bg-white/[0.08] active:scale-92 disabled:opacity-30 transition-all cursor-pointer"
+            className="sn-icon-btn sn-icon-btn-ghost"
           >
-            <ChevronLeftIcon className="w-3.5 h-3.5" />
+            <ChevronLeftIcon className="w-4 h-4" />
           </button>
-          <span
-            aria-hidden="true"
-            className="w-px h-3.5 bg-[var(--sn-border-subtle)] mx-0.5"
-          />
           <button
             type="button"
             onClick={onHistoryForward}
             disabled={historyIdx >= historyLength - 1}
-            aria-label="Vorwärts navigieren"
+            aria-label="Vorwärts"
             title="Vorwärts"
-            className="min-h-8 min-w-8 inline-flex items-center justify-center rounded-full text-studio-muted hover:text-[var(--sn-text-primary)] hover:bg-white/[0.08] active:scale-92 disabled:opacity-30 transition-all cursor-pointer"
+            className="sn-icon-btn sn-icon-btn-ghost"
           >
-            <ChevronRightIcon className="w-3.5 h-3.5" />
+            <ChevronRightIcon className="w-4 h-4" />
           </button>
         </div>
 
         <nav
           aria-label="Aktueller Bereich"
-          className="hidden md:flex items-center gap-1.5 min-w-0 text-xs"
+          className="hidden lg:flex items-center gap-1.5 min-w-0 text-[13px] ml-1"
         >
-          <span className="text-studio-muted/85 font-medium shrink-0">
-            {breadcrumb.category}
-          </span>
-          <span aria-hidden="true" className="text-studio-muted/55">
-            /
-          </span>
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={`${activeNav}-${breadcrumb.detailLabel ?? ''}`}
-              initial={{ opacity: 0, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.12, ease: [0.22, 1, 0.36, 1] }}
-              className="flex items-center gap-1.5 min-w-0"
-            >
-              {breadcrumb.detailLabel ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={onClearDetailSelection}
-                    className="font-medium text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] transition-colors cursor-pointer shrink-0"
-                  >
-                    {breadcrumb.sectionLabel}
-                  </button>
-                  <span aria-hidden="true" className="text-studio-muted/55">
-                    /
-                  </span>
-                  <span className="font-semibold text-[var(--sn-text-primary)] truncate max-w-[14rem]">
-                    {breadcrumb.detailLabel}
-                  </span>
-                </>
-              ) : (
-                <span className="font-semibold text-[var(--sn-text-primary)] truncate">
-                  {breadcrumb.sectionLabel}
-                </span>
-              )}
-            </motion.div>
-          </AnimatePresence>
+          {breadcrumb.detailLabel ? (
+            <>
+              <button
+                type="button"
+                onClick={onClearDetailSelection}
+                className="text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] transition-colors cursor-pointer shrink-0"
+              >
+                {breadcrumb.sectionLabel}
+              </button>
+              <span aria-hidden="true" className="text-[var(--sn-text-muted)]">
+                /
+              </span>
+              <span className="font-medium truncate max-w-[20rem]">
+                {breadcrumb.detailLabel}
+              </span>
+            </>
+          ) : (
+            <span className="font-medium truncate">
+              {breadcrumb.sectionLabel}
+            </span>
+          )}
         </nav>
       </div>
 
-      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto">
+      <div className="flex items-center gap-1 shrink-0 ml-auto">
         {isIngestActive && ingestStatus ? (
-          <div
+          <span
             role="status"
             aria-live="polite"
             title={
               ingestStatus.currentTrackTitle
                 ? `Aktuell: ${ingestStatus.currentTrackTitle}`
-                : 'Hintergrund-Synchronisierung & Metadaten-Anreicherung aktiv'
+                : 'Mediathek wird eingelesen'
             }
-            className="inline-flex items-center gap-1.5 rounded-full border border-brand/35 bg-brand/10 px-2 sm:px-2.5 py-1 text-[10px] sm:text-[11px] font-semibold text-brand sn-tabular"
+            className="hidden sm:inline-flex items-center gap-1.5 mr-1 text-xs text-[var(--sn-text-muted)] sn-tabular"
           >
             <span
               aria-hidden="true"
-              className="h-1.5 w-1.5 rounded-full bg-brand animate-pulse"
+              className="h-1.5 w-1.5 rounded-full bg-[var(--sn-accent)]"
             />
-            <span>
-              {ingestStatus.running || ingestStatus.discoveredCount > 0 ? (
-                <>
-                  <span className="hidden sm:inline">Metadaten: </span>
-                  {`${String(ingestStatus.enrichedCount)}/${String(ingestTotal)}`}
-                </>
-              ) : (
-                'Scan…'
-              )}
-            </span>
-          </div>
+            {ingestStatus.running || ingestStatus.discoveredCount > 0
+              ? `Einlesen ${String(ingestStatus.enrichedCount)}/${String(ingestTotal)}`
+              : 'Scan läuft …'}
+          </span>
         ) : null}
 
         {isAdmin ? (
@@ -527,38 +373,17 @@ export function StudioTopbar({
             type="button"
             disabled={isSyncingLibrary}
             onClick={onQuickSync}
-            aria-label="Mediathek inkrementell abgleichen"
-            title="Neue oder geänderte Audiodateien inkrementell im Hintergrund einlesen"
-            className="inline-flex items-center gap-1.5 min-h-8 sm:min-h-9 px-2.5 sm:px-3 py-1.5 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-[var(--sn-border-subtle)] text-xs text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] transition cursor-pointer disabled:opacity-50"
+            aria-label="Mediathek abgleichen"
+            title="Neue oder geänderte Dateien einlesen"
+            className="sn-icon-btn sn-icon-btn-ghost"
           >
             <RefreshIcon
-              className={`w-3.5 h-3.5 text-brand ${
+              className={`w-4 h-4 ${
                 isSyncingLibrary || isIngestActive ? 'animate-spin' : ''
               }`}
             />
-            <span className="hidden sm:inline text-[11px] font-medium">
-              Abgleichen
-            </span>
           </button>
         ) : null}
-
-        <button
-          type="button"
-          onClick={onOpenCommandPalette}
-          aria-label="Befehlspalette öffnen (⌘K)"
-          title="Befehlspalette öffnen (⌘K)"
-          className={`${
-            isSidebarCollapsed ? 'inline-flex' : 'inline-flex lg:hidden'
-          } items-center gap-2 min-h-8 sm:min-h-9 px-2.5 sm:px-3 py-1.5 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-[var(--sn-border-subtle)] text-xs text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] transition cursor-pointer`}
-        >
-          <SearchIcon className="w-3.5 h-3.5 text-brand" />
-          <span className="hidden md:inline text-[11px] font-medium">
-            Befehle
-          </span>
-          <kbd className="hidden sm:inline text-[9px] font-mono text-studio-muted bg-white/[0.06] px-1 py-0.5 rounded">
-            ⌘K
-          </kbd>
-        </button>
 
         <button
           type="button"
@@ -568,157 +393,93 @@ export function StudioTopbar({
               ? 'Zum hellen Design wechseln'
               : 'Zum dunklen Design wechseln'
           }
-          title={
-            theme === 'dark' ? 'Helles Studio-Design' : 'Dunkles Studio-Design'
-          }
-          className="hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-full bg-white/[0.05] hover:bg-white/[0.1] active:scale-95 border border-[var(--sn-border-subtle)] text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] transition cursor-pointer"
+          title={theme === 'dark' ? 'Hell' : 'Dunkel'}
+          className="sn-icon-btn sn-icon-btn-ghost hidden sm:inline-flex"
         >
           {theme === 'dark' ? (
-            <SunIcon className="w-4 h-4 text-amber-300" />
+            <SunIcon className="w-4 h-4" />
           ) : (
-            <MoonIcon className="w-4 h-4 text-indigo-600" />
+            <MoonIcon className="w-4 h-4" />
           )}
         </button>
 
-        <div ref={profileMenuRef} className="relative">
+        <div ref={profileMenuRef} className="relative ml-1">
           <button
             type="button"
-            aria-label="Profilmenü & Einstellungen öffnen"
+            aria-label="Profil und Einstellungen"
+            aria-haspopup="menu"
             aria-expanded={profileMenuOpen}
             onClick={onToggleProfileMenu}
-            title={`Profil & Einstellungen (${user.username})`}
-            className="flex items-center gap-1.5 sm:gap-2 min-h-9 pl-1.5 pr-2 sm:pr-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] active:scale-95 border border-[var(--sn-border-subtle)] transition-all duration-200 cursor-pointer"
+            title={user.username}
+            className="w-8 h-8 rounded-full bg-[var(--sn-bg-interactive)] border border-[var(--sn-border-strong)] text-[11px] font-semibold flex items-center justify-center cursor-pointer hover:border-[var(--sn-text-muted)] transition-colors"
           >
-            <span className="w-6 h-6 rounded-full bg-[var(--sn-accent)] text-[var(--sn-accent-contrast)] font-semibold text-[11px] flex items-center justify-center shadow-sm">
-              {userInitials}
-            </span>
-            <span className="hidden sm:inline text-xs font-medium text-[var(--sn-text-primary)]">
-              {user.username}
-            </span>
-            <ChevronDownIcon
-              className={`w-3.5 h-3.5 text-studio-muted transition-transform duration-200 ${
-                profileMenuOpen
-                  ? 'rotate-180 text-[var(--sn-text-primary)]'
-                  : ''
-              }`}
-            />
+            {userInitials}
           </button>
 
-          <AnimatePresence>
-            {profileMenuOpen ? (
-              <motion.div
-                role="menu"
-                aria-label="Einstellungen und Profilmenü"
-                initial={{ opacity: 0, y: -8, scale: 0.96 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -6, scale: 0.96 }}
-                transition={{
-                  type: 'spring',
-                  stiffness: 420,
-                  damping: 30,
-                  mass: 0.7,
+          {profileMenuOpen ? (
+            <div
+              role="menu"
+              aria-label="Profil und Einstellungen"
+              className="sn-dialog-surface sn-dialog-enter absolute right-0 top-11 w-72 rounded-lg p-1.5 z-50"
+            >
+              <div className="px-3 py-2 mb-1 border-b border-[var(--sn-border)]">
+                <p className="font-semibold text-[13px] truncate">
+                  {user.username}
+                </p>
+                <p className="text-xs text-[var(--sn-text-muted)]">
+                  {user.roleName === 'admin' ? 'Administrator' : 'Mitglied'}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onNavigate('account');
                 }}
-                className="sn-dialog-surface absolute right-0 top-12 w-64 rounded-2xl p-1.5 z-50 text-[13px] origin-top-right"
+                className={MENU_ITEM_CLASS}
               >
-                <div className="px-3 py-2 border-b border-[var(--sn-border-subtle)] mb-1">
-                  <p className="font-semibold text-[var(--sn-text-primary)] truncate">
-                    {user.username}
-                  </p>
-                  <p className="text-[11px] text-studio-muted truncate">
-                    {user.roleName === 'admin' ? 'Administrator' : 'Mitglied'}
-                  </p>
-                </div>
-
-                {isAdmin ? (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      onNavigate('admin');
-                    }}
-                    className="lg:hidden sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] hover:bg-white/[0.08] transition cursor-pointer"
-                  >
-                    <span>Admin Studio</span>
-                  </button>
-                ) : null}
-
+                Konto & Zugänge
+              </button>
+              {isAdmin ? (
                 <button
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    onNavigate('account');
+                    onNavigate('admin');
                   }}
-                  className="sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] hover:bg-white/[0.08] transition cursor-pointer"
+                  className={`${MENU_ITEM_CLASS} lg:hidden`}
                 >
-                  <span>Konto &amp; API-Schlüssel</span>
+                  Verwaltung
                 </button>
+              ) : null}
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onCloseProfileMenu();
+                  onToggleTheme();
+                }}
+                className={`${MENU_ITEM_CLASS} sm:hidden`}
+              >
+                <span>Darstellung</span>
+                <span className="text-xs text-[var(--sn-text-muted)]">
+                  {theme === 'dark' ? 'Dunkel' : 'Hell'}
+                </span>
+              </button>
 
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    onCloseProfileMenu();
-                    onToggleTheme();
-                  }}
-                  className="sm:hidden sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] hover:bg-white/[0.08] transition cursor-pointer"
-                >
-                  <span>Darstellung</span>
-                  <span className="text-[11px] text-studio-muted">
-                    {theme === 'dark' ? 'Hell' : 'Dunkel'}
-                  </span>
-                </button>
-
-                <div className="px-3 py-2 space-y-2 border-y border-[var(--sn-border-subtle)] my-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-[var(--sn-text-secondary)]">
-                      Akzent
-                    </span>
-                    <div
-                      role="radiogroup"
-                      aria-label="Akzentmodus"
-                      className="inline-flex rounded-full p-0.5 bg-[var(--sn-bg-interactive)] border border-[var(--sn-border-subtle)]"
-                    >
-                      {(
-                        [
-                          { id: 'cover', label: 'Cover' },
-                          { id: 'fixed', label: 'Fest' },
-                        ] as const
-                      ).map((modeOpt) => {
-                        const active = accentPrefs.accentMode === modeOpt.id;
-                        return (
-                          <button
-                            key={modeOpt.id}
-                            type="button"
-                            role="radio"
-                            aria-checked={active}
-                            onClick={() => {
-                              saveUiPrefs({ accentMode: modeOpt.id });
-                            }}
-                            className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold transition cursor-pointer ${
-                              active
-                                ? 'bg-[var(--sn-accent)] text-[var(--sn-accent-contrast)] shadow-sm'
-                                : 'text-[var(--sn-text-muted)] hover:text-[var(--sn-text-primary)]'
-                            }`}
-                          >
-                            {modeOpt.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+              <div className="px-3 py-2.5 my-1 border-y border-[var(--sn-border)] space-y-3">
+                <div>
+                  <p className="text-xs font-medium text-[var(--sn-text-secondary)] mb-1.5">
+                    Akzentfarbe
+                  </p>
                   <div
                     role="radiogroup"
                     aria-label="Akzentfarbe"
-                    className={`flex items-center justify-between transition-opacity ${
-                      accentPrefs.accentMode === 'cover'
-                        ? 'opacity-55 hover:opacity-100'
-                        : ''
-                    }`}
+                    className="flex items-center gap-1"
                   >
                     {ACCENT_PRESETS.map((preset) => {
-                      const active =
-                        accentPrefs.accentMode === 'fixed' &&
-                        accentPrefs.accentColor === preset.id;
+                      const active = uiPrefs.accentColor === preset.id;
                       return (
                         <button
                           key={preset.id}
@@ -728,22 +489,18 @@ export function StudioTopbar({
                           aria-label={preset.label}
                           title={preset.label}
                           onClick={() => {
-                            saveUiPrefs({
-                              accentMode: 'fixed',
-                              accentColor: preset.id,
-                            });
+                            saveUiPrefs({ accentColor: preset.id });
                           }}
-                          className="min-h-9 min-w-9 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-focus-ring)] cursor-pointer"
+                          className="w-9 h-9 rounded-full flex items-center justify-center cursor-pointer"
                         >
                           <span
                             aria-hidden="true"
-                            className="w-6 h-6 rounded-full border-2 transition-transform"
+                            className="w-5 h-5 rounded-full"
                             style={{
                               backgroundColor: preset.hex,
-                              borderColor: active
-                                ? 'var(--sn-text-primary)'
-                                : 'transparent',
-                              transform: active ? 'scale(1.12)' : undefined,
+                              boxShadow: active
+                                ? '0 0 0 2px var(--sn-bg-elevated), 0 0 0 4px var(--sn-text-primary)'
+                                : undefined,
                             }}
                           />
                         </button>
@@ -751,47 +508,78 @@ export function StudioTopbar({
                     })}
                   </div>
                 </div>
+                <div>
+                  <p className="text-xs font-medium text-[var(--sn-text-secondary)] mb-1.5">
+                    Logo
+                  </p>
+                  <div
+                    role="radiogroup"
+                    aria-label="Logo"
+                    className="grid grid-cols-3 gap-1.5"
+                  >
+                    {LOGO_VARIANTS.map((option) => {
+                      const active = logoVariant === option.id;
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          title={option.description}
+                          onClick={() => {
+                            saveUiPrefs({ logoVariant: option.id });
+                          }}
+                          className={`flex flex-col items-center gap-1 rounded-md py-2 border text-[11px] cursor-pointer transition-colors ${
+                            active
+                              ? 'border-[var(--sn-text-primary)] text-[var(--sn-text-primary)]'
+                              : 'border-[var(--sn-border)] text-[var(--sn-text-muted)] hover:text-[var(--sn-text-primary)]'
+                          }`}
+                        >
+                          <BrandLogo variant={option.id} className="w-7 h-7" />
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
 
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    onCloseProfileMenu();
-                    onOpenShortcutsHelp();
-                  }}
-                  className="sn-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] hover:bg-white/[0.08] transition cursor-pointer"
-                >
-                  <span className="flex items-center gap-2">
-                    <KeyboardIcon className="w-3.5 h-3.5 text-brand" />
-                    <span>Tastenkürzel</span>
-                  </span>
-                  <kbd className="text-[10px] font-mono text-studio-muted">
-                    ?
-                  </kbd>
-                </button>
-
-                <div className="my-1 border-t border-[var(--sn-border-subtle)]" />
-
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    onCloseProfileMenu();
-                    onLogout();
-                  }}
-                  className="sn-nav-item sn-text-danger w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-rose-500/10 transition cursor-pointer"
-                >
-                  <span>Abmelden</span>
-                </button>
-              </motion.div>
-            ) : null}
-          </AnimatePresence>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onCloseProfileMenu();
+                  onOpenShortcutsHelp();
+                }}
+                className={`${MENU_ITEM_CLASS} hidden sm:flex`}
+              >
+                <span>Tastenkürzel</span>
+                <kbd className="text-xs font-sans text-[var(--sn-text-muted)]">
+                  ?
+                </kbd>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onCloseProfileMenu();
+                  onLogout();
+                }}
+                className={`${MENU_ITEM_CLASS} !text-[var(--sn-danger)]`}
+              >
+                Abmelden
+              </button>
+            </div>
+          ) : null}
         </div>
       </div>
     </header>
   );
 }
 
+/* ==========================================================================
+   Mediathek-Umschalter (bei mehreren Mediatheken)
+   ========================================================================== */
 export function LibrarySwitcherBar({
   libraries,
   selectedLibraryId,
@@ -805,48 +593,37 @@ export function LibrarySwitcherBar({
     <div
       role="region"
       aria-label="Mediathek-Filter"
-      className="mb-4 flex items-center gap-1.5 overflow-x-auto sm:overflow-visible sm:flex-wrap rounded-2xl border border-[var(--sn-border-subtle)] bg-white/[0.03] px-2.5 sm:px-3 py-1.5 sm:py-2"
+      className="mb-5 flex items-center gap-1.5 overflow-x-auto pb-1"
     >
-      <span className="hidden sm:inline px-1.5 text-[11px] font-semibold uppercase tracking-wider text-studio-muted shrink-0">
-        Mediathek
-      </span>
       <button
         type="button"
         aria-pressed={selectedLibraryId === undefined}
         onClick={() => {
           onSelectLibrary(undefined);
         }}
-        className={`sn-filter-pill shrink-0 whitespace-nowrap ${
+        className={`sn-filter-pill ${
           selectedLibraryId === undefined ? 'sn-filter-pill--active' : ''
         }`}
       >
         Alle Mediatheken
       </button>
       {libraries.map((lib) => {
-        const isLibSelected = selectedLibraryId === lib.id;
+        const isSelected = selectedLibraryId === lib.id;
         return (
           <button
             key={lib.id}
             type="button"
-            aria-pressed={isLibSelected}
+            aria-pressed={isSelected}
             title={lib.name}
             onClick={() => {
               onSelectLibrary(lib.id);
             }}
-            className={`sn-filter-pill shrink-0 whitespace-nowrap ${
-              isLibSelected ? 'sn-filter-pill--active' : ''
+            className={`sn-filter-pill ${
+              isSelected ? 'sn-filter-pill--active' : ''
             }`}
           >
-            <span className="truncate max-w-[10rem] sm:max-w-[12rem]">
-              {lib.name}
-            </span>
-            <span
-              className={`sn-tabular text-[10px] ${
-                isLibSelected
-                  ? 'text-[var(--sn-accent-contrast)]/85'
-                  : 'text-studio-muted'
-              }`}
-            >
+            <span className="truncate max-w-[12rem]">{lib.name}</span>
+            <span className="sn-tabular opacity-70">
               {String(lib.trackCount)}
             </span>
           </button>
@@ -856,321 +633,160 @@ export function LibrarySwitcherBar({
   );
 }
 
+/* ==========================================================================
+   Tab-Leiste (Handy & Tablet)
+   ========================================================================== */
+const LIBRARY_SECTIONS: readonly StudioNavSection[] = [
+  'albums',
+  'artists',
+  'collections',
+  'folders',
+  'favorites',
+  'playlists',
+  'history',
+];
+
+const MORE_SECTIONS: readonly StudioNavSection[] = [
+  'jam',
+  'upnp-remote',
+  'account',
+  'admin',
+];
+
 export function StudioMobileBottomTabs({
-  allMobileNavItems,
+  moreNavItems,
   activeNav,
   onNavigate,
-  isAdmin = false,
-  onQuickSearch,
 }: {
-  allMobileNavItems: readonly StudioNavDescriptor[];
+  moreNavItems: readonly StudioNavDescriptor[];
   activeNav: StudioNavSection;
   onNavigate: (next: StudioNavSection) => void;
-  isAdmin?: boolean | undefined;
-  onQuickSearch?: ((query: string) => void) | undefined;
 }) {
   const [moreOpen, setMoreOpen] = useState(false);
-  const [quickSearchOpen, setQuickSearchOpen] = useState(false);
-  const [quickQuery, setQuickQuery] = useState('');
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
-  const lastValidLensIdxRef = useRef(0);
 
   useEffect(() => {
-    if (quickSearchOpen) {
-      const timer = window.setTimeout(() => {
-        searchInputRef.current?.focus();
-      }, 120);
-      return () => window.clearTimeout(timer);
-    }
-    return undefined;
-  }, [quickSearchOpen]);
-
-  useEffect(() => {
-    if (!moreOpen && !quickSearchOpen) return undefined;
+    if (!moreOpen) return undefined;
     const handleKeyDown = (e: globalThis.KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setMoreOpen(false);
-        setQuickSearchOpen(false);
-      }
+      if (e.key === 'Escape') setMoreOpen(false);
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [moreOpen, quickSearchOpen]);
+  }, [moreOpen]);
 
-  // Primary 4 tabs: Start · Mediathek · Radio · Mehr (with detached circular Search button on the right)
-  const primaryTabs: readonly {
-    key: 'overview' | 'library' | 'radio' | 'more';
+  const tabs: readonly {
+    key: string;
     label: string;
-    target?: StudioNavSection;
+    icon: ReactNode;
+    target: StudioNavSection | null;
     isActive: boolean;
   }[] = [
     {
       key: 'overview',
       label: 'Start',
+      icon: <HomeIcon className="w-5 h-5" />,
       target: 'overview',
-      isActive: activeNav === 'overview' && !moreOpen,
+      isActive: activeNav === 'overview',
+    },
+    {
+      key: 'search',
+      label: 'Suche',
+      icon: <SearchIcon className="w-5 h-5" />,
+      target: 'search',
+      isActive: activeNav === 'search',
     },
     {
       key: 'library',
       label: 'Mediathek',
+      icon: <DiscIcon className="w-5 h-5" />,
       target: 'albums',
-      isActive:
-        !moreOpen &&
-        [
-          'albums',
-          'artists',
-          'collections',
-          'folders',
-          'favorites',
-          'playlists',
-          'history',
-        ].includes(activeNav),
+      isActive: LIBRARY_SECTIONS.includes(activeNav),
     },
     {
       key: 'radio',
       label: 'Radio',
+      icon: <RadioIcon className="w-5 h-5" />,
       target: 'radio',
-      isActive: activeNav === 'radio' && !moreOpen,
+      isActive: activeNav === 'radio',
     },
     {
       key: 'more',
       label: 'Mehr',
-      isActive:
-        moreOpen ||
-        activeNav === 'jam' ||
-        activeNav === 'upnp-remote' ||
-        activeNav === 'admin' ||
-        activeNav === 'account',
+      icon: <MoreHorizontalIcon className="w-5 h-5" />,
+      target: null,
+      isActive: moreOpen || MORE_SECTIONS.includes(activeNav),
     },
   ];
 
-  const activeLensIdx = primaryTabs.findIndex((t) => t.isActive);
-  if (activeLensIdx >= 0) {
-    lastValidLensIdxRef.current = activeLensIdx;
-  }
-  const lensIndex =
-    activeLensIdx >= 0 ? activeLensIdx : lastValidLensIdxRef.current;
-
-  const moreItems: readonly StudioNavSection[] = isAdmin
-    ? ['jam', 'upnp-remote', 'account', 'admin']
-    : ['jam', 'upnp-remote', 'account'];
-
-  const renderTabIcon = (
-    key: 'overview' | 'library' | 'radio' | 'more',
-    isActive: boolean,
-  ) => {
-    if (key === 'more') {
-      return moreOpen ? (
-        <CloseIcon className="w-[19px] h-[19px]" />
-      ) : (
-        <MoreHorizontalIcon className="w-[19px] h-[19px]" />
-      );
-    }
-    const lookupId: StudioNavSection =
-      key === 'overview' ? 'overview' : key === 'radio' ? 'radio' : 'albums';
-    const desc = allMobileNavItems.find((item) => item.id === lookupId);
-    return desc ? desc.icon(isActive) : null;
-  };
-
   return (
     <>
-      {moreOpen || quickSearchOpen ? (
-        <div
-          aria-hidden="true"
-          onClick={() => {
-            setMoreOpen(false);
-            setQuickSearchOpen(false);
-          }}
-          className="fixed inset-0 z-[50] bg-black/35 backdrop-blur-[2px] lg:hidden"
-        />
-      ) : null}
-
-      <div
-        className="fixed inset-x-0 bottom-0 z-[51] lg:hidden px-3 pt-2 pointer-events-none"
-        style={{
-          paddingBottom: 'max(0.65rem, env(safe-area-inset-bottom))',
-        }}
-      >
-        <div className="pointer-events-auto flex items-end gap-2 max-w-lg mx-auto">
-          <nav
-            aria-label="Hauptnavigation"
-            className="sn-liquid-glass flex-1 rounded-[26px] p-1 text-[10.5px] font-semibold"
-          >
-            {/* Upward-Morphing Inline Mehr Tray */}
-            <div className={`sn-morph-tray ${moreOpen ? 'open' : ''}`}>
-              <div className="sn-morph-tray-inner">
-                <div
-                  className={`grid ${moreItems.length === 3 ? 'grid-cols-3' : 'grid-cols-2'} gap-1 pb-1.5 mb-1 border-b`}
-                  style={{ borderColor: 'var(--sn-border)' }}
-                >
-                  {moreItems.map((id) => {
-                    const desc = allMobileNavItems.find(
-                      (item) => item.id === id,
-                    );
-                    const active = activeNav === id;
-                    const label =
-                      id === 'jam'
-                        ? 'Party & Remote'
-                        : id === 'upnp-remote'
-                          ? 'Fernbedienung'
-                          : id === 'admin'
-                            ? 'Admin Studio'
-                            : (desc?.label ?? 'Konto');
-                    const renderedIcon = desc ? (
-                      desc.icon(active)
-                    ) : id === 'account' ? (
-                      <UserIcon className="w-4 h-4 shrink-0" />
-                    ) : null;
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => {
-                          setMoreOpen(false);
-                          setQuickSearchOpen(false);
-                          onNavigate(id);
-                        }}
-                        className={`py-2 px-2 rounded-2xl flex flex-col items-center gap-1 transition active:scale-95 ${
-                          active
-                            ? 'bg-[var(--sn-bg-interactive)]'
-                            : 'hover:bg-[var(--sn-bg-interactive)]/60'
-                        }`}
-                        style={{
-                          color: active
-                            ? 'var(--sn-accent)'
-                            : 'var(--sn-text-secondary)',
-                        }}
-                      >
-                        {renderedIcon}
-                        <span className="text-[11px] font-semibold truncate max-w-full">
-                          {label}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {/* Upward-Morphing Thumb-First Quick-Search Tray */}
-            <div className={`sn-morph-tray ${quickSearchOpen ? 'open' : ''}`}>
-              <div className="sn-morph-tray-inner">
-                <div
-                  className="flex items-center gap-2 px-2.5 py-2 mb-1 border-b rounded-xl focus-within:ring-2 focus-within:ring-[var(--sn-focus-ring)]"
-                  style={{ borderColor: 'var(--sn-border)' }}
-                >
-                  <SearchIcon className="w-4 h-4 shrink-0 text-[var(--sn-text-muted)]" />
-                  <input
-                    ref={searchInputRef}
-                    type="search"
-                    value={quickQuery}
-                    onChange={(e) => {
-                      const next = e.target.value;
-                      setQuickQuery(next);
-                      onQuickSearch?.(next);
-                      if (activeNav !== 'search' && next.trim().length > 0) {
-                        onNavigate('search');
-                      }
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        onQuickSearch?.(quickQuery);
-                        onNavigate('search');
-                      } else if (e.key === 'Escape') {
-                        setQuickSearchOpen(false);
-                      }
-                    }}
-                    placeholder="Schnellsuche mit dem Daumen…"
-                    aria-label="Schnellsuche"
-                    className="bg-transparent outline-none w-full font-normal text-[var(--sn-text-primary)] placeholder:text-[var(--sn-text-muted)]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setQuickSearchOpen(false);
-                      setQuickQuery('');
-                      onQuickSearch?.('');
-                    }}
-                    className="w-10 h-10 min-h-10 min-w-10 rounded-full flex items-center justify-center shrink-0 bg-white/10 hover:bg-[var(--sn-bg-interactive)] text-[var(--sn-text-secondary)] transition"
-                    aria-label="Schnellsuche schließen"
-                  >
-                    <CloseIcon className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Primary 4 Tabs with Gliding Liquid Glass Lens */}
-            <div className="relative grid grid-cols-4">
-              <span
-                className="sn-tab-lens"
-                style={{
-                  opacity: activeLensIdx >= 0 ? 1 : 0,
-                  transform: `translateX(${String(lensIndex * 100)}%)`,
-                }}
-                aria-hidden="true"
-              >
-                <span key={lensIndex} className="sn-tab-lens-blob" />
-              </span>
-              {primaryTabs.map((tab) => (
-                <button
-                  key={tab.key}
-                  type="button"
-                  aria-current={tab.isActive ? 'page' : undefined}
-                  aria-expanded={tab.key === 'more' ? moreOpen : undefined}
-                  onClick={() => {
-                    if (tab.key === 'more') {
-                      setQuickSearchOpen(false);
-                      setMoreOpen((prev) => !prev);
-                    } else if (tab.target) {
-                      setMoreOpen(false);
-                      setQuickSearchOpen(false);
-                      onNavigate(tab.target);
-                    }
-                  }}
-                  className={`relative z-10 py-1.5 rounded-full flex flex-col items-center gap-0.5 transition-colors duration-200 ${
-                    tab.isActive ? 'sn-tab-icon-pop' : ''
-                  }`}
-                  style={{
-                    color: tab.isActive
-                      ? 'var(--sn-accent)'
-                      : 'var(--sn-text-secondary)',
-                  }}
-                >
-                  {renderTabIcon(tab.key, tab.isActive)}
-                  <span>{tab.label}</span>
-                </button>
-              ))}
-            </div>
-          </nav>
-
-          {/* Detached Circular iOS 26 Search Liquid Glass Pill */}
-          <button
-            type="button"
+      {moreOpen ? (
+        <>
+          <div
+            aria-hidden="true"
             onClick={() => {
               setMoreOpen(false);
-              if (quickSearchOpen) {
-                setQuickSearchOpen(false);
-              } else {
-                setQuickSearchOpen(true);
-              }
             }}
-            aria-label="Schnellsuche"
-            aria-expanded={quickSearchOpen}
-            className="sn-liquid-glass w-[52px] h-[52px] rounded-full shrink-0 flex items-center justify-center active:scale-90 transition"
+            className="fixed inset-0 z-[51] bg-black/40 lg:hidden"
+          />
+          <div
+            role="menu"
+            aria-label="Weitere Bereiche"
+            className="sn-dialog-surface sn-dialog-enter fixed left-2 right-2 z-[53] rounded-lg p-1.5 lg:hidden"
             style={{
-              color:
-                activeNav === 'search' || quickSearchOpen
-                  ? 'var(--sn-accent)'
-                  : 'var(--sn-text-primary)',
+              bottom:
+                'calc(var(--sn-tabbar-h) + var(--sn-safe-bottom) + 0.5rem)',
             }}
           >
-            <SearchIcon className="w-5 h-5" />
-          </button>
+            {moreNavItems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="menuitem"
+                aria-current={activeNav === item.id ? 'page' : undefined}
+                onClick={() => {
+                  setMoreOpen(false);
+                  onNavigate(item.id);
+                }}
+                className="sn-nav-item w-full flex items-center gap-3 h-11 px-3 rounded-md text-sm text-[var(--sn-text-secondary)] hover:bg-[var(--sn-bg-hover)] cursor-pointer"
+              >
+                {item.icon()}
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </>
+      ) : null}
+
+      <nav aria-label="Hauptnavigation" className="sn-tabbar lg:hidden">
+        <div className="sn-tabbar-row grid grid-cols-5 max-w-xl mx-auto">
+          {tabs.map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              aria-current={tab.isActive && tab.target ? 'page' : undefined}
+              aria-expanded={tab.key === 'more' ? moreOpen : undefined}
+              onClick={() => {
+                if (tab.target) {
+                  setMoreOpen(false);
+                  onNavigate(tab.target);
+                } else {
+                  setMoreOpen((prev) => !prev);
+                }
+              }}
+              className={`flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium cursor-pointer transition-colors ${
+                tab.isActive
+                  ? 'text-[var(--sn-accent)]'
+                  : 'text-[var(--sn-text-muted)] hover:text-[var(--sn-text-primary)]'
+              }`}
+            >
+              {tab.icon}
+              <span>{tab.label}</span>
+            </button>
+          ))}
         </div>
-      </div>
+      </nav>
     </>
   );
 }
