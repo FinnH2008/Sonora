@@ -376,7 +376,7 @@ function SonoraStudioRoot() {
     if (metaThemeColor) {
       metaThemeColor.setAttribute(
         'content',
-        theme === 'dark' ? '#000000' : '#f5f5f7',
+        theme === 'dark' ? '#0e0e0d' : '#f7f6f3',
       );
     }
   }, [theme]);

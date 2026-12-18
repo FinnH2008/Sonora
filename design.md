@@ -85,13 +85,13 @@ Gemeinsame Maße als CSS-Variablen in `index.css`:
 
 `components/BrandLogo.tsx` liefert drei wählbare Varianten als in sich geschlossenes SVG (keine externen Dateien):
 
-| ID      | Name  | Motiv                                                  |
-| :------ | :---- | :----------------------------------------------------- |
-| `rille` | Rille | Schallplatte mit Rillen und orangem Etikett (Standard) |
-| `welle` | Welle | Drei Schallwellen aus einem Punkt                      |
-| `pegel` | Pegel | Vier Pegelbalken, der höchste in Orange                |
+| ID      | Name  | Motiv                                                        |
+| :------ | :---- | :----------------------------------------------------------- |
+| `rille` | Rille | Dunkle Schallplatte mit hellem Etikett auf Orange (Standard) |
+| `welle` | Welle | Orange Schwingung in Form eines „S“ auf Dunkel               |
+| `pegel` | Pegel | Fünf Pegelbalken, der mittlere hell                          |
 
-Die Wahl wird in den UI-Einstellungen (`prefs.ts`, `logoVariant`) gespeichert, ist im Profilmenü und unter „Konto & Zugänge“ umschaltbar und setzt auch das Favicon.
+PWA-Icons, Favicon und `sonora-logo.png` in `packages/web/public` sind aus der Standardvariante gerendert (maskierbare Icons vollflächig, Motiv innerhalb der sicheren Zone). Die Wahl wird in den UI-Einstellungen (`prefs.ts`, `logoVariant`) gespeichert, ist im Profilmenü und unter „Konto & Zugänge“ umschaltbar und setzt auch das Favicon.
 
 ---
 

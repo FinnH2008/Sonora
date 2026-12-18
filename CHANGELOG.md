@@ -15,7 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Gemeinsame Maße (`--sn-sidebar-w`, `--sn-topbar-h`, `--sn-tabbar-h`, `--sn-mini-h`, `--sn-player-h`) für alle festen Leisten: Der mobile Mini-Player überdeckt die Tab-Leiste nicht mehr, die Desktop-Player-Leiste verdeckt keinen Inhalt mehr.
   - Neue Seitenleiste (Suchfeld-Schaltfläche, Gruppen Mediathek/Mehr), ruhige obere Leiste mit Profilmenü (Akzentfarbe, Logo, Tastenkürzel), mobile Tab-Leiste mit fünf festen Tabs und „Mehr“-Menü, schlichter Mini-Player mit Ruhezustand „Nichts in Wiedergabe“.
   - Ersatz-Cover ohne Bild zeigen ein gedecktes Farbfeld mit Initialen statt zufälliger Formen und doppeltem Titeltext.
-  - Drei wählbare Logo-Varianten (Rille, Welle, Pegel) als eingebettetes SVG, umschaltbar im Profilmenü und unter „Konto & Zugänge“; die Wahl setzt auch das Favicon.
+  - Drei wählbare Logo-Varianten (Rille, Welle, Pegel) als eingebettetes SVG, umschaltbar im Profilmenü und unter „Konto & Zugänge“; die Wahl setzt auch das Favicon. PWA-Icons, Apple-Touch-Icon, Favicon und `sonora-logo.png` ersetzen das alte Server-Rack-Logo; `theme-color` und Manifest-Farben folgen dem neuen Hintergrund.
   - Bereichsnamen vereinheitlicht („Party“, „Fernbedienung“, „Konto & Zugänge“, „Verwaltung“); `design.md` und `docs/architecture/design-system.md` ohne Bezug auf fremde Marken neu geschrieben.
 
 ### Added
