@@ -2,7 +2,9 @@ import type { UpnpRendererProfile } from '@sonora/core';
 
 export interface HardwareRemoteTheme {
   profile: UpnpRendererProfile;
-  shortBrand: string;
+  /** Neutraler Stilname (keine Herstellernamen in der Oberfläche). */
+  styleName: string;
+  /** Kurzbeschreibung des Looks. */
   tagline: string;
   /** Primary hardware accent color (buttons, active indicators, LEDs). */
   accent: string;
@@ -22,7 +24,7 @@ export interface HardwareRemoteTheme {
   onAccentText: string;
   /** Subtle ambient box-shadow glow for active Cast pills/drawers. */
   glowShadow: string;
-  /** Optional font family override (e.g., monospace VFD for Yamaha/Denon). */
+  /** Optional font family override (e.g., monospace VFD for receiver styles). */
   displayFont: string;
   /** Subtle texture/material gradient for hardware authenticity. */
   surfaceGradient: string;
@@ -34,8 +36,8 @@ export const HARDWARE_REMOTE_THEMES: Record<
 > = {
   'devialet-phantom': {
     profile: 'devialet-phantom',
-    shortBrand: 'DEVIALET',
-    tagline: 'Obsidian · Champagnergold · HBI',
+    styleName: 'Kugel',
+    tagline: 'Obsidian und Champagnergold, runder Lautstärkering',
     accent: '#D8B77A',
     accentSoft: 'rgba(216, 183, 122, 0.16)',
     surfaceBg: '#0B0A09',
@@ -51,8 +53,8 @@ export const HARDWARE_REMOTE_THEMES: Record<
   },
   'teufel-radio': {
     profile: 'teufel-radio',
-    shortBrand: 'TEUFEL',
-    tagline: 'Berlin · Warmes Holz · Signalrot',
+    styleName: 'Tischradio',
+    tagline: 'Warmes Holz, Lautsprechergitter, rote Pegelsäule',
     accent: '#E03E2D',
     accentSoft: 'rgba(224, 62, 45, 0.18)',
     surfaceBg: '#191411',
@@ -68,8 +70,8 @@ export const HARDWARE_REMOTE_THEMES: Record<
   },
   'yamaha-avr': {
     profile: 'yamaha-avr',
-    shortBrand: 'YAMAHA',
-    tagline: 'Gebürstetes Alu · VFD-Display',
+    styleName: 'Receiver',
+    tagline: 'Gebürstetes Aluminium, bernsteinfarbenes Display',
     accent: '#FFB020',
     accentSoft: 'rgba(255, 176, 32, 0.16)',
     surfaceBg: '#121519',
@@ -85,8 +87,8 @@ export const HARDWARE_REMOTE_THEMES: Record<
   },
   'wiim-streamer': {
     profile: 'wiim-streamer',
-    shortBrand: 'WiiM',
-    tagline: 'Space-Gray Alu · Hi-Res Cyan OLED',
+    styleName: 'Streamer',
+    tagline: 'Dunkelgraues Aluminium, cyanfarbenes Display',
     accent: '#22D3EE',
     accentSoft: 'rgba(34, 211, 238, 0.16)',
     surfaceBg: '#0E131A',
@@ -102,8 +104,8 @@ export const HARDWARE_REMOTE_THEMES: Record<
   },
   'denon-heos': {
     profile: 'denon-heos',
-    shortBrand: 'DENON HEOS',
-    tagline: 'Champagner-Graphit · AVR FL-Display',
+    styleName: 'Graphit',
+    tagline: 'Champagner auf Graphit, blaues Display',
     accent: '#C9A46B',
     accentSoft: 'rgba(201, 164, 107, 0.18)',
     surfaceBg: '#131214',
@@ -119,8 +121,8 @@ export const HARDWARE_REMOTE_THEMES: Record<
   },
   'sonos-speaker': {
     profile: 'sonos-speaker',
-    shortBrand: 'SONOS',
-    tagline: 'Nordic Stone · Akustik-Minimalismus',
+    styleName: 'Stein',
+    tagline: 'Helle Steinoptik, reduziert',
     accent: '#F4F4F0',
     accentSoft: 'rgba(244, 244, 240, 0.14)',
     surfaceBg: '#181816',
@@ -136,8 +138,8 @@ export const HARDWARE_REMOTE_THEMES: Record<
   },
   'generic-hifi': {
     profile: 'generic-hifi',
-    shortBrand: 'UPnP Hi-Fi',
-    tagline: 'Sonora Studio · DLNA Renderer',
+    styleName: 'Standard',
+    tagline: 'Sonora-Design für alle UPnP-Geräte',
     accent: 'var(--sn-accent)',
     accentSoft: 'var(--sn-accent-soft)',
     surfaceBg: 'var(--sn-bg-elevated)',
@@ -162,7 +164,8 @@ export function getHardwareRemoteTheme(
   );
 }
 
-export type AdaptiveDeviceTheme = 'sonora' | 'devialet' | 'yamaha' | 'teufel';
+export type AdaptiveDeviceTheme =
+  'sonora' | 'kugel' | 'receiver' | 'tischradio';
 
 export function resolveAdaptiveDeviceTheme(
   profile: UpnpRendererProfile | null | undefined,
@@ -173,8 +176,8 @@ export function resolveAdaptiveDeviceTheme(
     return manualPreference;
   }
   if (!enabled || !profile) return 'sonora';
-  if (profile === 'devialet-phantom') return 'devialet';
-  if (profile === 'yamaha-avr') return 'yamaha';
-  if (profile === 'teufel-radio') return 'teufel';
+  if (profile === 'devialet-phantom') return 'kugel';
+  if (profile === 'yamaha-avr') return 'receiver';
+  if (profile === 'teufel-radio') return 'tischradio';
   return 'sonora';
 }

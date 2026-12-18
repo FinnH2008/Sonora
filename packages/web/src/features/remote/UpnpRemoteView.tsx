@@ -17,121 +17,127 @@ import {
   useToast,
 } from '../../design-system/components.js';
 import { usePlayer } from '../../player/PlayerContext.js';
-import { DenonHeosRemote } from './DenonHeosRemote.js';
-import { DevialetPhantomRemote } from './DevialetPhantomRemote.js';
+import { GraphitRemote } from './GraphitRemote.js';
+import { KugelRemote } from './KugelRemote.js';
 import { GenericHiFiRemote } from './GenericHiFiRemote.js';
 import { getHardwareRemoteTheme } from './remoteThemes.js';
-import { SonosSpeakerRemote } from './SonosSpeakerRemote.js';
-import { TeufelRadioRemote } from './TeufelRadioRemote.js';
+import { SteinRemote } from './SteinRemote.js';
+import { TischradioRemote } from './TischradioRemote.js';
 import type { ActiveSonoraMediaSummary, HardwareRemoteProps } from './types.js';
-import { WiimStreamerRemote } from './WiimStreamerRemote.js';
-import { YamahaReceiverRemote } from './YamahaReceiverRemote.js';
+import { StreamerRemote } from './StreamerRemote.js';
+import { ReceiverRemote } from './ReceiverRemote.js';
 
 type ProfileOverride = 'auto' | UpnpRendererProfile;
 
 const PREVIEW_DEVICES: Record<UpnpRendererProfile, UpnpRendererDevice> = {
   'devialet-phantom': {
-    id: 'preview-phantom',
-    udn: 'uuid:preview-devialet-phantom-ii',
-    friendlyName: 'Devialet Phantom II (Vorschau)',
-    manufacturer: 'Devialet',
-    modelName: 'Phantom II 98 dB',
-    modelDescription: 'Devialet DOS 2',
-    modelNumber: 'II-98',
+    id: 'preview-kugel',
+    udn: 'uuid:preview-kugel',
+    friendlyName: 'Kugel-Lautsprecher (Vorschau)',
+    manufacturer: 'Beispielgerät',
+    modelName: 'Kugel',
+    modelDescription: 'Stil-Vorschau',
+    modelNumber: null,
     ipAddress: '192.168.178.42',
     profile: 'devialet-phantom',
-    profileLabel: 'Devialet Phantom',
+    profileLabel: 'Kugel',
     supportsVolume: true,
     supportsMute: true,
     supportsSeek: true,
     iconUrl: null,
     lastSeenAt: new Date(0).toISOString(),
   },
+
   'teufel-radio': {
-    id: 'preview-teufel',
-    udn: 'uuid:preview-teufel-radio',
-    friendlyName: 'Teufel Radio 3sixty (Vorschau)',
-    manufacturer: 'Lautsprecher Teufel',
-    modelName: 'Radio 3sixty',
-    modelDescription: 'Teufel Streaming Radio',
-    modelNumber: '3sixty',
+    id: 'preview-tischradio',
+    udn: 'uuid:preview-tischradio',
+    friendlyName: 'Tischradio (Vorschau)',
+    manufacturer: 'Beispielgerät',
+    modelName: 'Tischradio',
+    modelDescription: 'Stil-Vorschau',
+    modelNumber: null,
     ipAddress: '192.168.178.43',
     profile: 'teufel-radio',
-    profileLabel: 'Teufel Radio',
+    profileLabel: 'Tischradio',
     supportsVolume: true,
     supportsMute: true,
     supportsSeek: false,
     iconUrl: null,
     lastSeenAt: new Date(0).toISOString(),
   },
+
   'yamaha-avr': {
-    id: 'preview-yamaha',
-    udn: 'uuid:preview-yamaha-avr',
-    friendlyName: 'Yamaha RX-V6A (Vorschau)',
-    manufacturer: 'Yamaha Corporation',
-    modelName: 'RX-V6A MusicCast',
-    modelDescription: 'AV Receiver',
-    modelNumber: 'RX-V6A',
+    id: 'preview-receiver',
+    udn: 'uuid:preview-receiver',
+    friendlyName: 'AV-Receiver (Vorschau)',
+    manufacturer: 'Beispielgerät',
+    modelName: 'Receiver',
+    modelDescription: 'AV-Receiver',
+    modelNumber: null,
     ipAddress: '192.168.178.44',
     profile: 'yamaha-avr',
-    profileLabel: 'Yamaha Receiver',
+    profileLabel: 'Receiver',
     supportsVolume: true,
     supportsMute: true,
     supportsSeek: true,
     iconUrl: null,
     lastSeenAt: new Date(0).toISOString(),
   },
+
   'wiim-streamer': {
-    id: 'preview-wiim',
-    udn: 'uuid:preview-wiim-ultra',
-    friendlyName: 'WiiM Ultra (Vorschau)',
-    manufacturer: 'Linkplay Technology',
-    modelName: 'WiiM Ultra',
-    modelDescription: 'Hi-Res Network Streamer',
-    modelNumber: 'ASR004',
+    id: 'preview-streamer',
+    udn: 'uuid:preview-streamer',
+    friendlyName: 'Netzwerk-Streamer (Vorschau)',
+    manufacturer: 'Beispielgerät',
+    modelName: 'Streamer',
+    modelDescription: 'Hi-Res-Streamer',
+    modelNumber: null,
     ipAddress: '192.168.178.46',
     profile: 'wiim-streamer',
-    profileLabel: 'WiiM Streamer',
+    profileLabel: 'Streamer',
     supportsVolume: true,
     supportsMute: true,
     supportsSeek: true,
     iconUrl: null,
     lastSeenAt: new Date(0).toISOString(),
   },
+
   'denon-heos': {
-    id: 'preview-denon',
-    udn: 'uuid:preview-denon-heos',
-    friendlyName: 'Denon AVR-X3800H (Vorschau)',
-    manufacturer: 'Denon',
-    modelName: 'AVR-X3800H HEOS',
-    modelDescription: 'AV Surround Receiver',
-    modelNumber: 'AVR-X3800H',
+    id: 'preview-graphit',
+    udn: 'uuid:preview-graphit',
+    friendlyName: 'Graphit-Receiver (Vorschau)',
+    manufacturer: 'Beispielgerät',
+    modelName: 'Graphit',
+    modelDescription: 'AV-Surround-Receiver',
+    modelNumber: null,
     ipAddress: '192.168.178.47',
     profile: 'denon-heos',
-    profileLabel: 'Denon / Marantz HEOS',
+    profileLabel: 'Graphit',
     supportsVolume: true,
     supportsMute: true,
     supportsSeek: true,
     iconUrl: null,
     lastSeenAt: new Date(0).toISOString(),
   },
+
   'sonos-speaker': {
-    id: 'preview-sonos',
-    udn: 'uuid:preview-sonos-era',
-    friendlyName: 'Sonos Era 300 (Vorschau)',
-    manufacturer: 'Sonos, Inc.',
-    modelName: 'Sonos Era 300',
-    modelDescription: 'Spatial Audio Speaker',
-    modelNumber: 'S38',
+    id: 'preview-stein',
+    udn: 'uuid:preview-stein',
+    friendlyName: 'WLAN-Lautsprecher (Vorschau)',
+    manufacturer: 'Beispielgerät',
+    modelName: 'Stein',
+    modelDescription: 'Raumklang-Lautsprecher',
+    modelNumber: null,
     ipAddress: '192.168.178.48',
     profile: 'sonos-speaker',
-    profileLabel: 'Sonos',
+    profileLabel: 'Stein',
     supportsVolume: true,
     supportsMute: true,
     supportsSeek: true,
     iconUrl: null,
     lastSeenAt: new Date(0).toISOString(),
   },
+
   'generic-hifi': {
     id: 'preview-generic',
     udn: 'uuid:preview-generic-hifi',
@@ -157,17 +163,17 @@ export function renderHardwareRemoteForProfile(
 ) {
   switch (profile) {
     case 'devialet-phantom':
-      return <DevialetPhantomRemote {...props} />;
+      return <KugelRemote {...props} />;
     case 'teufel-radio':
-      return <TeufelRadioRemote {...props} />;
+      return <TischradioRemote {...props} />;
     case 'yamaha-avr':
-      return <YamahaReceiverRemote {...props} />;
+      return <ReceiverRemote {...props} />;
     case 'wiim-streamer':
-      return <WiimStreamerRemote {...props} />;
+      return <StreamerRemote {...props} />;
     case 'denon-heos':
-      return <DenonHeosRemote {...props} />;
+      return <GraphitRemote {...props} />;
     case 'sonos-speaker':
-      return <SonosSpeakerRemote {...props} />;
+      return <SteinRemote {...props} />;
     case 'generic-hifi':
     default:
       return <GenericHiFiRemote {...props} />;
@@ -370,8 +376,8 @@ export function UpnpRemoteView() {
             </StatusBadge>
           </div>
           <p className="sn-text-secondary text-xs mt-0.5">
-            Erkennt Devialet Phantom, Teufel Radio, Yamaha Receiver, WiiM, Denon
-            HEOS &amp; Sonos im LAN und passt die Oberfläche automatisch an
+            Findet UPnP/DLNA-Lautsprecher und -Receiver im Heimnetz und wählt
+            einen passenden Geräte-Stil
           </p>
         </div>
 
@@ -444,33 +450,33 @@ export function UpnpRemoteView() {
       ) : (
         <FormAlert
           tone="info"
-          message="Noch kein aktives UPnP-Gerät im LAN gefunden — du siehst unten die interaktive Design-Vorschau. Klicke auf „Geräte suchen“, sobald dein Phantom, Teufel, Yamaha, WiiM, Denon oder Sonos eingeschaltet ist."
+          message="Noch kein aktives UPnP-Gerät im LAN gefunden — du siehst unten die interaktive Design-Vorschau. Klicke auf „Geräte suchen“, sobald dein Lautsprecher oder Receiver eingeschaltet ist."
         />
       )}
 
       {/* Design / Hardware Profile Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-medium sn-text-muted">
-          Geräte-Design:
+          Geräte-Stil:
           {selectedRenderer && profileOverride === 'auto'
             ? ` Automatisch erkannt (${selectedRenderer.profileLabel})`
             : ''}
         </span>
         <Tabs
-          ariaLabel="Geräte-Design wählen"
+          ariaLabel="Geräte-Stil wählen"
           activeId={profileOverride}
           onChange={(id) => {
             setProfileOverride(id as ProfileOverride);
           }}
           items={[
             { id: 'auto', label: 'Automatisch' },
-            { id: 'devialet-phantom', label: 'Devialet Phantom' },
-            { id: 'teufel-radio', label: 'Teufel Radio' },
-            { id: 'yamaha-avr', label: 'Yamaha Receiver' },
-            { id: 'wiim-streamer', label: 'WiiM Streamer' },
-            { id: 'denon-heos', label: 'Denon HEOS' },
-            { id: 'sonos-speaker', label: 'Sonos' },
-            { id: 'generic-hifi', label: 'Studio Deck' },
+            { id: 'devialet-phantom', label: 'Kugel' },
+            { id: 'teufel-radio', label: 'Tischradio' },
+            { id: 'yamaha-avr', label: 'Receiver' },
+            { id: 'wiim-streamer', label: 'Streamer' },
+            { id: 'denon-heos', label: 'Graphit' },
+            { id: 'sonos-speaker', label: 'Stein' },
+            { id: 'generic-hifi', label: 'Standard' },
           ]}
         />
       </div>

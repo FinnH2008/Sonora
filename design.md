@@ -95,7 +95,23 @@ PWA-Icons, Favicon und `sonora-logo.png` in `packages/web/public` sind aus der S
 
 ---
 
-## 7. Barrierefreiheit
+## 7. Geräte-Stile (Fernbedienung & Vollbild-Player)
+
+Für die UPnP-Fernbedienung und den Vollbild-Player gibt es eigenständige Stile, die an typische Hi-Fi-Geräteklassen erinnern. Sie tragen neutrale Namen; ein Stil wird manuell gewählt („Konto & Zugänge“ → Geräte-Stil) oder bei „Automatisch“ anhand des erkannten Geräts.
+
+| Stil         | Look                                                 | Vollbild-Player   |
+| :----------- | :--------------------------------------------------- | :---------------- |
+| `Kugel`      | Obsidian und Champagnergold, runder Lautstärkering   | ja (`kugel`)      |
+| `Tischradio` | Warmes Holz, Lautsprechergitter, rote LED-Pegelsäule | ja (`tischradio`) |
+| `Receiver`   | Gebürstetes Aluminium, bernsteinfarbenes Display     | ja (`receiver`)   |
+| `Streamer`   | Dunkelgraues Aluminium, cyanfarbenes Display         | nein              |
+| `Graphit`    | Champagner auf Graphit, blaues Display               | nein              |
+| `Stein`      | Helle Steinoptik, reduziert                          | nein              |
+| `Standard`   | Sonora-Design                                        | —                 |
+
+**Regel zu Marken:** In der Oberfläche erscheinen keine Herstellernamen, Logos oder Schriftzüge — weder als Stilname noch auf den Geräte-Flächen. Herstellernamen sind nur dort erlaubt, wo sie sachlich nötig sind: in der internen Geräteerkennung (Profil-IDs der API, z. B. `devialet-phantom`), bei der Anzeige des vom Gerät selbst gemeldeten Namens und in der Kompatibilitätsliste des README mit dem Hinweis, dass keine Verbindung zu den Herstellern besteht (zulässige beschreibende Nennung, vgl. Art. 14 Abs. 1 lit. c UMV / § 23 MarkenG). Frühere, nach Herstellern benannte Stil-IDs in gespeicherten Einstellungen werden beim Laden auf die neuen IDs umgestellt.
+
+## 8. Barrierefreiheit
 
 - Globaler `:focus-visible`-Ring in Akzentfarbe für alle Bedienelemente.
 - Auf groben Zeigern (Touch) mindestens 44 px hohe Buttons, Icon-Buttons, Filter-Chips und Auswahlfelder (Tabs 40 px); Eingabefelder mit 16 px Schrift, damit iOS nicht hineinzoomt.

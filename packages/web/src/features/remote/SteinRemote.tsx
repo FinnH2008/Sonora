@@ -12,11 +12,11 @@ import { getHardwareRemoteTheme } from './remoteThemes.js';
 import { formatRemoteTime, type HardwareRemoteProps } from './types.js';
 
 /**
- * Bespoke Sonos Era / Five / Port architectural hardware interface:
+ * "Stein" style: minimal architectural speaker interface:
  * Nordic matte stone surface, perforated acoustic grille accent,
  * and capacitive slide-bar volume control.
  */
-export function SonosSpeakerRemote({
+export function SteinRemote({
   device,
   status,
   isBusy,
@@ -48,7 +48,7 @@ export function SonosSpeakerRemote({
     status?.currentArtist ??
     activeSonoraMedia?.subtitle ??
     device.modelName ??
-    'Sonos Wireless Audio';
+    'WLAN-Lautsprecher';
 
   return (
     <section
@@ -85,7 +85,7 @@ export function SonosSpeakerRemote({
               color: theme.accent,
             }}
           >
-            SONOS
+            Sonora · Stein
           </div>
           <div style={{ fontSize: '1.18rem', fontWeight: 700, marginTop: 2 }}>
             {device.friendlyName}
@@ -188,7 +188,7 @@ export function SonosSpeakerRemote({
         </div>
       </div>
 
-      {/* Capacitive Touch Groove (Sonos Era style) */}
+      {/* Capacitive touch groove */}
       <div
         style={{
           display: 'grid',
@@ -296,7 +296,7 @@ export function SonosSpeakerRemote({
 
         <input
           type="range"
-          aria-label="Sonos Lautstärke"
+          aria-label="Lautstärke"
           min={0}
           max={100}
           value={muted ? 0 : volume}
@@ -343,7 +343,7 @@ export function SonosSpeakerRemote({
               cursor: 'pointer',
             }}
           >
-            Auf Sonos abspielen
+            Auf Lautsprecher abspielen
           </button>
         )}
         {radioStations.slice(0, 4).map((station) => (

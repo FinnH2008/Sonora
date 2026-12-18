@@ -13,18 +13,18 @@ import { formatRemoteTime, type HardwareRemoteProps } from './types.js';
 
 function volumeToReceiverDb(volume: number, muted: boolean): string {
   if (muted || volume <= 0) return '---.- dB';
-  // Maps 0..100% into classic Yamaha AVR attenuation range (-80.0 dB .. +0.0 dB)
+  // Maps 0..100% into classic AV receiver attenuation range (-80.0 dB .. +0.0 dB)
   const db = -80 + (volume / 100) * 80;
   return `${db >= 0 ? '+' : ''}${db.toFixed(1)} dB`;
 }
 
 /**
- * Bespoke Yamaha AV Receiver / MusicCast Hi-Fi faceplate:
+ * "Receiver" style: AV receiver faceplate:
  * Brushed black anodized aluminum, authentic 2-line cyan/amber VFD segment display
  * with dB attenuation readout, dual machined rotary knobs (INPUT left, VOLUME right),
  * and classic AVR transport strip.
  */
-export function YamahaReceiverRemote({
+export function ReceiverRemote({
   device,
   status,
   isBusy,
@@ -55,7 +55,7 @@ export function YamahaReceiverRemote({
     status?.currentArtist ??
     activeSonoraMedia?.subtitle ??
     device.modelName ??
-    'MUSICCAST RECEIVER';
+    'NETZWERK-RECEIVER';
   const dbLabel = volumeToReceiverDb(volume, muted);
 
   return (
@@ -68,7 +68,7 @@ export function YamahaReceiverRemote({
       <div className="flex items-center justify-between px-6 py-3 border-b border-white/10 bg-white/[0.02]">
         <div className="flex items-center gap-3">
           <span className="font-serif text-base font-bold tracking-[0.26em] text-white/90">
-            YAMAHA
+            SONORA
           </span>
           <span className="h-3.5 w-px bg-white/20" aria-hidden="true" />
           <span className="text-[11px] uppercase tracking-[0.16em] text-amber-300/85 font-semibold">
@@ -318,7 +318,7 @@ export function YamahaReceiverRemote({
           </div>
           <input
             type="range"
-            aria-label="Yamaha Receiver Lautstärke"
+            aria-label="Lautstärke"
             min={0}
             max={100}
             value={muted ? 0 : volume}

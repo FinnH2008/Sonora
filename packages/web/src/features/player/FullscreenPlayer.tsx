@@ -66,7 +66,7 @@ import { resolveAdaptiveDeviceTheme } from '../remote/remoteThemes.js';
 import { useUpnpCast } from '../remote/UpnpCastContext.js';
 import type { ExtractedCoverPalette } from './cover-colors.js';
 import { EffectsStudioPanel } from './EffectsStudioPanel.js';
-import { HardwareBrandPlayerStage } from './HardwareBrandPlayerStage.js';
+import { DeviceStylePlayerStage } from './DeviceStylePlayerStage.js';
 import { LyricsPanel } from './LyricsPanel.js';
 import { QueuePanel } from './QueuePanel.js';
 import { SpectrumCanvas } from './SpectrumCanvas.js';
@@ -724,7 +724,7 @@ export function FullscreenPlayer({
       {/* Main Split-Stage Viewport */}
       <div className="relative z-10 flex-1 overflow-y-auto px-5 sm:px-10 py-2 sm:py-5 flex flex-col">
         {brandTheme !== 'sonora' && !stage.hasSidePanel ? (
-          <HardwareBrandPlayerStage
+          <DeviceStylePlayerStage
             brand={brandTheme}
             title={
               isUpnpActivelyCasting && upnpCast.status?.currentTitle

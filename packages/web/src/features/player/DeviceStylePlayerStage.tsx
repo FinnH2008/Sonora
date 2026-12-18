@@ -36,7 +36,7 @@ export interface HardwareBrandPlayerStageProps {
   onStop: () => void;
 }
 
-export function HardwareBrandPlayerStage({
+export function DeviceStylePlayerStage({
   brand,
   title,
   subtitle,
@@ -128,8 +128,8 @@ export function HardwareBrandPlayerStage({
     />
   );
 
-  // ── 1. DEVIALET PHANTOM II — Directly Draggable 360° Gold Rotary Volume Ring (0%/100% End-Stops)
-  if (brand === 'devialet') {
+  // ── 1. KUGEL — Directly Draggable 360° Gold Rotary Volume Ring (0%/100% End-Stops)
+  if (brand === 'kugel') {
     const cx = 132;
     const cy = 132;
     const r = 114;
@@ -198,7 +198,7 @@ export function HardwareBrandPlayerStage({
               className="text-[10px] font-semibold uppercase tracking-[0.26em]"
               style={{ color: '#d4af37' }}
             >
-              DEVIALET · PHANTOM II
+              Sonora · Kugel
             </span>
           </div>
 
@@ -206,7 +206,7 @@ export function HardwareBrandPlayerStage({
             data-no-sheet-swipe="true"
             role="slider"
             tabIndex={0}
-            aria-label="Devialet Lautstärkering"
+            aria-label="Lautstärkering"
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={effectiveVol}
@@ -234,7 +234,7 @@ export function HardwareBrandPlayerStage({
           >
             {isPlaying ? (
               <div
-                className="sn-devialet-ripple absolute inset-3 rounded-full pointer-events-none"
+                className="sn-kugel-ripple absolute inset-3 rounded-full pointer-events-none"
                 style={{ border: '1.5px solid rgba(212,175,55,0.4)' }}
               />
             ) : null}
@@ -458,8 +458,8 @@ export function HardwareBrandPlayerStage({
     );
   }
 
-  // ── 2. YAMAHA RX-V477 — Amber VFD Fluorescence Display + Brushed Aluminum Rotary Volume Dial
-  if (brand === 'yamaha') {
+  // ── 2. RECEIVER — Amber VFD Fluorescence Display + Brushed Aluminum Rotary Volume Dial
+  if (brand === 'receiver') {
     const dbVal = (-60 + effectiveVol * 0.6).toFixed(1);
     const rotDeg = -135 + (effectiveVol / 100) * 270;
 
@@ -665,7 +665,7 @@ export function HardwareBrandPlayerStage({
               }}
               onBlur={() => commitDragVolume()}
               onKeyUp={(e) => commitDragVolume(Number(e.currentTarget.value))}
-              aria-label="Yamaha Lautstärke"
+              aria-label="Lautstärkeregler"
               className="sn-range w-56 mt-3.5 cursor-pointer touch-none"
             />
           </div>
@@ -771,7 +771,7 @@ export function HardwareBrandPlayerStage({
     );
   }
 
-  // ── 3. TEUFEL 3SIXTY — Asymmetric Berlin-Industrial Perforated Grille + Directly Draggable 16-Segment Vertical Red LED Pillar
+  // ── 3. TISCHRADIO — Asymmetric Perforated Grille + Directly Draggable 16-Segment Vertical Red LED Pillar
   const ledSegments = 16;
   const litCount = isMuted ? 0 : Math.round((effectiveVol / 100) * ledSegments);
 
@@ -823,10 +823,10 @@ export function HardwareBrandPlayerStage({
             className="px-2 py-0.5 rounded-[4px] text-[10px] font-black uppercase tracking-[0.18em] text-white"
             style={{ background: '#e30613' }}
           >
-            TEUFEL
+            SONORA
           </span>
           <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-[var(--sn-text-secondary)]">
-            3SIXTY · BERLIN
+            Tischradio
           </span>
         </div>
         <button
@@ -848,7 +848,7 @@ export function HardwareBrandPlayerStage({
         <div className="flex-1 flex items-stretch gap-3.5 py-1 min-h-0">
           <div
             className={`flex-1 flex flex-col justify-between rounded-[14px] p-3 min-w-0 ${
-              isPlaying ? 'sn-teufel-pulse' : ''
+              isPlaying ? 'sn-tischradio-pulse' : ''
             }`}
             style={{
               background:
@@ -913,7 +913,7 @@ export function HardwareBrandPlayerStage({
               data-no-sheet-swipe="true"
               role="slider"
               tabIndex={0}
-              aria-label="Teufel Lautstärkeregler"
+              aria-label="Lautstärkesäule"
               aria-orientation="vertical"
               aria-valuemin={0}
               aria-valuemax={100}

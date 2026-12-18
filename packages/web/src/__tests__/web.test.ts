@@ -1295,7 +1295,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
     );
   });
 
-  it('renders bespoke hardware-adaptive UPnP remote UIs for Devialet Phantom, Teufel Radio, Yamaha Receiver, and Generic Hi-Fi', async () => {
+  it('renders the brand-neutral device remote styles (Kugel, Tischradio, Receiver, Streamer, Graphit, Stein)', async () => {
     const { renderToStaticMarkup } = await import('react-dom/server');
     const { renderHardwareRemoteForProfile } =
       await import('../features/remote/UpnpRemoteView.js');
@@ -1303,13 +1303,13 @@ describe('@sonora/web api client, design system & playback engine', () => {
       id: 'dev-1',
       udn: 'uuid:dev-1',
       friendlyName: 'Wohnzimmer',
-      manufacturer: 'Devialet',
-      modelName: 'Phantom II 98 dB',
+      manufacturer: 'Beispielgerät',
+      modelName: 'Kugel 98 dB',
       modelDescription: null,
       modelNumber: null,
       ipAddress: '192.168.178.42',
       profile: 'devialet-phantom' as const,
-      profileLabel: 'Devialet Phantom',
+      profileLabel: 'Kugel',
       supportsVolume: true,
       supportsMute: true,
       supportsSeek: true,
@@ -1345,8 +1345,8 @@ describe('@sonora/web api client, design system & playback engine', () => {
       renderHardwareRemoteForProfile('devialet-phantom', baseProps),
     );
     expect(phantomHtml).toContain('data-remote-profile="devialet-phantom"');
-    expect(phantomHtml).toContain('DEVIALET · PHANTOM');
-    expect(phantomHtml).toContain('Devialet Phantom Lautstärkerad');
+    expect(phantomHtml).toContain('Sonora · Kugel');
+    expect(phantomHtml).toContain('aria-label="Lautstärkering"');
 
     const teufelHtml = renderToStaticMarkup(
       renderHardwareRemoteForProfile('teufel-radio', {
@@ -1354,22 +1354,26 @@ describe('@sonora/web api client, design system & playback engine', () => {
         device: {
           ...baseDevice,
           profile: 'teufel-radio',
-          modelName: 'Radio 3sixty',
+          modelName: 'Tischradio',
         },
       }),
     );
     expect(teufelHtml).toContain('data-remote-profile="teufel-radio"');
-    expect(teufelHtml).toContain('TEUFEL AUDIO · BERLIN');
+    expect(teufelHtml).toContain('Sonora · Tischradio');
     expect(teufelHtml).toContain('Stationstasten 1 – 5');
 
     const yamahaHtml = renderToStaticMarkup(
       renderHardwareRemoteForProfile('yamaha-avr', {
         ...baseProps,
-        device: { ...baseDevice, profile: 'yamaha-avr', modelName: 'RX-V6A' },
+        device: {
+          ...baseDevice,
+          profile: 'yamaha-avr',
+          modelName: 'AV-Receiver',
+        },
       }),
     );
     expect(yamahaHtml).toContain('data-remote-profile="yamaha-avr"');
-    expect(yamahaHtml).toContain('YAMAHA');
+    expect(yamahaHtml).toContain('SONORA');
     expect(yamahaHtml).toContain('PURE DIRECT');
     expect(yamahaHtml).toContain('MASTER VOLUME');
 
@@ -1379,7 +1383,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
         device: {
           ...baseDevice,
           profile: 'wiim-streamer',
-          modelName: 'WiiM Ultra',
+          modelName: 'Netzwerk-Streamer',
         },
       }),
     );
@@ -1397,7 +1401,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
       }),
     );
     expect(denonHtml).toContain('remote-skin-denon-heos');
-    expect(denonHtml).toContain('DENON · MARANTZ · HEOS');
+    expect(denonHtml).toContain('Sonora · Graphit');
 
     const sonosHtml = renderToStaticMarkup(
       renderHardwareRemoteForProfile('sonos-speaker', {
@@ -1405,12 +1409,27 @@ describe('@sonora/web api client, design system & playback engine', () => {
         device: {
           ...baseDevice,
           profile: 'sonos-speaker',
-          modelName: 'Sonos Era 300',
+          modelName: 'WLAN-Lautsprecher',
         },
       }),
     );
     expect(sonosHtml).toContain('remote-skin-sonos-speaker');
-    expect(sonosHtml).toContain('SONOS');
+    expect(sonosHtml).toContain('Sonora · Stein');
+
+    // No manufacturer names or wordmarks in any rendered style.
+    for (const html of [
+      phantomHtml,
+      teufelHtml,
+      yamahaHtml,
+      wiimHtml,
+      denonHtml,
+      sonosHtml,
+    ]) {
+      const visible = html.replace(/data-[a-z-]+="[^"]*"/g, '');
+      expect(visible).not.toMatch(
+        /devialet|phantom|teufel|yamaha|musiccast|wiim|denon|marantz|heos|sonos/i,
+      );
+    }
 
     const genericHtml = renderToStaticMarkup(
       renderHardwareRemoteForProfile('generic-hifi', {
@@ -1541,14 +1560,12 @@ describe('@sonora/web api client, design system & playback engine', () => {
     const { LyricsPanel } = await import('../features/player/LyricsPanel.js');
 
     // Manual selection overrides even when no UPnP renderer is active or adaptiveDeviceUi is false
-    expect(resolveAdaptiveDeviceTheme(null, false, 'devialet')).toBe(
-      'devialet',
-    );
+    expect(resolveAdaptiveDeviceTheme(null, false, 'kugel')).toBe('kugel');
     expect(resolveAdaptiveDeviceTheme('yamaha-avr', true, 'sonora')).toBe(
       'sonora',
     );
     expect(resolveAdaptiveDeviceTheme('devialet-phantom', true, 'auto')).toBe(
-      'devialet',
+      'kugel',
     );
     expect(resolveAdaptiveDeviceTheme('devialet-phantom', false, 'auto')).toBe(
       'sonora',
@@ -1680,15 +1697,15 @@ describe('@sonora/web api client, design system & playback engine', () => {
   it('scopes hardware player stages with dark chassis attributes and keeps secondary sections behind the mobile Mehr tab', async () => {
     const { createElement } = await import('react');
     const { renderToStaticMarkup } = await import('react-dom/server');
-    const { HardwareBrandPlayerStage } =
-      await import('../features/player/HardwareBrandPlayerStage.js');
+    const { DeviceStylePlayerStage } =
+      await import('../features/player/DeviceStylePlayerStage.js');
     const { StudioMobileBottomTabs } =
       await import('../features/shell/StudioShellChrome.js');
 
     const devialetStageHtml = renderToStaticMarkup(
-      createElement(HardwareBrandPlayerStage, {
-        brand: 'devialet',
-        title: 'Phantom II Stream',
+      createElement(DeviceStylePlayerStage, {
+        brand: 'kugel',
+        title: 'Kugel Stream',
         subtitle: 'Artist — Album',
         coverFallbackText: 'Artist',
         isPlaying: true,
@@ -1930,8 +1947,8 @@ describe('@sonora/web api client, design system & playback engine', () => {
     const { createElement } = await import('react');
     const { WaveformSeekbar } =
       await import('../features/player/WaveformSeekbar.js');
-    const { HardwareBrandPlayerStage } =
-      await import('../features/player/HardwareBrandPlayerStage.js');
+    const { DeviceStylePlayerStage } =
+      await import('../features/player/DeviceStylePlayerStage.js');
 
     const seekHtml = renderToStaticMarkup(
       createElement(WaveformSeekbar, {
@@ -1963,19 +1980,21 @@ describe('@sonora/web api client, design system & playback engine', () => {
       onStop: () => {},
     };
     const devialetHtml = renderToStaticMarkup(
-      createElement(HardwareBrandPlayerStage, {
+      createElement(DeviceStylePlayerStage, {
         ...stageProps,
-        brand: 'devialet',
+        brand: 'kugel',
       }),
     );
-    expect(devialetHtml).toContain('Devialet Lautstärkering');
+    expect(devialetHtml).toContain('aria-label="Lautstärkering"');
+    expect(devialetHtml).not.toMatch(/devialet|phantom/i);
     const teufelHtml = renderToStaticMarkup(
-      createElement(HardwareBrandPlayerStage, {
+      createElement(DeviceStylePlayerStage, {
         ...stageProps,
-        brand: 'teufel',
+        brand: 'tischradio',
       }),
     );
-    expect(teufelHtml).toContain('Teufel Lautstärkeregler');
+    expect(teufelHtml).toContain('aria-label="Lautstärkesäule"');
+    expect(teufelHtml).not.toMatch(/teufel|3sixty/i);
   });
 
   it('ships a reduced-motion-safe motion system', async () => {

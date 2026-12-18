@@ -13,11 +13,11 @@ import { getHardwareRemoteTheme } from './remoteThemes.js';
 import { formatRemoteTime, type HardwareRemoteProps } from './types.js';
 
 /**
- * Bespoke Denon / Marantz HEOS AVR & Network Player hardware interface:
+ * "Graphit" style: AV receiver & network player interface:
  * Brushed champagne-graphite faceplate, crisp ice-blue AVR FL-display,
- * dB master volume readout (-80.0 dB to 0.0 dB), and HEOS Quick-Select presets.
+ * dB master volume readout (-80.0 dB to 0.0 dB), and quick-select presets.
  */
-export function DenonHeosRemote({
+export function GraphitRemote({
   device,
   status,
   isBusy,
@@ -45,12 +45,12 @@ export function DenonHeosRemote({
   }, [status?.volume]);
 
   const displayTitle =
-    status?.currentTitle ?? activeSonoraMedia?.title ?? 'HEOS NETWORK';
+    status?.currentTitle ?? activeSonoraMedia?.title ?? 'NETZWERK';
   const displayArtist =
     status?.currentArtist ??
     activeSonoraMedia?.subtitle ??
     device.modelName ??
-    'Denon / Marantz HEOS';
+    'Netzwerk-Player';
 
   return (
     <section
@@ -89,7 +89,7 @@ export function DenonHeosRemote({
               fontWeight: 700,
             }}
           >
-            DENON · MARANTZ · HEOS
+            Sonora · Graphit
           </div>
           <div style={{ fontSize: '1.1rem', fontWeight: 700 }}>
             {device.friendlyName}
@@ -283,7 +283,7 @@ export function DenonHeosRemote({
           </button>
           <input
             type="range"
-            aria-label="Denon Master Volume"
+            aria-label="Gesamtlautstärke"
             min={0}
             max={100}
             value={muted ? 0 : volume}
@@ -343,7 +343,7 @@ export function DenonHeosRemote({
               cursor: 'pointer',
             }}
           >
-            Sonora Titel auf HEOS spielen
+            Aktuellen Titel hier abspielen
           </button>
         )}
         {radioStations.slice(0, 4).map((station, idx) => (

@@ -108,7 +108,7 @@ describe('ui preferences', () => {
     saveUiPrefs({ accentColor: 'amber', logoVariant: 'pegel' }, storage);
     saveUiPrefs({ isSidebarCollapsed: true }, storage);
     saveUiPrefs({ adaptiveDeviceUi: true }, storage);
-    saveUiPrefs({ deviceTheme: 'devialet' }, storage);
+    saveUiPrefs({ deviceTheme: 'kugel' }, storage);
     saveUiPrefs(
       { swipeRightAction: 'queue_end', swipeLeftAction: 'playlist' },
       storage,
@@ -119,7 +119,7 @@ describe('ui preferences', () => {
       logoVariant: 'pegel',
       isSidebarCollapsed: true,
       adaptiveDeviceUi: true,
-      deviceTheme: 'devialet',
+      deviceTheme: 'kugel',
       swipeRightAction: 'queue_end',
       swipeLeftAction: 'playlist',
     });
@@ -170,5 +170,18 @@ describe('catalog sort & recent search preferences', () => {
 
     clearRecentSearches(storage);
     expect(loadRecentSearches(storage)).toEqual([]);
+  });
+
+  it('migrates legacy manufacturer-named device styles to neutral style ids', () => {
+    for (const [legacy, neutral] of [
+      ['devialet', 'kugel'],
+      ['yamaha', 'receiver'],
+      ['teufel', 'tischradio'],
+    ] as const) {
+      const storage = createMemoryStorage({
+        'sonora.ui.prefs.v1': JSON.stringify({ deviceTheme: legacy }),
+      });
+      expect(loadUiPrefs(storage).deviceTheme).toBe(neutral);
+    }
   });
 });

@@ -19,7 +19,7 @@ export type TrackSwipeAction =
   'queue_next' | 'queue_end' | 'favorite' | 'playlist' | 'off';
 
 export type DeviceThemePreference =
-  'auto' | 'sonora' | 'devialet' | 'yamaha' | 'teufel';
+  'auto' | 'sonora' | 'kugel' | 'receiver' | 'tischradio';
 
 export type AccentColorId =
   'ember' | 'rose' | 'amber' | 'cobalt' | 'emerald' | 'violet';
@@ -79,15 +79,32 @@ export function isLogoVariant(value: unknown): value is LogoVariant {
   return value === 'rille' || value === 'welle' || value === 'pegel';
 }
 
+/** Frühere, nach Herstellern benannte Stil-IDs → neutrale Stil-IDs. */
+const LEGACY_DEVICE_THEME_IDS: Readonly<Record<string, DeviceThemePreference>> =
+  {
+    devialet: 'kugel',
+    yamaha: 'receiver',
+    teufel: 'tischradio',
+  };
+
+function parseDeviceThemePreference(value: unknown): DeviceThemePreference {
+  if (isDeviceThemePreference(value)) return value;
+  if (typeof value === 'string') {
+    const migrated = LEGACY_DEVICE_THEME_IDS[value];
+    if (migrated) return migrated;
+  }
+  return DEFAULT_UI_PREFS.deviceTheme;
+}
+
 function isDeviceThemePreference(
   value: unknown,
 ): value is DeviceThemePreference {
   return (
     value === 'auto' ||
     value === 'sonora' ||
-    value === 'devialet' ||
-    value === 'yamaha' ||
-    value === 'teufel'
+    value === 'kugel' ||
+    value === 'receiver' ||
+    value === 'tischradio'
   );
 }
 
@@ -176,9 +193,7 @@ export function parseUiPrefs(record: Record<string, unknown>): UiPrefs {
       typeof adaptiveDeviceUi === 'boolean'
         ? adaptiveDeviceUi
         : DEFAULT_UI_PREFS.adaptiveDeviceUi,
-    deviceTheme: isDeviceThemePreference(deviceTheme)
-      ? deviceTheme
-      : DEFAULT_UI_PREFS.deviceTheme,
+    deviceTheme: parseDeviceThemePreference(deviceTheme),
     swipeRightAction: isTrackSwipeAction(swipeRightAction)
       ? swipeRightAction
       : DEFAULT_UI_PREFS.swipeRightAction,

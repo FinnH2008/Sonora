@@ -545,8 +545,8 @@ describe('Phase 10 & 11: First-Run Onboarding E2E, Admin Area, Security Hardenin
       'docs/screenshots/mobile-player.png',
       'docs/screenshots/mobile-dsp.png',
       'docs/screenshots/mobile-party-qr.png',
-      'docs/screenshots/mobile-upnp-devialet.png',
-      'docs/screenshots/mobile-upnp-teufel.png',
+      'docs/screenshots/mobile-remote-kugel.png',
+      'docs/screenshots/mobile-remote-tischradio.png',
     ];
     for (const screenshotRelPath of expectedScreenshots) {
       expect(readmeMd).toContain(screenshotRelPath);

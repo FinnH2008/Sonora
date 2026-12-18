@@ -1355,7 +1355,7 @@ input[type='range'].sn-range::-moz-range-thumb {
 /* --------------------------------------------------------------------------
    7. Fernbedienungs-Stile (Gehäuse-Animationen)
    -------------------------------------------------------------------------- */
-@keyframes snDevialetRipple {
+@keyframes snKugelRipple {
   from {
     transform: scale(0.85);
     opacity: 0.55;
@@ -1365,8 +1365,8 @@ input[type='range'].sn-range::-moz-range-thumb {
     opacity: 0;
   }
 }
-.sn-devialet-ripple {
-  animation: snDevialetRipple 2.4s ease-out infinite;
+.sn-kugel-ripple {
+  animation: snKugelRipple 2.4s ease-out infinite;
 }
 
 @keyframes snVfdMeter {
@@ -1383,7 +1383,7 @@ input[type='range'].sn-range::-moz-range-thumb {
   animation: snVfdMeter 0.9s ease-in-out infinite;
 }
 
-@keyframes snTeufelPulse {
+@keyframes snTischradioPulse {
   0%,
   100% {
     opacity: 0.55;
@@ -1392,47 +1392,47 @@ input[type='range'].sn-range::-moz-range-thumb {
     opacity: 1;
   }
 }
-.sn-teufel-pulse {
-  animation: snTeufelPulse 1.8s ease-in-out infinite;
+.sn-tischradio-pulse {
+  animation: snTischradioPulse 1.8s ease-in-out infinite;
 }
 
 /* Optional: Akzent passt sich dem aktiven Wiedergabegerät an */
-[data-device-theme='devialet'] {
+[data-device-theme='kugel'] {
   --sn-user-accent: #d8d4cc;
   --sn-user-accent-hover: #ffffff;
   --sn-user-accent-soft: rgba(216, 212, 204, 0.14);
   --sn-user-accent-border: rgba(216, 212, 204, 0.38);
   --sn-user-accent-contrast: #111111;
 }
-[data-theme='light'][data-device-theme='devialet'] {
+[data-theme='light'][data-device-theme='kugel'] {
   --sn-user-accent: #3d3a35;
   --sn-user-accent-hover: #1c1b19;
   --sn-user-accent-soft: rgba(61, 58, 53, 0.1);
   --sn-user-accent-border: rgba(61, 58, 53, 0.3);
   --sn-user-accent-contrast: #ffffff;
 }
-[data-device-theme='yamaha'] {
+[data-device-theme='receiver'] {
   --sn-user-accent: #5ec4d6;
   --sn-user-accent-hover: #86d6e4;
   --sn-user-accent-soft: rgba(94, 196, 214, 0.14);
   --sn-user-accent-border: rgba(94, 196, 214, 0.38);
   --sn-user-accent-contrast: #061418;
 }
-[data-theme='light'][data-device-theme='yamaha'] {
+[data-theme='light'][data-device-theme='receiver'] {
   --sn-user-accent: #0e6b7c;
   --sn-user-accent-hover: #0a5260;
   --sn-user-accent-soft: rgba(14, 107, 124, 0.1);
   --sn-user-accent-border: rgba(14, 107, 124, 0.3);
   --sn-user-accent-contrast: #ffffff;
 }
-[data-device-theme='teufel'] {
+[data-device-theme='tischradio'] {
   --sn-user-accent: #ef4b3f;
   --sn-user-accent-hover: #ff6a5f;
   --sn-user-accent-soft: rgba(239, 75, 63, 0.14);
   --sn-user-accent-border: rgba(239, 75, 63, 0.38);
   --sn-user-accent-contrast: #ffffff;
 }
-[data-theme='light'][data-device-theme='teufel'] {
+[data-theme='light'][data-device-theme='tischradio'] {
   --sn-user-accent: #b3261b;
   --sn-user-accent-hover: #8f1e15;
   --sn-user-accent-soft: rgba(179, 38, 27, 0.1);

@@ -367,29 +367,29 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
         >
           <div className="min-w-0">
             <span className="text-sm font-semibold sn-text-primary">
-              Studio-Design &amp; Player-Look
+              Geräte-Stil
             </span>
             <p className="mt-0.5 text-xs sn-text-secondary">
-              Wähle dauerhaft ein Hi-Fi-Design (inkl. Menü-Akzente und
-              Vollbild-Player) oder überlasse es automatisch deinem UPnP-Gerät.
+              Gestaltung des Vollbild-Players und der Fernbedienung. Bei
+              „Automatisch“ richtet sich der Stil nach dem verbundenen Gerät.
             </p>
           </div>
           <div
             role="radiogroup"
-            aria-label="Studio-Design auswählen"
+            aria-label="Geräte-Stil auswählen"
             className="flex flex-wrap gap-2"
           >
             {(
               [
                 {
                   id: 'auto',
-                  label: 'Automatisch (UPnP)',
+                  label: 'Automatisch',
                   dot: 'var(--sn-accent)',
                 },
-                { id: 'sonora', label: 'Sonora', dot: '#fa243c' },
-                { id: 'devialet', label: 'Devialet', dot: '#d4af37' },
-                { id: 'yamaha', label: 'Yamaha', dot: '#f59e0b' },
-                { id: 'teufel', label: 'Teufel', dot: '#e30613' },
+                { id: 'sonora', label: 'Standard', dot: '#f26b3a' },
+                { id: 'kugel', label: 'Kugel', dot: '#d8b77a' },
+                { id: 'receiver', label: 'Receiver', dot: '#ffb020' },
+                { id: 'tischradio', label: 'Tischradio', dot: '#e03e2d' },
               ] as const satisfies readonly {
                 id: DeviceThemePreference;
                 label: string;
@@ -407,8 +407,8 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
                     updateUiPref('deviceTheme', opt.id);
                     pushToast(
                       opt.id === 'auto'
-                        ? 'Studio-Design auf Automatisch (UPnP) gestellt'
-                        : `Studio-Design „${opt.label}“ aktiviert`,
+                        ? 'Geräte-Stil: automatisch'
+                        : `Geräte-Stil „${opt.label}“ aktiviert`,
                       'success',
                     );
                   }}
@@ -451,8 +451,8 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
               </span>
             </div>
             <p className="mt-0.5 text-xs sn-text-secondary">
-              Wenn „Automatisch (UPnP)“ gewählt ist, passen sich Menüs und
-              Vollbild-Player automatisch an Devialet, Yamaha und Teufel an.
+              Bei „Automatisch“ wählt Sonora für erkannte Lautsprecher, Receiver
+              und Radios einen passenden Geräte-Stil.
             </p>
           </div>
           <button
@@ -465,8 +465,8 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
               updateUiPref('adaptiveDeviceUi', next);
               pushToast(
                 next
-                  ? 'Adaptive UPnP-Geräte-UIs aktiviert'
-                  : 'Standard Sonora-UI aktiviert',
+                  ? 'Geräte-Stile werden automatisch gewählt'
+                  : 'Standard-Stil wird verwendet',
                 'info',
               );
             }}

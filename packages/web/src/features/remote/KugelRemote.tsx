@@ -17,11 +17,11 @@ import {
 import { formatRemoteTime, type HardwareRemoteProps } from './types.js';
 
 /**
- * Bespoke Devialet Phantom I / II sculptural hardware interface:
+ * "Kugel" style: sculptural interface for spherical active speakers:
  * Obsidian + champagne-gold aesthetic, animated HBI bass-dome silhouette,
  * and an interactive circular Touch-Wheel volume ring.
  */
-export function DevialetPhantomRemote({
+export function KugelRemote({
   device,
   status,
   isBusy,
@@ -53,7 +53,7 @@ export function DevialetPhantomRemote({
     status?.currentArtist ??
     activeSonoraMedia?.subtitle ??
     device.modelName ??
-    'Devialet DOS 2';
+    'Aktivlautsprecher';
 
   // Circular SVG Touch-Wheel geometry (270-degree sweep from bottom-left to bottom-right)
   const radius = 92;
@@ -134,7 +134,7 @@ export function DevialetPhantomRemote({
       <div className="relative z-10 flex items-center justify-between px-6 sm:px-8 pt-6 pb-2">
         <div>
           <p className="text-[10px] font-semibold uppercase tracking-[0.28em] text-[#d4af7a]">
-            DEVIALET · PHANTOM
+            Sonora · Kugel
           </p>
           <h2 className="text-lg sm:text-xl font-light tracking-wide text-[#f5efe6] mt-0.5">
             {device.friendlyName}
@@ -158,11 +158,11 @@ export function DevialetPhantomRemote({
         </div>
       </div>
 
-      {/* Main Sculptural Stage: Phantom HBI Silhouette + Touch-Wheel */}
+      {/* Main stage: speaker silhouette + touch wheel */}
       <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center px-6 sm:px-10 py-6">
-        {/* Left: Animated Devialet Phantom Silhouette & Now Playing */}
+        {/* Left: animated speaker silhouette & now playing */}
         <div className="lg:col-span-5 flex flex-col items-center text-center space-y-5">
-          {/* Sculptural Phantom Speaker SVG with pulsing HBI side bass domes */}
+          {/* Speaker SVG with pulsing side bass domes */}
           <div className="relative w-52 h-36 flex items-center justify-center">
             <svg
               viewBox="0 0 240 160"
@@ -170,12 +170,12 @@ export function DevialetPhantomRemote({
               aria-hidden="true"
             >
               <defs>
-                <linearGradient id="phantomBody" x1="0" y1="0" x2="0" y2="1">
+                <linearGradient id="kugelBody" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="#f7f4ee" />
                   <stop offset="55%" stopColor="#e3ddd3" />
                   <stop offset="100%" stopColor="#b8b0a4" />
                 </linearGradient>
-                <linearGradient id="phantomGold" x1="0" y1="0" x2="1" y2="1">
+                <linearGradient id="kugelGold" x1="0" y1="0" x2="1" y2="1">
                   <stop offset="0%" stopColor="#f3d9a8" />
                   <stop offset="50%" stopColor="#c99c5b" />
                   <stop offset="100%" stopColor="#8d6834" />
@@ -187,7 +187,7 @@ export function DevialetPhantomRemote({
                 cy="80"
                 rx={isPlaying ? '19' : '15'}
                 ry="44"
-                fill="url(#phantomGold)"
+                fill="url(#kugelGold)"
                 className={isPlaying ? 'animate-pulse' : ''}
               />
               {/* Right HBI Woofer Dome */}
@@ -196,7 +196,7 @@ export function DevialetPhantomRemote({
                 cy="80"
                 rx={isPlaying ? '19' : '15'}
                 ry="44"
-                fill="url(#phantomGold)"
+                fill="url(#kugelGold)"
                 className={isPlaying ? 'animate-pulse' : ''}
               />
               {/* Main Sculptural Shell */}
@@ -206,7 +206,7 @@ export function DevialetPhantomRemote({
                 width="152"
                 height="112"
                 rx="56"
-                fill="url(#phantomBody)"
+                fill="url(#kugelBody)"
               />
               {/* Gold Side Trim Rings */}
               <rect
@@ -215,7 +215,7 @@ export function DevialetPhantomRemote({
                 width="8"
                 height="96"
                 rx="4"
-                fill="url(#phantomGold)"
+                fill="url(#kugelGold)"
                 opacity="0.85"
               />
               <rect
@@ -224,7 +224,7 @@ export function DevialetPhantomRemote({
                 width="8"
                 height="96"
                 rx="4"
-                fill="url(#phantomGold)"
+                fill="url(#kugelGold)"
                 opacity="0.85"
               />
               {/* Central Concentric Tweeter Lens */}
@@ -273,7 +273,7 @@ export function DevialetPhantomRemote({
             ref={wheelRef}
             role="slider"
             tabIndex={0}
-            aria-label="Devialet Phantom Lautstärkerad"
+            aria-label="Lautstärkering"
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={muted ? 0 : volume}
@@ -463,7 +463,7 @@ export function DevialetPhantomRemote({
           >
             <PlayIcon className="w-3.5 h-3.5" />
             <span className="truncate max-w-[16rem]">
-              Auf Phantom senden: {activeSonoraMedia.title}
+              An Lautsprecher senden: {activeSonoraMedia.title}
             </span>
           </button>
         ) : (

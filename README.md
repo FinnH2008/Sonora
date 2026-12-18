@@ -4,7 +4,7 @@
 
 # Sonora
 
-**Self-Hosted Hi-Res Audio Streaming Server · Liquid-Glass Studio PWA · UPnP/DLNA · Party-QR · OpenSubsonic**
+**Self-Hosted Hi-Res Audio Streaming Server · Mobile-First PWA · UPnP/DLNA · Party-QR · OpenSubsonic**
 
 Deine eigene Musiksammlung — kompromisslos lokal, verlustfrei gestreamt und gestaltet wie eine native iOS-/Studio-App.
 
@@ -27,10 +27,6 @@ Deine eigene Musiksammlung — kompromisslos lokal, verlustfrei gestreamt und ge
 </p>
 
 <p>
-  <a href="https://finnh2008.github.io/Sonora---Audio/demo/">
-    <img src="https://img.shields.io/badge/▶%20Interaktive%20Live--Demo-iOS%2026%20Liquid%20Glass-fa243c?style=for-the-badge" alt="Interaktive Live-Demo öffnen" />
-  </a>
-  &nbsp;
   <a href="#schnellstart">
     <img src="https://img.shields.io/badge/🚀%20Docker%20Schnellstart-60%20Sekunden-18181b?style=for-the-badge" alt="Docker Schnellstart" />
   </a>
@@ -47,16 +43,9 @@ Deine eigene Musiksammlung — kompromisslos lokal, verlustfrei gestreamt und ge
 
 <br />
 
-<img src="./docs/screenshots/desktop-studio.png" alt="Sonora Desktop Studio (OLED Dark & Liquid Glass)" width="100%" />
+<img src="./docs/screenshots/desktop-studio.png" alt="Sonora am Desktop: Startseite mit Seitenleiste und Player-Leiste" width="100%" />
 
 </div>
-
----
-
-> [!TIP]
-> **Interaktive UI-Vorschau direkt im Browser testen:**
-> Erlebe das komplette Sonora-Interface (iPhone & Desktop, OLED Dark & Alabaster Light, Vollbild-Player mit Cover-Orbs & Waveform, Synced Lyrics, alle 12 Studio-FX-Filter & 10-Band-EQ, Warteschlange, konfigurierbare Wischgesten, Party-QR & adaptive UPnP-Geräte-UIs für Devialet, Yamaha & Teufel) ohne Installation:
-> **[Live via GitHub Pages](https://finnh2008.github.io/Sonora---Audio/demo/)** · **[Lokale Demo-Datei (`docs/demo/index.html`)](./docs/demo/index.html)**
 
 ---
 
@@ -71,8 +60,8 @@ Deine eigene Musiksammlung — kompromisslos lokal, verlustfrei gestreamt und ge
       Bit-genaues HTTP-<code>206</code>-Range-Streaming für <code>FLAC</code>, <code>WAV</code>, <code>ALAC</code>, <code>MP3</code>, <code>AAC</code>, <code>Opus</code>, <code>OGG</code> &amp; <code>AIFF</code>, On-the-Fly-<code>ffmpeg</code>-Transcoding mit LRU-Cache, Gapless Playback, 64-Bin-Waveform-Seekbar, ReplayGain (<code>Aus</code>/<code>Titel</code>/<code>Album</code>), <strong>10-Band-EQ</strong> (<code>32 Hz–16 kHz</code>) und <strong>12 Studio-FX-Filter</strong> (<code>Slowed + Reverb</code>, <code>Nightcore</code>, <code>8D Audio</code>, <code>Lo-Fi</code> u.v.m.) inkl. serverseitigem Download-Rendering.
     </td>
     <td width="50%" valign="top">
-      <h3>📱 iOS 26 Liquid Glass Mobile-First PWA</h3>
-      Durchgängig deutsche Oberfläche (<code>&lt;html lang="de"&gt;</code>) in reinem OLED-Schwarz (<code>#000000</code>) und kontrastgeprüftem Alabaster-Light-Mode. Schwebende 4-Tab-Liquid-Glass-Navigationspill mit aufklappendem <code>Mehr</code>-Tray, abgesetzter Daumen-Schnellsuche, konfigurierbaren Song-Wischgesten, Offline-Audio-Cache und Cover-adaptivem Vollbild-Player.
+      <h3>📱 Mobile-First PWA</h3>
+      Durchgängig deutsche Oberfläche (<code>&lt;html lang="de"&gt;</code>) mit ruhigem, flachem Design in Dunkel und Hell (alle Texte WCAG AA). Fünf feste Tabs mit „Mehr“-Menü, konfigurierbare Wischgesten, Offline-Audio-Cache, drei wählbare Logos und sechs Akzentfarben.
     </td>
   </tr>
   <tr>
@@ -81,8 +70,8 @@ Deine eigene Musiksammlung — kompromisslos lokal, verlustfrei gestreamt und ge
       Erzeugt automatisch einen scannbaren <strong>LAN-IP-QR-Code</strong> (<code>http://&lt;LAN-IP&gt;:3000/?party=CODE</code>), der im lokalen WLAN auch bei aktiviertem Tailscale/<code>FORCE_HTTPS</code> direkt auf jedem Smartphone funktioniert — ganz ohne Gast-Account. Mit Song-Limit, Cooldown, Direkt-/Freigabe-Modus und Live-Host-Cockpit via SSE.
     </td>
     <td width="50%" valign="top">
-      <h3>🔊 UPnP/DLNA &amp; Adaptive Hi-Fi-UIs</h3>
-      Integrierter UPnP <code>MediaServer:1</code> (SSDP + Dateityp-Ordner) sowie LAN-Control-Point zum direkten Casten &amp; Steuern von Hi-Fi-Lautsprechern. Optional (Opt-in in den Konto-Einstellungen) passt Sonora den Vollbild-Player und Menü-Akzente automatisch an erkannte Geräte an: <strong>Devialet Phantom II</strong> (360°-Gold-Ring), <strong>Yamaha RX-V</strong> (Amber-VFD &amp; Drehregler) und <strong>Teufel 3sixty</strong> (Akustik-Gitter &amp; 16-LED-Pegelsäule).
+      <h3>🔊 UPnP/DLNA &amp; Geräte-Stile</h3>
+      Integrierter UPnP <code>MediaServer:1</code> (SSDP + Dateityp-Ordner) sowie LAN-Control-Point zum direkten Casten &amp; Steuern von Lautsprechern und Receivern. Optional wählt Sonora für erkannte Geräte einen passenden Geräte-Stil für Fernbedienung und Vollbild-Player: <strong>Kugel</strong> (Gold-Lautstärkering), <strong>Receiver</strong> (Bernstein-Display &amp; Drehregler), <strong>Tischradio</strong> (Lautsprechergitter &amp; LED-Pegelsäule), <strong>Streamer</strong>, <strong>Graphit</strong> und <strong>Stein</strong>.
     </td>
   </tr>
   <tr>
@@ -105,15 +94,15 @@ Deine eigene Musiksammlung — kompromisslos lokal, verlustfrei gestreamt und ge
 
 ### Mobile PWA — Start, Vollbild-Player & Klang-Studio
 
-|              Start & Liquid-Glass-Navigation               |                   Vollbild-Player & Waveform                    |                12 Studio-FX-Filter & 10-Band-EQ                 |
+|                     Start & Navigation                     |                   Vollbild-Player & Waveform                    |                12 Studio-FX-Filter & 10-Band-EQ                 |
 | :--------------------------------------------------------: | :-------------------------------------------------------------: | :-------------------------------------------------------------: |
 | ![Sonora Mobile Start](./docs/screenshots/mobile-home.png) | ![Sonora Vollbild-Player](./docs/screenshots/mobile-player.png) | ![Sonora Klang-Studio & DSP](./docs/screenshots/mobile-dsp.png) |
 
-### Party-QR (LAN-WLAN) & Adaptive UPnP-Geräte-UIs
+### Party & Geräte-Stile der Fernbedienung
 
-|                     Party & Remote (LAN-IP QR-Code)                     |                        Devialet Phantom II (360°-Ring)                        |                    Teufel 3sixty (LED-Pegelsäule)                     |
-| :---------------------------------------------------------------------: | :---------------------------------------------------------------------------: | :-------------------------------------------------------------------: |
-| ![Sonora Party & Remote LAN QR](./docs/screenshots/mobile-party-qr.png) | ![Sonora Devialet Phantom II UI](./docs/screenshots/mobile-upnp-devialet.png) | ![Sonora Teufel 3sixty UI](./docs/screenshots/mobile-upnp-teufel.png) |
+|                          Party                          |                            Geräte-Stil „Kugel“                             |                               Geräte-Stil „Tischradio“                               |
+| :-----------------------------------------------------: | :------------------------------------------------------------------------: | :----------------------------------------------------------------------------------: |
+| ![Sonora Party](./docs/screenshots/mobile-party-qr.png) | ![Fernbedienung im Stil Kugel](./docs/screenshots/mobile-remote-kugel.png) | ![Fernbedienung im Stil Tischradio](./docs/screenshots/mobile-remote-tischradio.png) |
 
 ---
 
@@ -178,9 +167,11 @@ pnpm dev        # Entwicklung mit tsx
 | :------------------------------ | :----------------- | :----------------------------------------------------------------------------------------------------------------------------- |
 | **Sonora Studio PWA**           | `/`                | Safari (iOS/macOS), Chrome/Edge/Firefox (Desktop & Android), installierbare Home-Screen-PWA                                    |
 | **OpenSubsonic `v1.16.1`**      | `/rest/*`          | **Symfonium**, **Amperfy**, **Feishin**, **Supersonic**, **DSub** (JSON & XML, Geräte-API-Keys `snr_key_...`)                  |
-| **UPnP / DLNA `MediaServer:1`** | `/dlna/device.xml` | **Devialet Phantom**, **Yamaha MusicCast / RX-V**, **Teufel**, **WiiM**, **Denon HEOS**, **Sonos**, mconnect, Smart-TVs        |
+| **UPnP / DLNA `MediaServer:1`** | `/dlna/device.xml` | Devialet Phantom, Yamaha MusicCast / RX-V, Teufel, WiiM, Denon HEOS, Sonos, mconnect, Smart-TVs¹                               |
 | **Sonora REST API v1**          | `/api/v1/*`        | Vollständig typisiert mit OpenAPI 3.1 (`GET /api/v1/openapi.json` & [`docs/api/openapi.v1.json`](./docs/api/openapi.v1.json))  |
 | **Scrobbling & Lyrics**         | Hintergrund-Worker | **ListenBrainz** (mit Retry-Queue), **Embedded Tags / `.lrc`-Sidecars / LRCLIB**, **MusicBrainz / Cover Art Archive** (Opt-in) |
+
+¹ Herstellernamen stehen hier nur, um die getestete Kompatibilität zu nennen. Sonora ist ein unabhängiges Projekt und steht in keiner Verbindung zu diesen Herstellern; alle Marken gehören ihren jeweiligen Inhabern.
 
 ---
 
@@ -188,10 +179,10 @@ pnpm dev        # Entwicklung mit tsx
 
 | Bereich                             | Funktionsumfang                                                                                                                                                                                                                                                                                      |
 | :---------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Liquid-Glass-UI & Mobile UX**     | OLED Dark (`#000000`) & Alabaster Light, Spotlight-Hero, `Weiterspielen`-Leiste, Mediathek-Umschalter, schwebende 4-Tab-Liquid-Glass-Pill + Daumen-Schnellsuche, anpassbare Song-Wischgesten (`TrackRow`), Keyboard-Shortcuts & `⌘K`-Command-Palette.                                                |
+| **Oberfläche & Mobile UX**          | Dunkel & Hell (WCAG AA), Empfehlung & `Weiterspielen` auf der Startseite, Mediathek-Umschalter, fünf feste Tabs mit „Mehr“-Menü, anpassbare Song-Wischgesten (`TrackRow`), drei wählbare Logos, Keyboard-Shortcuts & `⌘K`-Befehlspalette.                                                            |
 | **2-Phasen-Scanner & `:ro`-Editor** | Instant Skeleton-Ingest + Embedded-First Background-Enrichment, SHA-256 Move/Rename-Tracking, `256px`/`512px`-Cover-Cache, `:ro`-sicherer Metadaten-Overlay-Editor mit Feldsperren (`metadataLockedFields`) für Titel, Alben (`Album`/`EP`/`Single`/`Live`/`Compilation`/`Soundtrack`) und Künstler. |
 | **Player, DSP & 10-Band-EQ**        | Deterministische Queue, Gapless Preloading, 64-Bin Waveform-Seekbar, ReplayGain, Crossfade (`0–12 s`), Speed (`0.5×–2.0×`), Sleep-Timer, 10-Band-EQ + 10 EQ-Presets, 12 Studio-FX-Filter, Signalpfad-Overlay, Offline-Audio-Cache und serverseitiges `ffmpeg`-Effekt-Rendering.                      |
-| **Party-QR & UPnP-Fernbedienung**   | Lokaler LAN-IP-QR-Code ohne Gast-Login, konfigurierbare Gäste-Quoten & Cooldowns, Live-Wunsch-Freigabe, Admin-Remote-Cockpit, UPnP-Cast-Drawer sowie opt-in Hardware-Vollbild-Profile (`Devialet`, `Yamaha`, `Teufel`).                                                                              |
+| **Party-QR & UPnP-Fernbedienung**   | Lokaler LAN-IP-QR-Code ohne Gast-Login, konfigurierbare Gäste-Quoten & Cooldowns, Live-Wunsch-Freigabe, Party-Steuerung, UPnP-Cast-Drawer sowie optionale Geräte-Stile (`Kugel`, `Receiver`, `Tischradio`, `Streamer`, `Graphit`, `Stein`).                                                          |
 | **Discovery, Radio & Playlists**    | 24-D-Audioanalyse (BPM, Tonart, LUFS, Energie, Tanzbarkeit), Discovery Hubs, Track-/Album-/Künstler-/Genre-/Jahrzehnt-Radios, Sonic Journey, Smart-Playlists, M3U/M3U8-Import/Export, lokaler Ollama-KI-Playlist-Generator sowie SSRF-geschütztes Internet-Radio.                                    |
 | **Multi-User, Admin & Security**    | Argon2id + SHA-256 Sessions/API-Keys/Invites, IP-Rate-Limiting & Account-Lockout, Pro-Benutzer-Mediathek-Rechte, Multi-Root-Mount-Discovery mit `realpathSync`-Symlinkschutz, SSRF-geschützte HMAC-Webhooks, Prometheus `/metrics` und Audit-Log.                                                    |
 
@@ -332,7 +323,7 @@ Das Monorepo ist sauber in **6 `pnpm`-Workspace-Pakete** mit strikten Paketgrenz
 | :------------------------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Architektur & Datenmodell | [Architecture Overview](./docs/architecture/overview.md) · [Data Model & ERD](./docs/architecture/data-model.md) · [Streaming & Transcoding](./docs/architecture/streaming.md) |
 | Sicherheit & Betrieb      | [Security Architecture](./docs/architecture/security.md) · [Security Policy](./SECURITY.md) · [Operations & Backup](./docs/architecture/operations.md)                         |
-| Frontend & PWA            | [Design System v3](./docs/architecture/design-system.md) · [iOS/PWA Limits](./docs/pwa-limits.md) · [Interaktive Demo](./docs/demo/index.html)                                 |
+| Frontend & PWA            | [Design System v3](./docs/architecture/design-system.md) · [iOS/PWA Limits](./docs/pwa-limits.md)                                                                              |
 | API-Referenzen            | [REST API v1](./docs/api/rest-v1.md) · [OpenAPI 3.1 Spec](./docs/api/openapi.v1.json) · [OpenSubsonic Matrix](./docs/api/opensubsonic.md)                                      |
 | Projekt & Governance      | [Engineering Charter (`AGENTS.md`)](./AGENTS.md) · [Contributing](./CONTRIBUTING.md) · [Changelog](./CHANGELOG.md) · [Third-Party Licenses](./THIRD-PARTY.md)                  |
 

@@ -13,11 +13,11 @@ import { getHardwareRemoteTheme } from './remoteThemes.js';
 import { formatRemoteTime, type HardwareRemoteProps } from './types.js';
 
 /**
- * Bespoke WiiM Ultra / Pro / Mini Streamer hardware interface:
+ * "Streamer" style: compact network streamer interface:
  * Space-gray anodized aluminum chassis, glowing cyan OLED circular display,
  * Hi-Res Audio badge, and tactile 4-dot capacitive preset strip.
  */
-export function WiimStreamerRemote({
+export function StreamerRemote({
   device,
   status,
   isBusy,
@@ -51,7 +51,7 @@ export function WiimStreamerRemote({
     status?.currentArtist ??
     activeSonoraMedia?.subtitle ??
     device.modelName ??
-    'WiiM Bit-Perfect Streamer';
+    'Netzwerk-Streamer';
 
   return (
     <section
@@ -99,7 +99,7 @@ export function WiimStreamerRemote({
                 fontWeight: 700,
               }}
             >
-              WiiM · BIT-PERFECT STREAMER
+              Sonora · Streamer
             </div>
             <div style={{ fontSize: '1.15rem', fontWeight: 700 }}>
               {device.friendlyName}
@@ -133,7 +133,7 @@ export function WiimStreamerRemote({
         </div>
       </div>
 
-      {/* Central WiiM Ultra OLED Glass Display + Tactile Knob */}
+      {/* Central OLED display + tactile knob */}
       <div
         style={{
           display: 'grid',
@@ -180,7 +180,7 @@ export function WiimStreamerRemote({
                   fontSize: '1.1rem',
                 }}
               >
-                WiiM
+                ♪
               </div>
             )}
             <div style={{ minWidth: 0, flex: 1 }}>
@@ -303,7 +303,7 @@ export function WiimStreamerRemote({
             </div>
             <input
               type="range"
-              aria-label="WiiM Lautstärke"
+              aria-label="Lautstärke"
               min={0}
               max={100}
               value={muted ? 0 : volume}
@@ -422,7 +422,7 @@ export function WiimStreamerRemote({
         </div>
       </div>
 
-      {/* Quick Cast + 4-Dot WiiM Presets */}
+      {/* Quick cast + 4 presets */}
       <div
         style={{
           display: 'flex',
@@ -448,7 +448,7 @@ export function WiimStreamerRemote({
               cursor: 'pointer',
             }}
           >
-            Aktuellen Titel an WiiM senden
+            Aktuellen Titel an Streamer senden
           </button>
         )}
         {radioStations.slice(0, 4).map((station, idx) => (

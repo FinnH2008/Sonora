@@ -29,8 +29,8 @@ import { type PendingCastTarget, useUpnpCast } from './UpnpCastContext.js';
 
 /**
  * Hardware-themed Cast icon button / pill that dynamically adopts the active
- * UPnP device's material, accent color, and glow (Devialet Gold, Teufel Red,
- * Yamaha Amber, WiiM Cyan, Denon Champagne, Sonos Stone).
+ * UPnP device's material, accent color, and glow (Kugel gold, Tischradio red,
+ * Receiver amber, Streamer cyan, Graphit champagne, Stein).
  */
 export function HardwareThemedCastButton({
   target,
@@ -95,7 +95,7 @@ export function HardwareThemedCastButton({
         >
           {label ??
             (activeRenderer
-              ? `${activeTheme.shortBrand} · ${activeRenderer.friendlyName}`
+              ? `${activeTheme.styleName} · ${activeRenderer.friendlyName}`
               : 'Auf Gerät')}
         </span>
       )}
@@ -597,7 +597,7 @@ export function UpnpCastDrawer({
                     fontFamily: deviceTheme.displayFont,
                   }}
                 >
-                  {deviceTheme.shortBrand} · {device.profileLabel}
+                  {deviceTheme.styleName} · {device.profileLabel}
                 </div>
                 <div
                   style={{
@@ -775,7 +775,7 @@ export function UpnpCastDrawer({
                 }}
               >
                 {activeRenderer
-                  ? `${activeTheme.shortBrand} · ${activeRenderer.profileLabel}`
+                  ? `${activeTheme.styleName} · ${activeRenderer.profileLabel}`
                   : 'UPnP / DLNA HI-FI CAST'}
               </div>
               <h3

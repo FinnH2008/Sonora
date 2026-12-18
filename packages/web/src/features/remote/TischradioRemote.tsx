@@ -12,11 +12,11 @@ import {
 import { formatRemoteTime, type HardwareRemoteProps } from './types.js';
 
 /**
- * Bespoke Teufel Radio (3sixty / Radio One / Raumfeld) tabletop hardware UI:
- * Matte charcoal speaker-grille housing, Teufel Red accents, high-contrast
+ * "Tischradio" style: tabletop radio hardware UI:
+ * Matte charcoal speaker-grille housing, signal-red accents, high-contrast
  * OLED dot-matrix display, and 5 physical station preset keys (1–5).
  */
-export function TeufelRadioRemote({
+export function TischradioRemote({
   device,
   status,
   isBusy,
@@ -41,7 +41,7 @@ export function TeufelRadioRemote({
   }, [status?.volume]);
 
   const displayTitle =
-    status?.currentTitle ?? activeSonoraMedia?.title ?? 'TEUFEL RADIO BEREIT';
+    status?.currentTitle ?? activeSonoraMedia?.title ?? 'RADIO BEREIT';
   const displaySub =
     status?.currentArtist ??
     activeSonoraMedia?.subtitle ??
@@ -70,11 +70,11 @@ export function TeufelRadioRemote({
       <div className="flex items-center justify-between px-6 pt-4 pb-3 border-b border-white/[0.07]">
         <div className="flex items-center gap-3">
           <span className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-[#dc2626] font-black text-sm tracking-tighter text-white shadow-md shadow-red-600/30">
-            T
+            S
           </span>
           <div>
             <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-[#f43f5e]">
-              TEUFEL AUDIO · BERLIN
+              Sonora · Tischradio
             </p>
             <h2 className="text-base sm:text-lg font-bold tracking-tight text-white">
               {device.friendlyName}
@@ -192,7 +192,7 @@ export function TeufelRadioRemote({
               </button>
               <input
                 type="range"
-                aria-label="Teufel Radio Lautstärke"
+                aria-label="Lautstärke"
                 min={0}
                 max={100}
                 value={muted ? 0 : volume}

@@ -36,7 +36,7 @@ function translateTransportStateDe(state: string | undefined): string {
 
 /**
  * Clean Sonora Studio Deck remote UI for generic UPnP/DLNA MediaRenderers
- * (WiiM, Sonos, Denon HEOS, VLC, KEF, Naim, etc.).
+ * (any standard UPnP/DLNA MediaRenderer).
  */
 export function GenericHiFiRemote({
   device,
