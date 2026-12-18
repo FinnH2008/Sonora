@@ -14,10 +14,7 @@ import {
   Skeleton,
   useToast,
 } from '../design-system/components.js';
-import {
-  formatDurationSeconds,
-  resolveArtworkTintFromString,
-} from '../design-system/theme.js';
+import { formatDurationSeconds } from '../design-system/theme.js';
 import {
   cacheTrackOffline,
   isOfflineCacheSupported,
@@ -187,7 +184,6 @@ export function TrackActionSheet({
 
   const activeTrack = track;
   const trackMeta = { artistCredit, albumTitle };
-  const tint = resolveArtworkTintFromString(albumTitle || activeTrack.title);
   const coverUrl = activeTrack.coverArtPath
     ? sonoraApi.getCoverUrl(activeTrack.albumId ?? activeTrack.id, '256')
     : null;
@@ -333,7 +329,6 @@ export function TrackActionSheet({
               title={albumTitle}
               subtitle={artistCredit}
               src={coverUrl}
-              tint={tint}
               size="md"
             />
             <div className="min-w-0 flex-1 space-y-1">
@@ -681,9 +676,7 @@ export function TrackActionSheet({
                 {seedFeatures ? (
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     <div className="rounded-xl border border-[var(--sn-border-subtle)] p-2.5">
-                      <p className="text-[11px] uppercase text-studio-muted">
-                        Tempo
-                      </p>
+                      <p className="text-[11px] text-studio-muted">Tempo</p>
                       <p className="sn-tabular text-sm font-bold text-[var(--sn-text-primary)]">
                         {seedFeatures.bpm
                           ? `${String(Math.round(seedFeatures.bpm))} BPM`
@@ -691,17 +684,13 @@ export function TrackActionSheet({
                       </p>
                     </div>
                     <div className="rounded-xl border border-[var(--sn-border-subtle)] p-2.5">
-                      <p className="text-[11px] uppercase text-studio-muted">
-                        Tonart
-                      </p>
+                      <p className="text-[11px] text-studio-muted">Tonart</p>
                       <p className="sn-tabular text-sm font-bold text-[var(--sn-text-primary)]">
                         {keyLabel ?? '—'}
                       </p>
                     </div>
                     <div className="rounded-xl border border-[var(--sn-border-subtle)] p-2.5">
-                      <p className="text-[11px] uppercase text-studio-muted">
-                        Lautheit
-                      </p>
+                      <p className="text-[11px] text-studio-muted">Lautheit</p>
                       <p className="sn-tabular text-sm font-bold text-[var(--sn-text-primary)]">
                         {seedFeatures.loudnessLufs !== null &&
                         seedFeatures.loudnessLufs !== undefined
@@ -710,9 +699,7 @@ export function TrackActionSheet({
                       </p>
                     </div>
                     <div className="rounded-xl border border-[var(--sn-border-subtle)] p-2.5">
-                      <p className="text-[11px] uppercase text-studio-muted">
-                        Energie
-                      </p>
+                      <p className="text-[11px] text-studio-muted">Energie</p>
                       <p className="sn-tabular text-sm font-bold text-[var(--sn-text-primary)]">
                         {seedFeatures.energy !== null &&
                         seedFeatures.energy !== undefined
@@ -724,7 +711,8 @@ export function TrackActionSheet({
                 ) : (
                   <p className="text-xs text-studio-muted">
                     Für diesen Titel wurden noch keine Audio-Merkmale
-                    analysiert. Starte bei Bedarf die Analyse im Admin Studio.
+                    analysiert. Starte bei Bedarf die Analyse unter
+                    „Verwaltung“.
                   </p>
                 )}
 
@@ -773,7 +761,8 @@ export function TrackActionSheet({
                                 </span>
                               </div>
                               <p className="truncate text-[11px] text-studio-muted">
-                                {itemMeta?.artistCredit ?? 'Sonora Künstler'}
+                                {itemMeta?.artistCredit ??
+                                  'Unbekannter Künstler'}
                                 {item.features.bpm
                                   ? ` · ${String(Math.round(item.features.bpm))} BPM`
                                   : ''}

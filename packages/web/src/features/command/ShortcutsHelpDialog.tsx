@@ -153,7 +153,7 @@ export function ShortcutsHelpDialog({
 
   const dialogNode = (
     <div
-      className="fixed inset-0 z-[86] flex items-center justify-center bg-black/65 backdrop-blur-md p-4"
+      className="fixed inset-0 z-[86] flex items-center justify-center bg-black/65 p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -193,7 +193,9 @@ export function ShortcutsHelpDialog({
         <div className="max-h-[65dvh] overflow-y-auto space-y-5 pr-1">
           {SHORTCUT_GROUPS.map((group) => (
             <section key={group.title} className="space-y-2.5">
-              <h3 className="sn-eyebrow">{group.title}</h3>
+              <h3 className="text-xs font-medium sn-text-muted">
+                {group.title}
+              </h3>
               <ul className="divide-y divide-[var(--sn-border-subtle)] rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-grouped)]">
                 {group.items.map((row) => (
                   <li

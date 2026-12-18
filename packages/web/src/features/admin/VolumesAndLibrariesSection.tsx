@@ -151,7 +151,7 @@ export function VolumesAndLibrariesSection({
   return (
     <div className="space-y-6">
       {/* Detected Docker Volumes */}
-      <section className="sn-surface-tinted space-y-4 p-5">
+      <section className="sn-card space-y-4 p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-1">
             <h3 className="text-base font-bold sn-text-primary">
@@ -399,7 +399,7 @@ export function VolumesAndLibrariesSection({
                         <p className="text-sm font-semibold sn-text-primary">
                           {lib.name}{' '}
                           {!lib.isEnabled ? (
-                            <span className="sn-text-muted text-xs uppercase">
+                            <span className="sn-text-muted text-xs">
                               (Deaktiviert)
                             </span>
                           ) : null}
@@ -533,7 +533,7 @@ export function VolumesAndLibrariesSection({
           <div className="rounded-xl border border-[var(--sn-border-subtle)] p-3.5 text-xs space-y-3">
             {fsRoots.some((r) => r.exists && r.readable) ? (
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="sn-text-muted text-[11px] uppercase mr-1">
+                <span className="sn-text-muted text-[11px] mr-1">
                   Basis-Volume:
                 </span>
                 {fsRoots
@@ -555,7 +555,7 @@ export function VolumesAndLibrariesSection({
 
             <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
               <div className="min-w-0">
-                <p className="sn-text-muted text-[11px] uppercase">
+                <p className="sn-text-muted text-[11px]">
                   Aktuelles Verzeichnis
                 </p>
                 <p className="sn-tabular truncate font-semibold sn-text-primary">

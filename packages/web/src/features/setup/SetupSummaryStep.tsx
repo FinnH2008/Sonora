@@ -62,7 +62,7 @@ export function SetupSummaryStep({
                   .slice(0, 2)
                   .map((l) => l.name)
                   .join(', ')})`
-              : 'Später im Admin Studio einbinden'}
+              : 'Später unter „Verwaltung“ einbinden'}
           </span>
         </div>
         <div className="px-4 py-3 flex items-center justify-between gap-3">

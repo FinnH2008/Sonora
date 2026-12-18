@@ -15,7 +15,6 @@ import {
   IconButton,
   StatusBadge,
 } from '../../design-system/components.js';
-import { resolveArtworkTintFromString } from '../../design-system/theme.js';
 import { formatRemoteTime, type HardwareRemoteProps } from './types.js';
 
 function translateTransportStateDe(state: string | undefined): string {
@@ -100,7 +99,6 @@ export function GenericHiFiRemote({
           title={displayTitle}
           subtitle={displayArtist}
           src={status?.currentArtUrl ?? activeSonoraMedia?.coverUrl ?? null}
-          tint={resolveArtworkTintFromString(displayTitle)}
           size="md"
           className="w-24 h-24 rounded-2xl shrink-0"
         />

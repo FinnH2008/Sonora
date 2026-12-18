@@ -2338,4 +2338,46 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(loginHtml).toContain('Party-Code');
     expect(loginHtml).toContain('Einladung');
   });
+  it('keeps views free of decorative orbs, blur and brand marketing copy', async () => {
+    const { readFileSync, readdirSync, statSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const root = new URL('..', import.meta.url).pathname;
+    const sources: { file: string; src: string }[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const full = join(dir, name);
+        if (name === '__tests__') continue;
+        if (statSync(full).isDirectory()) walk(full);
+        else if (full.endsWith('.tsx'))
+          sources.push({ file: full, src: readFileSync(full, 'utf8') });
+      }
+    };
+    walk(root);
+    expect(sources.length).toBeGreaterThan(20);
+    for (const { file, src } of sources) {
+      const where = file.slice(root.length);
+      expect(src, where).not.toMatch(/sn-ambient-orb|sn-orb-float|sn-beat-orb/);
+      expect(src, where).not.toMatch(/sn-liquid-glass|sn-apple-glass/);
+      expect(src, where).not.toContain('backdrop-blur');
+      expect(src, where).not.toContain('Admin Studio');
+      expect(src, where).not.toContain('Apple Music');
+      expect(src, where).not.toContain('data-art-tint');
+    }
+
+    const albumsSrc = readFileSync(
+      new URL('../features/catalog/AlbumsView.tsx', import.meta.url),
+      'utf8',
+    );
+    // Album detail: Play, Shuffle, Favorite and one "more" menu.
+    expect(albumsSrc).toContain('label="Weitere Aktionen"');
+    expect(albumsSrc).toContain('Als ZIP herunterladen');
+    expect(albumsSrc).not.toContain('<span>ZIP laden</span>');
+
+    const authSrc = readFileSync(
+      new URL('../views/AuthSetupView.tsx', import.meta.url),
+      'utf8',
+    );
+    expect(authSrc).toContain('BrandLogo');
+    expect(authSrc).not.toContain('/sonora-logo.png');
+  });
 });

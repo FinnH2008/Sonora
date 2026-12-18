@@ -284,7 +284,7 @@ export function DlnaSection({
                 className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] px-3.5 py-2.5 text-xs"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold sn-text-primary uppercase">
+                  <span className="font-bold sn-text-primary">
                     {item.label}
                   </span>
                   <code className="sn-tabular sn-text-muted text-[11px]">

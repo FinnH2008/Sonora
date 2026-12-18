@@ -23,6 +23,7 @@ import {
   EditIcon,
   FilterIcon,
   HeartIcon,
+  MoreHorizontalIcon,
   PlayIcon,
   QueueListIcon,
   RadioIcon,
@@ -34,17 +35,16 @@ import {
   Cover,
   EmptyState,
   ErrorState,
+  IconButton,
   Input,
   isTrackHiRes,
   List,
+  Sheet,
   Skeleton,
   TrackRow,
   useToast,
 } from '../../design-system/components.js';
-import {
-  formatDurationSeconds,
-  resolveArtworkTintFromString,
-} from '../../design-system/theme.js';
+import { formatDurationSeconds } from '../../design-system/theme.js';
 import {
   cacheTrackOffline,
   isOfflineCacheSupported,
@@ -139,6 +139,7 @@ export function AlbumsView(
   } = useCatalogLookup(props.libraryId, { includeTracks: false });
 
   const [selectedGenre, setSelectedGenre] = useState<string>('');
+  const [isAlbumMenuOpen, setIsAlbumMenuOpen] = useState(false);
   const [albumSearch, setAlbumSearch] = useState('');
   const [debouncedAlbumSearch, setDebouncedAlbumSearch] = useState('');
   const [albumSortBy, setAlbumSortBy] = useState<CatalogSortBy>(
@@ -374,7 +375,6 @@ export function AlbumsView(
       const { album, artists, tracks } = albumDetailQuery.data;
       const metaByTrackId = buildTrackMetaMap(tracks);
       const displayAlbumTitle = localizeCatalogLabel(album.title);
-      const tint = resolveArtworkTintFromString(displayAlbumTitle);
       const isFav = props.favoriteAlbumIds.has(album.id);
       const artistNames =
         artists.map((a) => localizeCatalogLabel(a.artistName)).join(', ') ||
@@ -412,11 +412,7 @@ export function AlbumsView(
             </button>
           </div>
 
-          {/* Editorial Album Detail Hero with Artwork-Tinted Gradient Backdrop */}
-          <section
-            className="sn-hero p-4 sm:p-8 flex flex-col sm:flex-row items-center sm:items-end gap-4 sm:gap-8"
-            data-art-tint={tint}
-          >
+          <section className="flex flex-col sm:flex-row items-center sm:items-end gap-5 sm:gap-8">
             <Cover
               title={displayAlbumTitle}
               subtitle={artistNames}
@@ -425,34 +421,16 @@ export function AlbumsView(
                   ? sonoraApi.getCoverUrl(album.id, '512')
                   : null
               }
-              tint={tint}
               size="lg"
-              className="w-44 h-44 sm:w-60 sm:h-60 rounded-2xl shadow-2xl shadow-black/65 shrink-0 mx-auto sm:mx-0"
+              className="w-48 h-48 sm:w-56 sm:h-56 rounded-xl shadow-[var(--sn-elevation-2)] shrink-0"
             />
 
-            <div className="space-y-2.5 sm:space-y-3 w-full flex-1 min-w-0 text-center sm:text-left">
-              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5 sm:gap-2">
-                <span className="sn-chip sn-chip--accent">
-                  {releaseTypeLabel}
-                </span>
-                {album.releaseYear ? (
-                  <span className="sn-chip sn-tabular">
-                    {String(album.releaseYear)}
-                  </span>
-                ) : null}
-                <span className="sn-chip sn-tabular">
-                  {String(tracks.length)} Titel · {totalDurationLabel}
-                </span>
-                {hasHiResTrack ? (
-                  <span className="sn-chip sn-chip--accent">Lossless</span>
-                ) : null}
-              </div>
-
-              <div>
-                <h1 className="sn-text-primary text-2xl sm:text-4xl font-bold tracking-tight">
+            <div className="space-y-3 w-full flex-1 min-w-0 text-center sm:text-left">
+              <div className="space-y-1">
+                <h1 className="sn-text-primary text-2xl sm:text-4xl font-bold tracking-tight break-words">
                   {displayAlbumTitle}
                 </h1>
-                <div className="mt-1 flex flex-wrap items-center justify-center sm:justify-start gap-x-1.5 gap-y-0.5 text-base sm:text-xl font-semibold text-brand">
+                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-1.5 text-base sm:text-lg font-medium sn-text-primary">
                   {artists.length > 0 ? (
                     artists.map((artistCredit, idx) => (
                       <span
@@ -477,129 +455,159 @@ export function AlbumsView(
                     <span>{artistNames}</span>
                   )}
                 </div>
+                <p className="text-sm sn-text-muted sn-tabular">
+                  {[
+                    releaseTypeLabel,
+                    album.releaseYear ? String(album.releaseYear) : null,
+                    `${String(tracks.length)} Titel`,
+                    totalDurationLabel,
+                    hasHiResTrack ? 'Lossless' : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
               </div>
 
-              <div className="space-y-2 pt-1 sm:pt-2">
-                <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5">
-                  <Button
-                    variant="primary"
-                    disabled={tracks.length === 0}
-                    onClick={() => {
-                      player.playTrackList(tracks, 0, metaByTrackId);
-                    }}
-                  >
-                    <PlayIcon className="w-3.5 h-3.5 shrink-0" />
-                    <span>Abspielen</span>
-                  </Button>
-
-                  <Button
-                    variant="secondary"
-                    disabled={tracks.length === 0}
-                    onClick={() => {
-                      player.playTrackList(
-                        shuffleTracks(tracks),
-                        0,
-                        metaByTrackId,
-                      );
-                    }}
-                  >
-                    <ShuffleIcon className="w-4 h-4 shrink-0" />
-                    <span>Zufall</span>
-                  </Button>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                  <Button
-                    variant="secondary"
-                    disabled={tracks.length === 0}
-                    onClick={() => {
-                      player.enqueueMany(tracks, metaByTrackId);
-                    }}
-                  >
-                    <QueueListIcon className="w-4 h-4 shrink-0" />
-                    <span>Einreihen</span>
-                  </Button>
-
-                  <Button
-                    variant="secondary"
-                    disabled={tracks.length === 0}
-                    onClick={() => {
-                      void handleStartAlbumRadio(album);
-                    }}
-                  >
-                    <RadioIcon className="w-4 h-4 shrink-0" />
-                    <span>Album-Radio</span>
-                  </Button>
-
-                  {tracks.length > 0 && (
-                    <HardwareThemedCastButton
-                      target={{
-                        kind: 'queue',
-                        trackIds: tracks.map((t) => t.id),
-                        startIndex: 0,
-                        label: `Album: ${album.title}`,
-                      }}
-                    />
-                  )}
-
-                  {tracks.length > 0 && (
-                    <a
-                      href={sonoraApi.getAlbumDownloadUrl(album.id)}
-                      download={`${album.title}.zip`}
-                      className="sn-btn sn-btn-secondary"
-                    >
-                      <DownloadIcon className="w-4 h-4 shrink-0" />
-                      <span>ZIP laden</span>
-                    </a>
-                  )}
-
-                  <Button
-                    variant="secondary"
-                    disabled={tracks.length === 0 || isSavingAlbumOffline}
-                    onClick={() => {
-                      void handleSaveAlbumOffline(album, tracks);
-                    }}
-                  >
-                    <CheckCircleIcon className="w-4 h-4 shrink-0" />
-                    <span>
-                      {isSavingAlbumOffline
-                        ? 'Speichere offline…'
-                        : 'Offline speichern'}
-                    </span>
-                  </Button>
-
-                  <Button
-                    variant="secondary"
-                    onClick={() => {
-                      props.onToggleFavorite('album', album.id);
-                    }}
-                  >
-                    <HeartIcon filled={isFav} className="w-4 h-4 shrink-0" />
-                    <span>{isFav ? 'In Mediathek' : '+ Mediathek'}</span>
-                  </Button>
-
-                  {props.isAdmin ? (
-                    <Button
-                      variant="secondary"
-                      onClick={() => {
-                        setMetadataTarget({ kind: 'album', album });
-                      }}
-                    >
-                      <EditIcon className="w-4 h-4 shrink-0" />
-                      <span>Metadaten bearbeiten</span>
-                    </Button>
-                  ) : null}
-                </div>
+              <div className="flex items-center justify-center sm:justify-start gap-2">
+                <Button
+                  variant="primary"
+                  disabled={tracks.length === 0}
+                  onClick={() => {
+                    player.playTrackList(tracks, 0, metaByTrackId);
+                  }}
+                >
+                  <PlayIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span>Abspielen</span>
+                </Button>
+                <Button
+                  variant="secondary"
+                  disabled={tracks.length === 0}
+                  onClick={() => {
+                    player.playTrackList(
+                      shuffleTracks(tracks),
+                      0,
+                      metaByTrackId,
+                    );
+                  }}
+                >
+                  <ShuffleIcon className="w-4 h-4 shrink-0" />
+                  <span>Zufall</span>
+                </Button>
+                <IconButton
+                  label={isFav ? 'Aus Favoriten entfernen' : 'Zu Favoriten'}
+                  active={isFav}
+                  onClick={() => {
+                    props.onToggleFavorite('album', album.id);
+                  }}
+                >
+                  <HeartIcon filled={isFav} className="w-5 h-5" />
+                </IconButton>
+                <IconButton
+                  label="Weitere Aktionen"
+                  onClick={() => {
+                    setIsAlbumMenuOpen(true);
+                  }}
+                >
+                  <MoreHorizontalIcon className="w-5 h-5" />
+                </IconButton>
               </div>
             </div>
           </section>
+
+          <Sheet
+            open={isAlbumMenuOpen}
+            onClose={() => {
+              setIsAlbumMenuOpen(false);
+            }}
+            title={displayAlbumTitle}
+            subtitle={artistNames}
+          >
+            <div className="p-1.5">
+              <button
+                type="button"
+                disabled={tracks.length === 0}
+                onClick={() => {
+                  setIsAlbumMenuOpen(false);
+                  player.enqueueMany(tracks, metaByTrackId);
+                }}
+                className="w-full flex items-center gap-3 h-11 px-3 rounded-md text-sm sn-text-primary hover:bg-[var(--sn-bg-hover)] disabled:opacity-50 cursor-pointer"
+              >
+                <QueueListIcon className="w-4 h-4 sn-text-secondary" />
+                Zur Warteschlange hinzufügen
+              </button>
+              <button
+                type="button"
+                disabled={tracks.length === 0}
+                onClick={() => {
+                  setIsAlbumMenuOpen(false);
+                  void handleStartAlbumRadio(album);
+                }}
+                className="w-full flex items-center gap-3 h-11 px-3 rounded-md text-sm sn-text-primary hover:bg-[var(--sn-bg-hover)] disabled:opacity-50 cursor-pointer"
+              >
+                <RadioIcon className="w-4 h-4 sn-text-secondary" />
+                Radio zu diesem Album
+              </button>
+              {tracks.length > 0 ? (
+                <a
+                  href={sonoraApi.getAlbumDownloadUrl(album.id)}
+                  download={`${album.title}.zip`}
+                  onClick={() => {
+                    setIsAlbumMenuOpen(false);
+                  }}
+                  className="w-full flex items-center gap-3 h-11 px-3 rounded-md text-sm sn-text-primary hover:bg-[var(--sn-bg-hover)] disabled:opacity-50 cursor-pointer"
+                >
+                  <DownloadIcon className="w-4 h-4 sn-text-secondary" />
+                  Als ZIP herunterladen
+                </a>
+              ) : null}
+              <button
+                type="button"
+                disabled={tracks.length === 0 || isSavingAlbumOffline}
+                onClick={() => {
+                  setIsAlbumMenuOpen(false);
+                  void handleSaveAlbumOffline(album, tracks);
+                }}
+                className="w-full flex items-center gap-3 h-11 px-3 rounded-md text-sm sn-text-primary hover:bg-[var(--sn-bg-hover)] disabled:opacity-50 cursor-pointer"
+              >
+                <CheckCircleIcon className="w-4 h-4 sn-text-secondary" />
+                {isSavingAlbumOffline
+                  ? 'Wird offline gespeichert …'
+                  : 'Offline verfügbar machen'}
+              </button>
+              {props.isAdmin ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsAlbumMenuOpen(false);
+                    setMetadataTarget({ kind: 'album', album });
+                  }}
+                  className="w-full flex items-center gap-3 h-11 px-3 rounded-md text-sm sn-text-primary hover:bg-[var(--sn-bg-hover)] disabled:opacity-50 cursor-pointer"
+                >
+                  <EditIcon className="w-4 h-4 sn-text-secondary" />
+                  Metadaten bearbeiten
+                </button>
+              ) : null}
+              {tracks.length > 0 ? (
+                <div className="px-1.5 pt-2 mt-1 border-t border-[var(--sn-border-subtle)]">
+                  <HardwareThemedCastButton
+                    target={{
+                      kind: 'queue',
+                      trackIds: tracks.map((t) => t.id),
+                      startIndex: 0,
+                      label: `Album: ${album.title}`,
+                    }}
+                  />
+                </div>
+              ) : null}
+            </div>
+          </Sheet>
 
           {discNumbers.map((discNum) => {
             const discTracks = discsMap.get(discNum) ?? [];
             return (
               <section key={discNum} className="space-y-2">
                 {discNumbers.length > 1 ? (
-                  <h2 className="sn-text-muted text-xs font-semibold uppercase tracking-wider px-3">
+                  <h2 className="sn-text-secondary text-sm font-medium px-3">
                     CD {String(discNum)}
                   </h2>
                 ) : null}
@@ -725,7 +733,7 @@ export function AlbumsView(
 
     return (
       <div className="space-y-6">
-        <div className="sn-hairline-b pb-3.5 flex flex-wrap items-end justify-between gap-3">
+        <div className="space-y-4">
           <div>
             <h1 className="sn-title-lg">Alben</h1>
             <p className="sn-text-muted sn-tabular text-xs mt-0.5">
@@ -733,9 +741,11 @@ export function AlbumsView(
             </p>
           </div>
 
-          <div className="flex flex-wrap items-end gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <Input
               label="Alben filtern"
+              hideLabel
+              wrapperClassName="flex-1 min-w-[12rem]"
               type="search"
               placeholder="Album oder Künstler…"
               value={albumSearch}
@@ -745,7 +755,7 @@ export function AlbumsView(
             />
 
             <label className="flex flex-col gap-1.5 text-sm">
-              <span className="sn-text-secondary font-medium">Sortierung</span>
+              <span className="sr-only">Sortierung</span>
               <select
                 aria-label="Alben sortieren"
                 value={albumSortBy}
@@ -1055,7 +1065,7 @@ export function AlbumsView(
             description={
               hasActiveFilters
                 ? 'Passe die aktiven Filter an oder setze die Auswahl zurück.'
-                : 'Scanne deine Mediathek oder binde im Admin Studio einen Musikordner ein.'
+                : 'Scanne deine Mediathek oder binde unter „Verwaltung“ einen Musikordner ein.'
             }
             action={
               hasActiveFilters
@@ -1072,7 +1082,7 @@ export function AlbumsView(
                   }
                 : props.isAdmin && props.onOpenAdmin
                   ? {
-                      label: 'Volumes im Admin Studio einbinden',
+                      label: 'Musikordner einbinden',
                       onClick: props.onOpenAdmin,
                     }
                   : undefined
@@ -1082,7 +1092,6 @@ export function AlbumsView(
           <div className="sn-grid-cards">
             {displayedAlbums.map((album, idx) => {
               const displayTitle = localizeCatalogLabel(album.title);
-              const tint = resolveArtworkTintFromString(displayTitle);
               const rawArtist = album.albumArtistId
                 ? artistById.get(album.albumArtistId)?.name
                 : undefined;
@@ -1093,9 +1102,6 @@ export function AlbumsView(
               return (
                 <div
                   key={album.id}
-                  style={{
-                    animationDelay: `${String(Math.min(idx, 8) * 30)}ms`,
-                  }}
                   className={`sn-card-enter sn-card-lift sn-cover-card group ${
                     idx >= 8 ? 'sn-deferred-card' : ''
                   }`}
@@ -1122,7 +1128,6 @@ export function AlbumsView(
                             ? sonoraApi.getCoverUrl(album.id, '256')
                             : null
                         }
-                        tint={tint}
                         size="fill"
                         className="rounded-none"
                       />

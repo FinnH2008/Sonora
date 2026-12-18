@@ -109,8 +109,8 @@ export function AudioAnalysisSection({
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             <div className="rounded-xl border border-[var(--sn-border-subtle)] p-3">
-              <p className="sn-text-muted text-[11px] uppercase">Status</p>
-              <p className="sn-tabular text-sm font-bold uppercase sn-text-primary">
+              <p className="sn-text-muted text-[11px]">Status</p>
+              <p className="sn-tabular text-sm font-bold sn-text-primary">
                 {status.running
                   ? 'Läuft'
                   : status.paused
@@ -121,29 +121,25 @@ export function AudioAnalysisSection({
               </p>
             </div>
             <div className="rounded-xl border border-[var(--sn-border-subtle)] p-3">
-              <p className="sn-text-muted text-[11px] uppercase">
-                Analysierte Titel
-              </p>
+              <p className="sn-text-muted text-[11px]">Analysierte Titel</p>
               <p className="sn-tabular text-sm font-bold sn-text-primary">
                 {String(status.analyzedTracks)} / {String(status.totalTracks)}
               </p>
             </div>
             <div className="rounded-xl border border-[var(--sn-border-subtle)] p-3">
-              <p className="sn-text-muted text-[11px] uppercase">Ausstehend</p>
+              <p className="sn-text-muted text-[11px]">Ausstehend</p>
               <p className="sn-tabular text-sm font-bold sn-text-primary">
                 {String(status.pendingTracks)}
               </p>
             </div>
             <div className="rounded-xl border border-[var(--sn-border-subtle)] p-3">
-              <p className="sn-text-muted text-[11px] uppercase">
-                Fehlgeschlagen
-              </p>
+              <p className="sn-text-muted text-[11px]">Fehlgeschlagen</p>
               <p className="sn-tabular text-sm font-bold sn-text-primary">
                 {String(status.failedTracks)}
               </p>
             </div>
             <div className="rounded-xl border border-[var(--sn-border-subtle)] p-3">
-              <p className="sn-text-muted text-[11px] uppercase">Pause</p>
+              <p className="sn-text-muted text-[11px]">Pause</p>
               <p className="sn-tabular text-sm font-bold sn-text-primary">
                 {String(status.throttleMs)} ms
               </p>

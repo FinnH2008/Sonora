@@ -30,6 +30,7 @@ import {
   Tabs,
   useToast,
 } from '../design-system/components.js';
+import { BrandLogo, useLogoVariant } from '../components/BrandLogo.js';
 import type { ThemeMode } from '../design-system/theme.js';
 import { MountDiscoveryStep } from '../features/setup/MountDiscoveryStep.js';
 import { QualityProfileStep } from '../features/setup/QualityProfileStep.js';
@@ -69,51 +70,37 @@ export function shouldShowOnboardingWizard(
 
 const WIZARD_CHAPTERS: ReadonlyArray<{
   step: OnboardingStep;
-  numberLabel: string;
   title: string;
-  subtitle: string;
   maxWidthPx: number;
 }> = [
   {
     step: 1,
-    numberLabel: '01',
     title: 'Willkommen bei Sonora',
-    subtitle: 'System & Audio-Architektur',
     maxWidthPx: 480,
   },
   {
     step: 2,
-    numberLabel: '02',
     title: 'Administrator-Konto',
-    subtitle: 'Zugang & Sicherheit',
     maxWidthPx: 520,
   },
   {
     step: 3,
-    numberLabel: '03',
     title: 'Musikordner verbinden',
-    subtitle: 'Volumes & Musikordner',
     maxWidthPx: 680,
   },
   {
     step: 4,
-    numberLabel: '04',
     title: 'Mediathek indizieren',
-    subtitle: 'Audio-Scanner & Auto-Sync',
     maxWidthPx: 580,
   },
   {
     step: 5,
-    numberLabel: '05',
     title: 'Klang & Streaming',
-    subtitle: 'Klangprofil & Metadaten',
     maxWidthPx: 640,
   },
   {
     step: 6,
-    numberLabel: '06',
     title: 'Bereit zum Abspielen',
-    subtitle: 'Zusammenfassung & App-Installation',
     maxWidthPx: 540,
   },
 ];
@@ -128,6 +115,7 @@ export function AuthSetupView({
   onJoinPartyCode,
   initialWizardOpen = false,
 }: AuthSetupViewProps) {
+  const logoVariant = useLogoVariant();
   const { pushToast } = useToast();
   const prefersReducedMotion = useReducedMotion();
 
@@ -737,21 +725,7 @@ export function AuthSetupView({
     <div
       className="sn-app-shell min-h-[100dvh] flex items-center justify-center px-4 pt-[max(1rem,var(--sn-safe-top))] pb-[max(1rem,var(--sn-safe-bottom))] sm:p-8 relative overflow-x-hidden"
       data-theme={theme}
-      data-art-tint="rose"
     >
-      {/* Zero-Filter Ambient Glow Orbs */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 overflow-hidden z-0"
-      >
-        <div
-          className={`${prefersReducedMotion ? '' : 'sn-orb-float '}sn-ambient-orb-primary absolute -top-44 left-1/4 w-[42rem] h-[42rem] rounded-full`}
-        />
-        <div
-          className={`${prefersReducedMotion ? '' : 'sn-orb-float-slow '}sn-ambient-orb-secondary absolute bottom-[-12rem] right-1/4 w-[36rem] h-[36rem] rounded-full`}
-        />
-      </div>
-
       {/* SINGLE DYNAMICALLY SCALING WINDOW */}
       <motion.main
         initial={
@@ -773,7 +747,7 @@ export function AuthSetupView({
                 mass: 0.9,
               }
         }
-        className="relative z-10 w-full sn-apple-glass rounded-[28px] border border-[var(--sn-border-strong)] shadow-2xl overflow-hidden"
+        className="relative z-10 w-full bg-[var(--sn-bg-surface)] rounded-xl border border-[var(--sn-border)] shadow-[var(--sn-elevation-2)] overflow-hidden"
       >
         {/* Thin Continuous Progress Line at Top Window Edge */}
         <div
@@ -821,11 +795,7 @@ export function AuthSetupView({
             {/* Compact Window Header */}
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <img
-                  src="/sonora-logo.png"
-                  alt={`${brandName} Logo`}
-                  className="w-8 h-8 rounded-[10px] object-cover shadow-md border border-[var(--sn-border-strong)] shrink-0"
-                />
+                <BrandLogo variant={logoVariant} className="w-8 h-8 shrink-0" />
                 <span className="font-bold text-base tracking-tight sn-text-primary">
                   {brandName}
                 </span>
@@ -904,10 +874,7 @@ export function AuthSetupView({
                   }
                   className="space-y-6"
                 >
-                  <div className="space-y-1">
-                    <p className="text-xs font-medium sn-text-accent">
-                      {currentChapter?.numberLabel} · {currentChapter?.subtitle}
-                    </p>
+                  <div>
                     <h1 className="text-2xl sm:text-3xl font-bold tracking-tight sn-text-primary">
                       {currentChapter?.title}
                     </h1>
@@ -916,62 +883,14 @@ export function AuthSetupView({
                   {wizardStep === 1 ? (
                     <div className="space-y-5">
                       <p className="text-sm sn-text-secondary leading-relaxed">
-                        Richte deinen persönlichen Musikserver in wenigen
-                        Schritten ein — mit verlustfreiem Streaming, direkter
-                        Volume-Einbindung und dem Smartphone Party-Modus per
-                        QR-Code.
+                        Die Einrichtung dauert ein paar Minuten:
                       </p>
-
-                      <div className="divide-y divide-[var(--sn-border-subtle)] border-y border-[var(--sn-border-subtle)] text-xs sm:text-sm">
-                        <div className="py-3.5 flex items-start gap-3.5">
-                          <span
-                            aria-hidden="true"
-                            className="h-2 w-2 rounded-full bg-brand mt-1.5 shrink-0"
-                          />
-                          <div>
-                            <p className="font-semibold sn-text-primary">
-                              Administrator-Konto &amp; Sicherheit
-                            </p>
-                            <p className="text-xs sn-text-muted mt-0.5 leading-relaxed">
-                              Schützt deinen Server dauerhaft mit
-                              Argon2id-Verschlüsselung.
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="py-3.5 flex items-start gap-3.5">
-                          <span
-                            aria-hidden="true"
-                            className="h-2 w-2 rounded-full bg-brand mt-1.5 shrink-0"
-                          />
-                          <div>
-                            <p className="font-semibold sn-text-primary">
-                              Volumes &amp; Musikordner einhängen
-                            </p>
-                            <p className="text-xs sn-text-muted mt-0.5 leading-relaxed">
-                              Erkennt automatisch eingehängte Docker-Volumes
-                              sowie lokale Ordner und hält sie per Auto-Sync
-                              aktuell.
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="py-3.5 flex items-start gap-3.5">
-                          <span
-                            aria-hidden="true"
-                            className="h-2 w-2 rounded-full bg-brand mt-1.5 shrink-0"
-                          />
-                          <div>
-                            <p className="font-semibold sn-text-primary">
-                              Klangprofil &amp; App-Installation
-                            </p>
-                            <p className="text-xs sn-text-muted mt-0.5 leading-relaxed">
-                              Wähle zwischen Lossless und Opus und füge Sonora
-                              zum Home-Bildschirm hinzu.
-                            </p>
-                          </div>
-                        </div>
-                      </div>
+                      <ol className="space-y-2 text-sm sn-text-primary list-decimal pl-5 marker:text-[var(--sn-text-muted)]">
+                        <li>Administrator-Konto anlegen</li>
+                        <li>Musikordner auswählen</li>
+                        <li>Mediathek einlesen</li>
+                        <li>Streaming-Qualität festlegen</li>
+                      </ol>
 
                       <div className="flex items-center justify-between gap-3 pt-1">
                         <span />

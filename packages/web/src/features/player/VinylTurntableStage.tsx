@@ -1,11 +1,9 @@
 import { Cover } from '../../design-system/components.js';
-import type { ArtworkTintPreset } from '../../design-system/theme.js';
 
 export interface VinylTurntableStageProps {
   title: string;
   subtitle: string;
   coverSrc: string | null;
-  tint: ArtworkTintPreset;
   isPlaying: boolean;
   accentHex?: string | undefined;
 }
@@ -14,7 +12,6 @@ export function VinylTurntableStage({
   title,
   subtitle,
   coverSrc,
-  tint,
   isPlaying,
   accentHex,
 }: VinylTurntableStageProps) {
@@ -24,16 +21,6 @@ export function VinylTurntableStage({
       aria-label={`Plattenspieler-Ansicht für ${title} — ${isPlaying ? 'Wiedergabe aktiv' : 'pausiert'}`}
       className="relative flex h-full w-full items-center justify-center overflow-hidden bg-[var(--sn-bg-surface)] p-4 sm:p-5 select-none"
     >
-      {/* Subtle brushed plinth glow */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 opacity-60"
-        style={{
-          background:
-            'radial-gradient(circle at 46% 52%, var(--sn-art-tint) 0%, transparent 72%)',
-        }}
-      />
-
       {/* Platter outer rim */}
       <div
         aria-hidden="true"
@@ -69,7 +56,6 @@ export function VinylTurntableStage({
               title={title}
               subtitle={subtitle}
               src={coverSrc}
-              tint={tint}
               size="fill"
               className="border-0 rounded-full"
             />
@@ -105,7 +91,7 @@ export function VinylTurntableStage({
       {/* Subtle RPM badge */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute bottom-3 left-3 z-20 rounded-full border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-glass)] px-2.5 py-0.5 text-[10px] font-semibold tracking-wider text-[var(--sn-text-secondary)] backdrop-blur-md"
+        className="pointer-events-none absolute bottom-3 left-3 z-20 rounded-full border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] px-2.5 py-0.5 text-[10px] font-medium text-[var(--sn-text-secondary)]"
       >
         33⅓ U/MIN
       </div>

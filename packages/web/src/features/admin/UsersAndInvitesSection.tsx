@@ -279,7 +279,7 @@ export function UsersAndInvitesSection({
           </div>
 
           {generatedInvite ? (
-            <div className="sn-surface-tinted space-y-2 p-4">
+            <div className="sn-card space-y-2 p-4">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-semibold sn-text-primary">
                   Einmal-Einladungscode (
@@ -377,7 +377,7 @@ export function UsersAndInvitesSection({
                       <p className="text-sm font-semibold sn-text-primary">
                         {u.username}{' '}
                         {!u.isActive ? (
-                          <span className="sn-text-danger text-xs uppercase">
+                          <span className="sn-text-danger text-xs">
                             (Gesperrt)
                           </span>
                         ) : null}
@@ -395,7 +395,7 @@ export function UsersAndInvitesSection({
                         className={`sn-tabular rounded px-2.5 py-1 text-xs font-semibold ${
                           isRestricted && assignedCount === 0
                             ? 'border border-[var(--sn-danger)] sn-text-danger'
-                            : 'sn-surface-tinted sn-text-secondary'
+                            : 'sn-card sn-text-secondary'
                         }`}
                       >
                         {accessBadgeLabel}
@@ -426,7 +426,7 @@ export function UsersAndInvitesSection({
                   </div>
 
                   {isEditing ? (
-                    <div className="sn-surface-tinted space-y-3 rounded-xl p-4">
+                    <div className="sn-card space-y-3 rounded-xl p-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="text-xs font-semibold sn-text-primary">
                           Mediathek-Zugriff für „{u.username}“

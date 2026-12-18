@@ -79,7 +79,7 @@ export function ScanProgressStep({
               ? 'Indizierung läuft gerade im Hintergrund'
               : libraries.length > 0
                 ? 'Bereit für die Katalog-Indizierung'
-                : 'Du kannst Ordner später im Admin Studio ergänzen'}
+                : 'Du kannst Ordner später unter „Verwaltung“ ergänzen'}
           </p>
         </div>
         <Button

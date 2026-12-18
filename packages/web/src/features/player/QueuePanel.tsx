@@ -280,7 +280,7 @@ export const QueuePanel = memo(function QueuePanel({
                 {rowOffsetX < -14 ? (
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 flex items-center justify-end px-4 text-[11px] font-bold uppercase tracking-wider sn-text-danger bg-[var(--sn-danger)]/15"
+                    className="pointer-events-none absolute inset-0 flex items-center justify-end px-4 text-[11px] font-bold sn-text-danger bg-[var(--sn-danger)]/15"
                   >
                     Entfernen
                   </div>

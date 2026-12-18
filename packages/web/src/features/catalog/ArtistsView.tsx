@@ -33,7 +33,6 @@ import {
   TrackRow,
   useToast,
 } from '../../design-system/components.js';
-import { resolveArtworkTintFromString } from '../../design-system/theme.js';
 import { usePlayer } from '../../player/PlayerContext.js';
 import { loadCatalogSortPrefs, saveCatalogSortPrefs } from '../../prefs.js';
 import { localizeCatalogLabel } from '../../utils/i18n.js';
@@ -285,7 +284,6 @@ export function ArtistsView(
         tracks: artistTracks,
       } = artistDetailQuery.data;
       const displayName = localizeCatalogLabel(artist.name);
-      const tint = resolveArtworkTintFromString(displayName);
       const isFav = props.favoriteArtistIds.has(artist.id);
       const similarItems = similarArtistsQuery.data?.items ?? [];
 
@@ -337,19 +335,11 @@ export function ArtistsView(
           </div>
 
           {/* Editorial Artist Detail Hero */}
-          <section
-            className="sn-hero relative overflow-hidden p-4 sm:p-8 flex flex-col sm:flex-row items-center sm:items-end gap-5 sm:gap-7"
-            data-art-tint={tint}
-          >
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute -top-24 right-0 h-56 w-56 rounded-full bg-[var(--sn-accent-glow)] blur-3xl opacity-70"
-            />
+          <section className="sn-hero relative overflow-hidden p-4 sm:p-8 flex flex-col sm:flex-row items-center sm:items-end gap-5 sm:gap-7">
             <Cover
               title={displayName}
               subtitle="Künstler"
               src={sonoraApi.getCoverUrl(artist.id, '512')}
-              tint={tint}
               size="lg"
               className="relative z-10 w-28 h-28 sm:w-40 sm:h-40 rounded-full shadow-2xl shrink-0"
             />
@@ -528,7 +518,6 @@ export function ArtistsView(
                               ? sonoraApi.getCoverUrl(al.id, '256')
                               : null
                           }
-                          tint={resolveArtworkTintFromString(displayAlbumTitle)}
                           size="fill"
                           className="rounded-none transition-transform duration-500 group-hover:scale-[1.03]"
                         />
@@ -569,7 +558,6 @@ export function ArtistsView(
                           title={simName}
                           subtitle="Künstler"
                           src={sonoraApi.getCoverUrl(item.artist.id, '256')}
-                          tint={resolveArtworkTintFromString(simName)}
                           size="fill"
                           className="rounded-full transition-transform duration-500 group-hover:scale-105"
                         />
@@ -654,6 +642,8 @@ export function ArtistsView(
           <div className="flex flex-wrap items-end gap-2.5">
             <Input
               label="Künstler filtern"
+              hideLabel
+              wrapperClassName="flex-1 min-w-[12rem]"
               type="search"
               placeholder="Name eingeben…"
               value={artistSearch}
@@ -684,7 +674,7 @@ export function ArtistsView(
               </label>
             ) : null}
             <label className="flex flex-col gap-1 text-xs">
-              <span className="sn-text-secondary font-medium">Sortierung</span>
+              <span className="sr-only">Sortierung</span>
               <select
                 aria-label="Künstler sortieren"
                 value={artistSortBy}
@@ -773,7 +763,7 @@ export function ArtistsView(
             description={
               debouncedArtistSearch
                 ? 'Passe den Suchbegriff an oder wechsle die aktive Mediathek.'
-                : 'Scanne deine Mediathek oder binde im Admin Studio einen Musikordner ein.'
+                : 'Scanne deine Mediathek oder binde unter „Verwaltung“ einen Musikordner ein.'
             }
             action={
               debouncedArtistSearch
@@ -786,7 +776,7 @@ export function ArtistsView(
                   }
                 : props.isAdmin && props.onOpenAdmin
                   ? {
-                      label: 'Volumes im Admin Studio einbinden',
+                      label: 'Musikordner einbinden',
                       onClick: props.onOpenAdmin,
                     }
                   : undefined
@@ -814,9 +804,6 @@ export function ArtistsView(
                 <button
                   key={artist.id}
                   type="button"
-                  style={{
-                    animationDelay: `${String(Math.min(idx, 8) * 30)}ms`,
-                  }}
                   onClick={() => {
                     props.onSelectArtist(artist.id);
                   }}
@@ -829,7 +816,6 @@ export function ArtistsView(
                       title={artist.name}
                       subtitle="Künstler"
                       src={sonoraApi.getCoverUrl(artist.id, '256')}
-                      tint={resolveArtworkTintFromString(artist.name)}
                       size="fill"
                       className="rounded-full transition-transform duration-500 group-hover:scale-105"
                     />

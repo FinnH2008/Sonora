@@ -34,7 +34,6 @@ import {
 import { Cover } from '../../design-system/components.js';
 import {
   formatDurationSeconds,
-  resolveArtworkTintFromString,
   type ThemeMode,
 } from '../../design-system/theme.js';
 import { usePlayer } from '../../player/PlayerContext.js';
@@ -479,7 +478,7 @@ export function CommandPalette({
         id: 'nav-admin',
         category: 'nav',
         categoryLabel: 'System',
-        label: 'Admin Studio',
+        label: 'Verwaltung',
         subtitle: 'Mediatheken, Scanner, Audioanalyse & Einstellungen',
         keywords: 'admin server einstellungen scan volume',
         onSelect: () => {
@@ -557,8 +556,8 @@ export function CommandPalette({
         categoryLabel: 'Aktion',
         label:
           theme === 'dark'
-            ? 'Zum hellen Studio-Design wechseln'
-            : 'Zum dunklen Studio-Design wechseln',
+            ? 'Helles Design verwenden'
+            : 'Dunkles Design verwenden',
         subtitle: 'Darstellung & Kontrast anpassen',
         keywords: 'theme dark light hell dunkel design',
         onSelect: () => {
@@ -730,7 +729,6 @@ export function CommandPalette({
         <Cover
           title={item.label}
           src={item.coverSrc}
-          tint={resolveArtworkTintFromString(item.label)}
           size="sm"
           className="!w-9 !h-9 rounded-lg"
         />
@@ -811,7 +809,7 @@ export function CommandPalette({
 
   const paletteNode = (
     <div
-      className="fixed inset-0 z-[86] flex items-start justify-center bg-black/65 backdrop-blur-md p-4 pt-[max(1rem,var(--sn-safe-top))] sm:pt-20"
+      className="fixed inset-0 z-[86] flex items-start justify-center bg-black/65 p-4 pt-[max(1rem,var(--sn-safe-top))] sm:pt-20"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose();

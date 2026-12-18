@@ -23,7 +23,6 @@ import {
   TrackRow,
   useToast,
 } from '../../design-system/components.js';
-import { resolveArtworkTintFromString } from '../../design-system/theme.js';
 import { usePlayer } from '../../player/PlayerContext.js';
 import {
   addRecentSearch,
@@ -256,7 +255,6 @@ export function SearchCatalogView(
               <SectionHeader title="Stimmungs-Stationen" />
               <div className="sn-grid-tiles">
                 {moodHubs.map((hub) => {
-                  const tint = resolveArtworkTintFromString(hub.label);
                   return (
                     <button
                       key={hub.id}
@@ -271,12 +269,13 @@ export function SearchCatalogView(
                           );
                         }
                       }}
-                      data-art-tint={tint}
-                      className="sn-surface-tinted sn-card-lift sn-card-lift group p-5 text-left flex flex-col justify-between gap-4 cursor-pointer disabled:opacity-50"
+                      className="sn-card sn-card-lift sn-card-lift group p-5 text-left flex flex-col justify-between gap-4 cursor-pointer disabled:opacity-50"
                     >
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="sn-eyebrow">Audio-DNA</span>
+                          <span className="text-xs font-medium sn-text-muted">
+                            Audio-DNA
+                          </span>
                           <span className="sn-chip sn-chip--accent sn-tabular">
                             {String(hub.trackCount)} Titel
                           </span>
@@ -308,7 +307,6 @@ export function SearchCatalogView(
               <SectionHeader title="Genre-Stationen" />
               <div className="sn-grid-compact gap-4">
                 {displayedGenres.map((genre) => {
-                  const tint = resolveArtworkTintFromString(genre.name);
                   const isBusy = activeGenreIdLoading === genre.id;
                   return (
                     <button
@@ -318,8 +316,7 @@ export function SearchCatalogView(
                       onClick={() => {
                         void handleLaunchGenreRadio(genre);
                       }}
-                      data-art-tint={tint}
-                      className="sn-surface-tinted sn-card-lift sn-card-lift group p-4 rounded-2xl text-left flex flex-col justify-between gap-3 cursor-pointer disabled:opacity-50"
+                      className="sn-card sn-card-lift sn-card-lift group p-4 rounded-2xl text-left flex flex-col justify-between gap-3 cursor-pointer disabled:opacity-50"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <RadioIcon className="w-4 h-4 text-brand shrink-0" />
@@ -480,7 +477,7 @@ export function SearchCatalogView(
                                 title={track.title}
                                 artist={localizeCatalogLabel(
                                   metaByTrackId[track.id]?.artistCredit ??
-                                    'Sonora Künstler',
+                                    'Unbekannter Künstler',
                                 )}
                                 album={
                                   metaByTrackId[track.id]?.albumTitle
@@ -577,9 +574,6 @@ export function SearchCatalogView(
                                     ? sonoraApi.getCoverUrl(al.id, '128')
                                     : null
                                 }
-                                tint={resolveArtworkTintFromString(
-                                  displayTitle,
-                                )}
                                 size="sm"
                               />
                               <div className="min-w-0">
@@ -629,7 +623,6 @@ export function SearchCatalogView(
                                 title={displayName}
                                 subtitle="Künstler"
                                 src={sonoraApi.getCoverUrl(ar.id, '128')}
-                                tint={resolveArtworkTintFromString(displayName)}
                                 size="sm"
                                 className="rounded-full"
                               />

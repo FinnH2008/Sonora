@@ -24,7 +24,6 @@ import {
   TrackRow,
   useToast,
 } from '../../design-system/components.js';
-import { resolveArtworkTintFromString } from '../../design-system/theme.js';
 import { usePlayer } from '../../player/PlayerContext.js';
 import { summarizeAiStrategyDe } from './smart-rule-utils.js';
 
@@ -160,14 +159,14 @@ export function AiPlaylistTab({
             </p>
             <p className="sn-text-secondary mt-1">
               Ein Administrator kann den lokalen Ollama- bzw. OpenAI-kompatiblen
-              Endpunkt unter <strong>Admin Studio → Einstellungen</strong>{' '}
+              Endpunkt unter <strong>Verwaltung → Einstellungen</strong>{' '}
               aktivieren.
             </p>
           </div>
         ) : null}
 
         <div className="space-y-1.5">
-          <p className="sn-text-muted text-[11px] font-semibold uppercase">
+          <p className="sn-text-muted text-[11px] font-semibold">
             Schnell-Prompts
           </p>
           <div className="flex flex-wrap gap-1.5">
@@ -298,7 +297,7 @@ export function AiPlaylistTab({
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="sn-text-accent inline-flex items-center gap-1 text-xs font-semibold uppercase tracking-widest">
+                  <span className="sn-text-accent inline-flex items-center gap-1 text-xs font-semibold">
                     <SparklesIcon className="w-3.5 h-3.5" />
                     <span>
                       {aiResult.translation.strategy.kind === 'smart_rules'
@@ -365,7 +364,8 @@ export function AiPlaylistTab({
                     index={idx + 1}
                     title={track.title}
                     artist={
-                      metaByTrackId[track.id]?.artistCredit ?? 'Sonora Künstler'
+                      metaByTrackId[track.id]?.artistCredit ??
+                      'Unbekannter Künstler'
                     }
                     album={
                       metaByTrackId[track.id]?.albumTitle ?? 'Master Audio'
@@ -375,7 +375,6 @@ export function AiPlaylistTab({
                         ? sonoraApi.getCoverUrl(track.id, '128')
                         : null
                     }
-                    tint={resolveArtworkTintFromString(track.title)}
                     durationSeconds={Math.max(
                       1,
                       Math.round(track.durationMs / 1000),
@@ -409,7 +408,8 @@ export function AiPlaylistTab({
         track={actionTrack}
         artistCredit={
           actionTrack
-            ? (metaByTrackId[actionTrack.id]?.artistCredit ?? 'Sonora Künstler')
+            ? (metaByTrackId[actionTrack.id]?.artistCredit ??
+              'Unbekannter Künstler')
             : undefined
         }
         albumTitle={

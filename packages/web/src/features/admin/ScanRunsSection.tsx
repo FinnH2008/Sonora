@@ -359,7 +359,7 @@ export function ScanRunsSection({
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="sn-hairline-b sn-text-muted uppercase">
+                  <tr className="sn-hairline-b sn-text-muted">
                     <th className="py-2 pr-3">Status</th>
                     <th className="py-2 pr-3">Geprüft</th>
                     <th className="py-2 pr-3">Neu</th>

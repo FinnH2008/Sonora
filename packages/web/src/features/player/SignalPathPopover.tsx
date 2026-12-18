@@ -167,7 +167,7 @@ export function SignalPathPopover({
 
   const popoverNode = (
     <div
-      className="fixed inset-0 z-[84] flex items-center justify-center bg-black/60 backdrop-blur-md p-4 cursor-pointer"
+      className="fixed inset-0 z-[84] flex items-center justify-center bg-black/60 p-4 cursor-pointer"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -219,7 +219,7 @@ export function SignalPathPopover({
               className="rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] p-4 space-y-3"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--sn-text-muted)]">
+                <span className="text-[11px] font-bold text-[var(--sn-text-muted)]">
                   Signal-Kette
                 </span>
                 <span className="sn-chip sn-chip--accent">
@@ -299,7 +299,7 @@ export function SignalPathPopover({
           {/* Streaming Quality Tiers */}
           <section className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-[var(--sn-text-muted)]">
+              <span className="text-xs font-semibold text-[var(--sn-text-muted)]">
                 Streaming-Qualität
               </span>
               <span className="text-xs font-semibold text-brand sn-tabular">
@@ -491,7 +491,7 @@ export function SignalPathPopover({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <MoonIcon className="w-4 h-4 text-brand" />
-                <span className="text-xs font-semibold uppercase tracking-wider text-[var(--sn-text-muted)]">
+                <span className="text-xs font-semibold text-[var(--sn-text-muted)]">
                   Schlaf-Timer
                 </span>
               </div>

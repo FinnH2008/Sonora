@@ -241,10 +241,6 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
       </div>
 
       <section className="sn-hero relative overflow-hidden flex flex-wrap items-center justify-between gap-4 p-6">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-20 right-0 h-48 w-48 rounded-full bg-[var(--sn-accent-glow)] blur-3xl opacity-70"
-        />
         <div className="relative z-10 flex items-center gap-4 min-w-0">
           <div
             aria-hidden="true"
@@ -569,9 +565,9 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
         </div>
 
         <div className="grid gap-4 md:grid-cols-2">
-          <div className="sn-surface-tinted sn-card-lift space-y-2 rounded-xl p-4">
+          <div className="sn-card sn-card-lift space-y-2 rounded-xl p-4">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider sn-text-muted">
+              <span className="text-xs font-semibold sn-text-muted">
                 OpenSubsonic-Server-URL
               </span>
               <Button
@@ -598,9 +594,9 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
             </code>
           </div>
 
-          <div className="sn-surface-tinted sn-card-lift space-y-2 rounded-xl p-4">
+          <div className="sn-card sn-card-lift space-y-2 rounded-xl p-4">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider sn-text-muted">
+              <span className="text-xs font-semibold sn-text-muted">
                 DLNA / UPnP Geräte-URL
               </span>
               <Button
@@ -694,7 +690,7 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
         </div>
 
         {revealedSubsonicPassword ? (
-          <div className="sn-surface-tinted rounded-xl p-4 space-y-2 border border-brand/35">
+          <div className="sn-card rounded-xl p-4 space-y-2 border border-brand/35">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-brand">
                 Einmalige Anzeige – jetzt in Arpeggi als Passwort einfügen
@@ -793,7 +789,7 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
             <div
               role="region"
               aria-label="Neu erstellter API-Schlüssel"
-              className="sn-surface-tinted space-y-2 p-4"
+              className="sn-card space-y-2 p-4"
             >
               <p className="text-xs font-semibold sn-text-primary">
                 Schlüssel für „{newlyCreatedKey.label}“ jetzt sichern – er wird
@@ -882,7 +878,7 @@ export function ApiKeysAccountView({ user }: { user: PublicUserDto }) {
                       </p>
                     </div>
                     {isRevoked ? (
-                      <span className="sn-text-danger text-xs font-semibold uppercase">
+                      <span className="sn-text-danger text-xs font-semibold">
                         Widerrufen
                       </span>
                     ) : (
@@ -1607,7 +1603,7 @@ export function AdminConsoleView() {
     <div className="space-y-6">
       <div className="sn-hairline-b pb-3.5 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="sn-title-lg">Admin Studio</h1>
+          <h1 className="sn-title-lg">Verwaltung</h1>
           <p className="sn-text-secondary text-xs mt-0.5">
             Verwalte gemountete Volumes, Mediathek-Ordner, Auto-Sync, DLNA,
             Webhooks, Benutzer und Systemvorgaben.
@@ -1615,7 +1611,7 @@ export function AdminConsoleView() {
         </div>
 
         <Tabs
-          ariaLabel="Bereiche des Admin Studio"
+          ariaLabel="Bereiche der Verwaltung"
           activeId={adminTab}
           onChange={(id) => {
             setAdminTab(id as AdminSectionTab);

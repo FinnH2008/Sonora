@@ -362,6 +362,8 @@ export function TitlesView({
             <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
               <Input
                 label="Titel filtern"
+                hideLabel
+                wrapperClassName="flex-1 min-w-[12rem]"
                 type="search"
                 placeholder="z. B. Künstler Titel, Album, FLAC oder Hi-Res"
                 value={query}
@@ -575,7 +577,7 @@ export function TitlesView({
                 }
                 description={
                   !hasActiveFilters
-                    ? 'Starte einen Scan im Admin Studio oder wechsle oben auf eine andere Mediathek.'
+                    ? 'Starte einen Scan unter „Verwaltung“ oder wechsle oben auf eine andere Mediathek.'
                     : 'Passe den Suchfilter an, um weitere Titel anzuzeigen.'
                 }
                 action={
@@ -597,7 +599,7 @@ export function TitlesView({
                         key={track.id}
                         index={idx + 1}
                         title={track.title}
-                        artist={meta?.artistCredit ?? 'Sonora Künstler'}
+                        artist={meta?.artistCredit ?? 'Unbekannter Künstler'}
                         album={meta?.albumTitle}
                         coverSrc={
                           track.coverArtPath

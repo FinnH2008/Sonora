@@ -34,11 +34,7 @@ import {
   type SwipeAxis,
   triggerHapticFeedback,
 } from '../utils/gestures.js';
-import {
-  type ArtworkTintId,
-  clampSliderValue,
-  formatDurationSeconds,
-} from './theme.js';
+import { clampSliderValue, formatDurationSeconds } from './theme.js';
 
 /* ==========================================================================
    1. Button
@@ -146,10 +142,15 @@ export interface InputProps extends Omit<
   helperText?: string | undefined;
   error?: string | undefined;
   rightSlot?: ReactNode | undefined;
+  /** Label nur für Screenreader (Suchfelder in Werkzeugleisten). */
+  hideLabel?: boolean | undefined;
+  wrapperClassName?: string | undefined;
 }
 
 export function Input({
   label,
+  hideLabel = false,
+  wrapperClassName = '',
   hint,
   helperText,
   error,
@@ -163,10 +164,12 @@ export function Input({
   const resolvedHint = hint ?? helperText;
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className={`flex flex-col gap-1.5 ${wrapperClassName}`.trim()}>
       <label
         htmlFor={inputId}
-        className="sn-text-secondary text-sm font-medium"
+        className={
+          hideLabel ? 'sr-only' : 'sn-text-secondary text-sm font-medium'
+        }
       >
         {label}
       </label>
@@ -355,7 +358,6 @@ export function Tabs({ ariaLabel, items, activeId, onChange }: TabsProps) {
 export interface CoverProps {
   title: string;
   subtitle?: string | undefined;
-  tint?: ArtworkTintId | undefined;
   size?: 'sm' | 'md' | 'lg' | 'xl' | 'fill' | undefined;
   src?: string | null | undefined;
   className?: string | undefined;
@@ -613,7 +615,6 @@ export interface TrackRowProps {
   subtitleSlot?: ReactNode | undefined;
   badgeSlot?: ReactNode | undefined;
   durationSeconds: number;
-  tint?: ArtworkTintId | undefined;
   isPlaying?: boolean | undefined;
   isFavorite?: boolean | undefined;
   onPlay?: (() => void) | undefined;
@@ -643,7 +644,6 @@ export const TrackRow = memo(function TrackRow({
   subtitleSlot,
   badgeSlot,
   durationSeconds,
-  tint = 'amber',
   isPlaying = false,
   isFavorite = false,
   onPlay,
@@ -888,7 +888,6 @@ export const TrackRow = memo(function TrackRow({
               title={album ?? title}
               subtitle={artist}
               src={coverSrc ?? null}
-              tint={tint}
               size="sm"
             />
           ) : null}

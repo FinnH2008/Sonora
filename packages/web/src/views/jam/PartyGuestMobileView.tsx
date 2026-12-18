@@ -27,10 +27,7 @@ import {
   Skeleton,
   useToast,
 } from '../../design-system/components.js';
-import {
-  formatDurationSeconds,
-  resolveArtworkTintFromString,
-} from '../../design-system/theme.js';
+import { formatDurationSeconds } from '../../design-system/theme.js';
 import { loadUiPrefs } from '../../prefs.js';
 
 export interface PartyGuestMobileViewProps {
@@ -109,7 +106,7 @@ function writeStoredGuestIdentity(
 }
 
 /**
- * Mobile-optimized Apple Music Liquid Glass view for Party Guests scanning a QR code (`/?party=CODE`).
+ * Mobile view for Party guests scanning a QR code (`/?party=CODE`).
  * Works without a Sonora user account and enforces Admin-configured limits & cooldowns live.
  */
 export function PartyGuestMobileView({
@@ -335,15 +332,6 @@ export function PartyGuestMobileView({
       }}
       data-testid="party-guest-mobile-view"
     >
-      {/* Zero-Filter Radial Ambient Orbs */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 overflow-hidden z-0"
-      >
-        <div className="sn-ambient-orb-primary sn-orb-float absolute -top-24 left-1/2 -translate-x-1/2 w-[26rem] h-[26rem] rounded-full" />
-        <div className="sn-ambient-orb-secondary sn-orb-float-slow absolute bottom-12 right-0 w-[22rem] h-[22rem] rounded-full" />
-      </div>
-
       {/* Main Mobile Centered Column */}
       <div className="relative z-10 mx-auto w-full max-w-md px-4 space-y-4 flex-1 flex flex-col">
         {/* Top Mobile Pill Bar */}
@@ -355,7 +343,7 @@ export function PartyGuestMobileView({
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span className="text-[10px] font-bold uppercase tracking-wider sn-text-accent">
+                <span className="text-[10px] font-bold sn-text-accent">
                   Party-Modus · Live
                 </span>
               </div>
@@ -452,9 +440,6 @@ export function PartyGuestMobileView({
                 <Cover
                   title={session.currentTrack?.title ?? 'Party'}
                   subtitle={session.name}
-                  tint={resolveArtworkTintFromString(
-                    session.currentTrack?.title ?? session.name,
-                  )}
                   src={
                     session.currentTrack?.coverArtPath
                       ? sonoraApi.getPartyCoverUrl(
@@ -468,7 +453,7 @@ export function PartyGuestMobileView({
                 />
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-bold uppercase tracking-wider sn-text-accent">
+                    <span className="text-[10px] font-bold sn-text-accent">
                       {session.isPlaying ? 'Jetzt läuft' : 'Pausiert'}
                     </span>
                     <span className="text-[11px] sn-text-muted truncate">
@@ -641,9 +626,6 @@ export function PartyGuestMobileView({
                                 <Cover
                                   title={track.title}
                                   subtitle="Titel"
-                                  tint={resolveArtworkTintFromString(
-                                    track.title,
-                                  )}
                                   src={
                                     track.coverArtPath
                                       ? sonoraApi.getPartyCoverUrl(
@@ -697,7 +679,7 @@ export function PartyGuestMobileView({
                     {/* Eigene Song-Wünsche & Freigabestatus */}
                     {mySuggestions.length > 0 ? (
                       <div className="space-y-2">
-                        <h3 className="text-xs font-bold uppercase tracking-wider sn-text-accent">
+                        <h3 className="text-xs font-bold sn-text-accent">
                           Deine Song-Wünsche ({String(mySuggestions.length)})
                         </h3>
                         <div className="space-y-1.5">
@@ -730,7 +712,7 @@ export function PartyGuestMobileView({
                                   </p>
                                 </div>
                                 <span
-                                  className={`rounded-lg px-2 py-0.5 text-[10px] font-bold uppercase shrink-0 ${statusTone}`}
+                                  className={`rounded-lg px-2 py-0.5 text-[10px] font-bold shrink-0 ${statusTone}`}
                                 >
                                   {statusLabel}
                                 </span>
@@ -743,7 +725,7 @@ export function PartyGuestMobileView({
 
                     <div className="space-y-2">
                       <div className="flex items-center justify-between pb-1">
-                        <h3 className="text-xs font-bold uppercase tracking-wider sn-text-muted">
+                        <h3 className="text-xs font-bold sn-text-muted">
                           Aktuelle Warteschlange (
                           {String(session.queueTracks.length)})
                         </h3>

@@ -520,7 +520,7 @@ export function RadioView() {
       {activeStation ? (
         <section
           aria-label="Aktiver Radiosender"
-          className="sn-surface-tinted px-4 py-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-3"
+          className="sn-card px-4 py-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-3"
         >
           <div className="flex items-center gap-3 min-w-0 flex-1">
             <StationFavicon
@@ -530,7 +530,7 @@ export function RadioView() {
             />
             <div className="min-w-0 flex-1 space-y-0.5">
               <div className="flex items-center gap-2 min-w-0">
-                <span className="sn-badge-accent inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider shrink-0">
+                <span className="sn-badge-accent inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-bold shrink-0">
                   <span
                     aria-hidden="true"
                     className="inline-flex items-end gap-0.5 h-3.5"
@@ -935,7 +935,7 @@ export function RadioView() {
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex items-center gap-2 min-w-0">
                         {isCurrentStation ? (
-                          <span className="sn-badge-accent inline-flex items-center gap-1.5 rounded-full border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider shrink-0">
+                          <span className="sn-badge-accent inline-flex items-center gap-1.5 rounded-full border px-1.5 py-0.5 text-[10px] font-bold shrink-0">
                             <span
                               aria-hidden="true"
                               className="inline-flex items-end gap-0.5 h-3"

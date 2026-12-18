@@ -7,15 +7,12 @@ import {
   FolderIcon,
   PauseIcon,
   PlayIcon,
-  RadioIcon,
-  SparklesIcon,
 } from '../../components/StudioIcons.js';
 import { TrackActionSheet } from '../../components/TrackActionSheet.js';
 import {
   Button,
   Cover,
   ErrorState,
-  formatTrackHiResBadge,
   List,
   SectionHeader,
   Skeleton,
@@ -356,9 +353,6 @@ export function HomeCatalogView(props: CatalogSharedProps) {
   }, [featuredAlbum, player.currentItem?.track, tracks]);
 
   const heroMeta = heroTrack ? metaByTrackId[heroTrack.id] : undefined;
-  const heroTint = resolveArtworkTintFromString(
-    heroMeta?.albumTitle ?? heroTrack?.title ?? 'Sonora',
-  );
   const isHeroTrackCurrent =
     Boolean(heroTrack) && player.currentItem?.track.id === heroTrack?.id;
   const isHeroPlaying = isHeroTrackCurrent && player.isPlaying;
@@ -371,22 +365,19 @@ export function HomeCatalogView(props: CatalogSharedProps) {
 
   return (
     <div className="space-y-10">
-      {/* Studio Page Header */}
-      <div className="sn-hairline-b pb-3.5 flex items-end justify-between gap-4">
-        <h1 className="sn-title-lg text-[2rem] sm:text-[2.5rem] font-black tracking-[-0.04em] leading-none">
-          {getTimeOfDayGreeting()}
-        </h1>
+      <div className="flex items-end justify-between gap-4">
+        <h1 className="sn-title-lg">{getTimeOfDayGreeting()}</h1>
         {tracks.length > 0 ? (
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            className="shrink-0"
             onClick={() => {
               player.playTrackList(tracks, 0, metaByTrackId);
             }}
-            className="inline-flex min-h-9 items-center gap-2 rounded-full bg-[var(--sn-bg-interactive)] border border-[var(--sn-border-subtle)] px-4 py-1.5 text-xs font-semibold sn-text-primary transition hover:opacity-90 cursor-pointer shrink-0"
           >
-            <PlayIcon className="w-3.5 h-3.5 text-brand" />
-            <span>Alle wiedergeben</span>
-          </button>
+            <PlayIcon className="w-3.5 h-3.5" />
+            Alle abspielen
+          </Button>
         ) : null}
       </div>
 
@@ -399,153 +390,94 @@ export function HomeCatalogView(props: CatalogSharedProps) {
         />
       ) : null}
 
-      {/* Full-Bleed Editorial Cover Spotlight Hero */}
       {heroTrack ? (
         <section
-          data-theme="dark"
-          className="sn-hero-editorial sn-force-white relative overflow-hidden rounded-[26px] border border-white/[0.12] bg-[#0e0e14] min-h-[196px] sm:min-h-[244px] flex items-end shadow-[0_20px_48px_-20px_rgba(0,0,0,0.7)]"
-          data-art-tint={heroTint}
+          aria-label="Empfehlung"
+          className="sn-card flex items-center gap-4 sm:gap-6 p-4 sm:p-5"
         >
-          {/* Blurred Full-Bleed Artwork Backdrop or Solid Accent Backdrop */}
-          {heroTrack.coverArtPath ? (
-            <img
-              src={sonoraApi.getCoverUrl(
-                heroTrack.albumId ?? heroTrack.id,
-                '512',
-              )}
-              alt=""
-              aria-hidden="true"
-              className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover scale-115 blur-2xl opacity-55"
-            />
-          ) : (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0"
-              style={{
-                background:
-                  'linear-gradient(135deg, color-mix(in srgb, var(--sn-accent) 26%, #111114) 0%, #111114 68%, #0a0a0d 100%)',
-              }}
-            />
-          )}
-          {/* Editorial Vignette Scrim for Guaranteed Contrast */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-gradient-to-r from-black/80 via-black/52 to-black/30"
+          <Cover
+            title={localizeCatalogLabel(
+              heroMeta?.albumTitle ?? heroTrack.title,
+            )}
+            subtitle={localizeCatalogLabel(heroMeta?.artistCredit ?? '')}
+            src={
+              heroTrack.coverArtPath
+                ? sonoraApi.getCoverUrl(
+                    heroTrack.albumId ?? heroTrack.id,
+                    '512',
+                  )
+                : null
+            }
+            size="lg"
+            className="w-20 h-20 sm:w-32 sm:h-32 rounded-lg shrink-0"
           />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/84 via-black/22 to-black/10"
-          />
-
-          <div className="relative z-10 w-full p-5 sm:p-7 flex flex-col sm:flex-row sm:items-end justify-between gap-4 sm:gap-5">
-            <div className="flex flex-row items-center sm:items-end gap-4 sm:gap-6 min-w-0 flex-1">
-              <Cover
-                title={localizeCatalogLabel(
-                  heroMeta?.albumTitle ?? heroTrack.title,
-                )}
-                subtitle={localizeCatalogLabel(
-                  heroMeta?.artistCredit ?? 'Sonora Künstler',
-                )}
-                src={
-                  heroTrack.coverArtPath
-                    ? sonoraApi.getCoverUrl(
-                        heroTrack.albumId ?? heroTrack.id,
-                        '512',
-                      )
-                    : null
-                }
-                tint={heroTint}
-                size="lg"
-                className="w-24 h-24 sm:w-36 sm:h-36 rounded-2xl shadow-[0_20px_48px_rgba(0,0,0,0.65)] ring-1 ring-white/20 shrink-0"
-              />
-              <div className="space-y-1.5 min-w-0 flex-1">
-                <p className="sn-tabular font-mono text-[11px] font-medium text-white/75 flex flex-wrap items-center gap-x-1.5">
-                  <span>Heute im Fokus</span>
-                  {(() => {
-                    const badge = formatTrackHiResBadge(heroTrack);
-                    return badge ? <span>· {badge}</span> : null;
-                  })()}
-                </p>
-
-                <h2 className="text-xl sm:text-[32px] font-extrabold tracking-tight leading-[1.08] text-white line-clamp-2 sm:line-clamp-1 break-words">
-                  {heroTrack.title}
-                </h2>
-                <p className="text-sm sm:text-[15px] text-white/75 font-medium line-clamp-1">
-                  {localizeCatalogLabel(
-                    heroMeta?.artistCredit ?? 'Sonora Künstler',
-                  )}{' '}
-                  · {localizeCatalogLabel(heroMeta?.albumTitle ?? 'Album')}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 w-full sm:w-auto pt-1 sm:pt-0">
-              {heroTrack.albumId ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (heroTrack.albumId) {
-                      props.onSelectAlbum(heroTrack.albumId);
-                    }
-                  }}
-                  className="inline-flex min-h-11 sm:min-h-10 items-center gap-1.5 rounded-full bg-white/[0.12] hover:bg-white/[0.2] border border-white/15 backdrop-blur-md px-4 py-2 text-xs font-semibold text-white transition-all active:scale-95 cursor-pointer"
-                >
-                  Album öffnen
-                </button>
-              ) : (
-                <span />
+          <div className="min-w-0 flex-1 space-y-1">
+            <p className="text-xs text-[var(--sn-text-muted)]">
+              Empfehlung für heute
+            </p>
+            <h2 className="text-lg sm:text-2xl font-bold tracking-tight leading-tight sn-text-primary line-clamp-2 sm:line-clamp-1 break-words">
+              {heroTrack.title}
+            </h2>
+            <p className="text-sm sn-text-secondary line-clamp-1">
+              {localizeCatalogLabel(
+                heroMeta?.artistCredit ?? 'Unbekannter Künstler',
               )}
+              {heroMeta?.albumTitle
+                ? ` · ${localizeCatalogLabel(heroMeta.albumTitle)}`
+                : ''}
+            </p>
+            {heroTrack.albumId ? (
               <button
                 type="button"
-                aria-label={
-                  isHeroPlaying
-                    ? `${heroTrack.title} pausieren`
-                    : isHeroTrackCurrent
-                      ? `${heroTrack.title} weiterspielen`
-                      : `${heroTrack.title} sofort abspielen`
-                }
-                title={
-                  isHeroPlaying
-                    ? 'Pausieren'
-                    : isHeroTrackCurrent
-                      ? 'Weiterspielen'
-                      : 'Sofort abspielen'
-                }
                 onClick={() => {
-                  if (isHeroTrackCurrent) {
-                    player.togglePlayPause();
-                  } else {
-                    player.playTrack(heroTrack, heroMeta);
+                  if (heroTrack.albumId) {
+                    props.onSelectAlbum(heroTrack.albumId);
                   }
                 }}
-                className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[var(--sn-accent)] hover:bg-[var(--sn-accent-hover)] text-[var(--sn-accent-contrast)] flex items-center justify-center shadow-lg hover:scale-105 active:scale-95 transition-all cursor-pointer"
+                className="hidden sm:inline-flex mt-2 text-sm font-medium sn-text-secondary hover:text-[var(--sn-text-primary)] cursor-pointer"
               >
-                <PlayPauseIcon
-                  isPlaying={isHeroPlaying}
-                  className="w-6 h-6"
-                  playOffsetClassName="ml-0.5"
-                />
+                Album öffnen
               </button>
-            </div>
+            ) : null}
           </div>
+          <button
+            type="button"
+            aria-label={
+              isHeroPlaying
+                ? `${heroTrack.title} pausieren`
+                : isHeroTrackCurrent
+                  ? `${heroTrack.title} weiterspielen`
+                  : `${heroTrack.title} abspielen`
+            }
+            onClick={() => {
+              if (isHeroTrackCurrent) {
+                player.togglePlayPause();
+              } else {
+                player.playTrack(heroTrack, heroMeta);
+              }
+            }}
+            className="w-12 h-12 rounded-full bg-[var(--sn-accent)] hover:bg-[var(--sn-accent-hover)] text-[var(--sn-accent-contrast)] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+          >
+            <PlayPauseIcon
+              isPlaying={isHeroPlaying}
+              className="w-5 h-5"
+              playOffsetClassName="ml-0.5"
+            />
+          </button>
         </section>
       ) : null}
 
       {/* Empty Library Onboarding Callout when 0 tracks */}
       {!isLoading && !isError && tracks.length === 0 ? (
-        <section className="sn-surface rounded-3xl p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+        <section className="sn-surface rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
           <div className="space-y-1.5">
-            <p className="sn-text-accent text-xs font-semibold uppercase tracking-wider">
-              Mediathek einbinden
-            </p>
             <h2 className="sn-text-primary text-xl font-bold tracking-tight">
               Deine Musikmediathek ist noch leer
             </h2>
             <p className="sn-text-secondary text-sm max-w-2xl">
               Lege deine eigenen Lieder (FLAC, MP3, WAV, M4A, Opus) in{' '}
               <code className="sn-text-primary font-mono">/music</code> ab oder
-              binde beliebige gemountete Volumes und Ordner direkt im Admin
-              Studio ein.
+              binde weitere Ordner unter „Verwaltung“ ein.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -561,7 +493,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                     variant={props.onOpenSetup ? 'secondary' : 'primary'}
                     onClick={props.onOpenAdmin}
                   >
-                    Volumes &amp; Ordner verwalten
+                    Ordner verwalten
                   </Button>
                 ) : null}
               </>
@@ -582,13 +514,13 @@ export function HomeCatalogView(props: CatalogSharedProps) {
         </div>
       ) : null}
 
-      {/* SECTION 1: WEITERSPIELEN (Compact Horizontal Liquid Glass Quick-Resume Pills) */}
+      {/* SECTION 1: WEITERSPIELEN (Quick-Resume) */}
       {resumeCards.length > 0 ? (
         <section className="space-y-3.5">
           <SectionHeader title="Weiterspielen" />
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {resumeCards.map((card, cardIdx) => {
+            {resumeCards.map((card) => {
               const handleActivateCard = () => {
                 if (card.isActiveTrack) {
                   player.togglePlayPause();
@@ -607,9 +539,6 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                 <button
                   key={card.track.id}
                   type="button"
-                  style={{
-                    animationDelay: `${String(Math.min(cardIdx, 8) * 30)}ms`,
-                  }}
                   aria-label={
                     card.isPlayingNow
                       ? `${card.track.title} pausieren`
@@ -633,7 +562,6 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                           )
                         : null
                     }
-                    tint={card.tint}
                     size="sm"
                     className="w-12 h-12 rounded-xl shadow-md shrink-0 transition-transform duration-300 group-hover:scale-[1.03]"
                   />
@@ -693,8 +621,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
           />
 
           <div className="sn-carousel">
-            {recentAlbums.map((album, albumIdx) => {
-              const tint = resolveArtworkTintFromString(album.title);
+            {recentAlbums.map((album) => {
               const albumArtist = album.albumArtistId
                 ? artistById.get(album.albumArtistId)?.name
                 : undefined;
@@ -702,9 +629,6 @@ export function HomeCatalogView(props: CatalogSharedProps) {
               return (
                 <div
                   key={album.id}
-                  style={{
-                    animationDelay: `${String(Math.min(albumIdx, 8) * 30)}ms`,
-                  }}
                   className="sn-card-enter sn-card-lift sn-cover-card group"
                 >
                   <div className="sn-cover-frame w-full bg-studio-elevated">
@@ -729,7 +653,6 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                             ? sonoraApi.getCoverUrl(album.id, '256')
                             : null
                         }
-                        tint={tint}
                         size="fill"
                         className="rounded-none"
                       />
@@ -757,7 +680,9 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                       {album.title}
                     </h3>
                     <p className="sn-text-muted text-[13px] truncate">
-                      {localizeCatalogLabel(albumArtist ?? 'Sonora Künstler')}
+                      {localizeCatalogLabel(
+                        albumArtist ?? 'Unbekannter Künstler',
+                      )}
                     </p>
                   </button>
                 </div>
@@ -770,48 +695,37 @@ export function HomeCatalogView(props: CatalogSharedProps) {
       {/* SECTION 3: STIMMUNGS-STATIONEN (Discovery Mood Hubs) */}
       {moodHubs.length > 0 ? (
         <section className="space-y-4">
-          <SectionHeader title="Stimmungs-Stationen" />
+          <SectionHeader title="Nach Stimmung" />
           <div className="sn-grid-tiles">
-            {moodHubs.map((hub) => {
-              const tint = resolveArtworkTintFromString(hub.label);
-              return (
-                <button
-                  key={hub.id}
-                  type="button"
-                  disabled={hub.tracks.length === 0}
-                  onClick={() => {
-                    if (hub.tracks.length > 0) {
-                      player.playTrackList(hub.tracks, 0, metaByTrackId);
-                      pushToast(
-                        `Stimmungs-Station „${hub.label}“ gestartet`,
-                        'success',
-                      );
-                    }
-                  }}
-                  data-art-tint={tint}
-                  className="sn-surface-tinted sn-card-lift p-5 text-left flex flex-col justify-between gap-4 cursor-pointer disabled:opacity-50"
-                >
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="sn-eyebrow">Station</span>
-                      <span className="sn-chip sn-chip--accent sn-tabular">
-                        {String(hub.trackCount)} Titel
-                      </span>
-                    </div>
-                    <h3 className="sn-text-primary text-base font-bold tracking-tight">
-                      {hub.label}
-                    </h3>
-                    <p className="sn-text-secondary text-xs leading-relaxed line-clamp-2">
-                      {hub.description}
-                    </p>
-                  </div>
-                  <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand">
-                    <SparklesIcon className="w-3.5 h-3.5" />
-                    <span>Station abspielen</span>
-                  </div>
-                </button>
-              );
-            })}
+            {moodHubs.map((hub) => (
+              <button
+                key={hub.id}
+                type="button"
+                disabled={hub.tracks.length === 0}
+                onClick={() => {
+                  if (hub.tracks.length > 0) {
+                    player.playTrackList(hub.tracks, 0, metaByTrackId);
+                    pushToast(`„${hub.label}“ wird abgespielt`, 'success');
+                  }
+                }}
+                className="sn-card sn-card-lift p-4 text-left flex items-start gap-3 cursor-pointer disabled:opacity-50"
+              >
+                <span className="mt-0.5 w-9 h-9 rounded-full bg-[var(--sn-bg-interactive)] flex items-center justify-center shrink-0">
+                  <PlayIcon className="w-3.5 h-3.5 ml-0.5 sn-text-primary" />
+                </span>
+                <span className="min-w-0 space-y-0.5">
+                  <span className="block sn-text-primary text-[15px] font-semibold">
+                    {hub.label}
+                  </span>
+                  <span className="block sn-text-secondary text-[13px] line-clamp-2">
+                    {hub.description}
+                  </span>
+                  <span className="block sn-text-muted text-xs sn-tabular">
+                    {String(hub.trackCount)} Titel
+                  </span>
+                </span>
+              </button>
+            ))}
           </div>
         </section>
       ) : null}
@@ -819,7 +733,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
       {/* SECTION 4: DEKADEN-ZEITREISE */}
       {decades.length > 0 ? (
         <section className="space-y-4">
-          <SectionHeader title="Dekaden-Zeitreise" />
+          <SectionHeader title="Nach Jahrzehnt" />
           <div className="sn-grid-compact">
             {decades.map((dec) => {
               const isBusy = activeDecadeLoading === dec.decade;
@@ -831,21 +745,15 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                   onClick={() => {
                     void handleStartDecadeRadio(dec.decade);
                   }}
-                  className="sn-surface-interactive p-4 rounded-2xl text-left space-y-2 hover:border-brand/40 transition cursor-pointer disabled:opacity-50"
+                  className="sn-card sn-card-lift p-4 text-left space-y-1 cursor-pointer disabled:opacity-50"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <RadioIcon className="w-4 h-4 text-brand" />
-                    <span className="text-[11px] font-semibold sn-text-muted sn-tabular">
-                      {String(dec.albumCount)} Alben
-                    </span>
-                  </div>
-                  <p className="text-lg font-extrabold tracking-tight sn-text-primary sn-tabular">
+                  <p className="text-lg font-bold tracking-tight sn-text-primary sn-tabular">
                     {dec.label || `${String(dec.decade)}er`}
                   </p>
                   <p className="text-xs sn-text-secondary sn-tabular">
                     {isBusy
                       ? 'Starte Radio…'
-                      : `${String(dec.trackCount)} Titel · Radio`}
+                      : `${String(dec.albumCount)} Alben · ${String(dec.trackCount)} Titel`}
                   </p>
                 </button>
               );
@@ -868,9 +776,6 @@ export function HomeCatalogView(props: CatalogSharedProps) {
           <div className="sn-carousel">
             {forgottenGems.slice(0, 12).map((gem, idx) => {
               const meta = metaByTrackId[gem.id];
-              const tint = resolveArtworkTintFromString(
-                meta?.albumTitle ?? gem.title,
-              );
               return (
                 <button
                   key={gem.id}
@@ -889,7 +794,6 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                           ? sonoraApi.getCoverUrl(gem.albumId ?? gem.id, '256')
                           : null
                       }
-                      tint={tint}
                       size="fill"
                       className="rounded-none"
                     />
@@ -906,7 +810,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                     </h3>
                     <p className="sn-text-muted text-[13px] truncate">
                       {localizeCatalogLabel(
-                        meta?.artistCredit ?? 'Sonora Künstler',
+                        meta?.artistCredit ?? 'Unbekannter Künstler',
                       )}
                     </p>
                   </div>
@@ -997,7 +901,7 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                   index={idx + 1}
                   title={track.title}
                   artist={localizeCatalogLabel(
-                    meta?.artistCredit ?? 'Sonora Künstler',
+                    meta?.artistCredit ?? 'Unbekannter Künstler',
                   )}
                   album={
                     meta?.albumTitle

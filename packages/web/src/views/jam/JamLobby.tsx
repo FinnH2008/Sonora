@@ -22,10 +22,7 @@ import {
   Skeleton,
   Slider,
 } from '../../design-system/components.js';
-import {
-  formatDurationSeconds,
-  resolveArtworkTintFromString,
-} from '../../design-system/theme.js';
+import { formatDurationSeconds } from '../../design-system/theme.js';
 import { usePlayer } from '../../player/PlayerContext.js';
 import { getLocalizedAudioPresetMeta } from '../../utils/i18n.js';
 
@@ -100,7 +97,6 @@ function LocalStudioDirectDeck() {
           <Cover
             title={localCurrentTrack.title}
             subtitle="Sonora Player"
-            tint={resolveArtworkTintFromString(localCurrentTrack.title)}
             src={
               localCurrentTrack.coverArtPath
                 ? sonoraApi.getCoverUrl(
@@ -304,26 +300,14 @@ export function JamLobby({
 }: JamLobbyProps) {
   return (
     <div className="space-y-6 pb-10">
-      {/* Einheitlicher Hero: Party & Remote */}
-      <section className="sn-hero relative overflow-hidden p-6 sm:p-8">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-24 right-0 h-56 w-56 rounded-full bg-[var(--sn-accent-glow)] blur-3xl opacity-70"
-        />
-        <div className="relative z-10 max-w-2xl space-y-2.5">
-          <div className="inline-flex items-center gap-2 rounded-full border border-[var(--sn-border-subtle)] bg-[var(--sn-accent-soft)] px-3 py-1 text-xs font-semibold sn-text-accent">
-            <QrCodeIcon className="w-3.5 h-3.5" />
-            <span>QR-Code Gästeliste · Song-Wünsche &amp; Studio-Pult</span>
-          </div>
-          <h1 className="sn-title-lg">Party &amp; Remote</h1>
-          <p className="sn-text-secondary text-sm leading-relaxed">
-            Starte eine Live-Session mit scannbarem QR-Code für deine Gäste oder
-            als synchronisierte Fernbedienung für deine Anlage. Lege
-            Song-Limits, Wartezeiten und Gästerechte direkt im gemeinsamen
-            Studio-Cockpit fest.
-          </p>
-        </div>
-      </section>
+      <header className="max-w-2xl space-y-1.5">
+        <h1 className="sn-title-lg">Party</h1>
+        <p className="sn-text-secondary text-sm leading-relaxed">
+          Starte eine Session mit QR-Code: Gäste können ohne Konto Titel
+          wünschen. Limits, Wartezeiten und Gästerechte legst du in der
+          Party-Steuerung fest.
+        </p>
+      </header>
 
       <div className="grid gap-6 md:grid-cols-2">
         {/* 1. Session starten */}
@@ -485,7 +469,7 @@ export function JamLobby({
                 >
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
-                      <span className="sn-chip sn-chip--accent uppercase">
+                      <span className="sn-chip sn-chip--accent">
                         {item.myRole === 'host'
                           ? 'Host'
                           : item.myRole === 'listener'

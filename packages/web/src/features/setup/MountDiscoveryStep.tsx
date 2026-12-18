@@ -385,7 +385,7 @@ export function MountDiscoveryStep({
 
       {libraries.length > 0 ? (
         <div className="space-y-1.5">
-          <p className="text-[11px] font-semibold uppercase tracking-wider sn-text-muted">
+          <p className="text-[11px] font-semibold sn-text-muted">
             Verbundene Mediatheken ({String(libraries.length)})
           </p>
           <ul className="divide-y divide-[var(--sn-border-subtle)] rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] text-xs max-h-28 overflow-y-auto">

@@ -95,7 +95,7 @@ export class ErrorBoundary extends Component<
           className="sn-surface mx-auto max-w-xl space-y-4 p-6"
         >
           <div className="space-y-1">
-            <p className="sn-text-danger text-xs font-semibold uppercase tracking-wider">
+            <p className="sn-text-danger text-xs font-semibold">
               Ansichtsfehler
             </p>
             <h2 className="text-lg font-bold">

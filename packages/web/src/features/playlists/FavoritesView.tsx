@@ -22,7 +22,6 @@ import {
   List,
   TrackRow,
 } from '../../design-system/components.js';
-import { resolveArtworkTintFromString } from '../../design-system/theme.js';
 import { usePlayer } from '../../player/PlayerContext.js';
 import { useCatalogLookup } from '../catalog/useCatalogLookup.js';
 
@@ -141,6 +140,8 @@ export function FavoritesView({
         <div className="max-w-md">
           <Input
             label="Favorisierte Titel filtern"
+            hideLabel
+            wrapperClassName="flex-1 min-w-[12rem]"
             type="search"
             placeholder="Nach Titel, Künstler oder Album filtern…"
             value={filterQuery}
@@ -173,7 +174,8 @@ export function FavoritesView({
                 index={idx + 1}
                 title={track.title}
                 artist={
-                  metaByTrackId[track.id]?.artistCredit ?? 'Sonora Künstler'
+                  metaByTrackId[track.id]?.artistCredit ??
+                  'Unbekannter Künstler'
                 }
                 album={metaByTrackId[track.id]?.albumTitle}
                 coverSrc={
@@ -181,7 +183,6 @@ export function FavoritesView({
                     ? sonoraApi.getCoverUrl(track.albumId ?? track.id, '128')
                     : null
                 }
-                tint={resolveArtworkTintFromString(track.title)}
                 durationSeconds={Math.max(
                   1,
                   Math.round(track.durationMs / 1000),
@@ -244,7 +245,6 @@ export function FavoritesView({
                           ? sonoraApi.getCoverUrl(al.id, '256')
                           : null
                       }
-                      tint={resolveArtworkTintFromString(al.title)}
                       size="fill"
                     />
                   </div>
@@ -306,7 +306,6 @@ export function FavoritesView({
                       title={ar.name}
                       subtitle="Künstler"
                       src={sonoraApi.getCoverUrl(ar.id, '256')}
-                      tint={resolveArtworkTintFromString(ar.name)}
                       size="fill"
                       className="rounded-full"
                     />
@@ -341,7 +340,8 @@ export function FavoritesView({
         track={actionTrack}
         artistCredit={
           actionTrack
-            ? (metaByTrackId[actionTrack.id]?.artistCredit ?? 'Sonora Künstler')
+            ? (metaByTrackId[actionTrack.id]?.artistCredit ??
+              'Unbekannter Künstler')
             : undefined
         }
         albumTitle={

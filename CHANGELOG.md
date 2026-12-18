@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Neue Seitenleiste (Suchfeld-Schaltfläche, Gruppen Mediathek/Mehr), ruhige obere Leiste mit Profilmenü (Akzentfarbe, Logo, Tastenkürzel), mobile Tab-Leiste mit fünf festen Tabs und „Mehr“-Menü, schlichter Mini-Player mit Ruhezustand „Nichts in Wiedergabe“.
   - Ersatz-Cover ohne Bild zeigen ein gedecktes Farbfeld mit Initialen statt zufälliger Formen und doppeltem Titeltext.
   - Drei wählbare Logo-Varianten (Rille, Welle, Pegel) als eingebettetes SVG, umschaltbar im Profilmenü und unter „Konto & Zugänge“; die Wahl setzt auch das Favicon. PWA-Icons, Apple-Touch-Icon, Favicon und `sonora-logo.png` ersetzen das alte Server-Rack-Logo; `theme-color` und Manifest-Farben folgen dem neuen Hintergrund.
+  - Ansichten entschlackt: ruhige Empfehlungskarte statt Vollbild-Hero auf der Startseite, Album-Detail mit Abspielen/Zufall/Favorit und einem „…“-Menü statt neun Buttons, kompakte Such-/Sortierleisten ohne doppelte Labels, Vollbild-Player mit ruhigem Cover-Farbschleier statt pulsierender Farbkugeln, Einrichtung/Anmeldung ohne Glas und Werbetexte; Versal-Sperrschrift, Unschärfe-Overlays und die ungenutzte Cover-Tönung (`tint`, `artworkTint`) entfernt.
   - Bereichsnamen vereinheitlicht („Party“, „Fernbedienung“, „Konto & Zugänge“, „Verwaltung“); `design.md` und `docs/architecture/design-system.md` ohne Bezug auf fremde Marken neu geschrieben.
 
 ### Added

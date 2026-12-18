@@ -50,10 +50,7 @@ import {
   IconButton,
   isTrackHiRes,
 } from '../../design-system/components.js';
-import {
-  type ArtworkTintPreset,
-  formatDurationSeconds,
-} from '../../design-system/theme.js';
+import { formatDurationSeconds } from '../../design-system/theme.js';
 import type {
   PlatformAudioCapabilities,
   ResolvedAudioGraphSpec,
@@ -97,7 +94,6 @@ export interface FullscreenPlayerProps {
   volumePercent: number;
   isMuted: boolean;
   streamFormat: StreamFormatProfile;
-  artworkTint: ArtworkTintPreset;
   coverPalette?: ExtractedCoverPalette | undefined;
   isCurrentStarred: boolean;
   crossfadeSeconds: number;
@@ -175,7 +171,6 @@ export function FullscreenPlayer({
   volumePercent,
   isMuted,
   streamFormat,
-  artworkTint,
   coverPalette,
   isCurrentStarred,
   crossfadeSeconds,
@@ -370,20 +365,12 @@ export function FullscreenPlayer({
       upnpCast.status?.transportState === 'TRANSITIONING'),
   );
 
-  const beatDurationSec = '0.526';
-
-  const dynamicMeshStyle: MotionStyle = {
-    ...(coverPalette?.fromCanvas
-      ? {
-          '--sn-mesh-1': coverPalette.mesh1Hex,
-          '--sn-mesh-2': coverPalette.mesh2Hex,
-          '--sn-mesh-3': coverPalette.mesh3Hex,
-          '--sn-art-tint': `color-mix(in srgb, ${coverPalette.accentHex} 20%, transparent)`,
-          '--sn-art-border': `color-mix(in srgb, ${coverPalette.accentHex} 38%, transparent)`,
-        }
-      : {}),
-    '--sn-beat-dur': `${beatDurationSec}s`,
-  } as MotionStyle;
+  // Nur ein ruhiger Farbschleier aus dem Cover, kein bewegter Hintergrund.
+  const dynamicMeshStyle: MotionStyle = (
+    coverPalette?.fromCanvas
+      ? { '--sn-cover-tint': coverPalette.accentHex }
+      : {}
+  ) as MotionStyle;
 
   const nextStageViewMode: ArtworkStageViewMode =
     stageViewMode === 'cover'
@@ -564,7 +551,6 @@ export function FullscreenPlayer({
       aria-modal="true"
       aria-label={`${currentItem.track.title} — Wiedergabe`}
       tabIndex={-1}
-      data-art-tint={artworkTint}
       data-device-theme={brandTheme}
       onTouchStart={handleSheetTouchStart}
       onTouchMove={handleSheetTouchMove}
@@ -602,47 +588,7 @@ export function FullscreenPlayer({
       }
       className="sn-fullscreen-shell fixed inset-0 z-[70] flex flex-col overflow-hidden focus:outline-none"
     >
-      {/* Cover-Adaptive Beat-Pulsing 3-Orb Ambient Mesh Backdrop */}
-      <div
-        aria-hidden="true"
-        className={`sn-beat-bg ${isPlaying ? 'is-playing' : ''} pointer-events-none absolute inset-0 overflow-hidden z-0`}
-      >
-        {coverSrc512 ? (
-          <img
-            src={coverSrc512}
-            alt=""
-            className="absolute inset-0 h-full w-full scale-125 object-cover blur-3xl opacity-30 saturate-150 transition-opacity duration-700"
-          />
-        ) : null}
-        <div
-          className="sn-beat-orb sn-beat-orb-1 -top-24 -left-20 w-[34rem] h-[34rem]"
-          style={{
-            background:
-              'radial-gradient(circle, var(--sn-mesh-1) 0%, transparent 70%)',
-          }}
-        />
-        <div
-          className="sn-beat-orb sn-beat-orb-2 -bottom-24 -right-20 w-[34rem] h-[34rem]"
-          style={{
-            background:
-              'radial-gradient(circle, var(--sn-mesh-2) 0%, transparent 70%)',
-          }}
-        />
-        <div
-          className="sn-beat-orb sn-beat-orb-3 top-1/3 left-1/4 w-[24rem] h-[24rem]"
-          style={{
-            background:
-              'radial-gradient(circle, var(--sn-mesh-3) 0%, transparent 74%)',
-          }}
-        />
-        <div
-          className="absolute inset-0"
-          style={{
-            background:
-              'linear-gradient(180deg, color-mix(in srgb, var(--sn-bg-canvas) 54%, transparent) 0%, color-mix(in srgb, var(--sn-bg-canvas) 76%, transparent) 58%, color-mix(in srgb, var(--sn-bg-canvas) 94%, transparent) 100%)',
-          }}
-        />
-      </div>
+      <div aria-hidden="true" className="sn-cover-backdrop z-0" />
 
       {/* Minimal, Calm Top Bar */}
       <header className="relative z-10 flex flex-col gap-1.5 px-4 sm:px-8 pt-2 pb-2 sm:py-3 shrink-0">
@@ -662,7 +608,7 @@ export function FullscreenPlayer({
           </button>
 
           <div className="min-w-0 flex-1 text-center px-1">
-            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--sn-text-muted)]">
+            <p className="text-xs text-[var(--sn-text-muted)]">
               Aktuelle Wiedergabe
             </p>
             <p className="text-xs font-medium text-[var(--sn-text-secondary)] truncate">
@@ -687,13 +633,11 @@ export function FullscreenPlayer({
               aria-label="Signalpfad, Qualität und Schlaf-Timer öffnen"
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11px] font-semibold tracking-wide transition-all cursor-pointer shrink-0 ${
                 isHiResPlaying
-                  ? 'sn-hires-active sn-hires-badge--active'
+                  ? 'sn-hires-badge--active border-[var(--sn-border-strong)]'
                   : 'sn-surface-interactive text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
               }`}
             >
-              <WaveIcon
-                className={`w-3.5 h-3.5 ${isHiResPlaying ? 'sn-hires-wave' : 'text-brand'}`}
-              />
+              <WaveIcon className="w-3.5 h-3.5 text-brand" />
               <span className="hidden md:inline">
                 {streamFormat === 'raw'
                   ? `Lossless · ${currentItem.track.codec.toUpperCase()} ${
@@ -725,7 +669,7 @@ export function FullscreenPlayer({
 
       {/* Compact Mobile Transport Bar when side panel is active on <lg screens */}
       {stage.hasSidePanel ? (
-        <div className="relative z-10 flex lg:hidden items-center justify-between gap-3 px-4 py-2 border-y border-[var(--sn-border-subtle)] bg-[var(--sn-bg-glass)]">
+        <div className="relative z-10 flex lg:hidden items-center justify-between gap-3 px-4 py-2 border-y border-[var(--sn-border-subtle)] bg-[var(--sn-bg-canvas)]">
           <button
             type="button"
             onClick={() => {
@@ -742,7 +686,6 @@ export function FullscreenPlayer({
                   ? sonoraApi.getCoverUrl(currentItem.track.id, '128')
                   : null
               }
-              tint={artworkTint}
               size="sm"
               className="w-10 h-10 rounded-lg shrink-0"
             />
@@ -937,7 +880,7 @@ export function FullscreenPlayer({
                     stage.hasSidePanel
                       ? 'w-64 h-64 xl:w-80 xl:h-80'
                       : 'w-[min(68vw,17.25rem)] h-[min(68vw,17.25rem)] sm:w-80 sm:h-80 lg:w-[22rem] lg:h-[22rem]'
-                  } rounded-[22px] sm:rounded-[26px] overflow-hidden shadow-[0_24px_70px_rgba(0,0,0,0.52)] ring-1 ring-[var(--sn-border-strong)] transition-transform duration-500 ease-out ${
+                  } rounded-xl overflow-hidden shadow-[0_16px_40px_rgba(0,0,0,0.4)] ring-1 ring-[var(--sn-border-strong)] transition-transform duration-500 ease-out ${
                     stageViewMode === 'cover' && !isPlaying
                       ? 'scale-[0.94]'
                       : 'scale-100'
@@ -948,7 +891,6 @@ export function FullscreenPlayer({
                       aria-hidden="true"
                       className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-black/20"
                     >
-                      <span className="sn-heart-ring absolute w-24 h-24 rounded-full border-2 border-[var(--sn-accent)]" />
                       <HeartIcon
                         filled
                         className="sn-heart-burst relative w-16 h-16 text-brand drop-shadow-[0_8px_20px_rgba(0,0,0,0.45)]"
@@ -1009,7 +951,6 @@ export function FullscreenPlayer({
                             currentItem.artistCredit ?? 'Unbekannter Künstler'
                           }
                           src={coverSrc512}
-                          tint={artworkTint}
                           size="fill"
                           className="border-0 rounded-none"
                         />
@@ -1020,7 +961,6 @@ export function FullscreenPlayer({
                             currentItem.artistCredit ?? 'Unbekannter Künstler'
                           }
                           coverSrc={coverSrc512}
-                          tint={artworkTint}
                           isPlaying={isPlaying}
                           accentHex={coverPalette?.accentHex}
                         />
@@ -1044,7 +984,7 @@ export function FullscreenPlayer({
                     }}
                     aria-label={`Bühnendarstellung wechseln (aktuell: ${stageViewLabel})`}
                     title={`Darstellung: ${stageViewLabel} — tippen zum Wechseln`}
-                    className="absolute bottom-3 right-3 z-20 inline-flex items-center gap-1.5 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md border border-white/15 min-h-9 px-3 py-1.5 text-xs font-medium text-white/90 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-focus-ring)]"
+                    className="absolute bottom-3 right-3 z-20 inline-flex items-center gap-1.5 rounded-full bg-black/65 hover:bg-black/80 border border-white/15 min-h-9 px-3 py-1.5 text-xs font-medium text-white/90 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-focus-ring)]"
                   >
                     <DiscIcon className="w-3.5 h-3.5 text-brand" />
                     <span>{stageViewLabel}</span>
@@ -1307,7 +1247,7 @@ export function FullscreenPlayer({
 
       {/* Bottom Action Dock: Songtext · Warteschlange · Klang & EQ */}
       <footer
-        className="relative z-10 shrink-0 px-3 sm:px-8 pt-2 sm:py-3 border-t border-[var(--sn-border-subtle)] bg-[color-mix(in_srgb,var(--sn-bg-canvas)_55%,transparent)] backdrop-blur-xl"
+        className="relative z-10 shrink-0 px-3 sm:px-8 pt-2 sm:py-3 border-t border-[var(--sn-border-subtle)] bg-[var(--sn-bg-canvas)]"
         style={{
           paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))',
         }}

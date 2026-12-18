@@ -27,10 +27,7 @@ import {
 } from 'react';
 import { sonoraApi } from '../client.js';
 import { useToast } from '../design-system/components.js';
-import {
-  type ArtworkTintPreset,
-  clampSliderValue,
-} from '../design-system/theme.js';
+import { clampSliderValue } from '../design-system/theme.js';
 import {
   type ExtractedCoverPalette,
   extractPaletteFromImageUrl,
@@ -117,7 +114,6 @@ export interface PlayerContextValue {
   sleepTimerMode: SleepTimerMode;
   sleepTimerRemainingSec: number | null;
   setSleepTimer: (option: SleepTimerOption) => void;
-  artworkTint: ArtworkTintPreset;
   coverPalette: ExtractedCoverPalette;
   isPlayerSheetOpen: boolean;
   setPlayerSheetOpen: (open: boolean) => void;
@@ -575,7 +571,6 @@ export function PlayerProvider({
   const [coverPalette, setCoverPalette] = useState<ExtractedCoverPalette>(() =>
     getFallbackCoverPalette('default'),
   );
-  const artworkTint = coverPalette.tintPreset;
 
   useEffect(() => {
     if (!currentItem) {
@@ -2338,7 +2333,7 @@ export function PlayerProvider({
     if (typeof MediaMetadata !== 'undefined') {
       ms.metadata = new MediaMetadata({
         title: currentItem.track.title,
-        artist: currentItem.artistCredit ?? 'Sonora Künstler',
+        artist: currentItem.artistCredit ?? 'Unbekannter Künstler',
         album: currentItem.albumTitle ?? 'Sonora Mediathek',
         artwork,
       });
@@ -2909,7 +2904,6 @@ export function PlayerProvider({
       sleepTimerMode,
       sleepTimerRemainingSec: sleepTimerSnapshotSec,
       setSleepTimer,
-      artworkTint,
       coverPalette,
       isPlayerSheetOpen,
       setPlayerSheetOpen,
@@ -2959,7 +2953,6 @@ export function PlayerProvider({
       activePreset,
       activeRadioStation,
       applyTenBandEqPreset,
-      artworkTint,
       clearQueue,
       coverPalette,
       crossfadeSeconds,
@@ -3101,7 +3094,6 @@ export function PlayerProvider({
               volumePercent={volumePercent}
               isMuted={isMuted}
               streamFormat={streamFormat}
-              artworkTint={artworkTint}
               coverPalette={coverPalette}
               isCurrentStarred={isCurrentStarred}
               crossfadeSeconds={crossfadeSeconds}

@@ -92,7 +92,7 @@ export function PlaylistsView({
     <div className="space-y-6">
       <div className="sn-hairline-b pb-3.5 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="sn-title-lg">Playlists &amp; Kuratierung</h1>
+          <h1 className="sn-title-lg">Playlists</h1>
           <p className="sn-text-secondary text-xs mt-0.5">
             Persönliche Sammlungen, Smart-Regeln, harmonischer Mix-Builder und
             lokale KI-Erstellung

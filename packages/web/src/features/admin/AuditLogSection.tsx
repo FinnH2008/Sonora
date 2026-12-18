@@ -70,7 +70,7 @@ export function AuditLogSection({
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="sn-hairline-b sn-text-muted uppercase">
+              <tr className="sn-hairline-b sn-text-muted">
                 <th className="py-2 pr-3">Aktion</th>
                 <th className="py-2 pr-3">Ziel</th>
                 <th className="py-2 pr-3">IP-Adresse</th>

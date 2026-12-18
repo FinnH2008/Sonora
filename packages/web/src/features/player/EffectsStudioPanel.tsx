@@ -438,7 +438,7 @@ export function EffectsStudioPanel({
       {/* EINFACH-MODUS: Calm Category Pills + Localized Preset Grid + Master Intensity */}
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-semibold uppercase tracking-wider text-[var(--sn-text-muted)]">
+          <span className="text-xs font-semibold text-[var(--sn-text-muted)]">
             Klangprofil wählen
           </span>
           <div
@@ -586,7 +586,7 @@ export function EffectsStudioPanel({
                       : 'bg-[var(--sn-text-muted)]'
                   }`}
                 />
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--sn-text-muted)]">
+                <span className="text-[11px] font-semibold text-[var(--sn-text-muted)]">
                   Interaktive Frequenzkurve (Pfeiltasten / Ziehen)
                 </span>
               </div>
@@ -777,7 +777,7 @@ export function EffectsStudioPanel({
 
             <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-1.5 border-t border-[var(--sn-border-subtle)] pt-2.5">
               <div className="rounded-lg bg-[var(--sn-bg-surface)] px-2.5 py-1.5">
-                <p className="text-[10px] uppercase tracking-wider text-[var(--sn-text-muted)]">
+                <p className="text-[10px] text-[var(--sn-text-muted)]">
                   Tempo / Pitch
                 </p>
                 <p className="text-xs font-bold text-[var(--sn-text-primary)] sn-tabular">
@@ -786,7 +786,7 @@ export function EffectsStudioPanel({
                 </p>
               </div>
               <div className="rounded-lg bg-[var(--sn-bg-surface)] px-2.5 py-1.5">
-                <p className="text-[10px] uppercase tracking-wider text-[var(--sn-text-muted)]">
+                <p className="text-[10px] text-[var(--sn-text-muted)]">
                   Bass / Tiefpass
                 </p>
                 <p className="text-xs font-bold text-[var(--sn-text-primary)] sn-tabular">
@@ -802,7 +802,7 @@ export function EffectsStudioPanel({
                 </p>
               </div>
               <div className="rounded-lg bg-[var(--sn-bg-surface)] px-2.5 py-1.5">
-                <p className="text-[10px] uppercase tracking-wider text-[var(--sn-text-muted)]">
+                <p className="text-[10px] text-[var(--sn-text-muted)]">
                   Raumhall
                 </p>
                 <p className="text-xs font-bold text-[var(--sn-text-primary)] sn-tabular">
@@ -813,7 +813,7 @@ export function EffectsStudioPanel({
                 </p>
               </div>
               <div className="rounded-lg bg-[var(--sn-bg-surface)] px-2.5 py-1.5">
-                <p className="text-[10px] uppercase tracking-wider text-[var(--sn-text-muted)]">
+                <p className="text-[10px] text-[var(--sn-text-muted)]">
                   Stereo / Orbit
                 </p>
                 <p className="text-xs font-bold text-[var(--sn-text-primary)] sn-tabular">
@@ -829,7 +829,7 @@ export function EffectsStudioPanel({
           <div className="rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--sn-text-primary)]">
+                <h4 className="text-xs font-bold text-[var(--sn-text-primary)]">
                   10-Band Studio-Equalizer (32 Hz – 16 kHz)
                 </h4>
                 <p className="text-[11px] text-[var(--sn-text-muted)]">
@@ -979,7 +979,7 @@ export function EffectsStudioPanel({
           {activeSpecs.length > 0 ? (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-[var(--sn-text-muted)]">
+                <span className="text-xs font-semibold text-[var(--sn-text-muted)]">
                   Feinregler für {activeTitle}
                 </span>
                 <span className="text-[11px] text-[var(--sn-text-muted)]">

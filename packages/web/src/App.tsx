@@ -1080,7 +1080,7 @@ function StudioShellFrame({
         }
       } else if (targetLibraries.length === 0) {
         pushToast(
-          'Alle Mediatheken sind derzeit deaktiviert – aktiviere mindestens eine im Admin Studio.',
+          'Alle Mediatheken sind derzeit deaktiviert – aktiviere mindestens eine unter „Verwaltung“.',
           'info',
         );
         return;

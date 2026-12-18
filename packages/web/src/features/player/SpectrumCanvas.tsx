@@ -306,16 +306,8 @@ export function SpectrumCanvas({
       aria-label={`Live-Spektrum und Oszilloskop für ${title}`}
       className="relative h-full w-full overflow-hidden bg-[var(--sn-bg-surface)]"
     >
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 opacity-35"
-        style={{
-          background:
-            'radial-gradient(circle at 30% 25%, var(--sn-art-tint) 0%, transparent 65%), radial-gradient(circle at 75% 80%, color-mix(in srgb, var(--sn-mesh-2) 18%, transparent) 0%, transparent 65%)',
-        }}
-      />
       <canvas ref={canvasRef} className="relative z-10 block h-full w-full" />
-      <div className="pointer-events-none absolute top-3 inset-x-4 z-20 flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--sn-text-muted)]">
+      <div className="pointer-events-none absolute top-3 inset-x-4 z-20 flex items-center justify-between gap-2 text-[10px] font-semibold text-[var(--sn-text-muted)]">
         <span className="truncate">
           {!isPlaying
             ? 'Wiedergabe pausiert'

@@ -113,11 +113,11 @@ export function FolderBrowserView(props: CatalogSharedProps) {
       ) : !data || data.libraries.length === 0 ? (
         <EmptyState
           title="Noch keine Musikordner eingebunden"
-          description="Binde im Admin Studio ein gemountetes Volume (/music, /media, /mnt) ein und starte einen Scan, um deine Ordnerstruktur zu durchsuchen."
+          description="Binde unter „Verwaltung“ ein gemountetes Volume (/music, /media, /mnt) ein und starte einen Scan, um deine Ordnerstruktur zu durchsuchen."
           action={
             props.isAdmin && props.onOpenAdmin
               ? {
-                  label: 'Admin Studio öffnen',
+                  label: 'Verwaltung öffnen',
                   onClick: props.onOpenAdmin,
                 }
               : undefined
@@ -280,7 +280,7 @@ export function FolderBrowserView(props: CatalogSharedProps) {
                       title={track.title}
                       artist={
                         metaByTrackId[track.id]?.artistCredit ??
-                        'Sonora Künstler'
+                        'Unbekannter Künstler'
                       }
                       album={metaByTrackId[track.id]?.albumTitle}
                       coverSrc={
@@ -324,7 +324,7 @@ export function FolderBrowserView(props: CatalogSharedProps) {
             ) : data.directories.length === 0 ? (
               <EmptyState
                 title="Dieser Ordner enthält noch keine gescannten Titel"
-                description="Lege hier Audiodateien (FLAC, MP3, WAV, M4A, Opus) ab oder starte im Admin Studio einen neuen Scan."
+                description="Lege hier Audiodateien (FLAC, MP3, WAV, M4A, Opus) ab oder starte unter „Verwaltung“ einen neuen Scan."
               />
             ) : null}
           </TabPanelTransition>

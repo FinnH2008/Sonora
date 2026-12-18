@@ -34,7 +34,6 @@ import {
   TrackRow,
   useToast,
 } from '../../design-system/components.js';
-import { resolveArtworkTintFromString } from '../../design-system/theme.js';
 import { usePlayer } from '../../player/PlayerContext.js';
 import {
   clampConditionValue,
@@ -1339,7 +1338,7 @@ export function SmartPlaylistsTab({
           <div className="sn-surface space-y-4 p-5 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p className="sn-text-accent text-xs font-semibold uppercase tracking-widest">
+                <p className="sn-text-accent text-xs font-semibold">
                   Live-Regelvorschau
                 </p>
                 <h3 className="text-xl font-bold">
@@ -1371,7 +1370,8 @@ export function SmartPlaylistsTab({
                     index={idx + 1}
                     title={track.title}
                     artist={
-                      metaByTrackId[track.id]?.artistCredit ?? 'Sonora Künstler'
+                      metaByTrackId[track.id]?.artistCredit ??
+                      'Unbekannter Künstler'
                     }
                     album={metaByTrackId[track.id]?.albumTitle}
                     coverSrc={
@@ -1379,7 +1379,6 @@ export function SmartPlaylistsTab({
                         ? sonoraApi.getCoverUrl(track.id, '128')
                         : null
                     }
-                    tint={resolveArtworkTintFromString(track.title)}
                     durationSeconds={Math.max(
                       1,
                       Math.round(track.durationMs / 1000),
@@ -1427,7 +1426,7 @@ export function SmartPlaylistsTab({
           <div className="sn-surface space-y-4 p-5 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0 flex-1">
-                <p className="sn-text-accent text-xs font-semibold uppercase tracking-widest">
+                <p className="sn-text-accent text-xs font-semibold">
                   Dynamische Smart-Playlist
                 </p>
                 <h3 className="text-xl font-bold truncate">
@@ -1481,7 +1480,8 @@ export function SmartPlaylistsTab({
                     index={idx + 1}
                     title={track.title}
                     artist={
-                      metaByTrackId[track.id]?.artistCredit ?? 'Sonora Künstler'
+                      metaByTrackId[track.id]?.artistCredit ??
+                      'Unbekannter Künstler'
                     }
                     album={metaByTrackId[track.id]?.albumTitle}
                     coverSrc={
@@ -1489,7 +1489,6 @@ export function SmartPlaylistsTab({
                         ? sonoraApi.getCoverUrl(track.id, '128')
                         : null
                     }
-                    tint={resolveArtworkTintFromString(track.title)}
                     durationSeconds={Math.max(
                       1,
                       Math.round(track.durationMs / 1000),
@@ -1552,7 +1551,8 @@ export function SmartPlaylistsTab({
         track={actionTrack}
         artistCredit={
           actionTrack
-            ? (metaByTrackId[actionTrack.id]?.artistCredit ?? 'Sonora Künstler')
+            ? (metaByTrackId[actionTrack.id]?.artistCredit ??
+              'Unbekannter Künstler')
             : undefined
         }
         albumTitle={

@@ -127,7 +127,7 @@ export function AdminApiKeysSection({
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="sn-hairline-b sn-text-muted uppercase">
+              <tr className="sn-hairline-b sn-text-muted">
                 <th className="py-2 pr-3">Benutzer</th>
                 <th className="py-2 pr-3">Gerät / Bezeichnung</th>
                 <th className="py-2 pr-3">Präfix</th>

@@ -42,10 +42,7 @@ import {
   useToast,
 } from '../../design-system/components.js';
 import { QrCodeSvg } from '../../design-system/qrcode.js';
-import {
-  formatDurationSeconds,
-  resolveArtworkTintFromString,
-} from '../../design-system/theme.js';
+import { formatDurationSeconds } from '../../design-system/theme.js';
 import { usePlayer } from '../../player/PlayerContext.js';
 import { copyTextToClipboard } from '../../utils/clipboard.js';
 import { getLocalizedAudioPresetMeta } from '../../utils/i18n.js';
@@ -261,7 +258,7 @@ export function HostSessionCockpit({
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1.5 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="sn-chip sn-chip--accent uppercase">
+              <span className="sn-chip sn-chip--accent">
                 {isHost
                   ? 'Party & Remote · Host'
                   : isRemoteMode
@@ -532,7 +529,7 @@ export function HostSessionCockpit({
                   transition={
                     prefersReducedMotion ? { duration: 0 } : { duration: 0.2 }
                   }
-                  className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-2xl flex items-center justify-center p-4"
+                  className="fixed inset-0 z-[70] bg-black/75 flex items-center justify-center p-4"
                   onClick={(e) => {
                     if (e.target === e.currentTarget) {
                       setFullscreenQrOpen(false);
@@ -616,9 +613,6 @@ export function HostSessionCockpit({
                   <Cover
                     title={liveSession.currentTrack.title}
                     subtitle="Läuft gerade"
-                    tint={resolveArtworkTintFromString(
-                      liveSession.currentTrack.title,
-                    )}
                     src={
                       liveSession.currentTrack.coverArtPath
                         ? sonoraApi.getCoverUrl(
@@ -849,7 +843,7 @@ export function HostSessionCockpit({
             <section className="sn-surface rounded-3xl p-5 sm:p-6 space-y-5 lg:col-span-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <span className="sn-text-success text-[11px] font-bold uppercase tracking-wider">
+                  <span className="sn-text-success text-[11px] font-bold">
                     Session-Status
                   </span>
                   <h3 className="sn-headline mt-0.5">
@@ -868,7 +862,7 @@ export function HostSessionCockpit({
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] p-3.5 space-y-1">
-                  <p className="sn-text-secondary text-[11px] font-semibold uppercase tracking-wider">
+                  <p className="sn-text-secondary text-[11px] font-semibold">
                     Warteschlange
                   </p>
                   <p className="font-mono text-xl font-bold sn-tabular">
@@ -876,7 +870,7 @@ export function HostSessionCockpit({
                   </p>
                 </div>
                 <div className="rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] p-3.5 space-y-1">
-                  <p className="sn-text-secondary text-[11px] font-semibold uppercase tracking-wider">
+                  <p className="sn-text-secondary text-[11px] font-semibold">
                     Offene Vorschläge
                   </p>
                   <p className="font-mono text-xl font-bold sn-tabular">
@@ -884,7 +878,7 @@ export function HostSessionCockpit({
                   </p>
                 </div>
                 <div className="rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] p-3.5 space-y-1">
-                  <p className="sn-text-secondary text-[11px] font-semibold uppercase tracking-wider">
+                  <p className="sn-text-secondary text-[11px] font-semibold">
                     Gast-Modus
                   </p>
                   <p className="text-sm font-bold truncate">
@@ -894,7 +888,7 @@ export function HostSessionCockpit({
                   </p>
                 </div>
                 <div className="rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-interactive)] p-3.5 space-y-1">
-                  <p className="sn-text-secondary text-[11px] font-semibold uppercase tracking-wider">
+                  <p className="sn-text-secondary text-[11px] font-semibold">
                     Verbundene Gäste
                   </p>
                   <p className="font-mono text-xl font-bold sn-tabular">
@@ -1015,7 +1009,7 @@ export function HostSessionCockpit({
                             </p>
                             <p className="sn-text-secondary font-mono text-[11px]">
                               {metaByTrackId[track.id]?.artistCredit ??
-                                'Sonora Künstler'}{' '}
+                                'Unbekannter Künstler'}{' '}
                               ·{' '}
                               {formatDurationSeconds(
                                 Math.floor(track.durationMs / 1000),
@@ -1139,7 +1133,7 @@ export function HostSessionCockpit({
               ) : null}
 
               <div className="space-y-2">
-                <h4 className="text-xs font-semibold tracking-wider uppercase sn-text-secondary">
+                <h4 className="text-xs font-semibold sn-text-secondary">
                   Offene Titel-Vorschläge ({String(pendingSuggestions.length)})
                 </h4>
                 {pendingSuggestions.length === 0 ? (
@@ -1215,7 +1209,7 @@ export function HostSessionCockpit({
 
                 {resolvedSuggestions.length > 0 ? (
                   <div className="space-y-1.5 border-t border-[var(--sn-border-subtle)] pt-3">
-                    <h4 className="text-xs font-semibold tracking-wider uppercase sn-text-secondary">
+                    <h4 className="text-xs font-semibold sn-text-secondary">
                       Letzte Entscheidungen
                     </h4>
                     {resolvedSuggestions.slice(0, 5).map((s) => (
@@ -1761,7 +1755,7 @@ export function HostSessionCockpit({
                             }`}
                           />
                           <span className="font-semibold">{p.username}</span>
-                          <span className="font-mono text-[10px] uppercase sn-text-secondary">
+                          <span className="font-mono text-[10px] sn-text-secondary">
                             ({roleLabel})
                           </span>
                         </div>

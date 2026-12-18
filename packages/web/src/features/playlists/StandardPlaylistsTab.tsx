@@ -41,10 +41,7 @@ import {
   Skeleton,
   useToast,
 } from '../../design-system/components.js';
-import {
-  formatDurationSeconds,
-  resolveArtworkTintFromString,
-} from '../../design-system/theme.js';
+import { formatDurationSeconds } from '../../design-system/theme.js';
 import { usePlayer } from '../../player/PlayerContext.js';
 import {
   buildPlaylistFlowProfile,
@@ -119,7 +116,6 @@ function PlaylistCoverCollage({
               )
             : null
         }
-        tint={resolveArtworkTintFromString(firstTrack?.title ?? playlistName)}
         size={size === 'sm' ? 'sm' : 'lg'}
       />
     );
@@ -1341,9 +1337,6 @@ export function StandardPlaylistsTab({
                                   )
                                 : null
                             }
-                            tint={resolveArtworkTintFromString(
-                              item.track.title,
-                            )}
                             size="sm"
                           />
                           <div className="min-w-0 flex-1">
@@ -1356,7 +1349,7 @@ export function StandardPlaylistsTab({
                             </p>
                             <p className="sn-text-secondary truncate text-xs">
                               {metaByTrackId[item.track.id]?.artistCredit ??
-                                'Sonora Künstler'}{' '}
+                                'Unbekannter Künstler'}{' '}
                               ·{' '}
                               {formatDurationSeconds(
                                 Math.round(item.track.durationMs / 1000),
@@ -1453,7 +1446,7 @@ export function StandardPlaylistsTab({
               {isOwner && allCatalogTracks.length > 0 ? (
                 <div className="sn-hairline-t space-y-3 pt-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h4 className="text-xs font-semibold uppercase tracking-wider">
+                    <h4 className="text-xs font-semibold">
                       Titel aus Mediathek hinzufügen
                     </h4>
                     <span className="sn-text-muted sn-tabular text-xs">
@@ -1512,9 +1505,6 @@ export function StandardPlaylistsTab({
                                       ? sonoraApi.getCoverUrl(track.id, '128')
                                       : null
                                   }
-                                  tint={resolveArtworkTintFromString(
-                                    track.title,
-                                  )}
                                   size="sm"
                                 />
                                 <div className="min-w-0 flex-1">
@@ -1522,7 +1512,9 @@ export function StandardPlaylistsTab({
                                     {track.title}
                                   </p>
                                   <p className="sn-text-muted truncate text-[11px]">
-                                    {meta?.artistCredit ?? 'Sonora Künstler'} ·{' '}
+                                    {meta?.artistCredit ??
+                                      'Unbekannter Künstler'}{' '}
+                                    ·{' '}
                                     {formatDurationSeconds(
                                       Math.round(track.durationMs / 1000),
                                     )}
@@ -1597,7 +1589,8 @@ export function StandardPlaylistsTab({
         track={actionTrack}
         artistCredit={
           actionTrack
-            ? (metaByTrackId[actionTrack.id]?.artistCredit ?? 'Sonora Künstler')
+            ? (metaByTrackId[actionTrack.id]?.artistCredit ??
+              'Unbekannter Künstler')
             : undefined
         }
         albumTitle={

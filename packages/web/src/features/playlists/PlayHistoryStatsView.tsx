@@ -25,7 +25,6 @@ import {
   TrackRow,
   useToast,
 } from '../../design-system/components.js';
-import { resolveArtworkTintFromString } from '../../design-system/theme.js';
 import { usePlayer } from '../../player/PlayerContext.js';
 import { translateScrobbleStatus } from '../../utils/i18n.js';
 import { useCatalogLookup } from '../catalog/useCatalogLookup.js';
@@ -407,7 +406,7 @@ export function PlayHistoryView({
               <>
                 {/* Primäre Hör-KPIs */}
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  <div className="sn-surface-tinted sn-card-lift p-4">
+                  <div className="sn-card sn-card-lift p-4">
                     <p className="sn-text-secondary text-xs font-medium">
                       Gesamte Hörzeit
                     </p>
@@ -1131,7 +1130,7 @@ export function PlayHistoryView({
                                   : ''}
                               </p>
                             </div>
-                            <span className="sn-chip text-xs uppercase">
+                            <span className="sn-chip text-xs">
                               {translateScrobbleStatus(qItem.status)}
                             </span>
                           </li>
@@ -1192,7 +1191,7 @@ export function PlayHistoryView({
                     title={item.track.title}
                     artist={
                       metaByTrackId[item.track.id]?.artistCredit ??
-                      'Sonora Künstler'
+                      'Unbekannter Künstler'
                     }
                     album={`${item.entry.clientName ?? 'Web'} · ${new Date(item.entry.playedAt).toLocaleTimeString('de-DE')}`}
                     coverSrc={
@@ -1203,7 +1202,6 @@ export function PlayHistoryView({
                           )
                         : null
                     }
-                    tint={resolveArtworkTintFromString(item.track.title)}
                     durationSeconds={Math.max(
                       1,
                       Math.round(item.track.durationMs / 1000),
@@ -1256,7 +1254,8 @@ export function PlayHistoryView({
         track={actionTrack}
         artistCredit={
           actionTrack
-            ? (metaByTrackId[actionTrack.id]?.artistCredit ?? 'Sonora Künstler')
+            ? (metaByTrackId[actionTrack.id]?.artistCredit ??
+              'Unbekannter Künstler')
             : undefined
         }
         albumTitle={

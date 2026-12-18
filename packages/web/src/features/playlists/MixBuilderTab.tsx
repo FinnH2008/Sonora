@@ -37,10 +37,7 @@ import {
   Skeleton,
   useToast,
 } from '../../design-system/components.js';
-import {
-  formatDurationSeconds,
-  resolveArtworkTintFromString,
-} from '../../design-system/theme.js';
+import { formatDurationSeconds } from '../../design-system/theme.js';
 import { usePlayer } from '../../player/PlayerContext.js';
 import { translateMixOrderMode } from './smart-rule-utils.js';
 
@@ -500,7 +497,7 @@ export function MixBuilderTab({
             {/* Ausgewählte Basis-Chips immer kompakt sichtbar */}
             {totalSeedCount > 0 ? (
               <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                <span className="sn-text-muted text-[11px] font-semibold uppercase mr-1">
+                <span className="sn-text-muted text-[11px] font-semibold mr-1">
                   Ausgewählt:
                 </span>
                 {selectedArtistIds.map((id) => {
@@ -604,7 +601,7 @@ export function MixBuilderTab({
                           <p className="truncate font-semibold">{tr.title}</p>
                           <p className="sn-text-secondary truncate text-[11px]">
                             {metaByTrackId[tr.id]?.artistCredit ??
-                              'Sonora Künstler'}
+                              'Unbekannter Künstler'}
                           </p>
                         </div>
                         {active ? (
@@ -660,7 +657,7 @@ export function MixBuilderTab({
                           <p className="truncate font-semibold">{tr.title}</p>
                           <p className="sn-text-secondary truncate text-[11px]">
                             {metaByTrackId[tr.id]?.artistCredit ??
-                              'Sonora Künstler'}
+                              'Unbekannter Künstler'}
                           </p>
                         </div>
                         {active ? (
@@ -733,7 +730,7 @@ export function MixBuilderTab({
                 <div className="space-y-4 pt-2 border-t border-[var(--sn-border-subtle)]">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <p className="sn-text-accent text-xs font-semibold uppercase tracking-wider">
+                      <p className="sn-text-accent text-xs font-semibold">
                         Berechnete Klangreise (
                         {String(journeyResult.items.length)} Stationen)
                       </p>
@@ -831,9 +828,6 @@ export function MixBuilderTab({
                                     )
                                   : null
                               }
-                              tint={resolveArtworkTintFromString(
-                                item.track.title,
-                              )}
                               size="sm"
                             />
                             <div className="min-w-0 flex-1">
@@ -855,7 +849,7 @@ export function MixBuilderTab({
                               </div>
                               <p className="sn-text-secondary truncate text-xs">
                                 {metaByTrackId[item.track.id]?.artistCredit ??
-                                  'Sonora Künstler'}{' '}
+                                  'Unbekannter Künstler'}{' '}
                                 · {item.matchReasons[0] ?? 'Klangbrücke'}
                               </p>
                             </div>
@@ -1070,7 +1064,6 @@ export function MixBuilderTab({
                                   ? sonoraApi.getCoverUrl(al.id, '128')
                                   : null
                               }
-                              tint={resolveArtworkTintFromString(al.title)}
                               size="sm"
                             />
                             <div className="min-w-0">
@@ -1272,7 +1265,7 @@ export function MixBuilderTab({
               <>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <p className="sn-text-accent text-xs font-semibold uppercase tracking-widest">
+                    <p className="sn-text-accent text-xs font-semibold">
                       Generierter Studio-Mix
                     </p>
                     <h4 className="text-xl font-bold">
@@ -1389,9 +1382,6 @@ export function MixBuilderTab({
                                   ? sonoraApi.getCoverUrl(item.track.id, '128')
                                   : null
                               }
-                              tint={resolveArtworkTintFromString(
-                                item.track.title,
-                              )}
                               size="sm"
                             />
                             <div className="min-w-0 flex-1">
@@ -1417,7 +1407,7 @@ export function MixBuilderTab({
                               </div>
                               <p className="sn-text-secondary truncate text-xs">
                                 {metaByTrackId[item.track.id]?.artistCredit ??
-                                  'Sonora Künstler'}{' '}
+                                  'Unbekannter Künstler'}{' '}
                                 · {item.reason} ·{' '}
                                 {formatDurationSeconds(
                                   Math.round(item.track.durationMs / 1000),
@@ -1464,7 +1454,8 @@ export function MixBuilderTab({
         track={actionTrack}
         artistCredit={
           actionTrack
-            ? (metaByTrackId[actionTrack.id]?.artistCredit ?? 'Sonora Künstler')
+            ? (metaByTrackId[actionTrack.id]?.artistCredit ??
+              'Unbekannter Künstler')
             : undefined
         }
         albumTitle={

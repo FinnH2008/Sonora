@@ -36,7 +36,6 @@ import {
   TrackRow,
   useToast,
 } from '../../design-system/components.js';
-import { resolveArtworkTintFromString } from '../../design-system/theme.js';
 import { usePlayer } from '../../player/PlayerContext.js';
 import { localizeCatalogLabel } from '../../utils/i18n.js';
 import type { CatalogSharedProps } from './catalogTypes.js';
@@ -73,7 +72,6 @@ function CollectionCollage({
   coverUrls: ReadonlyArray<string | null>;
   className?: string;
 }) {
-  const tint = resolveArtworkTintFromString(title);
   const validUrls = coverUrls.filter((u): u is string => Boolean(u));
 
   if (validUrls.length >= 2) {
@@ -92,7 +90,6 @@ function CollectionCollage({
             key={idx}
             title={`${title} ${String(idx + 1)}`}
             src={url}
-            tint={tint}
             size="fill"
             className="rounded-none border-0 ring-0"
           />
@@ -107,7 +104,6 @@ function CollectionCollage({
         title={title}
         subtitle="Sammlung"
         src={validUrls[0] ?? null}
-        tint={tint}
         size="fill"
         className="rounded-none"
       />
@@ -422,7 +418,6 @@ export function CollectionsView(props: CollectionsViewProps) {
 
     if (activeCollectionId && detailQuery.data) {
       const { collection, items } = detailQuery.data;
-      const tint = resolveArtworkTintFromString(collection.name);
 
       const detailCoverUrls = items
         .map((entry) => {
@@ -504,10 +499,7 @@ export function CollectionsView(props: CollectionsViewProps) {
           </div>
 
           {/* Editorial Collection Detail Hero */}
-          <section
-            className="sn-hero p-6 sm:p-8 flex flex-col sm:flex-row items-start sm:items-end gap-6 sm:gap-8"
-            data-art-tint={tint}
-          >
+          <section className="sn-hero p-6 sm:p-8 flex flex-col sm:flex-row items-start sm:items-end gap-6 sm:gap-8">
             <div className="w-44 h-44 sm:w-56 sm:h-56 rounded-2xl shadow-2xl shrink-0">
               <CollectionCollage
                 title={collection.name}
@@ -749,6 +741,8 @@ export function CollectionsView(props: CollectionsViewProps) {
 
                 <Input
                   label="Katalog filtern"
+                  hideLabel
+                  wrapperClassName="flex-1 min-w-[12rem]"
                   type="search"
                   placeholder="Suchbegriff eingeben…"
                   value={addSearchQuery}
@@ -819,7 +813,7 @@ export function CollectionsView(props: CollectionsViewProps) {
                               </p>
                               <p className="text-xs sn-text-muted truncate">
                                 {metaByTrackId[tr.id]?.artistCredit ??
-                                  'Sonora Künstler'}
+                                  'Unbekannter Künstler'}
                               </p>
                             </div>
                             <Button
@@ -889,7 +883,6 @@ export function CollectionsView(props: CollectionsViewProps) {
                                     ? sonoraApi.getCoverUrl(al.id, '256')
                                     : null
                                 }
-                                tint={resolveArtworkTintFromString(al.title)}
                                 size="fill"
                                 className="rounded-none"
                               />
@@ -971,7 +964,6 @@ export function CollectionsView(props: CollectionsViewProps) {
                             <Cover
                               title={localizeCatalogLabel(ar.name)}
                               src={sonoraApi.getCoverUrl(ar.id, '256')}
-                              tint={resolveArtworkTintFromString(ar.name)}
                               size="sm"
                               className="rounded-full"
                             />
@@ -1013,7 +1005,7 @@ export function CollectionsView(props: CollectionsViewProps) {
                           key={entry.item.id}
                           index={idx + 1}
                           title={tr.title}
-                          artist={meta?.artistCredit ?? 'Sonora Künstler'}
+                          artist={meta?.artistCredit ?? 'Unbekannter Künstler'}
                           album={meta?.albumTitle}
                           coverSrc={
                             tr.coverArtPath
@@ -1290,7 +1282,6 @@ export function CollectionsView(props: CollectionsViewProps) {
             {collections.map((col, idx) => (
               <div
                 key={col.id}
-                style={{ animationDelay: `${String(Math.min(idx, 8) * 30)}ms` }}
                 className={`sn-card-enter sn-card-lift sn-cover-card group ${
                   idx >= 8 ? 'sn-deferred-card' : ''
                 }`}

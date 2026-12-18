@@ -3,10 +3,7 @@ import { useMemo, useState } from 'react';
 import { sonoraApi } from '../../client.js';
 import { CloseIcon, SearchIcon } from '../../components/StudioIcons.js';
 import { Button, Cover, Input } from '../../design-system/components.js';
-import {
-  formatDurationSeconds,
-  resolveArtworkTintFromString,
-} from '../../design-system/theme.js';
+import { formatDurationSeconds } from '../../design-system/theme.js';
 
 export interface TrackPickerNoteConfig {
   label: string;
@@ -144,7 +141,6 @@ export function TrackPickerCard({
                           )
                         : null
                     }
-                    tint={resolveArtworkTintFromString(track.title)}
                     size="sm"
                   />
                   <div className="min-w-0 flex-1">
@@ -152,7 +148,7 @@ export function TrackPickerCard({
                       {track.title}
                     </p>
                     <p className="sn-text-secondary sn-tabular truncate text-[11px]">
-                      {meta?.artistCredit ?? 'Sonora Künstler'} ·{' '}
+                      {meta?.artistCredit ?? 'Unbekannter Künstler'} ·{' '}
                       {formatDurationSeconds(
                         Math.floor(track.durationMs / 1000),
                       )}
