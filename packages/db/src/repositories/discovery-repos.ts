@@ -2556,7 +2556,10 @@ export function createDiscoveryRepositories(
   };
 
   const aiPlaylists = {
-    getUserLibraryVocabulary(userId: string): {
+    getUserLibraryVocabulary(
+      userId: string,
+      libraryIds: readonly string[] | null = null,
+    ): {
       genres: string[];
       artists: string[];
       albums: string[];
@@ -2567,6 +2570,15 @@ export function createDiscoveryRepositories(
       userFavoritesCount: number;
       userRatedTracksCount: number;
     } {
+      // Restrict every query to the libraries the requesting user may access.
+      const scopeSql =
+        libraryIds === null
+          ? ''
+          : libraryIds.length === 0
+            ? ' AND 0'
+            : ` AND t.library_id IN (${libraryIds.map(() => '?').join(', ')})`;
+      const scopeParams: string[] = libraryIds === null ? [] : [...libraryIds];
+
       const genreRows = db
         .prepare(
           `SELECT g.name
@@ -2574,29 +2586,26 @@ export function createDiscoveryRepositories(
            INNER JOIN track_genres tg ON tg.genre_id = g.id
            INNER JOIN tracks t ON t.id = tg.track_id AND t.deleted_at IS NULL
            INNER JOIN libraries l ON l.id = t.library_id AND l.is_enabled = 1
+           WHERE 1 = 1${scopeSql}
            GROUP BY g.id
            ORDER BY COUNT(tg.track_id) DESC, g.name ASC
            LIMIT 40`,
         )
-        .all() as Array<{ name: string }>;
+        .all(...scopeParams) as Array<{ name: string }>;
 
+      // Most represented artists first, so large libraries are not cut off alphabetically.
       const artistRows = db
         .prepare(
           `SELECT ar.name
            FROM artists ar
-           WHERE EXISTS (
-             SELECT 1
-             FROM tracks t
-             INNER JOIN libraries l ON l.id = t.library_id
-             LEFT JOIN track_artists ta ON ta.track_id = t.id
-             WHERE t.deleted_at IS NULL
-               AND l.is_enabled = 1
-               AND (t.primary_artist_id = ar.id OR ta.artist_id = ar.id)
-           )
-           ORDER BY ar.sort_name ASC, ar.name ASC
+           INNER JOIN tracks t ON t.primary_artist_id = ar.id AND t.deleted_at IS NULL
+           INNER JOIN libraries l ON l.id = t.library_id AND l.is_enabled = 1
+           WHERE 1 = 1${scopeSql}
+           GROUP BY ar.id
+           ORDER BY COUNT(t.id) DESC, ar.name ASC
            LIMIT 60`,
         )
-        .all() as Array<{ name: string }>;
+        .all(...scopeParams) as Array<{ name: string }>;
 
       const albumRows = db
         .prepare(
@@ -2608,12 +2617,12 @@ export function createDiscoveryRepositories(
              INNER JOIN libraries l ON l.id = t.library_id
              WHERE t.album_id = al.id
                AND t.deleted_at IS NULL
-               AND l.is_enabled = 1
+               AND l.is_enabled = 1${scopeSql}
            )
            ORDER BY al.release_year DESC, al.title ASC
            LIMIT 40`,
         )
-        .all() as Array<{ title: string }>;
+        .all(...scopeParams) as Array<{ title: string }>;
 
       // Deliberately select ONLY title (never file_path, raw_tags_json, or file_hash_sha256)
       const trackTitleRows = db
@@ -2622,11 +2631,11 @@ export function createDiscoveryRepositories(
            FROM tracks t
            INNER JOIN libraries l ON l.id = t.library_id
            WHERE t.deleted_at IS NULL
-             AND l.is_enabled = 1
+             AND l.is_enabled = 1${scopeSql}
            ORDER BY t.created_at DESC, t.title ASC
            LIMIT 40`,
         )
-        .all() as Array<{ title: string }>;
+        .all(...scopeParams) as Array<{ title: string }>;
 
       const statsRow = db
         .prepare(
@@ -2638,9 +2647,9 @@ export function createDiscoveryRepositories(
            INNER JOIN libraries l ON l.id = t.library_id
            LEFT JOIN albums al ON al.id = t.album_id
            WHERE t.deleted_at IS NULL
-             AND l.is_enabled = 1`,
+             AND l.is_enabled = 1${scopeSql}`,
         )
-        .get() as
+        .get(...scopeParams) as
         | {
             total_tracks: number;
             min_year: number | null;
@@ -2658,9 +2667,9 @@ export function createDiscoveryRepositories(
            WHERE f.user_id = ?
              AND f.entity_type = 'track'
              AND t.deleted_at IS NULL
-             AND l.is_enabled = 1`,
+             AND l.is_enabled = 1${scopeSql}`,
         )
-        .get(userId) as { cnt: number } | undefined;
+        .get(userId, ...scopeParams) as { cnt: number } | undefined;
 
       const ratedCountRow = db
         .prepare(
@@ -2670,9 +2679,9 @@ export function createDiscoveryRepositories(
            INNER JOIN libraries l ON l.id = t.library_id
            WHERE r.user_id = ?
              AND t.deleted_at IS NULL
-             AND l.is_enabled = 1`,
+             AND l.is_enabled = 1${scopeSql}`,
         )
-        .get(userId) as { cnt: number } | undefined;
+        .get(userId, ...scopeParams) as { cnt: number } | undefined;
 
       return {
         genres: genreRows.map((r) => r.name),
@@ -2685,6 +2694,68 @@ export function createDiscoveryRepositories(
         userFavoritesCount: favCountRow?.cnt ?? 0,
         userRatedTracksCount: ratedCountRow?.cnt ?? 0,
       };
+    },
+
+    /**
+     * Compact, path-free hints (first genre, year, BPM, energy) for a shortlist of
+     * candidate tracks, used when the local LLM re-ranks the candidates.
+     */
+    getCandidateHints(trackIds: readonly string[]): Map<
+      string,
+      {
+        genre: string | null;
+        year: number | null;
+        bpm: number | null;
+        energy: number | null;
+      }
+    > {
+      const hints = new Map<
+        string,
+        {
+          genre: string | null;
+          year: number | null;
+          bpm: number | null;
+          energy: number | null;
+        }
+      >();
+      const ids = trackIds.slice(0, 200);
+      if (ids.length === 0) {
+        return hints;
+      }
+      const rows = db
+        .prepare(
+          `SELECT
+             t.id AS track_id,
+             (SELECT g.name
+                FROM track_genres tg
+                INNER JOIN genres g ON g.id = tg.genre_id
+               WHERE tg.track_id = t.id
+               ORDER BY g.name ASC
+               LIMIT 1) AS genre,
+             al.release_year AS year,
+             CASE WHEN taf.status = 'completed' THEN taf.bpm END AS bpm,
+             CASE WHEN taf.status = 'completed' THEN taf.energy END AS energy
+           FROM tracks t
+           LEFT JOIN albums al ON al.id = t.album_id
+           LEFT JOIN track_audio_features taf ON taf.track_id = t.id
+           WHERE t.id IN (${ids.map(() => '?').join(', ')})`,
+        )
+        .all(...ids) as Array<{
+        track_id: string;
+        genre: string | null;
+        year: number | null;
+        bpm: number | null;
+        energy: number | null;
+      }>;
+      for (const row of rows) {
+        hints.set(row.track_id, {
+          genre: row.genre,
+          year: row.year,
+          bpm: row.bpm,
+          energy: row.energy,
+        });
+      }
+      return hints;
     },
 
     evaluateRankedQuery(

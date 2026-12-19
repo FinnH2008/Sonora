@@ -651,6 +651,36 @@ describe('@sonora/web api client, design system & playback engine', () => {
     ]);
   });
 
+  it('translates KI-Playlist server errors into German hints', async () => {
+    const { describeAiPlaylistErrorDe } =
+      await import('../features/playlists/smart-rule-utils.js');
+    expect(
+      describeAiPlaylistErrorDe(
+        'Local LLM model "qwen2.5:1.5b" was not found at the endpoint; pull it first (e.g. "ollama pull qwen2.5:1.5b") or check ai.base_url',
+      ),
+    ).toBe(
+      'Das KI-Modell ist noch nicht installiert. Auf dem Ollama-Host „ollama pull qwen2.5:1.5b“ ausführen.',
+    );
+    expect(
+      describeAiPlaylistErrorDe(
+        'Local LLM timed out after 15000 ms (model "qwen2.5:1.5b")',
+      ),
+    ).toContain('zu lange');
+    expect(
+      describeAiPlaylistErrorDe(
+        'Failed to reach local LLM endpoint (http://127.0.0.1:11434/v1): fetch failed',
+      ),
+    ).toContain('nicht erreichbar');
+    expect(
+      describeAiPlaylistErrorDe(
+        'Local LLM playlist generation is disabled. Enable ai.enabled in Server Settings to use natural-language playlists.',
+      ),
+    ).toContain('ausgeschaltet');
+    expect(describeAiPlaylistErrorDe('')).toBe(
+      'KI-Playlist konnte nicht erstellt werden. Bitte später erneut versuchen.',
+    );
+  });
+
   it('clamps smart-playlist numeric values and resolves valid "between" ranges for 0..1 audio features', async () => {
     const {
       clampConditionValue,

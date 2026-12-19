@@ -556,6 +556,8 @@ export const GenerateAiPlaylistResponseSchema = z.object({
   savedPlaylist: PlaylistSchema.nullable().optional(),
   savedSmartPlaylist: SmartPlaylistSchema.nullable().optional(),
   promptInjectionFiltered: z.boolean(),
+  /** True when the local LLM picked and ordered the tracks from a database shortlist. */
+  reranked: z.boolean().optional(),
 });
 export type GenerateAiPlaylistResponse = z.infer<
   typeof GenerateAiPlaylistResponseSchema

@@ -452,3 +452,36 @@ export function summarizeAiStrategyDe(strategy: AiPlaylistStrategy): string[] {
   chips.push(`Limit: ${String(q.limit)} Titel`);
   return chips;
 }
+
+/**
+ * Turns the server's (English) KI-Playlist errors into short German hints for the UI.
+ */
+export function describeAiPlaylistErrorDe(message: string): string {
+  const text = message.toLowerCase();
+  if (text.includes('is disabled')) {
+    return 'KI-Playlists sind ausgeschaltet. Ein Admin kann sie unter Einstellungen → Server aktivieren.';
+  }
+  const pull = /ollama pull ([^\s")]+)/i.exec(message);
+  if (pull?.[1]) {
+    return `Das KI-Modell ist noch nicht installiert. Auf dem Ollama-Host „ollama pull ${pull[1]}“ ausführen.`;
+  }
+  if (text.includes('timed out')) {
+    return 'Das KI-Modell hat zu lange gebraucht. Kürzere Beschreibung, kleineres Modell oder längere Wartezeit (ai.timeout_ms) wählen.';
+  }
+  if (
+    text.includes('failed to reach') ||
+    text.includes('could not be resolved')
+  ) {
+    return 'Ollama ist nicht erreichbar. Läuft der Dienst, und stimmt die Adresse (ai.base_url)?';
+  }
+  if (text.includes('schema validation') || text.includes('valid json')) {
+    return 'Das KI-Modell hat keine verwertbare Antwort geliefert. Bitte anders formulieren oder ein größeres Modell wählen.';
+  }
+  if (text.includes('forbidden raw sql')) {
+    return 'Die Antwort des KI-Modells wurde aus Sicherheitsgründen verworfen. Bitte erneut versuchen.';
+  }
+  if (text.includes('safety sanitization')) {
+    return 'Die Beschreibung enthält nach der Sicherheitsprüfung keinen verwertbaren Text mehr.';
+  }
+  return 'KI-Playlist konnte nicht erstellt werden. Bitte später erneut versuchen.';
+}

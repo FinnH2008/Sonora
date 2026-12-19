@@ -26,3 +26,10 @@ Users of a self-hosted music server benefit from natural-language playlist curat
      - `strategy.kind === 'smart_rules'` (`SmartPlaylistRulesSchema`, evaluated by `repos.smartPlaylists.evaluateRules` using parameterized `?` SQL).
      - `strategy.kind === 'ranked_query'` (`AiRankedLibraryQuerySchema`, evaluated by `repos.aiPlaylists.evaluateRankedQuery` using parameterized `?` SQL and deterministic acoustic/metadata scoring).
    - Any LLM response containing raw SQL patterns or failing schema validation is rejected with `400 VALIDATION_ERROR`.
+
+## Amendment (2026-12-19): Tiny Default Model and Shortlist Curation
+
+- The default model is now `qwen2.5:1.5b` (~1 GB, Apache-2.0) with a `60000` ms per-request timeout, defined once in `@sonora/core` (`DEFAULT_AI_LLM_MODEL`, `DEFAULT_AI_LLM_TIMEOUT_MS`). An optional `ollama` service (compose profile `ai`, bound to `127.0.0.1:11434`) runs it next to Sonora.
+- Translation requests ask for structured output (`response_format: json_schema` generated from `AiPlaylistTranslationSchema`), so constrained decoding keeps tiny models on the schema; servers that reject it fall back to `json_object`. One repair turn is allowed for schema-invalid answers; answers containing raw SQL are still rejected without repair.
+- A second, failure-tolerant step re-ranks a database shortlist (40–80 candidates, sanitized `artist - title (genre, year, BPM, energy)` lines, never paths). The LLM answers with candidate numbers only (`{"picks": number[]}`), so it cannot invent tracks; unusable answers keep the deterministic order.
+- We deliberately do not send the whole library as text: it would exceed small context windows, slow CPU inference and invite made-up titles. The vocabulary stays a compact, user-scoped profile.

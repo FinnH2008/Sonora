@@ -20,7 +20,9 @@ import {
   ValidationError,
 } from '@sonora/core';
 import {
+  aiCandidatePoolSize,
   getAiPlaylistsStatus,
+  rerankCandidatesWithLocalLlm,
   translatePromptWithLocalLlm,
 } from '../ai-playlists.js';
 import { buildAttachmentContentDisposition } from '../stream.js';
@@ -575,24 +577,52 @@ export function registerPlaylistsAndDiscoveryRoutes(
           prompt: parsed.data.prompt,
           limit: parsed.data.limit,
           userId: authCtx.user.id,
+          libraryIds: allowedLibraryIds,
           config,
           repos,
         });
 
-      const rawTracks =
+      // Step 1: the database builds a larger shortlist from the translated filters.
+      const poolSize = aiCandidatePoolSize(parsed.data.limit);
+      const rawCandidates =
         translation.strategy.kind === 'smart_rules'
-          ? repos.smartPlaylists.evaluateRules(
-              authCtx.user.id,
-              translation.strategy.rules,
-            )
-          : repos.aiPlaylists.evaluateRankedQuery(
-              authCtx.user.id,
-              translation.strategy.query,
-            );
-      const tracks =
+          ? repos.smartPlaylists.evaluateRules(authCtx.user.id, {
+              ...translation.strategy.rules,
+              limit: poolSize,
+            })
+          : repos.aiPlaylists.evaluateRankedQuery(authCtx.user.id, {
+              ...translation.strategy.query,
+              limit: poolSize,
+            });
+      const candidates =
         allowedLibraryIds === null
-          ? rawTracks
-          : rawTracks.filter((t) => allowedLibraryIds.includes(t.libraryId));
+          ? rawCandidates
+          : rawCandidates.filter((t) =>
+              allowedLibraryIds.includes(t.libraryId),
+            );
+
+      // Step 2: the LLM picks and orders the best matches from that shortlist.
+      // A saved smart playlist keeps its live rules, so its preview stays rule-ordered.
+      const keepRuleOrder =
+        translation.strategy.kind === 'smart_rules' &&
+        parsed.data.saveAs === 'smart_playlist';
+      const reranked =
+        !keepRuleOrder && candidates.length > parsed.data.limit
+          ? await rerankCandidatesWithLocalLlm({
+              prompt: parsed.data.prompt,
+              candidates,
+              limit: parsed.data.limit,
+              config,
+              repos,
+              onFailure: (reason) => {
+                request.log.warn(
+                  { reason },
+                  'AI playlist re-ranking skipped; keeping database order',
+                );
+              },
+            })
+          : null;
+      const tracks = reranked ?? candidates.slice(0, parsed.data.limit);
 
       let savedPlaylist: Playlist | null = null;
       let savedSmartPlaylist: SmartPlaylist | null = null;
@@ -642,6 +672,7 @@ export function registerPlaylistsAndDiscoveryRoutes(
         savedPlaylist,
         savedSmartPlaylist,
         promptInjectionFiltered,
+        reranked: reranked !== null,
       });
     },
   );

@@ -25,7 +25,10 @@ import {
   useToast,
 } from '../../design-system/components.js';
 import { usePlayer } from '../../player/PlayerContext.js';
-import { summarizeAiStrategyDe } from './smart-rule-utils.js';
+import {
+  describeAiPlaylistErrorDe,
+  summarizeAiStrategyDe,
+} from './smart-rule-utils.js';
 
 const AI_SAMPLE_PROMPTS = [
   'Ruhiger Ambient & modernes Klavier unter 105 BPM',
@@ -107,10 +110,9 @@ export function AiPlaylistTab({
         'success',
       );
     } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'KI-Playlist konnte nicht erstellt werden';
+      const msg = describeAiPlaylistErrorDe(
+        err instanceof Error ? err.message : '',
+      );
       setAiError(msg);
       pushToast(msg, 'danger');
     } finally {
@@ -305,6 +307,9 @@ export function AiPlaylistTab({
                         : 'Gewichtete Katalog-Abfrage'}
                     </span>
                   </span>
+                  {aiResult.reranked ? (
+                    <span className="sn-chip">Von der KI ausgewählt</span>
+                  ) : null}
                   {aiResult.promptInjectionFiltered ? (
                     <span className="sn-chip">Sicherheitsfilter aktiv</span>
                   ) : null}
