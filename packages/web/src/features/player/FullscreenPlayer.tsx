@@ -20,6 +20,7 @@ import {
   useState,
 } from 'react';
 import { sonoraApi } from '../../client.js';
+import { PlayerLinkText, resolvePlayerLinkHandlers } from './PlayerLinkText.js';
 import {
   peekCoverFlightKey,
   PLAYER_COVER_FLIGHT,
@@ -90,6 +91,10 @@ export interface FullscreenPlayerProps {
   sheetTab: FullscreenStageTab;
   onChangeSheetTab: (tab: FullscreenStageTab) => void;
   onOpenSignalPath: () => void;
+  /** Jump to the album page of the current track (title link). */
+  onOpenAlbum?: ((albumId: string) => void) | undefined;
+  /** Jump to the artist page of the current track (artist link). */
+  onOpenArtist?: ((artistId: string) => void) | undefined;
   currentItem: QueueItem;
   nextItem: QueueItem | null;
   queue: QueueState;
@@ -167,6 +172,8 @@ export function FullscreenPlayer({
   sheetTab,
   onChangeSheetTab,
   onOpenSignalPath,
+  onOpenAlbum,
+  onOpenArtist,
   currentItem,
   nextItem,
   queue,
@@ -225,6 +232,11 @@ export function FullscreenPlayer({
   onUpdateCustomPreset,
   onDeleteCustomPreset,
 }: FullscreenPlayerProps) {
+  const playerLinks = resolvePlayerLinkHandlers(
+    currentItem.track,
+    onOpenAlbum,
+    onOpenArtist,
+  );
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
@@ -1033,12 +1045,22 @@ export function FullscreenPlayer({
                       }
                       transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
                     >
-                      <h2 className="text-xl sm:text-2xl font-bold text-[var(--sn-text-primary)] tracking-tight truncate">
-                        {currentItem.track.title}
+                      <h2 className="text-xl sm:text-2xl font-bold text-[var(--sn-text-primary)] tracking-tight">
+                        <PlayerLinkText
+                          onClick={playerLinks.openAlbum}
+                          label={`Zum Album ${currentItem.albumTitle ?? currentItem.track.title}`}
+                        >
+                          {currentItem.track.title}
+                        </PlayerLinkText>
                       </h2>
-                      <p className="text-sm sm:text-base font-medium text-[var(--sn-text-secondary)] truncate mt-0.5">
-                        {currentItem.artistCredit ?? 'Unbekannter Künstler'}
-                      </p>
+                      <div className="text-sm sm:text-base font-medium text-[var(--sn-text-secondary)] mt-0.5">
+                        <PlayerLinkText
+                          onClick={playerLinks.openArtist}
+                          label={`Zum Künstler ${currentItem.artistCredit ?? 'Unbekannter Künstler'}`}
+                        >
+                          {currentItem.artistCredit ?? 'Unbekannter Künstler'}
+                        </PlayerLinkText>
+                      </div>
                     </motion.div>
                   </AnimatePresence>
                 </div>

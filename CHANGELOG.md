@@ -38,6 +38,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Titel und Künstler im Player führen zu Album und Künstler (`@sonora/web`)**: Im Vollbild-Player und in der Desktop-Player-Leiste öffnet ein Klick auf den Titel das Album und ein Klick auf den Künstler die Künstlerseite (mit Tastatur bedienbar, Unterstreichung bei Hover/Fokus). Der Vollbild-Player schließt sich dabei, „Zurück“ führt wieder zur vorherigen Seite. Auf dem Handy öffnet ein Tipp auf den Mini-Player weiterhin den Vollbild-Player; Titellisten bleiben unverändert.
+
 - **KI-Playlists mit kleinem lokalem Modell (`@sonora/{core,db,server,web}`, Docker)**:
   - Optionaler Ollama-Dienst in `docker-compose.yml` (Profil `ai`: `docker compose --profile ai up -d`), nur auf `127.0.0.1:11434` freigegeben; `ollama-pull` lädt das Modell beim ersten Start einmalig herunter.
   - Neues Standardmodell `qwen2.5:1.5b` (~1 GB, läuft ohne GPU) statt `llama3.2`, Standard-Zeitlimit `60000` ms statt `15000` ms. Beide Werte stehen jetzt einmal in `@sonora/core` (`DEFAULT_AI_LLM_MODEL`, `DEFAULT_AI_LLM_TIMEOUT_MS`) und werden auch von der Admin-Maske genutzt. Wer `llama3.2` weiter nutzen will, setzt `AI_LLM_MODEL=llama3.2`.

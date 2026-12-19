@@ -238,6 +238,10 @@ export interface PlayerProviderProps {
   favoriteTrackIds: Set<string>;
   onToggleFavoriteTrack: (trackId: string) => void;
   onHistoryRecorded?: () => void;
+  /** Opens the album page (title link in the player); the player sheet closes first. */
+  onOpenAlbum?: (albumId: string) => void;
+  /** Opens the artist page (artist link in the player); the player sheet closes first. */
+  onOpenArtist?: (artistId: string) => void;
 }
 
 /** 80 steps × 100 ms: the tempo match returns to normal speed over ~8 s. */
@@ -248,6 +252,8 @@ export function PlayerProvider({
   favoriteTrackIds,
   onToggleFavoriteTrack,
   onHistoryRecorded,
+  onOpenAlbum,
+  onOpenArtist,
 }: PlayerProviderProps) {
   const { pushToast } = useToast();
   const deck0Ref = useRef<HTMLAudioElement | null>(null);
@@ -3285,6 +3291,26 @@ export function PlayerProvider({
   const handleOpenSignalPath = useCallback(() => {
     setSignalPathOpen(true);
   }, []);
+  const handleOpenAlbum = useMemo(
+    () =>
+      onOpenAlbum
+        ? (albumId: string) => {
+            setPlayerSheetOpen(false);
+            onOpenAlbum(albumId);
+          }
+        : undefined,
+    [onOpenAlbum],
+  );
+  const handleOpenArtist = useMemo(
+    () =>
+      onOpenArtist
+        ? (artistId: string) => {
+            setPlayerSheetOpen(false);
+            onOpenArtist(artistId);
+          }
+        : undefined,
+    [onOpenArtist],
+  );
 
   return (
     <PlayerContext.Provider value={value}>
@@ -3313,6 +3339,8 @@ export function PlayerProvider({
           onOpenFullscreen={handleOpenFullscreen}
           onOpenFullscreenAtTab={openFullscreenAtTab}
           onOpenSignalPath={handleOpenSignalPath}
+          onOpenAlbum={handleOpenAlbum}
+          onOpenArtist={handleOpenArtist}
           onToggleFavoriteTrack={onToggleFavoriteTrack}
           onTogglePlayPause={togglePlayPause}
           onStopRadio={stopRadio}
@@ -3338,6 +3366,8 @@ export function PlayerProvider({
               onOpenSignalPath={() => {
                 setSignalPathOpen(true);
               }}
+              onOpenAlbum={handleOpenAlbum}
+              onOpenArtist={handleOpenArtist}
               currentItem={currentItem}
               nextItem={nextItem}
               queue={queue}

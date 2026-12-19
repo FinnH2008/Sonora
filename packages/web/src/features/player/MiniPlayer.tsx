@@ -9,6 +9,7 @@ import {
   useState,
 } from 'react';
 import { sonoraApi } from '../../client.js';
+import { PlayerLinkText, resolvePlayerLinkHandlers } from './PlayerLinkText.js';
 import {
   launchCoverFlight,
   PLAYER_COVER_FLIGHT,
@@ -73,6 +74,10 @@ export interface MiniPlayerProps {
   onOpenFullscreen: () => void;
   onOpenFullscreenAtTab?: ((tab: FullscreenStageTab) => void) | undefined;
   onOpenSignalPath: () => void;
+  /** Jump to the album page of the current track (desktop bar title). */
+  onOpenAlbum?: ((albumId: string) => void) | undefined;
+  /** Jump to the artist page of the current track (desktop bar artist). */
+  onOpenArtist?: ((artistId: string) => void) | undefined;
   onToggleFavoriteTrack: (trackId: string) => void;
   onTogglePlayPause: () => void;
   onStopRadio?: (() => void) | undefined;
@@ -114,6 +119,8 @@ export const MiniPlayer = memo(function MiniPlayer({
   onSeekToSeconds,
   onSetVolumePercent,
   onToggleMute,
+  onOpenAlbum,
+  onOpenArtist,
 }: MiniPlayerProps) {
   const [radioFaviconFailed, setRadioFaviconFailed] = useState(false);
 
@@ -122,6 +129,9 @@ export const MiniPlayer = memo(function MiniPlayer({
   }, [activeRadioStation?.id, activeRadioStation?.faviconUrl]);
 
   const sleepActive = sleepTimerMode !== 'off';
+  const links = currentItem
+    ? resolvePlayerLinkHandlers(currentItem.track, onOpenAlbum, onOpenArtist)
+    : { openAlbum: undefined, openArtist: undefined };
   const qualityPillLabel = currentItem
     ? activePresetId !== 'off' && !isEffectBypassed
       ? (activeCustomPresetName ??
@@ -429,7 +439,7 @@ export const MiniPlayer = memo(function MiniPlayer({
                 launchCoverFlight(PLAYER_COVER_FLIGHT, event.currentTarget);
                 onOpenFullscreen();
               }}
-              className="sn-row-btn flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3 rounded-xl text-left cursor-pointer group"
+              className="sn-row-btn flex min-w-0 flex-1 lg:flex-none items-center gap-2.5 sm:gap-3 rounded-xl text-left cursor-pointer group"
               aria-label={`Vollbildplayer öffnen für ${currentItem.track.title}`}
             >
               <Cover
@@ -444,7 +454,7 @@ export const MiniPlayer = memo(function MiniPlayer({
                 className="w-10 h-10 sm:w-12 sm:h-12 rounded-md shrink-0"
               />
 
-              <div className="min-w-0 flex-1 overflow-hidden">
+              <div className="min-w-0 flex-1 overflow-hidden lg:hidden">
                 <AnimatePresence mode="wait" initial={false}>
                   <motion.div
                     key={currentItem.track.id}
@@ -477,6 +487,49 @@ export const MiniPlayer = memo(function MiniPlayer({
                 </AnimatePresence>
               </div>
             </button>
+
+            <div className="hidden lg:block min-w-0 flex-1 overflow-hidden">
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={currentItem.track.id}
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                  className="min-w-0"
+                >
+                  <div className="flex items-center gap-2">
+                    {isPlaying ? (
+                      <span
+                        className="inline-flex items-end gap-[2px] h-3 shrink-0"
+                        aria-hidden="true"
+                      >
+                        <span className="w-0.5 bg-brand eq-bar-1 rounded-full" />
+                        <span className="w-0.5 bg-brand eq-bar-2 rounded-full" />
+                        <span className="w-0.5 bg-brand eq-bar-3 rounded-full" />
+                        <span className="w-0.5 bg-brand eq-bar-4 rounded-full" />
+                      </span>
+                    ) : null}
+                    <h4 className="min-w-0 font-semibold text-[var(--sn-text-primary)] text-[13px]">
+                      <PlayerLinkText
+                        onClick={links.openAlbum}
+                        label={`Zum Album ${currentItem.albumTitle ?? currentItem.track.title}`}
+                      >
+                        {currentItem.track.title}
+                      </PlayerLinkText>
+                    </h4>
+                  </div>
+                  <div className="text-[12px] text-[var(--sn-text-muted)]">
+                    <PlayerLinkText
+                      onClick={links.openArtist}
+                      label={`Zum Künstler ${currentItem.artistCredit ?? 'Unbekannter Künstler'}`}
+                    >
+                      {currentItem.artistCredit ?? 'Unbekannter Künstler'}
+                    </PlayerLinkText>
+                  </div>
+                </motion.div>
+              </AnimatePresence>
+            </div>
 
             <div className="sn-hide-mobile shrink-0">
               <button

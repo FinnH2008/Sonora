@@ -636,6 +636,21 @@ function AuthenticatedStudioApp({
         onToggleFavoriteTrack={(trackId) => {
           void handleToggleFavorite('track', trackId);
         }}
+        onOpenAlbum={(albumId) => {
+          // The shell's hashchange listener navigates and records history.
+          window.location.hash = encodeStudioHash({
+            section: 'albums',
+            selectedAlbumId: albumId,
+            selectedArtistId: null,
+          });
+        }}
+        onOpenArtist={(artistId) => {
+          window.location.hash = encodeStudioHash({
+            section: 'artists',
+            selectedAlbumId: null,
+            selectedArtistId: artistId,
+          });
+        }}
         onHistoryRecorded={() => {
           void queryClient.invalidateQueries({ queryKey: ['history'] });
           void queryClient.invalidateQueries({
