@@ -25,6 +25,7 @@ import {
   triggerHapticFeedback,
 } from '../../utils/gestures.js';
 import { getHardwareRemoteTheme } from './remoteThemes.js';
+import { planTrackCast } from './remote-actions.js';
 import { type PendingCastTarget, useUpnpCast } from './UpnpCastContext.js';
 
 /**
@@ -245,6 +246,32 @@ export function UpnpCastDrawer({
     }
   }
 
+  const upcomingCount = currentTrackId
+    ? (() => {
+        const plan = planTrackCast(
+          currentTrackId,
+          currentQueueTrackIds,
+          currentQueueIndex,
+        );
+        return plan.kind === 'queue' ? plan.trackIds.length - 1 : 0;
+      })()
+    : 0;
+
+  /** The current title plus the rest of the local queue, so the device keeps playing. */
+  async function castCurrentTrack() {
+    if (!currentTrackId) return;
+    const plan = planTrackCast(
+      currentTrackId,
+      currentQueueTrackIds,
+      currentQueueIndex,
+    );
+    if (plan.kind === 'queue') {
+      await castQueue(plan.trackIds, 0);
+      return;
+    }
+    await castTrack(plan.trackId);
+  }
+
   async function handleSmartPlayPause() {
     if (isPlaying) {
       await sendCommand({ command: 'pause' });
@@ -253,7 +280,7 @@ export function UpnpCastDrawer({
     // If renderer has no media loaded yet, cast the current Sonora track directly
     // instead of sending a bare UPnP Play that fails with "Transition not available"
     if (!hasLoadedMedia && currentTrackId) {
-      await castTrack(currentTrackId);
+      await castCurrentTrack();
       return;
     }
     await sendCommand({ command: 'play' });
@@ -437,64 +464,30 @@ export function UpnpCastDrawer({
         </span>
       </div>
 
-      {/* Quick Cast Current Track or Queue */}
-      {(currentTrackId || currentQueueTrackIds.length > 0) && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-          {currentTrackId && (
-            <button
-              type="button"
-              disabled={isBusy}
-              onClick={() => void castTrack(currentTrackId)}
-              style={{
-                flex: '1 1 160px',
-                minHeight: '42px',
-                padding: '8px 12px',
-                borderRadius: '12px',
-                border: `1px solid ${activeTheme.accent}`,
-                background: activeTheme.accentSoft,
-                color: activeTheme.accent,
-                fontWeight: 700,
-                fontSize: '0.78rem',
-                cursor: 'pointer',
-              }}
-            >
-              {currentTrackTitle
-                ? `Senden: ${currentTrackTitle.slice(0, 22)}`
-                : 'Aktuellen Titel senden'}
-            </button>
-          )}
-          {currentQueueTrackIds.length > 1 && (
-            <button
-              type="button"
-              disabled={isBusy}
-              onClick={() =>
-                void castQueue(
-                  currentQueueTrackIds,
-                  Math.max(
-                    0,
-                    Math.min(
-                      currentQueueIndex,
-                      currentQueueTrackIds.length - 1,
-                    ),
-                  ),
-                )
-              }
-              style={{
-                minHeight: '42px',
-                padding: '8px 12px',
-                borderRadius: '12px',
-                border: `1px solid ${activeTheme.borderColor}`,
-                background: 'transparent',
-                color: activeTheme.textPrimary,
-                fontWeight: 600,
-                fontSize: '0.78rem',
-                cursor: 'pointer',
-              }}
-            >
-              Warteschlange ({String(currentQueueTrackIds.length)})
-            </button>
-          )}
-        </div>
+      {/* Quick cast: the current title plus the rest of the local queue */}
+      {currentTrackId && (
+        <button
+          type="button"
+          disabled={isBusy}
+          onClick={() => void castCurrentTrack()}
+          style={{
+            width: '100%',
+            minHeight: '42px',
+            padding: '8px 12px',
+            borderRadius: '12px',
+            border: `1px solid ${activeTheme.accent}`,
+            background: activeTheme.accentSoft,
+            color: activeTheme.accent,
+            fontWeight: 700,
+            fontSize: '0.78rem',
+            cursor: 'pointer',
+          }}
+        >
+          {currentTrackTitle
+            ? `Senden: ${currentTrackTitle.slice(0, 22)}`
+            : 'Aktuellen Titel senden'}
+          {upcomingCount > 0 ? ` + ${String(upcomingCount)} weitere` : ''}
+        </button>
       )}
     </div>
   ) : null;

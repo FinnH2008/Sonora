@@ -17,6 +17,10 @@ import {
   getHardwareRemoteTheme,
   type HardwareRemoteTheme,
 } from './remoteThemes.js';
+import {
+  MAX_CAST_QUEUE_TRACKS,
+  pauseLocalPlaybackForCast,
+} from './remote-actions.js';
 
 export type PendingCastTarget =
   | { kind: 'track'; trackId: string; label: string }
@@ -134,12 +138,6 @@ export function UpnpCastProvider({
     };
   }, [enabled, activeRenderer, isDrawerOpen, status?.transportState]);
 
-  const pauseLocalPlaybackForCast = useCallback(() => {
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('sonora:pause-local-for-cast'));
-    }
-  }, []);
-
   const selectRenderer = useCallback((rendererId: string) => {
     setSelectedId(rendererId);
     setStatus(null);
@@ -243,7 +241,7 @@ export function UpnpCastProvider({
         setIsBusy(false);
       }
     },
-    [activeRenderer?.id, openCastDrawer, pauseLocalPlaybackForCast],
+    [activeRenderer?.id, openCastDrawer],
   );
 
   const castRadio = useCallback(
@@ -272,7 +270,7 @@ export function UpnpCastProvider({
         setIsBusy(false);
       }
     },
-    [activeRenderer?.id, openCastDrawer, pauseLocalPlaybackForCast],
+    [activeRenderer?.id, openCastDrawer],
   );
 
   const castQueue = useCallback(
@@ -291,27 +289,37 @@ export function UpnpCastProvider({
       setFeedback(null);
       pauseLocalPlaybackForCast();
       try {
+        // The server accepts at most MAX_CAST_QUEUE_TRACKS titles from the start title on.
+        const safeStart = Math.max(
+          0,
+          Math.min(startIndex, trackIds.length - 1),
+        );
         const result = await sonoraApi.castQueueToUpnpRenderer(targetId, {
-          trackIds,
-          startIndex,
+          trackIds: trackIds.slice(
+            safeStart,
+            safeStart + MAX_CAST_QUEUE_TRACKS,
+          ),
+          startIndex: 0,
           autoPlay: true,
         });
         setStatus(result.status);
         setPendingTarget(null);
         setFeedback(
-          result.nextQueued
-            ? `Wiedergabe gestartet (${String(result.queuedCount)} Titel · nächster Titel vorgepuffert).`
-            : `Wiedergabe auf UPnP-Gerät gestartet (${String(result.queuedCount)} Titel).`,
+          result.queuedCount > 1
+            ? `Wiedergabe gestartet – Sonora spielt ${String(result.queuedCount)} Titel nacheinander auf dem Gerät.`
+            : 'Wiedergabe auf dem Gerät gestartet.',
         );
       } catch (err) {
         setFeedback(
-          err instanceof Error ? err.message : 'Queue-Cast fehlgeschlagen',
+          err instanceof Error
+            ? err.message
+            : 'Übertragen der Warteschlange fehlgeschlagen',
         );
       } finally {
         setIsBusy(false);
       }
     },
-    [activeRenderer?.id, openCastDrawer, pauseLocalPlaybackForCast],
+    [activeRenderer?.id, openCastDrawer],
   );
 
   const sendCommand = useCallback(

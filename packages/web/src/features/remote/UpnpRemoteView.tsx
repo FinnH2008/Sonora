@@ -2,6 +2,7 @@ import {
   type UpnpCommandRequest,
   type UpnpRendererDevice,
   type UpnpRendererProfile,
+  type UpnpRendererStatus,
   ValidationError,
 } from '@sonora/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -23,6 +24,12 @@ import { GenericHiFiRemote } from './GenericHiFiRemote.js';
 import { getHardwareRemoteTheme } from './remoteThemes.js';
 import { SteinRemote } from './SteinRemote.js';
 import { TischradioRemote } from './TischradioRemote.js';
+import {
+  createLatestValueSender,
+  pauseLocalPlaybackForCast,
+  planTrackCast,
+  type TrackCastPlan,
+} from './remote-actions.js';
 import type { ActiveSonoraMediaSummary, HardwareRemoteProps } from './types.js';
 import { StreamerRemote } from './StreamerRemote.js';
 import { ReceiverRemote } from './ReceiverRemote.js';
@@ -287,25 +294,42 @@ export function UpnpRemoteView() {
     },
   });
 
+  type CastRequest = TrackCastPlan | { kind: 'radio'; radioStationId: string };
+
   const castMutation = useMutation({
-    mutationFn: (payload: { trackId?: string; radioStationId?: string }) => {
+    mutationFn: async (request: CastRequest) => {
       if (!selectedRenderer) {
         throw new ValidationError('Kein Gerät ausgewählt');
       }
-      return sonoraApi.castToUpnpRenderer(selectedRenderer.id, {
-        ...payload,
-        autoPlay: true,
-      });
+      if (request.kind === 'queue') {
+        // Sonora continues the queue on the device itself (server-side).
+        const result = await sonoraApi.castQueueToUpnpRenderer(
+          selectedRenderer.id,
+          { trackIds: request.trackIds, startIndex: 0, autoPlay: true },
+        );
+        return result.status;
+      }
+      return sonoraApi.castToUpnpRenderer(
+        selectedRenderer.id,
+        request.kind === 'track'
+          ? { trackId: request.trackId, autoPlay: true }
+          : { radioStationId: request.radioStationId, autoPlay: true },
+      );
     },
-    onSuccess: (nextStatus) => {
+    onSuccess: (nextStatus, request) => {
+      // The music moves to the device: do not keep playing locally as well.
+      pauseLocalPlaybackForCast();
       if (selectedRenderer) {
         queryClient.setQueryData(
           ['upnp', 'status', selectedRenderer.id],
           nextStatus,
         );
       }
+      const target = selectedRenderer?.friendlyName ?? 'Gerät';
       pushToast(
-        `Wiedergabe an „${selectedRenderer?.friendlyName ?? 'Gerät'}“ gesendet`,
+        request.kind === 'queue'
+          ? `${String(request.trackIds.length)} Titel an „${target}“ gesendet`
+          : `Wiedergabe an „${target}“ gesendet`,
         'success',
       );
     },
@@ -316,6 +340,40 @@ export function UpnpRemoteView() {
       );
     },
   });
+
+  // Volume goes its own way: it never blocks the controls and only the newest
+  // value is sent while a request is running (keyboard arrows, wheel).
+  const volumeRendererId = selectedRenderer?.id ?? null;
+  const volumeSender = useMemo(() => {
+    if (!volumeRendererId) return null;
+    return createLatestValueSender<number>(
+      async (volume, hasNewer) => {
+        const nextStatus = await sonoraApi.sendUpnpRendererCommand(
+          volumeRendererId,
+          { command: 'volume', volume },
+        );
+        // Keep the newer value the user already dialled in until it is sent.
+        queryClient.setQueryData<UpnpRendererStatus>(
+          ['upnp', 'status', volumeRendererId],
+          (prev) =>
+            hasNewer() && prev
+              ? { ...nextStatus, volume: prev.volume }
+              : nextStatus,
+        );
+      },
+      (err) => {
+        pushToast(
+          err instanceof Error ? err.message : 'Lautstärke nicht gesetzt',
+          'danger',
+        );
+      },
+    );
+  }, [pushToast, queryClient, volumeRendererId]);
+
+  const playerQueueTrackIds = useMemo(
+    () => player.queue.items.map((item) => item.track.id),
+    [player.queue.items],
+  );
 
   const activeSonoraMedia = useMemo<ActiveSonoraMediaSummary | null>(() => {
     if (player.activeRadioStation) {
@@ -491,13 +549,29 @@ export function UpnpRemoteView() {
           radioStations: radioStationsQuery.data?.items ?? [],
           activeSonoraMedia,
           onCommand: (cmd) => {
+            if (cmd.command === 'volume') {
+              if (selectedRenderer) {
+                queryClient.setQueryData<UpnpRendererStatus>(
+                  ['upnp', 'status', selectedRenderer.id],
+                  (prev) => (prev ? { ...prev, volume: cmd.volume } : prev),
+                );
+              }
+              volumeSender?.push(cmd.volume);
+              return;
+            }
             commandMutation.mutate(cmd);
           },
           onCastTrack: (trackId) => {
-            castMutation.mutate({ trackId });
+            castMutation.mutate(
+              planTrackCast(
+                trackId,
+                playerQueueTrackIds,
+                player.queue.currentIndex,
+              ),
+            );
           },
           onCastRadio: (radioStationId) => {
-            castMutation.mutate({ radioStationId });
+            castMutation.mutate({ kind: 'radio', radioStationId });
           },
         })}
       </TabPanelTransition>

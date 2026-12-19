@@ -38,10 +38,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- **UPnP-Fernbedienung spielt ganze Warteschlangen weiter (`@sonora/{core,server}`)**:
+- **UPnP-Fernbedienung spielt ganze Warteschlangen weiter (`@sonora/{core,server,web}`)**:
   - Sonora merkt sich pro Gerät die übertragene Warteschlange, fragt den Wiedergabestatus regelmäßig ab und startet den nächsten Titel selbst, sobald der aktuelle endet; Geräte mit `SetNextAVTransportURI` bekommen den jeweils nächsten Titel vorab (lückenlos). Bisher stoppte die Wiedergabe nach ein bis zwei Titeln.
   - „Nächster/Vorheriger Titel“ springt in Sonoras Warteschlange statt UPnP `Next`/`Previous` zu senden, die viele Geräte ignorieren; „Vorheriger Titel“ startet nach 5 Sekunden den aktuellen Titel neu.
   - Ein Stopp über die Fernbedienung oder am Gerät beendet das Weiterschalten; ein einzelner Titel, ein Radiosender oder eine fremde App auf dem Gerät ersetzt die Sonora-Warteschlange. `GET /api/v1/upnp/renderers/{id}/status` liefert dazu `queueIndex` und `queueLength`.
+  - „Übertragen“ in der Fernbedienung und „Senden“ im Geräte-Drawer schicken den aktuellen Titel samt restlicher Warteschlange (bis 200 Titel); der getrennte Warteschlangen-Knopf entfällt.
 
 - **iOS 26 Liquid Glass Ultra UI & Adaptive UPnP Hardware Fullscreen Profiles (`@sonora/web`, `@sonora/server`)**:
   - Upgraded the dark canvas to pure OLED `#000000`, added `16px` mobile input anti-zoom protection, custom dark-glass range sliders, authentic AirPlay Audio icon, floating Liquid Glass mobile 4-tab pill (`Start · Mediathek · Radio · Mehr`) with gliding spring lens, icon micro-hop, upward-morphing inline `Mehr` tray, and detached thumb-first Quick-Search pill.
@@ -54,6 +55,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Exposed quick audio quality filter pills (`Alle Qualitäten`, `Hi-Res`, `Lossless`, `Komprimiert`) and indexed codec filters across **Alben**, **Künstler**, **Titel**, **Suche**, and the interactive demo (`docs/demo/index.html`).
 
 ### Fixed
+
+- **UPnP-Lautstärke per Tastatur (`@sonora/web`)**: Pfeiltasten am Lautstärkeregler der Fernbedienung gingen nach dem ersten Schritt verloren, weil der Regler während jedes Befehls gesperrt war. Lautstärke sperrt die Bedienung nicht mehr und sendet bei schnellen Schritten nur den neuesten Wert.
 
 - **Anmelden und Abmelden ohne Neuladen (`@sonora/web`)**: Nach erfolgreicher Anmeldung über das Formular blieb die App auf dem Anmeldebildschirm stehen (erst ein Neuladen zeigte die Mediathek), weil der komplette Abfrage-Cache samt Sitzungsabfrage verworfen und nie neu geladen wurde. Der Sitzungswechsel (`applySessionChange`) verwirft jetzt nur die Daten des alten Kontos, setzt den Sitzungsstatus sofort und bestätigt ihn danach beim Server; dasselbe gilt fürs Abmelden.
 
