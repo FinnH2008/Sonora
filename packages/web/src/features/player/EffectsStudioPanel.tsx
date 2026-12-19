@@ -13,11 +13,12 @@ import {
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   useCallback,
-  useEffect,
   useId,
   useRef,
   useState,
 } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { MOTION } from '../../components/MotionPrimitives.js';
 import {
   ChevronDownIcon,
   EditIcon,
@@ -32,7 +33,6 @@ import {
   IconButton,
   Input,
   Slider,
-  StatusBadge,
   Switch,
 } from '../../design-system/components.js';
 import {
@@ -40,6 +40,7 @@ import {
   DEFAULT_TEN_BAND_EQ_STATE,
   type PlatformAudioCapabilities,
   type ResolvedAudioGraphSpec,
+  resolveEffectiveGraphSpec,
   resolveInteractiveEqNode,
 } from '../../player/effects-engine.js';
 import {
@@ -47,7 +48,7 @@ import {
   getLocalizedAudioPresetMeta,
   getLocalizedPresetParameterLabel,
 } from '../../utils/i18n.js';
-import type { EqPresetCategory } from './types.js';
+import { EqCurveStage } from './EqCurveStage.js';
 
 export interface EffectsStudioPanelProps {
   trackId: string;
@@ -78,6 +79,50 @@ export interface EffectsStudioPanelProps {
   onCreateCustomPreset: (name: string) => Promise<void>;
   onUpdateCustomPreset: (id: string, name: string) => Promise<void>;
   onDeleteCustomPreset: (preset: CustomAudioPreset) => Promise<void>;
+}
+
+const thumbPathCache = new Map<BuiltInAudioPresetId, string>();
+
+/** Mini-Kurve eines Profils (Standardwerte, volle Stärke) als SVG-Pfad. */
+export function computeProfileThumbPath(
+  presetId: BuiltInAudioPresetId,
+): string {
+  const cached = thumbPathCache.get(presetId);
+  if (cached) return cached;
+  const entry = getBuiltInAudioPresetEntry(presetId);
+  const spec = resolveEffectiveGraphSpec(entry.defaultDefinition, {
+    intensity: 1,
+  });
+  const points = computeEqFrequencyResponseCurve(spec, 24);
+  const path = points
+    .map((pt, idx) => {
+      const x = (pt.normX * 56 + 2).toFixed(1);
+      const db = clampNumberToRange(pt.gainDb, -15, 15, 0);
+      const y = (12 - (db / 15) * 10).toFixed(1);
+      return `${idx === 0 ? 'M' : 'L'}${x} ${y}`;
+    })
+    .join(' ');
+  thumbPathCache.set(presetId, path);
+  return path;
+}
+
+function ProfileCurveThumb({
+  presetId,
+  isSelected,
+}: {
+  presetId: BuiltInAudioPresetId;
+  isSelected: boolean;
+}) {
+  return (
+    <svg
+      viewBox="0 0 60 24"
+      aria-hidden="true"
+      className={`sn-profile-thumb h-5 w-full ${isSelected ? 'sn-profile-thumb--on' : ''}`}
+    >
+      <line x1="2" x2="58" y1="12" y2="12" className="sn-profile-thumb-zero" />
+      <path d={computeProfileThumbPath(presetId)} />
+    </svg>
+  );
 }
 
 function formatEqBandFreqLabel(freqHz: number): string {
@@ -113,11 +158,10 @@ export function EffectsStudioPanel({
   onDeleteCustomPreset,
 }: EffectsStudioPanelProps) {
   const eqGradientId = useId().replace(/:/g, '');
+  const profileMarkerId = useId();
   const eqStageRef = useRef<SVGSVGElement | null>(null);
-  const spectrumCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const [isStudioOpen, setIsStudioOpen] = useState(false);
-  const [eqCategory, setEqCategory] = useState<EqPresetCategory>('all');
   const [isDraggingEqNode, setIsDraggingEqNode] = useState(false);
   const [dragPointerNorm, setDragPointerNorm] = useState<{
     normX: number;
@@ -166,69 +210,6 @@ export function EffectsStudioPanel({
     },
     [onApplyTenBandEqPreset, updateTenBandEq],
   );
-
-  // Direct <canvas> ref drawing loop (zero React re-renders per frame!)
-  useEffect(() => {
-    if (!isStudioOpen) return;
-    const canvas = spectrumCanvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const width = canvas.width;
-    const height = canvas.height;
-    const barCount = 32;
-    const padX = 24;
-    const padY = 18;
-    const plotW = 372;
-    const plotH = 120;
-
-    if (!isPlaying) {
-      ctx.clearRect(0, 0, width, height);
-      return;
-    }
-
-    const computedAccent =
-      typeof window !== 'undefined'
-        ? window.getComputedStyle(canvas).getPropertyValue('--sn-accent').trim()
-        : '';
-    const barColor = computedAccent || '#fa243c';
-
-    let rafId = 0;
-    let lastTick = 0;
-    const drawFrame = (now: number) => {
-      if (now - lastTick >= 42) {
-        lastTick = now;
-        const bars = sampleSpectrumBars(barCount);
-        ctx.clearRect(0, 0, width, height);
-        ctx.save();
-        ctx.fillStyle = barColor;
-        ctx.globalAlpha = 0.24;
-        const barW = plotW / barCount;
-        for (let idx = 0; idx < barCount; idx += 1) {
-          const level = bars[idx] ?? 0;
-          const bx = padX + idx * barW + 1.5;
-          const barH = Math.max(2, Math.round(level * (plotH - 8)));
-          const by = padY + plotH - barH;
-          const w = Math.max(2, barW - 3);
-          ctx.beginPath();
-          if (typeof ctx.roundRect === 'function') {
-            ctx.roundRect(bx, by, w, barH, 2);
-          } else {
-            ctx.rect(bx, by, w, barH);
-          }
-          ctx.fill();
-        }
-        ctx.restore();
-      }
-      rafId = window.requestAnimationFrame(drawFrame);
-    };
-
-    rafId = window.requestAnimationFrame(drawFrame);
-    return () => {
-      window.cancelAnimationFrame(rafId);
-    };
-  }, [isPlaying, isStudioOpen, sampleSpectrumBars]);
 
   const applyPointer = useCallback(
     (clientX: number, clientY: number) => {
@@ -300,13 +281,6 @@ export function EffectsStudioPanel({
     activePreset.presetId,
   ).parameterSpecs;
 
-  const visiblePresets = BUILT_IN_AUDIO_PRESETS.filter(
-    (entry) =>
-      eqCategory === 'all' ||
-      entry.presetId === 'off' ||
-      getLocalizedAudioPresetMeta(entry.presetId).category === eqCategory,
-  );
-
   const show8dRadar =
     !isEffectBypassed &&
     (activePreset.presetId === '8d-audio' ||
@@ -343,32 +317,18 @@ export function EffectsStudioPanel({
 
   return (
     <div className="space-y-4">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--sn-border-subtle)] pb-3">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-base font-bold text-[var(--sn-text-primary)]">
-              Klang &amp; EQ
-            </h3>
-            <StatusBadge tone="accent" className="max-w-[14rem] truncate">
-              {activeTitle}
-            </StatusBadge>
-            {tenBandEq.enabled ? (
-              <StatusBadge tone="accent">10-Band EQ</StatusBadge>
-            ) : null}
-          </div>
-          <p className="text-xs text-[var(--sn-text-muted)] mt-0.5">
-            {localizedActiveMeta.subtitle}
-            {isEffectBypassed ? ' · A/B-Bypass aktiv' : ''}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
+      {/* Kopf: Titel + A/B + Zurücksetzen */}
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-base font-semibold text-[var(--sn-text-primary)]">
+          Klang &amp; EQ
+        </h3>
+        <div className="flex items-center gap-1.5">
           <Button
             variant={isEffectBypassed ? 'primary' : 'secondary'}
             onClick={onToggleEffectBypass}
+            aria-pressed={isEffectBypassed}
           >
-            {isEffectBypassed ? 'Bypass: Ein' : 'A/B-Vergleich'}
+            {isEffectBypassed ? 'Original hören' : 'A/B'}
           </Button>
           <Button
             variant="ghost"
@@ -387,157 +347,159 @@ export function EffectsStudioPanel({
         </div>
       </div>
 
-      {/* Contextual 8D Binaural Spatial Radar & Approximate Notice */}
+      {/* Klangbühne: Live-Spektrum + animierte, ziehbare EQ-Kurve */}
+      <EqCurveStage
+        spec={resolvedEffectSpec}
+        tenBandEq={tenBandEq}
+        isPlaying={isPlaying}
+        isBypassed={isEffectBypassed}
+        profileLabel={
+          tenBandEq.enabled ? `${activeTitle} · 10-Band-EQ` : activeTitle
+        }
+        sampleSpectrumBars={sampleSpectrumBars}
+        onSetBand={(bandIndex, gainDb) => {
+          updateTenBandEq((prev) => {
+            const nextBands = [...prev.bands];
+            nextBands[bandIndex] = gainDb;
+            return { ...prev, enabled: true, bands: nextBands };
+          });
+        }}
+      />
+
+      {/* 8D-Hinweis */}
       {show8dRadar ? (
-        <div className="flex items-center gap-3 rounded-2xl border border-brand/30 bg-brand/10 px-3.5 py-2.5">
+        <div className="flex items-center gap-3 rounded-lg border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] px-3 py-2">
           <div
-            className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-brand/40"
+            className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--sn-accent-border)]"
             aria-hidden="true"
           >
-            <HeadphonesIcon className="w-4 h-4 text-brand" />
+            <HeadphonesIcon className="w-3.5 h-3.5 text-brand" />
             <div
               className={`sn-radar-spin absolute inset-0 ${isPlaying ? '' : 'opacity-40'}`}
               style={
                 {
                   '--sn-orbit-duration': `${String(orbitSec)}s`,
                   animationPlayState: isPlaying ? 'running' : 'paused',
-                } as React.CSSProperties
+                } as CSSProperties
               }
             >
-              <span className="absolute -top-1 left-1/2 h-2 w-2 -translate-x-1/2 rounded-full bg-brand shadow-sm" />
+              <span className="absolute -top-1 left-1/2 h-2 w-2 -translate-x-1/2 rounded-full bg-brand" />
             </div>
           </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-xs font-bold text-[var(--sn-text-primary)]">
-              8D Raum-Radar aktiv ·{' '}
-              <span className="sn-tabular text-brand">
+          <p className="min-w-0 flex-1 text-xs text-[var(--sn-text-secondary)]">
+            <span className="font-semibold text-[var(--sn-text-primary)]">
+              Raumklang kreist mit{' '}
+              <span className="sn-tabular">
                 {resolvedEffectSpec.panRotationHz.toFixed(2)} Hz
-              </span>{' '}
-              ({String(Math.round(resolvedEffectSpec.panDepth * 100))} % Tiefe)
-            </p>
-            <p className="text-[11px] text-[var(--sn-text-secondary)]">
-              Binauraler Panorama-Orbit — wirkt am deutlichsten mit Kopfhörern.
-            </p>
-          </div>
+              </span>
+            </span>{' '}
+            · am deutlichsten mit Kopfhörern
+          </p>
         </div>
       ) : null}
 
       {localizedActiveMeta.approximateLabel ? (
-        <p className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] px-3 py-2 text-[11px] text-[var(--sn-text-secondary)]">
+        <p className="text-[11px] text-[var(--sn-text-muted)]">
           {localizedActiveMeta.approximateLabel}
         </p>
       ) : null}
 
       {platformCaps.backgroundAudioContextRisk &&
       platformCaps.backgroundNotice ? (
-        <p className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] px-3 py-2 text-[11px] text-[var(--sn-text-muted)]">
+        <p className="text-[11px] text-[var(--sn-text-muted)]">
           {platformCaps.backgroundNotice}
         </p>
       ) : null}
 
-      {/* EINFACH-MODUS: Calm Category Pills + Localized Preset Grid + Master Intensity */}
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-[var(--sn-text-muted)]">
-            Klangprofil wählen
-          </span>
-          <div
-            className="flex flex-wrap items-center gap-1"
-            role="group"
-            aria-label="Klangkategorien"
-          >
-            {(
-              [
-                { id: 'all', label: 'Alle' },
-                { id: 'atmosphere', label: 'Atmosphäre' },
-                { id: 'energy', label: 'Energie' },
-                { id: 'vintage', label: 'Vintage' },
-              ] as const
-            ).map((cat) => {
-              const selected = eqCategory === cat.id;
-              return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => {
-                    setEqCategory(cat.id);
-                  }}
-                  className={`sn-filter-pill ${
-                    selected ? 'sn-filter-pill--active' : ''
-                  }`}
-                >
-                  {cat.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
+      {/* Klangprofile: kompakte Kacheln mit Mini-Kurve, voller Name */}
+      <div className="space-y-2.5">
         <div
-          className="grid grid-cols-2 sm:grid-cols-3 gap-2"
+          className="grid grid-cols-3 sm:grid-cols-4 gap-1.5"
           role="group"
-          aria-label="Integrierte Klangprofile"
+          aria-label="Klangprofile"
         >
-          {visiblePresets.map((entry) => {
+          {BUILT_IN_AUDIO_PRESETS.map((entry) => {
             const isSelected =
               activePreset.presetId === entry.presetId &&
               activeCustomPresetId === null;
             const meta = getLocalizedAudioPresetMeta(entry.presetId);
             return (
-              <button
+              <motion.button
                 key={entry.presetId}
                 type="button"
                 aria-pressed={isSelected}
+                title={meta.description}
+                whileTap={{ scale: 0.95 }}
+                transition={MOTION.pop}
                 onClick={() => {
                   onSelectBuiltInPreset(entry.presetId);
                 }}
-                className={`rounded-xl border px-3 py-2.5 text-left transition cursor-pointer ${
+                className={`sn-profile-tile relative isolate flex flex-col items-start gap-1.5 rounded-lg px-2.5 pt-2 pb-2 text-left cursor-pointer ${
                   isSelected
-                    ? 'border-brand bg-brand/15 text-[var(--sn-text-primary)] shadow-sm'
-                    : 'border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
+                    ? 'text-[var(--sn-text-primary)]'
+                    : 'text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)]'
                 }`}
               >
-                <div className="flex items-center justify-between gap-1.5">
-                  <p className="text-xs font-bold truncate">{meta.name}</p>
-                  <span
-                    className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
-                      isSelected
-                        ? 'bg-brand text-[var(--sn-accent-contrast)]'
-                        : 'bg-[var(--sn-bg-interactive)] text-[var(--sn-text-muted)]'
-                    }`}
-                  >
-                    {meta.badge}
-                  </span>
-                </div>
-                <p className="text-[11px] text-[var(--sn-text-muted)] truncate mt-1">
-                  {meta.subtitle}
-                </p>
-              </button>
+                {isSelected ? (
+                  <motion.span
+                    aria-hidden="true"
+                    layoutId={`sn-profile-marker-${profileMarkerId}`}
+                    className="sn-profile-marker"
+                    transition={MOTION.glide}
+                  />
+                ) : null}
+                <ProfileCurveThumb
+                  presetId={entry.presetId}
+                  isSelected={isSelected}
+                />
+                <span className="text-[12px] font-medium leading-tight">
+                  {meta.shortLabel}
+                </span>
+              </motion.button>
             );
           })}
         </div>
 
-        {/* Single Clear Intensity Slider */}
-        <div className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] px-3.5 py-2.5 space-y-1">
-          <div className="flex items-center justify-between text-xs">
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.p
+            key={activeCustomPreset?.id ?? activePreset.presetId}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{
+              duration: MOTION.duration.normal,
+              ease: MOTION.easeOut,
+            }}
+            className="min-h-[3rem] text-xs text-[var(--sn-text-secondary)]"
+          >
             <span className="font-semibold text-[var(--sn-text-primary)]">
-              Effekt-Stärke
-            </span>
-            <span className="sn-tabular font-semibold text-brand">
-              {String(effectIntensityPercent)} %
-            </span>
+              {activeTitle}
+            </span>{' '}
+            — {localizedActiveMeta.description}
+          </motion.p>
+        </AnimatePresence>
+
+        {activePreset.presetId !== 'off' ? (
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-[var(--sn-text-secondary)]">
+                Stärke
+              </span>
+              <span className="sn-tabular font-semibold text-[var(--sn-text-primary)]">
+                {String(effectIntensityPercent)} %
+              </span>
+            </div>
+            <Slider
+              label="Effekt-Stärke"
+              value={effectIntensityPercent}
+              min={0}
+              max={100}
+              step={1}
+              ariaValueText={`${String(effectIntensityPercent)} Prozent`}
+              onChange={onSetEffectIntensityPercent}
+            />
           </div>
-          <Slider
-            label="Effekt-Stärke"
-            value={effectIntensityPercent}
-            min={0}
-            max={100}
-            step={1}
-            ariaValueText={`${String(effectIntensityPercent)} Prozent`}
-            onChange={onSetEffectIntensityPercent}
-          />
-        </div>
+        ) : null}
       </div>
 
       {/* Progressive Disclosure Trigger -> Studio-EQ */}
@@ -572,606 +534,624 @@ export function EffectsStudioPanel({
       </div>
 
       {/* STUDIO-EQ (EXPANDED ON DEMAND) */}
-      {isStudioOpen ? (
-        <div className="space-y-4 border-t border-[var(--sn-border-subtle)] pt-4">
-          {/* Interactive Frequency Curve & Live Canvas FFT */}
-          <div className="sn-eq-stage p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-2">
-              <div className="flex items-center gap-2">
-                <span
-                  className={`h-2 w-2 rounded-full ${
-                    !isEffectBypassed &&
-                    (activePreset.presetId !== 'off' || tenBandEq.enabled)
-                      ? 'bg-brand shadow-[0_0_8px_var(--sn-accent)]'
-                      : 'bg-[var(--sn-text-muted)]'
-                  }`}
-                />
-                <span className="text-[11px] font-semibold text-[var(--sn-text-muted)]">
-                  Interaktive Frequenzkurve (Pfeiltasten / Ziehen)
-                </span>
-              </div>
-              <span className="rounded-full border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--sn-text-primary)] sn-tabular">
-                {nodeInfo.hudText}
-              </span>
-            </div>
-
-            <div className="relative w-full h-36">
-              <canvas
-                ref={spectrumCanvasRef}
-                width={420}
-                height={156}
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 w-full h-full rounded-lg"
-              />
-              <svg
-                ref={eqStageRef}
-                data-no-sheet-swipe="true"
-                viewBox="0 0 420 156"
-                preserveAspectRatio="none"
-                tabIndex={0}
-                role="application"
-                aria-label={`Interaktive EQ-Frequenzkurve (${nodeInfo.xLabel} / ${nodeInfo.yLabel}) — mit Pfeiltasten oder Maus anpassen`}
-                className="relative z-10 w-full h-full select-none touch-none cursor-crosshair focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-focus-ring)] rounded-lg"
-                onKeyDown={handleEqKeyDown}
-                onPointerDown={(e) => {
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                  setIsDraggingEqNode(true);
-                  applyPointer(e.clientX, e.clientY);
-                }}
-                onPointerMove={(e) => {
-                  if (!isDraggingEqNode) return;
-                  applyPointer(e.clientX, e.clientY);
-                }}
-                onPointerUp={(e) => {
-                  if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-                    e.currentTarget.releasePointerCapture(e.pointerId);
-                  }
-                  setIsDraggingEqNode(false);
-                  setDragPointerNorm(null);
-                }}
-                onPointerCancel={() => {
-                  setIsDraggingEqNode(false);
-                  setDragPointerNorm(null);
-                }}
-              >
-                <defs>
-                  <linearGradient
-                    id={`snEqFillGrad-${eqGradientId}`}
-                    x1="0"
-                    y1="0"
-                    x2="0"
-                    y2="1"
-                  >
-                    <stop
-                      offset="0%"
-                      stopColor="var(--sn-accent)"
-                      stopOpacity="0.34"
-                    />
-                    <stop
-                      offset="50%"
-                      stopColor="var(--sn-accent)"
-                      stopOpacity="0.06"
-                    />
-                    <stop
-                      offset="100%"
-                      stopColor="var(--sn-text-secondary)"
-                      stopOpacity="0.16"
-                    />
-                  </linearGradient>
-                </defs>
-
-                <line
-                  x1={padX}
-                  y1={padY}
-                  x2={padX + plotW}
-                  y2={padY}
-                  stroke="var(--sn-border-subtle)"
-                  strokeDasharray="3 3"
-                />
-                <line
-                  x1={padX}
-                  y1={zeroY}
-                  x2={padX + plotW}
-                  y2={zeroY}
-                  stroke="var(--sn-border-strong)"
-                />
-                <line
-                  x1={padX}
-                  y1={padY + plotH}
-                  x2={padX + plotW}
-                  y2={padY + plotH}
-                  stroke="var(--sn-border-subtle)"
-                  strokeDasharray="3 3"
-                />
-
-                {[0, 0.233, 0.566, 0.9, 1].map((nx) => {
-                  const gx = Number((padX + nx * plotW).toFixed(1));
-                  return (
-                    <line
-                      key={nx}
-                      x1={gx}
-                      y1={padY}
-                      x2={gx}
-                      y2={padY + plotH}
-                      stroke="var(--sn-border-subtle)"
-                    />
-                  );
-                })}
-
-                <path
-                  d={areaPath}
-                  fill={`url(#snEqFillGrad-${eqGradientId})`}
-                />
-                <path
-                  d={linePath}
-                  fill="none"
-                  stroke="var(--sn-accent)"
-                  strokeWidth="2.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-
-                <line
-                  x1={nodeX}
-                  y1={padY}
-                  x2={nodeX}
-                  y2={padY + plotH}
-                  stroke="var(--sn-accent)"
-                  strokeOpacity="0.32"
-                  strokeDasharray="2 2"
-                />
-                <g className="sn-eq-node">
-                  <circle
-                    cx={nodeX}
-                    cy={nodeY}
-                    r={isDraggingEqNode ? 13 : 10}
-                    fill="var(--sn-accent-soft)"
-                  />
-                  <circle
-                    cx={nodeX}
-                    cy={nodeY}
-                    r={6}
-                    fill="var(--sn-accent)"
-                    stroke="var(--sn-bg-canvas)"
-                    strokeWidth="2"
-                  />
-                </g>
-
-                <text x={padX} y={151} fill="var(--sn-text-muted)" fontSize="9">
-                  20 Hz
-                </text>
-                <text
-                  x={padX + plotW * 0.233 - 12}
-                  y={151}
-                  fill="var(--sn-text-muted)"
-                  fontSize="9"
-                >
-                  100 Hz
-                </text>
-                <text
-                  x={padX + plotW * 0.566 - 10}
-                  y={151}
-                  fill="var(--sn-text-muted)"
-                  fontSize="9"
-                >
-                  1 kHz
-                </text>
-                <text
-                  x={padX + plotW * 0.9 - 14}
-                  y={151}
-                  fill="var(--sn-text-muted)"
-                  fontSize="9"
-                >
-                  10 kHz
-                </text>
-                <text
-                  x={padX + plotW - 24}
-                  y={151}
-                  fill="var(--sn-text-muted)"
-                  fontSize="9"
-                >
-                  20 kHz
-                </text>
-              </svg>
-            </div>
-
-            <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-1.5 border-t border-[var(--sn-border-subtle)] pt-2.5">
-              <div className="rounded-lg bg-[var(--sn-bg-surface)] px-2.5 py-1.5">
-                <p className="text-[10px] text-[var(--sn-text-muted)]">
-                  Tempo / Pitch
-                </p>
-                <p className="text-xs font-bold text-[var(--sn-text-primary)] sn-tabular">
-                  {String(Number(resolvedEffectSpec.playbackRate.toFixed(2)))}×{' '}
-                  {resolvedEffectSpec.preservesPitch ? 'Stabil' : 'Band'}
-                </p>
-              </div>
-              <div className="rounded-lg bg-[var(--sn-bg-surface)] px-2.5 py-1.5">
-                <p className="text-[10px] text-[var(--sn-text-muted)]">
-                  Bass / Tiefpass
-                </p>
-                <p className="text-xs font-bold text-[var(--sn-text-primary)] sn-tabular">
-                  {resolvedEffectSpec.lowShelfGainDb >= 0
-                    ? `+${String(Number(resolvedEffectSpec.lowShelfGainDb.toFixed(1)))}`
-                    : String(
-                        Number(resolvedEffectSpec.lowShelfGainDb.toFixed(1)),
-                      )}{' '}
-                  dB ·{' '}
-                  {resolvedEffectSpec.lowpassHz >= 1000
-                    ? `${String(Number((resolvedEffectSpec.lowpassHz / 1000).toFixed(1)))} kHz`
-                    : `${String(Math.round(resolvedEffectSpec.lowpassHz))} Hz`}
-                </p>
-              </div>
-              <div className="rounded-lg bg-[var(--sn-bg-surface)] px-2.5 py-1.5">
-                <p className="text-[10px] text-[var(--sn-text-muted)]">
-                  Raumhall
-                </p>
-                <p className="text-xs font-bold text-[var(--sn-text-primary)] sn-tabular">
-                  {String(Math.round(resolvedEffectSpec.reverbWetMix * 100))}%
-                  Mix ·{' '}
-                  {String(Number(resolvedEffectSpec.reverbDecaySec.toFixed(1)))}
-                  s
-                </p>
-              </div>
-              <div className="rounded-lg bg-[var(--sn-bg-surface)] px-2.5 py-1.5">
-                <p className="text-[10px] text-[var(--sn-text-muted)]">
-                  Stereo / Orbit
-                </p>
-                <p className="text-xs font-bold text-[var(--sn-text-primary)] sn-tabular">
-                  {resolvedEffectSpec.panDepth > 0
-                    ? `${String(Math.round(resolvedEffectSpec.panDepth * 100))}% 8D`
-                    : `${String(Math.round(resolvedEffectSpec.stereoWidth * 100))}% Weite`}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* 10-Band Equalizer (32 Hz – 16 kHz) + Pre-Amp + 10 Built-In EQ Presets */}
-          <div className="rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] p-4 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h4 className="text-xs font-bold text-[var(--sn-text-primary)]">
-                  10-Band Studio-Equalizer (32 Hz – 16 kHz)
-                </h4>
-                <p className="text-[11px] text-[var(--sn-text-muted)]">
-                  Parametrische Oktavbänder mit Vorverstärker (Pre-Amp)
-                </p>
-              </div>
-              <Switch
-                checked={tenBandEq.enabled}
-                ariaLabel="10-Band Studio-Equalizer aktivieren"
-                label={tenBandEq.enabled ? 'Aktiv' : 'Aus'}
-                onChange={(checked) => {
-                  updateTenBandEq((prev) => ({
-                    ...prev,
-                    enabled: checked,
-                  }));
-                }}
-              />
-            </div>
-
-            {/* 10 Built-in EQ Preset Chips */}
-            <div
-              className="flex flex-wrap gap-1.5"
-              role="group"
-              aria-label="10-Band Equalizer Vorlagen"
-            >
-              {BUILT_IN_TEN_BAND_EQ_PRESETS.map((preset) => {
-                const isSelected =
-                  (preset.id === 'flat' &&
-                    !tenBandEq.enabled &&
-                    tenBandEq.bands.every((b) => Math.abs(b) < 0.05)) ||
-                  (tenBandEq.enabled &&
-                    Math.abs(tenBandEq.preampDb - preset.preampDb) < 0.1 &&
-                    preset.bands.every(
-                      (b, idx) =>
-                        Math.abs((tenBandEq.bands[idx] ?? 0) - b) < 0.1,
-                    ));
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    aria-pressed={isSelected}
-                    onClick={() => {
-                      applyTenBandPreset(preset.id);
-                    }}
-                    className={`sn-filter-pill ${
-                      isSelected ? 'sn-filter-pill--active' : ''
+      <AnimatePresence initial={false}>
+        {isStudioOpen ? (
+          <motion.div
+            key="studio"
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{
+              opacity: 0,
+              y: -6,
+              transition: { duration: MOTION.duration.fast },
+            }}
+            transition={{
+              duration: MOTION.duration.slow,
+              ease: MOTION.easeGlide,
+            }}
+            className="space-y-4 border-t border-[var(--sn-border-subtle)] pt-4"
+          >
+            {/* Profil-Kurve mit ziehbarem Effekt-Knoten */}
+            <div className="sn-eq-stage p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-2">
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      !isEffectBypassed &&
+                      (activePreset.presetId !== 'off' || tenBandEq.enabled)
+                        ? 'bg-brand shadow-[0_0_8px_var(--sn-accent)]'
+                        : 'bg-[var(--sn-text-muted)]'
                     }`}
-                  >
-                    {preset.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Pre-Amp Slider */}
-            <div className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] px-3.5 py-2.5 space-y-1">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-[var(--sn-text-primary)]">
-                  Vorverstärker (Pre-Amp)
-                </span>
-                <span className="sn-tabular font-semibold text-brand">
-                  {tenBandEq.preampDb > 0 ? '+' : ''}
-                  {tenBandEq.preampDb.toFixed(1)} dB
+                  />
+                  <span className="text-[11px] font-semibold text-[var(--sn-text-muted)]">
+                    Effekt-Knoten des Profils (Ziehen oder Pfeiltasten)
+                  </span>
+                </div>
+                <span className="rounded-full border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--sn-text-primary)] sn-tabular">
+                  {nodeInfo.hudText}
                 </span>
               </div>
-              <Slider
-                label="Equalizer Vorverstärker (Pre-Amp)"
-                value={tenBandEq.preampDb}
-                min={-12}
-                max={12}
-                step={0.5}
-                ariaValueText={`${tenBandEq.preampDb > 0 ? '+' : ''}${tenBandEq.preampDb.toFixed(1)} dB`}
-                onChange={(val) => {
-                  updateTenBandEq((prev) => ({
-                    ...prev,
-                    enabled: true,
-                    preampDb: clampNumberToRange(val, -12, 12, 0),
-                  }));
-                }}
-              />
-            </div>
 
-            {/* 10 Vertical Band Faders */}
-            <div
-              data-no-sheet-swipe="true"
-              className="grid grid-cols-5 sm:grid-cols-10 gap-2 pt-1"
-            >
-              {TEN_BAND_EQ_FREQUENCIES.map((freqHz, bandIdx) => {
-                const bandDb = tenBandEq.bands[bandIdx] ?? 0;
-                const freqLabel = formatEqBandFreqLabel(freqHz);
-                const bandPct = ((bandDb + 12) / 24) * 100;
-                return (
-                  <div
-                    key={freqHz}
-                    className="flex flex-col items-center gap-1.5 rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] py-2.5 px-1"
-                  >
-                    <span className="text-[10px] font-bold sn-tabular text-brand">
-                      {bandDb > 0 ? `+${bandDb.toFixed(1)}` : bandDb.toFixed(1)}
-                    </span>
-                    <div className="relative h-24 w-7 flex items-center justify-center">
-                      <input
-                        type="range"
-                        aria-label={`EQ-Band ${String(freqHz)} Hz`}
-                        aria-valuemin={-12}
-                        aria-valuemax={12}
-                        aria-valuenow={bandDb}
-                        aria-valuetext={`${String(freqHz)} Hz: ${bandDb > 0 ? '+' : ''}${bandDb.toFixed(1)} dB`}
-                        min={-12}
-                        max={12}
-                        step={0.5}
-                        value={bandDb}
-                        onChange={(e) => {
-                          const nextVal = clampNumberToRange(
-                            Number(e.target.value),
-                            -12,
-                            12,
-                            0,
-                          );
-                          updateTenBandEq((prev) => {
-                            const nextBands = [...prev.bands];
-                            nextBands[bandIdx] = nextVal;
-                            return {
-                              ...prev,
-                              enabled: true,
-                              bands: nextBands,
-                            };
-                          });
-                        }}
-                        style={
-                          {
-                            '--sn-slider-pct': `${String(bandPct)}%`,
-                          } as CSSProperties
-                        }
-                        className="sn-slider w-20 -rotate-90 cursor-pointer"
-                      />
-                    </div>
-                    <span className="text-[10px] font-semibold sn-tabular text-[var(--sn-text-muted)]">
-                      {freqLabel}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Individual Parameter Faders */}
-          {activeSpecs.length > 0 ? (
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-[var(--sn-text-muted)]">
-                  Feinregler für {activeTitle}
-                </span>
-                <span className="text-[11px] text-[var(--sn-text-muted)]">
-                  Direkt im Graphen ziehen oder präzise einstellen
-                </span>
-              </div>
-              <div className="grid gap-3.5 sm:grid-cols-2">
-                {activeSpecs.map((spec) => {
-                  const rawVal =
-                    activePreset.parameters[spec.key] ?? spec.defaultValue;
-                  const localizedLabel = getLocalizedPresetParameterLabel(
-                    spec.key,
-                    spec.label,
-                  );
-                  const formattedVal = formatPresetParameterValue(
-                    spec.unit,
-                    rawVal,
-                    spec.key,
-                  );
-                  return (
-                    <div
-                      key={`${activePreset.presetId}-${spec.key}`}
-                      className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] px-3 py-2 space-y-1"
+              <div className="relative w-full h-36">
+                <svg
+                  ref={eqStageRef}
+                  data-no-sheet-swipe="true"
+                  viewBox="0 0 420 156"
+                  preserveAspectRatio="none"
+                  tabIndex={0}
+                  role="application"
+                  aria-label={`Interaktive EQ-Frequenzkurve (${nodeInfo.xLabel} / ${nodeInfo.yLabel}) — mit Pfeiltasten oder Maus anpassen`}
+                  className="relative z-10 w-full h-full select-none touch-none cursor-crosshair focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-focus-ring)] rounded-lg"
+                  onKeyDown={handleEqKeyDown}
+                  onPointerDown={(e) => {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    setIsDraggingEqNode(true);
+                    applyPointer(e.clientX, e.clientY);
+                  }}
+                  onPointerMove={(e) => {
+                    if (!isDraggingEqNode) return;
+                    applyPointer(e.clientX, e.clientY);
+                  }}
+                  onPointerUp={(e) => {
+                    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                      e.currentTarget.releasePointerCapture(e.pointerId);
+                    }
+                    setIsDraggingEqNode(false);
+                    setDragPointerNorm(null);
+                  }}
+                  onPointerCancel={() => {
+                    setIsDraggingEqNode(false);
+                    setDragPointerNorm(null);
+                  }}
+                >
+                  <defs>
+                    <linearGradient
+                      id={`snEqFillGrad-${eqGradientId}`}
+                      x1="0"
+                      y1="0"
+                      x2="0"
+                      y2="1"
                     >
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-medium text-[var(--sn-text-primary)] truncate">
-                          {localizedLabel}
-                        </span>
-                        <span className="sn-tabular font-semibold text-brand shrink-0">
-                          {formattedVal}
-                        </span>
-                      </div>
-                      <Slider
-                        label={localizedLabel}
-                        value={rawVal}
-                        min={spec.min}
-                        max={spec.max}
-                        step={spec.step}
-                        ariaValueText={`${localizedLabel}: ${formattedVal}`}
-                        onChange={(val) => {
-                          onUpdatePresetParameter(spec.key, val);
-                        }}
+                      <stop
+                        offset="0%"
+                        stopColor="var(--sn-accent)"
+                        stopOpacity="0.34"
                       />
-                    </div>
-                  );
-                })}
+                      <stop
+                        offset="50%"
+                        stopColor="var(--sn-accent)"
+                        stopOpacity="0.06"
+                      />
+                      <stop
+                        offset="100%"
+                        stopColor="var(--sn-text-secondary)"
+                        stopOpacity="0.16"
+                      />
+                    </linearGradient>
+                  </defs>
+
+                  <line
+                    x1={padX}
+                    y1={padY}
+                    x2={padX + plotW}
+                    y2={padY}
+                    stroke="var(--sn-border-subtle)"
+                    strokeDasharray="3 3"
+                  />
+                  <line
+                    x1={padX}
+                    y1={zeroY}
+                    x2={padX + plotW}
+                    y2={zeroY}
+                    stroke="var(--sn-border-strong)"
+                  />
+                  <line
+                    x1={padX}
+                    y1={padY + plotH}
+                    x2={padX + plotW}
+                    y2={padY + plotH}
+                    stroke="var(--sn-border-subtle)"
+                    strokeDasharray="3 3"
+                  />
+
+                  {[0, 0.233, 0.566, 0.9, 1].map((nx) => {
+                    const gx = Number((padX + nx * plotW).toFixed(1));
+                    return (
+                      <line
+                        key={nx}
+                        x1={gx}
+                        y1={padY}
+                        x2={gx}
+                        y2={padY + plotH}
+                        stroke="var(--sn-border-subtle)"
+                      />
+                    );
+                  })}
+
+                  <path
+                    d={areaPath}
+                    fill={`url(#snEqFillGrad-${eqGradientId})`}
+                  />
+                  <path
+                    d={linePath}
+                    fill="none"
+                    stroke="var(--sn-accent)"
+                    strokeWidth="2.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+
+                  <line
+                    x1={nodeX}
+                    y1={padY}
+                    x2={nodeX}
+                    y2={padY + plotH}
+                    stroke="var(--sn-accent)"
+                    strokeOpacity="0.32"
+                    strokeDasharray="2 2"
+                  />
+                  <g className="sn-eq-node">
+                    <circle
+                      cx={nodeX}
+                      cy={nodeY}
+                      r={isDraggingEqNode ? 13 : 10}
+                      fill="var(--sn-accent-soft)"
+                    />
+                    <circle
+                      cx={nodeX}
+                      cy={nodeY}
+                      r={6}
+                      fill="var(--sn-accent)"
+                      stroke="var(--sn-bg-canvas)"
+                      strokeWidth="2"
+                    />
+                  </g>
+
+                  <text
+                    x={padX}
+                    y={151}
+                    fill="var(--sn-text-muted)"
+                    fontSize="9"
+                  >
+                    20 Hz
+                  </text>
+                  <text
+                    x={padX + plotW * 0.233 - 12}
+                    y={151}
+                    fill="var(--sn-text-muted)"
+                    fontSize="9"
+                  >
+                    100 Hz
+                  </text>
+                  <text
+                    x={padX + plotW * 0.566 - 10}
+                    y={151}
+                    fill="var(--sn-text-muted)"
+                    fontSize="9"
+                  >
+                    1 kHz
+                  </text>
+                  <text
+                    x={padX + plotW * 0.9 - 14}
+                    y={151}
+                    fill="var(--sn-text-muted)"
+                    fontSize="9"
+                  >
+                    10 kHz
+                  </text>
+                  <text
+                    x={padX + plotW - 24}
+                    y={151}
+                    fill="var(--sn-text-muted)"
+                    fontSize="9"
+                  >
+                    20 kHz
+                  </text>
+                </svg>
+              </div>
+
+              <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-1.5 border-t border-[var(--sn-border-subtle)] pt-2.5">
+                <div className="rounded-lg bg-[var(--sn-bg-surface)] px-2.5 py-1.5">
+                  <p className="text-[10px] text-[var(--sn-text-muted)]">
+                    Tempo / Pitch
+                  </p>
+                  <p className="text-xs font-bold text-[var(--sn-text-primary)] sn-tabular">
+                    {String(Number(resolvedEffectSpec.playbackRate.toFixed(2)))}
+                    × {resolvedEffectSpec.preservesPitch ? 'Stabil' : 'Band'}
+                  </p>
+                </div>
+                <div className="rounded-lg bg-[var(--sn-bg-surface)] px-2.5 py-1.5">
+                  <p className="text-[10px] text-[var(--sn-text-muted)]">
+                    Bass / Tiefpass
+                  </p>
+                  <p className="text-xs font-bold text-[var(--sn-text-primary)] sn-tabular">
+                    {resolvedEffectSpec.lowShelfGainDb >= 0
+                      ? `+${String(Number(resolvedEffectSpec.lowShelfGainDb.toFixed(1)))}`
+                      : String(
+                          Number(resolvedEffectSpec.lowShelfGainDb.toFixed(1)),
+                        )}{' '}
+                    dB ·{' '}
+                    {resolvedEffectSpec.lowpassHz >= 1000
+                      ? `${String(Number((resolvedEffectSpec.lowpassHz / 1000).toFixed(1)))} kHz`
+                      : `${String(Math.round(resolvedEffectSpec.lowpassHz))} Hz`}
+                  </p>
+                </div>
+                <div className="rounded-lg bg-[var(--sn-bg-surface)] px-2.5 py-1.5">
+                  <p className="text-[10px] text-[var(--sn-text-muted)]">
+                    Raumhall
+                  </p>
+                  <p className="text-xs font-bold text-[var(--sn-text-primary)] sn-tabular">
+                    {String(Math.round(resolvedEffectSpec.reverbWetMix * 100))}%
+                    Mix ·{' '}
+                    {String(
+                      Number(resolvedEffectSpec.reverbDecaySec.toFixed(1)),
+                    )}
+                    s
+                  </p>
+                </div>
+                <div className="rounded-lg bg-[var(--sn-bg-surface)] px-2.5 py-1.5">
+                  <p className="text-[10px] text-[var(--sn-text-muted)]">
+                    Stereo / Orbit
+                  </p>
+                  <p className="text-xs font-bold text-[var(--sn-text-primary)] sn-tabular">
+                    {resolvedEffectSpec.panDepth > 0
+                      ? `${String(Math.round(resolvedEffectSpec.panDepth * 100))}% 8D`
+                      : `${String(Math.round(resolvedEffectSpec.stereoWidth * 100))}% Weite`}
+                  </p>
+                </div>
               </div>
             </div>
-          ) : (
-            <div className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] p-4 text-center space-y-2">
-              <p className="text-sm font-semibold text-[var(--sn-text-primary)]">
-                Neutraler Studio-Modus aktiv
-              </p>
-              <p className="text-xs text-[var(--sn-text-muted)]">
-                Ziehe den Punkt in der Frequenzkurve oder wähle ein Klangprofil,
-                um Einzelregler freizuschalten.
-              </p>
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  onSelectBuiltInPreset('bass-boost');
-                }}
-              >
-                <WaveIcon className="w-4 h-4" />
-                <span>Bass-Boost aktivieren</span>
-              </Button>
-            </div>
-          )}
 
-          {/* Custom Presets Management */}
-          <div className="space-y-3 border-t border-[var(--sn-border-subtle)] pt-3.5">
-            <div className="flex flex-wrap items-end gap-2">
-              <div className="min-w-[180px] flex-1">
-                <Input
-                  label="Eigenes Klangprofil sichern"
-                  placeholder={`z. B. Mein ${localizedActiveMeta.shortLabel}`}
-                  value={customNameInput}
-                  onChange={(e) => {
-                    setCustomNameInput(e.target.value);
+            {/* 10-Band Equalizer (32 Hz – 16 kHz) + Pre-Amp + 10 Built-In EQ Presets */}
+            <div className="rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] p-4 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-xs font-bold text-[var(--sn-text-primary)]">
+                    10-Band Studio-Equalizer (32 Hz – 16 kHz)
+                  </h4>
+                  <p className="text-[11px] text-[var(--sn-text-muted)]">
+                    Parametrische Oktavbänder mit Vorverstärker (Pre-Amp)
+                  </p>
+                </div>
+                <Switch
+                  checked={tenBandEq.enabled}
+                  ariaLabel="10-Band Studio-Equalizer aktivieren"
+                  label={tenBandEq.enabled ? 'Aktiv' : 'Aus'}
+                  onChange={(checked) => {
+                    updateTenBandEq((prev) => ({
+                      ...prev,
+                      enabled: checked,
+                    }));
                   }}
                 />
               </div>
-              <Button
-                variant="secondary"
-                disabled={isSavingCustom}
-                onClick={() => {
-                  setIsSavingCustom(true);
-                  const fallback = `${localizedActiveMeta.name} (Eigenes)`;
-                  void onCreateCustomPreset(
-                    customNameInput.trim() || fallback,
-                  ).finally(() => {
-                    setIsSavingCustom(false);
-                    setCustomNameInput('');
-                  });
-                }}
-              >
-                {isSavingCustom ? 'Speichere…' : 'Profil sichern'}
-              </Button>
-            </div>
 
-            {customPresets.length > 0 ? (
-              <div className="flex flex-wrap gap-2">
-                {customPresets.map((item) => {
-                  const isSelected = activeCustomPresetId === item.id;
-                  const isEditing = editingCustomId === item.id;
-                  return isEditing ? (
-                    <div
-                      key={item.id}
-                      className="flex w-full flex-wrap items-end gap-2 pt-1"
-                    >
-                      <div className="flex-1 min-w-[180px]">
-                        <Input
-                          label="Profil umbenennen"
-                          value={editingCustomName}
-                          onChange={(e) => {
-                            setEditingCustomName(e.target.value);
-                          }}
-                        />
-                      </div>
-                      <Button
-                        variant="primary"
-                        onClick={() => {
-                          const trimmed = editingCustomName.trim();
-                          if (!trimmed) return;
-                          void onUpdateCustomPreset(item.id, trimmed).then(
-                            () => {
-                              setEditingCustomId(null);
-                              setEditingCustomName('');
-                            },
-                          );
-                        }}
-                      >
-                        Speichern
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        onClick={() => {
-                          setEditingCustomId(null);
-                          setEditingCustomName('');
-                        }}
-                      >
-                        Abbrechen
-                      </Button>
-                    </div>
-                  ) : (
-                    <div
-                      key={item.id}
-                      className={`inline-flex items-center gap-1 rounded-full border pl-3 pr-1 py-0.5 text-xs ${
-                        isSelected
-                          ? 'border-brand bg-brand/15'
-                          : 'border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)]'
+              {/* 10 Built-in EQ Preset Chips */}
+              <div
+                className="flex flex-wrap gap-1.5"
+                role="group"
+                aria-label="10-Band Equalizer Vorlagen"
+              >
+                {BUILT_IN_TEN_BAND_EQ_PRESETS.map((preset) => {
+                  const isSelected =
+                    (preset.id === 'flat' &&
+                      !tenBandEq.enabled &&
+                      tenBandEq.bands.every((b) => Math.abs(b) < 0.05)) ||
+                    (tenBandEq.enabled &&
+                      Math.abs(tenBandEq.preampDb - preset.preampDb) < 0.1 &&
+                      preset.bands.every(
+                        (b, idx) =>
+                          Math.abs((tenBandEq.bands[idx] ?? 0) - b) < 0.1,
+                      ));
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      aria-pressed={isSelected}
+                      onClick={() => {
+                        applyTenBandPreset(preset.id);
+                      }}
+                      className={`sn-filter-pill ${
+                        isSelected ? 'sn-filter-pill--active' : ''
                       }`}
                     >
-                      <button
-                        type="button"
-                        aria-pressed={isSelected}
-                        onClick={() => {
-                          onSelectCustomPreset(item);
-                        }}
-                        className={`font-semibold cursor-pointer px-1 ${
-                          isSelected
-                            ? 'text-brand'
-                            : 'text-[var(--sn-text-primary)]'
-                        }`}
-                      >
-                        {item.name}
-                      </button>
-                      <IconButton
-                        label={`Klangprofil ${item.name} umbenennen`}
-                        onClick={() => {
-                          setEditingCustomId(item.id);
-                          setEditingCustomName(item.name);
-                        }}
-                      >
-                        <EditIcon className="w-3.5 h-3.5" />
-                      </IconButton>
-                      <IconButton
-                        label={`Klangprofil ${item.name} löschen`}
-                        onClick={() => {
-                          setPresetToDelete(item);
-                        }}
-                      >
-                        <TrashIcon className="w-3.5 h-3.5" />
-                      </IconButton>
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Pre-Amp Slider */}
+              <div className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] px-3.5 py-2.5 space-y-1">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-[var(--sn-text-primary)]">
+                    Vorverstärker (Pre-Amp)
+                  </span>
+                  <span className="sn-tabular font-semibold text-brand">
+                    {tenBandEq.preampDb > 0 ? '+' : ''}
+                    {tenBandEq.preampDb.toFixed(1)} dB
+                  </span>
+                </div>
+                <Slider
+                  label="Equalizer Vorverstärker (Pre-Amp)"
+                  value={tenBandEq.preampDb}
+                  min={-12}
+                  max={12}
+                  step={0.5}
+                  ariaValueText={`${tenBandEq.preampDb > 0 ? '+' : ''}${tenBandEq.preampDb.toFixed(1)} dB`}
+                  onChange={(val) => {
+                    updateTenBandEq((prev) => ({
+                      ...prev,
+                      enabled: true,
+                      preampDb: clampNumberToRange(val, -12, 12, 0),
+                    }));
+                  }}
+                />
+              </div>
+
+              {/* 10 Vertical Band Faders */}
+              <div
+                data-no-sheet-swipe="true"
+                className="grid grid-cols-5 sm:grid-cols-10 gap-2 pt-1"
+              >
+                {TEN_BAND_EQ_FREQUENCIES.map((freqHz, bandIdx) => {
+                  const bandDb = tenBandEq.bands[bandIdx] ?? 0;
+                  const freqLabel = formatEqBandFreqLabel(freqHz);
+                  const bandPct = ((bandDb + 12) / 24) * 100;
+                  return (
+                    <div
+                      key={freqHz}
+                      className="flex flex-col items-center gap-1.5 rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] py-2.5 px-1"
+                    >
+                      <span className="text-[10px] font-bold sn-tabular text-brand">
+                        {bandDb > 0
+                          ? `+${bandDb.toFixed(1)}`
+                          : bandDb.toFixed(1)}
+                      </span>
+                      <div className="relative h-24 w-7 flex items-center justify-center">
+                        <input
+                          type="range"
+                          aria-label={`EQ-Band ${String(freqHz)} Hz`}
+                          aria-valuemin={-12}
+                          aria-valuemax={12}
+                          aria-valuenow={bandDb}
+                          aria-valuetext={`${String(freqHz)} Hz: ${bandDb > 0 ? '+' : ''}${bandDb.toFixed(1)} dB`}
+                          min={-12}
+                          max={12}
+                          step={0.5}
+                          value={bandDb}
+                          onChange={(e) => {
+                            const nextVal = clampNumberToRange(
+                              Number(e.target.value),
+                              -12,
+                              12,
+                              0,
+                            );
+                            updateTenBandEq((prev) => {
+                              const nextBands = [...prev.bands];
+                              nextBands[bandIdx] = nextVal;
+                              return {
+                                ...prev,
+                                enabled: true,
+                                bands: nextBands,
+                              };
+                            });
+                          }}
+                          style={
+                            {
+                              '--sn-slider-pct': `${String(bandPct)}%`,
+                            } as CSSProperties
+                          }
+                          className="sn-slider w-20 -rotate-90 cursor-pointer"
+                        />
+                      </div>
+                      <span className="text-[10px] font-semibold sn-tabular text-[var(--sn-text-muted)]">
+                        {freqLabel}
+                      </span>
                     </div>
                   );
                 })}
               </div>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
+            </div>
+
+            {/* Individual Parameter Faders */}
+            {activeSpecs.length > 0 ? (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[var(--sn-text-muted)]">
+                    Feinregler für {activeTitle}
+                  </span>
+                  <span className="text-[11px] text-[var(--sn-text-muted)]">
+                    Direkt im Graphen ziehen oder präzise einstellen
+                  </span>
+                </div>
+                <div className="grid gap-3.5 sm:grid-cols-2">
+                  {activeSpecs.map((spec) => {
+                    const rawVal =
+                      activePreset.parameters[spec.key] ?? spec.defaultValue;
+                    const localizedLabel = getLocalizedPresetParameterLabel(
+                      spec.key,
+                      spec.label,
+                    );
+                    const formattedVal = formatPresetParameterValue(
+                      spec.unit,
+                      rawVal,
+                      spec.key,
+                    );
+                    return (
+                      <div
+                        key={`${activePreset.presetId}-${spec.key}`}
+                        className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] px-3 py-2 space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-medium text-[var(--sn-text-primary)] truncate">
+                            {localizedLabel}
+                          </span>
+                          <span className="sn-tabular font-semibold text-brand shrink-0">
+                            {formattedVal}
+                          </span>
+                        </div>
+                        <Slider
+                          label={localizedLabel}
+                          value={rawVal}
+                          min={spec.min}
+                          max={spec.max}
+                          step={spec.step}
+                          ariaValueText={`${localizedLabel}: ${formattedVal}`}
+                          onChange={(val) => {
+                            onUpdatePresetParameter(spec.key, val);
+                          }}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] p-4 text-center space-y-2">
+                <p className="text-sm font-semibold text-[var(--sn-text-primary)]">
+                  Neutraler Studio-Modus aktiv
+                </p>
+                <p className="text-xs text-[var(--sn-text-muted)]">
+                  Ziehe den Punkt in der Frequenzkurve oder wähle ein
+                  Klangprofil, um Einzelregler freizuschalten.
+                </p>
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    onSelectBuiltInPreset('bass-boost');
+                  }}
+                >
+                  <WaveIcon className="w-4 h-4" />
+                  <span>Bass-Boost aktivieren</span>
+                </Button>
+              </div>
+            )}
+
+            {/* Custom Presets Management */}
+            <div className="space-y-3 border-t border-[var(--sn-border-subtle)] pt-3.5">
+              <div className="flex flex-wrap items-end gap-2">
+                <div className="min-w-[180px] flex-1">
+                  <Input
+                    label="Eigenes Klangprofil sichern"
+                    placeholder={`z. B. Mein ${localizedActiveMeta.shortLabel}`}
+                    value={customNameInput}
+                    onChange={(e) => {
+                      setCustomNameInput(e.target.value);
+                    }}
+                  />
+                </div>
+                <Button
+                  variant="secondary"
+                  disabled={isSavingCustom}
+                  onClick={() => {
+                    setIsSavingCustom(true);
+                    const fallback = `${localizedActiveMeta.name} (Eigenes)`;
+                    void onCreateCustomPreset(
+                      customNameInput.trim() || fallback,
+                    ).finally(() => {
+                      setIsSavingCustom(false);
+                      setCustomNameInput('');
+                    });
+                  }}
+                >
+                  {isSavingCustom ? 'Speichere…' : 'Profil sichern'}
+                </Button>
+              </div>
+
+              {customPresets.length > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {customPresets.map((item) => {
+                    const isSelected = activeCustomPresetId === item.id;
+                    const isEditing = editingCustomId === item.id;
+                    return isEditing ? (
+                      <div
+                        key={item.id}
+                        className="flex w-full flex-wrap items-end gap-2 pt-1"
+                      >
+                        <div className="flex-1 min-w-[180px]">
+                          <Input
+                            label="Profil umbenennen"
+                            value={editingCustomName}
+                            onChange={(e) => {
+                              setEditingCustomName(e.target.value);
+                            }}
+                          />
+                        </div>
+                        <Button
+                          variant="primary"
+                          onClick={() => {
+                            const trimmed = editingCustomName.trim();
+                            if (!trimmed) return;
+                            void onUpdateCustomPreset(item.id, trimmed).then(
+                              () => {
+                                setEditingCustomId(null);
+                                setEditingCustomName('');
+                              },
+                            );
+                          }}
+                        >
+                          Speichern
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          onClick={() => {
+                            setEditingCustomId(null);
+                            setEditingCustomName('');
+                          }}
+                        >
+                          Abbrechen
+                        </Button>
+                      </div>
+                    ) : (
+                      <div
+                        key={item.id}
+                        className={`inline-flex items-center gap-1 rounded-full border pl-3 pr-1 py-0.5 text-xs ${
+                          isSelected
+                            ? 'border-brand bg-brand/15'
+                            : 'border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          aria-pressed={isSelected}
+                          onClick={() => {
+                            onSelectCustomPreset(item);
+                          }}
+                          className={`font-semibold cursor-pointer px-1 ${
+                            isSelected
+                              ? 'text-brand'
+                              : 'text-[var(--sn-text-primary)]'
+                          }`}
+                        >
+                          {item.name}
+                        </button>
+                        <IconButton
+                          label={`Klangprofil ${item.name} umbenennen`}
+                          onClick={() => {
+                            setEditingCustomId(item.id);
+                            setEditingCustomName(item.name);
+                          }}
+                        >
+                          <EditIcon className="w-3.5 h-3.5" />
+                        </IconButton>
+                        <IconButton
+                          label={`Klangprofil ${item.name} löschen`}
+                          onClick={() => {
+                            setPresetToDelete(item);
+                          }}
+                        >
+                          <TrashIcon className="w-3.5 h-3.5" />
+                        </IconButton>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
 
       <ConfirmDialog
         open={Boolean(presetToDelete)}

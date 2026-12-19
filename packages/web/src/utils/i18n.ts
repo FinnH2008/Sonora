@@ -12,8 +12,8 @@ export interface LocalizedAudioPresetMeta {
 
 const PRESET_META_DE: Record<BuiltInAudioPresetId, LocalizedAudioPresetMeta> = {
   off: {
-    name: 'Direkt Studio (Aus)',
-    shortLabel: 'Aus',
+    name: 'Original',
+    shortLabel: 'Original',
     description:
       'Unverfälschtes Studiosignal mit ReplayGain-Lautstärkeabgleich und Limiter-Schutz.',
     subtitle: 'Bit-Perfect Studio-Signal',

@@ -27,6 +27,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Gerichtete Seitenwechsel (Detail öffnen von rechts, zurück nach rechts hinaus) und ein Cover-Flug (FLIP) vom Albumraster bzw. Mini-Player zum großen Cover; im Vollbildplayer gleiten die Bedienelemente hinterher.
   - Karten und Listenzeilen erscheinen beim Laden gestaffelt (nur erster Bildschirm), Play/Pause-Morph, nachfederndes Herz, Druckgefühl auf Icon-Buttons, Chips und Covern, federnde Dialoge/Menüs, Toasts von oben, Bottom-Sheet von unten.
 
+- **Klang & EQ neu gestaltet (`@sonora/web`)**:
+  - Neue Klangbühne (`EqCurveStage`) oben im Tab: Live-Spektrum der laufenden Musik, darüber die Gesamtkurve aus Klangprofil und 10-Band-EQ, die bei jedem Wechsel federnd in die neue Form gleitet, mit zehn ziehbaren (und per Tastatur bedienbaren) EQ-Punkten.
+  - Klangprofile als kompakte Kacheln mit Mini-Kurve und vollem Kurznamen („Slowed + Hall“, „Original“) statt abgeschnittener Titel, Etiketten und Kategorie-Filter; gleitende Auswahlmarkierung, weich umblendende Beschreibung, „Stärke“ nur bei aktivem Effekt.
+  - Ruhigerer Kopf (A/B, Zurücksetzen), Studio-EQ klappt animiert auf; das doppelte Spektrum im Studio-Bereich entfällt.
+
 ### Removed
 
 - **Veraltete interaktive Demo (`docs/demo/index.html`)**: zeigte noch die alte Oberfläche samt Herstellerdesigns; README-Screenshots wurden mit der neuen Oberfläche neu aufgenommen.

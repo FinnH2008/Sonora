@@ -540,7 +540,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
       translateMusicalKeyDe,
     } = await import('../utils/i18n.js');
 
-    expect(getLocalizedAudioPresetMeta('off').name).toBe('Direkt Studio (Aus)');
+    expect(getLocalizedAudioPresetMeta('off').name).toBe('Original');
     expect(getLocalizedAudioPresetMeta('lofi').name).toBe('Lo-Fi Kassette');
     expect(
       getLocalizedPresetParameterLabel('playbackRate', 'Playback Speed'),

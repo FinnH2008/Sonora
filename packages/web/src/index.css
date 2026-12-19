@@ -1296,6 +1296,148 @@ input[type='range'].sn-range::-moz-range-thumb {
   transform: scale(1.18);
 }
 
+/* Klangbühne (Klang & EQ): Live-Spektrum + Gesamtkurve */
+.sn-eq-curve-stage {
+  background-color: var(--sn-bg-canvas);
+  border: 1px solid var(--sn-border-strong);
+  touch-action: none;
+  user-select: none;
+}
+
+.sn-eq-curve-stage--bypassed .sn-eq-curve-line {
+  stroke: var(--sn-text-muted);
+}
+
+.sn-eq-curve-stage--bypassed .sn-eq-curve-area {
+  opacity: 0.35;
+}
+
+.sn-eq-grid {
+  stroke: var(--sn-border-subtle);
+  stroke-dasharray: 2 4;
+}
+
+.sn-eq-grid-zero {
+  stroke: var(--sn-border-strong);
+}
+
+.sn-eq-axis-label {
+  fill: var(--sn-text-muted);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sn-eq-curve-line {
+  fill: none;
+  stroke: var(--sn-accent);
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: stroke var(--sn-duration-normal) var(--sn-ease-out);
+}
+
+.sn-eq-curve-area {
+  fill: var(--sn-accent);
+  opacity: 0.12;
+  transition: opacity var(--sn-duration-normal) var(--sn-ease-out);
+}
+
+.sn-eq-handle {
+  cursor: ns-resize;
+  outline: none;
+}
+
+.sn-eq-handle-hit {
+  fill: transparent;
+}
+
+.sn-eq-handle-ring {
+  fill: var(--sn-bg-canvas);
+  stroke: var(--sn-text-muted);
+  stroke-width: 1.5;
+  transition:
+    r 260ms var(--sn-ease-spring),
+    stroke var(--sn-duration-fast) var(--sn-ease-out);
+}
+
+.sn-eq-handle-dot {
+  fill: var(--sn-text-muted);
+  transition: fill var(--sn-duration-fast) var(--sn-ease-out);
+}
+
+.sn-eq-handle--set .sn-eq-handle-ring,
+.sn-eq-handle--active .sn-eq-handle-ring,
+.sn-eq-handle:focus-visible .sn-eq-handle-ring {
+  stroke: var(--sn-accent);
+}
+
+.sn-eq-handle--set .sn-eq-handle-dot,
+.sn-eq-handle--active .sn-eq-handle-dot,
+.sn-eq-handle:focus-visible .sn-eq-handle-dot {
+  fill: var(--sn-accent);
+}
+
+.sn-eq-handle:focus-visible .sn-eq-handle-ring {
+  stroke-width: 2.5;
+}
+
+.sn-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background-color: var(--sn-text-muted);
+}
+
+.sn-live-dot--on {
+  background-color: var(--sn-accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sn-live-dot--on {
+    animation: snTischradioPulse 1.6s ease-in-out infinite;
+  }
+}
+
+/* Klangprofile: Kachel, gleitende Markierung, Mini-Kurve */
+.sn-profile-tile {
+  min-height: 3.75rem;
+  border: 1px solid var(--sn-border-subtle);
+  background-color: var(--sn-bg-surface);
+  transition:
+    color var(--sn-duration-fast) var(--sn-ease-out),
+    border-color var(--sn-duration-fast) var(--sn-ease-out);
+}
+
+.sn-profile-tile[aria-pressed='true'] {
+  border-color: transparent;
+}
+
+.sn-profile-marker {
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border-radius: inherit;
+  border: 1px solid var(--sn-accent);
+  background-color: color-mix(in srgb, var(--sn-accent) 12%, transparent);
+}
+
+.sn-profile-thumb path {
+  fill: none;
+  stroke: var(--sn-text-muted);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: stroke var(--sn-duration-fast) var(--sn-ease-out);
+}
+
+.sn-profile-thumb--on path {
+  stroke: var(--sn-accent);
+}
+
+.sn-profile-thumb-zero {
+  stroke: var(--sn-border-subtle);
+}
+
 /* iOS zoomt bei Eingabefeldern unter 16px automatisch hinein. Bewusst außerhalb
    der Layer, damit Utility-Klassen wie text-sm das nicht überschreiben. */
 @media (pointer: coarse) {
