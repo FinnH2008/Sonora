@@ -11,9 +11,16 @@ import {
   MusicalKeySchema,
   type MusicalScale,
   type TrackAudioFeatures,
+  type TrackMixPoints,
   ValidationError,
 } from '@sonora/core';
 import type { SonoraRepositories } from '@sonora/db';
+import {
+  computeMixPoints,
+  MIX_POINTS_VERSION,
+  MIX_TAIL_SECONDS,
+  NEUTRAL_MIX_POINTS,
+} from './mix-points.js';
 
 export interface AudioFeatureTagHints {
   bpm?: number | string | null | undefined;
@@ -37,6 +44,8 @@ export interface ExtractedAudioFeatures {
   isUpsampledSuspect?: boolean | undefined;
   embedding: number[];
   waveformPeaks: number[];
+  /** Automix transition points (measured from the first and last seconds). */
+  mix?: TrackMixPoints | undefined;
 }
 
 const MAX_HANN_WINDOW_LEN = 4096;
@@ -893,6 +902,91 @@ function runBoundedSubprocess(
  * Decodes an audio file on disk to 16 kHz mono 16-bit PCM using ffmpeg (shell: false)
  * and extracts audio features.
  */
+const MIX_SAMPLE_RATE = 16000;
+const MIX_HEAD_SECONDS = 30;
+
+async function decodeMonoPcm(
+  filePath: string,
+  options: {
+    seconds: number;
+    fromEnd: boolean;
+    sampleRate: number;
+    signal?: AbortSignal | undefined;
+    onChildSpawn?: ((child: ChildProcess) => void) | undefined;
+  },
+): Promise<Float32Array> {
+  const pcm = await runBoundedSubprocess({
+    command: 'ffmpeg',
+    args: [
+      '-v',
+      'error',
+      ...(options.fromEnd
+        ? ['-sseof', `-${String(options.seconds)}`]
+        : ['-t', String(options.seconds)]),
+      '-i',
+      filePath,
+      '-vn',
+      '-ac',
+      '1',
+      '-ar',
+      String(options.sampleRate),
+      '-f',
+      's16le',
+      'pipe:1',
+    ],
+    label: options.fromEnd
+      ? 'ffmpeg mix tail decode'
+      : 'ffmpeg mix head decode',
+    maxStdoutBytes: options.seconds * options.sampleRate * 2 + 65536,
+    ...(options.signal ? { signal: options.signal } : {}),
+    ...(options.onChildSpawn ? { onChildSpawn: options.onChildSpawn } : {}),
+  });
+  const count = Math.floor(pcm.length / 2);
+  const samples = new Float32Array(count);
+  for (let i = 0; i < count; i += 1) {
+    samples[i] = pcm.readInt16LE(i * 2) / 32768;
+  }
+  return samples;
+}
+
+/**
+ * Measures Automix transition points. Best-effort: a file ffmpeg cannot seek
+ * from the end still gets neutral points, so it is not re-measured forever.
+ */
+async function measureMixPoints(
+  filePath: string,
+  bpm: number | null,
+  options: {
+    signal?: AbortSignal | undefined;
+    onChildSpawn?: ((child: ChildProcess) => void) | undefined;
+  },
+  head?: { samples: Float32Array; sampleRate: number },
+): Promise<TrackMixPoints> {
+  try {
+    const sampleRate = head?.sampleRate ?? MIX_SAMPLE_RATE;
+    const headSamples =
+      head?.samples ??
+      (await decodeMonoPcm(filePath, {
+        seconds: MIX_HEAD_SECONDS,
+        fromEnd: false,
+        sampleRate,
+        signal: options.signal,
+        onChildSpawn: options.onChildSpawn,
+      }));
+    const tailSamples = await decodeMonoPcm(filePath, {
+      seconds: MIX_TAIL_SECONDS,
+      fromEnd: true,
+      sampleRate,
+      signal: options.signal,
+      onChildSpawn: options.onChildSpawn,
+    });
+    return computeMixPoints(headSamples, tailSamples, sampleRate, bpm);
+  } catch (err) {
+    if (options.signal?.aborted) throw err;
+    return NEUTRAL_MIX_POINTS;
+  }
+}
+
 export async function decodeAndExtractAudioFeatures(
   filePath: string,
   options: {
@@ -991,8 +1085,10 @@ export async function decodeAndExtractAudioFeatures(
           0.5,
         ]);
 
+        const mix = await measureMixPoints(filePath, bpm, options);
         return {
           analyzerBackend: 'essentia-cli',
+          mix,
           bpm: Number(bpm.toFixed(1)),
           musicalKey,
           musicalScale,
@@ -1063,6 +1159,10 @@ export async function decodeAndExtractAudioFeatures(
     targetSampleRate,
     options.hints,
   );
+  features.mix = await measureMixPoints(filePath, features.bpm, options, {
+    samples: floatSamples,
+    sampleRate: targetSampleRate,
+  });
 
   const ext = path.extname(filePath).toLowerCase();
   if (LOSSLESS_SPECTRAL_EXTENSIONS.has(ext) && !options.signal?.aborted) {
@@ -1350,6 +1450,8 @@ export class BackgroundAnalysisManager {
         spectralCutoffHz: extracted.spectralCutoffHz ?? null,
         isUpsampledSuspect: extracted.isUpsampledSuspect ?? false,
         embedding: extracted.embedding,
+        mix: extracted.mix ?? NEUTRAL_MIX_POINTS,
+        mixVersion: MIX_POINTS_VERSION,
         errorMessage: null,
       });
     } catch (err) {
@@ -1398,8 +1500,10 @@ export class BackgroundAnalysisManager {
     let processedCount = 0;
 
     while (!this.paused && !signal.aborted) {
-      const pendingBatch =
-        this.repos.audioFeatures.listTracksNeedingAnalysis(25);
+      const pendingBatch = this.repos.audioFeatures.listTracksNeedingAnalysis(
+        25,
+        MIX_POINTS_VERSION,
+      );
       if (pendingBatch.length === 0) {
         break;
       }

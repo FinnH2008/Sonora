@@ -340,6 +340,24 @@ export type AudioFeatureAnalysisStatus = z.infer<
   typeof AudioFeatureAnalysisStatusSchema
 >;
 
+/**
+ * Transition points for DJ-style Automix. Tail times count back from the end of
+ * the file (`outroLeadSec` = outro starts this many seconds before the end).
+ */
+export const TrackMixPointsSchema = z.object({
+  /** Music starts here (leading silence skipped). */
+  introSec: z.number().min(0),
+  /** The outro (falling level) starts this many seconds before the file end. */
+  outroLeadSec: z.number().min(0),
+  /** Audible music ends this many seconds before the file end (trailing silence). */
+  endLeadSec: z.number().min(0),
+  /** First beat at or after the intro, from the file start; null without a clear pulse. */
+  firstBeatSec: z.number().min(0).nullable(),
+  /** A beat near the end, in seconds before the file end; null without a clear pulse. */
+  tailBeatLeadSec: z.number().min(0).nullable(),
+});
+export type TrackMixPoints = z.infer<typeof TrackMixPointsSchema>;
+
 export const TrackAudioFeaturesSchema = z.object({
   trackId: z.string().min(1),
   fileHashSha256: z.string().min(1),
@@ -359,6 +377,8 @@ export const TrackAudioFeaturesSchema = z.object({
   spectralCutoffHz: z.number().nullable().optional(),
   isUpsampledSuspect: z.boolean().optional(),
   embedding: z.array(z.number()),
+  /** null until the transition points were measured. */
+  mix: TrackMixPointsSchema.nullable(),
   errorMessage: z.string().nullable(),
   analyzedAt: z.string().nullable(),
   updatedAt: z.string(),

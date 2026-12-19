@@ -55,3 +55,8 @@ export {
   type StreamLibraryAudioFilesOptions,
   SUPPORTED_AUDIO_EXTENSIONS,
 } from './scanner.js';
+export {
+  computeMixPoints,
+  MIX_POINTS_VERSION,
+  NEUTRAL_MIX_POINTS,
+} from './mix-points.js';

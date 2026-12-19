@@ -610,7 +610,9 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
       if (
         (!features ||
           features.status !== 'completed' ||
-          features.fileHashSha256 !== track.fileHashSha256) &&
+          features.fileHashSha256 !== track.fileHashSha256 ||
+          // Analyzed before Automix: measure the transition points now.
+          features.mix === null) &&
         analysisManager.isEnabled()
       ) {
         features = await analyzeTrackDeduped(track.id);

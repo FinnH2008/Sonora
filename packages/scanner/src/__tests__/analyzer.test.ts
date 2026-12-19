@@ -200,6 +200,24 @@ describe('Audio Feature & Embedding Extractor (Prompt 12)', () => {
     expect(repos.catalog.getTrackById(t1.id).waveformPeaks).toHaveLength(64);
     expect(repos.catalog.getTrackById(t2.id).waveformPeaks).toHaveLength(64);
 
+    // Automix transition points are measured with the same analysis (ffmpeg head + tail).
+    expect(feat1?.mix).not.toBeNull();
+    expect(feat1?.mix?.introSec).toBeGreaterThanOrEqual(0);
+    expect(feat1?.mix?.endLeadSec).toBeGreaterThanOrEqual(0);
+
+    // Tracks analyzed before Automix get measured once more, then stay settled.
+    repos.audioFeatures.upsertFeatures({
+      trackId: t2.id,
+      fileHashSha256: 'hash_t2',
+      status: 'completed',
+      bpm: 120,
+      embedding: feat1?.embedding ?? [],
+    });
+    expect(repos.audioFeatures.getByTrackId(t2.id)?.mix).toBeNull();
+    expect(await manager.start()).toBe(1);
+    expect(repos.audioFeatures.getByTrackId(t2.id)?.mix).not.toBeNull();
+    expect(await manager.start()).toBe(0);
+
     await manager.shutdown();
     db.close();
   });

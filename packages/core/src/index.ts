@@ -431,6 +431,8 @@ export {
   TrackArtistRoleSchema,
   type TrackAudioFeatures,
   TrackAudioFeaturesSchema,
+  type TrackMixPoints,
+  TrackMixPointsSchema,
   type TrackLyrics,
   TrackLyricsSchema,
   type TrackMetadataStatus,

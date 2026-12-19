@@ -852,7 +852,7 @@ export function buildOpenApiV1Spec(
         get: {
           operationId: 'getTrackAudioFeatures',
           summary:
-            'Get extracted acoustic features, mood descriptors, and 24-D embedding for a track',
+            'Get extracted acoustic features, mood descriptors, 24-D embedding, and Automix transition points (mix: intro, outro, trailing silence, beat grid) for a track',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
           parameters: [
             {

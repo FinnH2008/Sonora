@@ -29,6 +29,7 @@ import {
   type Session,
   type Setting,
   type Track,
+  type TrackMixPoints,
   type TrackArtistRole,
   type TrackAudioFeatures,
   type TrackMetadataStatus,
@@ -603,9 +604,28 @@ export interface TrackAudioFeaturesRow {
   spectral_cutoff_hz?: number | null;
   is_upsampled_suspect?: number;
   embedding_json: string;
+  mix_version?: number;
+  mix_intro_sec?: number | null;
+  mix_outro_lead_sec?: number | null;
+  mix_end_lead_sec?: number | null;
+  mix_first_beat_sec?: number | null;
+  mix_tail_beat_lead_sec?: number | null;
   error_message: string | null;
   analyzed_at: string | null;
   updated_at: string;
+}
+
+function mapTrackMixPoints(row: TrackAudioFeaturesRow): TrackMixPoints | null {
+  if (!row.mix_version || row.mix_version < 1) {
+    return null;
+  }
+  return {
+    introSec: row.mix_intro_sec ?? 0,
+    outroLeadSec: row.mix_outro_lead_sec ?? 0,
+    endLeadSec: row.mix_end_lead_sec ?? 0,
+    firstBeatSec: row.mix_first_beat_sec ?? null,
+    tailBeatLeadSec: row.mix_tail_beat_lead_sec ?? null,
+  };
 }
 
 export function parseEmbeddingJson(raw: string): number[] {
@@ -648,6 +668,7 @@ export function mapTrackAudioFeaturesRow(
     spectralCutoffHz: row.spectral_cutoff_hz ?? null,
     isUpsampledSuspect: row.is_upsampled_suspect === 1,
     embedding: parseEmbeddingJson(row.embedding_json),
+    mix: mapTrackMixPoints(row),
     errorMessage: row.error_message,
     analyzedAt: row.analyzed_at,
     updatedAt: row.updated_at,
@@ -673,6 +694,10 @@ export interface UpsertTrackAudioFeaturesInput {
   spectralCutoffHz?: number | null;
   isUpsampledSuspect?: boolean;
   embedding?: number[];
+  /** Measured transition points; omitted or null keeps the track due for measuring. */
+  mix?: TrackMixPoints | null;
+  /** Algorithm version that produced `mix` (see MIX_POINTS_VERSION in the scanner). */
+  mixVersion?: number;
   errorMessage?: string | null;
 }
 
