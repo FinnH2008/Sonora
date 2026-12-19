@@ -500,6 +500,7 @@ describe('Web Audio Effect Presets & OfflineAudioContext DSP Engine', () => {
         createBiquadFilter: () => ({
           type: 'lowpass',
           frequency: createMockAudioParam(1000),
+          Q: createMockAudioParam(1),
           gain: createMockAudioParam(0),
           connect: (target: unknown) => target,
         }),

@@ -903,6 +903,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
       acousticness: 0.1,
       spectralCentroidHz: 1800,
       embedding: [],
+      mix: null,
       errorMessage: null,
       analyzedAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',

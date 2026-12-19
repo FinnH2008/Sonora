@@ -1366,11 +1366,50 @@ export async function renderPresetOffline(params: {
  * Connects primary & secondary (gapless/crossfade) `<audio>` elements through a
  * click-free, ReplayGain-compensated, brickwall-limited DSP chain.
  */
+const DECK_FILTER_PARKED_HZ = 10;
+const BASS_SWAP_CUT_HZ = 220;
+
+export interface DeckCrossfadeOptions {
+  /** Sweep the deck high-pass filters for a DJ-style bass swap. */
+  bassSwap?: boolean;
+  /** Level trim (dB, ≤ 0) of the outgoing deck during the overlap. */
+  outgoingTrimDb?: number;
+  /** Level trim (dB, ≤ 0) of the incoming deck, released to 0 dB by the end. */
+  incomingTrimDb?: number;
+}
+
+/**
+ * Equal-power gain curves; trims match loudness while both tracks overlap.
+ * The incoming trim is released over the fade so the new track ends at 0 dB.
+ */
+export function computeDeckCrossfadeCurves(
+  steps: number,
+  outgoingTrimDb = 0,
+  incomingTrimDb = 0,
+): { outCurve: Float32Array; inCurve: Float32Array } {
+  const outTrim = 10 ** (Math.min(0, outgoingTrimDb) / 20);
+  const inTrim = 10 ** (Math.min(0, incomingTrimDb) / 20);
+  const outCurve = new Float32Array(steps);
+  const inCurve = new Float32Array(steps);
+  for (let i = 0; i < steps; i += 1) {
+    const progress = i / Math.max(1, steps - 1);
+    const { outgoingGain, incomingGain } = computeEqualPowerGains(progress);
+    outCurve[i] = outgoingGain * outTrim;
+    inCurve[i] = incomingGain * (inTrim + (1 - inTrim) * progress);
+  }
+  return { outCurve, inCurve };
+}
+
 export class WebAudioEffectsController {
   private ctx: AudioContext | null = null;
   private attachedElements = new WeakMap<
     HTMLMediaElement,
-    { source: MediaElementAudioSourceNode; deckGain: GainNode }
+    {
+      source: MediaElementAudioSourceNode;
+      /** High-pass per deck, parked at 10 Hz; Automix sweeps it for the bass swap. */
+      deckFilter: BiquadFilterNode;
+      deckGain: GainNode;
+    }
   >();
   private hasInitialPrimaryDeck = false;
   private inputBus: GainNode | null = null;
@@ -1861,9 +1900,14 @@ export class WebAudioEffectsController {
         if (isInitialPrimary) {
           this.hasInitialPrimaryDeck = true;
         }
-        source.connect(deckGain);
+        const deckFilter = ctx.createBiquadFilter();
+        deckFilter.type = 'highpass';
+        deckFilter.frequency.value = DECK_FILTER_PARKED_HZ;
+        deckFilter.Q.value = Math.SQRT1_2;
+        source.connect(deckFilter);
+        deckFilter.connect(deckGain);
         deckGain.connect(this.inputBus);
-        this.attachedElements.set(el, { source, deckGain });
+        this.attachedElements.set(el, { source, deckFilter, deckGain });
       } catch {
         // Element may already be attached or unsupported in headless test mock
       }
@@ -1882,6 +1926,15 @@ export class WebAudioEffectsController {
       ? this.attachedElements.get(inactiveEl)
       : null;
 
+    for (const entry of [activeEntry, inactiveEntry]) {
+      if (!entry) continue;
+      entry.deckFilter.frequency.cancelScheduledValues?.(now);
+      entry.deckFilter.frequency.setTargetAtTime(
+        DECK_FILTER_PARKED_HZ,
+        now,
+        RAMP_TIME_CONSTANT_SEC,
+      );
+    }
     if (activeEntry) {
       activeEntry.deckGain.gain.cancelScheduledValues?.(now);
       activeEntry.deckGain.gain.setTargetAtTime(1, now, RAMP_TIME_CONSTANT_SEC);
@@ -1900,6 +1953,7 @@ export class WebAudioEffectsController {
     outgoingEl: HTMLMediaElement | null,
     incomingEl: HTMLMediaElement | null,
     durationSec: number,
+    options: DeckCrossfadeOptions = {},
   ): boolean {
     const ctx = this.ctx;
     if (!ctx || !outgoingEl || !incomingEl || durationSec <= 0.05) {
@@ -1911,19 +1965,43 @@ export class WebAudioEffectsController {
       return false;
     }
 
-    const steps = 65;
-    const outCurve = new Float32Array(steps);
-    const inCurve = new Float32Array(steps);
-    for (let i = 0; i < steps; i += 1) {
-      const { outgoingGain, incomingGain } = computeEqualPowerGains(
-        i / (steps - 1),
-      );
-      outCurve[i] = outgoingGain;
-      inCurve[i] = incomingGain;
-    }
+    const { outCurve, inCurve } = computeDeckCrossfadeCurves(
+      65,
+      options.outgoingTrimDb ?? 0,
+      options.incomingTrimDb ?? 0,
+    );
 
     const now = ctx.currentTime;
-    const safeDuration = clampNumberToRange(durationSec, 0.1, 10, 1);
+    const safeDuration = clampNumberToRange(durationSec, 0.1, 15, 1);
+
+    if (options.bassSwap) {
+      // DJ bass swap: the incoming low end is held back until the middle, then
+      // handed over while the outgoing track loses its bass.
+      try {
+        const half = now + safeDuration / 2;
+        const outFreq = outEntry.deckFilter.frequency;
+        const inFreq = inEntry.deckFilter.frequency;
+        outFreq.cancelScheduledValues?.(now);
+        inFreq.cancelScheduledValues?.(now);
+        outFreq.setValueAtTime(DECK_FILTER_PARKED_HZ, now);
+        outFreq.setValueAtTime(
+          DECK_FILTER_PARKED_HZ,
+          half - safeDuration * 0.1,
+        );
+        outFreq.exponentialRampToValueAtTime(
+          BASS_SWAP_CUT_HZ,
+          half + safeDuration * 0.1,
+        );
+        inFreq.setValueAtTime(BASS_SWAP_CUT_HZ, now);
+        inFreq.setValueAtTime(BASS_SWAP_CUT_HZ, half - safeDuration * 0.1);
+        inFreq.exponentialRampToValueAtTime(
+          DECK_FILTER_PARKED_HZ,
+          half + safeDuration * 0.1,
+        );
+      } catch {
+        // Filter automation is a nicety; the volume crossfade still runs.
+      }
+    }
 
     try {
       outEntry.deckGain.gain.cancelScheduledValues?.(now);

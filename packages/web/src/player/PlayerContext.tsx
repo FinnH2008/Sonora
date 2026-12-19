@@ -12,6 +12,7 @@ import {
   normalizeAudioPresetDefinition,
   type TenBandEqState,
   type Track,
+  type TrackAudioFeatures,
   type TrackLyrics,
 } from '@sonora/core';
 import { AnimatePresence } from 'motion/react';
@@ -44,12 +45,21 @@ import {
   type SleepTimerOption,
 } from '../features/player/types.js';
 import {
+  loadAutomixEnabled,
   loadCrossfadeSeconds,
   loadPlayerPrefs,
+  saveAutomixEnabled,
   saveCrossfadeSeconds,
   savePlayerPrefs,
 } from '../prefs.js';
 import {
+  type AutomixPlan,
+  type AutomixTrackInfo,
+  computeBeatAlignedStart,
+  planAutomixTransition,
+} from './automix.js';
+import {
+  applyMediaElementSpeedAndPitch,
   computeEqualPowerGains,
   DEFAULT_TEN_BAND_EQ_STATE,
   detectAudioPlatformCapabilities,
@@ -111,6 +121,9 @@ export interface PlayerContextValue {
   applyTenBandEqPreset: (presetId: string) => void;
   crossfadeSeconds: number;
   setCrossfadeSeconds: (seconds: number) => void;
+  /** DJ-style Automix: measured, tempo-matched transitions instead of the fixed crossfade. */
+  automixEnabled: boolean;
+  setAutomixEnabled: (enabled: boolean) => void;
   sleepTimerMode: SleepTimerMode;
   sleepTimerRemainingSec: number | null;
   setSleepTimer: (option: SleepTimerOption) => void;
@@ -226,6 +239,9 @@ export interface PlayerProviderProps {
   onToggleFavoriteTrack: (trackId: string) => void;
   onHistoryRecorded?: () => void;
 }
+
+/** 80 steps × 100 ms: the tempo match returns to normal speed over ~8 s. */
+const AUTOMIX_GLIDE_STEPS = 80;
 
 export function PlayerProvider({
   children,
@@ -365,6 +381,20 @@ export function PlayerProvider({
     loadCrossfadeSeconds(),
   );
   const [crossfadeVersion, setCrossfadeVersion] = useState(0);
+  const [automixEnabled, setAutomixEnabledState] = useState(() =>
+    loadAutomixEnabled(),
+  );
+  const automixEnabledRef = useRef(automixEnabled);
+  /** Features (mix points, BPM, loudness) per track id; null = not available. */
+  const automixFeaturesRef = useRef(
+    new Map<string, TrackAudioFeatures | null>(),
+  );
+  const automixFetchesRef = useRef(new Set<string>());
+  /** Tempo-matched rate of the incoming deck; re-applied after preset updates. */
+  const automixRateRef = useRef<{ el: HTMLAudioElement; rate: number } | null>(
+    null,
+  );
+  const automixGlideTimerRef = useRef<number | null>(null);
 
   const platformCaps = useMemo(() => detectAudioPlatformCapabilities(), []);
   const tenBandEqRef = useRef(tenBandEq);
@@ -493,6 +523,11 @@ export function PlayerProvider({
   }, [crossfadeSeconds]);
 
   useEffect(() => {
+    automixEnabledRef.current = automixEnabled;
+    saveAutomixEnabled(automixEnabled);
+  }, [automixEnabled]);
+
+  useEffect(() => {
     savePlayerPrefs({
       volumePercent,
       isMuted,
@@ -507,6 +542,10 @@ export function PlayerProvider({
 
   const setCrossfadeSeconds = useCallback((seconds: number) => {
     setCrossfadeSecondsState(clampSliderValue(Math.round(seconds), 0, 8));
+  }, []);
+
+  const setAutomixEnabled = useCallback((enabled: boolean) => {
+    setAutomixEnabledState(enabled);
   }, []);
 
   // Sleep Timer state (snapshot in PlayerContext, live countdown in PlayerTimeContext)
@@ -755,6 +794,11 @@ export function PlayerProvider({
       },
       [deck0Ref.current, deck1Ref.current],
     );
+    const automixRate = automixRateRef.current;
+    if (automixRate) {
+      // Presets reset both decks' speed; keep the running tempo match.
+      applyMediaElementSpeedAndPitch(automixRate.el, automixRate.rate, true);
+    }
     syncDeckVolumes();
   }, [
     activePreset,
@@ -787,7 +831,24 @@ export function PlayerProvider({
     reapplyActiveEffectsToDecks();
   }, [reapplyActiveEffectsToDecks]);
 
+  const stopAutomixGlide = useCallback((resetRate: boolean) => {
+    if (automixGlideTimerRef.current !== null) {
+      window.clearInterval(automixGlideTimerRef.current);
+      automixGlideTimerRef.current = null;
+    }
+    const automixRate = automixRateRef.current;
+    automixRateRef.current = null;
+    if (resetRate && automixRate) {
+      applyMediaElementSpeedAndPitch(
+        automixRate.el,
+        resolvedEffectSpecRef.current.playbackRate,
+        resolvedEffectSpecRef.current.preservesPitch,
+      );
+    }
+  }, []);
+
   const cancelActiveCrossfade = useCallback(() => {
+    stopAutomixGlide(true);
     const hadCrossfade =
       crossfadeTimerRef.current !== null ||
       crossfadeRafRef.current !== null ||
@@ -819,7 +880,7 @@ export function PlayerProvider({
       setCrossfadeVersion((v) => v + 1);
     }
     syncDeckVolumes();
-  }, [getDeckElement, syncDeckVolumes]);
+  }, [getDeckElement, stopAutomixGlide, syncDeckVolumes]);
 
   // Resume AudioContext on active playback; suspend after idle timeout when paused
   useEffect(() => {
@@ -840,6 +901,9 @@ export function PlayerProvider({
       }
       if (crossfadeRafRef.current !== null) {
         window.cancelAnimationFrame(crossfadeRafRef.current);
+      }
+      if (automixGlideTimerRef.current !== null) {
+        window.clearInterval(automixGlideTimerRef.current);
       }
     };
   }, []);
@@ -1092,6 +1156,35 @@ export function PlayerProvider({
     queue.repeat,
     streamFormat,
   ]);
+
+  // Automix: fetch transition points of the current and the upcoming track early
+  useEffect(() => {
+    if (!automixEnabled || activeRadioStation) return;
+    const cache = automixFeaturesRef.current;
+    const pending = automixFetchesRef.current;
+    for (const item of [currentItem, nextItem]) {
+      const trackId = item?.track.id;
+      if (!trackId || cache.has(trackId) || pending.has(trackId)) continue;
+      pending.add(trackId);
+      void sonoraApi
+        .getTrackFeatures(trackId)
+        .then(({ features }) => {
+          cache.set(trackId, features);
+        })
+        .catch(() => {
+          // Without analysis Automix still works with a plain timed transition.
+          cache.set(trackId, null);
+        })
+        .finally(() => {
+          pending.delete(trackId);
+          // Bounded cache: keep the most recent entries only.
+          if (cache.size > 200) {
+            const oldest = cache.keys().next().value;
+            if (oldest !== undefined) cache.delete(oldest);
+          }
+        });
+    }
+  }, [activeRadioStation, automixEnabled, currentItem, nextItem]);
 
   // Lazy-fetch synchronized/plain lyrics only when FullscreenPlayer Lyrics tab is active
   const loadCurrentTrackLyrics = useCallback(
@@ -2424,12 +2517,74 @@ export function PlayerProvider({
     [setPositionSec],
   );
 
+  const buildAutomixInfo = useCallback(
+    (item: QueueItem, durationSec: number): AutomixTrackInfo => {
+      const features = automixFeaturesRef.current.get(item.track.id) ?? null;
+      return {
+        durationSec,
+        albumId: item.track.albumId,
+        discNumber: item.track.discNumber,
+        trackNumber: item.track.trackNumber,
+        bpm: features?.bpm ?? null,
+        loudnessLufs: features?.loudnessLufs ?? null,
+        mix: features?.mix ?? null,
+      };
+    },
+    [],
+  );
+
+  /** Plan for the transition current → next, cached per queue item pair. */
+  const automixPlanCacheRef = useRef<{
+    key: string;
+    plan: AutomixPlan | null;
+  } | null>(null);
+  const resolveAutomixPlan = useCallback(
+    (
+      outgoingEl: HTMLAudioElement,
+    ): {
+      plan: AutomixPlan | null;
+      outgoing: AutomixTrackInfo;
+      incoming: AutomixTrackInfo;
+    } | null => {
+      const cur = currentItemRef.current;
+      const upcoming = peekNextQueueItem(queueRef.current);
+      if (!cur || !upcoming || !Number.isFinite(outgoingEl.duration)) {
+        return null;
+      }
+      const outgoing = buildAutomixInfo(cur, outgoingEl.duration);
+      const incoming = buildAutomixInfo(
+        upcoming,
+        upcoming.track.durationMs / 1000,
+      );
+      const key = [
+        cur.queueItemId,
+        upcoming.queueItemId,
+        outgoing.mix ? 'm' : '-',
+        incoming.mix ? 'm' : '-',
+        String(Math.round(outgoingEl.duration)),
+      ].join(':');
+      const cached = automixPlanCacheRef.current;
+      if (cached?.key === key) {
+        return { plan: cached.plan, outgoing, incoming };
+      }
+      const plan = planAutomixTransition(outgoing, incoming);
+      automixPlanCacheRef.current = { key, plan };
+      return { plan, outgoing, incoming };
+    },
+    [buildAutomixInfo],
+  );
+
   // Trigger equal-power crossfade from active outgoing deck to standby incoming deck
   const beginDeckCrossfade = useCallback(
     (
       outgoingIdx: 0 | 1,
       outgoingEl: HTMLAudioElement,
       remainingSec: number,
+      automix?: {
+        plan: AutomixPlan;
+        outgoing: AutomixTrackInfo;
+        incoming: AutomixTrackInfo;
+      },
     ) => {
       const currentQueue = queueRef.current;
       if (currentQueue.repeat === 'one') return;
@@ -2466,18 +2621,47 @@ export function PlayerProvider({
         incomingEl.src = streamUrl;
         incomingEl.load();
       }
+      // Tempo match only at normal speed; presets like Nightcore own the rate.
+      const baseRate = resolvedEffectSpecRef.current.playbackRate;
+      const automixRate =
+        automix && Math.abs(baseRate - 1) < 0.001
+          ? automix.plan.incomingRate
+          : 1;
+      const incomingStartSec = automix
+        ? computeBeatAlignedStart(
+            { ...automix.plan, incomingRate: automixRate },
+            automix.outgoing,
+            automix.incoming,
+            outgoingEl.currentTime,
+          )
+        : 0;
       try {
-        incomingEl.currentTime = 0;
+        incomingEl.currentTime = incomingStartSec;
       } catch {
         // Seek reset may wait until metadata loads
       }
 
-      const fadeSec = clampNumberToRange(
-        Math.min(crossfadeSecondsRef.current, remainingSec),
-        0.25,
-        8,
-        2,
-      );
+      const fadeSec = automix
+        ? clampNumberToRange(
+            Math.min(automix.plan.fadeSec, remainingSec),
+            0.25,
+            15,
+            6,
+          )
+        : clampNumberToRange(
+            Math.min(crossfadeSecondsRef.current, remainingSec),
+            0.25,
+            8,
+            2,
+          );
+      const outgoingTrimDb = automix?.plan.outgoingTrimDb ?? 0;
+      const incomingTrimDb = automix?.plan.incomingTrimDb ?? 0;
+
+      stopAutomixGlide(false);
+      if (Math.abs(automixRate - 1) > 0.001) {
+        applyMediaElementSpeedAndPitch(incomingEl, automixRate, true);
+        automixRateRef.current = { el: incomingEl, rate: automixRate };
+      }
 
       crossfadeInProgressRef.current = true;
       const outgoingItem = currentItemRef.current;
@@ -2494,7 +2678,11 @@ export function PlayerProvider({
       const controller = effectsControllerRef.current;
       const graphRunning =
         controller?.getAudioContextState() === 'running' &&
-        controller.startDeckCrossfade(outgoingEl, incomingEl, fadeSec);
+        controller.startDeckCrossfade(outgoingEl, incomingEl, fadeSec, {
+          bassSwap: automix?.plan.bassSwap ?? false,
+          outgoingTrimDb,
+          incomingTrimDb,
+        });
 
       if (graphRunning) {
         outgoingEl.volume = 1;
@@ -2516,8 +2704,13 @@ export function PlayerProvider({
             1,
             1,
           );
-          const { outgoingGain, incomingGain } =
-            computeEqualPowerGains(progress);
+          const equalPower = computeEqualPowerGains(progress);
+          // Same loudness trims as the Web Audio path (see computeDeckCrossfadeCurves).
+          const inTrim = 10 ** (incomingTrimDb / 20);
+          const outgoingGain =
+            equalPower.outgoingGain * 10 ** (outgoingTrimDb / 20);
+          const incomingGain =
+            equalPower.incomingGain * (inTrim + (1 - inTrim) * progress);
           outgoingEl.volume = clampNumberToRange(
             outgoingGain * liveBaseVol,
             0,
@@ -2561,12 +2754,41 @@ export function PlayerProvider({
           deckLoadedKeysRef.current[outgoingIdx] = null;
           syncDeckVolumes();
           setCrossfadeVersion((v) => v + 1);
+          // Glide the tempo match back to normal speed over ~8 s.
+          const glide = automixRateRef.current;
+          if (glide && glide.el === incomingEl) {
+            const glideStep = Math.max(
+              0.0002,
+              Math.abs(
+                glide.rate - resolvedEffectSpecRef.current.playbackRate,
+              ) / AUTOMIX_GLIDE_STEPS,
+            );
+            automixGlideTimerRef.current = window.setInterval(() => {
+              const live = automixRateRef.current;
+              if (!live) {
+                stopAutomixGlide(false);
+                return;
+              }
+              const target = resolvedEffectSpecRef.current.playbackRate;
+              if (Math.abs(live.rate - target) <= glideStep) {
+                // Set exactly: the engine skips changes below 0.001.
+                live.el.playbackRate = target;
+                stopAutomixGlide(true);
+                return;
+              }
+              const next =
+                live.rate + Math.sign(target - live.rate) * glideStep;
+              applyMediaElementSpeedAndPitch(live.el, next, true);
+              automixRateRef.current = { el: live.el, rate: next };
+            }, 100);
+          }
         },
         Math.ceil(fadeSec * 1000) + 80,
       );
     },
     [
       buildTrackStreamUrl,
+      stopAutomixGlide,
       flushPlaybackProgress,
       getDeckElement,
       recordScrobble,
@@ -2604,9 +2826,35 @@ export function PlayerProvider({
       }
 
       const xfadeSec = crossfadeSecondsRef.current;
+      const automixOn = automixEnabledRef.current;
       const isHidden =
         typeof document !== 'undefined' &&
         document.visibilityState === 'hidden';
+      const transitionAllowed =
+        !el.paused &&
+        isPlayingRef.current &&
+        !platformCaps.backgroundAudioContextRisk &&
+        !isHidden &&
+        !crossfadeInProgressRef.current &&
+        !jamSyncActiveRef.current &&
+        sleepTimerModeRef.current !== 'end-of-track' &&
+        queueRef.current.repeat !== 'one' &&
+        Number.isFinite(el.duration);
+      if (automixOn) {
+        const resolved = transitionAllowed ? resolveAutomixPlan(el) : null;
+        if (resolved?.plan && el.currentTime >= resolved.plan.startAtSec) {
+          const remaining = el.duration - el.currentTime;
+          if (remaining > 0.5) {
+            beginDeckCrossfade(deckIndex, el, remaining, {
+              plan: resolved.plan,
+              outgoing: resolved.outgoing,
+              incoming: resolved.incoming,
+            });
+          }
+        }
+        // No plan (same album, very short track): play gapless.
+        return;
+      }
       if (
         xfadeSec > 0 &&
         !el.paused &&
@@ -2630,6 +2878,7 @@ export function PlayerProvider({
       flushPlaybackProgress,
       platformCaps.backgroundAudioContextRisk,
       recordScrobble,
+      resolveAutomixPlan,
       setPositionSec,
     ],
   );
@@ -2901,6 +3150,8 @@ export function PlayerProvider({
       applyTenBandEqPreset,
       crossfadeSeconds,
       setCrossfadeSeconds,
+      automixEnabled,
+      setAutomixEnabled,
       sleepTimerMode,
       sleepTimerRemainingSec: sleepTimerSnapshotSec,
       setSleepTimer,
@@ -2955,6 +3206,7 @@ export function PlayerProvider({
       applyTenBandEqPreset,
       clearQueue,
       coverPalette,
+      automixEnabled,
       crossfadeSeconds,
       currentItem,
       customPresets,
@@ -2991,6 +3243,7 @@ export function PlayerProvider({
       selectBuiltInPreset,
       selectCustomPreset,
       selectQueueIndex,
+      setAutomixEnabled,
       setCrossfadeSeconds,
       setEffectIntensityPercent,
       setPlaybackSpeed,
@@ -3171,6 +3424,9 @@ export function PlayerProvider({
           }}
           crossfadeSeconds={crossfadeSeconds}
           onChangeCrossfadeSeconds={setCrossfadeSeconds}
+          automixEnabled={automixEnabled}
+          onToggleAutomix={setAutomixEnabled}
+          transitionsSupported={!platformCaps.backgroundAudioContextRisk}
           sleepTimerMode={sleepTimerMode}
           sleepTimerRemainingSec={sleepTimerRemainingSec}
           onSetSleepTimer={setSleepTimer}

@@ -236,7 +236,26 @@ export function saveCrossfadeSeconds(
   const clamped = Number.isFinite(crossfadeSeconds)
     ? Math.min(8, Math.max(0, Math.round(crossfadeSeconds)))
     : 0;
-  writeJson(storage, CROSSFADE_PREFS_KEY, { crossfadeSeconds: clamped });
+  const current = readJsonRecord(storage, CROSSFADE_PREFS_KEY);
+  writeJson(storage, CROSSFADE_PREFS_KEY, {
+    ...current,
+    crossfadeSeconds: clamped,
+  });
+}
+
+/** DJ-style Automix replaces the fixed crossfade with measured transitions. */
+export function loadAutomixEnabled(
+  storage: StorageLike | null = getBrowserStorage(),
+): boolean {
+  return readJsonRecord(storage, CROSSFADE_PREFS_KEY)['automix'] === true;
+}
+
+export function saveAutomixEnabled(
+  enabled: boolean,
+  storage: StorageLike | null = getBrowserStorage(),
+): void {
+  const current = readJsonRecord(storage, CROSSFADE_PREFS_KEY);
+  writeJson(storage, CROSSFADE_PREFS_KEY, { ...current, automix: enabled });
 }
 
 export function loadUiPrefs(

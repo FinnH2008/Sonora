@@ -38,6 +38,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **DJ-Automix (`@sonora/{core,db,scanner,server,web}`)**:
+  - Die Hintergrund-Analyse misst pro Titel zusätzlich Musikbeginn (Stille am Anfang), Outro-Beginn, Stille am Ende und das Beat-Raster am Anfang und Ende (`ffmpeg` dekodiert dafür auch die letzten 40 Sekunden). Migration `015_track_mix_points.sql`; bereits analysierte Titel werden einmal im Hintergrund nachgemessen, `GET /api/v1/tracks/{id}/features` misst fehlende Punkte sofort und liefert sie als `mix`.
+  - Neuer Schalter „Automix“ im Wiedergabe-Menü: Übergänge starten im Outro und enden mit der Musik, Länge in ganzen Takten (3–12 s), Tempo wird bis ±6 % ohne Tonhöhenänderung angeglichen und danach langsam zurückgeführt, der neue Titel setzt auf dem Beat ein, ein Hochpass tauscht in der Mitte den Bass, Lautheitsunterschiede werden nur während der Überlagerung ausgeglichen.
+  - Aufeinanderfolgende Titel eines Albums bleiben lückenlos; ohne Analyse gibt es einen einfachen 6-Sekunden-Übergang. Auf iPhone/iPad (PWA) und in Hintergrund-Tabs ist Automix wie die Überblendung nicht verfügbar.
+
 - **UPnP-Fernbedienung spielt ganze Warteschlangen weiter (`@sonora/{core,server,web}`)**:
   - Sonora merkt sich pro Gerät die übertragene Warteschlange, fragt den Wiedergabestatus regelmäßig ab und startet den nächsten Titel selbst, sobald der aktuelle endet; Geräte mit `SetNextAVTransportURI` bekommen den jeweils nächsten Titel vorab (lückenlos). Bisher stoppte die Wiedergabe nach ein bis zwei Titeln.
   - „Nächster/Vorheriger Titel“ springt in Sonoras Warteschlange statt UPnP `Next`/`Previous` zu senden, die viele Geräte ignorieren; „Vorheriger Titel“ startet nach 5 Sekunden den aktuellen Titel neu.

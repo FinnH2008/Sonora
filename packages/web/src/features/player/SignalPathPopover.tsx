@@ -6,6 +6,7 @@ import {
   IconButton,
   SegmentedControl,
   Slider,
+  Switch,
 } from '../../design-system/components.js';
 import {
   clampSliderValue,
@@ -36,6 +37,10 @@ export interface SignalPathPopoverProps {
   onSkipSeconds?: ((deltaSeconds: number) => void) | undefined;
   crossfadeSeconds: number;
   onChangeCrossfadeSeconds: (seconds: number) => void;
+  automixEnabled: boolean;
+  onToggleAutomix: (enabled: boolean) => void;
+  /** False where the browser cannot overlap two tracks (iPhone/iPad PWA). */
+  transitionsSupported: boolean;
   sleepTimerMode: SleepTimerMode;
   sleepTimerRemainingSec: number | null;
   onSetSleepTimer: (option: SleepTimerOption) => void;
@@ -95,6 +100,9 @@ export function SignalPathPopover({
   onSkipSeconds,
   crossfadeSeconds,
   onChangeCrossfadeSeconds,
+  automixEnabled,
+  onToggleAutomix,
+  transitionsSupported,
   sleepTimerMode,
   sleepTimerRemainingSec,
   onSetSleepTimer,
@@ -287,9 +295,11 @@ export function SignalPathPopover({
                   </span>
                   <span className="font-semibold text-[var(--sn-text-primary)] text-right">
                     {outputLabel} ·{' '}
-                    {crossfadeSeconds > 0
-                      ? `${String(crossfadeSeconds)}s Crossfade`
-                      : 'Lückenlos'}
+                    {automixEnabled
+                      ? 'Automix'
+                      : crossfadeSeconds > 0
+                        ? `${String(crossfadeSeconds)}s Crossfade`
+                        : 'Lückenlos'}
                   </span>
                 </li>
               </ol>
@@ -457,32 +467,46 @@ export function SignalPathPopover({
               ) : null}
             </div>
 
-            <div className="space-y-1.5 rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] px-3.5 py-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-[var(--sn-text-primary)]">
-                  Equal-Power Crossfade
-                </span>
-                <span className="text-xs font-semibold text-brand sn-tabular">
-                  {crossfadeSeconds === 0
-                    ? 'Aus (Lückenlos)'
-                    : `${String(crossfadeSeconds)} Sekunden`}
-                </span>
-              </div>
-              <Slider
-                label="Crossfade-Übergang"
-                value={crossfadeSeconds}
-                min={0}
-                max={8}
-                step={1}
-                ariaValueText={
-                  crossfadeSeconds === 0
-                    ? 'Lückenlos ohne Überblendung'
-                    : `${String(crossfadeSeconds)} Sekunden Crossfade`
+            <div className="space-y-3 rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] px-3.5 py-3">
+              <Switch
+                checked={automixEnabled}
+                onChange={onToggleAutomix}
+                label="Automix"
+                description={
+                  transitionsSupported
+                    ? 'Übergänge wie ein DJ: Outro erkennen, Tempo angleichen, Bass tauschen. Titel eines Albums bleiben lückenlos.'
+                    : 'Auf iPhone und iPad nicht verfügbar – Safari kann dort keine zwei Titel überlagern.'
                 }
-                onChange={(val) => {
-                  onChangeCrossfadeSeconds(clampSliderValue(val, 0, 8));
-                }}
               />
+              {automixEnabled ? null : (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-[var(--sn-text-primary)]">
+                      Überblendung
+                    </span>
+                    <span className="text-xs font-semibold text-brand sn-tabular">
+                      {crossfadeSeconds === 0
+                        ? 'Aus (Lückenlos)'
+                        : `${String(crossfadeSeconds)} Sekunden`}
+                    </span>
+                  </div>
+                  <Slider
+                    label="Überblendung"
+                    value={crossfadeSeconds}
+                    min={0}
+                    max={8}
+                    step={1}
+                    ariaValueText={
+                      crossfadeSeconds === 0
+                        ? 'Lückenlos ohne Überblendung'
+                        : `${String(crossfadeSeconds)} Sekunden Überblendung`
+                    }
+                    onChange={(val) => {
+                      onChangeCrossfadeSeconds(clampSliderValue(val, 0, 8));
+                    }}
+                  />
+                </div>
+              )}
             </div>
           </section>
 

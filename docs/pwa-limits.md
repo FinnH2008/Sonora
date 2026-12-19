@@ -34,6 +34,7 @@ To ensure Sonora **never fails silently** on iOS / iPadOS devices:
    - On iOS WebKit (and whenever `document.visibilityState === 'hidden'`), Sonora avoids preloading or switching to a second `<audio>` deck and instead reuses the active `<audio>` element synchronously inside `ended`, keeping the iOS audio session alive across tracks.
 3. **Complete `navigator.mediaSession` Integration**:
    - Explicit `play` and `pause` handlers (never toggled), `previoustrack`, `nexttrack`, `seekbackward`, `seekforward`, `seekto`, `setPositionState()`, and absolute cover artwork URLs.
+   - The same applies to crossfade and **Automix**: both need two overlapping `<audio>` decks, so they are skipped on iOS/iPadOS WebKit and while the page is hidden; the playback popover says so instead of offering a switch that does nothing.
 4. **Platform & Visibility Detection + Foreground-Only Effects Fallback**:
    - Detects iOS/iPadOS WebKit (`isIosWebKit`) and standalone Home Screen PWA mode (`isStandalonePwa`), listens to `visibilitychange`, and displays a clear in-app notice in **Klang & EQ** when DSP is enabled on iOS.
 
