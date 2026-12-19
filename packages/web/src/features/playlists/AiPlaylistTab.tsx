@@ -272,10 +272,16 @@ export function AiPlaylistTab({
           <WandIcon className="w-4 h-4" />
           <span>
             {isGeneratingAi
-              ? 'Wird mit lokalem LLM übersetzt…'
-              : 'Mit lokalem LLM erstellen'}
+              ? 'KI stellt die Playlist zusammen…'
+              : 'Mit lokaler KI erstellen'}
           </span>
         </Button>
+        {isGeneratingAi ? (
+          <p className="sn-text-secondary text-xs" role="status">
+            Das Modell läuft auf deinem Server und braucht ohne Grafikkarte
+            meist 10–30 Sekunden.
+          </p>
+        ) : null}
       </form>
 
       <div className="space-y-4">

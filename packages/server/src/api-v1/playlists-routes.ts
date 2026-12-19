@@ -15,6 +15,7 @@ import {
   ReorderPlaylistTracksRequestSchema,
   type SmartPlaylist,
   SonicJourneyRequestSchema,
+  type Track,
   UpdatePlaylistRequestSchema,
   UpdateSmartPlaylistRequestSchema,
   ValidationError,
@@ -22,6 +23,7 @@ import {
 import {
   aiCandidatePoolSize,
   getAiPlaylistsStatus,
+  relaxedRankedQueries,
   rerankCandidatesWithLocalLlm,
   translatePromptWithLocalLlm,
 } from '../ai-playlists.js';
@@ -572,7 +574,7 @@ export function registerPlaylistsAndDiscoveryRoutes(
 
       ensureCatalogAnalyzedIfIdle();
 
-      const { translation, promptInjectionFiltered } =
+      const { translation: rawTranslation, promptInjectionFiltered } =
         await translatePromptWithLocalLlm({
           prompt: parsed.data.prompt,
           limit: parsed.data.limit,
@@ -584,7 +586,12 @@ export function registerPlaylistsAndDiscoveryRoutes(
 
       // Step 1: the database builds a larger shortlist from the translated filters.
       const poolSize = aiCandidatePoolSize(parsed.data.limit);
-      const rawCandidates =
+      const withinAllowedLibraries = (list: Track[]): Track[] =>
+        allowedLibraryIds === null
+          ? list
+          : list.filter((t) => allowedLibraryIds.includes(t.libraryId));
+      let translation = rawTranslation;
+      let candidates = withinAllowedLibraries(
         translation.strategy.kind === 'smart_rules'
           ? repos.smartPlaylists.evaluateRules(authCtx.user.id, {
               ...translation.strategy.rules,
@@ -593,13 +600,32 @@ export function registerPlaylistsAndDiscoveryRoutes(
           : repos.aiPlaylists.evaluateRankedQuery(authCtx.user.id, {
               ...translation.strategy.query,
               limit: poolSize,
-            });
-      const candidates =
-        allowedLibraryIds === null
-          ? rawCandidates
-          : rawCandidates.filter((t) =>
-              allowedLibraryIds.includes(t.libraryId),
-            );
+            }),
+      );
+      if (
+        translation.strategy.kind === 'ranked_query' &&
+        candidates.length < Math.ceil(parsed.data.limit / 2)
+      ) {
+        // Drop hard filters the model may have set without being asked.
+        for (const relaxed of relaxedRankedQueries(
+          translation.strategy.query,
+        )) {
+          const more = withinAllowedLibraries(
+            repos.aiPlaylists.evaluateRankedQuery(authCtx.user.id, {
+              ...relaxed,
+              limit: poolSize,
+            }),
+          );
+          if (more.length > candidates.length) {
+            candidates = more;
+            translation = {
+              ...translation,
+              strategy: { kind: 'ranked_query', query: relaxed },
+            };
+          }
+          if (candidates.length >= Math.ceil(parsed.data.limit / 2)) break;
+        }
+      }
 
       // Step 2: the LLM picks and orders the best matches from that shortlist.
       // A saved smart playlist keeps its live rules, so its preview stays rule-ordered.

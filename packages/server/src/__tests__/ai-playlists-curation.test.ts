@@ -15,6 +15,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   aiCandidatePoolSize,
   buildServer,
+  groundTranslationInPrompt,
+  relaxedRankedQueries,
   TEST_ARGON2ID_PARAMS,
 } from '../index.js';
 
@@ -216,9 +218,120 @@ describe('AI playlists: structured output, repair and shortlist curation', () =>
     }
   }
 
-  it('sizes the candidate shortlist between 40 and 80 tracks', () => {
-    expect(aiCandidatePoolSize(5)).toBe(40);
-    expect(aiCandidatePoolSize(20)).toBe(60);
+  it('drops filters the request never asked for and snaps genres to the catalog spelling', () => {
+    const catalogGenres = ['Electronic', 'Rock', 'Hip-Hop', 'Jazz'];
+    const overfilled = {
+      name: 'Training',
+      explanation: 'Energie',
+      strategy: {
+        kind: 'ranked_query' as const,
+        query: {
+          genres: ['Rock', 'Electronik', 'rock'],
+          artistNames: ['Kellerquartett', 'Granitstrom'],
+          searchTerms: ['Training'],
+          yearFrom: 2007,
+          yearTo: 2022,
+          minRating: 4,
+          onlyFavorites: true,
+          targetEnergy: 0.9,
+          musicalKey: 'C' as const,
+          musicalScale: 'minor' as const,
+          sortBy: 'energy_desc' as const,
+          limit: 10,
+        },
+      },
+    };
+
+    const grounded = groundTranslationInPrompt(
+      overfilled,
+      'Energiegeladener Rock und Elektro fürs Training, gern Granitstrom',
+      catalogGenres,
+    );
+    expect(grounded.strategy.kind).toBe('ranked_query');
+    if (grounded.strategy.kind !== 'ranked_query') return;
+    const q = grounded.strategy.query;
+    expect(q.genres).toEqual(['Rock', 'Electronic']);
+    expect(q.artistNames).toEqual(['Granitstrom']);
+    expect(q.yearFrom).toBeNull();
+    expect(q.yearTo).toBeNull();
+    expect(q.minRating).toBeNull();
+    expect(q.onlyFavorites).toBe(false);
+    expect(q.musicalKey).toBeNull();
+    expect(q.musicalScale).toBeNull();
+    expect(q.targetEnergy).toBe(0.9);
+
+    const asked = groundTranslationInPrompt(
+      overfilled,
+      'Meine Lieblingssongs mit 4 Sternen aus den 2010ern in c-Moll',
+      catalogGenres,
+    );
+    if (asked.strategy.kind !== 'ranked_query') return;
+    expect(asked.strategy.query.yearFrom).toBe(2007);
+    expect(asked.strategy.query.minRating).toBe(4);
+    expect(asked.strategy.query.onlyFavorites).toBe(true);
+    expect(asked.strategy.query.musicalScale).toBe('minor');
+
+    const rules = groundTranslationInPrompt(
+      {
+        name: 'Jazz',
+        explanation: 'Jazz',
+        strategy: {
+          kind: 'smart_rules',
+          rules: {
+            version: 1,
+            match: 'all',
+            conditions: [
+              { field: 'genre', operator: 'contains', value: 'jaz' },
+              { field: 'rating', operator: 'gte', value: 4 },
+            ],
+            sortBy: 'recently_added',
+            limit: 10,
+          },
+        },
+      },
+      'Entspannter Jazz',
+      catalogGenres,
+    );
+    if (rules.strategy.kind !== 'smart_rules') return;
+    expect(rules.strategy.rules.conditions).toEqual([
+      { field: 'genre', operator: 'contains', value: 'Jazz' },
+    ]);
+  });
+
+  it('relaxes hard ranked-query filters step by step', () => {
+    const steps = relaxedRankedQueries({
+      genres: ['Ambient'],
+      artistNames: [],
+      searchTerms: [],
+      yearFrom: 2000,
+      yearTo: 2009,
+      minRating: 4,
+      onlyFavorites: true,
+      musicalKey: 'C',
+      musicalScale: 'minor',
+      sortBy: 'title_asc',
+      limit: 10,
+    });
+    expect(steps).toHaveLength(3);
+    expect(steps[0]).toMatchObject({
+      minRating: null,
+      musicalKey: null,
+      yearFrom: 2000,
+    });
+    expect(steps[1]).toMatchObject({
+      yearFrom: null,
+      yearTo: null,
+      onlyFavorites: true,
+    });
+    expect(steps[2]).toMatchObject({
+      onlyFavorites: false,
+      genres: ['Ambient'],
+    });
+  });
+
+  it('sizes the candidate shortlist at twice the limit, between 20 and 80 tracks', () => {
+    expect(aiCandidatePoolSize(5)).toBe(20);
+    expect(aiCandidatePoolSize(20)).toBe(40);
     expect(aiCandidatePoolSize(100)).toBe(80);
   });
 
