@@ -1,5 +1,12 @@
 import type { LibraryPublicSummary } from '@sonora/core';
-import { type ReactNode, type RefObject, useEffect, useState } from 'react';
+import { AnimatePresence, motion, type Variants } from 'motion/react';
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import type { StudioBreadcrumbInfo, StudioNavSection } from '../../App.js';
 import type { PublicUserDto } from '../../client.js';
 import {
@@ -7,6 +14,7 @@ import {
   LOGO_VARIANTS,
   useLogoVariant,
 } from '../../components/BrandLogo.js';
+import { MOTION } from '../../components/MotionPrimitives.js';
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -70,7 +78,7 @@ export function StudioSidebar({
         onClick={() => {
           onNavigate(item.id);
         }}
-        className={`sn-nav-item w-full flex items-center gap-3 rounded-md text-[13px] cursor-pointer ${
+        className={`sn-nav-item sn-nav-item--glide relative isolate w-full flex items-center gap-3 rounded-md text-[13px] cursor-pointer ${
           isCollapsed ? 'justify-center h-10' : 'h-9 px-2.5'
         } ${
           isActive
@@ -78,6 +86,14 @@ export function StudioSidebar({
             : 'text-[var(--sn-text-secondary)] hover:text-[var(--sn-text-primary)] hover:bg-[var(--sn-bg-hover)] font-medium'
         }`}
       >
+        {isActive ? (
+          <motion.span
+            aria-hidden="true"
+            layoutId="sn-sidebar-marker"
+            className="sn-sidebar-marker"
+            transition={MOTION.glide}
+          />
+        ) : null}
         {item.icon()}
         {!isCollapsed ? (
           <>
@@ -646,6 +662,34 @@ const LIBRARY_SECTIONS: readonly StudioNavSection[] = [
   'history',
 ];
 
+const TRAY_VARIANTS: Variants = {
+  closed: {
+    opacity: 0,
+    y: 18,
+    scale: 0.92,
+    transition: { duration: MOTION.duration.fast, ease: MOTION.easeIn },
+  },
+  open: {
+    opacity: 1,
+    y: 0,
+    scale: 1,
+    transition: {
+      ...MOTION.pop,
+      staggerChildren: MOTION.stagger,
+      delayChildren: 0.03,
+    },
+  },
+};
+
+const TRAY_ITEM_VARIANTS: Variants = {
+  closed: { opacity: 0, y: 8 },
+  open: {
+    opacity: 1,
+    y: 0,
+    transition: { duration: MOTION.duration.normal, ease: MOTION.easeOut },
+  },
+};
+
 const MORE_SECTIONS: readonly StudioNavSection[] = [
   'jam',
   'upnp-remote',
@@ -719,31 +763,57 @@ export function StudioMobileBottomTabs({
     },
   ];
 
+  const lensIndex = moreOpen
+    ? tabs.length - 1
+    : tabs.findIndex((tab) => tab.isActive);
+  const previousLensIndex = useRef(lensIndex);
+  const travel =
+    lensIndex >= 0 && previousLensIndex.current >= 0
+      ? lensIndex - previousLensIndex.current
+      : 0;
+  useEffect(() => {
+    previousLensIndex.current = lensIndex;
+  }, [lensIndex]);
+
   return (
     <>
-      {moreOpen ? (
-        <>
-          <div
+      <AnimatePresence>
+        {moreOpen ? (
+          <motion.div
+            key="more-backdrop"
             aria-hidden="true"
             onClick={() => {
               setMoreOpen(false);
             }}
             className="fixed inset-0 z-[51] bg-black/40 lg:hidden"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: MOTION.duration.normal }}
           />
-          <div
+        ) : null}
+        {moreOpen ? (
+          <motion.div
+            key="more-tray"
             role="menu"
             aria-label="Weitere Bereiche"
-            className="sn-dialog-surface sn-dialog-enter fixed left-2 right-2 z-[53] rounded-lg p-1.5 lg:hidden"
+            className="sn-dialog-surface sn-more-tray fixed left-2 right-2 z-[53] rounded-lg p-1.5 lg:hidden"
             style={{
               bottom:
                 'calc(var(--sn-tabbar-h) + var(--sn-safe-bottom) + 0.5rem)',
             }}
+            variants={TRAY_VARIANTS}
+            initial="closed"
+            animate="open"
+            exit="closed"
           >
             {moreNavItems.map((item) => (
-              <button
+              <motion.button
                 key={item.id}
                 type="button"
                 role="menuitem"
+                variants={TRAY_ITEM_VARIANTS}
+                whileTap={{ scale: 0.97 }}
                 aria-current={activeNav === item.id ? 'page' : undefined}
                 onClick={() => {
                   setMoreOpen(false);
@@ -753,18 +823,46 @@ export function StudioMobileBottomTabs({
               >
                 {item.icon()}
                 {item.label}
-              </button>
+              </motion.button>
             ))}
-          </div>
-        </>
-      ) : null}
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
 
       <nav aria-label="Hauptnavigation" className="sn-tabbar lg:hidden">
-        <div className="sn-tabbar-row grid grid-cols-5 max-w-xl mx-auto">
-          {tabs.map((tab) => (
-            <button
+        <div className="sn-tabbar-row relative grid grid-cols-5 max-w-xl mx-auto">
+          {lensIndex >= 0 ? (
+            <motion.span
+              aria-hidden="true"
+              data-testid="tabbar-lens"
+              className="sn-tabbar-lens-track"
+              initial={false}
+              animate={{ x: `${String(lensIndex * 100)}%` }}
+              transition={MOTION.glide}
+            >
+              <motion.span
+                key={lensIndex}
+                className="sn-tabbar-lens"
+                style={{ originX: travel > 0 ? 1 : travel < 0 ? 0 : 0.5 }}
+                initial={
+                  travel === 0
+                    ? false
+                    : {
+                        scaleX: 1 + Math.min(Math.abs(travel), 3) * 0.22,
+                        scaleY: 0.82,
+                      }
+                }
+                animate={{ scaleX: 1, scaleY: 1 }}
+                transition={{ ...MOTION.pop, delay: 0.04 }}
+              />
+            </motion.span>
+          ) : null}
+          {tabs.map((tab, index) => (
+            <motion.button
               key={tab.key}
               type="button"
+              whileTap={{ scale: 0.9 }}
+              transition={MOTION.pop}
               aria-current={tab.isActive && tab.target ? 'page' : undefined}
               aria-expanded={tab.key === 'more' ? moreOpen : undefined}
               onClick={() => {
@@ -775,15 +873,30 @@ export function StudioMobileBottomTabs({
                   setMoreOpen((prev) => !prev);
                 }
               }}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium cursor-pointer transition-colors ${
-                tab.isActive
+              className={`relative z-[1] flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium cursor-pointer transition-colors ${
+                index === lensIndex
                   ? 'text-[var(--sn-accent)]'
                   : 'text-[var(--sn-text-muted)] hover:text-[var(--sn-text-primary)]'
               }`}
             >
-              {tab.icon}
+              <motion.span
+                className="inline-grid place-items-center"
+                initial={false}
+                animate={
+                  index === lensIndex
+                    ? {
+                        y: [0, -5, 0],
+                        scale: [1, 1.14, 1],
+                        rotate: tab.key === 'more' && moreOpen ? 90 : 0,
+                      }
+                    : { y: 0, scale: 1, rotate: 0 }
+                }
+                transition={{ duration: 0.42, ease: MOTION.easeOut }}
+              >
+                {tab.icon}
+              </motion.span>
               <span>{tab.label}</span>
-            </button>
+            </motion.button>
           ))}
         </div>
       </nav>

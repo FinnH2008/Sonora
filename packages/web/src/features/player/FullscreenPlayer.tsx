@@ -20,6 +20,11 @@ import {
   useState,
 } from 'react';
 import { sonoraApi } from '../../client.js';
+import {
+  peekCoverFlightKey,
+  PLAYER_COVER_FLIGHT,
+  useCoverFlightTarget,
+} from '../../components/CoverFlight.js';
 import { PlayPauseIcon } from '../../components/MotionPrimitives.js';
 import {
   clampElasticOffset,
@@ -296,6 +301,19 @@ export function FullscreenPlayer({
   }, []);
 
   const prefersReducedMotion = useReducedMotion();
+  // Kommt der Player per Cover-Flug aus dem Mini-Player, fliegt das Cover und
+  // die Fläche blendet nur ein; die Bedienelemente gleiten danach herein.
+  const [arrivedByFlight] = useState(
+    () => peekCoverFlightKey() === PLAYER_COVER_FLIGHT,
+  );
+  const followIn = arrivedByFlight ? 'sn-follow-in' : '';
+  const followDelay = (step: number): CSSProperties | undefined =>
+    arrivedByFlight
+      ? { animationDelay: `${String(90 + step * 45)}ms` }
+      : undefined;
+  const stageCoverRef = useCoverFlightTarget<HTMLDivElement>(
+    stageViewMode === 'cover' ? PLAYER_COVER_FLIGHT : null,
+  );
   const [trackDirection, setTrackDirection] = useState<1 | -1>(1);
   const [sheetPullY, setSheetPullY] = useState(0);
   const [coverSwipeX, setCoverSwipeX] = useState(0);
@@ -558,7 +576,7 @@ export function FullscreenPlayer({
       onTouchCancel={handleSheetTouchCancel}
       style={dynamicMeshStyle}
       initial={
-        prefersReducedMotion
+        prefersReducedMotion || arrivedByFlight
           ? { opacity: 0 }
           : { opacity: 0, y: '8%', scale: 0.96, borderRadius: 32 }
       }
@@ -863,6 +881,7 @@ export function FullscreenPlayer({
               {/* Switchable Artwork / Vinyl Turntable / Live Spectrum Stage */}
               <div className="flex flex-col items-center justify-center">
                 <div
+                  ref={stageCoverRef}
                   data-cover-swipe-zone="true"
                   onTouchStart={handleCoverTouchStart}
                   onTouchMove={handleCoverTouchMove}
@@ -993,7 +1012,10 @@ export function FullscreenPlayer({
               </div>
 
               {/* Track Identity & Favorite */}
-              <div className="flex items-center justify-between gap-3">
+              <div
+                className={`flex items-center justify-between gap-3 ${followIn}`}
+                style={followDelay(0)}
+              >
                 <div className="min-w-0 flex-1 overflow-hidden">
                   <AnimatePresence mode="wait" initial={false}>
                     <motion.div
@@ -1046,7 +1068,7 @@ export function FullscreenPlayer({
               </div>
 
               {/* Interactive 64-Bin Waveform Seekbar */}
-              <div className="space-y-1.5">
+              <div className={`space-y-1.5 ${followIn}`} style={followDelay(1)}>
                 <WaveformSeekbar
                   positionSec={positionSec}
                   durationSec={durationSec}
@@ -1060,7 +1082,10 @@ export function FullscreenPlayer({
               </div>
 
               {/* 5-Button Transport Row */}
-              <div className="flex items-center justify-between px-1">
+              <div
+                className={`flex items-center justify-between px-1 ${followIn}`}
+                style={followDelay(2)}
+              >
                 <IconButton
                   label="Zufallswiedergabe umschalten"
                   active={queue.shuffle}
@@ -1247,9 +1272,10 @@ export function FullscreenPlayer({
 
       {/* Bottom Action Dock: Songtext · Warteschlange · Klang & EQ */}
       <footer
-        className="relative z-10 shrink-0 px-3 sm:px-8 pt-2 sm:py-3 border-t border-[var(--sn-border-subtle)] bg-[var(--sn-bg-canvas)]"
+        className={`relative z-10 shrink-0 px-3 sm:px-8 pt-2 sm:py-3 border-t border-[var(--sn-border-subtle)] bg-[var(--sn-bg-canvas)] ${followIn}`}
         style={{
           paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))',
+          ...followDelay(3),
         }}
       >
         <div className="mx-auto max-w-md grid grid-cols-3 gap-1.5 sm:gap-2">

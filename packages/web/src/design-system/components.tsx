@@ -16,7 +16,9 @@ import {
   useRef,
   useState,
 } from 'react';
+import { motion } from 'motion/react';
 import { createPortal } from 'react-dom';
+import { MOTION } from '../components/MotionPrimitives.js';
 import {
   ChevronDownIcon,
   ChevronRightIcon,
@@ -287,6 +289,7 @@ export interface TabsProps {
 
 export function Tabs({ ariaLabel, items, activeId, onChange }: TabsProps) {
   const resolvedTabs = items;
+  const underlineId = useId();
 
   function handleKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if (resolvedTabs.length === 0) return;
@@ -344,6 +347,14 @@ export function Tabs({ ariaLabel, items, activeId, onChange }: TabsProps) {
               <span className="sn-tabular sn-text-muted text-xs font-normal">
                 {tab.badge}
               </span>
+            ) : null}
+            {selected ? (
+              <motion.span
+                aria-hidden="true"
+                layoutId={`sn-tab-underline-${underlineId}`}
+                className="sn-tab-underline"
+                transition={MOTION.glide}
+              />
             ) : null}
           </button>
         );
@@ -1007,7 +1018,7 @@ export function List({
   children: ReactNode;
 }) {
   return (
-    <ul aria-label={ariaLabel} className="space-y-0.5">
+    <ul aria-label={ariaLabel} className="sn-list-reveal space-y-0.5">
       {children}
     </ul>
   );
@@ -1258,7 +1269,7 @@ function ToastViewport({
         <div
           key={t.id}
           role={t.tone === 'danger' ? 'alert' : 'status'}
-          className={`pointer-events-auto sn-dialog-surface sn-dialog-enter flex items-start justify-between gap-3 rounded-xl p-3.5 ${
+          className={`pointer-events-auto sn-dialog-surface sn-toast-enter flex items-start justify-between gap-3 rounded-xl p-3.5 ${
             t.tone === 'danger'
               ? 'border-[var(--sn-danger)]'
               : t.tone === 'success'

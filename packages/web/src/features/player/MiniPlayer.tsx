@@ -9,6 +9,10 @@ import {
   useState,
 } from 'react';
 import { sonoraApi } from '../../client.js';
+import {
+  launchCoverFlight,
+  PLAYER_COVER_FLIGHT,
+} from '../../components/CoverFlight.js';
 import { PlayPauseIcon } from '../../components/MotionPrimitives.js';
 import {
   HeartIcon,
@@ -421,7 +425,10 @@ export const MiniPlayer = memo(function MiniPlayer({
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 sm:w-1/4 lg:w-full sm:flex-none">
             <button
               type="button"
-              onClick={onOpenFullscreen}
+              onClick={(event) => {
+                launchCoverFlight(PLAYER_COVER_FLIGHT, event.currentTarget);
+                onOpenFullscreen();
+              }}
               className="sn-row-btn flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3 rounded-xl text-left cursor-pointer group"
               aria-label={`Vollbildplayer öffnen für ${currentItem.track.title}`}
             >

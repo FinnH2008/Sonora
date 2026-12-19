@@ -2,6 +2,7 @@ import type { Track } from '@sonora/core';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { sonoraApi } from '../../client.js';
+import { launchCoverFlight } from '../../components/CoverFlight.js';
 import { PlayPauseIcon } from '../../components/MotionPrimitives.js';
 import {
   FolderIcon,
@@ -634,7 +635,11 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                   <div className="sn-cover-frame w-full bg-studio-elevated">
                     <button
                       type="button"
-                      onClick={() => {
+                      onClick={(event) => {
+                        launchCoverFlight(
+                          `album-${album.id}`,
+                          event.currentTarget,
+                        );
                         props.onSelectAlbum(album.id);
                       }}
                       aria-label={`Album ${album.title} öffnen`}

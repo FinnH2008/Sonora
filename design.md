@@ -12,7 +12,7 @@ Sonora lehnt sich an keine bestehende Marke oder App an. Namen, Logos und Gestal
 2. **Eine Akzentfarbe.** Orange (`#f26b3a` dunkel, `#c2410c` hell) markiert Wiedergabe, aktiven Zustand und Fokus — sonst nichts. Wählbar sind sechs feste Akzente (Orange, Rot, Gelb, Grün, Blau, Violett); die Farbe springt nicht mit dem Cover.
 3. **Ehrliche Texte.** Keine Werbesprache, keine „Eyebrow“-Kicker über Überschriften, keine Versalien-Sperrschrift als Dekoration, keine Monospace-Zeilen als Technik-Kulisse. Technische Angaben (Codec, Abtastrate) erscheinen dort, wo man sie braucht: in der Signalpfad-Ansicht und als kleiner Hinweis am Player.
 4. **Nichts überlappt.** Alle festen Leisten lesen ihre Höhe aus gemeinsamen Variablen (Abschnitt 4), der Inhaltsbereich polstert sich daran.
-5. **Bewegung nur mit Funktion.** Öffnen/Schließen (180 ms Einblenden), Wiedergabe-Anzeige, Feedback auf Favorit. Alles respektiert `prefers-reduced-motion: reduce`.
+5. **Bewegung mit eigener Handschrift.** Bewegung erklärt, woher etwas kommt und wohin es geht: gleitende Markierungen, gerichtete Seitenwechsel, fliegende Cover, federndes Feedback. Eigene Kurven statt Standard-Easings, nur `transform` und `opacity`, alles respektiert `prefers-reduced-motion: reduce` (siehe Abschnitt 9).
 
 ---
 
@@ -77,7 +77,7 @@ Gemeinsame Maße als CSS-Variablen in `index.css`:
 
 - **Filter-Chips** (`.sn-filter-pill`): aktiv = invertiert (Textfarbe als Fläche), nicht in Akzentfarbe.
 - **Ersatz-Cover** (`Cover` ohne Bild): ruhiges Farbfeld aus acht gedeckten Tönen (`FALLBACK_COVER_COLORS`, per Titel-Hash gewählt), kleines Rillen-Motiv und bis zu zwei Initialen unten links (`computeCoverInitials`). Kein Zufall, keine Verläufe, kein doppelter Titeltext.
-- **Bewegung** (`components/MotionPrimitives.tsx`): nur `PlayPauseIcon` (schlichter Symboltausch) und `TabPanelTransition` (Überblendung 0,12 s, entfällt bei reduzierter Bewegung).
+- **Bewegung** (`components/MotionPrimitives.tsx`, `components/CoverFlight.ts`): siehe Abschnitt 9.
 
 ---
 
@@ -118,3 +118,29 @@ Für die UPnP-Fernbedienung und den Vollbild-Player gibt es eigenständige Stile
 - Alle Aktionen sind ohne Hover erreichbar (`···`-Menü pro Titel).
 - Dialoge mit Fokusfalle, `Escape` schließt nur die oberste Ebene.
 - Oberflächentexte durchgehend Deutsch.
+
+---
+
+## 9. Bewegung
+
+Eigenes Bewegungssystem ohne zusätzliche Abhängigkeit (`motion/react` war bereits vorhanden). CSS-Tokens in `index.css` und die TypeScript-Konstante `MOTION` in `components/MotionPrimitives.tsx` sind gespiegelt:
+
+| Token                                  | Wert                                         | Einsatz                                 |
+| -------------------------------------- | -------------------------------------------- | --------------------------------------- |
+| `--sn-ease-out` / `MOTION.easeOut`     | `cubic-bezier(0.22, 1, 0.36, 1)`             | Eintritte, Karten, Listen               |
+| `--sn-ease-in` / `MOTION.easeIn`       | `cubic-bezier(0.5, 0, 0.75, 0)`              | Austritte                               |
+| `--sn-ease-glide` / `MOTION.easeGlide` | `cubic-bezier(0.16, 1, 0.3, 1)`              | Seitenwechsel, Cover-Flug, Bottom-Sheet |
+| `--sn-ease-spring`                     | `linear(…)`-Feder mit leichtem Überschwingen | Dialoge, Menüs, Toasts, Druckgefühl     |
+| `--sn-duration-fast/normal/slow`       | 140 / 220 / 360 ms                           |                                         |
+| `MOTION.glide` / `pop` / `sheet`       | Federn (Steifigkeit 520 / 640 / 360)         | Markierungen / Menüs / große Flächen    |
+
+**Regeln:** nur `transform` und `opacity`, keine Unschärfe, keine Endlos-Dekoration außer Wiedergabe-Anzeigen. `MotionConfig reducedMotion="user"` (in `main.tsx`) schaltet alle `motion`-Transformationen bei „Bewegung reduzieren“ ab, der globale CSS-Block setzt Animationsdauern auf ~0 und hebt das Druckgefühl auf.
+
+**Wo sich etwas bewegt:**
+
+- **Tab-Leiste (Handy):** eine akzentgetönte Linse gleitet per Feder zum aktiven Tab und ist beim Start kurz in Fahrtrichtung gestreckt; das Symbol des neuen Tabs macht einen kleinen Hüpfer. „Mehr“ klappt als Fach aus der Leiste auf (federnd, Einträge gestaffelt), die Linse wandert dabei auf „Mehr“, das Symbol dreht sich um 90°.
+- **Seitenleiste & Tabs:** Die Markierung des aktiven Eintrags (Fläche + Akzentstrich) und der Unterstrich der `Tabs` gleiten per `layoutId` zum neuen Ziel.
+- **Seitenwechsel (`TabPanelTransition`):** `forward` gleitet von rechts herein (Album, Künstler, Sammlung, Playlist öffnen), `back` nach rechts hinaus, `none` steigt leicht auf, `fade` blendet nur — für Übergänge mit Cover-Flug.
+- **Cover-Flug (`CoverFlight.ts`):** Beim Antippen eines Albumcovers (Raster, Startseite) bzw. des Mini-Player-Covers fliegt eine Kopie per FLIP an die Stelle des großen Covers (460 ms, `easeGlide`); im Vollbildplayer gleiten Titel, Suchleiste, Transport und Fußleiste gestaffelt hinterher. Wechselt der Titel, gleitet das Cover seitlich in Sprungrichtung.
+- **Listen & Raster:** Karten (`.sn-card-enter`) und Listenzeilen (`List` → `.sn-list-reveal`) erscheinen beim Laden gestaffelt, nur für den ersten Bildschirm (12 Karten, 16 Zeilen) — beim Scrollen wird nichts nachanimiert.
+- **Feedback:** Play/Pause morpht mit Drehung, das Herz zieht sich zusammen und federt nach, Icon-Buttons/Chips/Cover sinken beim Drücken ein und federn zurück; Dialoge und Menüs federn auf, Toasts fallen von oben herein, Bottom-Sheets schieben sich auf dem Handy von unten herein.

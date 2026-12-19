@@ -20,6 +20,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Fernbedienungs- und Vollbild-Stile markenneutral: `Kugel`, `Tischradio`, `Receiver`, `Streamer`, `Graphit`, `Stein` statt Herstellernamen; Herstellerschriftzüge, Marken-Taglines und erfundene Marken-Vorschaugeräte entfernt, gespeicherte alte Stil-IDs (`devialet`, `yamaha`, `teufel`) werden automatisch migriert. Die interne Geräteerkennung und die API-Profil-IDs bleiben unverändert.
   - Bereichsnamen vereinheitlicht („Party“, „Fernbedienung“, „Konto & Zugänge“, „Verwaltung“); `design.md` und `docs/architecture/design-system.md` ohne Bezug auf fremde Marken neu geschrieben.
 
+- **Eigenes Bewegungssystem für die ganze App (`@sonora/web`)**:
+  - Gespiegelte Kurven und Dauern in CSS (`--sn-ease-glide`, `--sn-ease-spring` als `linear()`-Feder, `--sn-duration-slow`) und TypeScript (`MOTION`); nur `transform`/`opacity`, `MotionConfig reducedMotion="user"` respektiert „Bewegung reduzieren“ global.
+  - Mobile Tab-Leiste wieder animiert: gleitende, beim Start gestreckte Linse, Symbol-Hüpfer und ein aus der Leiste aufklappendes „Mehr“-Fach mit gestaffelten Einträgen.
+  - Gleitende Markierung in der Seitenleiste und gleitender Unterstrich in allen `Tabs`.
+  - Gerichtete Seitenwechsel (Detail öffnen von rechts, zurück nach rechts hinaus) und ein Cover-Flug (FLIP) vom Albumraster bzw. Mini-Player zum großen Cover; im Vollbildplayer gleiten die Bedienelemente hinterher.
+  - Karten und Listenzeilen erscheinen beim Laden gestaffelt (nur erster Bildschirm), Play/Pause-Morph, nachfederndes Herz, Druckgefühl auf Icon-Buttons, Chips und Covern, federnde Dialoge/Menüs, Toasts von oben, Bottom-Sheet von unten.
+
 ### Removed
 
 - **Veraltete interaktive Demo (`docs/demo/index.html`)**: zeigte noch die alte Oberfläche samt Herstellerdesigns; README-Screenshots wurden mit der neuen Oberfläche neu aufgenommen.

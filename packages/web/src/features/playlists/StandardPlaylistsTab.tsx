@@ -859,7 +859,10 @@ export function StandardPlaylistsTab({
 
       {/* Rechte Spalte: Ausgewählte Playlist im Detail */}
       <div className="space-y-5">
-        <TabPanelTransition activeKey={selectedPlaylistId ?? 'empty'}>
+        <TabPanelTransition
+          activeKey={selectedPlaylistId ?? 'empty'}
+          direction={selectedPlaylistId ? 'forward' : 'back'}
+        >
           {!selectedPlaylistId ? (
             <EmptyState
               title="Keine Playlist ausgewählt"

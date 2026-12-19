@@ -190,9 +190,26 @@
   --sn-safe-top: env(safe-area-inset-top, 0px);
   --sn-safe-bottom: env(safe-area-inset-bottom, 0px);
 
+  /* Bewegung — gespiegelt in MOTION (components/MotionPrimitives.tsx) */
   --sn-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --sn-duration-fast: 120ms;
-  --sn-duration-normal: 200ms;
+  --sn-ease-in: cubic-bezier(0.5, 0, 0.75, 0);
+  --sn-ease-glide: cubic-bezier(0.16, 1, 0.3, 1);
+  /* Feder mit leichtem Überschwingen, als lineare Stützpunkte */
+  --sn-ease-spring: linear(
+    0,
+    0.22 8%,
+    0.61 18%,
+    0.89 28%,
+    1.04 38%,
+    1.07 46%,
+    1.04 56%,
+    1.01 68%,
+    0.995 80%,
+    1
+  );
+  --sn-duration-fast: 140ms;
+  --sn-duration-normal: 220ms;
+  --sn-duration-slow: 360ms;
 }
 
 .sn-app-shell[data-sidebar='collapsed'] {
@@ -203,6 +220,7 @@
   :root {
     --sn-duration-fast: 0ms;
     --sn-duration-normal: 0ms;
+    --sn-duration-slow: 0ms;
   }
   *,
   *::before,
@@ -212,7 +230,10 @@
     transition-duration: 0.01ms !important;
   }
   .sn-btn:active,
-  .sn-icon-btn:active {
+  .sn-icon-btn:active,
+  .sn-filter-pill:active,
+  .sn-chip-btn:active,
+  .sn-cover-card:active {
     transform: none !important;
   }
 }
@@ -371,6 +392,30 @@ input[type='radio'] {
   height: var(--sn-tabbar-h);
 }
 
+/* Gleitende Linse hinter dem aktiven Tab (Bewegung per motion/react) */
+.sn-tabbar-lens-track {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 20%;
+  pointer-events: none;
+}
+
+.sn-tabbar-lens {
+  position: absolute;
+  top: 0.375rem;
+  left: 50%;
+  width: 3.5rem;
+  height: 1.75rem;
+  margin-left: -1.75rem;
+  border-radius: 999px;
+  background-color: color-mix(in srgb, var(--sn-accent) 16%, transparent);
+}
+
+.sn-more-tray {
+  transform-origin: 90% 100%;
+}
+
 .sn-mini-player {
   position: fixed;
   left: 0;
@@ -416,6 +461,30 @@ input[type='radio'] {
 
 .sn-nav-item[aria-current='page'] svg {
   color: var(--sn-accent);
+}
+
+/* Seitenleiste: die Markierung gleitet als eigenes Element (layoutId) */
+.sn-nav-item--glide[aria-current='page'] {
+  background-color: transparent;
+}
+
+.sn-sidebar-marker {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background-color: var(--sn-bg-interactive);
+}
+
+.sn-sidebar-marker::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 22%;
+  bottom: 22%;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background-color: var(--sn-accent);
 }
 
 .sn-hide-mobile {
@@ -767,7 +836,17 @@ input[type='radio'] {
   .sn-tab[aria-selected='true'] {
     color: var(--sn-text-primary);
     font-weight: 600;
-    border-bottom-color: var(--sn-accent);
+  }
+
+  /* Unterstrich gleitet zwischen den Tabs (layoutId) */
+  .sn-tab-underline {
+    position: absolute;
+    left: 0.5rem;
+    right: 0.5rem;
+    bottom: -2px;
+    height: 2px;
+    border-radius: 2px;
+    background-color: var(--sn-accent);
   }
 
   /* Filter-Chips */
@@ -1277,10 +1356,211 @@ input[type='range'].sn-range::-moz-range-thumb {
   }
 }
 
-.sn-card-enter,
-.sn-dialog-enter,
+/* Federndes Erscheinen: Menüs, Dialoge, Popover */
+@keyframes sn-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Karten und Raster: leicht angehoben einblenden */
+@keyframes sn-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Bottom-Sheet auf dem Handy */
+@keyframes sn-sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes sn-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Toasts fallen von oben federnd herein */
+@keyframes sn-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-18px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.sn-dialog-enter {
+  transform-origin: 50% 100%;
+  animation: sn-pop-in 340ms var(--sn-ease-spring) both;
+}
+
+.sn-toast-enter {
+  transform-origin: 50% 0;
+  animation: sn-toast-in 420ms var(--sn-ease-spring) both;
+}
+
 .sn-mini-enter {
-  animation: sn-fade-in 180ms var(--sn-ease-out) both;
+  animation: sn-fade-in var(--sn-duration-normal) var(--sn-ease-out) both;
+}
+
+.sn-card-enter {
+  animation: sn-card-in var(--sn-duration-slow) var(--sn-ease-out) both;
+}
+.sn-card-enter:nth-child(2) {
+  animation-delay: 28ms;
+}
+.sn-card-enter:nth-child(3) {
+  animation-delay: 56ms;
+}
+.sn-card-enter:nth-child(4) {
+  animation-delay: 84ms;
+}
+.sn-card-enter:nth-child(5) {
+  animation-delay: 112ms;
+}
+.sn-card-enter:nth-child(6) {
+  animation-delay: 140ms;
+}
+.sn-card-enter:nth-child(7) {
+  animation-delay: 168ms;
+}
+.sn-card-enter:nth-child(8) {
+  animation-delay: 196ms;
+}
+.sn-card-enter:nth-child(9) {
+  animation-delay: 224ms;
+}
+.sn-card-enter:nth-child(10) {
+  animation-delay: 252ms;
+}
+.sn-card-enter:nth-child(11) {
+  animation-delay: 280ms;
+}
+.sn-card-enter:nth-child(12) {
+  animation-delay: 308ms;
+}
+.sn-card-enter:nth-child(n + 13) {
+  animation-delay: 320ms;
+}
+
+.sn-sheet-backdrop {
+  animation: sn-backdrop-in var(--sn-duration-normal) var(--sn-ease-out) both;
+}
+
+@media (max-width: 639px) {
+  .sn-sheet.sn-dialog-enter {
+    animation: sn-sheet-up 440ms var(--sn-ease-glide) both;
+  }
+}
+
+/* Listen: Zeilen erscheinen beim Laden gestaffelt (nur die ersten 16) */
+.sn-list-reveal > li {
+  animation: sn-card-in var(--sn-duration-slow) var(--sn-ease-out) both;
+}
+.sn-list-reveal > li:nth-child(2) {
+  animation-delay: 22ms;
+}
+.sn-list-reveal > li:nth-child(3) {
+  animation-delay: 44ms;
+}
+.sn-list-reveal > li:nth-child(4) {
+  animation-delay: 66ms;
+}
+.sn-list-reveal > li:nth-child(5) {
+  animation-delay: 88ms;
+}
+.sn-list-reveal > li:nth-child(6) {
+  animation-delay: 110ms;
+}
+.sn-list-reveal > li:nth-child(7) {
+  animation-delay: 132ms;
+}
+.sn-list-reveal > li:nth-child(8) {
+  animation-delay: 154ms;
+}
+.sn-list-reveal > li:nth-child(9) {
+  animation-delay: 176ms;
+}
+.sn-list-reveal > li:nth-child(10) {
+  animation-delay: 198ms;
+}
+.sn-list-reveal > li:nth-child(11) {
+  animation-delay: 220ms;
+}
+.sn-list-reveal > li:nth-child(12) {
+  animation-delay: 242ms;
+}
+.sn-list-reveal > li:nth-child(13) {
+  animation-delay: 264ms;
+}
+.sn-list-reveal > li:nth-child(14) {
+  animation-delay: 286ms;
+}
+.sn-list-reveal > li:nth-child(15) {
+  animation-delay: 308ms;
+}
+.sn-list-reveal > li:nth-child(16) {
+  animation-delay: 330ms;
+}
+.sn-list-reveal > li:nth-child(n + 17) {
+  animation: none;
+}
+
+/* Vollbildplayer nach Cover-Flug: Bedienelemente gleiten hinterher */
+.sn-follow-in {
+  animation: sn-card-in 420ms var(--sn-ease-glide) both;
+}
+
+/* Druckgefühl: kurz einsinken, federnd zurück */
+@media (prefers-reduced-motion: no-preference) {
+  .sn-icon-btn,
+  .sn-filter-pill,
+  .sn-cover-card,
+  .sn-chip-btn {
+    transition:
+      transform 320ms var(--sn-ease-spring),
+      background-color var(--sn-duration-fast) var(--sn-ease-out),
+      border-color var(--sn-duration-fast) var(--sn-ease-out),
+      color var(--sn-duration-fast) var(--sn-ease-out);
+  }
+  .sn-icon-btn:active:not(:disabled) {
+    transform: scale(0.88);
+    transition-duration: 90ms;
+  }
+  .sn-filter-pill:active:not(:disabled),
+  .sn-chip-btn:active:not(:disabled) {
+    transform: scale(0.94);
+    transition-duration: 90ms;
+  }
+  .sn-cover-card:active {
+    transform: scale(0.97);
+    transition-duration: 120ms;
+  }
+  .sn-btn:active:not(:disabled) {
+    transform: translateY(1px) scale(0.97);
+  }
 }
 
 @keyframes sn-rotate {
@@ -1302,19 +1582,26 @@ input[type='range'].sn-range::-moz-range-thumb {
   animation-play-state: paused;
 }
 
+/* Herz: zusammenziehen, aufschlagen, nachfedern */
 @keyframes sn-heart-pop {
   0% {
-    transform: scale(0.8);
+    transform: scale(0.6);
   }
-  50% {
-    transform: scale(1.15);
+  38% {
+    transform: scale(1.32);
+  }
+  62% {
+    transform: scale(0.9);
+  }
+  82% {
+    transform: scale(1.06);
   }
   100% {
     transform: scale(1);
   }
 }
 .sn-heart-pop {
-  animation: sn-heart-pop 0.28s var(--sn-ease-out) both;
+  animation: sn-heart-pop 0.52s var(--sn-ease-out) both;
 }
 
 @keyframes sn-heart-burst {

@@ -15,6 +15,11 @@ import {
 } from '../../components/MetadataEditorModal.js';
 import { HardwareThemedCastButton } from '../remote/UpnpCastDrawer.js';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import {
+  launchCoverFlight,
+  peekCoverFlightKey,
+  useCoverFlightTarget,
+} from '../../components/CoverFlight.js';
 import { TabPanelTransition } from '../../components/MotionPrimitives.js';
 import {
   CheckCircleIcon,
@@ -127,6 +132,7 @@ export function AlbumsView(
   const player = usePlayer();
   const { pushToast } = useToast();
   const prefersReducedMotion = useReducedMotion();
+
   const {
     albums,
     genres,
@@ -304,6 +310,11 @@ export function AlbumsView(
         : Promise.resolve(null),
     enabled: Boolean(props.selectedAlbumId),
   });
+  const detailCoverRef = useCoverFlightTarget<HTMLDivElement>(
+    props.selectedAlbumId && albumDetailQuery.data
+      ? `album-${props.selectedAlbumId}`
+      : null,
+  );
 
   const rawDisplayedAlbums = isDefaultFilterState
     ? albums
@@ -413,17 +424,19 @@ export function AlbumsView(
           </div>
 
           <section className="flex flex-col sm:flex-row items-center sm:items-end gap-5 sm:gap-8">
-            <Cover
-              title={displayAlbumTitle}
-              subtitle={artistNames}
-              src={
-                album.coverArtPath
-                  ? sonoraApi.getCoverUrl(album.id, '512')
-                  : null
-              }
-              size="lg"
-              className="w-48 h-48 sm:w-56 sm:h-56 rounded-xl shadow-[var(--sn-elevation-2)] shrink-0"
-            />
+            <div ref={detailCoverRef} data-flight className="shrink-0">
+              <Cover
+                title={displayAlbumTitle}
+                subtitle={artistNames}
+                src={
+                  album.coverArtPath
+                    ? sonoraApi.getCoverUrl(album.id, '512')
+                    : null
+                }
+                size="lg"
+                className="w-48 h-48 sm:w-56 sm:h-56 rounded-xl shadow-[var(--sn-elevation-2)] shrink-0"
+              />
+            </div>
 
             <div className="space-y-3 w-full flex-1 min-w-0 text-center sm:text-left">
               <div className="space-y-1">
@@ -1109,7 +1122,11 @@ export function AlbumsView(
                   <div className="sn-cover-frame w-full bg-studio-elevated">
                     <button
                       type="button"
-                      onClick={() => {
+                      onClick={(event) => {
+                        launchCoverFlight(
+                          `album-${album.id}`,
+                          event.currentTarget,
+                        );
                         props.onSelectAlbum(album.id);
                       }}
                       aria-label={`Album ${displayTitle} öffnen`}
@@ -1186,7 +1203,16 @@ export function AlbumsView(
   })();
 
   return (
-    <TabPanelTransition activeKey={props.selectedAlbumId ?? 'grid'}>
+    <TabPanelTransition
+      activeKey={props.selectedAlbumId ?? 'grid'}
+      direction={
+        props.selectedAlbumId
+          ? peekCoverFlightKey() === `album-${props.selectedAlbumId}`
+            ? 'fade'
+            : 'forward'
+          : 'back'
+      }
+    >
       {activeView}
     </TabPanelTransition>
   );

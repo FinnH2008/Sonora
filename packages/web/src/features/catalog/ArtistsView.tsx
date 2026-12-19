@@ -838,7 +838,10 @@ export function ArtistsView(
   })();
 
   return (
-    <TabPanelTransition activeKey={props.selectedArtistId ?? 'grid'}>
+    <TabPanelTransition
+      activeKey={props.selectedArtistId ?? 'grid'}
+      direction={props.selectedArtistId ? 'forward' : 'back'}
+    >
       {activeView}
     </TabPanelTransition>
   );

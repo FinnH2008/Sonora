@@ -18,6 +18,7 @@ import {
 } from 'react';
 import { fetchHealth } from './api.js';
 import { type PublicUserDto, sonoraApi } from './client.js';
+import { peekCoverFlightKey } from './components/CoverFlight.js';
 import { TabPanelTransition } from './components/MotionPrimitives.js';
 import { ErrorBoundary } from './components/ErrorBoundary.js';
 import {
@@ -1454,6 +1455,13 @@ function StudioShellFrame({
 
           <TabPanelTransition
             activeKey={`${activeNav}-${selectedLibraryId ?? 'all'}`}
+            direction={
+              peekCoverFlightKey() !== null
+                ? 'fade'
+                : selectedAlbumId || selectedArtistId
+                  ? 'forward'
+                  : 'none'
+            }
           >
             <ErrorBoundary
               fallbackTitle="Bereich konnte nicht geladen werden"

@@ -1324,7 +1324,10 @@ export function CollectionsView(props: CollectionsViewProps) {
   })();
 
   return (
-    <TabPanelTransition activeKey={activeCollectionId ?? 'grid'}>
+    <TabPanelTransition
+      activeKey={activeCollectionId ?? 'grid'}
+      direction={activeCollectionId ? 'forward' : 'back'}
+    >
       {activeView}
     </TabPanelTransition>
   );
