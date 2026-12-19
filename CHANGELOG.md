@@ -50,6 +50,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **Anmelden und Abmelden ohne Neuladen (`@sonora/web`)**: Nach erfolgreicher Anmeldung über das Formular blieb die App auf dem Anmeldebildschirm stehen (erst ein Neuladen zeigte die Mediathek), weil der komplette Abfrage-Cache samt Sitzungsabfrage verworfen und nie neu geladen wurde. Der Sitzungswechsel (`applySessionChange`) verwirft jetzt nur die Daten des alten Kontos, setzt den Sitzungsstatus sofort und bestätigt ihn danach beim Server; dasselbe gilt fürs Abmelden.
+
 - **Tailscale HTTPS -> LAN UPnP/DLNA Hardware Casting & Fastify `HEAD` Fix (`@sonora/server`)**:
   - Fixed Fastify 5 auto-`HEAD` routes returning `Content-Length: 0` on `/dlna/stream/*`, `/dlna/cover/*`, `/dlna/radio/*`, `/api/v1/cover/*`, and `/api/v1/radio-stations/:id/stream` (`{ exposeHeadRoute: false }` + explicit `HEAD` handlers), which previously caused Devialet Phantom II, Yamaha RX-V/MusicCast, and Teufel 3sixty speakers to abort playback immediately after `SetAVTransportURI`.
   - Added kernel FIB peer-IP lookup (`resolveOutboundLanIpv4`) + subnet match (`detectLanIpv4ForPeer`), SSDP `setMulticastInterface` + dual `M-SEARCH` bursts + passive `ssdp:alive` discovery, automatic MP3 transcoding for UPnP-incompatible codecs (`.opus`, `.ogg`, `.wv`, `.dsf`, multichannel, ALAC/`>48 kHz` on Teufel), and `playTransportResilient` retries on UPnP `701 Transition not available`.

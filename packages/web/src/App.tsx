@@ -18,6 +18,10 @@ import {
 } from 'react';
 import { fetchHealth } from './api.js';
 import { type PublicUserDto, sonoraApi } from './client.js';
+import {
+  applySessionChange,
+  SESSION_BOOTSTRAP_QUERY_KEY,
+} from './session-cache.js';
 import { peekCoverFlightKey } from './components/CoverFlight.js';
 import { TabPanelTransition } from './components/MotionPrimitives.js';
 import { ErrorBoundary } from './components/ErrorBoundary.js';
@@ -394,7 +398,7 @@ function SonoraStudioRoot() {
   });
 
   const authQuery = useQuery({
-    queryKey: ['auth', 'bootstrap'],
+    queryKey: SESSION_BOOTSTRAP_QUERY_KEY,
     queryFn: () => sonoraApi.getSessionBootstrap(),
     retry: false,
   });
@@ -476,10 +480,8 @@ function SonoraStudioRoot() {
               setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
             }}
             onJoinPartyCode={enterPartyGuestMode}
-            onAuthenticated={() => {
-              queryClient.clear();
-              void queryClient.invalidateQueries({ queryKey: ['auth'] });
-              void queryClient.invalidateQueries({ queryKey: ['catalog'] });
+            onAuthenticated={(user) => {
+              applySessionChange(queryClient, user);
             }}
           />
         </Suspense>
@@ -500,9 +502,8 @@ function SonoraStudioRoot() {
       }}
       onJoinPartyCode={enterPartyGuestMode}
       onSignedOut={() => {
-        queryClient.clear();
+        applySessionChange(queryClient, null);
         pushToast('Von der Sitzung abgemeldet', 'info');
-        void queryClient.invalidateQueries({ queryKey: ['auth'] });
       }}
     />
   );
