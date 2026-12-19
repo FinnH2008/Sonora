@@ -1330,6 +1330,8 @@ describe('@sonora/web api client, design system & playback engine', () => {
         currentAlbum: null,
         currentArtUrl: null,
         currentUri: null,
+        queueIndex: null,
+        queueLength: 0,
         updatedAt: '2026-11-27T00:00:00.000Z',
       },
       isBusy: false,

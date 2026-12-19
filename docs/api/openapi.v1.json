@@ -4467,7 +4467,7 @@
     "/api/v1/upnp/renderers/{id}/status": {
       "get": {
         "operationId": "getUpnpRendererStatus",
-        "summary": "Fetch live AVTransport and RenderingControl status (transport state, volume, mute, position, current track) from a LAN UPnP renderer",
+        "summary": "Fetch live AVTransport and RenderingControl status (transport state, volume, mute, position, current track) from a LAN UPnP renderer, plus the position in the Sonora queue it plays (queueIndex, queueLength)",
         "security": [
           {
             "sessionCookie": []
@@ -4499,7 +4499,7 @@
     "/api/v1/upnp/renderers/{id}/cast": {
       "post": {
         "operationId": "castToUpnpRenderer",
-        "summary": "Cast a Sonora track or Internet Radio station directly to a LAN UPnP MediaRenderer via SetAVTransportURI + Play",
+        "summary": "Cast a Sonora track or Internet Radio station directly to a LAN UPnP MediaRenderer via SetAVTransportURI + Play (replaces any Sonora queue on that renderer)",
         "security": [
           {
             "sessionCookie": []
@@ -4531,7 +4531,7 @@
     "/api/v1/upnp/renderers/{id}/cast-queue": {
       "post": {
         "operationId": "castQueueToUpnpRenderer",
-        "summary": "Cast an album, playlist, or track queue directly to a LAN UPnP MediaRenderer via SetAVTransportURI + SetNextAVTransportURI + Play",
+        "summary": "Cast an album, playlist, or track queue to a LAN UPnP MediaRenderer; Sonora keeps the queue server-side, preloads the next title via SetNextAVTransportURI where supported and otherwise starts it itself when the current title ends",
         "security": [
           {
             "sessionCookie": []
@@ -4563,7 +4563,7 @@
     "/api/v1/upnp/renderers/{id}/command": {
       "post": {
         "operationId": "sendUpnpRendererCommand",
-        "summary": "Send a remote control command (play, pause, stop, next, previous, seek, volume, mute) to a LAN UPnP MediaRenderer",
+        "summary": "Send a remote control command (play, pause, stop, next, previous, seek, volume, mute) to a LAN UPnP MediaRenderer; next/previous move through the Sonora queue when one is active (previous restarts the title after 5 s)",
         "security": [
           {
             "sessionCookie": []

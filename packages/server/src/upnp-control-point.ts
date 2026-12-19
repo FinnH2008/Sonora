@@ -21,6 +21,11 @@ const RENDERING_CONTROL_SERVICE =
   'urn:schemas-upnp-org:service:RenderingControl:1';
 const DEFAULT_DISCOVERY_MS = 1_600;
 const DEFAULT_HTTP_TIMEOUT_MS = 4_000;
+const DEFAULT_QUEUE_POLL_INTERVAL_MS = 2_000;
+/** Restart the current title instead of jumping back once this far into it. */
+const PREVIOUS_RESTART_THRESHOLD_SEC = 5;
+/** A URI that matches no queued title for this many polls means another app took over. */
+const FOREIGN_URI_TICKS_BEFORE_DROP = 2;
 const MAX_DEVICE_XML_BYTES = 256 * 1024;
 const VIRTUAL_IFACE_PREFIXES = [
   'docker',
@@ -68,6 +73,25 @@ export interface UpnpControlPointOptions {
   httpTimeoutMs?: number | undefined;
   /** Only for automated unit/integration tests running mock UPnP renderers on 127.0.0.1. */
   allowLoopback?: boolean | undefined;
+  /** How often Sonora polls renderers that play a Sonora queue (default 2 s). */
+  queuePollIntervalMs?: number | undefined;
+}
+
+/** Server-side play queue Sonora keeps for one renderer. */
+interface RendererQueue {
+  items: UpnpCastMediaPayload[];
+  index: number;
+  /** Index handed to the renderer via SetNextAVTransportURI (gapless), if any. */
+  preloadedIndex: number | null;
+  /** null = not tried yet, false = renderer rejected SetNextAVTransportURI. */
+  preloadSupported: boolean | null;
+  /** The current title was seen playing since it was loaded. */
+  sawPlaying: boolean;
+  /** Stop came from Sonora's remote: do not continue with the next title. */
+  userStopped: boolean;
+  lastPositionSec: number;
+  lastDurationSec: number;
+  foreignTicks: number;
 }
 
 export interface UpnpControlPoint {
@@ -210,6 +234,19 @@ function formatSecondsToHms(totalSeconds: number): string {
   const m = Math.floor((clamped % 3600) / 60);
   const s = clamped % 60;
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+/**
+ * Renderers echo stream URLs with a different host (resolved IP) or entity-escaped.
+ * Path and query identify a Sonora stream uniquely.
+ */
+export function normalizeStreamUri(raw: string): string {
+  try {
+    const parsed = new URL(raw);
+    return `${parsed.pathname}${parsed.search}`;
+  } catch {
+    return raw.trim();
+  }
 }
 
 function parseTransportState(raw: string | null): UpnpRendererTransportState {
@@ -505,9 +542,15 @@ export function createUpnpControlPoint(
   const discoveryTimeoutMs = options.discoveryTimeoutMs ?? DEFAULT_DISCOVERY_MS;
   const httpTimeoutMs = options.httpTimeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS;
   const allowLoopback = options.allowLoopback ?? false;
+  const queuePollIntervalMs =
+    options.queuePollIntervalMs ?? DEFAULT_QUEUE_POLL_INTERVAL_MS;
+  const logger = options.logger;
 
   const renderers = new Map<string, InternalUpnpRenderer>();
   const activeSockets = new Set<dgram.Socket>();
+  const queues = new Map<string, RendererQueue>();
+  const rendererLocks = new Map<string, Promise<unknown>>();
+  let queueMonitor: ReturnType<typeof setInterval> | null = null;
   let lastScanAt: string | null = null;
   let activeScanPromise: Promise<void> | null = null;
   let closed = false;
@@ -874,6 +917,8 @@ export function createUpnpControlPoint(
       currentAlbum,
       currentArtUrl,
       currentUri,
+      queueIndex: queues.get(renderer.device.id)?.index ?? null,
+      queueLength: queues.get(renderer.device.id)?.items.length ?? 0,
       updatedAt: new Date().toISOString(),
     };
   }
@@ -962,6 +1007,222 @@ export function createUpnpControlPoint(
     throw lastErr;
   }
 
+  /** Serializes all transport changes per renderer (remote commands vs. queue monitor). */
+  function withRendererLock<T>(
+    rendererId: string,
+    task: () => Promise<T>,
+  ): Promise<T> {
+    const previous = rendererLocks.get(rendererId) ?? Promise.resolve();
+    const run = previous.catch(() => undefined).then(task);
+    const tail = run.catch(() => undefined);
+    rendererLocks.set(rendererId, tail);
+    void tail.then(() => {
+      if (rendererLocks.get(rendererId) === tail) {
+        rendererLocks.delete(rendererId);
+      }
+    });
+    return run;
+  }
+
+  function clearQueue(rendererId: string): void {
+    queues.delete(rendererId);
+    if (queues.size === 0 && queueMonitor) {
+      clearInterval(queueMonitor);
+      queueMonitor = null;
+    }
+  }
+
+  function ensureQueueMonitor(): void {
+    if (queueMonitor || closed) return;
+    queueMonitor = setInterval(() => {
+      for (const rendererId of Array.from(queues.keys())) {
+        // Skip renderers busy with a remote command; the next poll catches up.
+        if (rendererLocks.has(rendererId)) continue;
+        void withRendererLock(rendererId, () => pollQueue(rendererId)).catch(
+          (err: unknown) => {
+            logger?.debug(
+              { err, rendererId },
+              'UPnP-Warteschlange: Abfrage fehlgeschlagen',
+            );
+          },
+        );
+      }
+    }, queuePollIntervalMs);
+    queueMonitor.unref();
+  }
+
+  /** Index of the queued title whose stream URL the renderer reports, or -1. */
+  function findQueueIndexForUri(queue: RendererQueue, uri: string): number {
+    const wanted = normalizeStreamUri(uri);
+    if (
+      queue.items[queue.index] &&
+      normalizeStreamUri(queue.items[queue.index]?.streamUrl ?? '') === wanted
+    ) {
+      return queue.index;
+    }
+    return queue.items.findIndex(
+      (item) => normalizeStreamUri(item.streamUrl) === wanted,
+    );
+  }
+
+  async function preloadNext(
+    renderer: InternalUpnpRenderer,
+    queue: RendererQueue,
+  ): Promise<void> {
+    const nextIndex = queue.index + 1;
+    const next = queue.items[nextIndex];
+    if (
+      !next ||
+      queue.preloadSupported === false ||
+      queue.preloadedIndex === nextIndex ||
+      !renderer.avTransportControlUrl
+    ) {
+      return;
+    }
+    try {
+      await sendSoapAction(
+        renderer.avTransportControlUrl,
+        renderer.avTransportServiceType,
+        'SetNextAVTransportURI',
+        [
+          '<InstanceID>0</InstanceID>',
+          `<NextURI>${escapeXml(next.streamUrl)}</NextURI>`,
+          `<NextURIMetaData>${escapeXmlElementText(buildDidlMetadataXml(next))}</NextURIMetaData>`,
+        ].join(''),
+      );
+      queue.preloadedIndex = nextIndex;
+      queue.preloadSupported = true;
+    } catch {
+      // Many renderers lack SetNextAVTransportURI: Sonora then switches titles itself.
+      queue.preloadSupported = false;
+      queue.preloadedIndex = null;
+    }
+  }
+
+  async function playQueueIndex(
+    renderer: InternalUpnpRenderer,
+    queue: RendererQueue,
+    index: number,
+    autoPlay = true,
+  ): Promise<void> {
+    const item = queue.items[index];
+    if (!item) {
+      throw new ValidationError(
+        'Kein Titel an dieser Stelle der Warteschlange',
+      );
+    }
+    await setTransportUriResilient(renderer, item);
+    queue.index = index;
+    queue.preloadedIndex = null;
+    queue.sawPlaying = false;
+    queue.userStopped = !autoPlay;
+    queue.lastPositionSec = 0;
+    queue.lastDurationSec = item.durationSec ?? 0;
+    queue.foreignTicks = 0;
+    await preloadNext(renderer, queue);
+    if (autoPlay) {
+      await playTransportResilient(renderer);
+    }
+  }
+
+  async function pollQueue(rendererId: string): Promise<void> {
+    const queue = queues.get(rendererId);
+    const renderer = renderers.get(rendererId);
+    if (closed || !queue) return;
+    if (!renderer?.avTransportControlUrl) {
+      clearQueue(rendererId);
+      return;
+    }
+    const [transportXml, positionXml] = await Promise.all([
+      sendSoapAction(
+        renderer.avTransportControlUrl,
+        renderer.avTransportServiceType,
+        'GetTransportInfo',
+        '<InstanceID>0</InstanceID>',
+      ),
+      sendSoapAction(
+        renderer.avTransportControlUrl,
+        renderer.avTransportServiceType,
+        'GetPositionInfo',
+        '<InstanceID>0</InstanceID>',
+      ),
+    ]);
+    // A remote command may have replaced or cleared the queue meanwhile.
+    if (closed || queues.get(rendererId) !== queue) return;
+
+    const state = parseTransportState(
+      extractXmlTag(transportXml, 'CurrentTransportState'),
+    );
+    const uri = extractXmlTag(positionXml, 'TrackURI');
+    const isActive =
+      state === 'PLAYING' ||
+      state === 'PAUSED_PLAYBACK' ||
+      state === 'TRANSITIONING';
+
+    if (uri && isActive) {
+      const reportedIndex = findQueueIndexForUri(queue, uri);
+      if (reportedIndex === -1) {
+        queue.foreignTicks += 1;
+        if (queue.foreignTicks >= FOREIGN_URI_TICKS_BEFORE_DROP) {
+          logger?.info(
+            { rendererId },
+            'UPnP-Warteschlange beendet: anderes Medium auf dem Gerät',
+          );
+          clearQueue(rendererId);
+        }
+        return;
+      }
+      queue.foreignTicks = 0;
+      if (reportedIndex !== queue.index) {
+        // The renderer moved on by itself (gapless SetNextAVTransportURI).
+        queue.index = reportedIndex;
+        queue.preloadedIndex = null;
+        queue.lastPositionSec = 0;
+        queue.lastDurationSec = queue.items[reportedIndex]?.durationSec ?? 0;
+      }
+    }
+
+    if (state === 'PLAYING' || state === 'TRANSITIONING') {
+      queue.sawPlaying = true;
+      queue.userStopped = false;
+      const positionSec = parseHmsToSeconds(
+        extractXmlTag(positionXml, 'RelTime'),
+      );
+      const durationSec = parseHmsToSeconds(
+        extractXmlTag(positionXml, 'TrackDuration'),
+      );
+      queue.lastPositionSec = positionSec;
+      if (durationSec > 0) queue.lastDurationSec = durationSec;
+      await preloadNext(renderer, queue);
+      return;
+    }
+
+    if (
+      (state === 'STOPPED' || state === 'NO_MEDIA_PRESENT') &&
+      queue.sawPlaying &&
+      !queue.userStopped
+    ) {
+      // Only continue when the title ran out, not when someone pressed stop on the device.
+      const toleranceSec = Math.max(
+        4,
+        Math.ceil((queuePollIntervalMs * 2) / 1000) + 2,
+      );
+      const ranOut =
+        queue.lastDurationSec <= 0 ||
+        queue.lastPositionSec >= queue.lastDurationSec - toleranceSec;
+      if (!ranOut) {
+        queue.userStopped = true;
+        return;
+      }
+      const nextIndex = queue.index + 1;
+      if (nextIndex >= queue.items.length) {
+        clearQueue(rendererId);
+        return;
+      }
+      await playQueueIndex(renderer, queue, nextIndex);
+    }
+  }
+
   return {
     listRenderers() {
       return {
@@ -994,11 +1255,14 @@ export function createUpnpControlPoint(
         );
       }
 
-      await setTransportUriResilient(renderer, payload);
-
-      if (payload.autoPlay !== false) {
-        await playTransportResilient(renderer);
-      }
+      await withRendererLock(rendererId, async () => {
+        // A single title or a radio stream replaces any Sonora queue on this device.
+        clearQueue(rendererId);
+        await setTransportUriResilient(renderer, payload);
+        if (payload.autoPlay !== false) {
+          await playTransportResilient(renderer);
+        }
+      });
 
       return getStatus(rendererId);
     },
@@ -1010,44 +1274,36 @@ export function createUpnpControlPoint(
           'Dieses UPnP-Gerät unterstützt keinen AVTransport-Dienst',
         );
       }
-      const first = items[0];
-      if (!first) {
+      if (items.length === 0) {
         throw new ValidationError('Mindestens ein Titel ist erforderlich');
       }
 
-      await setTransportUriResilient(renderer, first);
+      const queue: RendererQueue = {
+        items: [...items],
+        index: 0,
+        preloadedIndex: null,
+        preloadSupported: null,
+        sawPlaying: false,
+        userStopped: false,
+        lastPositionSec: 0,
+        lastDurationSec: 0,
+        foreignTicks: 0,
+      };
 
-      let nextQueued = false;
-      const second = items[1];
-      if (second) {
-        try {
-          const nextDidl = buildDidlMetadataXml(second);
-          await sendSoapAction(
-            renderer.avTransportControlUrl,
-            renderer.avTransportServiceType,
-            'SetNextAVTransportURI',
-            [
-              '<InstanceID>0</InstanceID>',
-              `<NextURI>${escapeXml(second.streamUrl)}</NextURI>`,
-              `<NextURIMetaData>${escapeXmlElementText(nextDidl)}</NextURIMetaData>`,
-            ].join(''),
-          );
-          nextQueued = true;
-        } catch {
-          // Some UPnP renderers do not implement SetNextAVTransportURI — continue cleanly
-          nextQueued = false;
+      await withRendererLock(rendererId, async () => {
+        clearQueue(rendererId);
+        await playQueueIndex(renderer, queue, 0, autoPlay);
+        if (items.length > 1) {
+          queues.set(rendererId, queue);
+          ensureQueueMonitor();
         }
-      }
-
-      if (autoPlay) {
-        await playTransportResilient(renderer);
-      }
+      });
 
       const status = await getStatus(rendererId);
       return {
         status,
         queuedCount: items.length,
-        nextQueued,
+        nextQueued: queue.preloadedIndex === 1,
       };
     },
 
@@ -1056,7 +1312,11 @@ export function createUpnpControlPoint(
 
       switch (cmd.command) {
         case 'play': {
-          await playTransportResilient(renderer);
+          await withRendererLock(rendererId, async () => {
+            const queue = queues.get(rendererId);
+            if (queue) queue.userStopped = false;
+            await playTransportResilient(renderer);
+          });
           break;
         }
         case 'pause': {
@@ -1075,36 +1335,75 @@ export function createUpnpControlPoint(
           if (!renderer.avTransportControlUrl) {
             throw new ValidationError('Gerät unterstützt kein Stop');
           }
-          await sendSoapAction(
-            renderer.avTransportControlUrl,
-            renderer.avTransportServiceType,
-            'Stop',
-            '<InstanceID>0</InstanceID>',
-          );
+          const controlUrl = renderer.avTransportControlUrl;
+          await withRendererLock(rendererId, async () => {
+            const queue = queues.get(rendererId);
+            if (queue) queue.userStopped = true;
+            await sendSoapAction(
+              controlUrl,
+              renderer.avTransportServiceType,
+              'Stop',
+              '<InstanceID>0</InstanceID>',
+            );
+          });
           break;
         }
         case 'next': {
-          if (!renderer.avTransportControlUrl) {
+          const controlUrl = renderer.avTransportControlUrl;
+          if (!controlUrl) {
             throw new ValidationError('Gerät unterstützt kein Next');
           }
-          await sendSoapAction(
-            renderer.avTransportControlUrl,
-            renderer.avTransportServiceType,
-            'Next',
-            '<InstanceID>0</InstanceID>',
-          );
+          await withRendererLock(rendererId, async () => {
+            const queue = queues.get(rendererId);
+            if (!queue) {
+              await sendSoapAction(
+                controlUrl,
+                renderer.avTransportServiceType,
+                'Next',
+                '<InstanceID>0</InstanceID>',
+              );
+              return;
+            }
+            if (queue.index + 1 >= queue.items.length) {
+              throw new ValidationError(
+                'Kein weiterer Titel in der Warteschlange',
+              );
+            }
+            await playQueueIndex(renderer, queue, queue.index + 1);
+          });
           break;
         }
         case 'previous': {
-          if (!renderer.avTransportControlUrl) {
+          const controlUrl = renderer.avTransportControlUrl;
+          if (!controlUrl) {
             throw new ValidationError('Gerät unterstützt kein Previous');
           }
-          await sendSoapAction(
-            renderer.avTransportControlUrl,
-            renderer.avTransportServiceType,
-            'Previous',
-            '<InstanceID>0</InstanceID>',
-          );
+          await withRendererLock(rendererId, async () => {
+            const queue = queues.get(rendererId);
+            if (!queue) {
+              await sendSoapAction(
+                controlUrl,
+                renderer.avTransportServiceType,
+                'Previous',
+                '<InstanceID>0</InstanceID>',
+              );
+              return;
+            }
+            const positionXml = await sendSoapAction(
+              controlUrl,
+              renderer.avTransportServiceType,
+              'GetPositionInfo',
+              '<InstanceID>0</InstanceID>',
+            ).catch(() => null);
+            const positionSec = positionXml
+              ? parseHmsToSeconds(extractXmlTag(positionXml, 'RelTime'))
+              : 0;
+            const targetIndex =
+              queue.index > 0 && positionSec <= PREVIOUS_RESTART_THRESHOLD_SEC
+                ? queue.index - 1
+                : queue.index;
+            await playQueueIndex(renderer, queue, targetIndex);
+          });
           break;
         }
         case 'seek': {
@@ -1152,6 +1451,11 @@ export function createUpnpControlPoint(
 
     close(): void {
       closed = true;
+      if (queueMonitor) {
+        clearInterval(queueMonitor);
+        queueMonitor = null;
+      }
+      queues.clear();
       for (const socket of activeSockets) {
         try {
           socket.close();

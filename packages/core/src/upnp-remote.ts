@@ -62,6 +62,10 @@ export const UpnpRendererStatusSchema = z.object({
   currentAlbum: z.string().nullable(),
   currentArtUrl: z.string().nullable(),
   currentUri: z.string().nullable(),
+  /** Position in the Sonora queue that this renderer plays (null = no Sonora queue). */
+  queueIndex: z.number().int().min(0).nullable(),
+  /** Number of titles in that queue (0 = no Sonora queue). */
+  queueLength: z.number().int().min(0),
   updatedAt: z.string(),
 });
 export type UpnpRendererStatus = z.infer<typeof UpnpRendererStatusSchema>;

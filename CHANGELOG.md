@@ -38,6 +38,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **UPnP-Fernbedienung spielt ganze Warteschlangen weiter (`@sonora/{core,server}`)**:
+  - Sonora merkt sich pro Gerät die übertragene Warteschlange, fragt den Wiedergabestatus regelmäßig ab und startet den nächsten Titel selbst, sobald der aktuelle endet; Geräte mit `SetNextAVTransportURI` bekommen den jeweils nächsten Titel vorab (lückenlos). Bisher stoppte die Wiedergabe nach ein bis zwei Titeln.
+  - „Nächster/Vorheriger Titel“ springt in Sonoras Warteschlange statt UPnP `Next`/`Previous` zu senden, die viele Geräte ignorieren; „Vorheriger Titel“ startet nach 5 Sekunden den aktuellen Titel neu.
+  - Ein Stopp über die Fernbedienung oder am Gerät beendet das Weiterschalten; ein einzelner Titel, ein Radiosender oder eine fremde App auf dem Gerät ersetzt die Sonora-Warteschlange. `GET /api/v1/upnp/renderers/{id}/status` liefert dazu `queueIndex` und `queueLength`.
+
 - **iOS 26 Liquid Glass Ultra UI & Adaptive UPnP Hardware Fullscreen Profiles (`@sonora/web`, `@sonora/server`)**:
   - Upgraded the dark canvas to pure OLED `#000000`, added `16px` mobile input anti-zoom protection, custom dark-glass range sliders, authentic AirPlay Audio icon, floating Liquid Glass mobile 4-tab pill (`Start · Mediathek · Radio · Mehr`) with gliding spring lens, icon micro-hop, upward-morphing inline `Mehr` tray, and detached thumb-first Quick-Search pill.
   - Added cover-adaptive, BPM-pulsing 3-orb ambient mesh in `FullscreenPlayer`, centered tap-anywhere-to-dismiss Hi-Res `SignalPathPopover` (no `✕`), Apple Music top/bottom fade mask + blur-to-sharp active focus in `LyricsPanel`, and opt-in **Adaptive UPnP Hardware Fullscreen UIs** (`HardwareBrandPlayerStage`: Devialet Phantom II draggable 360° gold rotary volume ring with 0%/100% end-stops, Yamaha RX-V477 amber VFD + aluminum rotary dial, Teufel 3sixty perforated acoustic grille + draggable 16-segment vertical red LED volume pillar) using strictly real UPnP + Sonora controls.

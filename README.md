@@ -71,7 +71,7 @@ Deine eigene Musiksammlung — kompromisslos lokal, verlustfrei gestreamt und ge
     </td>
     <td width="50%" valign="top">
       <h3>🔊 UPnP/DLNA &amp; Geräte-Stile</h3>
-      Integrierter UPnP <code>MediaServer:1</code> (SSDP + Dateityp-Ordner) sowie LAN-Control-Point zum direkten Casten &amp; Steuern von Lautsprechern und Receivern. Optional wählt Sonora für erkannte Geräte einen passenden Geräte-Stil für Fernbedienung und Vollbild-Player: <strong>Kugel</strong> (Gold-Lautstärkering), <strong>Receiver</strong> (Bernstein-Display &amp; Drehregler), <strong>Tischradio</strong> (Lautsprechergitter &amp; LED-Pegelsäule), <strong>Streamer</strong>, <strong>Graphit</strong> und <strong>Stein</strong>.
+      Integrierter UPnP <code>MediaServer:1</code> (SSDP + Dateityp-Ordner) sowie LAN-Control-Point zum direkten Casten &amp; Steuern von Lautsprechern und Receivern – Sonora spielt übertragene Warteschlangen selbst weiter, auch auf Geräten ohne Gapless-Unterstützung. Optional wählt Sonora für erkannte Geräte einen passenden Geräte-Stil für Fernbedienung und Vollbild-Player: <strong>Kugel</strong> (Gold-Lautstärkering), <strong>Receiver</strong> (Bernstein-Display &amp; Drehregler), <strong>Tischradio</strong> (Lautsprechergitter &amp; LED-Pegelsäule), <strong>Streamer</strong>, <strong>Graphit</strong> und <strong>Stein</strong>.
     </td>
   </tr>
   <tr>

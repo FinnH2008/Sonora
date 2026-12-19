@@ -172,6 +172,14 @@ Catalog, search, folder, codec, discovery hub, radio, mix, smart playlist, HTTP 
 - `PATCH /api/v1/radio-stations/:id` & `DELETE /api/v1/radio-stations/:id`: Updates metadata/favorite flag (SSRF-validating updated URLs) or deletes a saved radio station.
 - `GET /api/v1/radio-stations/:id/stream`: Authenticated live HTTP audio relay supporting instant `HEAD` probes, bounded concurrency (`16`), SSRF-validated redirects (up to 5 hops) & `.pls`/`.m3u` playlist resolution (rejecting `.m3u8` HLS manifests), and clean upstream socket abort on disconnect.
 
+### UPnP Control Point / Remote (`/api/v1/upnp/*`)
+
+- `GET /api/v1/upnp/renderers`, `POST /api/v1/upnp/renderers/discover`, `POST /api/v1/upnp/renderers/register`: List, SSDP-discover, or manually register LAN MediaRenderers (RFC 1918 hosts only).
+- `GET /api/v1/upnp/renderers/{id}/status`: Transport state, volume, mute, position, current title, and `queueIndex`/`queueLength` of the Sonora queue the renderer plays (`null`/`0` without one).
+- `POST /api/v1/upnp/renderers/{id}/cast`: Cast one track or radio station; replaces any Sonora queue on that renderer.
+- `POST /api/v1/upnp/renderers/{id}/cast-queue`: Cast up to 200 tracks. Sonora keeps the queue server-side, polls the renderer (every 2 s), preloads the next title via `SetNextAVTransportURI` where supported, and otherwise loads and plays it itself once the current title has run out. A stop from the remote or mid-title on the device, a single cast, or a foreign URI on the device ends the queue.
+- `POST /api/v1/upnp/renderers/{id}/command`: `play`, `pause`, `stop`, `next`, `previous`, `seek`, `volume`, `mute`. With an active queue, `next`/`previous` move through it (`previous` restarts the title after 5 s; `next` on the last title returns `400`); otherwise they are sent as UPnP `Next`/`Previous`.
+
 ### DLNA / UPnP MediaServer:1 (`/dlna/*`)
 
 - `GET /dlna/device.xml`, `GET /dlna/scpd/{content-directory,connection-manager}.xml`, `POST /dlna/control/{content-directory,connection-manager}`, `SUBSCRIBE`/`UNSUBSCRIBE /dlna/event/{content-directory,connection-manager}`: UPnP `MediaServer:1` (`DMS-1.50`) discovery (`<URLBase>`, `SERVER`, `EXT:`), GENA eventing, `application/soap+xml` support, connection protocol negotiation (incl. `audio/dsf` and `audio/dff`), and 7-branch `ContentDirectory:1` Browse/BrowseMetadata/Search (`root:playlists`, `root:lossless`, `root:quality`, `root:flags`, `root:dj`, `root:folders`, `root:radio` -> `radio:all`, `radio:favorites`, `radio:lossless`, `radio:genres`). Restricted to private/LAN client IPs when `DLNA_LAN_ONLY=true`.
