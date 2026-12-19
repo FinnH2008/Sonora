@@ -38,6 +38,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **KI-Playlists mit kleinem lokalem Modell (`@sonora/{core,db,server,web}`, Docker)**:
+  - Optionaler Ollama-Dienst in `docker-compose.yml` (Profil `ai`: `docker compose --profile ai up -d`), nur auf `127.0.0.1:11434` freigegeben; `ollama-pull` lädt das Modell beim ersten Start einmalig herunter.
+  - Neues Standardmodell `qwen2.5:1.5b` (~1 GB, läuft ohne GPU) statt `llama3.2`, Standard-Zeitlimit `60000` ms statt `15000` ms. Beide Werte stehen jetzt einmal in `@sonora/core` (`DEFAULT_AI_LLM_MODEL`, `DEFAULT_AI_LLM_TIMEOUT_MS`) und werden auch von der Admin-Maske genutzt. Wer `llama3.2` weiter nutzen will, setzt `AI_LLM_MODEL=llama3.2`.
+  - Zwei Schritte statt einem: Das Modell übersetzt den Wunsch weiterhin in geprüfte Filter, die Datenbank baut daraus eine Vorauswahl von 40–80 Titeln, und das Modell wählt und ordnet daraus per Nummer die passendsten Titel. Es kann dabei keine Titel erfinden; liefert es keine brauchbare Auswahl, bleibt die Datenbank-Reihenfolge. `POST /api/v1/ai-playlists/generate` meldet das als `reranked`.
+  - Das Modell bekommt ein festes JSON-Schema (`response_format: json_schema`, in Ollama erzwungen); Server ohne diese Funktion bekommen automatisch einfachen JSON-Modus. Eine ungültige Antwort wird einmal zur Korrektur zurückgegeben.
+  - Verständliche deutsche Fehlermeldungen in der App (Modell nicht installiert inkl. `ollama pull`-Befehl, Ollama nicht erreichbar, Zeitüberschreitung, unbrauchbare Antwort).
+
 - **DJ-Automix (`@sonora/{core,db,scanner,server,web}`)**:
   - Die Hintergrund-Analyse misst pro Titel zusätzlich Musikbeginn (Stille am Anfang), Outro-Beginn, Stille am Ende und das Beat-Raster am Anfang und Ende (`ffmpeg` dekodiert dafür auch die letzten 40 Sekunden). Migration `015_track_mix_points.sql`; bereits analysierte Titel werden einmal im Hintergrund nachgemessen, `GET /api/v1/tracks/{id}/features` misst fehlende Punkte sofort und liefert sie als `mix`.
   - Neuer Schalter „Automix“ im Wiedergabe-Menü: Übergänge starten im Outro und enden mit der Musik, Länge in ganzen Takten (3–12 s), Tempo wird bis ±6 % ohne Tonhöhenänderung angeglichen und danach langsam zurückgeführt, der neue Titel setzt auf dem Beat ein, ein Hochpass tauscht in der Mitte den Bass, Lautheitsunterschiede werden nur während der Überlagerung ausgeglichen.
@@ -60,6 +67,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Exposed quick audio quality filter pills (`Alle Qualitäten`, `Hi-Res`, `Lossless`, `Komprimiert`) and indexed codec filters across **Alben**, **Künstler**, **Titel**, **Suche**, and the interactive demo (`docs/demo/index.html`).
 
 ### Fixed
+
+- **KI-Playlists sehen nur freigegebene Bibliotheken (`@sonora/{db,server}`)**: Das an das Modell gesendete Bibliotheksprofil (Genres, Künstler, Alben, Titel, Zähler) enthielt bisher auch Bibliotheken, auf die der Nutzer keinen Zugriff hat. Es ist jetzt wie die Ergebnisse auf die freigegebenen Bibliotheken beschränkt; Künstler werden nach Titelanzahl statt alphabetisch ausgewählt, damit große Sammlungen nicht bei „A“ abgeschnitten werden.
 
 - **UPnP-Lautstärke per Tastatur (`@sonora/web`)**: Pfeiltasten am Lautstärkeregler der Fernbedienung gingen nach dem ersten Schritt verloren, weil der Regler während jedes Befehls gesperrt war. Lautstärke sperrt die Bedienung nicht mehr und sendet bei schnellen Schritten nur den neuesten Wert.
 

@@ -44,8 +44,8 @@ services:
       LISTENBRAINZ_BASE_URL: ${LISTENBRAINZ_BASE_URL:-https://api.listenbrainz.org}
       AI_PLAYLISTS_ENABLED: ${AI_PLAYLISTS_ENABLED:-false}
       AI_LLM_BASE_URL: ${AI_LLM_BASE_URL:-http://127.0.0.1:11434/v1}
-      AI_LLM_MODEL: ${AI_LLM_MODEL:-llama3.2}
-      AI_LLM_TIMEOUT_MS: ${AI_LLM_TIMEOUT_MS:-15000}
+      AI_LLM_MODEL: ${AI_LLM_MODEL:-qwen2.5:1.5b}
+      AI_LLM_TIMEOUT_MS: ${AI_LLM_TIMEOUT_MS:-60000}
       METRICS_ENABLED: ${METRICS_ENABLED:-false}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       TRUST_PROXY: ${TRUST_PROXY:-false}
@@ -73,5 +73,45 @@ services:
       retries: 3
       start_period: 10s
 
+  # Optional: lokales KI-Modell für KI-Playlists (Ollama, MIT-Lizenz).
+  # Start: `docker compose --profile ai up -d` und AI_PLAYLISTS_ENABLED=true setzen
+  # (oder in der App unter Einstellungen → Server einschalten).
+  # Sonora läuft im Host-Netzwerk und erreicht Ollama daher über 127.0.0.1:11434.
+  # Der Port ist nur lokal freigegeben und nicht im LAN erreichbar.
+  ollama:
+    image: ollama/ollama:latest
+    container_name: sonora-ollama
+    profiles: ['ai']
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:11434:11434'
+    environment:
+      # Modell 30 min im RAM halten, damit Folgeanfragen schnell sind; nur ein Modell und eine Anfrage gleichzeitig.
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-30m}
+      OLLAMA_MAX_LOADED_MODELS: 1
+      OLLAMA_NUM_PARALLEL: 1
+    volumes:
+      - ollama_models:/root/.ollama
+    healthcheck:
+      test: ['CMD', 'ollama', 'list']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # Lädt das Modell einmalig herunter (~1 GB für qwen2.5:1.5b) und beendet sich danach.
+  ollama-pull:
+    image: ollama/ollama:latest
+    profiles: ['ai']
+    restart: 'no'
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ['ollama']
+    command: ['pull', '${AI_LLM_MODEL:-qwen2.5:1.5b}']
+
 volumes:
   sonora_data:
+  ollama_models:

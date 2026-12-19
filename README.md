@@ -141,6 +141,9 @@ docker compose up -d --build
 | **Caddy / Nginx / Traefik**                                 | `TRUST_PROXY="true"`, `FORCE_HTTPS="true"`, `PUBLIC_BASE_URL="https://music.example.com"`                                                                                                | Siehe fertige [Reverse-Proxy-Vorlagen](#reverse-proxy) weiter unten.                                                                                                           |
 
 > [!TIP]
+> **KI-Playlists mit lokalem Mini-Modell:** `docker compose --profile ai up -d` startet zusätzlich Ollama (nur lokal auf `127.0.0.1:11434`) und lädt einmalig `qwen2.5:1.5b` (~1 GB, läuft ohne GPU). Danach `AI_PLAYLISTS_ENABLED="true"` setzen oder KI-Playlists unter Einstellungen → Server einschalten. Das Modell bekommt nur ein kompaktes Bibliotheksprofil und eine Vorauswahl aus der Datenbank, nie Dateipfade, und kann keine Titel erfinden.
+
+> [!TIP]
 > **UPnP/DLNA SSDP-Discovery in Docker:** Für automatische Geräte-Erkennung im Heimnetz per UDP-Multicast (`1900`) empfiehlt sich `network_mode: host` (oder das Setzen von `DLNA_ADVERTISE_HOST="<DEINE-HOST-LAN-IP>"` bei Bridge-Networking, damit auch Party-QR-Codes und UPnP-Stream-URLs direkt auf die Host-IP zeigen).
 
 ### 3. Lokale Entwicklung (Node.js 22 + pnpm)
@@ -251,8 +254,8 @@ Alle Variablen werden beim Start strikt durch `EnvConfigSchema` in `@sonora/core
 | `DLNA_SSDP_PORT`              | `1900`                           | UDP-Multicast-Port für SSDP (`1900`; `0` deaktiviert SSDP bei aktivem HTTP-`/dlna/*`).                          |
 | `AI_PLAYLISTS_ENABLED`        | `"false"`                        | Aktiviert natürliche Sprach-Playlists über einen lokalen OpenAI-kompatiblen Endpunkt (z. B. Ollama).            |
 | `AI_LLM_BASE_URL`             | `"http://127.0.0.1:11434/v1"`    | Basis-URL des OpenAI-kompatiblen LLM-Endpunkts für KI-Playlists.                                                |
-| `AI_LLM_MODEL`                | `"llama3.2"`                     | Modellname für KI-Playlist-Übersetzungen auf dem konfigurierten LLM-Endpunkt.                                   |
-| `AI_LLM_TIMEOUT_MS`           | `15000`                          | Zeitlimit pro LLM-Anfrage in Millisekunden (`500–120000`).                                                      |
+| `AI_LLM_MODEL`                | `"qwen2.5:1.5b"`                 | Modellname auf dem LLM-Endpunkt; das kleine Standardmodell (~1 GB) läuft auch ohne GPU.                         |
+| `AI_LLM_TIMEOUT_MS`           | `60000`                          | Zeitlimit pro LLM-Anfrage in Millisekunden (`500–120000`).                                                      |
 | `METRICS_ENABLED`             | `"false"`                        | Stellt bei `"true"` Prometheus-Metriken unter `GET /metrics` bereit.                                            |
 
 </details>

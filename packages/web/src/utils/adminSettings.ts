@@ -1,4 +1,8 @@
-import type { Setting } from '@sonora/core';
+import {
+  DEFAULT_AI_LLM_MODEL,
+  DEFAULT_AI_LLM_TIMEOUT_MS,
+  type Setting,
+} from '@sonora/core';
 
 export type AdminTranscodeFormat = 'opus' | 'mp3' | 'raw';
 export type AdminTranscodeBitrate = 256 | 320 | 512 | 1411 | 4608 | 9216;
@@ -28,8 +32,8 @@ export const DEFAULT_ADMIN_SETTINGS_FORM: AdminSettingsFormValues = {
   preferEmbeddedArt: true,
   aiEnabled: false,
   aiBaseUrl: 'http://127.0.0.1:11434/v1',
-  aiModel: 'llama3.2',
-  aiTimeoutMs: 15000,
+  aiModel: DEFAULT_AI_LLM_MODEL,
+  aiTimeoutMs: DEFAULT_AI_LLM_TIMEOUT_MS,
   scanWatcherEnabled: true,
   scanScheduleIntervalMinutes: 0,
 };

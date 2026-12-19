@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { DEFAULT_APP_NAME } from './constants.js';
+import {
+  DEFAULT_AI_LLM_MODEL,
+  DEFAULT_AI_LLM_TIMEOUT_MS,
+  DEFAULT_APP_NAME,
+} from './constants.js';
 import { ConfigError } from './errors.js';
 
 export const LogLevelSchema = z.enum([
@@ -78,13 +82,13 @@ export const EnvConfigSchema = z.object({
     .trim()
     .min(1)
     .default('http://127.0.0.1:11434/v1'),
-  AI_LLM_MODEL: z.string().trim().min(1).default('llama3.2'),
+  AI_LLM_MODEL: z.string().trim().min(1).default(DEFAULT_AI_LLM_MODEL),
   AI_LLM_TIMEOUT_MS: z.coerce
     .number()
     .int()
     .min(500)
     .max(120000)
-    .default(15000),
+    .default(DEFAULT_AI_LLM_TIMEOUT_MS),
   LRCLIB_ENABLED: BooleanDefaultTrueEnvFlagSchema,
   LRCLIB_BASE_URL: z.string().trim().min(1).default('https://lrclib.net'),
   LISTENBRAINZ_BASE_URL: z

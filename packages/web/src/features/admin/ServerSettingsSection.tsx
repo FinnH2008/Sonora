@@ -1,4 +1,8 @@
-import type { Setting } from '@sonora/core';
+import {
+  DEFAULT_AI_LLM_MODEL,
+  DEFAULT_AI_LLM_TIMEOUT_MS,
+  type Setting,
+} from '@sonora/core';
 import { type FormEvent, useState } from 'react';
 import {
   Button,
@@ -387,7 +391,7 @@ export function ServerSettingsSection({
           <div className="grid gap-3 sm:grid-cols-2">
             <Input
               label="Modellname (ai.model)"
-              placeholder="llama3.2"
+              placeholder={DEFAULT_AI_LLM_MODEL}
               value={aiModel}
               onChange={(e) => {
                 onChangeAiModel(e.target.value);
@@ -398,7 +402,9 @@ export function ServerSettingsSection({
               type="number"
               value={String(aiTimeoutMs)}
               onChange={(e) => {
-                onChangeAiTimeoutMs(Number(e.target.value) || 15000);
+                onChangeAiTimeoutMs(
+                  Number(e.target.value) || DEFAULT_AI_LLM_TIMEOUT_MS,
+                );
               }}
             />
           </div>
