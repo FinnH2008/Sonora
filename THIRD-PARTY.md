@@ -48,7 +48,16 @@ Every direct and transitive production dependency in the monorepo has been audit
 
 ---
 
-## 3. External System Binaries
+## 3. Bundled Fonts
+
+| Font          | Version (Fontsource) | SPDX License | AGPL-3.0 Compatible | Purpose in Sonora                                                                                                                  |
+| :------------ | :------------------- | :----------- | :------------------ | :--------------------------------------------------------------------------------------------------------------------------------- |
+| `Inter`       | `5.3.2` (variable)   | `OFL-1.1`    | Yes                 | UI body text, self-hosted in `packages/web/public/fonts` (Latin subset); license text in `OFL-Inter.txt`; no external font request |
+| `Inter Tight` | `5.3.1` (variable)   | `OFL-1.1`    | Yes                 | Display headings of the Studio design; license text in `OFL-InterTight.txt`                                                        |
+
+---
+
+## 4. External System Binaries
 
 | Binary               | Invocation Method                                                                                        | License                                    | Notes                                                                                                                            |
 | :------------------- | :------------------------------------------------------------------------------------------------------- | :----------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------- |
