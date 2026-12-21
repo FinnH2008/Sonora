@@ -1145,13 +1145,12 @@ describe('@sonora/web api client, design system & playback engine', () => {
     }
   });
 
-  it('keeps mobile TrackRow, MiniPlayer, and StudioTopbar admin navigation accessible and uncluttered', async () => {
+  it('keeps mobile TrackRow, MiniPlayer, and the Mehr sheet admin navigation accessible and uncluttered', async () => {
     const { createElement } = await import('react');
     const { renderToStaticMarkup } = await import('react-dom/server');
     const { TrackRow } = await import('../design-system/components.js');
     const { MiniPlayer } = await import('../features/player/MiniPlayer.js');
-    const { StudioTopbar } =
-      await import('../features/shell/StudioShellChrome.js');
+    const { MoreSheet } = await import('../studio/MoreSheet.js');
 
     // TrackRow with menu hides index and secondary action buttons on <sm
     const withMenuHtml = renderToStaticMarkup(
@@ -1219,44 +1218,40 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(miniHtml).toContain('sn-mini-player');
     expect(miniHtml).toContain('hidden lg:grid');
 
-    // StudioTopbar exposes Verwaltung inside the mobile profile menu (lg:hidden) for admins
-    const topbarAdminHtml = renderToStaticMarkup(
-      createElement(StudioTopbar, {
-        brandName: 'Sonora',
-        user: {
-          id: 'u1',
-          username: 'admin',
-          roleName: 'admin',
-          libraryAccessMode: 'all',
-          isActive: true,
-          createdAt: '2026-01-01T00:00:00.000Z',
-          updatedAt: '2026-01-01T00:00:00.000Z',
-        },
-        isAdmin: true,
-        breadcrumb: {
-          category: 'Entdecken',
-          sectionLabel: 'Start',
-          detailLabel: null,
-        },
-        historyIdx: 0,
-        historyLength: 1,
-        onHistoryBack: () => {},
-        onHistoryForward: () => {},
-        onNavigate: () => {},
-        onClearDetailSelection: () => {},
-        onOpenShortcutsHelp: () => {},
-        theme: 'dark',
-        onToggleTheme: () => {},
-        profileMenuRef: { current: null },
-        profileMenuOpen: true,
-        onToggleProfileMenu: () => {},
-        onCloseProfileMenu: () => {},
-        isSyncingLibrary: false,
-        onQuickSync: () => {},
-        onLogout: () => {},
-      }),
+    // The Mehr sheet exposes Verwaltung for admins only
+    const sheetProps = {
+      open: true,
+      onClose: () => {},
+      user: {
+        id: 'u1',
+        username: 'admin',
+        roleName: 'admin' as const,
+        libraryAccessMode: 'all' as const,
+        isActive: true,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+      activeNav: 'overview' as const,
+      radioLive: false,
+      theme: 'dark' as const,
+      onToggleTheme: () => {},
+      onNavigate: () => {},
+      onOpenCommandPalette: () => {},
+      onOpenShortcuts: () => {},
+      isSyncing: false,
+      onQuickSync: () => {},
+      onLogout: () => {},
+    };
+    const adminSheetHtml = renderToStaticMarkup(
+      createElement(MoreSheet, { ...sheetProps, isAdmin: true }),
     );
-    expect(topbarAdminHtml).toContain('Verwaltung');
+    expect(adminSheetHtml).toContain('Verwaltung');
+    expect(adminSheetHtml).toContain('Mediathek abgleichen');
+    const memberSheetHtml = renderToStaticMarkup(
+      createElement(MoreSheet, { ...sheetProps, isAdmin: false }),
+    );
+    expect(memberSheetHtml).not.toContain('Verwaltung');
+    expect(memberSheetHtml).not.toContain('Mediathek abgleichen');
 
     const { ScanRunsSection } =
       await import('../features/admin/ScanRunsSection.js');
@@ -1502,87 +1497,47 @@ describe('@sonora/web api client, design system & playback engine', () => {
     );
   });
 
-  it('renders a flat desktop StudioSidebar with search trigger, grouped navigation and a calm topbar', async () => {
+  it('renders the Studio top bar with back, sync and profile controls', async () => {
     const { createElement } = await import('react');
     const { renderToStaticMarkup } = await import('react-dom/server');
-    const { StudioSidebar, StudioTopbar } =
-      await import('../features/shell/StudioShellChrome.js');
-    const mockUser = {
-      id: 'u-desktop',
-      username: 'finn',
-      roleName: 'admin' as const,
-      libraryAccessMode: 'all' as const,
-      isActive: true,
-      createdAt: '2026-01-01T00:00:00.000Z',
-      updatedAt: '2026-01-01T00:00:00.000Z',
+    const { StudioTopBar } = await import('../studio/StudioTopBar.js');
+    const baseProps = {
+      brandName: 'Sonora',
+      sectionLabel: 'Alben',
+      detailLabel: null,
+      userInitials: 'FI',
+      canGoForward: false,
+      onBack: () => {},
+      onForward: () => {},
+      onOpenCommandPalette: () => {},
+      onOpenProfile: () => {},
+      isSyncing: false,
+      onQuickSync: () => {},
     };
 
-    const sidebarHtml = renderToStaticMarkup(
-      createElement(StudioSidebar, {
-        brandName: 'Sonora',
-        isCollapsed: false,
-        onToggleCollapse: () => {},
-        activeNav: 'overview',
-        onNavigate: () => {},
-        onOpenCommandPalette: () => {},
-        discoverNavItems: [
-          {
-            id: 'overview',
-            label: 'Start',
-            icon: () => createElement('span', null, 'icon'),
-          },
-        ],
-        libraryNavItems: [
-          {
-            id: 'albums',
-            label: 'Alben',
-            badge: '12',
-            icon: () => createElement('span', null, 'icon'),
-          },
-        ],
-        studioLiveNavItems: [],
-      }),
-    );
-
-    expect(sidebarHtml).toContain('sn-sidebar');
-    expect(sidebarHtml).toContain('aria-current="page"');
-    expect(sidebarHtml).toContain('⌘K');
-    expect(sidebarHtml).toContain('Mediathek');
-    expect(sidebarHtml).not.toContain('Audio Studio');
-    expect(sidebarHtml).not.toContain('rounded-[26px]');
-    expect(sidebarHtml).not.toContain('backdrop-blur');
-
-    const topbarHtml = renderToStaticMarkup(
-      createElement(StudioTopbar, {
-        brandName: 'Sonora',
-        user: mockUser,
+    const rootHtml = renderToStaticMarkup(
+      createElement(StudioTopBar, {
+        ...baseProps,
+        canGoBack: false,
         isAdmin: true,
-        breadcrumb: {
-          category: 'Entdecken',
-          sectionLabel: 'Start',
-          detailLabel: null,
-        },
-        historyIdx: 0,
-        historyLength: 1,
-        onHistoryBack: () => {},
-        onHistoryForward: () => {},
-        onNavigate: () => {},
-        onClearDetailSelection: () => {},
-        onOpenShortcutsHelp: () => {},
-        theme: 'dark',
-        onToggleTheme: () => {},
-        profileMenuRef: { current: null },
-        profileMenuOpen: false,
-        onToggleProfileMenu: () => {},
-        onCloseProfileMenu: () => {},
-        isSyncingLibrary: false,
-        onQuickSync: () => {},
-        onLogout: () => {},
       }),
     );
-    expect(topbarHtml).toContain('sn-topbar');
-    expect(topbarHtml).toContain('finn');
-    expect(topbarHtml).toContain('Mediathek abgleichen');
+    expect(rootHtml).toContain('Mediathek abgleichen');
+    expect(rootHtml).toContain('Profil und Einstellungen');
+    expect(rootHtml).not.toContain('aria-label="Zurück"');
+    expect(rootHtml).toContain('Sonora: Alben');
+
+    const detailHtml = renderToStaticMarkup(
+      createElement(StudioTopBar, {
+        ...baseProps,
+        detailLabel: 'AlbumOne',
+        canGoBack: true,
+        isAdmin: false,
+      }),
+    );
+    expect(detailHtml).toContain('aria-label="Zurück"');
+    expect(detailHtml).toContain('AlbumOne');
+    expect(detailHtml).not.toContain('Mediathek abgleichen');
   });
 
   it('supports manual Studio-Design theme override without UPnP and renders LyricsPanel sync offset controls', async () => {
@@ -1727,14 +1682,11 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(rowHtml).toContain('data-track-row="true"');
   });
 
-  it('scopes hardware player stages with dark chassis attributes and keeps secondary sections behind the mobile Mehr tab', async () => {
+  it('scopes hardware player stages with dark chassis attributes', async () => {
     const { createElement } = await import('react');
     const { renderToStaticMarkup } = await import('react-dom/server');
     const { DeviceStylePlayerStage } =
       await import('../features/player/DeviceStylePlayerStage.js');
-    const { StudioMobileBottomTabs } =
-      await import('../features/shell/StudioShellChrome.js');
-
     const devialetStageHtml = renderToStaticMarkup(
       createElement(DeviceStylePlayerStage, {
         brand: 'kugel',
@@ -1761,27 +1713,6 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(devialetStageHtml).toContain('data-theme="dark"');
     expect(devialetStageHtml).toContain('sn-hardware-chassis');
     expect(devialetStageHtml).toContain('lg:grid-cols-2');
-
-    const mobileTabsHtml = renderToStaticMarkup(
-      createElement(StudioMobileBottomTabs, {
-        activeNav: 'upnp-remote',
-        onNavigate: () => {},
-        moreNavItems: [
-          {
-            id: 'upnp-remote',
-            label: 'Fernbedienung',
-            icon: () => createElement('span', null, 'icon'),
-          },
-        ],
-      }),
-    );
-    // Five fixed tabs; secondary sections live behind "Mehr", which is
-    // highlighted while one of them is open.
-    for (const label of ['Start', 'Suche', 'Mediathek', 'Radio', 'Mehr']) {
-      expect(mobileTabsHtml).toContain(`<span>${label}</span>`);
-    }
-    expect(mobileTabsHtml).toContain('aria-expanded="false"');
-    expect(mobileTabsHtml).not.toContain('Fernbedienung');
   });
 
   it('encodes and parses Studio URL hashes safely and bumps cover URL cache versions', async () => {

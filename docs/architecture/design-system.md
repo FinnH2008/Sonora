@@ -8,7 +8,7 @@ The web UI follows Design System v3 ("Plattenladen", see [`/design.md`](../../de
 - **One accent**: orange `#f26b3a` / `#c2410c` for playback, active state and focus only. Users can pick one of six fixed accents (`design-system/accent.ts`); the accent never follows the cover art.
 - **Zero external font requests**: native system font stack with `tabular-nums` on durations, track numbers and bitrates.
 - **Typography**: `.sn-title-lg` (28px/700, 24px on mobile), `.sn-title` (20px/650), list titles 14px/500, captions 12–13px. No uppercase letter-spaced kickers ("eyebrows") and no decorative monospace.
-- **Shell geometry**: `--sn-sidebar-w`, `--sn-topbar-h`, `--sn-tabbar-h`, `--sn-mini-h` and `--sn-player-h` drive every fixed bar and the content padding, so the mobile mini player sits above the tab bar and the desktop player bar never covers content.
+- **Shell geometry**: the Studio shell keeps content clear of the floating dock via `.st-shell-main` and `--st-dock-height`; Studio tokens (`--st-*`) live in `packages/web/src/studio/studio.css` and map the legacy `--sn-*` colour tokens in dark mode.
 
 ---
 
@@ -40,7 +40,7 @@ Ratios against `--sn-bg-canvas` of the respective theme; mirrored in `design-sys
 11. **`CommandPalette` (`⌘K` / `Strg+K`) & `ShortcutsHelpDialog` (`?`)**: Keyboard-navigable overlays (`role="dialog"`, `aria-modal="true"`) with focus management that cleanly layer above `FullscreenPlayer` (`z-[80]` / `z-[85]` vs `z-[70]`) without dismissing underlying modals on `Escape`.
 12. **`ToastProvider` & `useToast`**: Non-intrusive `aria-live="polite"` notifications stacked at `z-[90]` with explicit dismiss button.
 13. **`Skeleton`**: Calm luminance shimmer placeholders (`row`, `cover`, `title`, `line`) that respect `prefers-reduced-motion: reduce`.
-14. **Navigation (`StudioSidebar` & `StudioMobileBottomTabs`)**: Desktop sidebar with search trigger (`⌘K`) and the groups Start/Suche/Radio · Mediathek · Mehr (Party, Fernbedienung, Verwaltung); on mobile five fixed tabs (Start, Suche, Mediathek, Radio, Mehr) where „Mehr“ opens a menu with the secondary sections.
+14. **Navigation (`studio/GlassDock`, `StudioTopBar`, `LibrarySegments`, `MoreSheet`)**: one floating glass dock on every screen size that combines the mini player with the tabs Jetzt hören, Mediathek, Suche and Mehr; a slim top bar (back when possible, sync with ingest ring, `⌘K`, profile); swipeable library segments; and a „Mehr“ sheet with Radio, Party, Fernbedienung, Hörverlauf, Konto & Zugänge, Verwaltung (admins), appearance and sign-out.
 15. **`BrandLogo`** (`components/BrandLogo.tsx`): three self-contained SVG logo variants (`rille`, `welle`, `pegel`), switchable in the profile menu and in „Konto & Zugänge“; the choice also sets the favicon.
 
 ## 4. Brand & Foreground Tokens

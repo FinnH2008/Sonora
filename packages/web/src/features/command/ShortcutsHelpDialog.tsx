@@ -28,10 +28,6 @@ const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
           'Befehlspalette öffnen (Suche, Klangprofile, Navigation & Party-Code)',
       },
       {
-        keys: ['⌘ B', 'Strg + B'],
-        description: 'Studio-Seitenleiste ein- oder ausklappen',
-      },
-      {
         keys: ['?'],
         description: 'Diese Tastenkürzel-Übersicht anzeigen',
       },

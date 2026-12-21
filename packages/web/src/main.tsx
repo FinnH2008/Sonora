@@ -6,6 +6,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App.js';
 import { SonoraApiClientError } from './client.js';
 import './index.css';
+import './studio/studio.css';
 
 const queryClient = new QueryClient({
   defaultOptions: {

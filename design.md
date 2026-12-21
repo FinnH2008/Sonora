@@ -52,22 +52,16 @@ Regeln:
 
 ---
 
-## 4. Rahmen (Shell)
+## 4. Rahmen (Shell) — Studio
 
-Gemeinsame Maße als CSS-Variablen in `index.css`:
+Der App-Rahmen liegt in `packages/web/src/studio/` und ist auf allen Bildschirmgrößen gleich aufgebaut:
 
-| Variable         | Wert                           | Bedeutung                                 |
-| :--------------- | :----------------------------- | :---------------------------------------- |
-| `--sn-sidebar-w` | `15rem` (eingeklappt `4.5rem`) | Breite der Seitenleiste ab `lg`           |
-| `--sn-topbar-h`  | `3.5rem`                       | Obere Leiste                              |
-| `--sn-tabbar-h`  | `3.5rem`                       | Untere Tab-Leiste (mobil)                 |
-| `--sn-mini-h`    | `3.75rem`                      | Mini-Player über der Tab-Leiste (mobil)   |
-| `--sn-player-h`  | `5rem`                         | Player-Leiste über volle Breite (Desktop) |
-
-- **Seitenleiste (`StudioSidebar`, ab `lg`)**: Logo, Suchfeld-Schaltfläche (`⌘K`), Gruppen ohne Überschrift (Start, Suche, Radio) · _Mediathek_ (Alben, Künstler, Titel, Playlists, Sammlungen, Ordner, Hörverlauf) · _Mehr_ (Party, Fernbedienung, Verwaltung). Aktiver Eintrag: dezente Fläche und Symbol in Akzentfarbe. Einklappbar per `⌘B`.
-- **Obere Leiste (`StudioTopbar`)**: Vor/Zurück, Brotkrumen-Pfad, Scan-Status als Text, Abgleichen, Hell/Dunkel und Profilmenü (Konto & Zugänge, Akzentfarbe, Logo, Tastenkürzel, Abmelden; mobil zusätzlich Verwaltung und Darstellung).
-- **Mobil**: fünf feste Tabs (Start, Suche, Mediathek, Radio, Mehr). „Mehr“ öffnet ein Menü über der Leiste mit Party, Fernbedienung, Verwaltung (Admins) und Konto & Zugänge. Der Mini-Player sitzt _über_ der Tab-Leiste.
-- **Desktop-Player-Leiste (`MiniPlayer`)**: volle Breite unten; die Seitenleiste endet darüber.
+- **Aura (`StudioBackdrop`, `StudioAura`)**: fester Hintergrund aus zwei driftenden Farbfeldern. Die Farben mischen Cover-Palette und aktive Filterwelt (`filter-worlds.ts`); der Audio-Puls (`audio-pulse.ts`) lässt sie mit dem Bass atmen.
+- **Kopfleiste (`StudioTopBar`)**: anfangs durchsichtig, beim Scrollen Glas. Zurück erscheint nur, wenn es ein Zurück gibt; der Bereichstitel blendet erst beim Scrollen ein (auf Detailseiten sofort). Rechts: Abgleichen mit Einlese-Fortschrittsring (Admins), Befehle (`⌘K`, ab `sm`) und Profil.
+- **Glas-Dock (`GlassDock`)**: schwebt unten, vereint Mini-Player und Navigation (Jetzt hören, Mediathek, Suche, Mehr). Wischen nach oben öffnet den Player, seitlich wechselt den Titel. Der Fortschritt leuchtet in der Farbe der Filterwelt.
+- **Mediathek-Segmente (`LibrarySegments`)**: wischbare Pillen für Alben, Künstler, Titel, Playlists, Sammlungen, Ordner, Hörverlauf.
+- **„Mehr“-Blatt (`MoreSheet`)**: Radio, Party, Fernbedienung, Hörverlauf, Konto & Zugänge, Verwaltung (Admins), Abgleichen, Befehle, Tastenkürzel, Darstellung, Akzentfarbe, Logo, Abmelden.
+- Inhalt hält per `.st-shell-main` unten Abstand zum Dock (`--st-dock-height`).
 
 ---
 
@@ -151,9 +145,10 @@ Eigenes Bewegungssystem ohne zusätzliche Abhängigkeit (`motion/react` war bere
 
 **Wo sich etwas bewegt:**
 
-- **Tab-Leiste (Handy):** eine akzentgetönte Linse gleitet per Feder zum aktiven Tab und ist beim Start kurz in Fahrtrichtung gestreckt; das Symbol des neuen Tabs macht einen kleinen Hüpfer. „Mehr“ klappt als Fach aus der Leiste auf (federnd, Einträge gestaffelt), die Linse wandert dabei auf „Mehr“, das Symbol dreht sich um 90°.
-- **Seitenleiste & Tabs:** Die Markierung des aktiven Eintrags (Fläche + Akzentstrich) und der Unterstrich der `Tabs` gleiten per `layoutId` zum neuen Ziel.
-- **Seitenwechsel (`TabPanelTransition`):** `forward` gleitet von rechts herein (Album, Künstler, Sammlung, Playlist öffnen), `back` nach rechts hinaus, `none` steigt leicht auf, `fade` blendet nur — für Übergänge mit Cover-Flug.
+- **Glas-Dock:** Die Pille des aktiven Tabs gleitet per `layoutId` zum Ziel, das Symbol hebt sich federnd; Titel und Künstler wechseln mit kurzer Unschärfe, Play/Pause morpht mit Drehung, das Cover pulsiert mit dem Schlag (`--st-beat`).
+- **Segmente & Tabs:** Die Segment-Pille der Mediathek und der Unterstrich der `Tabs` gleiten per `layoutId` zum neuen Ziel.
+- **Ansichtswechsel (`ViewStage`):** tiefer hinein von rechts, zurück von links, zwischen gleichrangigen Bereichen steigt die Ansicht leicht auf; jeweils mit kurzer Unschärfe. Bei Cover-Flügen wird nur überblendet.
+- **Seitenwechsel innerhalb von Ansichten (`TabPanelTransition`):** `forward` gleitet von rechts herein (Album, Künstler, Sammlung, Playlist öffnen), `back` nach rechts hinaus, `none` steigt leicht auf, `fade` blendet nur — für Übergänge mit Cover-Flug.
 - **Cover-Flug (`CoverFlight.ts`):** Beim Antippen eines Albumcovers (Raster, Startseite) bzw. des Mini-Player-Covers fliegt eine Kopie per FLIP an die Stelle des großen Covers (460 ms, `easeGlide`); im Vollbildplayer gleiten Titel, Suchleiste, Transport und Fußleiste gestaffelt hinterher. Wechselt der Titel, gleitet das Cover seitlich in Sprungrichtung.
 - **Listen & Raster:** Karten (`.sn-card-enter`) und Listenzeilen (`List` → `.sn-list-reveal`) erscheinen beim Laden gestaffelt, nur für den ersten Bildschirm (12 Karten, 16 Zeilen) — beim Scrollen wird nichts nachanimiert.
 - **Feedback:** Play/Pause morpht mit Drehung, das Herz zieht sich zusammen und federt nach, Icon-Buttons/Chips/Cover sinken beim Drücken ein und federn zurück; Dialoge und Menüs federn auf, Toasts fallen von oben herein, Bottom-Sheets schieben sich auf dem Handy von unten herein.

@@ -10,6 +10,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Studio-Oberfläche, Teil 1: Fundament und App-Rahmen (`@sonora/web`)**:
+  - Neue Gestaltungsgrundlage „Studio“ (`packages/web/src/studio/`): tiefes Schwarz (`#0b0b0d`), Glasflächen, eine Akzentfarbe; Schriften Inter und Inter Tight lokal unter `packages/web/public/fonts` (OFL-1.1, keine externen Anfragen).
+  - Bewegungssystem mit Federn und gemeinsamen Layout-IDs (`studio/motion.ts`); gerichtete Ansichtswechsel mit Unschärfe-Übergang, „Bewegung reduzieren“ wird respektiert.
+  - Audio-Puls: Eine einzige Animationsschleife liest das Spektrum und verteilt Pegel, Bass und Schlag als CSS-Variablen (`--st-level`, `--st-bass`, `--st-beat`); ohne Spektrum (z. B. iOS im Hintergrund) atmet die Oberfläche ruhig weiter.
+  - Filterwelten: Jedes der zwölf Klangprofile hat eine eigene Farbe, Aura und Reaktionsstärke (`studio/filter-worlds.ts`); die Hintergrund-Aura mischt Cover-Farben mit der aktiven Filterwelt.
+  - Schwebendes Glas-Dock ersetzt Seitenleiste, mobile Tab-Leiste und Mini-Player: Jetzt hören, Mediathek, Suche, Mehr; Wischen nach oben öffnet den Player, seitlich wechselt den Titel.
+  - Schlanke Kopfleiste (Zurück nur wenn möglich, Titel erscheint beim Scrollen, Einlese-Fortschrittsring am Abgleich-Knopf), wischbare Mediathek-Segmente mit gleitender Pille und ein „Mehr“-Blatt mit Radio, Party, Fernbedienung, Hörverlauf, Konto & Zugänge, Verwaltung, Befehlen, Tastenkürzeln, Darstellung, Akzentfarbe, Logo und Abmelden.
+  - Entfällt: Tastenkürzel ⌘/Strg + B (es gibt keine Seitenleiste mehr).
+
 - **Neues Design System v3 „Plattenladen“ und überarbeiteter App-Rahmen (`@sonora/web`)**:
   - Flache, warme Neutraltöne (`#0e0e0d` / `#f7f6f3`) mit einer einzigen Akzentfarbe (Orange, wählbar aus sechs festen Tönen) ersetzen das bisherige Glas-Design; entfernt wurden Frosted Glass, Farbkugeln, Neigungs-/Glanzkarten, gestaffelte Einblendungen, scroll-gesteuerte Effekte, Eyebrow-Kicker und die cover-abhängige Akzentfarbe.
   - Gemeinsame Maße (`--sn-sidebar-w`, `--sn-topbar-h`, `--sn-tabbar-h`, `--sn-mini-h`, `--sn-player-h`) für alle festen Leisten: Der mobile Mini-Player überdeckt die Tab-Leiste nicht mehr, die Desktop-Player-Leiste verdeckt keinen Inhalt mehr.

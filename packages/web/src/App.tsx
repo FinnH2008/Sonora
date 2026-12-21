@@ -11,6 +11,7 @@ import {
   lazy,
   Suspense,
   type TouchEvent,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -23,24 +24,7 @@ import {
   SESSION_BOOTSTRAP_QUERY_KEY,
 } from './session-cache.js';
 import { peekCoverFlightKey } from './components/CoverFlight.js';
-import { TabPanelTransition } from './components/MotionPrimitives.js';
 import { ErrorBoundary } from './components/ErrorBoundary.js';
-import {
-  AirPlayAudioIcon,
-  ClockIcon,
-  DiscIcon,
-  FolderIcon,
-  HomeIcon,
-  MusicNoteIcon,
-  QrCodeIcon,
-  QueueListIcon,
-  RadioIcon,
-  SearchIcon,
-  SettingsIcon,
-  SparklesIcon,
-  UserIcon,
-  UsersIcon,
-} from './components/StudioIcons.js';
 import {
   clampElasticOffset,
   type EdgeSwipeDirection,
@@ -52,7 +36,6 @@ import {
 } from './utils/gestures.js';
 import {
   Skeleton,
-  Tabs,
   ToastProvider,
   useToast,
 } from './design-system/components.js';
@@ -60,13 +43,7 @@ import { useAccentTheme } from './design-system/accent.js';
 import type { ThemeMode } from './design-system/theme.js';
 import { CommandPalette } from './features/command/CommandPalette.js';
 import { ShortcutsHelpDialog } from './features/command/ShortcutsHelpDialog.js';
-import {
-  LibrarySwitcherBar,
-  type StudioNavDescriptor,
-  StudioMobileBottomTabs,
-  StudioSidebar,
-  StudioTopbar,
-} from './features/shell/StudioShellChrome.js';
+import { LibrarySwitcherBar } from './features/shell/StudioShellChrome.js';
 import {
   UpnpCastProvider,
   useUpnpCast,
@@ -85,6 +62,28 @@ import {
   useCatalogLookup,
 } from './views/CatalogViews.js';
 import { TitlesView } from './views/TitlesView.js';
+import { resolveFilterWorld } from './studio/filter-worlds.js';
+import { GlassDock } from './studio/GlassDock.js';
+import {
+  HomeIcon as StudioHomeIcon,
+  LibraryIcon,
+  MoreIcon,
+  SearchIcon as StudioSearchIcon,
+} from './studio/icons.js';
+import { LibrarySegments } from './studio/LibrarySegments.js';
+import { MoreSheet } from './studio/MoreSheet.js';
+import { StudioBackdrop } from './studio/StudioBackdrop.js';
+import { StudioTopBar } from './studio/StudioTopBar.js';
+import { ViewStage } from './studio/ViewStage.js';
+
+/** Bereiche, die über „Mehr“ erreicht werden; der Mehr-Tab leuchtet dort. */
+const MORE_NAV_SECTIONS = new Set<StudioNavSection>([
+  'radio',
+  'jam',
+  'upnp-remote',
+  'account',
+  'admin',
+]);
 
 // Heavy secondary views are split into their own chunks and loaded on demand.
 const AdminConsoleView = lazy(async () => ({
@@ -632,6 +631,7 @@ function AuthenticatedStudioApp({
   return (
     <UpnpCastProvider enabled={true}>
       <PlayerProvider
+        hideMiniPlayer
         favoriteTrackIds={favoriteTrackIds}
         onToggleFavoriteTrack={(trackId) => {
           void handleToggleFavorite('track', trackId);
@@ -775,12 +775,6 @@ function StudioShellFrame({
     useCatalogLookup(selectedLibraryId, {
       includeTracks: false,
     });
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(
-    () => loadUiPrefs().isSidebarCollapsed,
-  );
-  useEffect(() => {
-    saveUiPrefs({ isSidebarCollapsed });
-  }, [isSidebarCollapsed]);
 
   const upnpCast = useUpnpCast();
   const [adaptiveDeviceUi, setAdaptiveDeviceUi] = useState(
@@ -819,7 +813,6 @@ function StudioShellFrame({
     },
   ]);
   const [historyIdx, setHistoryIdx] = useState(0);
-  const profileMenuRef = useRef<HTMLDivElement | null>(null);
   const prevIngestSigRef = useRef<string | null>(null);
   const lastSyncedHashRef = useRef<string>(
     typeof window !== 'undefined' ? window.location.hash : '',
@@ -906,18 +899,6 @@ function StudioShellFrame({
     prevIngestSigRef.current = ingestBatchSignature;
     void queryClient.invalidateQueries({ queryKey: ['catalog'] });
   }, [ingestBatchSignature, queryClient]);
-
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    const root = document.documentElement;
-    root.style.setProperty(
-      '--sn-desktop-stage-left',
-      isSidebarCollapsed ? '6.25rem' : '17.75rem',
-    );
-    return () => {
-      root.style.removeProperty('--sn-desktop-stage-left');
-    };
-  }, [isSidebarCollapsed]);
 
   function scrollViewportToTop() {
     if (
@@ -1013,9 +994,6 @@ function StudioShellFrame({
         setProfileMenuOpen(false);
         setShortcutsHelpOpen(false);
         setCommandPaletteOpen((prev) => !prev);
-      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
-        e.preventDefault();
-        setIsSidebarCollapsed((prev) => !prev);
       } else if (e.key === 'Escape') {
         setProfileMenuOpen(false);
       } else if (!e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -1040,20 +1018,9 @@ function StudioShellFrame({
         else p.seekToSeconds(p.getPositionSec() + 5);
       }
     }
-    function onPointerDown(e: globalThis.MouseEvent) {
-      if (
-        profileMenuRef.current &&
-        e.target instanceof Node &&
-        !profileMenuRef.current.contains(e.target)
-      ) {
-        setProfileMenuOpen(false);
-      }
-    }
     window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('pointerdown', onPointerDown);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('pointerdown', onPointerDown);
     };
   }, []);
 
@@ -1122,103 +1089,53 @@ function StudioShellFrame({
     }
   }
 
-  const navIconClass = 'w-[18px] h-[18px] shrink-0';
-  const discoverNavItems: StudioNavDescriptor[] = [
-    {
-      id: 'overview',
-      label: 'Start',
-      icon: () => <HomeIcon className={navIconClass} />,
-    },
-    {
-      id: 'search',
-      label: 'Suche',
-      icon: () => <SearchIcon className={navIconClass} />,
-    },
-    {
-      id: 'radio',
-      label: 'Radio',
-      badge: player.activeRadioStation ? 'Live' : undefined,
-      icon: () => <RadioIcon className={navIconClass} />,
-    },
-  ];
-
-  const libraryNavItems: StudioNavDescriptor[] = [
+  const libraryNavItems: {
+    id: StudioNavSection;
+    label: string;
+    badge?: string | undefined;
+  }[] = [
     {
       id: 'albums',
       label: 'Alben',
       badge: albums.length > 0 ? String(albums.length) : undefined,
-      icon: () => <DiscIcon className={navIconClass} />,
     },
     {
       id: 'artists',
       label: 'Künstler',
       badge: artists.length > 0 ? String(artists.length) : undefined,
-      icon: () => <UsersIcon className={navIconClass} />,
     },
     {
       id: 'favorites',
       label: 'Titel',
       badge: totalTracksCount > 0 ? String(totalTracksCount) : undefined,
-      icon: () => <MusicNoteIcon className={navIconClass} />,
     },
     {
       id: 'playlists',
       label: 'Playlists',
       badge: playlists.length > 0 ? String(playlists.length) : undefined,
-      icon: () => <QueueListIcon className={navIconClass} />,
     },
-    {
-      id: 'collections',
-      label: 'Sammlungen',
-      icon: () => <SparklesIcon className={navIconClass} />,
-    },
-    {
-      id: 'folders',
-      label: 'Ordner',
-      icon: () => <FolderIcon className={navIconClass} />,
-    },
-    {
-      id: 'history',
-      label: 'Hörverlauf',
-      icon: () => <ClockIcon className={navIconClass} />,
-    },
-  ];
-
-  const studioLiveNavItems: StudioNavDescriptor[] = [
-    {
-      id: 'jam',
-      label: 'Party',
-      icon: () => <QrCodeIcon className={navIconClass} />,
-    },
-    {
-      id: 'upnp-remote',
-      label: 'Fernbedienung',
-      icon: () => <AirPlayAudioIcon className={navIconClass} />,
-    },
-    ...(isAdmin
-      ? [
-          {
-            id: 'admin' as const,
-            label: 'Verwaltung',
-            icon: () => <SettingsIcon className={navIconClass} />,
-          },
-        ]
-      : []),
-  ];
-
-  const mobileMoreNavItems: StudioNavDescriptor[] = [
-    ...studioLiveNavItems,
-    {
-      id: 'account',
-      label: 'Konto & Zugänge',
-      icon: () => <UserIcon className={navIconClass} />,
-    },
+    { id: 'collections', label: 'Sammlungen' },
+    { id: 'folders', label: 'Ordner' },
+    { id: 'history', label: 'Hörverlauf' },
   ];
 
   const libraryNavIds = new Set<StudioNavSection>(
     libraryNavItems.map((item) => item.id),
   );
   const isLibraryNavActive = libraryNavIds.has(activeNav);
+  const isMoreNavActive = MORE_NAV_SECTIONS.has(activeNav);
+  const [lastLibraryNav, setLastLibraryNav] =
+    useState<StudioNavSection>('albums');
+  if (isLibraryNavActive && lastLibraryNav !== activeNav) {
+    setLastLibraryNav(activeNav);
+  }
+  const closeMoreSheet = useCallback(() => {
+    setProfileMenuOpen(false);
+  }, []);
+  const dockWorldTint = resolveFilterWorld(
+    player.activePreset.presetId,
+    player.isEffectBypassed,
+  ).tint;
   const showLibrarySwitcher = shouldShowLibrarySwitcherBar(
     libraries.length,
     activeNav,
@@ -1356,9 +1273,8 @@ function StudioShellFrame({
 
   return (
     <div
-      className="sn-app-shell relative min-h-screen overflow-x-clip"
+      className="sn-app-shell st-shell relative min-h-screen overflow-x-clip"
       data-theme={theme}
-      data-sidebar={isSidebarCollapsed ? 'collapsed' : 'expanded'}
       onTouchStart={handleShellTouchStart}
       onTouchMove={handleShellTouchMove}
       onTouchEnd={handleShellTouchEnd}
@@ -1378,83 +1294,46 @@ function StudioShellFrame({
           {edgeSwipeIndicator.direction === 'back' ? '‹ Zurück' : 'Vor ›'}
         </div>
       ) : null}
-      <StudioSidebar
+      <StudioBackdrop />
+
+      <StudioTopBar
         brandName={brandName}
-        isCollapsed={isSidebarCollapsed}
-        onToggleCollapse={() => {
-          setIsSidebarCollapsed((prev) => !prev);
-        }}
-        activeNav={activeNav}
-        onNavigate={(next) => {
-          navigateTo(next);
-        }}
+        sectionLabel={breadcrumb.sectionLabel}
+        detailLabel={breadcrumb.detailLabel}
+        userInitials={user.username.slice(0, 2).toUpperCase()}
+        canGoBack={historyIdx > 0}
+        canGoForward={historyIdx < navHistory.length - 1}
+        onBack={handleHistoryBack}
+        onForward={handleHistoryForward}
         onOpenCommandPalette={() => {
           setProfileMenuOpen(false);
           setCommandPaletteOpen(true);
         }}
-        discoverNavItems={discoverNavItems}
-        libraryNavItems={libraryNavItems}
-        studioLiveNavItems={studioLiveNavItems}
-      />
-
-      <StudioTopbar
-        brandName={brandName}
-        user={user}
+        onOpenProfile={() => {
+          setProfileMenuOpen(true);
+        }}
         isAdmin={isAdmin}
-        breadcrumb={breadcrumb}
-        historyIdx={historyIdx}
-        historyLength={navHistory.length}
-        onHistoryBack={handleHistoryBack}
-        onHistoryForward={handleHistoryForward}
-        onNavigate={(next) => {
-          navigateTo(next);
-        }}
-        onClearDetailSelection={() => {
-          navigateTo(activeNav);
-        }}
-        onOpenShortcutsHelp={() => {
-          setProfileMenuOpen(false);
-          setShortcutsHelpOpen(true);
-        }}
-        theme={theme}
-        onToggleTheme={onToggleTheme}
-        profileMenuRef={profileMenuRef}
-        profileMenuOpen={profileMenuOpen}
-        onToggleProfileMenu={() => {
-          setProfileMenuOpen((prev) => !prev);
-        }}
-        onCloseProfileMenu={() => {
-          setProfileMenuOpen(false);
-        }}
-        isSyncingLibrary={isSyncingLibrary}
+        isSyncing={isSyncingLibrary}
         onQuickSync={() => {
           void handleQuickSync();
         }}
         ingestStatus={ingestStatusQuery.data}
-        onLogout={() => {
-          void sonoraApi.logout().finally(() => {
-            onSignedOut();
-          });
-        }}
       />
 
-      <main className="sn-main min-w-0 px-4 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-[1400px] pt-5 sm:pt-7">
-          {/* Mobile library sub-navigation across all Mediathek sections including Playlists */}
-          {isLibraryNavActive ? (
-            <div className="mb-4 lg:hidden">
-              <Tabs
-                ariaLabel="Mediathek Bereiche"
-                activeId={activeNav}
-                onChange={(id) => {
-                  navigateTo(id as StudioNavSection);
-                }}
-                items={libraryNavItems.map((item) => ({
-                  id: item.id,
-                  label: item.label,
-                }))}
-              />
-            </div>
+      <main className="st-shell-main min-w-0 px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-[1400px] pt-2 sm:pt-4">
+          {isLibraryNavActive && !selectedAlbumId && !selectedArtistId ? (
+            <LibrarySegments
+              segments={libraryNavItems.map((item) => ({
+                id: item.id,
+                label: item.label,
+                count: item.badge,
+              }))}
+              activeId={activeNav}
+              onSelect={(id) => {
+                navigateTo(id);
+              }}
+            />
           ) : null}
 
           {showLibrarySwitcher ? (
@@ -1469,15 +1348,10 @@ function StudioShellFrame({
             />
           ) : null}
 
-          <TabPanelTransition
-            activeKey={`${activeNav}-${selectedLibraryId ?? 'all'}`}
-            direction={
-              peekCoverFlightKey() !== null
-                ? 'fade'
-                : selectedAlbumId || selectedArtistId
-                  ? 'forward'
-                  : 'none'
-            }
+          <ViewStage
+            activeKey={`${activeNav}-${selectedAlbumId ?? ''}-${selectedArtistId ?? ''}-${selectedLibraryId ?? 'all'}`}
+            depth={selectedAlbumId || selectedArtistId ? 1 : 0}
+            preferFade={peekCoverFlightKey() !== null}
           >
             <ErrorBoundary
               fallbackTitle="Bereich konnte nicht geladen werden"
@@ -1568,15 +1442,79 @@ function StudioShellFrame({
                 ) : null}
               </Suspense>
             </ErrorBoundary>
-          </TabPanelTransition>
+          </ViewStage>
         </div>
       </main>
 
-      <StudioMobileBottomTabs
-        moreNavItems={mobileMoreNavItems}
+      <GlassDock
+        worldTint={dockWorldTint}
+        tabs={[
+          {
+            id: 'overview',
+            label: 'Jetzt hören',
+            icon: <StudioHomeIcon size={22} />,
+            isActive: activeNav === 'overview',
+            onSelect: () => {
+              navigateTo('overview');
+            },
+          },
+          {
+            id: 'library',
+            label: 'Mediathek',
+            icon: <LibraryIcon size={22} />,
+            isActive: isLibraryNavActive,
+            onSelect: () => {
+              navigateTo(isLibraryNavActive ? activeNav : lastLibraryNav);
+            },
+          },
+          {
+            id: 'search',
+            label: 'Suche',
+            icon: <StudioSearchIcon size={22} />,
+            isActive: activeNav === 'search',
+            onSelect: () => {
+              navigateTo('search');
+            },
+          },
+          {
+            id: 'more',
+            label: 'Mehr',
+            icon: <MoreIcon size={22} />,
+            isActive: profileMenuOpen || isMoreNavActive,
+            badge: player.activeRadioStation ? 'Live' : undefined,
+            onSelect: () => {
+              setProfileMenuOpen(true);
+            },
+          },
+        ]}
+      />
+
+      <MoreSheet
+        open={profileMenuOpen}
+        onClose={closeMoreSheet}
+        user={user}
+        isAdmin={isAdmin}
         activeNav={activeNav}
+        radioLive={Boolean(player.activeRadioStation)}
+        theme={theme}
+        onToggleTheme={onToggleTheme}
         onNavigate={(next) => {
           navigateTo(next);
+        }}
+        onOpenCommandPalette={() => {
+          setCommandPaletteOpen(true);
+        }}
+        onOpenShortcuts={() => {
+          setShortcutsHelpOpen(true);
+        }}
+        isSyncing={isSyncingLibrary}
+        onQuickSync={() => {
+          void handleQuickSync();
+        }}
+        onLogout={() => {
+          void sonoraApi.logout().finally(() => {
+            onSignedOut();
+          });
         }}
       />
 

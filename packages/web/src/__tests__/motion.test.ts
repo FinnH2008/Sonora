@@ -15,7 +15,7 @@ import {
   TabPanelTransition,
 } from '../components/MotionPrimitives.js';
 import { Tabs } from '../design-system/components.js';
-import { StudioMobileBottomTabs } from '../features/shell/StudioShellChrome.js';
+import { LibrarySegments } from '../studio/LibrarySegments.js';
 
 const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
 const readSource = (path: string) =>
@@ -81,20 +81,21 @@ describe('Bewegungssystem', () => {
     expect(css).not.toContain('filter: blur');
   });
 
-  it('renders the tab bar with a gliding lens and a closed tray', () => {
+  it('renders library segments with exactly one gliding pill', () => {
     const html = renderToStaticMarkup(
-      createElement(StudioMobileBottomTabs, {
-        moreNavItems: [],
-        activeNav: 'radio',
-        onNavigate: () => undefined,
+      createElement(LibrarySegments, {
+        segments: [
+          { id: 'albums', label: 'Alben', count: '12' },
+          { id: 'artists', label: 'Künstler' },
+          { id: 'favorites', label: 'Titel' },
+        ],
+        activeId: 'artists',
+        onSelect: () => undefined,
       }),
     );
-    expect(html).toContain('data-testid="tabbar-lens"');
-    expect(html).toContain('sn-tabbar-lens');
-    expect(html).toContain('aria-expanded="false"');
-    expect(html).not.toContain('role="menu"');
-    expect(css).toContain('.sn-tabbar-lens-track');
-    expect(css).toContain('.sn-more-tray');
+    expect(html).toContain('aria-label="Mediathek-Bereiche"');
+    expect(html.match(/aria-current="page"/g)).toHaveLength(1);
+    expect(html).toContain('12');
   });
 
   it('renders exactly one gliding underline for the selected tab', () => {
@@ -112,10 +113,6 @@ describe('Bewegungssystem', () => {
     );
     expect(html.match(/sn-tab-underline/g)).toHaveLength(1);
     expect(css).toContain('.sn-tab-underline');
-    expect(css).toContain('.sn-sidebar-marker');
-    expect(readSource('../features/shell/StudioShellChrome.tsx')).toContain(
-      'layoutId="sn-sidebar-marker"',
-    );
   });
 
   it('morphs play and pause without losing the accessible icon', () => {
