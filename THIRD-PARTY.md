@@ -63,3 +63,26 @@ Every direct and transitive production dependency in the monorepo has been audit
 | :------------------- | :------------------------------------------------------------------------------------------------------- | :----------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------- |
 | `ffmpeg` / `ffprobe` | External subprocess (`child_process.spawn` with `shell: false`)                                          | `LGPL-2.1-or-later` / `GPL-2.0-or-later`   | Installed in the container OS (`apt-get install ffmpeg`) and invoked strictly over process boundaries (`stdout`/`stderr` pipes). |
 | `ollama` (optional)  | Separate container (`docker compose --profile ai`), HTTP only (OpenAI-compatible `/v1/chat/completions`) | `MIT` (model `qwen2.5:1.5b`: `Apache-2.0`) | Not bundled or linked; off by default. Sonora talks to it via native `fetch` over the local network.                             |
+
+---
+
+## 5. Demo Videos
+
+The videos in `docs/videos` show and play music that is not part of Sonora. It is dedicated to the public domain and is not shipped in the Docker image.
+
+| Work                                                                                                            | Artist          | License   | Use                                                         |
+| :-------------------------------------------------------------------------------------------------------------- | :-------------- | :-------- | :---------------------------------------------------------- |
+| [Winter Lofi](https://freemusicarchive.org/music/holiznacc0/winter-lofi)                                        | HoliznaCC0      | `CC0-1.0` | Music of the explainer video ("Winter Blues"), demo library |
+| [Spring at last (LOFI TAPE)](https://freemusicarchive.org/music/holiznacc0/spring-at-last-lofi-tape)            | HoliznaCC0      | `CC0-1.0` | Demo library                                                |
+| [Power Pop!](https://freemusicarchive.org/music/holiznacc0/power-pop)                                           | HoliznaCC0      | `CC0-1.0` | Music of the marketing video ("Retro Synths"), demo library |
+| [Only In The Milky Way Part 1](https://freemusicarchive.org/music/holiznacc0/only-in-the-milky-way-part-1)      | HoliznaCC0      | `CC0-1.0` | Demo library                                                |
+| [Amethyst - Chiptunes!](https://freemusicarchive.org/music/holiznacc0/amethyst-chiptunes)                       | HoliznaCC0      | `CC0-1.0` | Demo library                                                |
+| [City Slacker](https://freemusicarchive.org/music/holiznacc0/city-slacker)                                      | HoliznaCC0      | `CC0-1.0` | Demo library                                                |
+| [Forager](https://freemusicarchive.org/music/holiznacc0/forager)                                                | HoliznaCC0      | `CC0-1.0` | Demo library                                                |
+| [Gamer Beats!](https://freemusicarchive.org/music/holiznacc0/gamer-beats)                                       | HoliznaCC0      | `CC0-1.0` | Demo library                                                |
+| [Gamer Soundtrack : Beginnings](https://freemusicarchive.org/music/holiznacc0/gamer-soundtrack-beginnings)      | HoliznaCC0      | `CC0-1.0` | Demo library                                                |
+| [The Open Goldberg Variations](https://freemusicarchive.org/music/Kimiko_Ishizaka/The_Open_Goldberg_Variations) | Kimiko Ishizaka | `CC0-1.0` | Demo library                                                |
+| [It's time for adventure !](https://freemusicarchive.org/music/Komiku/Its_time_for_adventure_)                  | Komiku          | `CC0-1.0` | Demo library                                                |
+| [Helice Awesome Dance Adventure !!](https://freemusicarchive.org/music/Komiku/Helice_Awesome_Dance_Adventure_)  | Komiku          | `CC0-1.0` | Demo library                                                |
+
+The narration of the explainer video is AI-generated with [Qwen3-TTS](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign) (`Apache-2.0`). The voice was designed from a text description and does not imitate a real person.

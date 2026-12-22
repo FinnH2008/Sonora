@@ -33,6 +33,7 @@ Deine eigene Musiksammlung — kompromisslos lokal, verlustfrei gestreamt und ge
 </p>
 
 <p>
+  <a href="#videos">Videos</a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="#highlights">Highlights</a> ·
   <a href="#schnellstart">Docker-Start</a> ·
@@ -46,6 +47,20 @@ Deine eigene Musiksammlung — kompromisslos lokal, verlustfrei gestreamt und ge
 <img src="./docs/screenshots/desktop-studio.webp" alt="Sonora am Desktop: Startseite mit schwebender Player-Leiste" width="100%" />
 
 </div>
+
+---
+
+<a id="videos"></a>
+
+## 🎬 Videos
+
+Beide Videos zeigen die echte App in Bewegung. Ein Klick aufs Bild öffnet das Video.
+
+|                                     Sonora in 66 Sekunden                                      |                               Erklärvideo: So funktioniert Sonora                                |
+| :--------------------------------------------------------------------------------------------: | :----------------------------------------------------------------------------------------------: |
+| [![Marketing-Video ansehen](./docs/videos/marketing.webp)](./docs/videos/sonora-marketing.mp4) | [![Erklärvideo ansehen](./docs/videos/erklaervideo.webp)](./docs/videos/sonora-erklaervideo.mp4) |
+
+Das Erklärvideo dauert rund zwei Minuten, führt von der Installation bis zur Party und hat deutsche Untertitel ([SRT](./docs/videos/sonora-erklaervideo.de.srt)). Musik und Cover stehen unter CC0 1.0, die Quellen nennt [THIRD-PARTY.md](./THIRD-PARTY.md#5-demo-videos).
 
 ---
 
