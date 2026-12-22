@@ -87,7 +87,7 @@ async function main(): Promise<void> {
     );
   }
 
-  // Ensure MEDIA_ROOT exists when writable and purge any legacy demo-studio-library sample data
+  // Create a missing MEDIA_ROOT; nothing inside it is ever changed or removed
   const absMediaRoot = path.resolve(config.MEDIA_ROOT);
   if (!fs.existsSync(absMediaRoot)) {
     try {
@@ -96,33 +96,6 @@ async function main(): Promise<void> {
       app.log.warn(
         { mediaRoot: absMediaRoot, err },
         'Could not create MEDIA_ROOT directory (continuing with read-only mount check)',
-      );
-    }
-  }
-  const legacyDemoDir = path.resolve(absMediaRoot, 'demo-studio-library');
-  for (const lib of repos.libraries.listLibraries()) {
-    if (
-      lib.name === 'Studio Reference Library (CC0)' ||
-      lib.rootPath.endsWith('demo-studio-library')
-    ) {
-      repos.libraries.deleteLibrary(lib.id);
-      app.log.info(
-        { libraryId: lib.id, name: lib.name },
-        'Removed legacy sample demo library from database',
-      );
-    }
-  }
-  if (fs.existsSync(legacyDemoDir)) {
-    try {
-      fs.rmSync(legacyDemoDir, { recursive: true, force: true });
-      app.log.info(
-        { legacyDemoDir },
-        'Removed legacy demo-studio-library directory',
-      );
-    } catch (err) {
-      app.log.warn(
-        { legacyDemoDir, err },
-        'Could not remove legacy demo-studio-library directory (read-only mount?)',
       );
     }
   }
