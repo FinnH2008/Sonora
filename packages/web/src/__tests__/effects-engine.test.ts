@@ -330,7 +330,7 @@ describe('Web Audio Effect Presets & OfflineAudioContext DSP Engine', () => {
     expect(iosPwa.isIosWebKit).toBe(true);
     expect(iosPwa.isStandalonePwa).toBe(true);
     expect(iosPwa.backgroundAudioContextRisk).toBe(true);
-    expect(iosPwa.backgroundNotice).toContain('iOS WebKit');
+    expect(iosPwa.backgroundNotice).toContain('iPhone und iPad');
 
     const androidChrome = detectAudioPlatformCapabilities(
       'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',

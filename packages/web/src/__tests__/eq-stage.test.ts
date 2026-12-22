@@ -1,13 +1,13 @@
-import { readFileSync } from 'node:fs';
 import {
-  BUILT_IN_AUDIO_PRESETS,
+  BUILT_IN_TEN_BAND_EQ_PRESETS,
+  type BuiltInAudioPresetId,
   getBuiltInAudioPresetEntry,
   TEN_BAND_EQ_FREQUENCIES,
 } from '@sonora/core';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { computeProfileThumbPath } from '../features/player/EffectsStudioPanel.js';
+import { matchesEqPreset } from '../features/player/EffectsStudioPanel.js';
 import {
   dbToNorm,
   EqCurveStage,
@@ -19,8 +19,16 @@ import {
 } from '../features/player/EqCurveStage.js';
 import {
   DEFAULT_TEN_BAND_EQ_STATE,
+  mapInteractiveEqDragToParameters,
   resolveEffectiveGraphSpec,
+  resolveInteractiveEqNode,
 } from '../player/effects-engine.js';
+import { FILTER_WORLDS, resolveFilterWorld } from '../studio/filter-worlds.js';
+import { pointToSoundField } from '../studio/SoundPuck.js';
+import {
+  pickKaraokeLines,
+  resolveWorldVisual,
+} from '../studio/world-visual.js';
 
 const flatSpec = resolveEffectiveGraphSpec(
   getBuiltInAudioPresetEntry('off').defaultDefinition,
@@ -97,6 +105,7 @@ describe('Klangbühne (EqCurveStage)', () => {
         isPlaying: true,
         isBypassed: false,
         profileLabel: 'Original',
+        tint: '#ffffff',
         sampleSpectrumBars: () => new Float32Array(40),
         onSetBand: () => undefined,
       }),
@@ -109,31 +118,113 @@ describe('Klangbühne (EqCurveStage)', () => {
   });
 });
 
-describe('Klangprofile', () => {
-  it('draws a deterministic, distinct mini curve per profile', () => {
-    const paths = BUILT_IN_AUDIO_PRESETS.map((entry) =>
-      computeProfileThumbPath(entry.presetId),
+describe('Klang-Labor', () => {
+  it('erkennt die passende Equalizer-Vorlage', () => {
+    const bass = BUILT_IN_TEN_BAND_EQ_PRESETS.find(
+      (preset) => preset.id === 'bass-punch',
     );
-    for (const path of paths) {
-      expect(path.startsWith('M')).toBe(true);
-      expect(path).not.toContain('NaN');
+    const flat = BUILT_IN_TEN_BAND_EQ_PRESETS.find(
+      (preset) => preset.id === 'flat',
+    );
+    if (!bass || !flat) throw new Error('Vorlage fehlt');
+    const eq = {
+      enabled: true,
+      preampDb: bass.preampDb,
+      bands: [...bass.bands],
+    };
+    expect(matchesEqPreset(bass, eq)).toBe(true);
+    expect(matchesEqPreset(flat, eq)).toBe(false);
+    expect(matchesEqPreset(bass, { ...eq, enabled: false })).toBe(false);
+    expect(matchesEqPreset(flat, { ...eq, enabled: false })).toBe(true);
+  });
+
+  it('stellt jeden prägenden Regler einer Filterwelt bereit', () => {
+    for (const world of FILTER_WORLDS) {
+      const keys = getBuiltInAudioPresetEntry(
+        world.presetId,
+      ).parameterSpecs.map((spec) => spec.key);
+      if (world.heroParameter === null) expect(keys).toEqual([]);
+      else expect(keys).toContain(world.heroParameter);
     }
-    expect(computeProfileThumbPath('slowed-reverb')).toBe(paths[1]);
-    expect(computeProfileThumbPath('off')).not.toBe(
-      computeProfileThumbPath('slowed-reverb'),
+  });
+
+  it('trifft mit dem Klangpunkt genau die Werte unter dem Finger', () => {
+    const rect = { left: 100, top: 200, width: 200, height: 200 };
+    expect(pointToSoundField(200, 300, rect)).toEqual({
+      normX: 0.5,
+      normY: 0.5,
+    });
+    expect(pointToSoundField(0, 900, rect)).toEqual({ normX: 0, normY: 1 });
+    // Hin- und Rückweg: Punkt setzen, Filterwert lesen, Punkt bleibt stehen.
+    for (const world of FILTER_WORLDS) {
+      if (world.presetId === 'off') continue;
+      const entry = getBuiltInAudioPresetEntry(world.presetId);
+      const mapped = mapInteractiveEqDragToParameters(world.presetId, 0.5, 0.5);
+      const definition = {
+        ...entry.defaultDefinition,
+        parameters: {
+          ...entry.defaultDefinition.parameters,
+          ...mapped.updates,
+        },
+      };
+      const node = resolveInteractiveEqNode(
+        definition,
+        resolveEffectiveGraphSpec(definition),
+      );
+      expect(node.normX).toBeCloseTo(0.5, 1);
+      expect(node.normY).toBeCloseTo(0.5, 1);
+    }
+  });
+});
+
+describe('Bild der Filterwelten', () => {
+  const visualOf = (
+    presetId: BuiltInAudioPresetId,
+    parameters: Record<string, number> = {},
+  ) => {
+    const base = getBuiltInAudioPresetEntry(presetId).defaultDefinition;
+    const definition = {
+      ...base,
+      parameters: { ...base.parameters, ...parameters },
+    };
+    return resolveWorldVisual(
+      resolveFilterWorld(presetId).motion,
+      resolveEffectiveGraphSpec(definition),
+    );
+  };
+
+  it('bleibt für jede Welt in einem darstellbaren Bereich', () => {
+    for (const world of FILTER_WORLDS) {
+      const visual = visualOf(world.presetId);
+      expect(visual.amount).toBeGreaterThanOrEqual(0);
+      expect(visual.amount).toBeLessThanOrEqual(1);
+      // Schneller als dreimal pro Sekunde darf nichts blinken.
+      expect(visual.cycleSec).toBeGreaterThanOrEqual(0.33);
+      if (world.presetId !== 'off') expect(visual.amount).toBeGreaterThan(0);
+    }
+  });
+
+  it('kreist im Tempo des Klangs und schlägt mit mehr Bass weiter aus', () => {
+    expect(visualOf('8d-audio', { rotationHz: 0.25 }).cycleSec).toBeCloseTo(4);
+    expect(visualOf('bass-boost', { lowShelfGainDb: 12 }).amount).toBeCloseTo(
+      1,
+    );
+    expect(visualOf('bass-boost', { lowShelfGainDb: 2 }).amount).toBeLessThan(
+      0.3,
+    );
+    expect(visualOf('underwater', { lowpassHz: 250 }).amount).toBeGreaterThan(
+      visualOf('underwater', { lowpassHz: 1100 }).amount,
     );
   });
 
-  it('shows short German names instead of truncated tiles and tag chips', () => {
-    const source = readFileSync(
-      new URL('../features/player/EffectsStudioPanel.tsx', import.meta.url),
-      'utf8',
-    );
-    expect(source).toContain('{meta.shortLabel}');
-    expect(source).toContain('layoutId={`sn-profile-marker-');
-    expect(source).toContain('<EqCurveStage');
-    expect(source).not.toContain('Klangprofil wählen');
-    expect(source).not.toContain('{meta.badge}');
-    expect(source).not.toContain('spectrumCanvasRef');
+  it('zeigt auf der Karaoke-Bühne die aktuelle und die nächsten Zeilen', () => {
+    const lines = ['eins', 'zwei', ' ', 'vier'].map((text) => ({ text }));
+    expect(pickKaraokeLines(lines, 1)).toEqual([
+      { key: 1, text: 'zwei', isActive: true },
+      { key: 2, text: '…', isActive: false },
+      { key: 3, text: 'vier', isActive: false },
+    ]);
+    expect(pickKaraokeLines(lines, -1)[0]?.isActive).toBe(false);
+    expect(pickKaraokeLines([], 0)).toEqual([]);
   });
 });

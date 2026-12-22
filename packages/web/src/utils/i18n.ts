@@ -1,4 +1,5 @@
 import type { BuiltInAudioPresetId } from '@sonora/core';
+import { resolveFilterWorld } from '../studio/filter-worlds.js';
 
 export interface LocalizedAudioPresetMeta {
   name: string;
@@ -10,156 +11,118 @@ export interface LocalizedAudioPresetMeta {
   approximateLabel?: string | undefined;
 }
 
-const PRESET_META_DE: Record<BuiltInAudioPresetId, LocalizedAudioPresetMeta> = {
+const PRESET_META_DE: Record<
+  BuiltInAudioPresetId,
+  Omit<LocalizedAudioPresetMeta, 'name' | 'shortLabel' | 'description'>
+> = {
   off: {
-    name: 'Original',
-    shortLabel: 'Original',
-    description:
-      'Unverfälschtes Studiosignal mit ReplayGain-Lautstärkeabgleich und Limiter-Schutz.',
     subtitle: 'Bit-Perfect Studio-Signal',
     badge: 'Direkt',
     category: 'atmosphere',
   },
   'slowed-reverb': {
-    name: 'Slowed + Reverb',
-    shortLabel: 'Slowed + Hall',
-    description:
-      'Analoge Bandverlangsamung mit tiefem, generiertem Raumhall und warmer Höhenabsenkung.',
     subtitle: 'Verlangsamt & weiter Hall',
     badge: 'Tape',
     category: 'atmosphere',
   },
   nightcore: {
-    name: 'Nightcore',
-    shortLabel: 'Nightcore',
-    description:
-      'Beschleunigte Wiedergabe (1,10×–1,35×) mit natürlicher Tonhöhenanhebung und frischer Brillanz.',
     subtitle: 'Schneller, höher & klarer',
     badge: 'Speed',
     category: 'energy',
   },
   lofi: {
-    name: 'Lo-Fi Kassette',
-    shortLabel: 'Lo-Fi',
-    description:
-      'Bandbegrenzte Wärme (3–5 kHz), Bit-Reduktion, sanftes Tape-Jaulen, Röhrensättigung und Vinyl-Knistern.',
     subtitle: 'Wärme, Vinyl & Sättigung',
     badge: 'Retro',
     category: 'vintage',
   },
   '8d-audio': {
-    name: '8D Raumklang',
-    shortLabel: '8D Audio',
-    description:
-      'Langsam kreisendes binaurales Stereo-Panorama mit subtiler Raumreflexion (ideal für Kopfhörer).',
     subtitle: '360°-Panorama-Rotation',
     badge: '3D',
     category: 'atmosphere',
   },
   'bass-boost': {
-    name: 'Bass-Boost',
-    shortLabel: 'Bass-Boost',
-    description:
-      'Kräftiger Subbass-Schub mit weicher Kompressions-Anpassung und Spitzenwert-Schutz.',
     subtitle: 'Tiefbass & Druck',
     badge: 'Bass',
     category: 'energy',
   },
   vaporwave: {
-    name: 'Vaporwave / Mallsoft',
-    shortLabel: 'Vaporwave',
-    description:
-      'Verlangsamte Bandwiedergabe mit schwebendem Stereo-Chorus und warmem Tiefpassfilter.',
     subtitle: '80s-Tape & Schwebung',
     badge: 'Chill',
     category: 'vintage',
   },
   underwater: {
-    name: 'Unterwasser',
-    shortLabel: 'Unterwasser',
-    description:
-      'Tiefer Tiefpassfilter mit langsamer LFO-Welle und eingetauchtem Hall.',
     subtitle: 'Dumpf-fließende Tiefe',
     badge: 'Welle',
     category: 'atmosphere',
   },
   'telephone-radio': {
-    name: 'Telefon / AM-Radio',
-    shortLabel: 'Radio',
-    description:
-      'Schmales Sprach-Frequenzband mit analoger Röhren- und Dioden-Sättigung.',
     subtitle: 'Schmales Vintage-Band',
     badge: 'Voice',
     category: 'vintage',
   },
   'concert-hall': {
-    name: 'Konzertsaal / Kathedrale',
-    shortLabel: 'Konzertsaal',
-    description:
-      'Großer Stereo-Impulshall mit einstellbarem Pre-Delay, Nachhallzeit und Höhendämpfung.',
     subtitle: 'Große Raumakustik',
     badge: 'Hall',
     category: 'atmosphere',
   },
   'mono-karaoke': {
-    name: 'Mono & Karaoke-Light',
-    shortLabel: 'Karaoke',
-    description:
-      'Umschaltbarer Mono-Downmix oder Center-Gesangsabsenkung mit stabilem Subbass-Anker.',
     subtitle: 'Mono oder Gesangs-Filter',
     badge: 'Fokus',
     category: 'energy',
     approximateLabel:
-      'Hinweis: Karaoke-Light dämpft zentrierten Gesang über Mid/Side-Auslöschung und behält tiefe Bässe stabil.',
+      'Wirkt am besten, wenn der Gesang in der Mitte abgemischt ist.',
   },
   'manual-speed-pitch': {
-    name: 'Tempo & Tonhöhe frei',
-    shortLabel: 'Tempo & Pitch',
-    description:
-      'Manuelle Geschwindigkeit (0,50×–2,00×) und Halbton-Transponierung (−12 bis +12 HT).',
     subtitle: 'Eigene Geschwindigkeit',
     badge: 'Pro',
     category: 'energy',
   },
 };
 
+/** Namen und Beschreibung stammen aus den Filterwelten, damit jeder Filter überall gleich heißt. */
 export function getLocalizedAudioPresetMeta(
   presetId: BuiltInAudioPresetId,
 ): LocalizedAudioPresetMeta {
-  return PRESET_META_DE[presetId];
+  const world = resolveFilterWorld(presetId);
+  return {
+    ...PRESET_META_DE[presetId],
+    name: world.name,
+    shortLabel: world.shortName,
+    description: world.description,
+  };
 }
 
 const PARAMETER_LABELS_DE: Record<string, string> = {
-  playbackRate: 'Wiedergabetempo',
-  wetMix: 'Hallanteil (Nass/Trocken)',
-  reverbDecaySec: 'Ausklangzeit',
-  lowpassHz: 'Tiefpass-Grenze',
-  highShelfGainDb: 'Höhen-Brillanz',
-  highpassHz: 'Hochpass-Grenze',
-  bitDepth: 'Bittiefe (AudioWorklet)',
-  downsampleFactor: 'Abtastraten-Reduktion',
-  wowDepthMs: 'Gleichlaufschwankung (Tiefe)',
-  wowRateHz: 'Gleichlaufschwankung (Tempo)',
-  drive: 'Röhren-/Band-Sättigung',
-  crackleLevel: 'Vinyl-Knistern',
-  stereoWidth: 'Stereo-Weite',
-  rotationHz: 'Orbit-Geschwindigkeit',
-  panDepth: 'Panorama-Tiefe',
-  lowShelfHz: 'Subbass-Einsatzfrequenz',
-  lowShelfGainDb: 'Subbass-Anhebung',
-  thresholdDb: 'Kompressor-Schwelle',
-  ratio: 'Kompressor-Verhältnis',
-  chorusRateHz: 'Chorus-Tempo',
-  chorusDepthMs: 'Chorus-Verstimmung',
-  chorusMix: 'Chorus-Anteil',
-  lfoRateHz: 'Filter-Wellen-Tempo',
-  lfoDepthHz: 'Filter-Wellen-Tiefe',
-  dampingHz: 'Höhendämpfung',
-  preDelayMs: 'Akustisches Pre-Delay',
-  vocalReduction: 'Gesangs-Absenkung (0 = Mono)',
-  bassAnchorHz: 'Mono-Bass-Anker',
-  pitchSemitones: 'Tonhöhen-Verschiebung',
-  lockPitchToSpeed: 'Tonhöhe an Tempo koppeln',
+  playbackRate: 'Tempo',
+  wetMix: 'Hall',
+  reverbDecaySec: 'Nachhallzeit',
+  lowpassHz: 'Höhen bis',
+  highShelfGainDb: 'Brillanz',
+  highpassHz: 'Tiefen ab',
+  bitDepth: 'Bittiefe',
+  downsampleFactor: 'Körnung',
+  wowDepthMs: 'Bandeiern',
+  wowRateHz: 'Tempo des Bandeierns',
+  drive: 'Verzerrung',
+  crackleLevel: 'Knistern',
+  stereoWidth: 'Stereobreite',
+  rotationHz: 'Umlauf',
+  panDepth: 'Räumlichkeit',
+  lowShelfHz: 'Bass bis',
+  lowShelfGainDb: 'Bass',
+  thresholdDb: 'Kompressor ab',
+  ratio: 'Kompression',
+  chorusRateHz: 'Tempo der Schwebung',
+  chorusDepthMs: 'Tiefe der Schwebung',
+  chorusMix: 'Schwebung',
+  lfoRateHz: 'Wellentempo',
+  lfoDepthHz: 'Wellenhöhe',
+  dampingHz: 'Helligkeit des Raums',
+  preDelayMs: 'Abstand zur Wand',
+  vocalReduction: 'Stimme absenken',
+  bassAnchorHz: 'Bass schützen bis',
+  pitchSemitones: 'Tonhöhe',
+  lockPitchToSpeed: 'Tonhöhe folgt dem Tempo',
 };
 
 export function getLocalizedPresetParameterLabel(
@@ -169,31 +132,44 @@ export function getLocalizedPresetParameterLabel(
   return PARAMETER_LABELS_DE[key] ?? fallback;
 }
 
+function formatDecimal(value: number, digits: number): string {
+  return String(Number(value.toFixed(digits))).replace('.', ',');
+}
+
 export function formatPresetParameterValue(
   unit: string,
   value: number,
   key?: string,
 ): string {
-  if (key === 'lockPitchToSpeed') {
-    return value >= 0.5 ? 'Gekoppelt (Band)' : 'Unabhängig';
+  if (key === 'lockPitchToSpeed') return value >= 0.5 ? 'An' : 'Aus';
+  if (key === 'rotationHz' && value > 0) {
+    return `${formatDecimal(1 / value, 1)} s pro Runde`;
   }
-  if (unit === '%') {
-    return `${String(Math.round(value * 100))} %`;
+  switch (unit) {
+    case '%':
+      return `${String(Math.round(value * 100))} %`;
+    case 'Hz':
+      if (value >= 1000) return `${formatDecimal(value / 1000, 1)} kHz`;
+      return `${formatDecimal(value, value < 10 ? 2 : 0)} Hz`;
+    case 'dB':
+      return `${value > 0 ? '+' : ''}${formatDecimal(value, 1)} dB`;
+    case 'st':
+      return `${value > 0 ? '+' : ''}${formatDecimal(value, 2)} ${
+        Math.abs(value) === 1 ? 'Halbton' : 'Halbtöne'
+      }`;
+    case 'x':
+      return key === 'downsampleFactor'
+        ? `${formatDecimal(value, 0)}×`
+        : `${value.toFixed(2).replace('.', ',')}×`;
+    case ':1':
+      return `${formatDecimal(value, 1)} : 1`;
+    case 'bit':
+      return `${formatDecimal(value, 0)} Bit`;
+    case '':
+      return formatDecimal(value, 2);
+    default:
+      return `${formatDecimal(value, 1)} ${unit}`;
   }
-  if (unit === 'Hz' || unit === 'ms') {
-    return `${String(Math.round(value))} ${unit}`;
-  }
-  if (unit === 'st') {
-    const rounded = Number(value.toFixed(1));
-    return `${rounded > 0 ? '+' : ''}${String(rounded)} HT`;
-  }
-  if (unit === 'x') {
-    return `${value.toFixed(2)}×`;
-  }
-  if (unit.length === 0) {
-    return String(Number(value.toFixed(2)));
-  }
-  return `${String(Number(value.toFixed(2)))} ${unit}`;
 }
 
 export function translateScanStatus(status: string): string {

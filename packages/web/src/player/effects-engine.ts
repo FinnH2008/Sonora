@@ -142,7 +142,7 @@ export function detectAudioPlatformCapabilities(
 
   const backgroundAudioContextRisk = isIosWebKit;
   const backgroundNotice = backgroundAudioContextRisk
-    ? 'iOS WebKit pausiert Web-Audio-Effekte, sobald bei einer installierten PWA der Bildschirm gesperrt wird. Effekte laufen daher im Vordergrund-Modus und schalten im Hintergrund automatisch auf direkte Audiowiedergabe um, damit die Musik nicht abreißt.'
+    ? 'Auf iPhone und iPad wirken Filter nur, solange Sonora geöffnet ist. Bei gesperrtem Bildschirm läuft die Musik ohne Filter weiter, damit sie nicht abreißt.'
     : null;
 
   return {
@@ -637,6 +637,23 @@ function normYToValue(
   return normToValue(1 - clampNumberToRange(normY, 0, 1, 0.5), min, max, step);
 }
 
+function formatNodeHz(hz: number): string {
+  if (hz >= 1000) return `${(hz / 1000).toFixed(1).replace('.', ',')} kHz`;
+  return `${hz < 10 ? hz.toFixed(2).replace('.', ',') : String(Math.round(hz))} Hz`;
+}
+
+function formatNodeDb(db: number): string {
+  return `${db > 0 ? '+' : ''}${db.toFixed(1).replace('.', ',')} dB`;
+}
+
+function formatNodePercent(ratio: number): string {
+  return `${String(Math.round(ratio * 100))} %`;
+}
+
+function formatNodeRate(rate: number): string {
+  return `${rate.toFixed(2).replace('.', ',')}×`;
+}
+
 /**
  * Resolves the draggable XY control point position (0..1) and live HUD tooltip for the active preset.
  * Uses the exact inverse mapping of `mapInteractiveEqDragToParameters` so the node stays 1:1 with the cursor.
@@ -654,9 +671,9 @@ export function resolveInteractiveEqNode(
       return {
         normX: valueToNorm(hz, 40, 200),
         normY: valueToNormY(db, 0, 12),
-        xLabel: 'Sub-Frequenz',
-        yLabel: 'Bass-Boost',
-        hudText: `${String(Math.round(hz))} Hz · +${db.toFixed(1)} dB`,
+        xLabel: 'Bass bis',
+        yLabel: 'Bass',
+        hudText: `${formatNodeHz(hz)}, ${formatNodeDb(db)}`,
       };
     }
     case 'slowed-reverb': {
@@ -665,9 +682,9 @@ export function resolveInteractiveEqNode(
       return {
         normX: valueToNorm(lp, 1500, 12000),
         normY: valueToNormY(wet, 0, 1),
-        xLabel: 'High-Cut Filter',
-        yLabel: 'Hall-Mix',
-        hudText: `${(lp / 1000).toFixed(1)} kHz · ${String(Math.round(wet * 100))}% Hall`,
+        xLabel: 'Höhen bis',
+        yLabel: 'Hall',
+        hudText: `${formatNodeHz(lp)}, ${formatNodePercent(wet)} Hall`,
       };
     }
     case 'nightcore': {
@@ -676,9 +693,9 @@ export function resolveInteractiveEqNode(
       return {
         normX: valueToNorm(rate, 1.1, 1.35),
         normY: valueToNormY(air, -3, 6),
-        xLabel: 'Tempo & Pitch',
-        yLabel: 'Air-Glanz',
-        hudText: `${rate.toFixed(2)}× · ${air >= 0 ? '+' : ''}${air.toFixed(1)} dB Air`,
+        xLabel: 'Tempo',
+        yLabel: 'Brillanz',
+        hudText: `${formatNodeRate(rate)}, ${formatNodeDb(air)}`,
       };
     }
     case 'lofi': {
@@ -687,9 +704,9 @@ export function resolveInteractiveEqNode(
       return {
         normX: valueToNorm(lp, 2200, 6000),
         normY: valueToNormY(drive, 0, 1),
-        xLabel: 'Band-Limit',
-        yLabel: 'Tape-Wärme',
-        hudText: `${(lp / 1000).toFixed(1)} kHz · ${String(Math.round(drive * 100))}% Drive`,
+        xLabel: 'Höhen bis',
+        yLabel: 'Verzerrung',
+        hudText: `${formatNodeHz(lp)}, ${formatNodePercent(drive)} verzerrt`,
       };
     }
     case '8d-audio': {
@@ -698,9 +715,9 @@ export function resolveInteractiveEqNode(
       return {
         normX: valueToNorm(rot, 0.03, 0.5),
         normY: valueToNormY(depth, 0, 1),
-        xLabel: 'Orbit-Tempo',
-        yLabel: '360° Tiefe',
-        hudText: `${rot.toFixed(2)} Hz · ${String(Math.round(depth * 100))}% Orbit`,
+        xLabel: 'Umlauf',
+        yLabel: 'Räumlichkeit',
+        hudText: `${(1 / Math.max(rot, 0.01)).toFixed(1).replace('.', ',')} s pro Runde, ${formatNodePercent(depth)} Raum`,
       };
     }
     case 'concert-hall': {
@@ -709,9 +726,9 @@ export function resolveInteractiveEqNode(
       return {
         normX: valueToNorm(damp, 2000, 12000),
         normY: valueToNormY(wet, 0, 0.85),
-        xLabel: 'Raum-Glanz',
-        yLabel: 'Kathedralen-Hall',
-        hudText: `${(damp / 1000).toFixed(1)} kHz · ${String(Math.round(wet * 100))}% Hall`,
+        xLabel: 'Helligkeit des Raums',
+        yLabel: 'Hall',
+        hudText: `${formatNodeHz(damp)}, ${formatNodePercent(wet)} Hall`,
       };
     }
     case 'vaporwave': {
@@ -720,9 +737,9 @@ export function resolveInteractiveEqNode(
       return {
         normX: valueToNorm(lp, 1800, 9000),
         normY: valueToNormY(mix, 0, 0.7),
-        xLabel: 'Warm Low-Pass',
-        yLabel: 'Chorus-Tiefe',
-        hudText: `${(lp / 1000).toFixed(1)} kHz · ${String(Math.round(mix * 100))}% Chorus`,
+        xLabel: 'Höhen bis',
+        yLabel: 'Schwebung',
+        hudText: `${formatNodeHz(lp)}, ${formatNodePercent(mix)} Schwebung`,
       };
     }
     case 'underwater': {
@@ -731,9 +748,9 @@ export function resolveInteractiveEqNode(
       return {
         normX: valueToNorm(lp, 200, 1200),
         normY: valueToNormY(wet, 0, 0.8),
-        xLabel: 'Tauch-Filter',
-        yLabel: 'Ozean-Hall',
-        hudText: `${String(Math.round(lp))} Hz · ${String(Math.round(wet * 100))}% Tiefe`,
+        xLabel: 'Höhen bis',
+        yLabel: 'Hall',
+        hudText: `${formatNodeHz(lp)}, ${formatNodePercent(wet)} Hall`,
       };
     }
     case 'telephone-radio': {
@@ -742,20 +759,20 @@ export function resolveInteractiveEqNode(
       return {
         normX: valueToNorm(lp, 2000, 4500),
         normY: valueToNormY(drive, 0.1, 1.0),
-        xLabel: 'Radio-Bandbreite',
-        yLabel: 'Röhren-Drive',
-        hudText: `${(lp / 1000).toFixed(1)} kHz · ${String(Math.round(drive * 100))}% Drive`,
+        xLabel: 'Höhen bis',
+        yLabel: 'Verzerrung',
+        hudText: `${formatNodeHz(lp)}, ${formatNodePercent(drive)} verzerrt`,
       };
     }
     case 'mono-karaoke': {
       const anchor = p['bassAnchorHz'] ?? spec.bassAnchorHz;
       const cut = p['vocalReduction'] ?? spec.vocalReduction;
       return {
-        normX: valueToNorm(anchor, 80, 250),
+        normX: valueToNorm(anchor, 80, 220),
         normY: valueToNormY(cut, 0, 1),
-        xLabel: 'Bass-Anker',
-        yLabel: 'Vocal-Reduktion',
-        hudText: `${String(Math.round(anchor))} Hz · ${String(Math.round(cut * 100))}% Vocal-Cut`,
+        xLabel: 'Bass schützen bis',
+        yLabel: 'Stimme absenken',
+        hudText: `${formatNodeHz(anchor)}, Stimme −${formatNodePercent(cut)}`,
       };
     }
     case 'manual-speed-pitch': {
@@ -764,9 +781,9 @@ export function resolveInteractiveEqNode(
       return {
         normX: valueToNorm(rate, 0.5, 2.0),
         normY: valueToNormY(pitch, -12, 12),
-        xLabel: 'Geschwindigkeit',
+        xLabel: 'Tempo',
         yLabel: 'Tonhöhe',
-        hudText: `${rate.toFixed(2)}× · ${pitch >= 0 ? '+' : ''}${String(pitch)} Halbtöne`,
+        hudText: `${formatNodeRate(rate)}, ${pitch > 0 ? '+' : ''}${String(pitch).replace('.', ',')} Halbtöne`,
       };
     }
     case 'off':
@@ -776,7 +793,7 @@ export function resolveInteractiveEqNode(
         normY: 0.5,
         xLabel: 'Frequenz',
         yLabel: 'Verstärkung',
-        hudText: 'Studio Original · Punkt ziehen für Live-EQ',
+        hudText: 'Kein Filter aktiv',
       };
   }
 }
@@ -875,7 +892,7 @@ export function mapInteractiveEqDragToParameters(
       return {
         targetPresetId: 'mono-karaoke',
         updates: {
-          bassAnchorHz: normToValue(cx, 80, 250, 1),
+          bassAnchorHz: normToValue(cx, 80, 220, 1),
           vocalReduction: normYToValue(cy, 0, 1, 0.01),
         },
       };

@@ -1280,29 +1280,9 @@ input[type='range'].sn-range::-moz-range-thumb {
   color: var(--sn-text-primary);
 }
 
-.sn-eq-stage {
-  position: relative;
-  background-color: var(--sn-bg-canvas);
-  border: 1px solid var(--sn-border-strong);
-  border-radius: var(--sn-radius-lg);
-  touch-action: none;
-  user-select: none;
-}
-
-.sn-eq-node {
-  transform-box: fill-box;
-  transform-origin: center;
-  transition: transform 120ms ease;
-}
-
-.sn-eq-node:hover {
-  transform: scale(1.18);
-}
-
 /* Klangbühne (Klang & EQ): Live-Spektrum + Gesamtkurve */
 .sn-eq-curve-stage {
-  background-color: var(--sn-bg-canvas);
-  border: 1px solid var(--sn-border-strong);
+  background-color: rgba(8, 8, 11, 0.42);
   touch-action: none;
   user-select: none;
 }
@@ -1325,8 +1305,8 @@ input[type='range'].sn-range::-moz-range-thumb {
 }
 
 .sn-eq-axis-label {
-  fill: var(--sn-text-muted);
-  font-size: 9px;
+  fill: var(--sn-text-secondary);
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1399,46 +1379,6 @@ input[type='range'].sn-range::-moz-range-thumb {
   .sn-live-dot--on {
     animation: snTischradioPulse 1.6s ease-in-out infinite;
   }
-}
-
-/* Klangprofile: Kachel, gleitende Markierung, Mini-Kurve */
-.sn-profile-tile {
-  min-height: 3.75rem;
-  border: 1px solid var(--sn-border-subtle);
-  background-color: var(--sn-bg-surface);
-  transition:
-    color var(--sn-duration-fast) var(--sn-ease-out),
-    border-color var(--sn-duration-fast) var(--sn-ease-out);
-}
-
-.sn-profile-tile[aria-pressed='true'] {
-  border-color: transparent;
-}
-
-.sn-profile-marker {
-  position: absolute;
-  inset: -1px;
-  z-index: -1;
-  border-radius: inherit;
-  border: 1px solid var(--sn-accent);
-  background-color: color-mix(in srgb, var(--sn-accent) 12%, transparent);
-}
-
-.sn-profile-thumb path {
-  fill: none;
-  stroke: var(--sn-text-muted);
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  transition: stroke var(--sn-duration-fast) var(--sn-ease-out);
-}
-
-.sn-profile-thumb--on path {
-  stroke: var(--sn-accent);
-}
-
-.sn-profile-thumb-zero {
-  stroke: var(--sn-border-subtle);
 }
 
 /* iOS zoomt bei Eingabefeldern unter 16px automatisch hinein. Bewusst außerhalb
@@ -1717,9 +1657,6 @@ input[type='range'].sn-range::-moz-range-thumb {
 @media (prefers-reduced-motion: no-preference) {
   .sn-vinyl-spin {
     animation: sn-rotate 9s linear infinite;
-  }
-  .sn-radar-spin {
-    animation: sn-rotate var(--sn-orbit-duration, 8s) linear infinite;
   }
 }
 

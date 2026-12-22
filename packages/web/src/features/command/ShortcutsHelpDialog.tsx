@@ -55,16 +55,16 @@ const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     ],
   },
   {
-    title: 'Studio-EQ & Tab-Leisten',
+    title: 'Klang & Tab-Leisten',
     items: [
       {
         keys: ['↑', '↓', '←', '→'],
         description:
-          'Klangpunkt im Studio-EQ feinjustieren (bei fokussierter EQ-Bühne)',
+          'Klangpunkt auf dem Cover oder Punkt im Equalizer verschieben',
       },
       {
         keys: ['Pos1'],
-        description: 'Aktuellen EQ-Regler auf Ausgangswert zurücksetzen',
+        description: 'Klangpunkt oder Equalizer-Punkt zurücksetzen',
       },
       {
         keys: ['←', '→'],
@@ -177,7 +177,7 @@ export function ShortcutsHelpDialog({
                 Tastenkürzel im Studio
               </h2>
               <p className="text-xs text-[var(--sn-text-muted)]">
-                Schnelle Bedienung für Desktop &amp; Studio-EQ
+                Schnelle Bedienung mit der Tastatur
               </p>
             </div>
           </div>

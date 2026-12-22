@@ -26,6 +26,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Startseite, Alben, Künstler, Titel und Suche neu: großer Aufmacher, Regale bis an den Bildschirmrand, Farbfelder für Stimmungen und Genres, Detailseiten in den Farben des Covers mit mitscrollendem Cover, Cover-Flug auch zur Künstlerseite. Suche, Sortierung und Filter liegen in einer gemeinsamen Zeile (`CatalogToolbar`), alle Filter klappen auf Wunsch auf.
   - Gemeinsame Bausteine (Knöpfe, Eingabefelder, Karten, Pillen, Titel) in allen Ansichten auf Studio umgestellt; heller Modus überarbeitet.
 
+- **Studio-Oberfläche, Teil 3: Klang-Labor (`@sonora/web`)**:
+  - Der Tab „Klang“ ist neu: Das Cover wird zum Bedienfeld, ein ziehbarer Klangpunkt steuert zwei Filterwerte zugleich (auch per Tastatur). Darunter liegen ein Hauptregler, die Filterleiste sowie „Feinschliff“, „Equalizer“ und „Eigene“. „Original“ vergleicht mit dem unbearbeiteten Klang.
+  - Zwölf Filterwelten: Jeder Filter verändert Cover, Player-Hintergrund, Wellenform und das Cover im Dock auf eigene Weise, gesteuert von den echten Filterwerten. Beim Wechsel läuft eine Farbwelle durch die App.
+  - Karaoke zeigt den mitlaufenden Songtext auf dem Cover und lädt ihn bei Bedarf selbst.
+  - Einheitliche Filternamen in der ganzen App, verständliche deutsche Reglernamen und Zahlen mit Komma.
+  - Behoben: Kleine Frequenzen wurden als „0 Hz“ angezeigt; der Karaoke-Bassschutz ließ sich über seinen gültigen Bereich hinausziehen.
+  - Die zehn einzelnen Bandregler entfallen, die ziehbaren Punkte der Equalizer-Kurve übernehmen dieselbe Aufgabe.
+
 - **Neues Design System v3 „Plattenladen“ und überarbeiteter App-Rahmen (`@sonora/web`)**:
   - Flache, warme Neutraltöne (`#0e0e0d` / `#f7f6f3`) mit einer einzigen Akzentfarbe (Orange, wählbar aus sechs festen Tönen) ersetzen das bisherige Glas-Design; entfernt wurden Frosted Glass, Farbkugeln, Neigungs-/Glanzkarten, gestaffelte Einblendungen, scroll-gesteuerte Effekte, Eyebrow-Kicker und die cover-abhängige Akzentfarbe.
   - Gemeinsame Maße (`--sn-sidebar-w`, `--sn-topbar-h`, `--sn-tabbar-h`, `--sn-mini-h`, `--sn-player-h`) für alle festen Leisten: Der mobile Mini-Player überdeckt die Tab-Leiste nicht mehr, die Desktop-Player-Leiste verdeckt keinen Inhalt mehr.

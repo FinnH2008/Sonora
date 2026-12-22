@@ -156,7 +156,7 @@ export function SignalPathPopover({
   const track = currentItem?.track ?? null;
   const presetLabel = resolvedEffectSpec.bypassed
     ? resolvedEffectSpec.tenBandEq?.enabled
-      ? '10-Band Studio-EQ · −1,0 dBFS Limiter'
+      ? '10-Band-Equalizer · Limiter bei −1 dB'
       : 'Direkt Bypass · −1,0 dBFS Limiter'
     : (activeCustomPresetName ??
       getLocalizedAudioPresetMeta(resolvedEffectSpec.presetId).name);

@@ -10,6 +10,8 @@ export interface StudioAuraProps {
   intensity?: number;
   /** Cover, das stark weichgezeichnet hinter den Farbfeldern liegt (Player). */
   coverSrc?: string | null | undefined;
+  /** Deckkraft des Covers; Filterwelten nehmen es zurück, damit ihre Farbe trägt. */
+  coverOpacity?: number;
 }
 
 function blob(color: string, opacity: number): CSSProperties {
@@ -30,6 +32,7 @@ export function StudioAura({
   colorB,
   intensity = 0.5,
   coverSrc,
+  coverOpacity = 0.6,
 }: StudioAuraProps) {
   const k = Math.min(1, Math.max(0, intensity));
   return (
@@ -45,7 +48,7 @@ export function StudioAura({
             src={coverSrc}
             alt=""
             initial={{ opacity: 0 }}
-            animate={{ opacity: 0.6 }}
+            animate={{ opacity: coverOpacity }}
             exit={{ opacity: 0 }}
             transition={{ duration: 1.1 }}
             className="absolute -inset-[15%] h-[130%] w-[130%] max-w-none object-cover"

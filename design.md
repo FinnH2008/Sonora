@@ -106,16 +106,16 @@ Für die UPnP-Fernbedienung und den Vollbild-Player gibt es eigenständige Stile
 
 **Regel zu Marken:** In der Oberfläche erscheinen keine Herstellernamen, Logos oder Schriftzüge — weder als Stilname noch auf den Geräte-Flächen. Herstellernamen sind nur dort erlaubt, wo sie sachlich nötig sind: in der internen Geräteerkennung (Profil-IDs der API, z. B. `devialet-phantom`), bei der Anzeige des vom Gerät selbst gemeldeten Namens und in der Kompatibilitätsliste des README mit dem Hinweis, dass keine Verbindung zu den Herstellern besteht (zulässige beschreibende Nennung, vgl. Art. 14 Abs. 1 lit. c UMV / § 23 MarkenG). Frühere, nach Herstellern benannte Stil-IDs in gespeicherten Einstellungen werden beim Laden auf die neuen IDs umgestellt.
 
-## 7a. Klang & EQ
+## 7a. Klang-Labor
 
-Der Tab „Klang & EQ“ im Vollbildplayer (`EffectsStudioPanel`) beginnt mit der **Klangbühne** (`EqCurveStage`):
+Der Tab „Klang“ im Vollbildplayer (`EffectsStudioPanel`) macht das Cover zum Bedienfeld. Jeder der zwölf Filter ist eine **Filterwelt** (`studio/filter-worlds.ts`) mit eigener Farbe, eigenem Bewegungsbild und einem prägenden Regler (`heroParameter`).
 
-- Hintergrund: Live-Spektrum der laufenden Musik (40 Balken, steigt schnell, fällt langsam; beim Pausieren sinkt es sanft in sich zusammen).
-- Darüber die **Gesamtkurve** aus Klangprofil und 10-Band-EQ (−15 … +15 dB, 20 Hz – 20 kHz). Bei jedem Profil- oder Bandwechsel gleitet sie per eigener Feder in die neue Form; gezeichnet wird direkt in den DOM.
-- Zehn **ziehbare Punkte** sitzen auf der Kurve an den EQ-Bandmitten. Ziehen setzt das Band so, dass die Kurve dem Finger folgt (der Anteil des Profils bleibt erhalten); jeder Punkt ist auch ein Tastatur-Schieberegler (Pfeiltasten ±0,5 dB, mit Umschalt ±3 dB, Pos1 = 0 dB).
-- Bei A/B („Original hören“) wird die Kurve grau.
-
-Darunter die **Klangprofile** als kompakte Kacheln (3 Spalten auf dem Handy) mit Mini-Kurve und vollem Kurznamen statt abgeschnittener Titel und Etiketten; die Markierung gleitet zur gewählten Kachel, die Beschreibung blendet weich um. „Stärke“ erscheint nur, wenn ein Effekt aktiv ist. Der Studio-EQ (Bandregler, Vorlagen, Effekt-Knoten, Feinregler, eigene Profile) klappt auf Wunsch darunter auf.
+- **Cover** (`WorldCover`): verformt sich nach den echten Filterwerten (`resolveWorldVisual` liefert Stärke und Zyklusdauer aus dem Audiographen), nicht nach Zufall. Mehr Bass heißt mehr Ausschlag, eine niedrigere Grenzfrequenz heißt trüberes Wasser. Bei 8D kreist das Licht im Tempo des Klangs; die genaue Position zeigt es nicht an. Karaoke zeigt den mitlaufenden Songtext.
+- **Klangpunkt** (`SoundPuck`): ziehbarer Punkt auf dem Cover, der zwei Werte zugleich steuert. Tastatur: Pfeiltasten, mit Umschalt größere Schritte, Pos1 setzt zurück.
+- **Raum** (`WorldAtmosphere`): dieselbe Welt füllt den Hintergrund des Players; beim Filterwechsel läuft eine Farbwelle durch die App (`launchWorldFlood`), und das Cover im Dock übernimmt den Look.
+- **Aufbau**: Name, ein Hauptregler, Filterleiste, darunter „Feinschliff“, „Equalizer“ und „Eigene“. „Original“ vergleicht jederzeit mit dem unbearbeiteten Klang.
+- **Equalizer** (`EqCurveStage`): Live-Spektrum mit der Gesamtkurve aus Filter und 10-Band-Equalizer. Zehn ziehbare Punkte, per Tastatur ±0,5 dB, mit Umschalt ±3 dB, Pos1 = 0 dB.
+- Nichts blinkt schneller als dreimal pro Sekunde. „Bewegung reduzieren“ hält alle Welten an; Farbe und Form bleiben.
 
 ---
 

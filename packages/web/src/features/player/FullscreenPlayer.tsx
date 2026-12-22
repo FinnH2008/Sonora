@@ -41,9 +41,10 @@ import {
 import { HeartIcon, MoonIcon } from '../../components/StudioIcons.js';
 import { Cover } from '../../design-system/components.js';
 import { formatDurationSeconds } from '../../design-system/theme.js';
-import type {
-  PlatformAudioCapabilities,
-  ResolvedAudioGraphSpec,
+import type { ResolvedAudioGraphSpec } from '../../player/effects-engine.js';
+import {
+  resolveInteractiveEqNode,
+  type PlatformAudioCapabilities,
 } from '../../player/effects-engine.js';
 import type {
   QueueItem,
@@ -84,6 +85,9 @@ import {
   VolumeIcon,
 } from '../../studio/icons.js';
 import { EASE, LAYOUT_ID, SPRING } from '../../studio/motion.js';
+import { SoundPuck } from '../../studio/SoundPuck.js';
+import { WorldAtmosphere } from '../../studio/WorldAtmosphere.js';
+import { WorldCover } from '../../studio/WorldCover.js';
 import { StudioAura } from '../../studio/StudioAura.js';
 
 export interface FullscreenPlayerProps {
@@ -125,13 +129,11 @@ export interface FullscreenPlayerProps {
   platformCaps: PlatformAudioCapabilities;
   sampleSpectrumBars: (barCount?: number) => Float32Array;
   sampleWaveformData: (pointCount?: number) => Float32Array;
-  tenBandEq?: TenBandEqState | undefined;
-  onSetTenBandEq?:
-    | ((
-        next: TenBandEqState | ((prev: TenBandEqState) => TenBandEqState),
-      ) => void)
-    | undefined;
-  onApplyTenBandEqPreset?: ((presetId: string) => void) | undefined;
+  tenBandEq: TenBandEqState;
+  onSetTenBandEq: (
+    next: TenBandEqState | ((prev: TenBandEqState) => TenBandEqState),
+  ) => void;
+  onApplyTenBandEqPreset: (presetId: string) => void;
   onToggleFavoriteTrack: (trackId: string) => void;
   onTogglePlayPause: () => void;
   onNextTrack: () => void;
@@ -491,7 +493,7 @@ export function FullscreenPlayer({
       ? isEffectBypassed
         ? 'Aus'
         : resolveFilterWorld(activePreset.presetId).shortName
-      : tenBandEq?.enabled
+      : tenBandEq.enabled
         ? 'EQ'
         : undefined;
   const sleepActive = sleepTimerMode !== 'off';
@@ -685,6 +687,28 @@ export function FullscreenPlayer({
 
   const world = resolveFilterWorld(activePreset.presetId, isEffectBypassed);
   const showStage = !stage.hasSidePanel || isWide;
+  const isLabOpen = stage.activePanel === 'effects';
+  const labOwnsCover = isLabOpen && !isWide;
+  const worldLyrics = {
+    lines: trackLyrics?.isSynced ? trackLyrics.lines : [],
+    activeIndex: activeLyricIndex,
+    isLoading: isLoadingLyrics,
+  };
+  const puckNode = resolveInteractiveEqNode(activePreset, resolvedEffectSpec);
+  const soundPuck =
+    isLabOpen && world.presetId !== 'off' ? (
+      <SoundPuck
+        normX={puckNode.normX}
+        normY={puckNode.normY}
+        xLabel={puckNode.xLabel}
+        yLabel={puckNode.yLabel}
+        valueText={puckNode.hudText}
+        tint={world.tint}
+        onMove={onApplyEqStageNorm}
+        onNudge={onNudgeEqNode}
+        onReset={onResetPresetParameters}
+      />
+    ) : null;
   const artistName = currentItem.artistCredit ?? 'Unbekannter Künstler';
   const outputName = upnpCast.activeRenderer?.friendlyName ?? 'Dieses Gerät';
   const qualityLabel = formatSignalQuality(streamFormat, currentItem.track);
@@ -871,7 +895,8 @@ export function FullscreenPlayer({
       className="fixed inset-0 z-[var(--sn-z-fullscreen)] flex flex-col overflow-hidden text-[var(--st-text)] outline-none"
       style={
         {
-          '--st-wave-played': 'var(--st-text)',
+          '--st-wave-played':
+            world.presetId === 'off' ? 'var(--st-text)' : world.tint,
           '--st-wave-hover': 'rgba(244,244,242,0.45)',
           '--st-wave-rest': 'rgba(244,244,242,0.26)',
         } as MotionStyle
@@ -881,11 +906,17 @@ export function FullscreenPlayer({
         colorA="var(--st-aura-a)"
         colorB="var(--st-aura-b)"
         intensity={1}
+        coverOpacity={world.presetId === 'off' ? 0.6 : 0.2}
         coverSrc={
           currentItem.track.coverArtPath
             ? sonoraApi.getCoverUrl(currentItem.track.id, '128')
             : null
         }
+      />
+      <WorldAtmosphere
+        world={world}
+        sound={resolvedEffectSpec}
+        isPlaying={isPlaying}
       />
 
       <header
@@ -942,21 +973,23 @@ export function FullscreenPlayer({
             aria-label="Zurück zur Cover-Ansicht"
             className="st-focus flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-xl text-left"
           >
-            <motion.div
-              layoutId={LAYOUT_ID.playerCover}
-              layoutDependency={stage.hasSidePanel}
-              transition={SPRING.soft}
-              className="h-14 w-14 shrink-0 overflow-hidden"
-              style={{ borderRadius: 10 }}
-            >
-              <Cover
-                title={currentItem.track.title}
-                subtitle={artistName}
-                src={coverSrc512}
-                size="fill"
-                className="rounded-none border-0"
-              />
-            </motion.div>
+            {labOwnsCover ? null : (
+              <motion.div
+                layoutId={LAYOUT_ID.playerCover}
+                layoutDependency={stage.activePanel}
+                transition={SPRING.soft}
+                className="h-14 w-14 shrink-0 overflow-hidden"
+                style={{ borderRadius: 10 }}
+              >
+                <Cover
+                  title={currentItem.track.title}
+                  subtitle={artistName}
+                  src={coverSrc512}
+                  size="fill"
+                  className="rounded-none border-0"
+                />
+              </motion.div>
+            )}
             <motion.div
               initial={{ opacity: 0, x: 12 }}
               animate={{ opacity: 1, x: 0 }}
@@ -1124,7 +1157,7 @@ export function FullscreenPlayer({
               >
                 <motion.div
                   layoutId={LAYOUT_ID.playerCover}
-                  layoutDependency={stage.hasSidePanel}
+                  layoutDependency={stage.activePanel}
                   transition={SPRING.soft}
                   className="mx-auto aspect-square"
                   style={{
@@ -1140,128 +1173,141 @@ export function FullscreenPlayer({
                       scale: stageViewMode === 'cover' && !isPlaying ? 0.86 : 1,
                     }}
                     transition={SPRING.bouncy}
-                    className="h-full w-full"
+                    className="relative h-full w-full"
                   >
-                    <div
-                      ref={setStageCover}
-                      data-flight="true"
-                      data-cover-swipe-zone="true"
-                      onTouchStart={handleCoverTouchStart}
-                      onTouchMove={handleCoverTouchMove}
-                      onTouchEnd={handleCoverTouchEnd}
-                      onTouchCancel={handleCoverTouchCancel}
-                      style={{
-                        transform:
-                          coverSwipeX !== 0
-                            ? `translate3d(${String(coverSwipeX)}px, 0, 0) rotate(${String(coverSwipeX * 0.04)}deg)`
-                            : 'scale(calc(1 + var(--st-beat) * 0.014))',
-                        transition:
-                          coverSwipeX !== 0
-                            ? 'none'
-                            : 'transform 110ms ease-out',
-                        boxShadow:
-                          '0 36px 70px -22px rgba(0,0,0,0.7), 0 0 0 0.5px rgba(255,255,255,0.14)',
-                      }}
-                      className="relative h-full w-full overflow-hidden rounded-2xl"
+                    <WorldCover
+                      world={
+                        stageViewMode === 'cover'
+                          ? world
+                          : resolveFilterWorld('off')
+                      }
+                      sound={resolvedEffectSpec}
+                      isPlaying={isPlaying}
+                      coverSrc={coverSrc512}
+                      lyrics={worldLyrics}
                     >
-                      {showHeartBurst ? (
-                        <div
-                          aria-hidden="true"
-                          className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-black/20"
-                        >
-                          <HeartIcon
-                            filled
-                            className="sn-heart-burst relative w-16 h-16 text-brand drop-shadow-[0_8px_20px_rgba(0,0,0,0.45)]"
-                          />
-                        </div>
-                      ) : null}
-
-                      <AnimatePresence
-                        mode="popLayout"
-                        initial={false}
-                        custom={trackDirection}
+                      <div
+                        ref={setStageCover}
+                        data-flight="true"
+                        data-cover-swipe-zone="true"
+                        onTouchStart={handleCoverTouchStart}
+                        onTouchMove={handleCoverTouchMove}
+                        onTouchEnd={handleCoverTouchEnd}
+                        onTouchCancel={handleCoverTouchCancel}
+                        style={{
+                          transform:
+                            coverSwipeX !== 0
+                              ? `translate3d(${String(coverSwipeX)}px, 0, 0) rotate(${String(coverSwipeX * 0.04)}deg)`
+                              : 'scale(calc(1 + var(--st-beat) * 0.014))',
+                          transition:
+                            coverSwipeX !== 0
+                              ? 'none'
+                              : 'transform 110ms ease-out',
+                          boxShadow:
+                            '0 36px 70px -22px rgba(0,0,0,0.7), 0 0 0 0.5px rgba(255,255,255,0.14)',
+                        }}
+                        className="relative h-full w-full overflow-hidden rounded-2xl"
                       >
-                        <motion.div
-                          key={`${stageViewMode}-${currentItem.track.id}`}
+                        {showHeartBurst ? (
+                          <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-black/20"
+                          >
+                            <HeartIcon
+                              filled
+                              className="sn-heart-burst relative w-16 h-16 text-brand drop-shadow-[0_8px_20px_rgba(0,0,0,0.45)]"
+                            />
+                          </div>
+                        ) : null}
+
+                        <AnimatePresence
+                          mode="popLayout"
+                          initial={false}
                           custom={trackDirection}
-                          variants={
-                            prefersReducedMotion
-                              ? {
-                                  enter: { opacity: 0 },
-                                  center: { opacity: 1 },
-                                  exit: { opacity: 0 },
-                                }
-                              : {
-                                  enter: (dir: number) => ({
-                                    opacity: 0,
-                                    x: dir * 56,
-                                    rotate: dir * 2.5,
-                                    scale: 0.94,
-                                  }),
-                                  center: {
-                                    opacity: 1,
-                                    x: 0,
-                                    rotate: 0,
-                                    scale: 1,
-                                  },
-                                  exit: (dir: number) => ({
-                                    opacity: 0,
-                                    x: -dir * 56,
-                                    rotate: -dir * 2.5,
-                                    scale: 0.94,
-                                  }),
-                                }
-                          }
-                          initial="enter"
-                          animate="center"
-                          exit="exit"
-                          transition={
-                            prefersReducedMotion
-                              ? { duration: 0.15 }
-                              : {
-                                  type: 'spring',
-                                  stiffness: 340,
-                                  damping: 30,
-                                  mass: 0.85,
-                                }
-                          }
-                          className="w-full h-full"
                         >
-                          {stageViewMode === 'cover' ? (
-                            <Cover
-                              title={currentItem.track.title}
-                              subtitle={
-                                currentItem.artistCredit ??
-                                'Unbekannter Künstler'
-                              }
-                              src={coverSrc512}
-                              size="fill"
-                              className="border-0 rounded-none"
-                            />
-                          ) : stageViewMode === 'turntable' ? (
-                            <VinylTurntableStage
-                              title={currentItem.track.title}
-                              subtitle={
-                                currentItem.artistCredit ??
-                                'Unbekannter Künstler'
-                              }
-                              coverSrc={coverSrc512}
-                              isPlaying={isPlaying}
-                              accentHex={coverPalette?.accentHex}
-                            />
-                          ) : (
-                            <SpectrumCanvas
-                              isPlaying={isPlaying}
-                              title={currentItem.track.title}
-                              sampleSpectrumBars={sampleSpectrumBars}
-                              sampleWaveformData={sampleWaveformData}
-                              accentHex={coverPalette?.mesh1Hex}
-                              secondaryHex={coverPalette?.mesh2Hex}
-                            />
-                          )}
-                        </motion.div>
-                      </AnimatePresence>
-                    </div>
+                          <motion.div
+                            key={`${stageViewMode}-${currentItem.track.id}`}
+                            custom={trackDirection}
+                            variants={
+                              prefersReducedMotion
+                                ? {
+                                    enter: { opacity: 0 },
+                                    center: { opacity: 1 },
+                                    exit: { opacity: 0 },
+                                  }
+                                : {
+                                    enter: (dir: number) => ({
+                                      opacity: 0,
+                                      x: dir * 56,
+                                      rotate: dir * 2.5,
+                                      scale: 0.94,
+                                    }),
+                                    center: {
+                                      opacity: 1,
+                                      x: 0,
+                                      rotate: 0,
+                                      scale: 1,
+                                    },
+                                    exit: (dir: number) => ({
+                                      opacity: 0,
+                                      x: -dir * 56,
+                                      rotate: -dir * 2.5,
+                                      scale: 0.94,
+                                    }),
+                                  }
+                            }
+                            initial="enter"
+                            animate="center"
+                            exit="exit"
+                            transition={
+                              prefersReducedMotion
+                                ? { duration: 0.15 }
+                                : {
+                                    type: 'spring',
+                                    stiffness: 340,
+                                    damping: 30,
+                                    mass: 0.85,
+                                  }
+                            }
+                            className="w-full h-full"
+                          >
+                            {stageViewMode === 'cover' ? (
+                              <Cover
+                                title={currentItem.track.title}
+                                subtitle={
+                                  currentItem.artistCredit ??
+                                  'Unbekannter Künstler'
+                                }
+                                src={coverSrc512}
+                                size="fill"
+                                className="border-0 rounded-none"
+                              />
+                            ) : stageViewMode === 'turntable' ? (
+                              <VinylTurntableStage
+                                title={currentItem.track.title}
+                                subtitle={
+                                  currentItem.artistCredit ??
+                                  'Unbekannter Künstler'
+                                }
+                                coverSrc={coverSrc512}
+                                isPlaying={isPlaying}
+                                accentHex={coverPalette?.accentHex}
+                              />
+                            ) : (
+                              <SpectrumCanvas
+                                isPlaying={isPlaying}
+                                title={currentItem.track.title}
+                                sampleSpectrumBars={sampleSpectrumBars}
+                                sampleWaveformData={sampleWaveformData}
+                                accentHex={coverPalette?.mesh1Hex}
+                                secondaryHex={coverPalette?.mesh2Hex}
+                              />
+                            )}
+                          </motion.div>
+                        </AnimatePresence>
+                      </div>
+                    </WorldCover>
+                    {soundPuck}
                   </motion.div>
                 </motion.div>
 
@@ -1444,17 +1490,19 @@ export function FullscreenPlayer({
                 <motion.div
                   key={stage.activePanel}
                   initial={
-                    prefersReducedMotion
-                      ? { opacity: 0 }
+                    prefersReducedMotion || isLabOpen
+                      ? { opacity: isLabOpen ? 1 : 0 }
                       : { opacity: 0, y: 28, filter: 'blur(6px)' }
                   }
                   animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
                   exit={{ opacity: 0, transition: { duration: 0.12 } }}
                   transition={SPRING.soft}
-                  className={`min-h-0 w-full flex-1 lg:max-h-[calc(100dvh-10.5rem)] ${
+                  className={`min-h-0 flex-1 lg:max-h-[calc(100dvh-10.5rem)] ${
                     stage.activePanel === 'lyrics'
-                      ? 'relative flex flex-col'
-                      : '-mx-2 overflow-y-auto overscroll-contain px-2 pb-6 pt-2'
+                      ? 'relative flex w-full flex-col'
+                      : stage.activePanel === 'effects'
+                        ? '-mx-6 overflow-y-auto overflow-x-hidden overscroll-contain px-6 pb-6 pt-1 [scrollbar-width:none]'
+                        : '-mx-2 overflow-y-auto overscroll-contain px-2 pb-6 pt-2'
                   }`}
                 >
                   {stage.activePanel === 'lyrics' ? (
@@ -1484,7 +1532,6 @@ export function FullscreenPlayer({
                     />
                   ) : (
                     <EffectsStudioPanel
-                      trackId={currentItem.track.id}
                       isPlaying={isPlaying}
                       activePreset={activePreset}
                       activeCustomPresetId={activeCustomPresetId}
@@ -1495,13 +1542,43 @@ export function FullscreenPlayer({
                       platformCaps={platformCaps}
                       sampleSpectrumBars={sampleSpectrumBars}
                       tenBandEq={tenBandEq}
+                      coverStage={
+                        labOwnsCover ? (
+                          <div className="flex justify-center pb-2 pt-3">
+                            <motion.div
+                              layoutId={LAYOUT_ID.playerCover}
+                              layoutDependency={stage.activePanel}
+                              transition={SPRING.soft}
+                              className="relative aspect-square"
+                              style={{ width: 'min(60vw, max(170px, 27dvh))' }}
+                            >
+                              <WorldCover
+                                world={world}
+                                sound={resolvedEffectSpec}
+                                isPlaying={isPlaying}
+                                coverSrc={coverSrc512}
+                                lyrics={worldLyrics}
+                              >
+                                <div className="h-full w-full overflow-hidden rounded-2xl shadow-[var(--st-shadow-hero)]">
+                                  <Cover
+                                    title={currentItem.track.title}
+                                    subtitle={artistName}
+                                    src={coverSrc512}
+                                    size="fill"
+                                    className="rounded-none border-0"
+                                  />
+                                </div>
+                              </WorldCover>
+                              {soundPuck}
+                            </motion.div>
+                          </div>
+                        ) : undefined
+                      }
                       onSetTenBandEq={onSetTenBandEq}
                       onApplyTenBandEqPreset={onApplyTenBandEqPreset}
                       onSelectBuiltInPreset={onSelectBuiltInPreset}
                       onSelectCustomPreset={onSelectCustomPreset}
                       onUpdatePresetParameter={onUpdatePresetParameter}
-                      onNudgeEqNode={onNudgeEqNode}
-                      onApplyEqStageNorm={onApplyEqStageNorm}
                       onResetPresetParameters={onResetPresetParameters}
                       onSetEffectIntensityPercent={onSetEffectIntensityPercent}
                       onToggleEffectBypass={onToggleEffectBypass}

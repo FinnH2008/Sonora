@@ -117,7 +117,7 @@ function stageGeometry(width: number, height: number) {
 
 function formatDb(db: number): string {
   const rounded = Math.round(db * 2) / 2;
-  return `${rounded > 0 ? '+' : ''}${rounded.toFixed(1)} dB`;
+  return `${rounded > 0 ? '+' : ''}${rounded.toFixed(1).replace('.', ',')} dB`;
 }
 
 function formatHz(hz: number): string {
@@ -130,6 +130,8 @@ export interface EqCurveStageProps {
   isPlaying: boolean;
   isBypassed: boolean;
   profileLabel: string;
+  /** Farbe von Kurve und Spektrum. */
+  tint: string;
   sampleSpectrumBars: (barCount?: number) => Float32Array;
   onSetBand: (bandIndex: number, gainDb: number) => void;
 }
@@ -140,6 +142,7 @@ export function EqCurveStage({
   isPlaying,
   isBypassed,
   profileLabel,
+  tint,
   sampleSpectrumBars,
   onSetBand,
 }: EqCurveStageProps) {
@@ -261,9 +264,6 @@ export function EqCurveStage({
     canvas.width = Math.round(size.width * dpr);
     canvas.height = Math.round(size.height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const accent =
-      window.getComputedStyle(canvas).getPropertyValue('--sn-accent').trim() ||
-      '#f26b3a';
     const { plotW: barsW, plotH: barsH } = stageGeometry(
       size.width,
       size.height,
@@ -286,7 +286,7 @@ export function EqCurveStage({
         }
         ctx.clearRect(0, 0, size.width, size.height);
         const barW = barsW / SPECTRUM_BARS;
-        ctx.fillStyle = accent;
+        ctx.fillStyle = tint;
         for (let i = 0; i < SPECTRUM_BARS; i += 1) {
           const level = levels[i] ?? 0;
           if (level < 0.005) continue;
@@ -312,7 +312,7 @@ export function EqCurveStage({
     return () => {
       window.cancelAnimationFrame(rafId);
     };
-  }, [isPlaying, sampleSpectrumBars, size.width, size.height]);
+  }, [isPlaying, sampleSpectrumBars, size.width, size.height, tint]);
 
   const bandFromPointer = (clientX: number): number => {
     const wrap = wrapRef.current;
@@ -403,7 +403,7 @@ export function EqCurveStage({
       ref={wrapRef}
       data-no-sheet-swipe="true"
       data-testid="eq-curve-stage"
-      className={`sn-eq-curve-stage relative h-44 sm:h-52 w-full overflow-hidden rounded-xl ${
+      className={`sn-eq-curve-stage relative h-52 sm:h-60 w-full overflow-hidden rounded-[20px] ${
         isEffective ? '' : 'sn-eq-curve-stage--bypassed'
       }`}
     >
@@ -491,7 +491,7 @@ export function EqCurveStage({
         </svg>
       ) : null}
 
-      <div className="pointer-events-none absolute left-3 top-2.5 flex items-center gap-2 text-[11px] font-medium text-[var(--sn-text-secondary)]">
+      <div className="pointer-events-none absolute left-3 top-2.5 flex items-center gap-2 text-[12px] font-medium text-[var(--sn-text-secondary)]">
         <span
           aria-hidden="true"
           className={`sn-live-dot ${isPlaying ? 'sn-live-dot--on' : ''}`}
@@ -500,12 +500,12 @@ export function EqCurveStage({
       </div>
       <div
         aria-live="polite"
-        className="pointer-events-none absolute right-3 top-2.5 sn-tabular text-[11px] font-semibold text-[var(--sn-text-primary)]"
+        className="pointer-events-none absolute right-3 top-2.5 sn-tabular text-[12px] font-semibold text-[var(--sn-text-primary)]"
       >
         {draggingHz !== null
           ? `${formatHz(draggingHz)} · ${formatDb(draggingDb)}`
           : isBypassed
-            ? 'A/B: Original'
+            ? 'Original'
             : ''}
       </div>
     </div>

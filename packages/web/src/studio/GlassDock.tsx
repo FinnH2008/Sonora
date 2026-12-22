@@ -231,7 +231,7 @@ export function GlassDock({ tabs, worldTint }: GlassDockProps) {
                   className="relative h-10 w-10 shrink-0 overflow-hidden rounded-lg bg-[var(--st-raised)]"
                 >
                   <span
-                    className="block h-full w-full"
+                    className="st-dock-cover block h-full w-full"
                     style={{
                       transform: 'scale(calc(1 + var(--st-beat) * 0.08))',
                       transition: 'transform 90ms ease-out',

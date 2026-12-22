@@ -571,10 +571,6 @@ export function PlayerProvider({
 
   const [isPlayerSheetOpen, setPlayerSheetOpen] = useState(false);
   const [sheetTab, setSheetTab] = useState<FullscreenStageTab>('now-playing');
-  const isPlayerSheetOpenRef = useRef(isPlayerSheetOpen);
-  isPlayerSheetOpenRef.current = isPlayerSheetOpen;
-  const sheetTabRef = useRef(sheetTab);
-  sheetTabRef.current = sheetTab;
   const [isSignalPathOpen, setSignalPathOpen] = useState(false);
   const [trackLyrics, setTrackLyrics] = useState<TrackLyrics | null>(null);
   const [lyricsOffsetMs, setLyricsOffsetMs] = useState(0);
@@ -1191,7 +1187,15 @@ export function PlayerProvider({
     }
   }, [activeRadioStation, automixEnabled, currentItem, nextItem]);
 
-  // Lazy-fetch synchronized/plain lyrics only when FullscreenPlayer Lyrics tab is active
+  // Songtext wird gebraucht, wenn sein Tab offen ist oder die Karaoke-Bühne ihn zeigt.
+  const needsLyrics =
+    isPlayerSheetOpen &&
+    (sheetTab === 'lyrics' ||
+      (activePreset.presetId === 'mono-karaoke' && !isEffectBypassed));
+  const needsLyricsRef = useRef(needsLyrics);
+  needsLyricsRef.current = needsLyrics;
+
+  // Lazy-fetch synchronized/plain lyrics only while they are visible
   const loadCurrentTrackLyrics = useCallback(
     (trackId: string, refresh = false) => {
       const reqId = (lyricsRequestIdRef.current += 1);
@@ -1230,24 +1234,18 @@ export function PlayerProvider({
       setTrackLyrics(null);
       setLyricsOffsetMs(0);
     }
-    if (!isPlayerSheetOpen || sheetTab !== 'lyrics') {
+    if (!needsLyrics) {
       return;
     }
     if (loadedLyricsTrackIdRef.current === currentItem.track.id) {
       return;
     }
     loadCurrentTrackLyrics(currentItem.track.id, false);
-  }, [
-    activeRadioStation,
-    currentItem,
-    isPlayerSheetOpen,
-    loadCurrentTrackLyrics,
-    sheetTab,
-  ]);
+  }, [activeRadioStation, currentItem, loadCurrentTrackLyrics, needsLyrics]);
 
   // Keep sub-second timing smooth while synced lyrics are visible
   useEffect(() => {
-    if (!isPlayerSheetOpen || sheetTab !== 'lyrics' || activeRadioStation) {
+    if (!needsLyrics || activeRadioStation) {
       return;
     }
     const syncLyricsClock = () => {
@@ -1264,13 +1262,7 @@ export function PlayerProvider({
     return () => {
       window.clearInterval(timer);
     };
-  }, [
-    activeRadioStation,
-    getActiveAudioElement,
-    isPlayerSheetOpen,
-    isPlaying,
-    sheetTab,
-  ]);
+  }, [activeRadioStation, getActiveAudioElement, isPlaying, needsLyrics]);
 
   // Dispatch ListenBrainz playing_now notification once per queue item when playing
   useEffect(() => {
@@ -2112,7 +2104,6 @@ export function PlayerProvider({
         ]);
         setActiveCustomPresetId(preset.id);
         setActivePreset(preset.definition);
-        pushToast(`Klangprofil „${preset.name}“ gespeichert`, 'success');
       } catch (err: unknown) {
         pushToast(
           err instanceof Error
@@ -2808,7 +2799,7 @@ export function PlayerProvider({
       if (activeRadioStationRef.current) return;
       const sec = Math.floor(el.currentTime);
       setPositionSec(sec);
-      if (isPlayerSheetOpenRef.current && sheetTabRef.current === 'lyrics') {
+      if (needsLyricsRef.current) {
         setLyricsPositionMs(Math.round(el.currentTime * 1000));
       }
 

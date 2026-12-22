@@ -16,7 +16,7 @@ export function StudioBackdrop() {
   );
   const hasCover =
     Boolean(player.currentItem) && player.coverPalette.fromCanvas;
-  const worldWeight = world.presetId === 'off' ? 0.15 : 0.55;
+  const worldWeight = world.presetId === 'off' ? 0.15 : 0.75;
   const colorA = hasCover
     ? mixHex(player.coverPalette.mesh1Hex, world.auraA, worldWeight)
     : world.auraA;

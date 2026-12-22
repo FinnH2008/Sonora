@@ -541,15 +541,13 @@ describe('@sonora/web api client, design system & playback engine', () => {
     } = await import('../utils/i18n.js');
 
     expect(getLocalizedAudioPresetMeta('off').name).toBe('Original');
-    expect(getLocalizedAudioPresetMeta('lofi').name).toBe('Lo-Fi Kassette');
+    expect(getLocalizedAudioPresetMeta('lofi').name).toBe('Lo-Fi-Kassette');
     expect(
       getLocalizedPresetParameterLabel('playbackRate', 'Playback Speed'),
-    ).toBe('Wiedergabetempo');
-    expect(formatPresetParameterValue('x', 1.15, 'playbackRate')).toBe('1.15×');
+    ).toBe('Tempo');
+    expect(formatPresetParameterValue('x', 1.15, 'playbackRate')).toBe('1,15×');
     expect(formatPresetParameterValue('%', 0.42, 'wetMix')).toBe('42 %');
-    expect(formatPresetParameterValue('', 1, 'lockPitchToSpeed')).toBe(
-      'Gekoppelt (Band)',
-    );
+    expect(formatPresetParameterValue('', 1, 'lockPitchToSpeed')).toBe('An');
     expect(translateScanStatus('running')).toBe('Läuft');
     expect(translateScanStatus('completed')).toBe('Abgeschlossen');
     expect(translateInviteStatus('pending')).toBe('Offen');
