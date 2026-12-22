@@ -94,8 +94,8 @@ export function resolveMoreDestinations(isAdmin: boolean): Destination[] {
     },
     {
       id: 'account',
-      label: 'Konto & Zugänge',
-      hint: 'Aussehen, andere Apps',
+      label: isStandalone() ? 'Aussehen' : 'Konto & Zugänge',
+      hint: isStandalone() ? 'Farbe, Logo, Player' : 'Aussehen, andere Apps',
       icon: <UserIcon size={22} />,
       tint: '#7ee0a1',
     },
