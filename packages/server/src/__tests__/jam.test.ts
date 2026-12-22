@@ -3,8 +3,9 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  ForbiddenError,
   calculateJamDriftCorrection,
   computeAuthoritativeJamPositionMs,
   type JamEventPayload,
@@ -999,6 +1000,141 @@ describe('Prompt 16: Shared Listening Sessions (Jam)', () => {
       expect(wishesOf(jo)).toBe(0);
     } finally {
       db.close();
+    }
+  });
+
+  it('lets members and guests vote on what plays next and shows reactions', () => {
+    const mediaRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'sonora-vote-'));
+    const db = createDatabase(':memory:');
+    try {
+      runMigrations(db);
+      const repos = createRepositories(db);
+      const library = repos.libraries.createLibrary({
+        name: 'Musik',
+        rootPath: mediaRoot,
+        isEnabled: true,
+      });
+      const [playing, first, second, third] = ['0', '1', '2', '3'].map(
+        (name) =>
+          repos.catalog.upsertTrack({
+            libraryId: library.id,
+            title: name,
+            filePath: path.join(mediaRoot, `${name}.flac`),
+            fileSizeBytes: 1000,
+            fileMtimeMs: 1,
+            fileHashSha256: name.padEnd(64, '0'),
+            codec: 'flac',
+            container: 'flac',
+            durationMs: 60_000,
+          }).id,
+      ) as [string, string, string, string];
+      const host = repos.users.createUser({
+        username: 'mia',
+        passwordHash: 'x',
+        roleName: 'user',
+      });
+      const stranger = repos.users.createUser({
+        username: 'fremd',
+        passwordHash: 'x',
+        roleName: 'user',
+      });
+      const manager = new JamSessionManager({ repos });
+      const { id, inviteCode } = manager.createSession({
+        name: 'Wahlabend',
+        hostUserId: host.id,
+        initialTrackIds: [playing, first, second],
+        partyPermissions: { cooldownSeconds: 0 },
+      });
+      const join = (nickname: string) =>
+        manager.joinPartyGuest({ inviteCode, nickname }).guest.guestId;
+      const jo = join('Jo');
+      const li = join('Li');
+      const guestVote = (guestId: string, trackId: string, isOn = true) =>
+        manager.applyPartyGuestAction({
+          inviteCode,
+          request: { action: 'vote', guestId, trackId, isOn },
+        });
+      const queue = () =>
+        manager.getAuthorizedSession(id, host.id).queueTrackIds;
+
+      const seen = guestVote(jo, second).session;
+      expect(queue()).toEqual([playing, second, first]);
+      expect(seen.votes).toEqual([{ trackId: second, count: 1, isMine: true }]);
+      expect(JSON.stringify(seen)).not.toContain(jo);
+
+      // Zweimal tippen zählt nicht doppelt
+      guestVote(jo, second);
+      manager.voteForTrack({
+        sessionId: id,
+        userId: host.id,
+        trackId: first,
+        isOn: true,
+      });
+      guestVote(li, first);
+      expect(queue()).toEqual([playing, first, second]);
+
+      // Ein neuer Wunsch bringt die eigene Stimme mit
+      manager.applyPartyGuestAction({
+        inviteCode,
+        request: { action: 'add_track', guestId: li, trackId: third },
+      });
+      expect(queue()).toEqual([playing, first, second, third]);
+      guestVote(jo, second, false);
+      expect(queue()).toEqual([playing, first, third, second]);
+
+      expect(() => guestVote(jo, playing)).toThrow(NotFoundError);
+      expect(() =>
+        manager.voteForTrack({
+          sessionId: id,
+          userId: stranger.id,
+          trackId: first,
+          isOn: true,
+        }),
+      ).toThrow(ForbiddenError);
+
+      // Was läuft, verliert seine Stimmen; gesperrte Gäste ihre auch
+      manager.applyControl({
+        sessionId: id,
+        actorUserId: host.id,
+        control: { action: 'next' },
+      });
+      const votedIds = () =>
+        manager
+          .getAuthorizedSession(id, host.id)
+          .votes.map((entry) => entry.trackId);
+      expect(votedIds()).toEqual([third]);
+      manager.managePartyGuest({
+        sessionId: id,
+        actorUserId: host.id,
+        guestId: li,
+        action: 'toggle_block',
+      });
+      expect(votedIds()).toEqual([]);
+
+      const events: JamEventPayload[] = [];
+      const broadcast = vi
+        .spyOn(manager, 'broadcastToSession')
+        .mockImplementation((_, payload) => {
+          events.push(payload);
+        });
+      manager.reactAsPartyGuest({ inviteCode, guestId: jo, reaction: '🔥' });
+      expect(events).toEqual([
+        { type: 'jam:reaction', sessionId: id, reaction: '🔥', name: 'Jo' },
+      ]);
+      expect(() => {
+        manager.reactAsPartyGuest({ inviteCode, guestId: li, reaction: '🔥' });
+      }).toThrow(ForbiddenError);
+      broadcast.mockRestore();
+
+      manager.updatePartyPermissions({
+        sessionId: id,
+        actorUserId: host.id,
+        updates: { queueMode: 'direct' },
+      });
+      expect(() => guestVote(jo, second)).toThrow(ForbiddenError);
+    } finally {
+      db.close();
+      fs.rmSync(mediaRoot, { recursive: true, force: true });
     }
   });
 

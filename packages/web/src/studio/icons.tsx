@@ -251,3 +251,36 @@ export const SortIcon = (p: IconProps) => (
     <path d="M8 5v14M4.5 15.5 8 19l3.5-3.5M16 19V5M12.5 8.5 16 5l3.5 3.5" />
   </StrokeIcon>
 );
+export const RouteIcon = (p: IconProps) => (
+  <StrokeIcon {...p}>
+    <circle cx="5.500" cy="18" r="2" />
+    <circle cx="18.500" cy="6" r="2" />
+    <path d="M7.500 17.500c5.500-.8 1-9.500 8.900-11" />
+  </StrokeIcon>
+);
+export const TargetIcon = (p: IconProps) => (
+  <StrokeIcon {...p}>
+    <circle cx="12" cy="12" r="5.500" />
+    <path d="M12 2.800v3.700M12 17.500v3.700M2.800 12h3.700M17.500 12h3.700" />
+  </StrokeIcon>
+);
+export const VoteIcon = (p: IconProps) => (
+  <StrokeIcon {...p}>
+    <path d="M12 19V5.500M6 11.500l6-6.200 6 6.200" />
+  </StrokeIcon>
+);
+export const ShareIcon = (p: IconProps) => (
+  <StrokeIcon {...p}>
+    <path d="M12 14.500V3.500M8 7.200l4-3.900 4 3.900M7.500 11H6a1.500 1.500 0 0 0-1.500 1.500v6.500A1.500 1.500 0 0 0 6 20.500h12a1.500 1.500 0 0 0 1.500-1.500v-6.500A1.500 1.500 0 0 0 18 11h-1.500" />
+  </StrokeIcon>
+);
+export const MicIcon = (p: IconProps) => (
+  <StrokeIcon {...p}>
+    <path d="M12 3.500a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0v-5a3 3 0 0 1 3-3zM5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21" />
+  </StrokeIcon>
+);
+export const SunriseIcon = (p: IconProps) => (
+  <StrokeIcon {...p}>
+    <path d="M3 18h18M7 18a5 5 0 0 1 10 0M12 5v4M4.500 10.500l2 2M19.500 10.500l-2 2" />
+  </StrokeIcon>
+);

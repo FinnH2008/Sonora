@@ -1,4 +1,9 @@
-import type { JamSession, JamSuggestion, Track } from '@sonora/core';
+import type {
+  JamSession,
+  JamSuggestion,
+  PartyPermissions,
+  Track,
+} from '@sonora/core';
 import { AnimatePresence, motion } from 'motion/react';
 import { type ReactNode, useMemo, useState } from 'react';
 import {
@@ -33,6 +38,7 @@ import { trackCoverUrl } from '../playlists/playlist-helpers.js';
 import { SheetAction } from '../../design-system/Sheet.js';
 import { TrackPicker } from '../playlists/TrackPicker.js';
 import {
+  contendersOf,
   describeRules,
   findMove,
   type PartyPerson,
@@ -50,6 +56,8 @@ import {
   PersonBadge,
   usePartyClock,
 } from './PartyParts.js';
+import { ReactionBar } from './PartyReactions.js';
+import { VoteButton, VoterBadges } from './PartyVotes.js';
 import { PeopleSheet, RulesSheet } from './PartySheets.js';
 
 /** So viele kommende Titel stehen ohne Nachfrage da. */
@@ -200,6 +208,12 @@ export function RoomPanel({
         registerBadge={registerBadge}
         onOpen={() => {
           setSheet('people');
+        }}
+      />
+
+      <ReactionBar
+        onReact={(reaction) => {
+          party.react(reaction);
         }}
       />
 
@@ -383,10 +397,11 @@ export function PartyBoard({
       <Wishes
         pending={pending}
         resolved={resolved}
-        needsApproval={rulesOf(session).queueMode === 'approval'}
+        queueMode={rulesOf(session).queueMode}
       />
       <Queue
         session={session}
+        currentUserId={currentUserId}
         onAdd={() => {
           setIsPicking(true);
         }}
@@ -405,11 +420,11 @@ export function PartyBoard({
 function Wishes({
   pending,
   resolved,
-  needsApproval,
+  queueMode,
 }: {
   pending: readonly JamSuggestion[];
   resolved: readonly JamSuggestion[];
-  needsApproval: boolean;
+  queueMode: PartyPermissions['queueMode'];
 }) {
   return (
     <section aria-labelledby="party-wishes">
@@ -418,9 +433,11 @@ function Wishes({
       </h2>
       {pending.length === 0 ? (
         <p className="mt-3 text-[15px] text-[var(--st-text-2)]">
-          {needsApproval
+          {queueMode === 'approval'
             ? 'Gerade keine offenen Wünsche.'
-            : 'Wünsche von Gästen gehen direkt in die Warteschlange.'}
+            : queueMode === 'vote'
+              ? 'Wünsche von Gästen stehen sofort zur Abstimmung.'
+              : 'Wünsche von Gästen gehen direkt in die Warteschlange.'}
         </p>
       ) : (
         <ul className="mt-3 space-y-3">
@@ -535,13 +552,31 @@ function WishCard({ wish }: { wish: JamSuggestion }) {
   );
 }
 
-function Queue({ session, onAdd }: { session: JamSession; onAdd: () => void }) {
+function Queue({
+  session,
+  currentUserId,
+  onAdd,
+}: {
+  session: JamSession;
+  currentUserId: string;
+  onAdd: () => void;
+}) {
   const party = useParty();
   const [isEditing, setIsEditing] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const entries = useMemo(
     () => queueEntries(session.queueTracks),
     [session.queueTracks],
+  );
+  const votersByKey = useMemo(
+    () =>
+      new Map(
+        contendersOf(session, session.queueTracks.length).map((item) => [
+          item.key,
+          item.voters,
+        ]),
+      ),
+    [session],
   );
   const upcoming = entries.slice(session.currentIndex + 1);
   const shown = showAll ? upcoming : upcoming.slice(0, QUEUE_PREVIEW);
@@ -622,6 +657,7 @@ function Queue({ session, onAdd }: { session: JamSession; onAdd: () => void }) {
                 initial={{ opacity: 0, x: 40 }}
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, y: -40, scale: 0.9 }}
+                className="flex items-center gap-2"
                 transition={{
                   ...SPRING.soft,
                   delay: staggerDelay(position, 0.02, 0.2),
@@ -640,7 +676,7 @@ function Queue({ session, onAdd }: { session: JamSession; onAdd: () => void }) {
                   }}
                   whileTap={{ scale: 0.98 }}
                   transition={SPRING.snappy}
-                  className="st-focus flex min-h-[60px] w-full cursor-pointer items-center gap-3 rounded-xl px-2 text-left hover:bg-[var(--st-fill)] disabled:cursor-default disabled:hover:bg-transparent"
+                  className="st-focus flex min-h-[60px] min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-xl px-2 text-left hover:bg-[var(--st-fill)] disabled:cursor-default disabled:hover:bg-transparent"
                 >
                   <Cover
                     title={track.title}
@@ -658,6 +694,14 @@ function Queue({ session, onAdd }: { session: JamSession; onAdd: () => void }) {
                     </span>
                   </span>
                 </motion.button>
+                <VoteControl
+                  voters={votersByKey.get(key)}
+                  title={track.title}
+                  ownKey={`u-${currentUserId}`}
+                  onVote={(isOn) => {
+                    void party.vote(track.id, isOn);
+                  }}
+                />
               </motion.li>
             ))}
           </AnimatePresence>
@@ -683,6 +727,34 @@ function Queue({ session, onAdd }: { session: JamSession; onAdd: () => void }) {
         </p>
       ) : null}
     </section>
+  );
+}
+
+/** Stimmen einer Zeile. Ohne Abstimmung gibt es keine Stimmenliste. */
+function VoteControl({
+  voters,
+  title,
+  ownKey,
+  onVote,
+}: {
+  voters: readonly { key: string; name: string }[] | undefined;
+  title: string;
+  ownKey: string;
+  onVote: (isOn: boolean) => void;
+}) {
+  if (!voters) return null;
+  const own = voters.find((voter) => voter.key === ownKey);
+  return (
+    <>
+      <VoterBadges voters={voters} />
+      <VoteButton
+        title={title}
+        count={voters.length}
+        isMine={own !== undefined}
+        color={own ? personColor(own.name) : null}
+        onVote={onVote}
+      />
+    </>
   );
 }
 

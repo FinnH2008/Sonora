@@ -1,6 +1,7 @@
 import type {
   JamSession,
   JamSuggestion,
+  PartyGuestEntry,
   PartyGuestSession,
   PartyGuestTrack,
   Track,
@@ -34,7 +35,7 @@ function isWishOf(suggestion: JamSuggestion, nickname: string): boolean {
 
 export function toPartyGuestSession(
   session: JamSession,
-  nickname: string | null,
+  guest: PartyGuestEntry | null,
 ): PartyGuestSession {
   return {
     id: session.id,
@@ -54,9 +55,16 @@ export function toPartyGuestSession(
     playbackRate: session.playbackRate,
     revision: session.revision,
     partyPermissions: session.partyPermissions,
-    suggestions: nickname
+    votes: session.votes.map((entry) => ({
+      trackId: entry.trackId,
+      count: entry.voters.length,
+      isMine: entry.voters.some(
+        (voter) => voter.key === `g-${guest?.guestId ?? ''}`,
+      ),
+    })),
+    suggestions: guest
       ? session.suggestions
-          .filter((wish) => isWishOf(wish, nickname))
+          .filter((wish) => isWishOf(wish, guest.nickname))
           .map((wish) => ({
             id: wish.id,
             note: wish.note,

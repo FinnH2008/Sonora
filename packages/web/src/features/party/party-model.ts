@@ -167,14 +167,16 @@ export function personColor(name: string): string {
   return PERSON_COLORS[hash % PERSON_COLORS.length] ?? PERSON_COLORS[0];
 }
 
-export interface QueueEntry {
+export interface QueueEntry<T> {
   /** Stabil beim Verschieben, auch wenn ein Titel mehrfach vorkommt. */
   key: string;
   index: number;
-  track: Track;
+  track: T;
 }
 
-export function queueEntries(tracks: readonly Track[]): QueueEntry[] {
+export function queueEntries<T extends { id: string }>(
+  tracks: readonly T[],
+): QueueEntry<T>[] {
   const seen = new Map<string, number>();
   return tracks.map((track, index) => {
     const nth = seen.get(track.id) ?? 0;
@@ -247,11 +249,42 @@ export function describeRules(rules: PartyPermissions): string {
   const wishes = parts.join(', ');
   return rules.queueMode === 'approval'
     ? `${wishes}. Du entscheidest, was gespielt wird.`
-    : `${wishes}. Wünsche landen direkt in der Warteschlange.`;
+    : rules.queueMode === 'vote'
+      ? `${wishes}. Wer die meisten Stimmen hat, läuft als Nächstes.`
+      : `${wishes}. Wünsche landen direkt in der Warteschlange.`;
 }
 
 export function partyUrl(baseUrl: string, inviteCode: string): string {
   return `${baseUrl.replace(/\/+$/, '')}/?party=${encodeURIComponent(inviteCode)}`;
+}
+
+export interface Contender {
+  key: string;
+  track: Track;
+  voters: readonly { key: string; name: string }[];
+}
+
+/** Was als Nächstes zur Wahl steht, die Spitze zuerst. */
+export function contendersOf(session: JamSession, limit: number): Contender[] {
+  if (rulesOf(session).queueMode !== 'vote') return [];
+  const votes = new Map(
+    session.votes.map((entry) => [entry.trackId, entry.voters]),
+  );
+  return queueEntries(session.queueTracks)
+    .slice(session.currentIndex + 1, session.currentIndex + 1 + limit)
+    .map(({ key, track }) => {
+      const voters = votes.get(track.id) ?? [];
+      votes.delete(track.id);
+      return { key, track, voters };
+    });
+}
+
+/**
+ * Höhe der Lichtsäulen von 0 bis 1. Erst ab drei Stimmen reicht die höchste
+ * bis oben, damit eine einzelne Stimme noch nicht wie ein Sieg aussieht.
+ */
+export function columnHeight(count: number, highest: number): number {
+  return count / Math.max(3, highest);
 }
 
 export interface FreshWish {
@@ -267,10 +300,10 @@ export function findFreshWishes(
   after: JamSession,
 ): FreshWish[] {
   if (before.id !== after.id) return [];
-  const known = new Set(before.suggestions.map((wish) => wish.id));
+  const knownWishes = new Set(before.suggestions.map((wish) => wish.id));
   const fresh: FreshWish[] = [];
   for (const wish of after.suggestions) {
-    if (known.has(wish.id)) continue;
+    if (knownWishes.has(wish.id)) continue;
     const author = wishAuthor(wish);
     const guest = author.isGuest
       ? guestsOf(after).find((entry) => entry.nickname === author.name)
@@ -281,17 +314,21 @@ export function findFreshWishes(
       track: wish.track,
     });
   }
-  // Direkte Wünsche stehen gleich in der Warteschlange, ohne Vorschlag.
-  const last = after.queueTracks.at(-1);
+  // Direkte Wünsche stehen gleich in der Warteschlange, ohne Vorschlag. Bei
+  // einer Abstimmung landen sie mitten darin.
+  const old = new Set(queueEntries(before.queueTracks).map(({ key }) => key));
+  const last = queueEntries(after.queueTracks)
+    .filter(({ key }) => !old.has(key))
+    .at(-1)?.track;
   if (after.queueTracks.length <= before.queueTracks.length || !last) {
     return fresh;
   }
   for (const guest of guestsOf(after)) {
-    const old = guestsOf(before).find((g) => g.guestId === guest.guestId);
+    const known = guestsOf(before).find((g) => g.guestId === guest.guestId);
     const key = `g-${guest.guestId}`;
     if (
-      old &&
-      guest.tracksAddedCount > old.tracksAddedCount &&
+      known &&
+      guest.tracksAddedCount > known.tracksAddedCount &&
       !fresh.some((wish) => wish.personKey === key)
     ) {
       fresh.push({ personKey: key, name: guest.nickname, track: last });

@@ -34,6 +34,9 @@ import type {
   CustomAudioPreset,
   DecadeRadioResponse,
   DiscoveryHubsResponse,
+  AlarmsResponse,
+  GalaxyResponse,
+  SaveAlarmRequest,
   DlnaStatusResponse,
   EnrichmentStatusResponse,
   Favorite,
@@ -62,6 +65,9 @@ import type {
   ManagePartyGuestRequest,
   PaginatedResponse,
   PartyGuestActionRequest,
+  PartyGuestReactionRequest,
+  PartyReaction,
+  VoteJamTrackRequest,
   PartyGuestEntry,
   PartyGuestSession,
   PartyGuestStateResponse,
@@ -1153,6 +1159,36 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       );
     },
 
+    voteForJamTrack(
+      sessionId: string,
+      body: VoteJamTrackRequest,
+    ): Promise<{ session: JamSession }> {
+      return requestJson<{ session: JamSession }>(
+        `/api/v1/jams/${encodeURIComponent(sessionId)}/votes`,
+        { method: 'POST', body: JSON.stringify(body) },
+      );
+    },
+
+    sendJamReaction(
+      sessionId: string,
+      reaction: PartyReaction,
+    ): Promise<{ sent: boolean }> {
+      return requestJson<{ sent: boolean }>(
+        `/api/v1/jams/${encodeURIComponent(sessionId)}/reactions`,
+        { method: 'POST', body: JSON.stringify({ reaction }) },
+      );
+    },
+
+    sendPartyGuestReaction(
+      inviteCode: string,
+      body: PartyGuestReactionRequest,
+    ): Promise<{ sent: boolean }> {
+      return requestJson<{ sent: boolean }>(
+        `/api/v1/party/${encodeURIComponent(inviteCode)}/reactions`,
+        { method: 'POST', body: JSON.stringify(body) },
+      );
+    },
+
     joinPartyGuest(
       inviteCode: string,
       body: JoinPartyGuestRequest,
@@ -1333,6 +1369,50 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
         method: 'POST',
         body: JSON.stringify(options ?? { missingCoversOnly: true }),
       });
+    },
+
+    listAlarms(): Promise<AlarmsResponse> {
+      return requestJson<AlarmsResponse>('/api/v1/alarms');
+    },
+
+    /** Ohne `id` entsteht ein neuer Wecker. Antwort ist immer die ganze Liste. */
+    saveAlarm(
+      id: string | null,
+      alarm: SaveAlarmRequest,
+    ): Promise<AlarmsResponse> {
+      return requestJson<AlarmsResponse>(
+        id ? `/api/v1/alarms/${encodeURIComponent(id)}` : '/api/v1/alarms',
+        { method: id ? 'PUT' : 'POST', body: JSON.stringify(alarm) },
+      );
+    },
+
+    toggleAlarm(id: string, isEnabled: boolean): Promise<AlarmsResponse> {
+      return requestJson<AlarmsResponse>(
+        `/api/v1/alarms/${encodeURIComponent(id)}`,
+        { method: 'PATCH', body: JSON.stringify({ isEnabled }) },
+      );
+    },
+
+    deleteAlarm(id: string): Promise<AlarmsResponse> {
+      return requestJson<AlarmsResponse>(
+        `/api/v1/alarms/${encodeURIComponent(id)}`,
+        { method: 'DELETE' },
+      );
+    },
+
+    controlAlarm(
+      id: string,
+      action: 'test' | 'snooze' | 'stop',
+    ): Promise<AlarmsResponse> {
+      return requestJson<AlarmsResponse>(
+        `/api/v1/alarms/${encodeURIComponent(id)}/${action}`,
+        { method: 'POST' },
+      );
+    },
+
+    getGalaxy(libraryId?: string): Promise<GalaxyResponse> {
+      const qs = buildQuery({ libraryId });
+      return requestJson<GalaxyResponse>(`/api/v1/galaxy${qs}`);
     },
 
     getDiscoveryHubs(libraryId?: string): Promise<DiscoveryHubsResponse> {

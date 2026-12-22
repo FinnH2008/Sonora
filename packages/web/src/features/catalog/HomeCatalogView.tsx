@@ -33,6 +33,7 @@ import {
   type CatalogSharedProps,
   sortAlbumsByCreatedAtDesc,
 } from './catalogTypes.js';
+import { GalaxyDoor } from '../galaxy/GalaxyDoor.js';
 import { CollectionTile } from '../collections/CollectionTile.js';
 import { useCatalogLookup } from './useCatalogLookup.js';
 
@@ -679,6 +680,10 @@ export function HomeCatalogView(props: CatalogSharedProps) {
             );
           })}
         </Shelf>
+      ) : null}
+
+      {tracks.length > 0 && props.onOpenGalaxy ? (
+        <GalaxyDoor onOpen={props.onOpenGalaxy} />
       ) : null}
 
       {moodHubs.length > 0 ? (

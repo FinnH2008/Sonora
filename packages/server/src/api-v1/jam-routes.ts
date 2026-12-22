@@ -3,17 +3,20 @@ import {
   CreateJamSessionRequestSchema,
   InviteJamUserRequestSchema,
   JamControlActionSchema,
+  JamReactionRequestSchema,
   JoinJamByCodeRequestSchema,
   JoinJamSessionRequestSchema,
   JoinPartyGuestRequestSchema,
   ManagePartyGuestRequestSchema,
   NotFoundError,
   PartyGuestActionRequestSchema,
+  PartyGuestReactionRequestSchema,
   ResolveJamSuggestionRequestSchema,
   SuggestJamTrackRequestSchema,
   TransferJamHostRequestSchema,
   UpdatePartyPermissionsRequestSchema,
   ValidationError,
+  VoteJamTrackRequestSchema,
 } from '@sonora/core';
 import { serveCoverArtReply } from '../cover-http.js';
 import { detectPrimaryLanIpv4 } from '../dlna.js';
@@ -69,13 +72,25 @@ export function registerJamAndPartyRoutes(ctx: ApiV1RouteContext): void {
     60_000,
     'Zu viele Versuche. Warte kurz und probier es noch einmal.',
   );
+  // Guests on the same Wi-Fi reach a public server with one address, so the
+  // address limits fit a full house and each guest has a limit of their own.
   const partyActionLimiter = new SlidingWindowRateLimiter(
-    90,
+    900,
     60_000,
     'Das war etwas viel auf einmal. Warte kurz.',
   );
   const partyStateLimiter = new SlidingWindowRateLimiter(
-    180,
+    1200,
+    60_000,
+    'Das war etwas viel auf einmal. Warte kurz.',
+  );
+  const partyCoverLimiter = new SlidingWindowRateLimiter(
+    3000,
+    60_000,
+    'Das war etwas viel auf einmal. Warte kurz.',
+  );
+  const partyPersonLimiter = new SlidingWindowRateLimiter(
+    120,
     60_000,
     'Das war etwas viel auf einmal. Warte kurz.',
   );
@@ -341,6 +356,48 @@ export function registerJamAndPartyRoutes(ctx: ApiV1RouteContext): void {
     },
   );
 
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/jams/:id/votes',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const parsed = VoteJamTrackRequestSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+      const session = jamManager.voteForTrack({
+        sessionId: request.params.id,
+        userId: authCtx.user.id,
+        ...parsed.data,
+      });
+      return reply.status(200).send({ session });
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/jams/:id/reactions',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      partyPersonLimiter.check(`user:${authCtx.user.id}`);
+      const parsed = JamReactionRequestSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+      jamManager.react({
+        sessionId: request.params.id,
+        userId: authCtx.user.id,
+        username: authCtx.user.username,
+        reaction: parsed.data.reaction,
+      });
+      return reply.status(200).send({ sent: true });
+    },
+  );
+
   app.get<{ Params: { id: string } }>(
     '/api/v1/jams/:id/events',
     { preHandler: requireAuth },
@@ -452,12 +509,34 @@ export function registerJamAndPartyRoutes(ctx: ApiV1RouteContext): void {
         );
       }
 
+      partyPersonLimiter.check(`guest:${parsed.data.guestId}`);
       const result = jamManager.applyPartyGuestAction({
         inviteCode: request.params.inviteCode,
         request: parsed.data,
       });
 
       return reply.status(200).send(result);
+    },
+  );
+
+  app.post<{ Params: { inviteCode: string } }>(
+    '/api/v1/party/:inviteCode/reactions',
+    async (request, reply) => {
+      partyActionLimiter.check(request.ip);
+      const parsed = PartyGuestReactionRequestSchema.safeParse(
+        request.body ?? {},
+      );
+      if (!parsed.success) {
+        throw new ValidationError(
+          parsed.error.issues.map((i) => i.message).join('; '),
+        );
+      }
+      partyPersonLimiter.check(`guest:${parsed.data.guestId}`);
+      jamManager.reactAsPartyGuest({
+        inviteCode: request.params.inviteCode,
+        ...parsed.data,
+      });
+      return reply.status(200).send({ sent: true });
     },
   );
 
@@ -468,7 +547,7 @@ export function registerJamAndPartyRoutes(ctx: ApiV1RouteContext): void {
   app.get<{ Params: { inviteCode: string; id: string } }>(
     '/api/v1/party/:inviteCode/cover/:id',
     async (request, reply) => {
-      partyStateLimiter.check(request.ip);
+      partyCoverLimiter.check(request.ip);
       const parsedQuery = PartyCoverQuerySchema.safeParse(request.query ?? {});
       if (!parsedQuery.success) {
         throw new ValidationError('Diese Covergröße gibt es nicht.');

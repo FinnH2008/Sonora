@@ -21,6 +21,8 @@ import {
   removeTrackOffline,
 } from '../player/offline-cache.js';
 import { usePlayer } from '../player/PlayerContext.js';
+import { ShareSheet, type ShareSubject } from '../features/share/ShareSheet.js';
+import { ShareIcon } from '../studio/icons.js';
 import {
   getLocalizedAudioPresetMeta,
   translateMusicalKeyDe,
@@ -120,6 +122,7 @@ export function TrackActionSheet({
   const [addingCollectionId, setAddingCollectionId] = useState<string | null>(
     null,
   );
+  const [shareSubject, setShareSubject] = useState<ShareSubject | null>(null);
   const [metadataEditorOpen, setMetadataEditorOpen] = useState(false);
 
   useEffect(() => {
@@ -178,7 +181,17 @@ export function TrackActionSheet({
     return playlists.filter((pl) => pl.name.toLowerCase().includes(q));
   }, [playlists, playlistQuery]);
 
-  if (!track) return null;
+  if (!track) {
+    // Das Teilen-Blatt löst dieses Menü ab, statt darüber zu liegen.
+    return (
+      <ShareSheet
+        subject={shareSubject}
+        onClose={() => {
+          setShareSubject(null);
+        }}
+      />
+    );
+  }
 
   const activeTrack = track;
   const trackMeta = { artistCredit, albumTitle };
@@ -433,6 +446,18 @@ export function TrackActionSheet({
               disabled={isCachingOffline}
               onClick={() => {
                 void handleToggleOfflineCache();
+              }}
+            />
+            <SheetAction
+              icon={<ShareIcon size={20} />}
+              label="Als Karte teilen"
+              onClick={() => {
+                setShareSubject({
+                  kind: 'track',
+                  track: activeTrack,
+                  artist: artistCredit,
+                });
+                onClose();
               }}
             />
             <SheetAction

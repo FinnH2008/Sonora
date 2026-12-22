@@ -3,6 +3,8 @@ import { createAuthAndAdminRepositories } from './repositories/auth-admin-repos.
 import { createCatalogAndPlaylistRepositories } from './repositories/catalog-playlist-repos.js';
 import { createCollectionsAndWebhooksRepositories } from './repositories/collections-webhooks-repos.js';
 import { createDiscoveryRepositories } from './repositories/discovery-repos.js';
+import { createAlarmRepository } from './repositories/alarm-repos.js';
+import { createGalaxyRepository } from './repositories/galaxy-repos.js';
 import { createJamRepositories } from './repositories/jam-repos.js';
 import { createMediaAndStatsRepositories } from './repositories/media-stats-repos.js';
 import { createRadioStationRepositories } from './repositories/radio-repos.js';
@@ -63,6 +65,11 @@ export {
   type WebhookRow,
 } from './repositories/shared.js';
 
+export type {
+  SaveAlarmInput,
+  StoredAlarm,
+} from './repositories/alarm-repos.js';
+
 export function createRepositories(db: SqliteDatabase) {
   const {
     roles,
@@ -82,6 +89,10 @@ export function createRepositories(db: SqliteDatabase) {
 
   const { audioFeatures, ratings, smartPlaylists, radio, aiPlaylists } =
     createDiscoveryRepositories(db, catalog);
+
+  const galaxy = createGalaxyRepository(db);
+
+  const alarms = createAlarmRepository(db);
 
   const { lyrics, scrobbling, stats, audioPresets } =
     createMediaAndStatsRepositories(db);
@@ -112,6 +123,8 @@ export function createRepositories(db: SqliteDatabase) {
     settings,
     auditLog,
     audioFeatures,
+    galaxy,
+    alarms,
     ratings,
     smartPlaylists,
     radio,

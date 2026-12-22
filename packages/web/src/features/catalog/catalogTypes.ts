@@ -16,6 +16,7 @@ export interface CatalogSharedProps {
   onSelectArtist: (artistId: string) => void;
   onSelectAlbum: (albumId: string) => void;
   onOpenAlbums?: (() => void) | undefined;
+  onOpenGalaxy?: (() => void) | undefined;
   onOpenTitles?: (() => void) | undefined;
   onOpenFolders?: (() => void) | undefined;
   onOpenAdmin?: (() => void) | undefined;

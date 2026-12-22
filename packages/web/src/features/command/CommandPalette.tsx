@@ -364,6 +364,18 @@ export function CommandPalette({
         },
       },
       {
+        id: 'nav-alarm',
+        category: 'nav',
+        categoryLabel: 'Live',
+        label: 'Wecker',
+        subtitle: 'Mit Musik aus dem Lautsprecher aufwachen',
+        keywords: 'wecker alarm aufwachen aufstehen morgen schlummern snooze',
+        onSelect: () => {
+          onNavigate('alarm');
+          onClose();
+        },
+      },
+      {
         id: 'nav-upnp-remote',
         category: 'nav',
         categoryLabel: 'Live',

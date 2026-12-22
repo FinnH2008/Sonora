@@ -17,7 +17,12 @@ import {
 } from './api-v1/shared.js';
 import { registerDownloadRoutes } from './api-v1/download-routes.js';
 import { registerMetadataToolsRoutes } from './api-v1/metadata-tools-routes.js';
-import { registerUpnpRemoteRoutes } from './api-v1/upnp-remote-routes.js';
+import { createAlarmClock } from './alarm-clock.js';
+import { registerAlarmRoutes } from './api-v1/alarm-routes.js';
+import {
+  buildRendererQueue,
+  registerUpnpRemoteRoutes,
+} from './api-v1/upnp-remote-routes.js';
 import { createUpnpControlPoint } from './upnp-control-point.js';
 import { registerUserMediaRoutes } from './api-v1/user-media-routes.js';
 import { JamSessionManager } from './jam.js';
@@ -167,6 +172,21 @@ export function registerApiV1Routes(
   registerJamAndPartyRoutes(ctx);
   registerRadioRoutes(ctx);
   registerUpnpRemoteRoutes(ctx);
+
+  const alarmClock = createAlarmClock({
+    repos,
+    upnp: upnpControlPoint,
+    buildQueue: (user, renderer, trackIds) =>
+      buildRendererQueue(ctx, user, renderer, trackIds, true),
+    logger: app.log,
+  });
+  registerAlarmRoutes(ctx, alarmClock);
+  app.addHook('onListen', async () => {
+    alarmClock.start();
+  });
+  app.addHook('preClose', async () => {
+    alarmClock.close();
+  });
   registerMetadataToolsRoutes(ctx);
   registerDownloadRoutes(ctx);
   registerAdminRoutes(ctx);

@@ -1970,6 +1970,34 @@
         }
       }
     },
+    "/api/v1/galaxy": {
+      "get": {
+        "operationId": "getMusicGalaxy",
+        "summary": "Get a star map of all analyzed tracks (calm to wild, similar sound close together) with genre regions",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "libraryId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Star map"
+          }
+        }
+      }
+    },
     "/api/v1/library/ingest-status": {
       "get": {
         "operationId": "getPublicIngestStatus",
@@ -3505,6 +3533,76 @@
         }
       }
     },
+    "/api/v1/jams/{id}/votes": {
+      "post": {
+        "operationId": "voteJamTrack",
+        "summary": "Add or withdraw your vote for an upcoming track (queue mode vote, session members only)",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated Jam session state"
+          },
+          "403": {
+            "description": "Not a participant, or this party does not vote"
+          },
+          "404": {
+            "description": "Party session or track not found"
+          }
+        }
+      }
+    },
+    "/api/v1/jams/{id}/reactions": {
+      "post": {
+        "operationId": "sendJamReaction",
+        "summary": "Send an emoji reaction to every screen of the session (never stored)",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reaction sent"
+          },
+          "403": {
+            "description": "Not a participant of this Jam session"
+          },
+          "429": {
+            "description": "Too many requests"
+          }
+        }
+      }
+    },
     "/api/v1/jams/{id}/suggestions": {
       "post": {
         "operationId": "suggestJamTrack",
@@ -3787,6 +3885,36 @@
           },
           "429": {
             "description": "Too many Party guest actions from this IP address"
+          }
+        }
+      }
+    },
+    "/api/v1/party/{inviteCode}/reactions": {
+      "post": {
+        "operationId": "sendPartyGuestReaction",
+        "summary": "Send an emoji reaction as a Party guest (never stored)",
+        "parameters": [
+          {
+            "name": "inviteCode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reaction sent"
+          },
+          "403": {
+            "description": "Party guest access disabled or guest blocked"
+          },
+          "404": {
+            "description": "Party session or track not found"
+          },
+          "429": {
+            "description": "Too many requests"
           }
         }
       }
@@ -4400,6 +4528,239 @@
           },
           "429": {
             "description": "Maximum concurrent radio streams reached"
+          }
+        }
+      }
+    },
+    "/api/v1/alarms": {
+      "get": {
+        "operationId": "listAlarms",
+        "summary": "List the music alarms of the caller, including what a ringing alarm is doing",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "All alarms of the caller"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createAlarm",
+        "summary": "Create a music alarm that starts on a LAN speaker and slowly gets louder",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "All alarms of the caller"
+          },
+          "400": {
+            "description": "Invalid alarm or speaker not reachable"
+          }
+        }
+      }
+    },
+    "/api/v1/alarms/{id}": {
+      "put": {
+        "operationId": "updateAlarm",
+        "summary": "Replace the settings of an alarm",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "All alarms of the caller"
+          },
+          "400": {
+            "description": "Invalid alarm or speaker not reachable"
+          },
+          "404": {
+            "description": "Alarm not found"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "toggleAlarm",
+        "summary": "Turn an alarm on or off",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "All alarms of the caller"
+          },
+          "404": {
+            "description": "Alarm not found"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteAlarm",
+        "summary": "Delete an alarm; a ringing one stops first",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "All alarms of the caller"
+          },
+          "404": {
+            "description": "Alarm not found"
+          }
+        }
+      }
+    },
+    "/api/v1/alarms/{id}/test": {
+      "post": {
+        "operationId": "testAlarm",
+        "summary": "Ring now and reach full volume within 20 seconds",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "All alarms of the caller"
+          },
+          "400": {
+            "description": "Invalid alarm or speaker not reachable"
+          },
+          "404": {
+            "description": "Alarm not found"
+          }
+        }
+      }
+    },
+    "/api/v1/alarms/{id}/snooze": {
+      "post": {
+        "operationId": "snoozeAlarm",
+        "summary": "Silence a ringing alarm for nine minutes",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "All alarms of the caller"
+          },
+          "404": {
+            "description": "Alarm not found or not ringing"
+          }
+        }
+      }
+    },
+    "/api/v1/alarms/{id}/stop": {
+      "post": {
+        "operationId": "stopAlarm",
+        "summary": "Stop a ringing alarm and restore the speaker volume",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "All alarms of the caller"
+          },
+          "404": {
+            "description": "Alarm not found or not ringing"
           }
         }
       }

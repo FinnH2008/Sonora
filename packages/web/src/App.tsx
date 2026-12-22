@@ -57,6 +57,7 @@ import {
 } from './features/remote/UpnpCastContext.js';
 import { resolveAdaptiveDeviceTheme } from './features/remote/speaker-styles.js';
 import { PartyProvider, useParty } from './features/party/PartyContext.js';
+import { AlarmBanner } from './features/alarm/AlarmBanner.js';
 import { CastSheet } from './features/remote/CastSheet.js';
 import { PlayerProvider, usePlayer } from './player/PlayerContext.js';
 import { loadUiPrefs, saveUiPrefs } from './prefs.js';
@@ -89,6 +90,7 @@ const MORE_NAV_SECTIONS = new Set<StudioNavSection>([
   'radio',
   'jam',
   'upnp-remote',
+  'alarm',
   'account',
   'admin',
 ]);
@@ -139,6 +141,12 @@ function ViewFallback() {
   );
 }
 
+const AlarmView = lazy(async () => ({
+  default: (await import('./features/alarm/AlarmView.js')).AlarmView,
+}));
+const GalaxyView = lazy(async () => ({
+  default: (await import('./features/galaxy/GalaxyView.js')).GalaxyView,
+}));
 const RemoteView = lazy(async () => ({
   default: (await import('./features/remote/RemoteView.js')).RemoteView,
 }));
@@ -149,11 +157,13 @@ export type StudioNavSection =
   | 'radio'
   | 'artists'
   | 'albums'
+  | 'galaxy'
   | 'collections'
   | 'folders'
   | 'playlists'
   | 'jam'
   | 'upnp-remote'
+  | 'alarm'
   | 'favorites'
   | 'history'
   | 'account'
@@ -202,6 +212,11 @@ const SECTION_META: Record<
     label: 'Künstler',
     subtitle: 'Diskografien & Mitwirkende',
   },
+  galaxy: {
+    category: 'Mediathek',
+    label: 'Galaxie',
+    subtitle: 'Deine Musik als Sternenhimmel',
+  },
   collections: {
     category: 'Mediathek',
     label: 'Sammlungen',
@@ -236,6 +251,11 @@ const SECTION_META: Record<
     category: 'Mehr',
     label: 'Fernbedienung',
     subtitle: 'Lautsprecher und Receiver im Heimnetz steuern',
+  },
+  alarm: {
+    category: 'Mehr',
+    label: 'Wecker',
+    subtitle: 'Mit Musik aus dem Lautsprecher aufwachen',
   },
   account: {
     category: 'Konto',
@@ -360,6 +380,7 @@ export function pushStudioHistoryEntry(
 
 const LIBRARY_NAV_ID_SET: ReadonlySet<StudioNavSection> = new Set([
   'albums',
+  'galaxy',
   'artists',
   'collections',
   'folders',
@@ -1214,6 +1235,7 @@ function StudioShellFrame({
       label: 'Playlists',
       badge: playlistCount > 0 ? String(playlistCount) : undefined,
     },
+    { id: 'galaxy', label: 'Galaxie' },
     { id: 'collections', label: 'Sammlungen' },
     { id: 'folders', label: 'Ordner' },
     { id: 'history', label: 'Hörverlauf' },
@@ -1287,6 +1309,9 @@ function StudioShellFrame({
     },
     onOpenAlbums: () => {
       navigateTo('albums');
+    },
+    onOpenGalaxy: () => {
+      navigateTo('galaxy');
     },
     onOpenTitles: () => {
       navigateTo('favorites');
@@ -1417,6 +1442,7 @@ function StudioShellFrame({
       <StudioBackdrop />
 
       <StudioTopBar
+        onDark={activeNav === 'galaxy'}
         brandName={brandName}
         sectionLabel={breadcrumb.sectionLabel}
         detailLabel={breadcrumb.detailLabel}
@@ -1445,7 +1471,7 @@ function StudioShellFrame({
 
       <main className="st-shell-main min-w-0 px-4 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-[1400px] pt-2 sm:pt-4">
-          {isLibraryNavActive && !hasDetail ? (
+          {isLibraryNavActive && !hasDetail && activeNav !== 'galaxy' ? (
             <LibrarySegments
               segments={libraryNavItems.map((item) => ({
                 id: item.id,
@@ -1459,7 +1485,7 @@ function StudioShellFrame({
             />
           ) : null}
 
-          {showLibrarySwitcher ? (
+          {showLibrarySwitcher && activeNav !== 'galaxy' ? (
             <LibrarySwitcherBar
               libraries={libraries}
               selectedLibraryId={selectedLibraryId}
@@ -1498,6 +1524,13 @@ function StudioShellFrame({
                     selectedAlbumId={selectedAlbumId}
                     onClearSelectedAlbum={() => {
                       navigateTo('albums');
+                    }}
+                  />
+                ) : activeNav === 'galaxy' ? (
+                  <GalaxyView
+                    libraryId={selectedLibraryId}
+                    onOpenPlaylist={(playlistId) => {
+                      navigateTo('playlists', { subRoute: playlistId });
                     }}
                   />
                 ) : activeNav === 'collections' ? (
@@ -1550,6 +1583,8 @@ function StudioShellFrame({
                   />
                 ) : activeNav === 'upnp-remote' ? (
                   <RemoteView isAdmin={isAdmin} />
+                ) : activeNav === 'alarm' ? (
+                  <AlarmView isAdmin={isAdmin} playlists={playlists} />
                 ) : activeNav === 'jam' ? (
                   <PartyView currentUser={user} />
                 ) : activeNav === 'favorites' ? (
@@ -1709,6 +1744,8 @@ function StudioShellFrame({
           setShortcutsHelpOpen(false);
         }}
       />
+
+      <AlarmBanner isHidden={activeNav === 'alarm'} />
 
       <CastSheet
         isAdmin={isAdmin}

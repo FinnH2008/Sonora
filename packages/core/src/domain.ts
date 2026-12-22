@@ -684,13 +684,14 @@ export const JamSuggestionSchema = z.object({
 });
 export type JamSuggestion = z.infer<typeof JamSuggestionSchema>;
 
-export const PartyQueueModeSchema = z.enum(['direct', 'approval']);
+/** Was mit Wünschen passiert: direkt dran, Host entscheidet, alle stimmen ab. */
+export const PartyQueueModeSchema = z.enum(['direct', 'approval', 'vote']);
 export type PartyQueueMode = z.infer<typeof PartyQueueModeSchema>;
 
 export const PartyPermissionsSchema = z.object({
   partyModeEnabled: z.boolean().default(true),
   guestAccessEnabled: z.boolean().default(true),
-  queueMode: PartyQueueModeSchema.default('direct'),
+  queueMode: PartyQueueModeSchema.default('vote'),
   maxTracksPerGuest: z.number().int().min(1).max(100).default(5),
   cooldownSeconds: z.number().int().min(0).max(3600).default(60),
   allowGuestPlayPause: z.boolean().default(false),
@@ -703,7 +704,7 @@ export type PartyPermissions = z.infer<typeof PartyPermissionsSchema>;
 export const DEFAULT_PARTY_PERMISSIONS: PartyPermissions = {
   partyModeEnabled: true,
   guestAccessEnabled: true,
-  queueMode: 'direct',
+  queueMode: 'vote',
   maxTracksPerGuest: 5,
   cooldownSeconds: 60,
   allowGuestPlayPause: false,
@@ -721,6 +722,23 @@ export const PartyGuestEntrySchema = z.object({
   joinedAt: z.string(),
 });
 export type PartyGuestEntry = z.infer<typeof PartyGuestEntrySchema>;
+
+/** Stimmen für einen kommenden Titel, in der Reihenfolge der Abgabe. */
+export const JamTrackVotesSchema = z.object({
+  trackId: z.string().min(1),
+  voters: z.array(
+    z.object({
+      /** `u-<Konto>` oder `g-<Gast>` */
+      key: z.string().min(1),
+      name: z.string().min(1),
+    }),
+  ),
+});
+export type JamTrackVotes = z.infer<typeof JamTrackVotesSchema>;
+
+export const PARTY_REACTIONS = ['❤️', '🔥', '🎉', '🙌', '😂', '🤩'] as const;
+export const PartyReactionSchema = z.enum(PARTY_REACTIONS);
+export type PartyReaction = z.infer<typeof PartyReactionSchema>;
 
 export const JamSessionSchema = z.object({
   id: z.string().min(1),
@@ -744,6 +762,7 @@ export const JamSessionSchema = z.object({
   invitedUserIds: z.array(z.string().min(1)),
   participants: z.array(JamParticipantSchema),
   suggestions: z.array(JamSuggestionSchema),
+  votes: z.array(JamTrackVotesSchema),
   partyPermissions: PartyPermissionsSchema.optional(),
   partyGuests: z.array(PartyGuestEntrySchema).optional(),
   createdAt: z.string(),

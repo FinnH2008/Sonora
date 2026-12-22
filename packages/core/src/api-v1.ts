@@ -23,6 +23,7 @@ import {
   PartyGuestEntrySchema,
   PartyPermissionsSchema,
   PartyQueueModeSchema,
+  PartyReactionSchema,
   PlayHistoryEntrySchema,
   PlaylistSchema,
   PlaylistTrackEntrySchema,
@@ -768,10 +769,35 @@ export const PartyGuestActionRequestSchema = z.discriminatedUnion('action', [
     guestId: z.string().trim().min(1),
     index: z.number().int().nonnegative(),
   }),
+  z.object({
+    action: z.literal('vote'),
+    guestId: z.string().trim().min(1),
+    trackId: z.string().trim().min(1),
+    isOn: z.boolean(),
+  }),
 ]);
 export type PartyGuestActionRequest = z.infer<
   typeof PartyGuestActionRequestSchema
 >;
+
+export const PartyGuestReactionRequestSchema = z.object({
+  guestId: z.string().trim().min(1),
+  reaction: PartyReactionSchema,
+});
+export type PartyGuestReactionRequest = z.infer<
+  typeof PartyGuestReactionRequestSchema
+>;
+
+export const VoteJamTrackRequestSchema = z.object({
+  trackId: z.string().trim().min(1),
+  isOn: z.boolean(),
+});
+export type VoteJamTrackRequest = z.infer<typeof VoteJamTrackRequestSchema>;
+
+export const JamReactionRequestSchema = z.object({
+  reaction: PartyReactionSchema,
+});
+export type JamReactionRequest = z.infer<typeof JamReactionRequestSchema>;
 
 /**
  * What a Party guest sees of a track. Guests have no account, so file paths,
@@ -816,6 +842,14 @@ export const PartyGuestSessionSchema = JamSessionSchema.pick({
   queueTracks: z.array(PartyGuestTrackSchema),
   /** Only the wishes this guest has sent. */
   suggestions: z.array(PartyGuestSuggestionSchema),
+  /** Counts only, guests do not see who voted for what. */
+  votes: z.array(
+    z.object({
+      trackId: z.string().min(1),
+      count: z.number().int().positive(),
+      isMine: z.boolean(),
+    }),
+  ),
 });
 export type PartyGuestSession = z.infer<typeof PartyGuestSessionSchema>;
 
@@ -988,6 +1022,12 @@ export const JamEventPayloadSchema = z.discriminatedUnion('type', [
     type: z.literal('jam:suggestions'),
     sessionId: z.string().min(1),
     suggestions: z.array(JamSuggestionSchema),
+  }),
+  z.object({
+    type: z.literal('jam:reaction'),
+    sessionId: z.string().min(1),
+    reaction: PartyReactionSchema,
+    name: z.string().min(1),
   }),
   z.object({
     type: z.literal('jam:host_changed'),
@@ -1168,6 +1208,40 @@ export const SonicJourneyResponseSchema = z.object({
   items: z.array(RadioTrackItemSchema),
 });
 export type SonicJourneyResponse = z.infer<typeof SonicJourneyResponseSchema>;
+
+export const GalaxyQuerySchema = z.object({
+  libraryId: z.string().trim().min(1).optional(),
+});
+export type GalaxyQuery = z.infer<typeof GalaxyQuerySchema>;
+
+export const GalaxyStarSchema = z.object({
+  id: z.string().min(1),
+  title: z.string(),
+  artist: z.string().nullable(),
+  hasCover: z.boolean(),
+  /** -1 (calm) to 1 (wild). */
+  x: z.number().min(-1).max(1),
+  y: z.number().min(-1).max(1),
+  energy: z.number().min(0).max(1),
+  valence: z.number().min(0).max(1),
+});
+export type GalaxyStar = z.infer<typeof GalaxyStarSchema>;
+
+export const GalaxyRegionSchema = z.object({
+  name: z.string().min(1),
+  x: z.number().min(-1).max(1),
+  y: z.number().min(-1).max(1),
+  trackCount: z.number().int().positive(),
+});
+export type GalaxyRegion = z.infer<typeof GalaxyRegionSchema>;
+
+export const GalaxyResponseSchema = z.object({
+  stars: z.array(GalaxyStarSchema),
+  regions: z.array(GalaxyRegionSchema),
+  totalTracks: z.number().int().nonnegative(),
+  analyzedTracks: z.number().int().nonnegative(),
+});
+export type GalaxyResponse = z.infer<typeof GalaxyResponseSchema>;
 
 export const DiscoveryMoodHubSchema = z.object({
   id: z.string().min(1),

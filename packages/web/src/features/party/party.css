@@ -147,3 +147,153 @@
 .party-screen .party-wall {
   border-radius: 24px;
 }
+
+/* Reaktionen steigen über allem auf und nehmen keine Eingaben an. */
+.party-sky {
+  position: fixed;
+  inset: 0;
+  z-index: 71;
+  overflow: hidden;
+  contain: strict;
+  pointer-events: none;
+}
+
+.party-flyer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  margin: -0.6em 0 0 -0.6em;
+  font-size: 40px;
+  line-height: 1.2;
+  will-change: transform, opacity;
+}
+
+.party-flyer--lg {
+  font-size: clamp(56px, 6vw, 104px);
+}
+
+.party-flyer__face {
+  position: relative;
+  display: block;
+  width: 1.2em;
+  text-align: center;
+}
+
+.party-flyer__face::before {
+  content: '';
+  position: absolute;
+  inset: -0.35em;
+  z-index: -1;
+  border-radius: 50%;
+  background: radial-gradient(var(--party-person), transparent 66%);
+  opacity: 0.55;
+}
+
+.party-flyer__name {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  max-width: 9em;
+  overflow: hidden;
+  padding: 0.2em 0.7em;
+  border-radius: 99px;
+  background: var(--party-person);
+  color: #0b0b0e;
+  font-size: clamp(13px, 1.1vw, 18px);
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.party-reactions {
+  display: flex;
+  justify-content: space-between;
+  max-width: 400px;
+}
+
+.party-reactions__key {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  place-items: center;
+  border-radius: 99px;
+  font-size: 28px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.party-reactions__key:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+
+.party-dock {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 20;
+  padding: 10px 20px calc(10px + env(safe-area-inset-bottom));
+  background: var(--st-raised);
+}
+
+.party-dock .party-reactions {
+  margin: 0 auto;
+}
+
+/* Abstimmung als Rennen: Covers auf Säulen aus Licht */
+.party-race {
+  display: flex;
+  gap: clamp(10px, 1.2vw, 22px);
+  margin-top: 14px;
+}
+
+.party-race__lane {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 132px;
+  container-type: inline-size;
+}
+
+.party-race__shaft {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: clamp(190px, 32vh, 340px);
+}
+
+.party-race__cover {
+  flex-shrink: 0;
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 14px;
+}
+
+.party-race__column {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  height: calc((100% - 100cqw - 6px) * var(--race-share));
+  overflow: hidden;
+  margin-top: 6px;
+  border-radius: 6px;
+  transition: height 620ms cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+
+.party-race__column > span {
+  flex: 1 1 0;
+  min-height: 0;
+  border-radius: 6px;
+}
+
+.party-race__title {
+  display: block;
+  overflow: hidden;
+  margin-top: 8px;
+  font-size: clamp(12px, 1vw, 16px);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

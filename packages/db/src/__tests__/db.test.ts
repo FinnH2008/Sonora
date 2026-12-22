@@ -15,7 +15,7 @@ import {
 } from '../index.js';
 
 describe('@sonora/db migrations', () => {
-  it('applies forward-only migrations 001 through 016 against an empty database', () => {
+  it('applies forward-only migrations 001 through 018 against an empty database', () => {
     const db = createDatabase(':memory:');
     const applied = runMigrations(db);
 
@@ -36,6 +36,8 @@ describe('@sonora/db migrations', () => {
       '014_subsonic_app_passwords.sql',
       '015_track_mix_points.sql',
       '016_large_library_indexes.sql',
+      '017_party_votes.sql',
+      '018_alarms.sql',
     ]);
     expect(checkDatabaseHealth(db)).toBe(true);
 
@@ -57,6 +59,8 @@ describe('@sonora/db migrations', () => {
       '014_subsonic_app_passwords.sql',
       '015_track_mix_points.sql',
       '016_large_library_indexes.sql',
+      '017_party_votes.sql',
+      '018_alarms.sql',
     ]);
 
     const userTables = db
@@ -68,6 +72,7 @@ describe('@sonora/db migrations', () => {
 
     expect(userTables).toEqual([
       '_migrations',
+      'alarms',
       'album_artists',
       'albums',
       'api_keys',
@@ -82,6 +87,7 @@ describe('@sonora/db migrations', () => {
       'jam_participants',
       'jam_sessions',
       'jam_suggestions',
+      'jam_votes',
       'libraries',
       'play_history',
       'playlist_tracks',

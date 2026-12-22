@@ -21,6 +21,7 @@ import {
   RemoteIcon,
   SettingsIcon,
   SparkIcon,
+  SunriseIcon,
   SyncIcon,
   UserIcon,
 } from './icons.js';
@@ -75,6 +76,13 @@ export function resolveMoreDestinations(isAdmin: boolean): Destination[] {
       hint: 'Lautsprecher im Netz',
       icon: <RemoteIcon size={22} />,
       tint: '#4fc3f7',
+    },
+    {
+      id: 'alarm',
+      label: 'Wecker',
+      hint: 'Mit Musik aufwachen',
+      icon: <SunriseIcon size={22} />,
+      tint: '#ff9a5c',
     },
     {
       id: 'history',

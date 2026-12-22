@@ -26,6 +26,11 @@ import { PartyGuestView } from './PartyGuestView.js';
 import { PartyEntrances, StartPanel } from './PartyLobby.js';
 import { PartyBoard, RoomPanel } from './PartyRoom.js';
 import { WishFlights } from './PartyParts.js';
+import {
+  ReactionSky,
+  type ReactionSkyHandle,
+  useReactionSky,
+} from './PartyReactions.js';
 import { PartyScreen } from './PartyScreen.js';
 import { useWishFlights } from './useWishFlights.js';
 
@@ -42,6 +47,8 @@ export function PartyView({ currentUser }: { currentUser: PublicUserDto }) {
   const [isScreenOpen, setScreenOpen] = useState(false);
   const [guestCode, setGuestCode] = useState<string | null>(null);
   const wallRef = useRef<LightWallHandle | null>(null);
+  const skyRef = useRef<ReactionSkyHandle | null>(null);
+  useReactionSky(skyRef, wallRef, !isScreenOpen);
   const wallBoxRef = useRef<HTMLDivElement | null>(null);
 
   const jamsQuery = useQuery({
@@ -174,6 +181,7 @@ export function PartyView({ currentUser }: { currentUser: PublicUserDto }) {
       )}
 
       <WishFlights flights={flights} onLand={land} />
+      <ReactionSky ref={skyRef} />
       <AnimatePresence>
         {session && link && isScreenOpen ? (
           <PartyScreen

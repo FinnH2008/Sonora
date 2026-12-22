@@ -190,6 +190,8 @@ export interface PlayerContextValue {
   selectBuiltInPreset: (presetId: BuiltInAudioPresetId) => void;
   selectCustomPreset: (customPreset: CustomAudioPreset) => void;
   updatePresetParameter: (key: string, value: number) => void;
+  /** Leiht sich den Klang aus. Die Rückgabe stellt den vorherigen wieder her. */
+  borrowSound: (definition: AudioEffectPresetDefinition) => () => void;
   resetPresetParameters: () => void;
   setEffectIntensityPercent: (percent: number) => void;
   toggleEffectBypass: () => void;
@@ -2085,6 +2087,39 @@ export function PlayerProvider({
     [primeDspGraphOnGesture],
   );
 
+  const activeCustomPresetIdRef = useRef(activeCustomPresetId);
+  activeCustomPresetIdRef.current = activeCustomPresetId;
+  const borrowSound = useCallback(
+    (definition: AudioEffectPresetDefinition) => {
+      const apply = (
+        preset: AudioEffectPresetDefinition,
+        customId: string | null,
+        intensity: number,
+        isBypassed: boolean,
+      ) => {
+        activePresetRef.current = preset;
+        isEffectBypassedRef.current = isBypassed;
+        effectIntensityPercentRef.current = intensity;
+        setActivePreset(preset);
+        setActiveCustomPresetId(customId);
+        setEffectIntensityPercentState(intensity);
+        setIsEffectBypassed(isBypassed);
+      };
+      const before = [
+        activePresetRef.current,
+        activeCustomPresetIdRef.current,
+        effectIntensityPercentRef.current,
+        isEffectBypassedRef.current,
+      ] as const;
+      primeDspGraphOnGesture(definition.presetId !== 'off');
+      apply(normalizeAudioPresetDefinition(definition), null, 100, false);
+      return () => {
+        apply(...before);
+      };
+    },
+    [primeDspGraphOnGesture],
+  );
+
   const applyEqStageNorm = useCallback(
     (normX: number, normY: number) => {
       const cx = clampNumberToRange(normX, 0, 1, 0.5);
@@ -3264,6 +3299,7 @@ export function PlayerProvider({
       selectBuiltInPreset,
       selectCustomPreset,
       updatePresetParameter,
+      borrowSound,
       resetPresetParameters,
       setEffectIntensityPercent,
       toggleEffectBypass,
@@ -3335,6 +3371,7 @@ export function PlayerProvider({
       togglePlayPause,
       toggleShuffle,
       updatePresetParameter,
+      borrowSound,
       volumePercent,
     ],
   );

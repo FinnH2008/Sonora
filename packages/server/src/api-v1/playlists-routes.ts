@@ -5,6 +5,7 @@ import {
   CreatePlaylistRequestSchema,
   CreateSmartPlaylistRequestSchema,
   ForbiddenError,
+  GalaxyQuerySchema,
   GenerateAiPlaylistRequestSchema,
   ImportM3uPlaylistRequestSchema,
   NotFoundError,
@@ -251,6 +252,28 @@ export function registerPlaylistsAndDiscoveryRoutes(
         allowedLibraryIds,
       );
       return reply.status(200).send(hubs);
+    },
+  );
+
+  app.get(
+    '/api/v1/galaxy',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const authCtx = authenticateRequest(request);
+      const parsedQuery = GalaxyQuerySchema.safeParse(request.query ?? {});
+      if (!parsedQuery.success) {
+        throw new ValidationError('Diese Mediathek gibt es nicht.');
+      }
+      const { libraryId } = parsedQuery.data;
+      const allowedLibraryIds = resolveAllowedLibraries(
+        repos,
+        authCtx.user,
+        libraryId,
+      );
+      ensureCatalogAnalyzedIfIdle();
+      return reply
+        .status(200)
+        .send(await repos.galaxy.getMap(libraryId, allowedLibraryIds));
     },
   );
 
