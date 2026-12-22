@@ -163,7 +163,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- **Oberfläche ohne Server (`@sonora/web`)**: `utils/app-features.ts` sagt der Oberfläche, ob ein Server dahintersteht. Im Browser ist das immer so. Die Windows-App tauscht das Modul aus und blendet damit Party, Lautsprecher, Wecker, Radio, Zugänge und Downloads aus, wenn sie nur Musik vom eigenen Rechner spielt.
+- **Sonora in der Windows-App (`@sonora/server`, `@sonora/web`)**: `startSonora()` startet den ganzen Server aus einem anderen Programm heraus, `bin.ts` benutzt dieselbe Funktion. Die Windows-App bringt Sonora damit selbst mit. `utils/app-features.ts` sagt der Oberfläche, dass sie dort läuft; sie lässt dann nur Downloads, andere Konten und Zugänge für andere Geräte weg. `ffmpeg` öffnet unter Windows kein Fenster.
 - **Playlists offline (`@sonora/web`)**: Im Menü einer Playlist sichert „Offline verfügbar machen“ alle Titel auf einmal, wie bisher schon bei Alben.
 - **Musik-Wecker (`@sonora/server`, `@sonora/web`)**: Der Server weckt über einen Lautsprecher im Heimnetz, das Handy darf aus sein. Die Musik beginnt sehr leise und wird bis zum eingestellten Ziel lauter. Wer am Lautsprecher eingreift, beendet das. Schlummern dauert neun Minuten. Die Uhrzeit gilt in der Zeitzone, in der der Wecker gestellt wurde, auch nach der Zeitumstellung. Neue Migration `018_alarms.sql`.
 - **Karaoke (`@sonora/web`)**: Im Songtext öffnet „Karaoke“ eine Bühne. Die Wörter füllen sich mit Licht, ein Lichtpunkt springt mit, vor dem Einsatz läuft ein Countdown. Das Publikum schaltet nach und nach seine Lichter ein. Die Stimme wird abgesenkt und ist per Regler wieder da; wie gut das klingt, hängt von der Aufnahme ab. Danach gilt wieder der vorherige Klang.

@@ -115,6 +115,7 @@ function runFfmpegCoverCommand(
     const child = spawn('ffmpeg', args, {
       shell: false,
       stdio: 'ignore',
+      windowsHide: true,
     });
 
     let settled = false;

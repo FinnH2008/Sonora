@@ -797,6 +797,7 @@ function runBoundedSubprocess(
     const child = spawn(options.command, options.args, {
       shell: false,
       stdio: [hasStdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+      windowsHide: true,
     });
     options.onChildSpawn?.(child);
 

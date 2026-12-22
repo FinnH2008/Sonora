@@ -31,6 +31,7 @@ export {
   type BuildServerOptions,
   buildServer,
   redactSensitiveUrlQuery,
+  isLanPartyGuestUrl,
 } from './app.js';
 export {
   type AuthContext,
@@ -145,3 +146,8 @@ export {
   resolveRenderPresetForUser,
   sanitizeRenderedDownloadFilename,
 } from './effect-render.js';
+export {
+  type SonoraRuntime,
+  startSonora,
+  type StartSonoraOptions,
+} from './runtime.js';

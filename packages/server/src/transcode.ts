@@ -521,6 +521,7 @@ export async function startLiveTranscode(
   const child = spawn(ffmpegBinary, args, {
     stdio: ['ignore', 'pipe', 'pipe'],
     shell: false,
+    windowsHide: true,
   });
 
   const outputStream = new PassThrough();

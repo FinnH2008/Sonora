@@ -11,13 +11,22 @@ describe('Oberfläche ohne Server', () => {
     expect(resolveMoreDestinations(false).map(({ id }) => id)).toContain('jam');
   });
 
-  it('lässt ohne Server nur Ziele stehen, die der Rechner allein kann', async () => {
+  it('zeigt sie auch dort, wo Sonora in der App steckt', async () => {
     vi.resetModules();
     vi.doMock('../utils/app-features.js', () => ({ isStandalone: () => true }));
     const { resolveMoreDestinations } = await import('../studio/MoreSheet.js');
-    expect(resolveMoreDestinations(false).map(({ id }) => id)).toEqual([
+    const destinations = resolveMoreDestinations(true);
+    expect(destinations.map(({ id }) => id)).toEqual([
+      'radio',
+      'jam',
+      'upnp-remote',
+      'alarm',
       'history',
       'account',
+      'admin',
     ]);
+    expect(destinations.map(({ hint }) => hint).join()).not.toMatch(
+      /Nutzer|andere Apps/,
+    );
   });
 });

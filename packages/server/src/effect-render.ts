@@ -1845,6 +1845,7 @@ export class EffectRenderManager {
       const child = spawn(this.ffmpegBinary, args, {
         shell: false,
         stdio: ['ignore', 'ignore', 'pipe'],
+        windowsHide: true,
       });
       this.activeChildren.add(child);
 

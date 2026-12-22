@@ -610,7 +610,11 @@ export function createRadioRelayManager(
               'mp3',
               'pipe:1',
             ],
-            { shell: false, stdio: ['pipe', 'pipe', 'ignore'] },
+            {
+              shell: false,
+              stdio: ['pipe', 'pipe', 'ignore'],
+              windowsHide: true,
+            },
           );
           activeTranscoders.add(ffmpegProc);
 

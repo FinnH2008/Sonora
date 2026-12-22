@@ -129,6 +129,27 @@ export function redactSensitiveUrlQuery(rawUrl: string): string {
   return `${pathname}?${redactedParts.join('&')}`;
 }
 
+/** What a guest's phone needs to join a party, and nothing else. */
+export function isLanPartyGuestUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl, 'http://localhost');
+    const { pathname, searchParams } = parsed;
+    return (
+      pathname.startsWith('/api/v1/party/') ||
+      (pathname === '/' && searchParams.has('party')) ||
+      pathname.startsWith('/assets/') ||
+      pathname === '/manifest.webmanifest' ||
+      pathname === '/sw.js' ||
+      pathname === '/apple-touch-icon.png' ||
+      pathname === '/sonora-logo.png' ||
+      pathname.startsWith('/icon-') ||
+      pathname.startsWith('/favicon')
+    );
+  } catch {
+    return false;
+  }
+}
+
 export async function buildServer(
   options: BuildServerOptions,
 ): Promise<FastifyInstance> {
@@ -187,26 +208,6 @@ export async function buildServer(
       .toLowerCase()
       .replace(/^\[|\]$/g, '');
     return isPrivateLanIpv4(clean);
-  };
-
-  const isLanPartyGuestUrl = (rawUrl: string): boolean => {
-    try {
-      const parsed = new URL(rawUrl, 'http://localhost');
-      const { pathname, searchParams } = parsed;
-      return (
-        pathname.startsWith('/api/v1/party/') ||
-        (pathname === '/' && searchParams.has('party')) ||
-        pathname.startsWith('/assets/') ||
-        pathname === '/manifest.webmanifest' ||
-        pathname === '/sw.js' ||
-        pathname === '/apple-touch-icon.png' ||
-        pathname === '/sonora-logo.png' ||
-        pathname.startsWith('/icon-') ||
-        pathname.startsWith('/favicon')
-      );
-    } catch {
-      return false;
-    }
   };
 
   const isDirectLanPartyRequest = (request: {
