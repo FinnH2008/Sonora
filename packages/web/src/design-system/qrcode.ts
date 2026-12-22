@@ -1,67 +1,91 @@
 /**
- * ISO/IEC 18004 QR Code Generator (Byte Mode, ECC Level L, Versions 1..6)
- * Zero external dependencies — renders a crisp, iPhone-Camera-scannable SVG QR code.
+ * ISO/IEC 18004 QR Code Generator (Byte Mode, ECC Levels L/M/Q, Versions 1..6)
+ * Zero external dependencies — returns the module matrix, `true` is dark.
  */
+
+/** Fehlerkorrektur: L verkraftet rund 7 %, M 15 % und Q 25 % falsche Felder. */
+export type QrErrorLevel = 'L' | 'M' | 'Q';
+
+interface QrLayout {
+  /** Datenwörter je Block. */
+  blocks: readonly number[];
+  ecPerBlock: number;
+}
+
+/** Versionen 1 bis 6; größere bräuchten zusätzliche Versionsfelder. */
+const QR_LAYOUTS: Record<QrErrorLevel, readonly QrLayout[]> = {
+  L: [
+    { blocks: [19], ecPerBlock: 7 },
+    { blocks: [34], ecPerBlock: 10 },
+    { blocks: [55], ecPerBlock: 15 },
+    { blocks: [80], ecPerBlock: 20 },
+    { blocks: [108], ecPerBlock: 26 },
+    { blocks: [68, 68], ecPerBlock: 18 },
+  ],
+  M: [
+    { blocks: [16], ecPerBlock: 10 },
+    { blocks: [28], ecPerBlock: 16 },
+    { blocks: [44], ecPerBlock: 26 },
+    { blocks: [32, 32], ecPerBlock: 18 },
+    { blocks: [43, 43], ecPerBlock: 24 },
+    { blocks: [27, 27, 27, 27], ecPerBlock: 16 },
+  ],
+  Q: [
+    { blocks: [13], ecPerBlock: 13 },
+    { blocks: [22], ecPerBlock: 22 },
+    { blocks: [17, 17], ecPerBlock: 18 },
+    { blocks: [24, 24], ecPerBlock: 26 },
+    { blocks: [15, 15, 16, 16], ecPerBlock: 18 },
+    { blocks: [19, 19, 19, 19], ecPerBlock: 24 },
+  ],
+};
+
+const QR_LEVEL_BITS: Record<QrErrorLevel, number> = {
+  L: 0b01,
+  M: 0b00,
+  Q: 0b11,
+};
+/** Moduskennung und Längenangabe belegen zusammen anderthalb Wörter. */
+const QR_HEADER_WORDS = 3;
 
 interface QrVersionSpec {
   version: number;
   size: number;
   dataCodewords: number;
-  ecCodewordsPerBlock: number;
-  numBlocks: number;
-  alignmentCenters: number[];
+  layout: QrLayout;
+  level: QrErrorLevel;
 }
 
-const QR_VERSIONS_L: readonly QrVersionSpec[] = [
-  {
-    version: 1,
-    size: 21,
-    dataCodewords: 19,
-    ecCodewordsPerBlock: 7,
-    numBlocks: 1,
-    alignmentCenters: [],
-  },
-  {
-    version: 2,
-    size: 25,
-    dataCodewords: 34,
-    ecCodewordsPerBlock: 10,
-    numBlocks: 1,
-    alignmentCenters: [6, 18],
-  },
-  {
-    version: 3,
-    size: 29,
-    dataCodewords: 55,
-    ecCodewordsPerBlock: 15,
-    numBlocks: 1,
-    alignmentCenters: [6, 22],
-  },
-  {
-    version: 4,
-    size: 33,
-    dataCodewords: 80,
-    ecCodewordsPerBlock: 20,
-    numBlocks: 1,
-    alignmentCenters: [6, 26],
-  },
-  {
-    version: 5,
-    size: 37,
-    dataCodewords: 108,
-    ecCodewordsPerBlock: 26,
-    numBlocks: 1,
-    alignmentCenters: [6, 30],
-  },
-  {
-    version: 6,
-    size: 41,
-    dataCodewords: 136,
-    ecCodewordsPerBlock: 18,
-    numBlocks: 2,
-    alignmentCenters: [6, 34],
-  },
-];
+function specOf(level: QrErrorLevel, version: number): QrVersionSpec | null {
+  const layout = QR_LAYOUTS[level][version - 1];
+  if (!layout) return null;
+  return {
+    version,
+    size: 17 + version * 4,
+    dataCodewords: layout.blocks.reduce((sum, words) => sum + words, 0),
+    layout,
+    level,
+  };
+}
+
+/** Höchste Fehlerkorrektur ab `wanted` abwärts, in die der Text noch passt. */
+function chooseSpec(
+  byteLength: number,
+  wanted: QrErrorLevel,
+): QrVersionSpec | null {
+  const levels = (['Q', 'M', 'L'] as const).slice(
+    ['Q', 'M', 'L'].indexOf(wanted),
+  );
+  for (const level of levels) {
+    for (let version = 1; version <= QR_LAYOUTS[level].length; version += 1) {
+      const spec = specOf(level, version);
+      if (spec && byteLength + QR_HEADER_WORDS <= spec.dataCodewords) {
+        return spec;
+      }
+    }
+  }
+  return null;
+}
 
 const GF_EXP = new Uint8Array(512);
 const GF_LOG = new Uint8Array(256);
@@ -119,9 +143,11 @@ function computeReedSolomonEc(data: Uint8Array, ecLength: number): Uint8Array {
   return msg.slice(data.length);
 }
 
-function computeBchFormatInfo(maskPattern: number): number {
-  // ECC Level L = 01
-  const data = (0b01 << 3) | (maskPattern & 0b111);
+function computeBchFormatInfo(
+  level: QrErrorLevel,
+  maskPattern: number,
+): number {
+  const data = (QR_LEVEL_BITS[level] << 3) | (maskPattern & 0b111);
   let rem = data << 10;
   const generator = 0b10100110111;
   for (let bit = 14; bit >= 10; bit--) {
@@ -132,24 +158,14 @@ function computeBchFormatInfo(maskPattern: number): number {
   return ((data << 10) | rem) ^ 0b101010000010010;
 }
 
-export function encodeQrMatrix(text: string): boolean[][] {
+export function encodeQrMatrix(
+  text: string,
+  errorLevel: QrErrorLevel = 'L',
+): boolean[][] {
   const utf8Bytes = new TextEncoder().encode(text);
-  const spec = QR_VERSIONS_L.find(
-    (v) => utf8Bytes.length + 3 <= v.dataCodewords,
-  ) ??
-    QR_VERSIONS_L[QR_VERSIONS_L.length - 1] ?? {
-      version: 6,
-      size: 41,
-      dataCodewords: 136,
-      ecCodewordsPerBlock: 18,
-      numBlocks: 2,
-      alignmentCenters: [6, 34],
-    };
-
-  const payload =
-    utf8Bytes.length + 3 <= spec.dataCodewords
-      ? utf8Bytes
-      : utf8Bytes.slice(0, spec.dataCodewords - 3);
+  const spec = chooseSpec(utf8Bytes.length, errorLevel) ?? specOf('L', 6);
+  if (!spec) return [];
+  const payload = utf8Bytes.slice(0, spec.dataCodewords - QR_HEADER_WORDS);
 
   const bits: number[] = [];
   const pushBits = (val: number, len: number) => {
@@ -188,24 +204,27 @@ export function encodeQrMatrix(text: string): boolean[][] {
   }
 
   // Split into blocks and compute Reed-Solomon EC
-  const blockSize = Math.floor(spec.dataCodewords / spec.numBlocks);
+  const { blocks, ecPerBlock } = spec.layout;
   const dataBlocks: Uint8Array[] = [];
   const ecBlocks: Uint8Array[] = [];
-  for (let b = 0; b < spec.numBlocks; b++) {
-    const slice = dataWords.slice(b * blockSize, (b + 1) * blockSize);
+  let blockStart = 0;
+  for (const blockSize of blocks) {
+    const slice = dataWords.slice(blockStart, blockStart + blockSize);
+    blockStart += blockSize;
     dataBlocks.push(slice);
-    ecBlocks.push(computeReedSolomonEc(slice, spec.ecCodewordsPerBlock));
+    ecBlocks.push(computeReedSolomonEc(slice, ecPerBlock));
   }
 
   const finalCodewords: number[] = [];
-  for (let i = 0; i < blockSize; i++) {
-    for (let b = 0; b < spec.numBlocks; b++) {
-      finalCodewords.push(dataBlocks[b]?.[i] ?? 0);
-    }
-  }
-  for (let i = 0; i < spec.ecCodewordsPerBlock; i++) {
-    for (let b = 0; b < spec.numBlocks; b++) {
-      finalCodewords.push(ecBlocks[b]?.[i] ?? 0);
+  for (const [parts, longest] of [
+    [dataBlocks, Math.max(...blocks)],
+    [ecBlocks, ecPerBlock],
+  ] as const) {
+    for (let i = 0; i < longest; i++) {
+      for (const part of parts) {
+        const word = part[i];
+        if (word !== undefined) finalCodewords.push(word);
+      }
     }
   }
 
@@ -257,7 +276,7 @@ export function encodeQrMatrix(text: string): boolean[][] {
   }
 
   // Alignment patterns
-  const centers = spec.alignmentCenters;
+  const centers = spec.version > 1 ? [6, size - 7] : [];
   for (const cy of centers) {
     for (const cx of centers) {
       const overlapsFinder =
@@ -323,7 +342,7 @@ export function encodeQrMatrix(text: string): boolean[][] {
   }
 
   // Write format info bits for mask 0
-  const formatBits = computeBchFormatInfo(0);
+  const formatBits = computeBchFormatInfo(spec.level, 0);
   for (let i = 0; i <= 5; i++) {
     setFunctionModule(8, i, ((formatBits >>> i) & 1) === 1);
   }

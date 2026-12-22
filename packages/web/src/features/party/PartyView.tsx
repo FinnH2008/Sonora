@@ -112,7 +112,7 @@ export function PartyView({ currentUser }: { currentUser: PublicUserDto }) {
               ref={wallRef}
               code={link}
               showCode={isCodeShown}
-              coverSrc={track ? trackCoverUrl(track, '256') : null}
+              coverSrc={track ? trackCoverUrl(track, '512') : null}
               colorA={palette.mesh1Hex}
               colorB={palette.mesh2Hex}
               isPlaying={session?.isPlaying ?? player.isPlaying}

@@ -9,6 +9,7 @@ import {
 import { encodeQrMatrix } from '../../design-system/qrcode.js';
 import { syntheticBreath } from '../../studio/audio-pulse.js';
 import {
+  ART_SCALE,
   cellNoise,
   cellProgress,
   codeGrid,
@@ -18,6 +19,7 @@ import {
   lightUp,
   MORPH_MS,
   type Rgb,
+  weaveCode,
 } from './light-wall.js';
 import { createWallPainter } from './wall-painter.js';
 
@@ -37,8 +39,34 @@ const RIPPLE_MS = 1500;
 const COVER_FADE_MS = 1100;
 /** Ruhige Phasen brauchen keine volle Bildrate, das schont den Akku. */
 const CALM_FRAME_MS = 32;
-const CODE_DARK: Rgb = [11, 11, 14];
-const CODE_LIGHT = [255, 255, 255] as const;
+
+/** Cover oder Farbverlauf, auf Wandgröße gebracht und mit dem Code verwebt. */
+function paintCode(
+  grid: { size: number; dark: Uint8Array },
+  image: HTMLImageElement | null,
+  colorA: string,
+  colorB: string,
+): HTMLCanvasElement | null {
+  const side = grid.size * ART_SCALE;
+  const canvas = document.createElement('canvas');
+  canvas.width = side;
+  canvas.height = side;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) return null;
+  if (image) {
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(image, 0, 0, side, side);
+  } else {
+    const gradient = context.createLinearGradient(0, 0, side, side);
+    gradient.addColorStop(0, colorA);
+    gradient.addColorStop(1, colorB);
+    context.fillStyle = gradient;
+    context.fillRect(0, 0, side, side);
+  }
+  const { data } = context.getImageData(0, 0, side, side);
+  context.putImageData(new ImageData(weaveCode(data, grid), side, side), 0, 0);
+  return canvas;
+}
 
 function readPulse(name: string): number {
   const value = document.documentElement.style.getPropertyValue(name);
@@ -47,7 +75,8 @@ function readPulse(name: string): number {
 
 /**
  * Die Lichtwand der Party: Aus vielen Lichtpunkten entsteht das Cover, das im
- * Takt atmet. Zum Einladen bauen sich dieselben Punkte zum QR-Code um.
+ * Takt atmet. Zum Einladen bauen sich dieselben Punkte zum QR-Code um, durch
+ * den das Cover scharf hindurchscheint.
  */
 export function LightWall({
   code,
@@ -74,7 +103,7 @@ export function LightWall({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const reduceMotion = useReducedMotion() ?? false;
   const grid = useMemo(
-    () => (code ? codeGrid(encodeQrMatrix(code)) : null),
+    () => (code ? codeGrid(encodeQrMatrix(code, 'Q')) : null),
     [code],
   );
   const size = grid?.size ?? DEFAULT_GRID;
@@ -84,6 +113,10 @@ export function LightWall({
     from: Uint8Array;
     to: Uint8Array;
     startedAt: number;
+  } | null>(null);
+  const codeRef = useRef<{
+    from: HTMLCanvasElement;
+    to: HTMLCanvasElement;
   } | null>(null);
   const morphRef = useRef({ value: 0, target: 0 });
   const wakeRef = useRef<() => void>(() => {});
@@ -104,7 +137,12 @@ export function LightWall({
   // Farben: erst der Verlauf, dann das auf die Wand verkleinerte Cover.
   useEffect(() => {
     let isGone = false;
-    const swap = (next: Uint8Array) => {
+    const swap = (next: Uint8Array, image: HTMLImageElement | null) => {
+      const woven = grid ? paintCode(grid, image, colorA, colorB) : null;
+      const before = codeRef.current?.to;
+      codeRef.current = woven
+        ? { from: before?.width === woven.width ? before : woven, to: woven }
+        : null;
       const previous = colorsRef.current?.to;
       colorsRef.current = {
         from: previous?.length === next.length ? previous : next,
@@ -115,10 +153,10 @@ export function LightWall({
     };
     const fallback = gradientGrid(size, hexToRgb(colorA), hexToRgb(colorB));
     if (!coverSrc) {
-      swap(fallback);
+      swap(fallback, null);
       return undefined;
     }
-    if (colorsRef.current?.to.length !== fallback.length) swap(fallback);
+    if (colorsRef.current?.to.length !== fallback.length) swap(fallback, null);
     const image = new Image();
     image.decoding = 'async';
     image.onload = () => {
@@ -137,16 +175,16 @@ export function LightWall({
           next[i * 3 + c] = data[i * 4 + c] ?? 0;
         }
       }
-      swap(lightUp(next));
+      swap(lightUp(next), image);
     };
     image.onerror = () => {
-      if (!isGone) swap(fallback);
+      if (!isGone) swap(fallback, null);
     };
     image.src = coverSrc;
     return () => {
       isGone = true;
     };
-  }, [coverSrc, colorA, colorB, size]);
+  }, [coverSrc, colorA, colorB, size, grid]);
 
   useImperativeHandle(
     ref,
@@ -183,6 +221,8 @@ export function LightWall({
     }
     const cells = new Uint8ClampedArray(size * size * 4);
     const solid = new Uint8ClampedArray(size * size);
+    const blend = new Uint8ClampedArray(size * size);
+    let shownCode: typeof codeRef.current = null;
     let width = 0;
     let frame = 0;
     let isRunning = false;
@@ -193,7 +233,12 @@ export function LightWall({
     const draw = (time: number) => {
       const colors = colorsRef.current;
       if (!colors || width === 0) return;
-      const morph = morphRef.current.value;
+      const code = codeRef.current;
+      if (code && code !== shownCode) {
+        painter.setCode(code.from, code.to);
+        shownCode = code;
+      }
+      const morph = code ? morphRef.current.value : 0;
       const seconds = reduceMotion ? 0 : time / 1000;
       const measured = readPulse('--st-level');
       const breath = syntheticBreath(time);
@@ -244,7 +289,6 @@ export function LightWall({
           }
           let scale = 0.5 + Math.min(1.1, lit) * 0.36;
 
-          const isDark = grid ? grid.dark[index] === 1 : false;
           let spark = 0;
           for (const ripple of ripplesRef.current) {
             const age = (time - ripple.startedAt) / RIPPLE_MS;
@@ -264,11 +308,7 @@ export function LightWall({
           scale = Math.min(0.96, scale + spark * 0.3);
 
           if (p > 0) {
-            // Im fertigen Code bleiben die Felder deckend, damit er lesbar ist.
-            const target = isDark ? CODE_DARK : CODE_LIGHT;
-            r += (target[0] - r) * p;
-            g += (target[1] - g) * p;
-            b += (target[2] - b) * p;
+            // Im fertigen Code füllt jeder Punkt sein Feld mit dem Bild.
             scale = scale + (1 - scale) * p - Math.sin(p * Math.PI) * 0.42;
           }
           cells[index * 4] = r;
@@ -276,9 +316,10 @@ export function LightWall({
           cells[index * 4 + 2] = b;
           cells[index * 4 + 3] = scale * 255;
           solid[index] = p * 255;
+          blend[index] = mix * 255;
         }
       }
-      painter.paint(cells, solid);
+      painter.paint(cells, solid, blend);
     };
 
     const loop = (time: number) => {
@@ -296,7 +337,9 @@ export function LightWall({
         (ripple) => time - ripple.startedAt < RIPPLE_MS,
       );
       const isMorphing = morphRef.current.value !== target;
-      const isBusy = isMorphing || ripplesRef.current.length > 0;
+      const isFading =
+        time - (colorsRef.current?.startedAt ?? 0) < COVER_FADE_MS;
+      const isBusy = isMorphing || isFading || ripplesRef.current.length > 0;
       if (!document.hidden && (isBusy || time - drawnAt >= CALM_FRAME_MS)) {
         drawnAt = time;
         draw(time);
@@ -336,7 +379,7 @@ export function LightWall({
       observer.disconnect();
       painter.dispose();
     };
-  }, [size, grid, reduceMotion]);
+  }, [size, reduceMotion]);
 
   return (
     <canvas

@@ -149,7 +149,7 @@ export function PartyScreen({
             ref={wallRef}
             code={link}
             showCode={showCode && guestsAllowed}
-            coverSrc={track ? trackCoverUrl(track, '256') : null}
+            coverSrc={track ? trackCoverUrl(track, '512') : null}
             colorA={palette.mesh1Hex}
             colorB={palette.mesh2Hex}
             isPlaying={session.isPlaying}

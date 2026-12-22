@@ -12,7 +12,9 @@ import {
   rulesOf,
   wishAuthor,
 } from '../features/party/party-model.js';
+import { encodeQrMatrix } from '../design-system/qrcode.js';
 import {
+  ART_SCALE,
   cellNoise,
   cellProgress,
   codeGrid,
@@ -20,6 +22,7 @@ import {
   hexToRgb,
   lightUp,
   QUIET_ZONE,
+  weaveCode,
 } from '../features/party/light-wall.js';
 
 const NOW = '2026-12-01T20:00:00.000Z';
@@ -194,6 +197,51 @@ describe('Lichtwand', () => {
     expect(size).toBe(2 + QUIET_ZONE * 2);
     expect(dark.reduce((sum, value) => sum + value, 0)).toBe(2);
     expect(dark[QUIET_ZONE * size + QUIET_ZONE]).toBe(1);
+  });
+
+  it('nimmt für den Party-Code die höchste Fehlerkorrektur, die passt', () => {
+    const lan = 'http://192.168.178.20:3000/?party=AB12CD34';
+    expect(encodeQrMatrix(lan)).toHaveLength(29);
+    expect(encodeQrMatrix(lan, 'Q')).toHaveLength(33);
+    // Zu lang für Q und M: lieber weniger Korrektur als ein gekürzter Link.
+    expect(encodeQrMatrix('a'.repeat(125), 'Q')).toEqual(
+      encodeQrMatrix('a'.repeat(125), 'L'),
+    );
+  });
+
+  it('hält den Code in jedem Cover lesbar', () => {
+    const grid = codeGrid(
+      encodeQrMatrix('http://192.168.178.20:3000/?party=AB12CD34', 'Q'),
+    );
+    const side = grid.size * ART_SCALE;
+    const covers: Array<(x: number, y: number) => number[]> = [
+      () => [0, 0, 0],
+      () => [255, 255, 255],
+      () => [230, 20, 30],
+      (x, y) => [(x * 7) % 256, (y * 5) % 256, (x * y) % 256],
+    ];
+    for (const cover of covers) {
+      const pixels = new Uint8ClampedArray(side * side * 4);
+      for (let i = 0; i < side * side; i += 1) {
+        pixels.set([...cover(i % side, Math.floor(i / side)), 255], i * 4);
+      }
+      const woven = weaveCode(pixels, grid);
+      let darkest = 255;
+      let brightest = 0;
+      for (let index = 0; index < grid.dark.length; index += 1) {
+        const x = ((index % grid.size) + 0.5) * ART_SCALE;
+        const y = (Math.floor(index / grid.size) + 0.5) * ART_SCALE;
+        const at = (y * side + x) * 4;
+        const luma =
+          0.299 * (woven[at] ?? 0) +
+          0.587 * (woven[at + 1] ?? 0) +
+          0.114 * (woven[at + 2] ?? 0);
+        if (grid.dark[index] === 1) brightest = Math.max(brightest, luma);
+        else darkest = Math.min(darkest, luma);
+      }
+      expect(brightest).toBeLessThan(45);
+      expect(darkest).toBeGreaterThan(225);
+    }
   });
 
   it('baut jeden Punkt vollständig um', () => {

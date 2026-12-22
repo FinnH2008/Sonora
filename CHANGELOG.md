@@ -88,6 +88,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Behoben: Lautstärkeänderungen sprangen kurz auf den alten Wert zurück, und beim Drehen über die Lücke sprang die Lautstärke von leise auf voll.
   - Entfallen: die doppelten Player-Regler in der Party (±10 Sekunden, Lautstärke, Klangprofile) und das „Lokale Studio-Direktpult“; dafür gibt es Player und Klang-Labor.
 
+- **Party-Code im Cover (`@sonora/web`)**: Der QR-Code trägt jetzt das Cover des laufenden Titels. Jedes Feld ist ein Lichtpunkt in der Farbe des Bildes, beim Titelwechsel blendet das Cover um und der Code bleibt dabei lesbar. Dafür nutzt er mehr Fehlerkorrektur (bis zu 25 % statt 7 %).
+
 - **Studio-Oberfläche, Teil 11: Anmeldung und Ersteinrichtung (`@sonora/web`, `@sonora/server`)**:
   - Sechs Saiten laufen durch das Bild. Sie schwingen beim Tippen und unter dem Mauszeiger, schnarren bei einem falschen Passwort und klingen als Akkord, wenn sich die App öffnet.
   - Bei der Einrichtung steht jede Saite für einen Schritt und leuchtet, sobald er erreicht ist.
