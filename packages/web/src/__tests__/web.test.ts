@@ -756,7 +756,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
       convertUtcHourlyDistributionToLocal,
       resolveAvailableReviewYears,
       formatYearMonthShortDe,
-    } = await import('../features/playlists/stats-helpers.js');
+    } = await import('../features/history/stats-helpers.js');
 
     const utcInput = [
       { hour: 23, playCount: 4 },
@@ -2104,7 +2104,6 @@ describe('@sonora/web api client, design system & playback engine', () => {
 
     const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
     expect(css).toContain(".sn-tab[aria-selected='true']");
-    expect(css).toContain('@keyframes sn-bar-rise');
     expect(css).toContain('.sn-card-lift');
     expect(css).not.toContain('sn-tab-lens');
 
@@ -2119,7 +2118,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
     );
   });
 
-  it('enforces Etappe 2 catalog view contracts and renders FavoritesView embedded without H1', async () => {
+  it('enforces Etappe 2 catalog view contracts and renders FavoritesView below the page heading', async () => {
     const { readFileSync } = await import('node:fs');
     const folderSrc = readFileSync(
       new URL('../features/catalog/FolderBrowserView.tsx', import.meta.url),
@@ -2172,7 +2171,6 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(searchSrc).toContain('TabPanelTransition');
     expect(searchSrc).toContain('sn-filter-pill--active');
     expect(titlesSrc).toContain('TabPanelTransition');
-    expect(titlesSrc).toContain('embedded');
 
     const { createElement } = await import('react');
     const { renderToStaticMarkup } = await import('react-dom/server');
@@ -2181,12 +2179,12 @@ describe('@sonora/web api client, design system & playback engine', () => {
     const { ToastProvider } = await import('../design-system/components.js');
     const { PlayerProvider } = await import('../player/PlayerContext.js');
     const { FavoritesView } =
-      await import('../features/playlists/FavoritesView.js');
+      await import('../features/favorites/FavoritesView.js');
 
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
-    const renderFavorites = (embedded: boolean) =>
+    const renderFavorites = (tracks: Track[]) =>
       renderToStaticMarkup(
         createElement(QueryClientProvider, {
           client: queryClient,
@@ -2195,12 +2193,12 @@ describe('@sonora/web api client, design system & playback engine', () => {
               favoriteTrackIds: new Set<string>(['tr-fav-1']),
               onToggleFavoriteTrack: () => {},
               children: createElement(FavoritesView, {
-                embedded,
-                tracks: [makeFixtureTrack('tr-fav-1', 'Mitternacht')],
+                tracks,
                 albums: [],
                 artists: [],
                 playlists: [],
                 onToggleFavorite: () => {},
+                onAddTrackToPlaylist: () => {},
                 onSelectAlbum: () => {},
                 onSelectArtist: () => {},
               }),
@@ -2209,13 +2207,11 @@ describe('@sonora/web api client, design system & playback engine', () => {
         }),
       );
 
-    const embeddedHtml = renderFavorites(true);
-    expect(embeddedHtml).not.toContain('<h1');
-    expect(embeddedHtml).toContain('Synchronisiert mit OpenSubsonic');
-
-    const standaloneHtml = renderFavorites(false);
-    expect(standaloneHtml).toContain('<h1');
-    expect(standaloneHtml).toContain('Gespeicherte Favoriten</h1>');
+    const html = renderFavorites([makeFixtureTrack('tr-fav-1', 'Mitternacht')]);
+    expect(html).not.toContain('<h1');
+    expect(html).toContain('Deine Favoriten');
+    expect(html).toContain('Mitternacht');
+    expect(renderFavorites([])).toContain('Noch kein Herz vergeben');
   });
 
   it('verifies Etappe 3 theme parity, motion wrappers, hover token fixes, and AuthSetupView SSR render', async () => {

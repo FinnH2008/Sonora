@@ -45,7 +45,8 @@ import {
 import { useCatalogLookup } from './CatalogViews.js';
 
 const FavoritesView = lazy(async () => ({
-  default: (await import('./PlaylistsAndFavoritesView.js')).FavoritesView,
+  default: (await import('../features/favorites/FavoritesView.js'))
+    .FavoritesView,
 }));
 
 type TitlesTab = 'all' | 'favorites';
@@ -111,8 +112,7 @@ export function TitlesView({
   favoriteTrackIds: Set<string>;
   playlists?: Playlist[] | undefined;
   onToggleFavorite: (entityType: FavoriteEntityType, entityId: string) => void;
-  onAddTrackToPlaylist?:
-    ((playlistId: string, trackId: string) => void) | undefined;
+  onAddTrackToPlaylist: (playlistId: string, trackId: string) => void;
   onSelectAlbum: (albumId: string) => void;
   onSelectArtist: (artistId: string) => void;
 }) {
@@ -325,7 +325,7 @@ export function TitlesView({
               ? hasActiveFilters
                 ? `${String(totalMatchingCount)} Treffer`
                 : `${String(totalMatchingCount || tracks.length)} Titel in der Mediathek`
-              : `${String(favoriteTracks.length)} gespeicherte Titel`}
+              : 'Was dir am Herzen liegt'}
           </p>
         </div>
         <Tabs
@@ -345,7 +345,6 @@ export function TitlesView({
         {tab === 'favorites' ? (
           <Suspense fallback={<Skeleton variant="row" count={5} />}>
             <FavoritesView
-              embedded
               libraryId={libraryId}
               tracks={favoriteTracks}
               albums={favoriteAlbums}

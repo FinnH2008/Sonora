@@ -44,6 +44,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Beschreiben: Farbe und Tempo des Lichts folgen den Stimmungswörtern im Textfeld.
   - „Bewegung reduzieren“ hält alle Bühnen an.
 
+- **Studio-Oberfläche, Teil 5: Favoriten und Hörverlauf (`@sonora/web`)**:
+  - Favoriten: Die Cover fliegen zu einem Herz zusammen, das von innen nach außen schlägt und im Bass kräftiger wird. Alben und Künstler lassen sich dort auch wieder abwählen, ab sieben Titeln gibt es eine Suche.
+  - Hörverlauf „Zuletzt“: eine Zeitmaschine aus gestaffelten Covern. Ziehen, Regler oder Pfeiltasten führen in die Vergangenheit, Antippen spielt ab. Darunter steht der Verlauf nach Tagen sortiert (100 statt 50 Einträge).
+  - „Rückblick“ ersetzt die Statistik: 24-Stunden-Uhr mit antippbaren Stunden, Ranglisten, deren Zeilen sich beim Wechsel des Zeitraums überholen, Monatssäulen und das Jahr als Geschichte in Vollbild. Bei „Bewegung reduzieren“ läuft sie nicht von selbst weiter.
+  - ListenBrainz ist ein eigener Bereich mit verständlichen Texten.
+
 - **Neues Design System v3 „Plattenladen“ und überarbeiteter App-Rahmen (`@sonora/web`)**:
   - Flache, warme Neutraltöne (`#0e0e0d` / `#f7f6f3`) mit einer einzigen Akzentfarbe (Orange, wählbar aus sechs festen Tönen) ersetzen das bisherige Glas-Design; entfernt wurden Frosted Glass, Farbkugeln, Neigungs-/Glanzkarten, gestaffelte Einblendungen, scroll-gesteuerte Effekte, Eyebrow-Kicker und die cover-abhängige Akzentfarbe.
   - Gemeinsame Maße (`--sn-sidebar-w`, `--sn-topbar-h`, `--sn-tabbar-h`, `--sn-mini-h`, `--sn-player-h`) für alle festen Leisten: Der mobile Mini-Player überdeckt die Tab-Leiste nicht mehr, die Desktop-Player-Leiste verdeckt keinen Inhalt mehr.

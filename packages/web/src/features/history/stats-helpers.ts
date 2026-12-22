@@ -70,8 +70,8 @@ export const STATS_RANGE_LABELS: Record<StatsRange, string> = {
   '7d': '7 Tage',
   '30d': '30 Tage',
   '90d': '90 Tage',
-  '365d': '365 Tage',
-  all: 'Gesamtzeit',
+  '365d': '1 Jahr',
+  all: 'Immer',
 };
 
 export function resolveAvailableReviewYears(
@@ -89,4 +89,13 @@ export function resolveAvailableReviewYears(
     ),
   ).sort((a, b) => b - a);
   return unique.length > 0 ? unique : [fallbackYear];
+}
+
+/** „2026-12“ wird zu „Dezember“. */
+export function formatMonthLongDe(yearMonth: string): string {
+  const [year, month] = yearMonth.split('-').map(Number);
+  if (!year || !month || month > 12) return yearMonth;
+  return new Date(year, month - 1, 1).toLocaleDateString('de-DE', {
+    month: 'long',
+  });
 }

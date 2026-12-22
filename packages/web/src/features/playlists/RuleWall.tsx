@@ -1,14 +1,7 @@
 import type { Track } from '@sonora/core';
-import {
-  animate,
-  AnimatePresence,
-  motion,
-  useMotionValue,
-  useReducedMotion,
-  useTransform,
-} from 'motion/react';
-import { useEffect } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { Cover } from '../../design-system/components.js';
+import { CountUp } from '../../studio/CountUp.js';
 import { SPRING } from '../../studio/motion.js';
 import { trackCoverUrl } from './playlist-helpers.js';
 
@@ -25,28 +18,13 @@ export function RuleWall({
   tracks: readonly Track[];
   isLoading: boolean;
 }) {
-  const reduceMotion = useReducedMotion() ?? false;
-  const count = useMotionValue(0);
-  const countText = useTransform(count, (value) => String(Math.round(value)));
-  useEffect(() => {
-    const run = animate(
-      count,
-      tracks.length,
-      reduceMotion ? { duration: 0 } : { duration: 0.6, ease: 'easeOut' },
-    );
-    return () => {
-      run.stop();
-    };
-  }, [count, tracks.length, reduceMotion]);
   const signature = tracks.map((track) => track.id).join();
 
   return (
     <div className="ps-wall p-3.5">
       <span key={signature} aria-hidden="true" className="ps-wall__scan" />
       <p className="st-display relative mb-2.5 flex items-baseline gap-2 text-[22px] font-bold">
-        <motion.span aria-hidden="true" className="st-tabular text-[34px]">
-          {countText}
-        </motion.span>
+        <CountUp value={tracks.length} className="text-[34px]" />
         <span aria-hidden="true">
           {tracks.length === 1 ? 'Titel passt' : 'Titel passen'}
         </span>

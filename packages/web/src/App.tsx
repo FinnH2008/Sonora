@@ -111,9 +111,8 @@ const JamView = lazy(async () => ({
 const PartyGuestMobileView = lazy(async () => ({
   default: (await import('./views/JamView.js')).PartyGuestMobileView,
 }));
-const PlayHistoryView = lazy(async () => ({
-  default: (await import('./views/PlaylistsAndFavoritesView.js'))
-    .PlayHistoryView,
+const HistoryView = lazy(async () => ({
+  default: (await import('./features/history/HistoryView.js')).HistoryView,
 }));
 const PlaylistsView = lazy(async () => ({
   default: (await import('./views/PlaylistsAndFavoritesView.js')).PlaylistsView,
@@ -221,7 +220,7 @@ const SECTION_META: Record<
   history: {
     category: 'Mediathek',
     label: 'Hörverlauf',
-    subtitle: 'Zuletzt gehört und Statistiken',
+    subtitle: 'Zuletzt gehört und dein Rückblick',
   },
   jam: {
     category: 'Mehr',
@@ -1520,8 +1519,10 @@ function StudioShellFrame({
                     }}
                   />
                 ) : activeNav === 'history' ? (
-                  <PlayHistoryView
+                  <HistoryView
                     libraryId={selectedLibraryId}
+                    playlists={playlists}
+                    onAddTrackToPlaylist={onAddTrackToPlaylist}
                     favoriteTrackIds={favoriteTrackIds}
                     onToggleFavoriteTrack={(trackId) => {
                       onToggleFavorite('track', trackId);

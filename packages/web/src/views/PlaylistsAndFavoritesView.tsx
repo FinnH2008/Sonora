@@ -11,11 +11,6 @@ import { PlaylistDetail } from '../features/playlists/PlaylistDetail.js';
 import { PlaylistOverview } from '../features/playlists/PlaylistOverview.js';
 import { RulesPage } from '../features/playlists/RulesPage.js';
 
-export { FavoritesView } from '../features/playlists/FavoritesView.js';
-export type { FavoritesViewProps } from '../features/playlists/FavoritesView.js';
-export { PlayHistoryView } from '../features/playlists/PlayHistoryStatsView.js';
-export type { PlayHistoryViewProps } from '../features/playlists/PlayHistoryStatsView.js';
-
 export interface PlaylistsViewProps {
   libraryId?: string | undefined;
   currentUserId: string;

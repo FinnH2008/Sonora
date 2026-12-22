@@ -403,7 +403,7 @@ export function CommandPalette({
         id: 'nav-history',
         category: 'nav',
         categoryLabel: 'Bereich',
-        label: 'Hörverlauf & Statistik',
+        label: 'Hörverlauf & Rückblick',
         subtitle: '24h-Aktivität, Jahresrückblick & Scrobbling',
         keywords: 'verlauf statistik heatmap listenbrainz',
         onSelect: () => {

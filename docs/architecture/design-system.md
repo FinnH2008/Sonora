@@ -44,6 +44,7 @@ Ratios against `--sn-bg-canvas` of the respective theme; mirrored in `design-sys
 15. **`BrandLogo`** (`components/BrandLogo.tsx`): three self-contained SVG logo variants (`rille`, `welle`, `pegel`), switchable in the profile menu and in „Konto & Zugänge“; the choice also sets the favicon.
 
 16. **Playlist stages (`features/playlists/`)**: `CoverFlow` (draggable cover shelf, arrow keys), `LiveCollage`, `MixStage`, `JourneyStage`, `RuleWall` and `MoodStage`. Each page owns one stage; purely decorative parts are `aria-hidden` and every stage stands still under `prefers-reduced-motion: reduce`.
+17. **Favourites and history stages (`features/favorites/`, `features/history/`)**: `CoverHeart` (beating heart built from covers), `TimeMachine` (draggable depth stack with a range input as keyboard and screen reader path), `DayClock` (24-hour radial chart with an `sr-only` list), `RankList`, `MonthBars` and `YearStory` (full-screen dialog, tap to page, hold to pause, no auto-advance under reduced motion). `studio/CountUp` animates key figures.
 
 ## 4. Brand & Foreground Tokens
 
