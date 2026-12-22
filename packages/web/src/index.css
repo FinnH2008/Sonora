@@ -581,6 +581,7 @@ input[type='radio'] {
   }
 
   .sn-dialog-surface {
+    border-radius: 28px;
     background-color: var(--sn-bg-elevated);
     border: 1px solid var(--sn-border-strong);
     box-shadow: var(--sn-elevation-3);

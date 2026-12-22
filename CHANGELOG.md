@@ -65,6 +65,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Behoben: Lautstärkeänderungen sprangen kurz auf den alten Wert zurück, und beim Drehen über die Lücke sprang die Lautstärke von leise auf voll.
   - Entfallen: die doppelten Player-Regler in der Party (±10 Sekunden, Lautstärke, Klangprofile) und das „Lokale Studio-Direktpult“; dafür gibt es Player und Klang-Labor.
 
+- **Studio-Oberfläche, Teil 8: Konto (`@sonora/web`)**:
+  - Das Konto ist ein Backstage-Pass, der am Band hängt, sich anstoßen lässt und auspendelt. Farbe und Logo wechseln daran live.
+  - Wischgesten lassen sich an einer Probezeile ausprobieren; die Auswahl darunter zeigt sofort, was sich ändert.
+  - Der Stil des Players wird an gezeichneten Geräten gewählt. „Nach dem Lautsprecher richten“ ersetzt die bisherige Kombination aus „Automatisch“ und einem zweiten Schalter.
+  - Andere Apps: Anleitung je App mit Adresse, Benutzername und dem passenden Passwort. Schlüssel sind einzeln gezeichnet, neue Geheimnisse werden direkt am Eintrag aufgedeckt.
+  - Behoben: Getönte Flächen blieben orange, wenn eine andere Akzentfarbe gewählt war; Bestätigungsdialoge hatten eckige Kanten.
+
 - **Ordner-API (`@sonora/core`, `@sonora/db`)**: `GET /api/v1/folders` liefert je Unterordner bis zu drei `coverIds`.
 
 - **Neues Design System v3 „Plattenladen“ und überarbeiteter App-Rahmen (`@sonora/web`)**:

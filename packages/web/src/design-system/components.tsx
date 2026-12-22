@@ -1649,11 +1649,14 @@ export function ConfirmDialog({
         <div className="space-y-1.5">
           <h2
             id={titleId}
-            className="text-base font-bold text-[var(--sn-text-primary)]"
+            className="text-[20px] font-bold leading-tight text-[var(--sn-text-primary)]"
           >
             {title}
           </h2>
-          <p id={descId} className="text-xs leading-relaxed text-studio-muted">
+          <p
+            id={descId}
+            className="text-[15px] leading-relaxed text-studio-muted"
+          >
             {description}
           </p>
         </div>

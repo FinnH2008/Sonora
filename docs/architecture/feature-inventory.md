@@ -13,8 +13,8 @@ zwischen alter und neuer Oberfläche (siehe `docs/api/openapi.v1.json`).
 - [ ] Einrichtung übersteht Neuladen (Fehler der alten Version)
 - [ ] Setup-Token, falls `SETUP_TOKEN_REQUIRED`
 - [ ] Anmelden, Abmelden, Einladung einlösen
-- [ ] Konto: API-Schlüssel anlegen/widerrufen, Subsonic-App-Passwort erzeugen/widerrufen
-- [ ] Scrobbling (ListenBrainz): Einstellungen, Status, Warteschlange leeren
+- [x] Konto: API-Schlüssel anlegen/widerrufen, Subsonic-App-Passwort erzeugen/widerrufen
+- [x] Scrobbling (ListenBrainz): Einstellungen, Status, Warteschlange leeren
 
 ## 2. Mediathek & Entdecken
 
@@ -90,8 +90,8 @@ zwischen alter und neuer Oberfläche (siehe `docs/api/openapi.v1.json`).
 
 ## 10. Darstellung & Einstellungen
 
-- [ ] Hell/Dunkel, Akzentfarbe, Logo-Variante
-- [ ] Adaptive Geräte-Oberfläche
+- [x] Hell/Dunkel, Akzentfarbe, Logo-Variante
+- [x] Adaptive Geräte-Oberfläche
 - [ ] PWA: installierbar, Icons, Offline-Hinweise
 - [ ] Alles auf Deutsch, Fehlergrenzen je Ansicht
 

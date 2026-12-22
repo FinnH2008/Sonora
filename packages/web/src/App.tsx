@@ -95,8 +95,8 @@ const MORE_NAV_SECTIONS = new Set<StudioNavSection>([
 const AdminConsoleView = lazy(async () => ({
   default: (await import('./views/AccountAndAdminView.js')).AdminConsoleView,
 }));
-const ApiKeysAccountView = lazy(async () => ({
-  default: (await import('./views/AccountAndAdminView.js')).ApiKeysAccountView,
+const AccountView = lazy(async () => ({
+  default: (await import('./features/account/AccountView.js')).AccountView,
 }));
 const AuthSetupView = lazy(async () => ({
   default: (await import('./views/AuthSetupView.js')).AuthSetupView,
@@ -1574,7 +1574,7 @@ function StudioShellFrame({
                     onSelectArtist={sharedCatalogProps.onSelectArtist}
                   />
                 ) : activeNav === 'account' ? (
-                  <ApiKeysAccountView user={user} />
+                  <AccountView user={user} />
                 ) : activeNav === 'admin' && isAdmin ? (
                   <AdminConsoleView />
                 ) : null}

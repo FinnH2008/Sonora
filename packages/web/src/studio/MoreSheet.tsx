@@ -90,7 +90,7 @@ export function resolveMoreDestinations(isAdmin: boolean): Destination[] {
     {
       id: 'account',
       label: 'Konto & Zugänge',
-      hint: 'Passwort, App-Schlüssel',
+      hint: 'Aussehen, andere Apps',
       icon: <UserIcon size={22} />,
       tint: '#7ee0a1',
     },
