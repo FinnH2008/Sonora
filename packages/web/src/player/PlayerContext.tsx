@@ -1820,6 +1820,19 @@ export function PlayerProvider({
     };
   }, [pauseCurrent]);
 
+  // Die Desktop-App spielt mitgenommene Sammlungen aus ihrem eigenen Fenster.
+  useEffect(() => {
+    const onPlayTracks = (event: Event) => {
+      if (event instanceof CustomEvent && Array.isArray(event.detail)) {
+        playTrackList(event.detail as Track[]);
+      }
+    };
+    window.addEventListener('sonora:play-tracks', onPlayTracks);
+    return () => {
+      window.removeEventListener('sonora:play-tracks', onPlayTracks);
+    };
+  }, [playTrackList]);
+
   const togglePlayPause = useCallback(() => {
     const jam = activeJamRemote();
     if (jam) {
