@@ -72,7 +72,7 @@ The videos in `docs/videos` show and play music that is not part of Sonora. It i
 
 | Work                                                                                                            | Artist          | License   | Use                                                         |
 | :-------------------------------------------------------------------------------------------------------------- | :-------------- | :-------- | :---------------------------------------------------------- |
-| [Winter Lofi](https://freemusicarchive.org/music/holiznacc0/winter-lofi)                                        | HoliznaCC0      | `CC0-1.0` | Demo library                                                |
+| [Winter Lofi](https://freemusicarchive.org/music/holiznacc0/winter-lofi)                                        | HoliznaCC0      | `CC0-1.0` | Music of the explainer video ("Winter Blues"), demo library |
 | [Spring at last (LOFI TAPE)](https://freemusicarchive.org/music/holiznacc0/spring-at-last-lofi-tape)            | HoliznaCC0      | `CC0-1.0` | Demo library                                                |
 | [Power Pop!](https://freemusicarchive.org/music/holiznacc0/power-pop)                                           | HoliznaCC0      | `CC0-1.0` | Music of the marketing video ("Retro Synths"), demo library |
 | [Only In The Milky Way Part 1](https://freemusicarchive.org/music/holiznacc0/only-in-the-milky-way-part-1)      | HoliznaCC0      | `CC0-1.0` | Demo library                                                |
@@ -84,3 +84,5 @@ The videos in `docs/videos` show and play music that is not part of Sonora. It i
 | [The Open Goldberg Variations](https://freemusicarchive.org/music/Kimiko_Ishizaka/The_Open_Goldberg_Variations) | Kimiko Ishizaka | `CC0-1.0` | Demo library                                                |
 | [It's time for adventure !](https://freemusicarchive.org/music/Komiku/Its_time_for_adventure_)                  | Komiku          | `CC0-1.0` | Demo library                                                |
 | [Helice Awesome Dance Adventure !!](https://freemusicarchive.org/music/Komiku/Helice_Awesome_Dance_Adventure_)  | Komiku          | `CC0-1.0` | Demo library                                                |
+
+The narration of the explainer video is AI-generated with [Qwen3-TTS](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign) (`Apache-2.0`). The voice was designed from a text description and does not imitate a real person.

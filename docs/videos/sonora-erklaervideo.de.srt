@@ -1,0 +1,162 @@
+1
+00:00:00,900 --> 00:00:02,410
+Deine Musik gehört dir.
+
+2
+00:00:03,060 --> 00:00:05,250
+Also sollte sie auch bei
+dir zu Hause laufen.
+
+3
+00:00:05,880 --> 00:00:09,410
+Genau dafür gibt es Sonora:
+dein eigener Musikserver,
+
+4
+00:00:09,410 --> 00:00:11,290
+mit einer App, die richtig Spaß macht.
+
+5
+00:00:12,500 --> 00:00:17,650
+Sonora läuft auf deinem eigenen Rechner
+oder NAS, in einem Docker-Container.
+
+6
+00:00:18,160 --> 00:00:22,070
+Repository klonen, Musikordner
+eintragen, starten.
+
+7
+00:00:22,340 --> 00:00:23,530
+Mehr brauchst du nicht.
+
+8
+00:00:25,150 --> 00:00:28,180
+Beim ersten Öffnen führt dich
+Sonora durch die Einrichtung.
+
+9
+00:00:28,690 --> 00:00:31,840
+Du legst dein Konto an, verbindest
+den Ordner mit deiner Musik,
+
+10
+00:00:31,840 --> 00:00:33,600
+und Sonora liest ihn ein.
+
+11
+00:00:33,850 --> 00:00:35,940
+Deine Dateien bleiben dabei unverändert.
+
+12
+00:00:37,767 --> 00:00:42,017
+Danach ist deine Sammlung da: mit
+Covern, Künstlern und Stimmungen.
+
+13
+00:00:42,567 --> 00:00:45,877
+Tippe auf ein Album, und das
+Cover fliegt an seinen Platz.
+
+14
+00:00:46,467 --> 00:00:48,397
+Noch ein Tipp, und die Musik läuft.
+
+15
+00:00:50,350 --> 00:00:52,420
+Der Player klappt aus der Leiste auf.
+
+16
+00:00:52,930 --> 00:00:55,300
+Über die Wellenform
+springst du an jede Stelle,
+
+17
+00:00:55,300 --> 00:00:57,980
+und unter „Als Nächstes“
+siehst du, was danach kommt.
+
+18
+00:00:59,933 --> 00:01:01,463
+Du magst es lieber klassisch?
+
+19
+00:01:01,733 --> 00:01:05,843
+Dann wird der Player zum Plattenspieler,
+zum Receiver oder zum Tischradio.
+
+20
+00:01:06,113 --> 00:01:07,943
+Alles bewegt sich im Takt der Musik.
+
+21
+00:01:09,700 --> 00:01:12,450
+Im Klang-Labor hat jeder
+Filter seine eigene Welt.
+
+22
+00:01:12,820 --> 00:01:16,170
+Zieh den Punkt über das Cover, und
+du hörst und siehst, was passiert.
+
+23
+00:01:18,400 --> 00:01:21,650
+Für die Feinarbeit gibt es einen
+Equalizer mit zehn Bändern.
+
+24
+00:01:22,060 --> 00:01:23,450
+Einfach die Punkte ziehen.
+
+25
+00:01:26,500 --> 00:01:29,110
+Neue Playlists baut
+Sonora mit dir zusammen.
+
+26
+00:01:29,440 --> 00:01:32,530
+Beim Mix wählst du ein paar Alben,
+und sie kreisen in der Umlaufbahn.
+
+27
+00:01:32,760 --> 00:01:36,170
+Die Klangreise findet einen Weg von
+einem Titel zum anderen, ohne Bruch.
+
+28
+00:01:38,050 --> 00:01:40,560
+Und wenn Gäste kommen,
+startest du eine Party.
+
+29
+00:01:41,050 --> 00:01:45,480
+Sie scannen den Code, brauchen kein Konto
+und wünschen sich Musik vom eigenen Handy.
+
+30
+00:01:46,010 --> 00:01:47,420
+Du behältst das letzte Wort.
+
+31
+00:01:49,833 --> 00:01:54,203
+Sonora läuft im Browser, auf dem
+Handy genauso wie am Schreibtisch.
+
+32
+00:01:54,733 --> 00:01:58,703
+Und wer schon eine Lieblings-App hat,
+verbindet sie über OpenSubsonic.
+
+33
+00:02:00,367 --> 00:02:03,317
+Sonora ist Open Source
+und kostet kein Abo.
+
+34
+00:02:03,627 --> 00:02:05,997
+Den Code und die Anleitung
+findest du auf GitHub.
+
+35
+00:02:06,507 --> 00:02:07,797
+Viel Spaß beim Hören.

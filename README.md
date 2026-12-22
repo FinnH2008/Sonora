@@ -54,11 +54,13 @@ Deine eigene Musiksammlung — kompromisslos lokal, verlustfrei gestreamt und ge
 
 ## 🎬 Videos
 
-Die echte App in Bewegung, in 66 Sekunden. Ein Klick aufs Bild öffnet das Video.
+Beide Videos zeigen die echte App in Bewegung. Ein Klick aufs Bild öffnet das Video.
 
-[![Marketing-Video ansehen](./docs/videos/marketing.webp)](./docs/videos/sonora-marketing.mp4)
+|                                     Sonora in 66 Sekunden                                      |                               Erklärvideo: So funktioniert Sonora                                |
+| :--------------------------------------------------------------------------------------------: | :----------------------------------------------------------------------------------------------: |
+| [![Marketing-Video ansehen](./docs/videos/marketing.webp)](./docs/videos/sonora-marketing.mp4) | [![Erklärvideo ansehen](./docs/videos/erklaervideo.webp)](./docs/videos/sonora-erklaervideo.mp4) |
 
-Musik und Cover stehen unter CC0 1.0, die Quellen nennt [THIRD-PARTY.md](./THIRD-PARTY.md#5-demo-videos).
+Das Erklärvideo dauert rund zwei Minuten, führt von der Installation bis zur Party und hat deutsche Untertitel ([SRT](./docs/videos/sonora-erklaervideo.de.srt)). Musik und Cover stehen unter CC0 1.0, die Quellen nennt [THIRD-PARTY.md](./THIRD-PARTY.md#5-demo-videos).
 
 ---
 
