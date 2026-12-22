@@ -149,6 +149,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Removed
 
+- Reste der alten Oberfläche: rund 330 Zeilen CSS für Seitenleiste, Tab-Leiste und alten Mini-Player, ungenutzte Bausteine und die wirkungslose Einstellung für die eingeklappte Seitenleiste (`@sonora/web`).
 - **Veraltete interaktive Demo (`docs/demo/index.html`)**: zeigte noch die alte Oberfläche samt Herstellerdesigns; README-Screenshots wurden mit der neuen Oberfläche neu aufgenommen.
 
 ### Added

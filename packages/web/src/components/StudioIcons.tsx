@@ -26,30 +26,6 @@ export function PauseIcon({ className = 'w-4 h-4' }: StudioIconProps) {
   );
 }
 
-export function SkipBackIcon({ className = 'w-4 h-4' }: StudioIconProps) {
-  return (
-    <svg
-      className={`${className} fill-current`}
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-    >
-      <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" />
-    </svg>
-  );
-}
-
-export function SkipForwardIcon({ className = 'w-4 h-4' }: StudioIconProps) {
-  return (
-    <svg
-      className={`${className} fill-current`}
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-    >
-      <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" />
-    </svg>
-  );
-}
-
 export function HeartIcon({
   filled = false,
   className = 'w-4 h-4',
@@ -591,44 +567,6 @@ export function RepeatIcon({ className = 'w-4 h-4' }: StudioIconProps) {
   );
 }
 
-export function VolumeOnIcon({ className = 'w-4 h-4' }: StudioIconProps) {
-  return (
-    <svg
-      className={className}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      aria-hidden="true"
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"
-      />
-    </svg>
-  );
-}
-
-export function VolumeMutedIcon({ className = 'w-4 h-4' }: StudioIconProps) {
-  return (
-    <svg
-      className={className}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      aria-hidden="true"
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15zM17 9l4 4m0-4l-4 4"
-      />
-    </svg>
-  );
-}
-
 export function HeadphonesIcon({ className = 'w-4 h-4' }: StudioIconProps) {
   return (
     <svg
@@ -772,44 +710,6 @@ export function SettingsIcon({ className = 'w-4 h-4' }: StudioIconProps) {
   );
 }
 
-export function ChartBarIcon({ className = 'w-4 h-4' }: StudioIconProps) {
-  return (
-    <svg
-      className={className}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      aria-hidden="true"
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M4 20h16M7 16v-4m5 4V8m5 8V5"
-      />
-    </svg>
-  );
-}
-
-export function WandIcon({ className = 'w-4 h-4' }: StudioIconProps) {
-  return (
-    <svg
-      className={className}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      aria-hidden="true"
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M15 4V2m0 14v-2M8 9h2m10 0h2M17.8 11.8L19 13M17.8 6.2L19 5M3 21l9-9M12.2 6.2L11 5"
-      />
-    </svg>
-  );
-}
-
 export function DownloadIcon({ className = 'w-4 h-4' }: StudioIconProps) {
   return (
     <svg
@@ -922,25 +822,6 @@ export function UserIcon({ className = 'w-4 h-4' }: StudioIconProps) {
         strokeLinecap="round"
         strokeLinejoin="round"
         d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
-      />
-    </svg>
-  );
-}
-
-export function SunIcon({ className = 'w-4 h-4' }: StudioIconProps) {
-  return (
-    <svg
-      className={className}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      aria-hidden="true"
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"
       />
     </svg>
   );

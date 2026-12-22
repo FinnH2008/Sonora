@@ -44,11 +44,7 @@ describe('Bewegungssystem', () => {
       css.indexOf('@media (prefers-reduced-motion: reduce)'),
     );
     expect(reduce).toContain('--sn-duration-slow: 0ms');
-    for (const selector of [
-      '.sn-icon-btn:active',
-      '.sn-filter-pill:active',
-      '.sn-cover-card:active',
-    ]) {
+    for (const selector of ['.sn-icon-btn:active', '.sn-filter-pill:active']) {
       expect(reduce).toContain(selector);
     }
     // Druckgefühl nur, wenn Bewegung erlaubt ist.
@@ -140,9 +136,8 @@ describe('Bewegungssystem', () => {
     }
   });
 
-  it('staggers list rows and cards only for the first screenful', () => {
+  it('staggers list rows only for the first screenful', () => {
     expect(css).toContain('.sn-list-reveal > li:nth-child(n + 17)');
-    expect(css).toContain('.sn-card-enter:nth-child(n + 13)');
     expect(readSource('../design-system/components.tsx')).toContain(
       'className="sn-list-reveal space-y-0.5"',
     );

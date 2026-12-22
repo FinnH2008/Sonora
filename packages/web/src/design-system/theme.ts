@@ -115,15 +115,6 @@ export function clampSliderValue(
   return Math.min(Math.max(value, min), max);
 }
 
-export function stepSliderValue(
-  current: number,
-  delta: number,
-  min: number,
-  max: number,
-): number {
-  return clampSliderValue(current + delta, min, max);
-}
-
 const ARTWORK_TINTS: readonly ArtworkTintId[] = [
   'amber',
   'cobalt',

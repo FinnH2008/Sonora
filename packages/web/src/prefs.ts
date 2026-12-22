@@ -29,7 +29,6 @@ export interface UiPrefs {
   theme: 'dark' | 'light';
   accentColor: AccentColorId;
   logoVariant: LogoVariant;
-  isSidebarCollapsed: boolean;
   adaptiveDeviceUi: boolean;
   deviceTheme: DeviceThemePreference;
   swipeRightAction: TrackSwipeAction;
@@ -47,7 +46,6 @@ export const DEFAULT_UI_PREFS: UiPrefs = {
   theme: 'dark',
   accentColor: 'ember',
   logoVariant: 'rille',
-  isSidebarCollapsed: false,
   adaptiveDeviceUi: false,
   deviceTheme: 'auto',
   swipeRightAction: 'queue_next',
@@ -170,7 +168,6 @@ export function parseUiPrefs(record: Record<string, unknown>): UiPrefs {
     theme,
     accentColor,
     logoVariant,
-    isSidebarCollapsed,
     adaptiveDeviceUi,
     deviceTheme,
     swipeRightAction,
@@ -185,10 +182,6 @@ export function parseUiPrefs(record: Record<string, unknown>): UiPrefs {
     logoVariant: isLogoVariant(logoVariant)
       ? logoVariant
       : DEFAULT_UI_PREFS.logoVariant,
-    isSidebarCollapsed:
-      typeof isSidebarCollapsed === 'boolean'
-        ? isSidebarCollapsed
-        : DEFAULT_UI_PREFS.isSidebarCollapsed,
     adaptiveDeviceUi:
       typeof adaptiveDeviceUi === 'boolean'
         ? adaptiveDeviceUi

@@ -37,7 +37,7 @@ Kontrast jeweils gegen `--sn-bg-canvas` des Themes (WCAG 2.x). Die Werte sind zu
 Regeln:
 
 - Komponenten verwenden die Tokens, nie fest verdrahtete Farben. Für ältere Klassen (`text-white`, `bg-white/[x]`, `text-studio-*`) dreht der helle Modus die Tailwind-Variablen um, damit sie lesbar bleiben.
-- Die Akzent-Aliase (`--color-brand`, `--sn-accent-primary`, `--sn-focus-ring`) werden pro Theme-Bereich neu deklariert (`:root, [data-theme] { … }`), sonst würde der helle Bereich den dunklen Akzent erben.
+- Die Akzent-Aliase (`--color-brand`, `--sn-focus-ring`) werden pro Theme-Bereich neu deklariert (`:root, [data-theme] { … }`), sonst würde der helle Bereich den dunklen Akzent erben.
 - Eine gewählte Akzentfarbe wird über `--sn-user-accent*` gesetzt (`design-system/accent.ts`). `ensureAccentContrast` hebt sie bei Bedarf auf ≥ 4,5 : 1 an; Schrift auf Akzentflächen ist je nach Helligkeit dunkel oder weiß.
 
 ---
@@ -68,7 +68,7 @@ Der App-Rahmen liegt in `packages/web/src/studio/` und ist auf allen Bildschirmg
 
 ## 5. Bausteine
 
-`design-system/components.tsx` enthält die wiederverwendbaren Elemente: `Button`, `IconButton`, `Input`, `Select`, `Switch`, `SegmentedControl`, `Slider`, `Tabs` (Unterstrich-Tabs), `Disclosure`, `Sheet` (unten auf Mobil, zentriert ab 640 px), `ConfirmDialog`, `SectionHeader`, `TrackRow`, `TrackListHeader`, `StatusBadge`, `HiResBadge`, `SettingsGroup`/`SettingsRow`, `FormAlert`, `EmptyState`, `ErrorState`, Skelette und `ToastProvider`.
+`design-system/components.tsx` enthält die wiederverwendbaren Elemente: `Button`, `IconButton`, `Input`, `Select`, `Switch`, `SegmentedControl`, `Slider`, `Tabs` (Unterstrich-Tabs), `Disclosure`, `Sheet` (unten auf Mobil, zentriert ab 640 px), `ConfirmDialog`, `SectionHeader`, `TrackRow`, `HiResBadge`, `SettingsGroup`/`SettingsRow`, `FormAlert`, `EmptyState`, `ErrorState`, Skelette und `ToastProvider`.
 
 - **Filter-Chips** (`.sn-filter-pill`): aktiv = invertiert (Textfarbe als Fläche), nicht in Akzentfarbe.
 - **Ersatz-Cover** (`Cover` ohne Bild): ruhiges Farbfeld aus acht gedeckten Tönen (`FALLBACK_COVER_COLORS`, per Titel-Hash gewählt), kleines Rillen-Motiv und bis zu zwei Initialen unten links (`computeCoverInitials`). Kein Zufall, keine Verläufe, kein doppelter Titeltext.
@@ -138,7 +138,7 @@ Eigenes Bewegungssystem ohne zusätzliche Abhängigkeit (`motion/react` war bere
 | Token                                  | Wert                                         | Einsatz                                 |
 | -------------------------------------- | -------------------------------------------- | --------------------------------------- |
 | `--sn-ease-out` / `MOTION.easeOut`     | `cubic-bezier(0.22, 1, 0.36, 1)`             | Eintritte, Karten, Listen               |
-| `--sn-ease-in` / `MOTION.easeIn`       | `cubic-bezier(0.5, 0, 0.75, 0)`              | Austritte                               |
+| `MOTION.easeIn`                        | `cubic-bezier(0.5, 0, 0.75, 0)`              | Austritte                               |
 | `--sn-ease-glide` / `MOTION.easeGlide` | `cubic-bezier(0.16, 1, 0.3, 1)`              | Seitenwechsel, Cover-Flug, Bottom-Sheet |
 | `--sn-ease-spring`                     | `linear(…)`-Feder mit leichtem Überschwingen | Dialoge, Menüs, Toasts, Druckgefühl     |
 | `--sn-duration-fast/normal/slow`       | 140 / 220 / 360 ms                           |                                         |

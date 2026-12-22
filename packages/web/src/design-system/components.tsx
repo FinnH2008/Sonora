@@ -566,22 +566,6 @@ export function isTrackHiRes(input: TrackQualityInput): boolean {
   return isLosslessCodec;
 }
 
-export function formatTrackHiResBadge(input: TrackQualityInput): string {
-  const codecUpper = (input.codec ?? 'WAV').trim().toUpperCase();
-  if (!isTrackHiRes(input)) {
-    return codecUpper;
-  }
-  if (
-    input.sampleRateHz !== null &&
-    input.sampleRateHz !== undefined &&
-    input.sampleRateHz >= 44100
-  ) {
-    const khz = Math.round(input.sampleRateHz / 100) / 10;
-    return `HI-RES · ${String(khz)} kHz`;
-  }
-  return `HI-RES · ${codecUpper}`;
-}
-
 export function HiResBadge({
   active = false,
   label = 'Hi-Res',
@@ -1751,37 +1735,6 @@ export function Disclosure({
   );
 }
 
-export function TrackListHeader({
-  showAlbumColumn = true,
-  showCoverSpacer = true,
-  className = '',
-}: {
-  showAlbumColumn?: boolean;
-  showCoverSpacer?: boolean;
-  className?: string;
-}) {
-  return (
-    <div
-      aria-hidden="true"
-      className={`hidden md:flex items-center justify-between gap-3 px-3 py-2 border-b border-[var(--sn-border-subtle)] text-xs font-medium text-studio-muted ${className}`.trim()}
-    >
-      <div className="flex items-center gap-3 min-w-0 flex-1">
-        <span className="w-6 text-center shrink-0">#</span>
-        {showCoverSpacer ? <span className="w-10 shrink-0" /> : null}
-        <span className="min-w-0 flex-1 truncate">Titel</span>
-        {showAlbumColumn ? (
-          <span className="hidden lg:block w-48 xl:w-64 shrink-0 truncate">
-            Album
-          </span>
-        ) : null}
-      </div>
-      <div className="flex items-center gap-3 shrink-0 pr-1">
-        <span>Dauer</span>
-      </div>
-    </div>
-  );
-}
-
 export function Switch({
   checked,
   onChange,
@@ -2038,44 +1991,6 @@ export function SegmentedControl<T extends string>({
   );
 }
 
-export type StatusBadgeTone =
-  'neutral' | 'accent' | 'success' | 'warning' | 'danger' | 'hires';
-
-const STATUS_BADGE_TONE_CLASSES: Record<StatusBadgeTone, string> = {
-  neutral: 'sn-badge-neutral',
-  accent: 'sn-badge-accent',
-  success: 'sn-badge-success',
-  warning: 'sn-badge-warning',
-  danger: 'sn-badge-danger',
-  hires: 'sn-badge-neutral',
-};
-
-export function StatusBadge({
-  tone = 'neutral',
-  dot = false,
-  children,
-  className = '',
-}: {
-  tone?: StatusBadgeTone;
-  dot?: boolean;
-  children: ReactNode;
-  className?: string;
-}) {
-  return (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold leading-4 ${STATUS_BADGE_TONE_CLASSES[tone]} ${className}`.trim()}
-    >
-      {dot ? (
-        <span
-          aria-hidden="true"
-          className="w-1.5 h-1.5 rounded-full bg-current shrink-0"
-        />
-      ) : null}
-      {children}
-    </span>
-  );
-}
-
 export function SettingsGroup({
   title,
   description,
@@ -2208,57 +2123,6 @@ export function FormAlert({
     >
       {title ? <p className="font-semibold mb-0.5">{title}</p> : null}
       <p className="font-medium">{message}</p>
-    </div>
-  );
-}
-
-export function CoverCardSkeleton({
-  count = 6,
-  round = false,
-  className = '',
-}: {
-  count?: number;
-  round?: boolean;
-  className?: string;
-}) {
-  return (
-    <div
-      aria-hidden="true"
-      className={`grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 ${className}`.trim()}
-    >
-      {Array.from({ length: count }, (_, idx) => (
-        <div key={idx} className="space-y-2.5">
-          <Skeleton
-            className={`aspect-square w-full ${
-              round ? 'rounded-full' : 'rounded-xl'
-            }`}
-          />
-          <Skeleton className="h-3.5 w-4/5 rounded-md" />
-          <Skeleton className="h-3 w-3/5 rounded-md" />
-        </div>
-      ))}
-    </div>
-  );
-}
-
-export function HeroSkeleton({ className = '' }: { className?: string }) {
-  return (
-    <div
-      aria-hidden="true"
-      className={`rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] p-5 sm:p-7 ${className}`.trim()}
-    >
-      <div className="flex flex-col sm:flex-row sm:items-end gap-5 sm:gap-7">
-        <Skeleton className="w-40 h-40 sm:w-48 sm:h-48 rounded-xl shrink-0" />
-        <div className="flex-1 space-y-3 min-w-0">
-          <Skeleton className="h-3 w-24 rounded-full" />
-          <Skeleton className="h-8 w-3/4 max-w-md rounded-xl" />
-          <Skeleton className="h-4 w-2/3 max-w-lg rounded-lg" />
-          <div className="flex gap-2.5 pt-2">
-            <Skeleton className="h-10 w-32 rounded-xl" />
-            <Skeleton className="h-10 w-28 rounded-xl" />
-          </div>
-        </div>
-      </div>
     </div>
   );
 }

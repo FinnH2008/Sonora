@@ -55,7 +55,7 @@ Ratios against `--sn-bg-canvas` of the respective theme; mirrored in `design-sys
 
 ## 4. Brand & Foreground Tokens
 
-The brand colour and text hierarchy live cleanly in CSS tokens (`packages/web/src/index.css`): `brand`, `brand-hover`, `brand-light`, `brand-strong`, `brand-soft`, `brand-border`, alongside semantic surface/text tokens (`--sn-text-primary`, `--sn-text-secondary`, `--sn-text-muted`, `--sn-border-subtle`, `--sn-border-strong`). Views should use `var(--sn-text-primary)` (never hard-coded `text-white` outside guaranteed dark surfaces) so both Dark Mode and Light Mode preserve full contrast. The accent aliases (`--color-brand`, `--sn-accent-primary`, `--sn-focus-ring`) are re-declared in every `[data-theme]` scope.
+The brand colour and text hierarchy live cleanly in CSS tokens (`packages/web/src/index.css`): `brand`, `brand-hover`, `brand-light`, `brand-strong`, `brand-soft`, `brand-border`, alongside semantic surface/text tokens (`--sn-text-primary`, `--sn-text-secondary`, `--sn-text-muted`, `--sn-border-subtle`, `--sn-border-strong`). Views should use `var(--sn-text-primary)` (never hard-coded `text-white` outside guaranteed dark surfaces) so both Dark Mode and Light Mode preserve full contrast. The accent aliases (`--color-brand`, `--sn-focus-ring`) are re-declared in every `[data-theme]` scope.
 
 ## 5. State Components
 

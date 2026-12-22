@@ -16,7 +16,6 @@ import {
   formatDurationAccessible,
   formatDurationSeconds,
   resolveArtworkTintFromString,
-  stepSliderValue,
 } from '../design-system/theme.js';
 import {
   advanceQueueTrack,
@@ -100,8 +99,6 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(clampSliderValue(50, 0, 100)).toBe(50);
     expect(clampSliderValue(-10, 0, 100)).toBe(0);
     expect(clampSliderValue(150, 0, 100)).toBe(100);
-    expect(stepSliderValue(95, 15, 0, 100)).toBe(100);
-    expect(stepSliderValue(10, -15, 0, 100)).toBe(0);
   });
 
   it('enforces WCAG AA >= 4.5:1 contrast floor for all text tokens in dark and light themes', () => {
@@ -213,18 +210,11 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(matrix[3]?.[3]).toBe(true);
   });
 
-  it('accurately detects Hi-Res and Lossless track quality and formats badges', async () => {
-    const { isTrackHiRes, formatTrackHiResBadge } =
-      await import('../design-system/components.js');
+  it('accurately detects Hi-Res and Lossless track quality', async () => {
+    const { isTrackHiRes } = await import('../design-system/components.js');
     expect(isTrackHiRes({ codec: 'flac', sampleRateHz: 96000 })).toBe(true);
     expect(isTrackHiRes({ codec: 'wav', sampleRateHz: 48000 })).toBe(true);
     expect(isTrackHiRes({ codec: 'mp3', bitrateKbps: 320 })).toBe(false);
-    expect(formatTrackHiResBadge({ codec: 'flac', sampleRateHz: 96000 })).toBe(
-      'HI-RES · 96 kHz',
-    );
-    expect(formatTrackHiResBadge({ codec: 'mp3', bitrateKbps: 320 })).toBe(
-      'MP3',
-    );
   });
 
   it('resolves contextual breadcrumbs and manages navigation history stack', async () => {
@@ -1431,7 +1421,6 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(css).toContain('appearance: none');
     expect(css).toContain('min-height: 2.75rem');
     expect(css).toContain('transform: none !important');
-    expect(css).toContain('--sn-z-toast');
     expect(css).toContain('.sn-dialog-surface');
     expect(css).toContain('.sn-settings-group');
 
@@ -1450,16 +1439,12 @@ describe('@sonora/web api client, design system & playback engine', () => {
     const { createElement } = await import('react');
     const { renderToStaticMarkup } = await import('react-dom/server');
     const {
-      CoverCardSkeleton,
       FormAlert,
-      HeroSkeleton,
       SegmentedControl,
       Select,
       SettingsGroup,
       SettingsRow,
-      StatusBadge,
       Switch,
-      TrackListHeader,
       TrackRow,
     } = await import('../design-system/components.js');
 
@@ -1504,16 +1489,6 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(segHtml).toContain('role="radio"');
     expect(segHtml).toContain('aria-checked="true"');
 
-    const badgeHtml = renderToStaticMarkup(
-      createElement(StatusBadge, {
-        tone: 'success',
-        dot: true,
-        children: 'Verbunden',
-      }),
-    );
-    expect(badgeHtml).toContain('sn-badge-success');
-    expect(badgeHtml).toContain('Verbunden');
-
     const settingsHtml = renderToStaticMarkup(
       createElement(SettingsGroup, {
         title: 'Wiedergabe',
@@ -1535,22 +1510,6 @@ describe('@sonora/web api client, design system & playback engine', () => {
     );
     expect(alertHtml).toContain('role="alert"');
     expect(alertHtml).toContain('sn-badge-danger');
-
-    const listHeaderHtml = renderToStaticMarkup(
-      createElement(TrackListHeader, { showAlbumColumn: true }),
-    );
-    expect(listHeaderHtml).toContain('Titel');
-    expect(listHeaderHtml).toContain('Dauer');
-
-    const skeletonHtml = renderToStaticMarkup(
-      createElement(
-        'div',
-        null,
-        createElement(CoverCardSkeleton, { count: 2 }),
-        createElement(HeroSkeleton, null),
-      ),
-    );
-    expect(skeletonHtml).toContain('sn-skeleton');
 
     const albumRowHtml = renderToStaticMarkup(
       createElement(TrackRow, {
@@ -1638,7 +1597,6 @@ describe('@sonora/web api client, design system & playback engine', () => {
     const motion = css.slice(css.indexOf('6. Bewegung'));
     expect(motion).toContain('@media (prefers-reduced-motion: no-preference)');
     expect(motion).toContain('@keyframes eq-play');
-    expect(motion).toContain('@keyframes sn-fade-in');
     // Decorative motion of the previous design is gone.
     for (const removed of [
       'sn-rise',
@@ -1751,7 +1709,6 @@ describe('@sonora/web api client, design system & playback engine', () => {
 
     const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
     expect(css).toContain('.sn-heart-burst');
-    expect(css).toContain('.sn-mini-enter');
     expect(css).toContain('.eq-bar-4');
   });
 
@@ -1799,7 +1756,6 @@ describe('@sonora/web api client, design system & playback engine', () => {
 
     const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
     expect(css).toContain(".sn-tab[aria-selected='true']");
-    expect(css).toContain('.sn-card-lift');
     expect(css).not.toContain('sn-tab-lens');
 
     expect(css).toContain(

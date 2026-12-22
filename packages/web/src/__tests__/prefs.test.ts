@@ -98,15 +98,14 @@ describe('crossfade preferences', () => {
 });
 
 describe('ui preferences', () => {
-  it('defaults to dark theme, expanded sidebar, opt-in adaptiveDeviceUi=false, and default swipe actions', () => {
+  it('defaults to dark theme, opt-in adaptiveDeviceUi=false, and default swipe actions', () => {
     expect(loadUiPrefs(createMemoryStorage())).toEqual(DEFAULT_UI_PREFS);
   });
 
-  it('persists theme, sidebar, adaptiveDeviceUi, deviceTheme, accent, and custom swipe shortcuts independently', () => {
+  it('persists theme, adaptiveDeviceUi, deviceTheme, accent, and custom swipe shortcuts independently', () => {
     const storage = createMemoryStorage();
     saveUiPrefs({ theme: 'light' }, storage);
     saveUiPrefs({ accentColor: 'amber', logoVariant: 'pegel' }, storage);
-    saveUiPrefs({ isSidebarCollapsed: true }, storage);
     saveUiPrefs({ adaptiveDeviceUi: true }, storage);
     saveUiPrefs({ deviceTheme: 'kugel' }, storage);
     saveUiPrefs(
@@ -117,7 +116,6 @@ describe('ui preferences', () => {
       theme: 'light',
       accentColor: 'amber',
       logoVariant: 'pegel',
-      isSidebarCollapsed: true,
       adaptiveDeviceUi: true,
       deviceTheme: 'kugel',
       swipeRightAction: 'queue_end',
