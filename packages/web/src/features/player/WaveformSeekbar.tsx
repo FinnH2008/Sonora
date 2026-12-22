@@ -165,16 +165,25 @@ export function WaveformSeekbar({
               binNorm <= hoverNorm &&
               binNorm > progressRatio;
             const heightPct = Math.round(22 + amp * 78);
+            const headDistance = Math.abs(
+              idx + 0.5 - progressRatio * bins.length,
+            );
             return (
               <span
                 key={idx}
-                style={{ height: `${String(heightPct)}%` }}
-                className={`flex-1 rounded-full transition-colors duration-150 ${
+                style={{
+                  height: `${String(heightPct)}%`,
+                  transform:
+                    headDistance < 4
+                      ? `scaleY(calc(1 + var(--st-level, 0) * ${String((4 - headDistance) * 0.22)}))`
+                      : undefined,
+                }}
+                className={`flex-1 rounded-full transition-[background-color,transform] duration-150 ${
                   isPlayed
-                    ? 'bg-brand'
+                    ? 'bg-[var(--st-wave-played,var(--sn-accent))]'
                     : isHovered
-                      ? 'bg-brand/45'
-                      : 'bg-[var(--sn-border-strong)]'
+                      ? 'bg-[var(--st-wave-hover,var(--sn-accent-border))]'
+                      : 'bg-[var(--st-wave-rest,var(--sn-border-strong))]'
                 }`}
               />
             );
@@ -183,7 +192,7 @@ export function WaveformSeekbar({
       ) : (
         <div aria-hidden="true" className="pointer-events-none relative w-full">
           <div
-            className={`relative w-full overflow-hidden rounded-full bg-[var(--sn-border-strong)] ${
+            className={`relative w-full overflow-hidden rounded-full bg-[var(--st-wave-rest,var(--sn-border-strong))] ${
               compact
                 ? 'h-1.5 group-hover:h-2 transition-all'
                 : 'h-2 group-hover:h-2.5 transition-all'
@@ -194,14 +203,14 @@ export function WaveformSeekbar({
                 style={{
                   width: `${String(Math.round(hoverNorm * 1000) / 10)}%`,
                 }}
-                className="absolute inset-y-0 left-0 bg-brand/30"
+                className="absolute inset-y-0 left-0 bg-[var(--st-wave-hover,var(--sn-accent-border))]"
               />
             ) : null}
             <div
               style={{
                 width: `${String(Math.round(progressRatio * 1000) / 10)}%`,
               }}
-              className="absolute inset-y-0 left-0 rounded-full bg-brand transition-[width] duration-100"
+              className="absolute inset-y-0 left-0 rounded-full bg-[var(--st-wave-played,var(--sn-accent))] transition-[width] duration-100"
             />
           </div>
           <span

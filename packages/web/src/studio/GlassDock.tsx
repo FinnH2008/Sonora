@@ -4,10 +4,29 @@ import {
   type PanInfo,
   useReducedMotion,
 } from 'motion/react';
-import { type ReactNode, useState } from 'react';
+import {
+  type CSSProperties,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { sonoraApi } from '../client.js';
+import {
+  DOCK_COVER_FLIGHT,
+  landCoverFlight,
+  launchCoverFlight,
+  PLAYER_COVER_FLIGHT,
+} from '../components/CoverFlight.js';
 import { usePlayer, usePlayerTime } from '../player/PlayerContext.js';
-import { NextIcon, PauseIcon, PlayIcon, RadioIcon, StopIcon } from './icons.js';
+import {
+  NextIcon,
+  PauseIcon,
+  PlayIcon,
+  RadioIcon,
+  StopIcon,
+  VolumeIcon,
+} from './icons.js';
 import { LAYOUT_ID, SPRING } from './motion.js';
 
 export interface DockTab {
@@ -51,9 +70,17 @@ function DockProgress({ tint }: { tint: string }) {
 }
 
 /** Cover mit ruhigem Ersatz (Initiale auf Verlauf), wenn keins existiert. */
-function DockCover({ trackId, title }: { trackId: string; title: string }) {
+function DockCover({
+  trackId,
+  title,
+  hasCover,
+}: {
+  trackId: string;
+  title: string;
+  hasCover: boolean;
+}) {
   const [failedId, setFailedId] = useState<string | null>(null);
-  if (failedId === trackId) {
+  if (!hasCover || failedId === trackId) {
     return (
       <span
         className="st-display flex h-full w-full items-center justify-center text-[17px] font-semibold text-[var(--st-text)]"
@@ -68,7 +95,7 @@ function DockCover({ trackId, title }: { trackId: string; title: string }) {
   }
   return (
     <img
-      src={sonoraApi.getCoverUrl(trackId, '128')}
+      src={sonoraApi.getCoverUrl(trackId, '256')}
       alt=""
       className="h-full w-full object-cover"
       draggable={false}
@@ -76,6 +103,40 @@ function DockCover({ trackId, title }: { trackId: string; title: string }) {
         setFailedId(trackId);
       }}
     />
+  );
+}
+
+/** Lautstärke auf breiten Bildschirmen, auch während Radio läuft. */
+function DockVolume() {
+  const { volumePercent, isMuted, setVolumePercent, toggleMute } = usePlayer();
+  const shown = isMuted ? 0 : volumePercent;
+  return (
+    <div className="hidden items-center gap-1 text-[var(--st-text-2)] md:flex">
+      <button
+        type="button"
+        onClick={toggleMute}
+        aria-label={isMuted ? 'Ton einschalten' : 'Stummschalten'}
+        aria-pressed={isMuted}
+        className="flex h-10 w-10 items-center justify-center rounded-full"
+      >
+        <VolumeIcon size={18} level={shown} />
+      </button>
+      <input
+        type="range"
+        aria-label="Lautstärke"
+        min={0}
+        max={100}
+        value={shown}
+        onChange={(event) => {
+          setVolumePercent(Number(event.target.value));
+        }}
+        onPointerDownCapture={(event) => {
+          event.stopPropagation();
+        }}
+        className="sn-slider st-slider w-24"
+        style={{ '--sn-slider-pct': `${String(shown)}%` } as CSSProperties}
+      />
+    </div>
   );
 }
 
@@ -92,12 +153,25 @@ export function GlassDock({ tabs, worldTint }: GlassDockProps) {
   const item = player.currentItem;
   const station = player.activeRadioStation;
   const hasNowPlaying = Boolean(item ?? station);
+  const coverRef = useRef<HTMLDivElement | null>(null);
+
+  // Schließt der Player, landet sein Cover wieder in der Leiste.
+  const isSheetOpen = player.isPlayerSheetOpen;
+  useEffect(() => {
+    if (isSheetOpen) return undefined;
+    return landCoverFlight(DOCK_COVER_FLIGHT, coverRef.current);
+  }, [isSheetOpen]);
+
+  const openPlayer = () => {
+    launchCoverFlight(PLAYER_COVER_FLIGHT, coverRef.current);
+    player.setPlayerSheetOpen(true);
+  };
 
   const handleDragEnd = (_: unknown, info: PanInfo) => {
     setSwipeHint(null);
     if (station) return;
     if (info.offset.y < -SWIPE_THRESHOLD && Math.abs(info.offset.x) < 60) {
-      player.setPlayerSheetOpen(true);
+      openPlayer();
       return;
     }
     if (info.offset.x < -SWIPE_THRESHOLD) player.nextTrack();
@@ -107,6 +181,7 @@ export function GlassDock({ tabs, worldTint }: GlassDockProps) {
   return (
     <motion.div
       layout
+      data-studio-dock="true"
       transition={SPRING.soft}
       className="st-glass fixed inset-x-0 z-[var(--sn-z-tabbar)] mx-auto w-[calc(100%-20px)] max-w-[640px] overflow-hidden"
       style={{
@@ -141,7 +216,7 @@ export function GlassDock({ tabs, worldTint }: GlassDockProps) {
               <button
                 type="button"
                 onClick={() => {
-                  if (!station) player.setPlayerSheetOpen(true);
+                  if (!station) openPlayer();
                 }}
                 aria-label={
                   station
@@ -150,8 +225,9 @@ export function GlassDock({ tabs, worldTint }: GlassDockProps) {
                 }
                 className="flex min-w-0 flex-1 items-center gap-3 text-left"
               >
-                <motion.div
-                  layoutId={LAYOUT_ID.nowPlayingCover}
+                <div
+                  ref={coverRef}
+                  data-flight="true"
                   className="relative h-10 w-10 shrink-0 overflow-hidden rounded-lg bg-[var(--st-raised)]"
                 >
                   <span
@@ -169,10 +245,11 @@ export function GlassDock({ tabs, worldTint }: GlassDockProps) {
                       <DockCover
                         trackId={item.track.id}
                         title={item.track.title}
+                        hasCover={Boolean(item.track.coverArtPath)}
                       />
                     ) : null}
                   </span>
-                </motion.div>
+                </div>
                 <div className="relative min-w-0 flex-1 overflow-hidden">
                   <AnimatePresence mode="popLayout" initial={false}>
                     <motion.div
@@ -213,6 +290,7 @@ export function GlassDock({ tabs, worldTint }: GlassDockProps) {
                 ) : null}
               </AnimatePresence>
 
+              <DockVolume />
               <motion.button
                 type="button"
                 whileTap={{ scale: 0.86 }}

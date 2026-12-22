@@ -35,7 +35,6 @@ import {
   getFallbackCoverPalette,
 } from '../features/player/cover-colors.js';
 import { FullscreenPlayer } from '../features/player/FullscreenPlayer.js';
-import { MiniPlayer } from '../features/player/MiniPlayer.js';
 import { SignalPathPopover } from '../features/player/SignalPathPopover.js';
 import {
   type EqPresetCategory,
@@ -242,8 +241,6 @@ export interface PlayerProviderProps {
   onOpenAlbum?: (albumId: string) => void;
   /** Opens the artist page (artist link in the player); the player sheet closes first. */
   onOpenArtist?: (artistId: string) => void;
-  /** Blendet den alten Mini-Player aus, wenn die Studio-Leiste ihn ersetzt. */
-  hideMiniPlayer?: boolean;
 }
 
 /** 80 steps × 100 ms: the tempo match returns to normal speed over ~8 s. */
@@ -256,7 +253,6 @@ export function PlayerProvider({
   onHistoryRecorded,
   onOpenAlbum,
   onOpenArtist,
-  hideMiniPlayer = false,
 }: PlayerProviderProps) {
   const { pushToast } = useToast();
   const deck0Ref = useRef<HTMLAudioElement | null>(null);
@@ -3288,12 +3284,6 @@ export function PlayerProvider({
     ? (customPresets.find((c) => c.id === activeCustomPresetId)?.name ?? null)
     : null;
 
-  const handleOpenFullscreen = useCallback(() => {
-    setPlayerSheetOpen(true);
-  }, []);
-  const handleOpenSignalPath = useCallback(() => {
-    setSignalPathOpen(true);
-  }, []);
   const handleOpenAlbum = useMemo(
     () =>
       onOpenAlbum
@@ -3322,41 +3312,6 @@ export function PlayerProvider({
         {renderDeckElement(1)}
 
         {children}
-
-        {hideMiniPlayer ? null : (
-          <MiniPlayer
-            currentItem={currentItem}
-            activeRadioStation={activeRadioStation}
-            queue={queue}
-            isPlaying={isPlaying}
-            positionSec={positionSec}
-            durationSec={durationSec}
-            volumePercent={volumePercent}
-            isMuted={isMuted}
-            streamFormat={streamFormat}
-            isCurrentStarred={isCurrentStarred}
-            activePresetId={activePreset.presetId}
-            activeCustomPresetName={activeCustomPresetName}
-            isEffectBypassed={isEffectBypassed}
-            sleepTimerMode={sleepTimerMode}
-            sleepTimerRemainingSec={sleepTimerRemainingSec}
-            onOpenFullscreen={handleOpenFullscreen}
-            onOpenFullscreenAtTab={openFullscreenAtTab}
-            onOpenSignalPath={handleOpenSignalPath}
-            onOpenAlbum={handleOpenAlbum}
-            onOpenArtist={handleOpenArtist}
-            onToggleFavoriteTrack={onToggleFavoriteTrack}
-            onTogglePlayPause={togglePlayPause}
-            onStopRadio={stopRadio}
-            onNextTrack={nextTrack}
-            onPrevTrack={prevTrack}
-            onToggleShuffle={toggleShuffle}
-            onCycleRepeat={cycleRepeat}
-            onSeekToSeconds={seekToSeconds}
-            onSetVolumePercent={setVolumePercent}
-            onToggleMute={toggleMute}
-          />
-        )}
 
         <AnimatePresence>
           {isPlayerSheetOpen && currentItem && !activeRadioStation ? (

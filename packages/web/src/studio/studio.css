@@ -135,6 +135,17 @@ html {
   );
 }
 
+/* Neutraler Regler (Lautstärke): hell statt Akzentfarbe */
+.st-slider {
+  --sn-accent: var(--st-text);
+  --sn-border-strong: color-mix(in srgb, var(--st-text) 22%, transparent);
+}
+
+.st-focus:focus-visible {
+  outline: 2px solid var(--st-accent);
+  outline-offset: 2px;
+}
+
 @keyframes st-drift-a {
   0%,
   100% {

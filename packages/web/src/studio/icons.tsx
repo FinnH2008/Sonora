@@ -173,3 +173,65 @@ export const SparkIcon = (p: IconProps) => (
     <path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6" />
   </StrokeIcon>
 );
+export const PreviousIcon = (p: IconProps) => (
+  <FillIcon {...p}>
+    <path d="M20 6.3v11.4c0 .6-.6.9-1.1.6l-8-5.7a.7.7 0 0 1 0-1.2l8-5.7c.5-.3 1.1 0 1.1.6zM12 6.3v11.4c0 .6-.6.9-1.1.6l-8-5.7a.7.7 0 0 1 0-1.2l8-5.7c.5-.3 1.1 0 1.1.6z" />
+  </FillIcon>
+);
+export const ChevronDownIcon = (p: IconProps) => (
+  <StrokeIcon strokeWidth={2.2} {...p}>
+    <path d="m5 9 7 7 7-7" />
+  </StrokeIcon>
+);
+export const LyricsIcon = (p: IconProps) => (
+  <StrokeIcon {...p}>
+    <path d="M5 5h14v10H9l-4 4z" />
+    <path d="M9 9h6M9 12h4" />
+  </StrokeIcon>
+);
+export const SoundIcon = (p: IconProps) => (
+  <StrokeIcon {...p}>
+    <path d="M6 4v7.8M6 16.2V20M12 4v1.8M12 10.2V20M18 4v5.8M18 14.2V20" />
+    <circle cx="6" cy="14" r="2.2" />
+    <circle cx="12" cy="8" r="2.2" />
+    <circle cx="18" cy="12" r="2.2" />
+  </StrokeIcon>
+);
+export const QueueIcon = (p: IconProps) => (
+  <StrokeIcon {...p}>
+    <path d="M8 6h12M8 12h12M8 18h12" />
+    <path d="M4 6h.01M4 12h.01M4 18h.01" strokeWidth={2.6} />
+  </StrokeIcon>
+);
+export const ShuffleIcon = (p: IconProps) => (
+  <StrokeIcon {...p}>
+    <path d="M4 7h3.5c4.5 0 4.5 10 9 10H20M4 17h3.5c1.6 0 2.6-1.2 3.4-2.8M13.1 9.8C13.9 8.2 14.9 7 16.5 7H20M17.5 4.5 20 7l-2.5 2.500M17.5 14.5 20 17l-2.5 2.5" />
+  </StrokeIcon>
+);
+export const RepeatIcon = (p: IconProps) => (
+  <StrokeIcon {...p}>
+    <path d="M5 11V9.500A2.5 2.5 0 0 1 7.5 7H19M16.5 4.5 19 7l-2.5 2.500M19 13v1.500a2.5 2.5 0 0 1-2.5 2.500H5M7.5 14.5 5 17l2.5 2.5" />
+  </StrokeIcon>
+);
+export const DiscIcon = (p: IconProps) => (
+  <StrokeIcon {...p}>
+    <circle cx="12" cy="12" r="8.5" />
+    <circle cx="12" cy="12" r="2.2" />
+  </StrokeIcon>
+);
+export const VolumeIcon = ({
+  level = 100,
+  ...p
+}: IconProps & { level?: number }) => (
+  <StrokeIcon {...p}>
+    <path d="M4 9.500h3l4.5-3.700v12.400L7 14.500H4z" fill="currentColor" />
+    {level <= 0 ? (
+      <path d="m16 9.5 5 5M21 9.500l-5 5" />
+    ) : (
+      <>
+        <path d="M15 9.300a4 4 0 0 1 0 5.4" />
+        {level > 50 ? <path d="M17.7 6.700a7.7 7.7 0 0 1 0 10.6" /> : null}
+      </>
+    )}
+  </StrokeIcon>
+);

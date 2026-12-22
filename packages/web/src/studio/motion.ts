@@ -35,8 +35,8 @@ export const EASE = {
 };
 
 export const LAYOUT_ID = {
-  nowPlayingCover: 'st-now-playing-cover',
-  nowPlayingSurface: 'st-now-playing-surface',
+  playerCover: 'st-player-cover',
+  playerTab: 'st-player-tab',
   tabIndicator: 'st-tab-indicator',
   segmentIndicator: 'st-segment-indicator',
 } as const;

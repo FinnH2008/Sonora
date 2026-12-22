@@ -631,7 +631,6 @@ function AuthenticatedStudioApp({
   return (
     <UpnpCastProvider enabled={true}>
       <PlayerProvider
-        hideMiniPlayer
         favoriteTrackIds={favoriteTrackIds}
         onToggleFavoriteTrack={(trackId) => {
           void handleToggleFavorite('track', trackId);

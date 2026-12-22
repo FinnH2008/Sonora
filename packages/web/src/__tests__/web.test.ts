@@ -1145,11 +1145,10 @@ describe('@sonora/web api client, design system & playback engine', () => {
     }
   });
 
-  it('keeps mobile TrackRow, MiniPlayer, and the Mehr sheet admin navigation accessible and uncluttered', async () => {
+  it('keeps mobile TrackRow and the Mehr sheet admin navigation accessible and uncluttered', async () => {
     const { createElement } = await import('react');
     const { renderToStaticMarkup } = await import('react-dom/server');
     const { TrackRow } = await import('../design-system/components.js');
-    const { MiniPlayer } = await import('../features/player/MiniPlayer.js');
     const { MoreSheet } = await import('../studio/MoreSheet.js');
 
     // TrackRow with menu hides index and secondary action buttons on <sm
@@ -1184,39 +1183,6 @@ describe('@sonora/web api client, design system & playback engine', () => {
       }),
     );
     expect(withoutMenuHtml).not.toContain('hidden sm:inline-flex');
-
-    // MiniPlayer uses compact 3.875rem mobile height
-    const miniHtml = renderToStaticMarkup(
-      createElement(MiniPlayer, {
-        currentItem: null,
-        queue: createEmptyQueueState(),
-        isPlaying: false,
-        positionSec: 0,
-        durationSec: 0,
-        volumePercent: 100,
-        isMuted: false,
-        streamFormat: 'raw',
-        isCurrentStarred: false,
-        activePresetId: 'off',
-        activeCustomPresetName: null,
-        isEffectBypassed: false,
-        sleepTimerMode: 'off',
-        sleepTimerRemainingSec: null,
-        onOpenFullscreen: () => {},
-        onOpenSignalPath: () => {},
-        onToggleFavoriteTrack: () => {},
-        onTogglePlayPause: () => {},
-        onNextTrack: () => {},
-        onPrevTrack: () => {},
-        onToggleShuffle: () => {},
-        onCycleRepeat: () => {},
-        onSeekToSeconds: () => {},
-        onSetVolumePercent: () => {},
-        onToggleMute: () => {},
-      }),
-    );
-    expect(miniHtml).toContain('sn-mini-player');
-    expect(miniHtml).toContain('hidden lg:grid');
 
     // The Mehr sheet exposes Verwaltung for admins only
     const sheetProps = {

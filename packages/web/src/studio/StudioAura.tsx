@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from 'motion/react';
 import type { CSSProperties } from 'react';
 
 export interface StudioAuraProps {
@@ -7,6 +8,8 @@ export interface StudioAuraProps {
   colorB: string;
   /** Stärke 0–1: auf Startseiten zart, im Player kräftig. */
   intensity?: number;
+  /** Cover, das stark weichgezeichnet hinter den Farbfeldern liegt (Player). */
+  coverSrc?: string | null | undefined;
 }
 
 function blob(color: string, opacity: number): CSSProperties {
@@ -26,6 +29,7 @@ export function StudioAura({
   colorA,
   colorB,
   intensity = 0.5,
+  coverSrc,
 }: StudioAuraProps) {
   const k = Math.min(1, Math.max(0, intensity));
   return (
@@ -34,6 +38,21 @@ export function StudioAura({
       className="pointer-events-none fixed inset-0 -z-10 overflow-hidden"
       style={{ background: 'var(--st-bg)' }}
     >
+      <AnimatePresence initial={false}>
+        {coverSrc ? (
+          <motion.img
+            key={coverSrc}
+            src={coverSrc}
+            alt=""
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 0.6 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 1.1 }}
+            className="absolute -inset-[15%] h-[130%] w-[130%] max-w-none object-cover"
+            style={{ filter: 'blur(56px) saturate(170%)' }}
+          />
+        ) : null}
+      </AnimatePresence>
       <div
         className="absolute"
         style={{

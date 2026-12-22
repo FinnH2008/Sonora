@@ -163,10 +163,12 @@ describe('Cover-Flug', () => {
     const albums = readSource('../features/catalog/AlbumsView.tsx');
     expect(albums).toContain('launchCoverFlight(');
     expect(albums).toContain('useCoverFlightTarget<HTMLDivElement>(');
-    const mini = readSource('../features/player/MiniPlayer.tsx');
-    expect(mini).toContain('launchCoverFlight(PLAYER_COVER_FLIGHT');
+    const dock = readSource('../studio/GlassDock.tsx');
+    expect(dock).toContain('launchCoverFlight(PLAYER_COVER_FLIGHT');
+    expect(dock).toContain('landCoverFlight(DOCK_COVER_FLIGHT');
     const fullscreen = readSource('../features/player/FullscreenPlayer.tsx');
-    expect(fullscreen).toContain('ref={stageCoverRef}');
+    expect(fullscreen).toContain('ref={setStageCover}');
+    expect(fullscreen).toContain('launchCoverFlight(DOCK_COVER_FLIGHT');
     expect(fullscreen).toContain('sn-follow-in');
   });
 });

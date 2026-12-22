@@ -19,6 +19,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Schlanke Kopfleiste (Zurück nur wenn möglich, Titel erscheint beim Scrollen, Einlese-Fortschrittsring am Abgleich-Knopf), wischbare Mediathek-Segmente mit gleitender Pille und ein „Mehr“-Blatt mit Radio, Party, Fernbedienung, Hörverlauf, Konto & Zugänge, Verwaltung, Befehlen, Tastenkürzeln, Darstellung, Akzentfarbe, Logo und Abmelden.
   - Entfällt: Tastenkürzel ⌘/Strg + B (es gibt keine Seitenleiste mehr).
 
+- **Studio-Oberfläche, Teil 2: Player und Mediathek (`@sonora/web`)**:
+  - Vollbildplayer neu: klappt aus dem Dock auf und wieder hinein, das Cover fliegt in beide Richtungen, schrumpft beim Pausieren und wandert auf dem Handy in die Kopfzeile, sobald Songtext, Klang oder „Als Nächstes“ offen ist; weichgezeichnetes Cover und Filterwelt färben den Hintergrund, die Wellenform schlägt am Abspielkopf mit. Der Chip zwischen den Zeiten zeigt Qualität, Ausgabegerät und Schlaf-Timer und öffnet den Signalweg.
+  - Das Dock zeigt auf breiten Bildschirmen einen Lautstärkeregler (auch für Radio). Der alte `MiniPlayer` ist entfernt.
+
 - **Neues Design System v3 „Plattenladen“ und überarbeiteter App-Rahmen (`@sonora/web`)**:
   - Flache, warme Neutraltöne (`#0e0e0d` / `#f7f6f3`) mit einer einzigen Akzentfarbe (Orange, wählbar aus sechs festen Tönen) ersetzen das bisherige Glas-Design; entfernt wurden Frosted Glass, Farbkugeln, Neigungs-/Glanzkarten, gestaffelte Einblendungen, scroll-gesteuerte Effekte, Eyebrow-Kicker und die cover-abhängige Akzentfarbe.
   - Gemeinsame Maße (`--sn-sidebar-w`, `--sn-topbar-h`, `--sn-tabbar-h`, `--sn-mini-h`, `--sn-player-h`) für alle festen Leisten: Der mobile Mini-Player überdeckt die Tab-Leiste nicht mehr, die Desktop-Player-Leiste verdeckt keinen Inhalt mehr.
