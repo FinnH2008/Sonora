@@ -6,6 +6,7 @@ import { useCoverFlightTarget } from '../../components/CoverFlight.js';
 import { TabPanelTransition } from '../../components/MotionPrimitives.js';
 import {
   AirPlayAudioIcon,
+  CheckCircleIcon,
   CheckIcon,
   DownloadIcon,
   EditIcon,
@@ -24,6 +25,10 @@ import {
   Skeleton,
   useToast,
 } from '../../design-system/components.js';
+import {
+  cacheCollectionOffline,
+  isOfflineCacheSupported,
+} from '../../player/offline-cache.js';
 import { usePlayer } from '../../player/PlayerContext.js';
 import {
   DetailHero,
@@ -112,6 +117,7 @@ export function PlaylistDetail({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [savingOffline, setSavingOffline] = useState(false);
 
   const detailQuery = useQuery({
     queryKey: playlistDetailKey(playlistId),
@@ -162,6 +168,35 @@ export function PlaylistDetail({
       await queryClient.invalidateQueries({ queryKey: ['playlists'] });
     } catch {
       pushToast(`„${track.title}“ konnte nicht hinzugefügt werden`, 'danger');
+    }
+  }
+
+  async function saveOffline() {
+    if (!isOfflineCacheSupported()) {
+      pushToast('Dieser Browser kann hier nichts offline speichern', 'info');
+      return;
+    }
+    setSavingOffline(true);
+    try {
+      const unique = [...new Map(tracks.map((t) => [t.id, t])).values()];
+      const saved = await cacheCollectionOffline(
+        { kind: 'playlist', id: playlistId },
+        unique.map((track) => ({
+          trackId: track.id,
+          streamUrl: sonoraApi.getStreamUrl(track.id, {
+            format: player.streamFormat,
+          }),
+          coverUrl: trackCoverUrl(track, '512') ?? undefined,
+        })),
+      );
+      pushToast(
+        saved === unique.length
+          ? 'Die Playlist ist jetzt offline verfügbar'
+          : `${String(saved)} von ${String(unique.length)} Titeln sind offline verfügbar`,
+        saved > 0 ? 'success' : 'danger',
+      );
+    } finally {
+      setSavingOffline(false);
     }
   }
 
@@ -416,6 +451,19 @@ export function PlaylistDetail({
             window.location.assign(
               sonoraApi.getPlaylistExportM3u8Url(playlistId),
             );
+          }}
+        />
+        <SheetAction
+          icon={<CheckCircleIcon className="h-5 w-5" />}
+          label={
+            savingOffline
+              ? 'Wird offline gespeichert …'
+              : 'Offline verfügbar machen'
+          }
+          disabled={tracks.length === 0 || savingOffline}
+          onClick={() => {
+            setMoreOpen(false);
+            void saveOffline();
           }}
         />
         <SheetAction

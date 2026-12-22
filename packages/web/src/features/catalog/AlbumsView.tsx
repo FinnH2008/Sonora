@@ -46,7 +46,7 @@ import {
 } from '../../design-system/components.js';
 import { formatDurationSeconds } from '../../design-system/theme.js';
 import {
-  cacheTrackOffline,
+  cacheCollectionOffline,
   isOfflineCacheSupported,
 } from '../../player/offline-cache.js';
 import { usePlayer } from '../../player/PlayerContext.js';
@@ -249,14 +249,16 @@ export function AlbumsView(
       const coverUrl = album.coverArtPath
         ? sonoraApi.getCoverUrl(album.id, '512')
         : undefined;
-      let cachedCount = 0;
-      for (const t of albumTracks) {
-        const streamUrl = sonoraApi.getStreamUrl(t.id, {
-          format: player.streamFormat,
-        });
-        const ok = await cacheTrackOffline(t.id, streamUrl, coverUrl);
-        if (ok) cachedCount += 1;
-      }
+      const cachedCount = await cacheCollectionOffline(
+        { kind: 'album', id: album.id },
+        albumTracks.map((t) => ({
+          trackId: t.id,
+          streamUrl: sonoraApi.getStreamUrl(t.id, {
+            format: player.streamFormat,
+          }),
+          coverUrl,
+        })),
+      );
       pushToast(
         cachedCount > 0
           ? `Album „${localizeCatalogLabel(album.title)}“ offline gespeichert (${String(cachedCount)} Titel)`

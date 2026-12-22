@@ -138,6 +138,30 @@ export async function cacheTrackOffline(
   }
 }
 
+/** Was gemeinsam offline landet: ein Album oder eine Playlist. */
+export interface OfflineCollection {
+  kind: 'album' | 'playlist';
+  id: string;
+}
+
+export interface OfflineTrackSource {
+  trackId: string;
+  streamUrl: string;
+  coverUrl?: string | undefined;
+}
+
+/** Sichert eine ganze Sammlung und meldet, wie viele Titel es geschafft haben. */
+export async function cacheCollectionOffline(
+  _collection: OfflineCollection,
+  tracks: readonly OfflineTrackSource[],
+): Promise<number> {
+  let saved = 0;
+  for (const { trackId, streamUrl, coverUrl } of tracks) {
+    if (await cacheTrackOffline(trackId, streamUrl, coverUrl)) saved += 1;
+  }
+  return saved;
+}
+
 export async function removeTrackOffline(trackId: string): Promise<void> {
   const storage = getCacheStorage();
   if (!storage || !trackId.trim()) {

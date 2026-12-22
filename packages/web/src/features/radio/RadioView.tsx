@@ -26,6 +26,7 @@ import { usePlayer } from '../../player/PlayerContext.js';
 import { FilterChips } from '../../studio/CatalogToolbar.js';
 import { copyTextToClipboard } from '../../utils/clipboard.js';
 import { SheetAction } from '../../design-system/Sheet.js';
+import { serverOrigin } from '../../utils/server-origin.js';
 import {
   buildSpeakerStreamUrl,
   describeStation,
@@ -97,7 +98,7 @@ export function RadioView() {
 
   async function copySpeakerUrl(station: InternetRadioStation) {
     setActionStation(null);
-    const url = buildSpeakerStreamUrl(station, window.location.origin);
+    const url = buildSpeakerStreamUrl(station, serverOrigin());
     const copied = await copyTextToClipboard(url);
     pushToast(
       copied ? 'Adresse kopiert' : `Bitte selbst kopieren: ${url}`,

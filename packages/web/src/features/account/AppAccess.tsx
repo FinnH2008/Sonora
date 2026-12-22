@@ -17,6 +17,7 @@ import {
 } from '../../design-system/components.js';
 import { SPRING, staggerDelay } from '../../studio/motion.js';
 import { FilterChips } from '../../studio/CatalogToolbar.js';
+import { serverOrigin } from '../../utils/server-origin.js';
 import { COMPATIBLE_APPS, describeWhen } from './account-model.js';
 import { CopyButton, KeyShape, SecretCode } from './SecretParts.js';
 
@@ -24,7 +25,7 @@ import { CopyButton, KeyShape, SecretCode } from './SecretParts.js';
 export function AppGuide({ user }: { user: PublicUserDto }) {
   const [appName, setAppName] = useState('Symfonium');
   const app = COMPATIBLE_APPS.find((item) => item.name === appName);
-  const address = window.location.origin;
+  const address = serverOrigin();
   return (
     <div className="space-y-5">
       <FilterChips
@@ -428,7 +429,7 @@ export function KeyRing() {
             Authorization: Bearer SCHLÜSSEL
           </code>
           <code className="block break-all text-[var(--st-text)]">
-            {`${window.location.origin}/api/v1/tracks?apiKey=SCHLÜSSEL`}
+            {`${serverOrigin()}/api/v1/tracks?apiKey=SCHLÜSSEL`}
           </code>
         </div>
       </Disclosure>

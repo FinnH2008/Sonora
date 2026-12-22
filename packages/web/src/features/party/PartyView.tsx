@@ -19,6 +19,7 @@ import { usePlayer } from '../../player/PlayerContext.js';
 import { useCoverPalette } from '../../studio/CatalogParts.js';
 import { SPRING } from '../../studio/motion.js';
 import { trackCoverUrl } from '../playlists/playlist-helpers.js';
+import { serverOrigin } from '../../utils/server-origin.js';
 import { LightWall, type LightWallHandle } from './LightWall.js';
 import { guestsOf, partyPeople, partyUrl, rulesOf } from './party-model.js';
 import { useParty } from './PartyContext.js';
@@ -65,10 +66,7 @@ export function PartyView({ currentUser }: { currentUser: PublicUserDto }) {
   );
   const guestsAllowed = session ? rulesOf(session).guestAccessEnabled : false;
   const link = session
-    ? partyUrl(
-        jamsQuery.data?.lanBaseUrl ?? window.location.origin,
-        session.inviteCode,
-      )
+    ? partyUrl(jamsQuery.data?.lanBaseUrl ?? serverOrigin(), session.inviteCode)
     : null;
   const people = useMemo(
     () => (session ? partyPeople(session.participants, guestsOf(session)) : []),
