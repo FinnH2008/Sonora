@@ -272,12 +272,14 @@ describe('@sonora/web api client, design system & playback engine', () => {
         section: 'overview' as const,
         selectedAlbumId: null,
         selectedArtistId: null,
+        playlistRoute: null,
       },
     ];
     const step1 = pushStudioHistoryEntry(initial, 0, {
       section: 'albums',
       selectedAlbumId: null,
       selectedArtistId: null,
+      playlistRoute: null,
     });
     expect(step1.index).toBe(1);
     expect(step1.history.map((e) => e.section)).toEqual(['overview', 'albums']);
@@ -286,6 +288,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
       section: 'albums',
       selectedAlbumId: null,
       selectedArtistId: null,
+      playlistRoute: null,
     });
     expect(stepSame.index).toBe(1);
     expect(stepSame.history).toHaveLength(2);
@@ -294,6 +297,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
       section: 'artists',
       selectedAlbumId: null,
       selectedArtistId: null,
+      playlistRoute: null,
     });
     expect(stepBranch.index).toBe(1);
     expect(stepBranch.history.map((e) => e.section)).toEqual([
@@ -1692,17 +1696,20 @@ describe('@sonora/web api client, design system & playback engine', () => {
         section: 'albums',
         selectedAlbumId: 'alb-42/test',
         selectedArtistId: null,
+        playlistRoute: null,
       }),
     ).toBe('#/albums/alb-42%2Ftest');
     expect(parseStudioHash('#/artists/art%2099')).toEqual({
       section: 'artists',
       selectedAlbumId: null,
       selectedArtistId: 'art 99',
+      playlistRoute: null,
     });
     expect(parseStudioHash('#/remote')).toEqual({
       section: 'jam',
       selectedAlbumId: null,
       selectedArtistId: null,
+      playlistRoute: null,
     });
     expect(parseStudioHash('#/nonexistent-section')).toBeNull();
     expect(parseStudioHash('#/albums/%E0%A4%A')).toBeNull();

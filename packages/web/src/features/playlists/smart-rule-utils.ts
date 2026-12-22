@@ -165,18 +165,6 @@ export function isNumericCondition(
   return isNumericConditionField(cond.field);
 }
 
-export function isStudioConditionField(
-  field: SmartPlaylistCondition['field'],
-): boolean {
-  return (
-    field === 'acousticness' ||
-    field === 'playCount' ||
-    field === 'musicalKey' ||
-    field === 'musicalScale' ||
-    field === 'loudnessLufs'
-  );
-}
-
 export function clampConditionValue(
   field: NumericConditionField,
   raw: number,
@@ -371,26 +359,29 @@ export function translateSmartSortLabel(sortBy: SmartPlaylistSortBy): string {
 export function translateMixOrderMode(mode: MixOrderMode): string {
   switch (mode) {
     case 'harmonic_flow':
-      return 'Harmonischer Flow';
+      return 'Fließend';
     case 'interleaved':
-      return 'Künstler-Mix';
+      return 'Abwechselnd';
     case 'high_energy':
-      return 'Hohe Energie zuerst';
+      return 'Lebhaft zuerst';
   }
 }
 
 export function summarizeAiStrategyDe(strategy: AiPlaylistStrategy): string[] {
   if (strategy.kind === 'smart_rules') {
-    const chips: string[] = [
-      strategy.rules.match === 'all'
-        ? 'Logik: Alle Kriterien (UND)'
-        : 'Logik: Mindestens eins (ODER)',
-      `Sortierung: ${translateSmartSortLabel(strategy.rules.sortBy)}`,
-      `Limit: ${String(strategy.rules.limit)} Titel`,
-    ];
-    for (const cond of strategy.rules.conditions) {
-      chips.push(summarizeSmartConditionDe(cond));
+    const { conditions, match, sortBy, limit } = strategy.rules;
+    const chips = conditions.map(summarizeSmartConditionDe);
+    if (conditions.length > 1) {
+      chips.push(
+        match === 'all'
+          ? 'Alle Regeln müssen passen'
+          : 'Eine passende Regel genügt',
+      );
     }
+    chips.push(
+      `Sortierung: ${translateSmartSortLabel(sortBy)}`,
+      `Höchstens ${String(limit)} Titel`,
+    );
     return chips;
   }
 
@@ -449,7 +440,7 @@ export function summarizeAiStrategyDe(strategy: AiPlaylistStrategy): string[] {
     chips.push(`Tongeschlecht: ${q.musicalScale === 'minor' ? 'Moll' : 'Dur'}`);
   }
   chips.push(`Sortierung: ${translateSmartSortLabel(q.sortBy)}`);
-  chips.push(`Limit: ${String(q.limit)} Titel`);
+  chips.push(`Höchstens ${String(q.limit)} Titel`);
   return chips;
 }
 

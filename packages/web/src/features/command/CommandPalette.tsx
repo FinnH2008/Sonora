@@ -391,8 +391,8 @@ export function CommandPalette({
         id: 'nav-playlists',
         category: 'nav',
         categoryLabel: 'Bereich',
-        label: 'Playlists & Mix-Builder',
-        subtitle: 'Eigene Listen, Smart-Regeln & harmonische Sortierung',
+        label: 'Playlists',
+        subtitle: 'Eigene, automatische und gemischte',
         keywords: 'playlists smart mix dj',
         onSelect: () => {
           onNavigate('playlists');

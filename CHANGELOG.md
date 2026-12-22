@@ -34,6 +34,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Behoben: Kleine Frequenzen wurden als „0 Hz“ angezeigt; der Karaoke-Bassschutz ließ sich über seinen gültigen Bereich hinausziehen.
   - Die zehn einzelnen Bandregler entfallen, die ziehbaren Punkte der Equalizer-Kurve übernehmen dieselbe Aufgabe.
 
+- **Studio-Oberfläche, Teil 4: Playlists (`@sonora/web`)**:
+  - Die Reiter für eigene und automatische Playlists, Mix und KI sind zu einer Übersicht mit eigenen Unterseiten geworden (`#/playlists/…`, Zurück im Browser funktioniert). „Neu“ bietet sechs Wege: leer, Mix, Klangreise, nach Regeln, beschreiben, importieren.
+  - Übersicht: Coverregal zum Durchschieben, dessen Licht den Farben der mittleren Playlist folgt.
+  - Playlist-Seite: Collage aus vier Covern, die im Bass auseinanderatmet, das laufende Album leuchtet; „Zufall“ lässt die Bilder rotieren. Neuer Bearbeiten-Modus mit Ziehen, Pfeiltasten und Entfernen, der sofort sichert. Der Energieverlauf erscheint nur, wenn die Titel ausgewertet sind.
+  - Mix: Gewählte Cover kreisen um eine Platte, Funken stehen für Entdeckungen, beim Erstellen stürzt alles in die Mitte.
+  - Klangreise: Das Licht des Starttitels geht in das des Ziels über, die Stationen liegen als antippbare Cover auf dem Weg.
+  - Regeln: Eine Coverwand zeigt live, welche Titel passen; Regeln sind in Alltagssprache formuliert.
+  - Beschreiben: Farbe und Tempo des Lichts folgen den Stimmungswörtern im Textfeld.
+  - „Bewegung reduzieren“ hält alle Bühnen an.
+
 - **Neues Design System v3 „Plattenladen“ und überarbeiteter App-Rahmen (`@sonora/web`)**:
   - Flache, warme Neutraltöne (`#0e0e0d` / `#f7f6f3`) mit einer einzigen Akzentfarbe (Orange, wählbar aus sechs festen Tönen) ersetzen das bisherige Glas-Design; entfernt wurden Frosted Glass, Farbkugeln, Neigungs-/Glanzkarten, gestaffelte Einblendungen, scroll-gesteuerte Effekte, Eyebrow-Kicker und die cover-abhängige Akzentfarbe.
   - Gemeinsame Maße (`--sn-sidebar-w`, `--sn-topbar-h`, `--sn-tabbar-h`, `--sn-mini-h`, `--sn-player-h`) für alle festen Leisten: Der mobile Mini-Player überdeckt die Tab-Leiste nicht mehr, die Desktop-Player-Leiste verdeckt keinen Inhalt mehr.

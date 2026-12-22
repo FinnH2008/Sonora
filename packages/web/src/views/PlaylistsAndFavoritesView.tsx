@@ -1,205 +1,132 @@
 import type { Playlist } from '@sonora/core';
-import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
-import { sonoraApi } from '../client.js';
-import { TabPanelTransition } from '../components/MotionPrimitives.js';
-import {
-  DiscIcon,
-  MusicNoteIcon,
-  SlidersIcon,
-  WandIcon,
-} from '../components/StudioIcons.js';
-import {
-  ErrorState,
-  Skeleton,
-  Tabs,
-  useToast,
-} from '../design-system/components.js';
+import '../features/playlists/stages.css';
 import { useCatalogLookup } from '../features/catalog/useCatalogLookup.js';
-import { AiPlaylistTab } from '../features/playlists/AiPlaylistTab.js';
-import { MixBuilderTab } from '../features/playlists/MixBuilderTab.js';
-import { SmartPlaylistsTab } from '../features/playlists/SmartPlaylistsTab.js';
-import { StandardPlaylistsTab } from '../features/playlists/StandardPlaylistsTab.js';
+import { AutoPlaylistDetail } from '../features/playlists/AutoPlaylistDetail.js';
+import { DescribePage } from '../features/playlists/DescribePage.js';
+import { JourneyPage } from '../features/playlists/JourneyPage.js';
+import { MixPage } from '../features/playlists/MixPage.js';
+import type { PlaylistUi } from '../features/playlists/playlist-helpers.js';
+import type { PlaylistRoute } from '../features/playlists/playlist-routes.js';
+import { PlaylistDetail } from '../features/playlists/PlaylistDetail.js';
+import { PlaylistOverview } from '../features/playlists/PlaylistOverview.js';
+import { RulesPage } from '../features/playlists/RulesPage.js';
 
 export { FavoritesView } from '../features/playlists/FavoritesView.js';
 export type { FavoritesViewProps } from '../features/playlists/FavoritesView.js';
 export { PlayHistoryView } from '../features/playlists/PlayHistoryStatsView.js';
 export type { PlayHistoryViewProps } from '../features/playlists/PlayHistoryStatsView.js';
 
-type PlaylistsSubTab = 'standard' | 'smart' | 'mix' | 'ai';
-
 export interface PlaylistsViewProps {
   libraryId?: string | undefined;
   currentUserId: string;
+  route: PlaylistRoute;
   playlists: Playlist[];
   favoriteTrackIds: Set<string>;
+  onNavigate: (route: PlaylistRoute, options?: { replace: boolean }) => void;
   onToggleFavoriteTrack: (trackId: string) => void;
-  onSelectAlbum?: ((albumId: string) => void) | undefined;
-  onSelectArtist?: ((artistId: string) => void) | undefined;
+  onAddTrackToPlaylist: (playlistId: string, trackId: string) => void;
+  onSelectAlbum: (albumId: string) => void;
+  onSelectArtist: (artistId: string) => void;
 }
 
+/** Übersicht, Detailseiten und die Seiten zum Zusammenstellen. */
 export function PlaylistsView({
   libraryId,
   currentUserId,
+  route,
   playlists,
   favoriteTrackIds,
+  onNavigate,
   onToggleFavoriteTrack,
+  onAddTrackToPlaylist,
   onSelectAlbum,
   onSelectArtist,
 }: PlaylistsViewProps) {
-  const { pushToast } = useToast();
-  const queryClient = useQueryClient();
-  const {
-    artists: allCatalogArtists,
-    albums: allCatalogAlbums,
-    tracks: allCatalogTracks,
-    metaByTrackId,
-    isLoading: isCatalogLoading,
-    isError: isCatalogError,
-    error: catalogError,
-    refetch: refetchCatalog,
-  } = useCatalogLookup(libraryId);
+  const catalog = useCatalogLookup(libraryId, { includeTracks: false });
+  const ui: PlaylistUi = {
+    playlists,
+    favoriteTrackIds,
+    buildMeta: catalog.buildTrackMetaMap,
+    onToggleFavoriteTrack,
+    onAddTrackToPlaylist,
+    onSelectAlbum,
+    onSelectArtist,
+  };
+  // Nach dem Sichern führt „Zurück“ zur Übersicht statt ins leere Formular.
+  const openSaved = (next: PlaylistRoute) => {
+    onNavigate(next, { replace: true });
+  };
+  const openSavedPlaylist = (id: string) => {
+    openSaved({ kind: 'playlist', id });
+  };
+  const openOverview = () => {
+    openSaved({ kind: 'overview' });
+  };
 
-  const [subTab, setSubTab] = useState<PlaylistsSubTab>('standard');
-  const [preselectedPlaylistId, setPreselectedPlaylistId] = useState<
-    string | null
-  >(null);
-
-  async function handleAddTrackToAnyPlaylist(
-    playlistId: string,
-    trackId: string,
-  ) {
-    try {
-      await sonoraApi.addPlaylistTrack(playlistId, trackId);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['playlists'] }),
-        queryClient.invalidateQueries({
-          queryKey: ['playlists', 'detail', playlistId],
-        }),
-      ]);
-      pushToast('Titel zur Playlist hinzugefügt', 'success');
-    } catch (err) {
-      pushToast(
-        err instanceof Error
-          ? err.message
-          : 'Titel konnte nicht zur Playlist hinzugefügt werden',
-        'danger',
-      );
-    }
-  }
-
-  return (
-    <div className="space-y-6">
-      <div className="sn-hairline-b pb-3.5 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="sn-title-lg">Playlists</h1>
-          <p className="sn-text-secondary text-xs mt-0.5">
-            Persönliche Sammlungen, Smart-Regeln, harmonischer Mix-Builder und
-            lokale KI-Erstellung
-          </p>
-        </div>
-
-        <Tabs
-          ariaLabel="Playlist-Bereiche"
-          activeId={subTab}
-          onChange={(id) => {
-            setSubTab(id as PlaylistsSubTab);
-          }}
-          items={[
-            {
-              id: 'standard',
-              label: 'Standard',
-              badge:
-                playlists.length > 0 ? String(playlists.length) : undefined,
-              icon: <MusicNoteIcon className="w-3.5 h-3.5" />,
-            },
-            {
-              id: 'smart',
-              label: 'Smart-Regeln',
-              icon: <SlidersIcon className="w-3.5 h-3.5" />,
-            },
-            {
-              id: 'mix',
-              label: 'Mix-Builder',
-              icon: <DiscIcon className="w-3.5 h-3.5" />,
-            },
-            {
-              id: 'ai',
-              label: 'KI-Playlist',
-              icon: <WandIcon className="w-3.5 h-3.5" />,
-            },
-          ]}
+  switch (route.kind) {
+    case 'overview':
+      return (
+        <PlaylistOverview
+          currentUserId={currentUserId}
+          ui={ui}
+          onNavigate={onNavigate}
         />
-      </div>
-
-      <TabPanelTransition activeKey={subTab}>
-        {subTab === 'standard' ? (
-          <StandardPlaylistsTab
-            currentUserId={currentUserId}
-            playlists={playlists}
-            allCatalogTracks={allCatalogTracks}
-            metaByTrackId={metaByTrackId}
-            favoriteTrackIds={favoriteTrackIds}
-            onToggleFavoriteTrack={onToggleFavoriteTrack}
-            onAddTrackToAnyPlaylist={handleAddTrackToAnyPlaylist}
-            initialSelectedPlaylistId={preselectedPlaylistId}
-            onSelectAlbum={onSelectAlbum}
-            onSelectArtist={onSelectArtist}
-          />
-        ) : subTab === 'smart' ? (
-          <SmartPlaylistsTab
-            currentUserId={currentUserId}
-            playlists={playlists}
-            metaByTrackId={metaByTrackId}
-            favoriteTrackIds={favoriteTrackIds}
-            onToggleFavoriteTrack={onToggleFavoriteTrack}
-            onAddTrackToAnyPlaylist={handleAddTrackToAnyPlaylist}
-            onSelectAlbum={onSelectAlbum}
-            onSelectArtist={onSelectArtist}
-          />
-        ) : subTab === 'mix' ? (
-          isCatalogError &&
-          allCatalogArtists.length === 0 &&
-          allCatalogAlbums.length === 0 ? (
-            <ErrorState
-              title="Katalog für Mix-Builder konnte nicht geladen werden"
-              message={catalogError?.message}
-              onRetry={refetchCatalog}
-            />
-          ) : isCatalogLoading &&
-            allCatalogArtists.length === 0 &&
-            allCatalogAlbums.length === 0 ? (
-            <Skeleton variant="row" count={5} />
-          ) : (
-            <MixBuilderTab
-              artists={allCatalogArtists}
-              albums={allCatalogAlbums}
-              tracks={allCatalogTracks}
-              playlists={playlists}
-              metaByTrackId={metaByTrackId}
-              favoriteTrackIds={favoriteTrackIds}
-              onToggleFavoriteTrack={onToggleFavoriteTrack}
-              onAddTrackToAnyPlaylist={handleAddTrackToAnyPlaylist}
-              onSavedPlaylist={(playlistId) => {
-                setPreselectedPlaylistId(playlistId);
-                setSubTab('standard');
-              }}
-              onSelectAlbum={onSelectAlbum}
-              onSelectArtist={onSelectArtist}
-            />
-          )
-        ) : (
-          <AiPlaylistTab
-            playlists={playlists}
-            metaByTrackId={metaByTrackId}
-            favoriteTrackIds={favoriteTrackIds}
-            onToggleFavoriteTrack={onToggleFavoriteTrack}
-            onAddTrackToAnyPlaylist={handleAddTrackToAnyPlaylist}
-            onSelectAlbum={onSelectAlbum}
-            onSelectArtist={onSelectArtist}
-          />
-        )}
-      </TabPanelTransition>
-    </div>
-  );
+      );
+    case 'playlist':
+      return (
+        <PlaylistDetail
+          playlistId={route.id}
+          currentUserId={currentUserId}
+          libraryId={libraryId}
+          ui={ui}
+          onDeleted={openOverview}
+        />
+      );
+    case 'auto':
+      return (
+        <AutoPlaylistDetail
+          playlistId={route.id}
+          currentUserId={currentUserId}
+          ui={ui}
+          onEditRules={() => {
+            onNavigate({ kind: 'rules', id: route.id });
+          }}
+          onDeleted={openOverview}
+        />
+      );
+    case 'rules':
+      return (
+        <RulesPage
+          editId={route.id}
+          currentUserId={currentUserId}
+          genres={catalog.genres}
+          ui={ui}
+          onSaved={(id) => {
+            openSaved({ kind: 'auto', id });
+          }}
+        />
+      );
+    case 'mix':
+      return (
+        <MixPage
+          artists={catalog.artists}
+          albums={catalog.albums}
+          isLoading={catalog.isLoading}
+          ui={ui}
+          onSaved={openSavedPlaylist}
+        />
+      );
+    case 'journey':
+      return (
+        <JourneyPage
+          libraryId={libraryId}
+          ui={ui}
+          onSaved={openSavedPlaylist}
+        />
+      );
+    case 'describe':
+      return (
+        <DescribePage albums={catalog.albums} ui={ui} onSaved={openSaved} />
+      );
+  }
 }

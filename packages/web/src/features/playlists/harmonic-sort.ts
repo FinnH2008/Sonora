@@ -197,6 +197,8 @@ export function sortPlaylistEntriesHarmonically<
 
 export interface PlaylistFlowPoint {
   index: number;
+  /** Ohne Analyse ist `energy` nur ein Platzhalter. */
+  analyzed: boolean;
   energy: number;
   bpm: number | null;
   camelotCode: string | null;
@@ -230,6 +232,7 @@ export function buildPlaylistFlowProfile(
       if (cam) keySet.add(cam.code);
       return {
         index,
+        analyzed: true,
         energy:
           f.energy !== null && f.energy !== undefined
             ? Math.min(1, Math.max(0.08, f.energy))
@@ -240,6 +243,7 @@ export function buildPlaylistFlowProfile(
     }
     return {
       index,
+      analyzed: false,
       energy: 0.35,
       bpm: null,
       camelotCode: null,
@@ -253,4 +257,15 @@ export function buildPlaylistFlowProfile(
     maxBpm,
     distinctKeys: keySet.size,
   };
+}
+
+/** Unter diesem Unterschied wäre die Kurve nur ein Strich ohne Aussage. */
+const MIN_VISIBLE_SPREAD = 0.08;
+
+export function hasVisibleFlow(points: readonly PlaylistFlowPoint[]): boolean {
+  const energies = points.filter((p) => p.analyzed).map((p) => p.energy);
+  return (
+    energies.length >= 2 &&
+    Math.max(...energies) - Math.min(...energies) >= MIN_VISIBLE_SPREAD
+  );
 }

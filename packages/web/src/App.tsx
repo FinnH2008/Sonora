@@ -45,6 +45,11 @@ import { CommandPalette } from './features/command/CommandPalette.js';
 import { ShortcutsHelpDialog } from './features/command/ShortcutsHelpDialog.js';
 import { LibrarySwitcherBar } from './features/shell/StudioShellChrome.js';
 import {
+  encodePlaylistRoute,
+  parsePlaylistRoute,
+  resolvePlaylistPageTitle,
+} from './features/playlists/playlist-routes.js';
+import {
   UpnpCastProvider,
   useUpnpCast,
 } from './features/remote/UpnpCastContext.js';
@@ -160,6 +165,8 @@ export interface StudioHistoryEntry {
   section: StudioNavSection;
   selectedAlbumId: string | null;
   selectedArtistId: string | null;
+  /** Unterseite der Playlists, siehe `parsePlaylistRoute`. */
+  playlistRoute: string | null;
 }
 
 const SECTION_META: Record<
@@ -243,6 +250,7 @@ export function resolveStudioBreadcrumb(
   options?: {
     selectedAlbumTitle?: string | null | undefined;
     selectedArtistName?: string | null | undefined;
+    playlistTitle?: string | null | undefined;
   },
 ): StudioBreadcrumbInfo {
   const normalizedNav: StudioNavSection =
@@ -253,6 +261,8 @@ export function resolveStudioBreadcrumb(
     detailLabel = options.selectedAlbumTitle;
   } else if (normalizedNav === 'artists' && options?.selectedArtistName) {
     detailLabel = options.selectedArtistName;
+  } else if (normalizedNav === 'playlists' && options?.playlistTitle) {
+    detailLabel = options.playlistTitle;
   }
   return {
     category: meta.category,
@@ -270,6 +280,9 @@ export function encodeStudioHash(entry: StudioHistoryEntry): string {
   }
   if (normalizedSection === 'artists' && entry.selectedArtistId) {
     return `#/artists/${encodeURIComponent(entry.selectedArtistId)}`;
+  }
+  if (normalizedSection === 'playlists' && entry.playlistRoute) {
+    return `#/playlists/${encodeURIComponent(entry.playlistRoute)}`;
   }
   return `#/${normalizedSection}`;
 }
@@ -303,6 +316,7 @@ export function parseStudioHash(rawHash: string): StudioHistoryEntry | null {
     section,
     selectedAlbumId: section === 'albums' ? decodedDetailId : null,
     selectedArtistId: section === 'artists' ? decodedDetailId : null,
+    playlistRoute: section === 'playlists' ? decodedDetailId : null,
   };
 }
 
@@ -317,7 +331,8 @@ export function pushStudioHistoryEntry(
     last &&
     last.section === nextEntry.section &&
     last.selectedAlbumId === nextEntry.selectedAlbumId &&
-    last.selectedArtistId === nextEntry.selectedArtistId
+    last.selectedArtistId === nextEntry.selectedArtistId &&
+    last.playlistRoute === nextEntry.playlistRoute
   ) {
     return {
       history: [...safeSlice],
@@ -547,6 +562,7 @@ function AuthenticatedStudioApp({
         section: 'overview',
         selectedAlbumId: null,
         selectedArtistId: null,
+        playlistRoute: null,
       };
     }
     const fromHash = parseStudioHash(window.location.hash);
@@ -558,6 +574,7 @@ function AuthenticatedStudioApp({
       section: params.get('remote') === '1' ? 'jam' : 'overview',
       selectedAlbumId: null,
       selectedArtistId: null,
+      playlistRoute: null,
     };
   }, []);
 
@@ -569,6 +586,9 @@ function AuthenticatedStudioApp({
   );
   const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(
     initialRoute.selectedAlbumId,
+  );
+  const [playlistRoute, setPlaylistRoute] = useState<string | null>(
+    initialRoute.playlistRoute,
   );
 
   const favoritesQuery = useQuery({
@@ -654,6 +674,7 @@ function AuthenticatedStudioApp({
             section: 'albums',
             selectedAlbumId: albumId,
             selectedArtistId: null,
+            playlistRoute: null,
           });
         }}
         onOpenArtist={(artistId) => {
@@ -661,6 +682,7 @@ function AuthenticatedStudioApp({
             section: 'artists',
             selectedAlbumId: null,
             selectedArtistId: artistId,
+            playlistRoute: null,
           });
         }}
         onHistoryRecorded={() => {
@@ -684,6 +706,8 @@ function AuthenticatedStudioApp({
           setActiveNav={setActiveNav}
           selectedArtistId={selectedArtistId}
           setSelectedArtistId={setSelectedArtistId}
+          playlistRoute={playlistRoute}
+          setPlaylistRoute={setPlaylistRoute}
           selectedAlbumId={selectedAlbumId}
           setSelectedAlbumId={setSelectedAlbumId}
           favoriteTrackIds={favoriteTrackIds}
@@ -715,6 +739,8 @@ function StudioShellFrame({
   setActiveNav,
   selectedArtistId,
   setSelectedArtistId,
+  playlistRoute,
+  setPlaylistRoute,
   selectedAlbumId,
   setSelectedAlbumId,
   favoriteTrackIds,
@@ -736,6 +762,8 @@ function StudioShellFrame({
   setActiveNav: (nav: StudioNavSection) => void;
   selectedArtistId: string | null;
   setSelectedArtistId: (id: string | null) => void;
+  playlistRoute: string | null;
+  setPlaylistRoute: (route: string | null) => void;
   selectedAlbumId: string | null;
   setSelectedAlbumId: (id: string | null) => void;
   favoriteTrackIds: Set<string>;
@@ -822,6 +850,7 @@ function StudioShellFrame({
       section: activeNav,
       selectedAlbumId,
       selectedArtistId,
+      playlistRoute,
     },
   ]);
   const [historyIdx, setHistoryIdx] = useState(0);
@@ -859,6 +888,7 @@ function StudioShellFrame({
       setProfileMenuOpen(false);
       setSelectedAlbumId(parsed.selectedAlbumId);
       setSelectedArtistId(parsed.selectedArtistId);
+      setPlaylistRoute(parsed.playlistRoute);
       setNavHistory((prev) => {
         const nextState = pushStudioHistoryEntry(prev, prev.length - 1, parsed);
         setHistoryIdx(nextState.index);
@@ -869,7 +899,12 @@ function StudioShellFrame({
     const initialHash = parseStudioHash(window.location.hash);
     if (!initialHash) {
       syncStudioHash(
-        { section: activeNav, selectedAlbumId, selectedArtistId },
+        {
+          section: activeNav,
+          selectedAlbumId,
+          selectedArtistId,
+          playlistRoute,
+        },
         'replace',
       );
     }
@@ -930,25 +965,39 @@ function StudioShellFrame({
     detail?: {
       albumId?: string | null | undefined;
       artistId?: string | null | undefined;
+      playlistRoute?: string | null | undefined;
+      /** Ersetzt den aktuellen Eintrag, damit „Zurück“ Zwischenschritte überspringt. */
+      replace?: boolean | undefined;
     },
   ) {
     const nextAlbumId = next === 'albums' ? (detail?.albumId ?? null) : null;
     const nextArtistId = next === 'artists' ? (detail?.artistId ?? null) : null;
+    const nextPlaylistRoute =
+      next === 'playlists' ? (detail?.playlistRoute ?? null) : null;
     const nextEntry: StudioHistoryEntry = {
       section: next,
       selectedAlbumId: nextAlbumId,
       selectedArtistId: nextArtistId,
+      playlistRoute: nextPlaylistRoute,
     };
     setActiveNav(next);
     setProfileMenuOpen(false);
     setSelectedAlbumId(nextAlbumId);
     setSelectedArtistId(nextArtistId);
+    setPlaylistRoute(nextPlaylistRoute);
     setNavHistory((prev) => {
-      const nextState = pushStudioHistoryEntry(prev, historyIdx, nextEntry);
+      const base = detail?.replace
+        ? prev.slice(0, historyIdx)
+        : prev.slice(0, historyIdx + 1);
+      const nextState = pushStudioHistoryEntry(
+        base,
+        base.length - 1,
+        nextEntry,
+      );
       setHistoryIdx(nextState.index);
       return nextState.history;
     });
-    syncStudioHash(nextEntry, 'push');
+    syncStudioHash(nextEntry, detail?.replace ? 'replace' : 'push');
     scrollViewportToTop();
   }
 
@@ -961,6 +1010,7 @@ function StudioShellFrame({
         setActiveNav(target.section);
         setSelectedAlbumId(target.selectedAlbumId);
         setSelectedArtistId(target.selectedArtistId);
+        setPlaylistRoute(target.playlistRoute);
         syncStudioHash(target, 'replace');
         scrollViewportToTop();
       }
@@ -976,6 +1026,7 @@ function StudioShellFrame({
         setActiveNav(target.section);
         setSelectedAlbumId(target.selectedAlbumId);
         setSelectedArtistId(target.selectedArtistId);
+        setPlaylistRoute(target.playlistRoute);
         syncStudioHash(target, 'replace');
         scrollViewportToTop();
       }
@@ -1101,6 +1152,14 @@ function StudioShellFrame({
     }
   }
 
+  const playlistPage = parsePlaylistRoute(playlistRoute);
+  const smartPlaylistsQuery = useQuery({
+    queryKey: ['smart-playlists'],
+    queryFn: () => sonoraApi.listSmartPlaylists(),
+  });
+  const playlistCount =
+    playlists.length + (smartPlaylistsQuery.data?.smartPlaylists.length ?? 0);
+
   const libraryNavItems: {
     id: StudioNavSection;
     label: string;
@@ -1124,7 +1183,7 @@ function StudioShellFrame({
     {
       id: 'playlists',
       label: 'Playlists',
-      badge: playlists.length > 0 ? String(playlists.length) : undefined,
+      badge: playlistCount > 0 ? String(playlistCount) : undefined,
     },
     { id: 'collections', label: 'Sammlungen' },
     { id: 'folders', label: 'Ordner' },
@@ -1163,9 +1222,18 @@ function StudioShellFrame({
     ? artistById.get(selectedArtistId)
     : undefined;
 
+  const hasDetail = Boolean(
+    selectedAlbumId ?? selectedArtistId ?? playlistRoute,
+  );
+
   const breadcrumb = resolveStudioBreadcrumb(activeNav, {
     selectedAlbumTitle: selectedAlbumObj?.title ?? null,
     selectedArtistName: selectedArtistObj?.name ?? null,
+    playlistTitle: resolvePlaylistPageTitle(
+      playlistPage,
+      playlists,
+      smartPlaylistsQuery.data?.smartPlaylists ?? [],
+    ),
   });
 
   const sharedCatalogProps = {
@@ -1316,13 +1384,11 @@ function StudioShellFrame({
         sectionLabel={breadcrumb.sectionLabel}
         detailLabel={breadcrumb.detailLabel}
         userInitials={user.username.slice(0, 2).toUpperCase()}
-        canGoBack={
-          historyIdx > 0 || Boolean(selectedAlbumId ?? selectedArtistId)
-        }
+        canGoBack={historyIdx > 0 || hasDetail}
         canGoForward={historyIdx < navHistory.length - 1}
         onBack={() => {
           if (historyIdx > 0) handleHistoryBack();
-          else navigateTo(selectedArtistId ? 'artists' : 'albums');
+          else navigateTo(activeNav);
         }}
         onForward={handleHistoryForward}
         onOpenCommandPalette={() => {
@@ -1342,7 +1408,7 @@ function StudioShellFrame({
 
       <main className="st-shell-main min-w-0 px-4 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-[1400px] pt-2 sm:pt-4">
-          {isLibraryNavActive && !selectedAlbumId && !selectedArtistId ? (
+          {isLibraryNavActive && !hasDetail ? (
             <LibrarySegments
               segments={libraryNavItems.map((item) => ({
                 id: item.id,
@@ -1369,13 +1435,13 @@ function StudioShellFrame({
           ) : null}
 
           <ViewStage
-            activeKey={`${activeNav}-${selectedAlbumId ?? ''}-${selectedArtistId ?? ''}-${selectedLibraryId ?? 'all'}`}
-            depth={selectedAlbumId || selectedArtistId ? 1 : 0}
+            activeKey={`${activeNav}-${selectedAlbumId ?? ''}-${selectedArtistId ?? ''}-${playlistRoute ?? ''}-${selectedLibraryId ?? 'all'}`}
+            depth={hasDetail ? 1 : 0}
             preferFade={peekCoverFlightKey() !== null}
           >
             <ErrorBoundary
               fallbackTitle="Bereich konnte nicht geladen werden"
-              resetKey={`${activeNav}-${selectedLibraryId ?? 'all'}`}
+              resetKey={`${activeNav}-${playlistRoute ?? ''}-${selectedLibraryId ?? 'all'}`}
             >
               <Suspense fallback={<ViewFallback />}>
                 {activeNav === 'overview' ? (
@@ -1416,11 +1482,19 @@ function StudioShellFrame({
                   <PlaylistsView
                     libraryId={selectedLibraryId}
                     currentUserId={user.id}
+                    route={playlistPage}
                     playlists={playlists}
                     favoriteTrackIds={favoriteTrackIds}
+                    onNavigate={(route, options) => {
+                      navigateTo('playlists', {
+                        playlistRoute: encodePlaylistRoute(route),
+                        replace: options?.replace,
+                      });
+                    }}
                     onToggleFavoriteTrack={(trackId) => {
                       onToggleFavorite('track', trackId);
                     }}
+                    onAddTrackToPlaylist={onAddTrackToPlaylist}
                     onSelectAlbum={sharedCatalogProps.onSelectAlbum}
                     onSelectArtist={sharedCatalogProps.onSelectArtist}
                   />

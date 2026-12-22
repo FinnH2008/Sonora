@@ -100,6 +100,8 @@ export interface CoverTileProps {
   title: string;
   subtitle?: string | undefined;
   src: string | null;
+  /** Eigenes Bild statt `src`, z. B. die Collage einer Playlist. */
+  cover?: ReactNode;
   openLabel: string;
   onOpen: () => void;
   playLabel?: string | undefined;
@@ -119,6 +121,7 @@ export function CoverTile({
   title,
   subtitle,
   src,
+  cover,
   openLabel,
   onOpen,
   playLabel,
@@ -159,13 +162,15 @@ export function CoverTile({
           className={`st-focus relative block h-full w-full cursor-pointer overflow-hidden ${shape}`}
           style={{ boxShadow: 'var(--st-shadow-cover)' }}
         >
-          <Cover
-            title={title}
-            subtitle={subtitle}
-            src={src}
-            size="fill"
-            className={round ? 'rounded-full' : 'rounded-none'}
-          />
+          {cover ?? (
+            <Cover
+              title={title}
+              subtitle={subtitle}
+              src={src}
+              size="fill"
+              className={round ? 'rounded-full' : 'rounded-none'}
+            />
+          )}
         </button>
         {onPlay ? (
           <motion.button
@@ -273,7 +278,9 @@ export function HeroRoundButton({
 
 export interface DetailHeroProps {
   title: string;
+  /** Bild für die Farben und, ohne `cover`, auch für das Cover selbst. */
   coverSrc: string | null;
+  cover?: ReactNode;
   coverSubtitle: string;
   coverRef?: Ref<HTMLDivElement> | undefined;
   round?: boolean | undefined;
@@ -290,6 +297,7 @@ export interface DetailHeroProps {
 export function DetailHero({
   title,
   coverSrc,
+  cover,
   coverSubtitle,
   coverRef,
   round = false,
@@ -335,13 +343,15 @@ export function DetailHero({
             }`}
             style={{ boxShadow: 'var(--st-shadow-hero)' }}
           >
-            <Cover
-              title={title}
-              subtitle={coverSubtitle}
-              src={coverSrc}
-              size="fill"
-              className={round ? 'rounded-full' : 'rounded-none'}
-            />
+            {cover ?? (
+              <Cover
+                title={title}
+                subtitle={coverSubtitle}
+                src={coverSrc}
+                size="fill"
+                className={round ? 'rounded-full' : 'rounded-none'}
+              />
+            )}
           </div>
         </motion.div>
         <div className="w-full min-w-0 flex-1 text-center sm:text-left">

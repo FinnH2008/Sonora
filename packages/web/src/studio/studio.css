@@ -291,3 +291,26 @@ html {
     animation: none !important;
   }
 }
+
+/* Schieberegler auf den Werkzeugseiten der Playlists: großer Griff */
+.st-tool-slider {
+  display: block;
+  height: 2.75rem;
+}
+
+.st-tool-slider::-webkit-slider-thumb {
+  width: 24px;
+  height: 24px;
+  margin-top: -10px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  transition: transform 260ms cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+.st-tool-slider:active::-webkit-slider-thumb {
+  transform: scale(1.2);
+}
+
+.st-tool-slider::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+}
