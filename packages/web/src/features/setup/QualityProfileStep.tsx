@@ -222,14 +222,14 @@ export function QualityProfileStep({
         </div>
       </Disclosure>
 
-      <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--sn-border-subtle)]">
+      <div className="flex flex-wrap items-center justify-between gap-y-2 pt-2 border-t border-[var(--sn-border-subtle)]">
         <Button type="button" variant="ghost" onClick={onBack}>
           <ChevronLeftIcon className="w-4 h-4 shrink-0" />
           Zurück
         </Button>
-        <div className="flex items-center gap-2">
+        <div className="ml-auto flex items-center gap-1">
           <Button type="button" variant="ghost" onClick={onSkip}>
-            Überspringen
+            Später
           </Button>
           <Button type="submit" variant="primary" disabled={isSavingSettings}>
             {isSavingSettings ? 'Speichere…' : 'Weiter'}

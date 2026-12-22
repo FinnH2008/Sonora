@@ -32,6 +32,16 @@ export interface MountDiscoveryStepProps {
 
 type DiscoveryMode = 'volumes' | 'browse';
 
+/** Ordner mit Musik zuerst, bereits verbundene ganz oben. */
+export function sortRootsByMusic(roots: readonly FsMountRoot[]): FsMountRoot[] {
+  return [...roots].sort(
+    (a, b) =>
+      Number(Boolean(b.alreadyRegisteredLibraryId)) -
+        Number(Boolean(a.alreadyRegisteredLibraryId)) ||
+      b.audioFileCount - a.audioFileCount,
+  );
+}
+
 export function MountDiscoveryStep({
   fsRoots,
   selectedRootId,
@@ -94,10 +104,10 @@ export function MountDiscoveryStep({
           items={[
             {
               id: 'volumes',
-              label: 'Erkannte Volumes',
+              label: 'Gefundene Ordner',
               badge: fsRoots.length > 0 ? String(fsRoots.length) : undefined,
             },
-            { id: 'browse', label: 'Ordnerpfad durchsuchen' },
+            { id: 'browse', label: 'Anderer Ordner' },
           ]}
         />
 
@@ -106,7 +116,7 @@ export function MountDiscoveryStep({
           onClick={() => {
             void onReloadBrowser(browseData?.relativePath ?? '', activeRootId);
           }}
-          ariaLabel="Volumes und Ordner neu prüfen"
+          ariaLabel="Ordner neu prüfen"
         >
           <RefreshIcon className="w-3.5 h-3.5 mr-1.5" />
           Neu prüfen
@@ -118,11 +128,11 @@ export function MountDiscoveryStep({
           {fsRoots.length === 0 ? (
             <div className="rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-4 text-xs space-y-2">
               <p className="font-semibold sn-text-primary">
-                Keine automatischen Volumes erkannt
+                Keine Ordner gefunden
               </p>
               <p className="sn-text-secondary leading-relaxed">
-                Wechsle auf „Ordnerpfad durchsuchen“, um ein Unterverzeichnis zu
-                wählen oder prüfe dein Docker Volume-Mapping (z. B.{' '}
+                Wechsle auf „Anderer Ordner“, um ein Unterverzeichnis zu wählen
+                oder prüfe dein Docker Volume-Mapping (z. B.{' '}
                 <code>-v /pfad/musik:/music:ro</code>).
               </p>
               <Button
@@ -132,30 +142,30 @@ export function MountDiscoveryStep({
                   setMode('browse');
                 }}
               >
-                Ordnerpfad durchsuchen
+                Anderen Ordner wählen
               </Button>
             </div>
           ) : (
-            <ul className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
-              {fsRoots.map((root) => {
+            <ul className="max-h-[46dvh] space-y-2.5 overflow-y-auto">
+              {sortRootsByMusic(fsRoots).map((root) => {
                 const sourceLabel =
                   root.source === 'media_root'
-                    ? 'Haupt-Volume'
+                    ? 'Hauptordner'
                     : root.source === 'extra_media_root'
-                      ? 'Extra-Volume'
-                      : 'Mount-Punkt';
+                      ? 'Zusätzlicher Ordner'
+                      : 'Laufwerk';
                 const isConnected = Boolean(root.alreadyRegisteredLibraryId);
                 const isConnecting = connectingRootPath === root.path;
 
                 return (
                   <li
                     key={`${root.id}:${root.path}`}
-                    className="rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-3.5 text-xs space-y-2"
+                    className="space-y-2 rounded-[20px] bg-[var(--st-fill)] p-4 text-xs"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                       <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-semibold sn-text-primary truncate">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <span className="min-w-0 truncate text-[15px] font-semibold">
                             {root.label}
                           </span>
                           <span className="sn-chip text-[10px]">
@@ -168,10 +178,10 @@ export function MountDiscoveryStep({
                             </span>
                           ) : null}
                         </div>
-                        <p className="text-[11px] sn-text-muted sn-tabular truncate mt-0.5">
+                        <p className="st-tabular mt-1 break-all text-[13px] text-[var(--st-text-2)]">
                           {root.path}
                           {root.readable
-                            ? ` · ${String(root.audioFileCount)} Audiodateien`
+                            ? ` (${String(root.audioFileCount)} Audiodateien)`
                             : ''}
                         </p>
                       </div>
@@ -225,9 +235,7 @@ export function MountDiscoveryStep({
         <div className="space-y-3">
           {readableRoots.length > 1 ? (
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] sn-text-muted mr-1">
-                Basis-Volume:
-              </span>
+              <span className="text-[11px] sn-text-muted mr-1">Laufwerk:</span>
               {readableRoots.map((root) => {
                 const isSelected = activeRootId === root.id;
                 return (

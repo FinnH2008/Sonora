@@ -32,6 +32,12 @@ import {
 } from '../design-system/components.js';
 import { BrandLogo, useLogoVariant } from '../components/BrandLogo.js';
 import type { ThemeMode } from '../design-system/theme.js';
+import { StudioAura } from '../studio/StudioAura.js';
+import {
+  clearWizardStep,
+  loadWizardStep,
+  saveWizardStep,
+} from '../features/setup/wizard-progress.js';
 import { MountDiscoveryStep } from '../features/setup/MountDiscoveryStep.js';
 import { QualityProfileStep } from '../features/setup/QualityProfileStep.js';
 import { ScanProgressStep } from '../features/setup/ScanProgressStep.js';
@@ -46,6 +52,8 @@ export interface AuthSetupViewProps {
   onAuthenticated: (user: PublicUserDto) => void;
   onJoinPartyCode?: (inviteCode: string) => void;
   initialWizardOpen?: boolean;
+  /** Bereits angelegtes Konto, wenn die Einrichtung nach einem Neuladen weitergeht. */
+  resumeAdmin?: PublicUserDto | undefined;
 }
 
 export type OnboardingStep = 1 | 2 | 3 | 4 | 5 | 6;
@@ -114,6 +122,7 @@ export function AuthSetupView({
   onAuthenticated,
   onJoinPartyCode,
   initialWizardOpen = false,
+  resumeAdmin,
 }: AuthSetupViewProps) {
   const logoVariant = useLogoVariant();
   const { pushToast } = useToast();
@@ -121,15 +130,22 @@ export function AuthSetupView({
 
   // Single-window mode state
   const [interactiveWizardActive, setInteractiveWizardActive] =
-    useState<boolean>(setupRequired || initialWizardOpen);
-  const [wizardStep, setWizardStep] = useState<OnboardingStep>(1);
+    useState<boolean>(
+      setupRequired || initialWizardOpen || resumeAdmin !== undefined,
+    );
+  const [wizardStep, setWizardStep] = useState<OnboardingStep>(() =>
+    resumeAdmin ? (loadWizardStep() ?? 3) : 1,
+  );
   const [stepDirection, setStepDirection] = useState<1 | -1>(1);
-  const [createdAdmin, setCreatedAdmin] = useState<PublicUserDto | null>(null);
+  const [createdAdmin, setCreatedAdmin] = useState<PublicUserDto | null>(
+    resumeAdmin ?? null,
+  );
   const [isFinishingWizard, setIsFinishingWizard] = useState(false);
 
   function goToStep(nextStep: OnboardingStep) {
     setStepDirection(nextStep >= wizardStep ? 1 : -1);
     setWizardStep(nextStep);
+    if (nextStep >= 3) saveWizardStep(nextStep);
   }
 
   // Sign-In mode tabs inside the single window
@@ -225,6 +241,14 @@ export function AuthSetupView({
     createdAdmin !== null,
     interactiveWizardActive,
   );
+
+  // Nach einem Neuladen im Ordner-Schritt die Ordnerliste wieder füllen.
+  const resumedRef = useRef(false);
+  useEffect(() => {
+    if (resumedRef.current || !resumeAdmin || wizardStep !== 3) return;
+    resumedRef.current = true;
+    void loadFolderBrowser('');
+  });
 
   const refreshWizardScans = useCallback(async () => {
     try {
@@ -386,11 +410,12 @@ export function AuthSetupView({
   async function createAdminAccount(continueInWizard: boolean) {
     setFormError(null);
 
-    if (!setupRequired && createdAdmin) {
+    if (createdAdmin) {
       if (continueInWizard) {
         goToStep(3);
         await loadFolderBrowser('');
       } else {
+        clearWizardStep();
         onAuthenticated(createdAdmin);
       }
       return;
@@ -415,15 +440,11 @@ export function AuthSetupView({
       });
 
       setCreatedAdmin(res.user);
-      pushToast(
-        `Administrator-Konto „${res.user.username}“ erstellt`,
-        'success',
-      );
-
       if (continueInWizard) {
         goToStep(3);
         await loadFolderBrowser('');
       } else {
+        clearWizardStep();
         onAuthenticated(res.user);
       }
     } catch (err) {
@@ -451,7 +472,7 @@ export function AuthSetupView({
     }
     try {
       await ensureWizardAdminSession();
-      const res = await sonoraApi.adminCreateLibrary({
+      await sonoraApi.adminCreateLibrary({
         name: newLibName.trim(),
         rootPath: newLibPath.trim(),
         isEnabled: true,
@@ -460,10 +481,6 @@ export function AuthSetupView({
       await loadFolderBrowser('', selectedRootId);
       setNewLibName('');
       setNewLibPath('');
-      pushToast(
-        `Ordner „${res.library.name}“ verbunden & Scan gestartet`,
-        'success',
-      );
     } catch (err) {
       setStep3Error(
         err instanceof Error
@@ -478,17 +495,13 @@ export function AuthSetupView({
     setConnectingRootPath(root.path);
     try {
       await ensureWizardAdminSession();
-      const res = await sonoraApi.adminCreateLibrary({
+      await sonoraApi.adminCreateLibrary({
         name: root.label,
         rootPath: root.path,
         isEnabled: true,
         autoScan: true,
       });
       await loadFolderBrowser('', root.id);
-      pushToast(
-        `Volume „${res.library.name}“ (${res.library.rootPath}) verbunden & Scan gestartet`,
-        'success',
-      );
     } catch (err) {
       setStep3Error(
         err instanceof Error
@@ -515,7 +528,6 @@ export function AuthSetupView({
         await sonoraApi.adminTriggerScan(lib.id, false);
       }
       await refreshWizardScans();
-      pushToast('Hintergrund-Scan gestartet', 'success');
     } catch (err) {
       setScanError(err instanceof Error ? err.message : 'Scan fehlgeschlagen');
     } finally {
@@ -571,7 +583,6 @@ export function AuthSetupView({
           preferEmbeddedArt,
         ),
       ]);
-      pushToast('Audio- & Streaming-Vorgaben gespeichert', 'success');
       goToStep(6);
     } catch (err) {
       pushToast(
@@ -597,6 +608,7 @@ export function AuthSetupView({
   }
 
   async function handleFinishWizard() {
+    clearWizardStep();
     if (createdAdmin) {
       onAuthenticated(createdAdmin);
       return;
@@ -723,10 +735,12 @@ export function AuthSetupView({
 
   return (
     <div
-      className="sn-app-shell min-h-[100dvh] flex items-center justify-center px-4 pt-[max(1rem,var(--sn-safe-top))] pb-[max(1rem,var(--sn-safe-bottom))] sm:p-8 relative overflow-x-hidden"
+      className="min-h-[100dvh] flex items-center justify-center px-4 pt-[max(1rem,var(--sn-safe-top))] pb-[max(1rem,var(--sn-safe-bottom))] relative isolate overflow-x-hidden bg-[var(--st-bg)] text-[var(--st-text)] sm:p-8"
       data-theme={theme}
     >
-      {/* SINGLE DYNAMICALLY SCALING WINDOW */}
+      <StudioAura colorA="#6b4a2a" colorB="#1a2f4a" intensity={0.8} />
+
+      {/* Ein Fenster, das mit seinem Inhalt mitwächst */}
       <motion.main
         initial={
           prefersReducedMotion ? false : { opacity: 0, scale: 0.96, y: 10 }
@@ -747,7 +761,7 @@ export function AuthSetupView({
                 mass: 0.9,
               }
         }
-        className="relative z-10 w-full bg-[var(--sn-bg-surface)] rounded-xl border border-[var(--sn-border)] shadow-[var(--sn-elevation-2)] overflow-hidden"
+        className="st-glass relative z-10 w-full overflow-hidden rounded-[28px] shadow-[var(--st-shadow-hero)]"
       >
         {/* Thin Continuous Progress Line at Top Window Edge */}
         <div
@@ -794,28 +808,33 @@ export function AuthSetupView({
           <div ref={contentMeasureRef} className="p-6 sm:p-9 space-y-6">
             {/* Compact Window Header */}
             <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
+              <div className="flex min-w-0 items-center gap-2.5">
                 <BrandLogo variant={logoVariant} className="w-8 h-8 shrink-0" />
-                <span className="font-bold text-base tracking-tight sn-text-primary">
-                  {brandName}
-                </span>
-                {showOnboardingWizard ? (
-                  <span className="text-xs sn-text-muted sn-tabular">
-                    · Schritt {String(wizardStep)} von 6
-                  </span>
-                ) : null}
+                <div className="min-w-0">
+                  <p className="st-display truncate text-[18px] font-bold leading-tight">
+                    {brandName}
+                  </p>
+                  {showOnboardingWizard ? (
+                    <p className="st-tabular whitespace-nowrap text-[13px] text-[var(--st-text-2)]">
+                      Schritt {String(wizardStep)} von 6
+                    </p>
+                  ) : null}
+                </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex shrink-0 items-center">
                 {!setupRequired && showOnboardingWizard ? (
                   <button
                     type="button"
                     onClick={() => {
+                      if (createdAdmin) {
+                        void handleFinishWizard();
+                        return;
+                      }
                       setStepDirection(-1);
                       setInteractiveWizardActive(false);
-                      setCreatedAdmin(null);
                     }}
-                    className="min-h-9 px-3 py-1.5 rounded-lg text-xs font-medium sn-text-muted hover:text-[var(--sn-text-primary)] hover:bg-[var(--sn-bg-interactive)] transition cursor-pointer"
+                    className="st-focus h-11 cursor-pointer rounded-full px-3 text-[14px] font-medium text-[var(--st-text-2)] transition-colors hover:text-[var(--st-text)]"
                   >
                     Schließen
                   </button>
@@ -823,7 +842,7 @@ export function AuthSetupView({
                 <button
                   type="button"
                   onClick={onToggleTheme}
-                  className="min-h-9 px-3 py-1.5 rounded-lg text-xs font-medium sn-text-muted hover:text-[var(--sn-text-primary)] hover:bg-[var(--sn-bg-interactive)] transition cursor-pointer"
+                  className="st-focus h-11 cursor-pointer rounded-full px-3 text-[14px] font-medium text-[var(--st-text-2)] transition-colors hover:text-[var(--st-text)]"
                 >
                   {theme === 'dark' ? 'Hell' : 'Dunkel'}
                 </button>
@@ -875,17 +894,17 @@ export function AuthSetupView({
                   className="space-y-6"
                 >
                   <div>
-                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight sn-text-primary">
+                    <h1 className="st-display text-[30px] font-bold leading-[1.1] sm:text-[36px]">
                       {currentChapter?.title}
                     </h1>
                   </div>
 
                   {wizardStep === 1 ? (
                     <div className="space-y-5">
-                      <p className="text-sm sn-text-secondary leading-relaxed">
+                      <p className="text-[15px] leading-relaxed text-[var(--st-text-2)]">
                         Die Einrichtung dauert ein paar Minuten:
                       </p>
-                      <ol className="space-y-2 text-sm sn-text-primary list-decimal pl-5 marker:text-[var(--sn-text-muted)]">
+                      <ol className="space-y-3 text-[16px] list-decimal pl-5 marker:text-[var(--sn-text-muted)]">
                         <li>Administrator-Konto anlegen</li>
                         <li>Musikordner auswählen</li>
                         <li>Mediathek einlesen</li>
@@ -911,16 +930,16 @@ export function AuthSetupView({
                       className="space-y-4"
                       noValidate
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-xs sn-text-muted">
-                          Lege die Zugangsdaten für den Hauptadministrator fest.
+                      <div className="space-y-3">
+                        <p className="text-[15px] text-[var(--st-text-2)]">
+                          Mit diesem Konto verwaltest du Mediathek und Nutzer.
                         </p>
                         <button
                           type="button"
                           onClick={handleGenerateStrongPassphrase}
-                          className="px-2.5 py-1 rounded-lg bg-[var(--sn-bg-interactive)] hover:opacity-90 text-xs font-medium sn-text-primary transition cursor-pointer shrink-0 border border-[var(--sn-border-subtle)]"
+                          className="sn-filter-pill"
                         >
-                          Passphrase erzeugen
+                          Sicheres Passwort vorschlagen
                         </button>
                       </div>
 

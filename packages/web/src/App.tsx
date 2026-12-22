@@ -74,6 +74,7 @@ import { LibrarySegments } from './studio/LibrarySegments.js';
 import { MoreSheet } from './studio/MoreSheet.js';
 import { StudioBackdrop } from './studio/StudioBackdrop.js';
 import { StudioTopBar } from './studio/StudioTopBar.js';
+import { loadWizardStep } from './features/setup/wizard-progress.js';
 import { ViewStage } from './studio/ViewStage.js';
 
 /** Bereiche, die über „Mehr“ erreicht werden; der Mehr-Tab leuchtet dort. */
@@ -380,7 +381,7 @@ function SonoraStudioRoot() {
     if (metaThemeColor) {
       metaThemeColor.setAttribute(
         'content',
-        theme === 'dark' ? '#0e0e0d' : '#f7f6f3',
+        theme === 'dark' ? '#0b0b0d' : '#f7f6f3',
       );
     }
   }, [theme]);
@@ -390,6 +391,11 @@ function SonoraStudioRoot() {
     const code = params.get('party')?.trim().toUpperCase();
     return code && code.length >= 4 ? code : null;
   });
+
+  // Beim Laden gemerkt: Wurde die Ersteinrichtung mittendrin verlassen?
+  const [isSetupPending, setSetupPending] = useState(
+    () => loadWizardStep() !== null,
+  );
 
   const healthQuery = useQuery({
     queryKey: ['healthz'],
@@ -466,7 +472,12 @@ function SonoraStudioRoot() {
     setupTokenRequired: false,
   };
 
-  if (!bootstrap.user) {
+  const resumeAdmin =
+    bootstrap.user?.roleName === 'admin' && isSetupPending
+      ? bootstrap.user
+      : undefined;
+
+  if (!bootstrap.user || resumeAdmin) {
     return (
       <ErrorBoundary fallbackTitle="Anmeldung konnte nicht geladen werden">
         <Suspense fallback={<ViewFallback />}>
@@ -478,8 +489,10 @@ function SonoraStudioRoot() {
             onToggleTheme={() => {
               setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
             }}
+            resumeAdmin={resumeAdmin}
             onJoinPartyCode={enterPartyGuestMode}
             onAuthenticated={(user) => {
+              setSetupPending(false);
               applySessionChange(queryClient, user);
             }}
           />
@@ -1131,10 +1144,13 @@ function StudioShellFrame({
   const closeMoreSheet = useCallback(() => {
     setProfileMenuOpen(false);
   }, []);
-  const dockWorldTint = resolveFilterWorld(
+  const dockWorld = resolveFilterWorld(
     player.activePreset.presetId,
     player.isEffectBypassed,
-  ).tint;
+  );
+  // Ohne Filter folgt der Fortschritt der Textfarbe, auch im hellen Modus.
+  const dockWorldTint =
+    dockWorld.presetId === 'off' ? 'var(--st-text)' : dockWorld.tint;
   const showLibrarySwitcher = shouldShowLibrarySwitcherBar(
     libraries.length,
     activeNav,
@@ -1300,9 +1316,14 @@ function StudioShellFrame({
         sectionLabel={breadcrumb.sectionLabel}
         detailLabel={breadcrumb.detailLabel}
         userInitials={user.username.slice(0, 2).toUpperCase()}
-        canGoBack={historyIdx > 0}
+        canGoBack={
+          historyIdx > 0 || Boolean(selectedAlbumId ?? selectedArtistId)
+        }
         canGoForward={historyIdx < navHistory.length - 1}
-        onBack={handleHistoryBack}
+        onBack={() => {
+          if (historyIdx > 0) handleHistoryBack();
+          else navigateTo(selectedArtistId ? 'artists' : 'albums');
+        }}
         onForward={handleHistoryForward}
         onOpenCommandPalette={() => {
           setProfileMenuOpen(false);
