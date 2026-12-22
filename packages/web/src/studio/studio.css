@@ -66,6 +66,11 @@
   --st-text-3: #8d8d94; /* 6.0:1 */
   --st-accent: var(--sn-user-accent, #ff6a3d); /* 6.7:1 */
   --st-accent-soft: rgba(255, 106, 61, 0.14);
+  --st-fill: rgba(255, 255, 255, 0.11);
+  --st-shadow-cover:
+    0 14px 30px -14px rgba(0, 0, 0, 0.7), 0 0 0 0.5px rgba(255, 255, 255, 0.1);
+  --st-shadow-hero:
+    0 36px 70px -24px rgba(0, 0, 0, 0.75), 0 0 0 0.5px rgba(255, 255, 255, 0.12);
 
   /* Bestehende Ansichten übernehmen sofort Studio-Farben und -Schrift */
   --sn-font-sans: var(--st-font);
@@ -97,6 +102,11 @@
   --st-text-3: #6a6a71;
   --st-accent: var(--sn-user-accent, #d9481c);
   --st-accent-soft: rgba(217, 72, 28, 0.12);
+  --st-fill: rgba(20, 20, 22, 0.08);
+  --st-shadow-cover:
+    0 14px 26px -14px rgba(40, 30, 20, 0.42), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
+  --st-shadow-hero:
+    0 30px 60px -24px rgba(40, 30, 20, 0.5), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
   --sn-font-sans: var(--st-font);
 }
 
@@ -135,6 +145,104 @@ html {
   );
 }
 
+/* Regal: läuft bis an den Bildschirmrand, rastet weich ein */
+.st-shelf {
+  --st-gutter: 1rem;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: var(--st-shelf-size, 156px);
+  gap: 16px;
+  margin-inline: calc(var(--st-gutter) * -1);
+  margin-block: -14px -22px;
+  padding: 14px var(--st-gutter) 30px;
+  scroll-padding-inline: var(--st-gutter);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+}
+.st-shelf::-webkit-scrollbar {
+  display: none;
+}
+.st-shelf > * {
+  scroll-snap-align: start;
+}
+
+@media (min-width: 640px) {
+  .st-shelf {
+    --st-gutter: 1.5rem;
+    --st-shelf-size: 188px;
+    gap: 22px;
+  }
+}
+@media (min-width: 1024px) {
+  .st-shelf {
+    --st-gutter: 2rem;
+  }
+}
+
+.st-tile {
+  position: relative;
+  min-width: 0;
+}
+.st-tile-glow {
+  position: absolute;
+  inset: 8% 4% -7%;
+  width: 92%;
+  height: 99%;
+  max-width: none;
+  object-fit: cover;
+  filter: blur(20px) saturate(160%);
+  opacity: 0.5;
+  transition: opacity 420ms ease;
+}
+.st-tile:hover .st-tile-glow {
+  opacity: 0.85;
+}
+.st-tile-play {
+  position: absolute;
+  right: 9px;
+  bottom: 9px;
+  display: flex;
+  width: 44px;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  color: #f4f4f2;
+  background: rgba(18, 18, 21, 0.58);
+  -webkit-backdrop-filter: blur(16px) saturate(170%);
+  backdrop-filter: blur(16px) saturate(170%);
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .st-tile-play {
+    opacity: 0;
+    transition: opacity 200ms ease;
+  }
+  .st-tile:hover .st-tile-play,
+  .st-tile-play:focus-visible {
+    opacity: 1;
+  }
+}
+
+/* Farbflut hinter dem Kopf einer Detailseite */
+.st-hero-wash {
+  position: absolute;
+  z-index: -1;
+  top: -110px;
+  left: 50%;
+  width: 100vw;
+  height: 620px;
+  margin-left: -50vw;
+  pointer-events: none;
+  mask-image: linear-gradient(to bottom, #000 25%, transparent);
+  -webkit-mask-image: linear-gradient(to bottom, #000 25%, transparent);
+}
+[data-theme='light'] .st-hero-wash {
+  filter: saturate(80%) brightness(1.35);
+}
+
 /* Neutraler Regler (Lautstärke): hell statt Akzentfarbe */
 .st-slider {
   --sn-accent: var(--st-text);
@@ -144,6 +252,12 @@ html {
 .st-focus:focus-visible {
   outline: 2px solid var(--st-accent);
   outline-offset: 2px;
+}
+
+/* Aktive Songtextzeile leuchtet mit dem Pegel in der Farbe der Filterwelt */
+.st-lyric-now {
+  text-shadow: 0 0 calc(12px + var(--st-level) * 34px)
+    color-mix(in srgb, var(--st-world-tint) 55%, transparent);
 }
 
 @keyframes st-drift-a {

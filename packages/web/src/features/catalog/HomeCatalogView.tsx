@@ -1,14 +1,17 @@
 import type { Track } from '@sonora/core';
 import { useQuery } from '@tanstack/react-query';
+import {
+  motion,
+  useReducedMotion,
+  useScroll,
+  useTransform,
+  type MotionStyle,
+} from 'motion/react';
 import { useMemo, useState } from 'react';
 import { sonoraApi } from '../../client.js';
 import { launchCoverFlight } from '../../components/CoverFlight.js';
 import { PlayPauseIcon } from '../../components/MotionPrimitives.js';
-import {
-  FolderIcon,
-  PauseIcon,
-  PlayIcon,
-} from '../../components/StudioIcons.js';
+import { FolderIcon } from '../../components/StudioIcons.js';
 import { TrackActionSheet } from '../../components/TrackActionSheet.js';
 import {
   Button,
@@ -20,9 +23,11 @@ import {
   TrackRow,
   useToast,
 } from '../../design-system/components.js';
-import { resolveArtworkTintFromString } from '../../design-system/theme.js';
 import { usePlayer, usePlayerTime } from '../../player/PlayerContext.js';
 import { buildResumeEntries } from '../../resume.js';
+import { CoverTile, Shelf, ShelfHeading } from '../../studio/CatalogParts.js';
+import { MOOD_FIELD_BY_ID, MoodTile } from '../../studio/MoodTile.js';
+import { SPRING } from '../../studio/motion.js';
 import { localizeCatalogLabel } from '../../utils/i18n.js';
 import {
   type CatalogSharedProps,
@@ -45,14 +50,12 @@ function ResumeProgressBar({
   const pct = livePct ?? storedPct;
 
   return (
-    <div className="w-full bg-[var(--sn-border-strong)] h-1 rounded-full overflow-hidden">
-      <div
-        className={`h-full rounded-full transition-all duration-500 ease-out ${
-          isActiveTrack ? 'bg-brand' : 'bg-[var(--sn-text-secondary)]'
-        }`}
+    <span className="block h-1 w-full overflow-hidden rounded-full bg-white/30">
+      <span
+        className="block h-full rounded-full bg-white transition-all duration-500 ease-out"
         style={{ width: `${String(pct)}%` }}
       />
-    </div>
+    </span>
   );
 }
 
@@ -61,6 +64,184 @@ function getTimeOfDayGreeting(): string {
   if (hour < 11) return 'Guten Morgen';
   if (hour < 18) return 'Guten Tag';
   return 'Guten Abend';
+}
+
+interface ResumeCardModel {
+  track: Track;
+  subtitle: string;
+  isActiveTrack: boolean;
+  isPlayingNow: boolean;
+  storedPct: number;
+  remainingLabel: string | null;
+}
+
+/** Weiterspielen: breites Cover, der Fortschritt läuft am unteren Rand mit. */
+function ResumeTile({
+  card,
+  coverSrc,
+  onActivate,
+}: {
+  card: ResumeCardModel;
+  coverSrc: string | null;
+  onActivate: () => void;
+}) {
+  return (
+    <motion.button
+      type="button"
+      aria-label={
+        card.isPlayingNow
+          ? `${card.track.title} pausieren`
+          : `${card.track.title} weiterspielen`
+      }
+      onClick={onActivate}
+      whileTap={{ scale: 0.965 }}
+      transition={SPRING.snappy}
+      className="st-focus group min-w-0 cursor-pointer rounded-[var(--st-radius-card)] text-left"
+    >
+      <span
+        className="relative block aspect-square w-full overflow-hidden rounded-[var(--st-radius-card)]"
+        style={{ boxShadow: 'var(--st-shadow-cover)' }}
+      >
+        <Cover
+          title={card.track.title}
+          subtitle={card.subtitle}
+          src={coverSrc}
+          size="fill"
+          className="rounded-none"
+        />
+        <span
+          data-theme="dark"
+          className="absolute inset-x-0 bottom-0 flex items-center gap-2.5 bg-gradient-to-t from-black/75 to-transparent px-3 pb-3 pt-10 text-white"
+        >
+          <PlayPauseIcon
+            isPlaying={card.isPlayingNow}
+            className="h-4 w-4"
+            playOffsetClassName=""
+          />
+          <ResumeProgressBar
+            isActiveTrack={card.isActiveTrack}
+            storedPct={card.storedPct}
+          />
+        </span>
+      </span>
+      <span
+        className={`mt-2.5 block truncate text-[15px] font-medium leading-tight ${
+          card.isActiveTrack ? 'text-[var(--st-accent)]' : ''
+        }`}
+      >
+        {card.track.title}
+      </span>
+      <span className="mt-1 block truncate text-[13px] leading-tight text-[var(--st-text-2)]">
+        {card.remainingLabel ?? card.subtitle}
+      </span>
+    </motion.button>
+  );
+}
+
+/** Aufmacher: Das Cover füllt die Karte, sein Licht fällt auf den Hintergrund. */
+function HomeHero({
+  title,
+  artist,
+  coverSrc,
+  flightKey,
+  isPlaying,
+  onOpen,
+  onPlay,
+}: {
+  title: string;
+  artist: string;
+  coverSrc: string | null;
+  flightKey?: string | undefined;
+  isPlaying: boolean;
+  onOpen?: (() => void) | undefined;
+  onPlay: () => void;
+}) {
+  const reduceMotion = useReducedMotion() ?? false;
+  const { scrollY } = useScroll();
+  const drift = useTransform(scrollY, [0, 420], ['0px', '46px']);
+
+  return (
+    <motion.section
+      aria-label="Neu in deiner Mediathek"
+      data-theme="dark"
+      initial={{ opacity: 0, y: 24, scale: 0.97 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={SPRING.soft}
+      className="relative text-[var(--st-text)]"
+    >
+      {coverSrc ? (
+        <img
+          src={coverSrc}
+          alt=""
+          aria-hidden="true"
+          className="absolute inset-x-[4%] bottom-[-7%] top-[12%] h-[95%] w-[92%] max-w-none rounded-[var(--st-radius-hero)] object-cover opacity-55"
+          style={{ filter: 'blur(34px) saturate(170%)' }}
+        />
+      ) : null}
+      <motion.div
+        whileTap={{ scale: 0.985 }}
+        transition={SPRING.snappy}
+        className="relative h-[336px] overflow-hidden rounded-[var(--st-radius-hero)] sm:h-[400px] md:h-[360px] md:bg-[#141416]"
+        style={{ boxShadow: 'var(--st-shadow-cover)' }}
+      >
+        {/* Breite Bühne: weiches Farbfeld, davor das unbeschnittene Cover */}
+        {coverSrc ? (
+          <img
+            src={coverSrc}
+            alt=""
+            aria-hidden="true"
+            className="absolute inset-0 hidden h-full w-full scale-125 object-cover opacity-60 md:block"
+            style={{ filter: 'blur(60px) saturate(150%)' }}
+          />
+        ) : null}
+        <motion.button
+          type="button"
+          disabled={!onOpen}
+          aria-label={`Album ${title} öffnen`}
+          onClick={(event) => {
+            if (flightKey) launchCoverFlight(flightKey, event.currentTarget);
+            onOpen?.();
+          }}
+          className="st-focus absolute inset-x-0 -top-12 bottom-0 translate-y-[var(--hero-drift,0px)] cursor-pointer md:inset-x-auto md:bottom-8 md:left-8 md:top-8 md:aspect-square md:translate-y-0 md:overflow-hidden md:rounded-[18px] md:shadow-[var(--st-shadow-hero)]"
+          style={reduceMotion ? {} : ({ '--hero-drift': drift } as MotionStyle)}
+        >
+          <Cover
+            title={title}
+            subtitle={artist}
+            src={coverSrc}
+            size="fill"
+            className="rounded-none"
+          />
+        </motion.button>
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end gap-4 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-5 pt-28 sm:p-7 sm:pt-36 md:bottom-8 md:left-[360px] md:right-8 md:bg-none md:p-0">
+          <div className="min-w-0 flex-1">
+            <p className="text-[13px] font-medium text-white/80">
+              Neu in deiner Mediathek
+            </p>
+            <h2 className="st-display mt-1 line-clamp-2 text-[28px] font-bold leading-[1.06] sm:text-[40px] md:text-[52px]">
+              {title}
+            </h2>
+            <p className="mt-1 truncate text-[16px] text-white/80">{artist}</p>
+          </div>
+          <motion.button
+            type="button"
+            aria-label={isPlaying ? `${title} pausieren` : `${title} abspielen`}
+            onClick={onPlay}
+            whileTap={{ scale: 0.86 }}
+            transition={SPRING.bouncy}
+            className="st-focus pointer-events-auto flex h-14 w-14 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#f4f4f2] text-[#0b0b0d]"
+            style={{
+              transform: isPlaying
+                ? 'scale(calc(1 + var(--st-beat) * 0.05))'
+                : undefined,
+            }}
+          >
+            <PlayPauseIcon isPlaying={isPlaying} className="h-6 w-6" />
+          </motion.button>
+        </div>
+      </motion.div>
+    </motion.section>
+  );
 }
 
 export function HomeCatalogView(props: CatalogSharedProps) {
@@ -198,11 +379,9 @@ export function HomeCatalogView(props: CatalogSharedProps) {
         return {
           track,
           idx,
-          title: localizeCatalogLabel(meta?.albumTitle ?? track.title),
           subtitle: localizeCatalogLabel(
             meta?.artistCredit ?? track.artistName ?? 'Unbekannter Künstler',
           ),
-          tint: resolveArtworkTintFromString(meta?.albumTitle ?? track.title),
           isActiveTrack,
           isPlayingNow,
           storedPct,
@@ -221,11 +400,9 @@ export function HomeCatalogView(props: CatalogSharedProps) {
       return {
         track,
         idx,
-        title: localizeCatalogLabel(meta?.albumTitle ?? track.title),
         subtitle: localizeCatalogLabel(
           meta?.artistCredit ?? track.artistName ?? 'Unbekannter Künstler',
         ),
-        tint: resolveArtworkTintFromString(meta?.albumTitle ?? track.title),
         isActiveTrack,
         isPlayingNow,
         storedPct: entry.storedProgressPct ?? 0,
@@ -356,7 +533,6 @@ export function HomeCatalogView(props: CatalogSharedProps) {
   const heroMeta = heroTrack ? metaByTrackId[heroTrack.id] : undefined;
   const isHeroTrackCurrent =
     Boolean(heroTrack) && player.currentItem?.track.id === heroTrack?.id;
-  const isHeroPlaying = isHeroTrackCurrent && player.isPlaying;
 
   const discovery = discoveryQuery.data;
   const moodHubs = discovery?.moodHubs ?? [];
@@ -364,23 +540,23 @@ export function HomeCatalogView(props: CatalogSharedProps) {
   const forgottenGems = discovery?.forgottenGems ?? [];
   const curatedCollections = discovery?.collections ?? [];
 
+  const heroTitle = featuredAlbum
+    ? localizeCatalogLabel(featuredAlbum.title)
+    : heroTrack
+      ? localizeCatalogLabel(heroMeta?.albumTitle ?? heroTrack.title)
+      : '';
+  const heroArtist = localizeCatalogLabel(
+    heroMeta?.artistCredit ?? 'Unbekannter Künstler',
+  );
+  const heroAlbumId = featuredAlbum?.id ?? heroTrack?.albumId ?? null;
+  const isHeroAlbumCurrent =
+    heroAlbumId !== null && player.currentItem?.track.albumId === heroAlbumId;
+
   return (
-    <div className="space-y-10">
-      <div className="flex items-end justify-between gap-4">
-        <h1 className="sn-title-lg">{getTimeOfDayGreeting()}</h1>
-        {tracks.length > 0 ? (
-          <Button
-            variant="secondary"
-            className="shrink-0"
-            onClick={() => {
-              player.playTrackList(tracks, 0, metaByTrackId);
-            }}
-          >
-            <PlayIcon className="w-3.5 h-3.5" />
-            Alle abspielen
-          </Button>
-        ) : null}
-      </div>
+    <div className="space-y-9">
+      <h1 className="st-display !mb-5 text-[34px] font-bold leading-[1.08] sm:text-[42px]">
+        {getTimeOfDayGreeting()}
+      </h1>
 
       {/* Error State if catalog query fails */}
       {isError && albums.length === 0 && tracks.length === 0 ? (
@@ -392,80 +568,35 @@ export function HomeCatalogView(props: CatalogSharedProps) {
       ) : null}
 
       {heroTrack ? (
-        <section
-          aria-label="Empfehlung"
-          className="sn-card flex items-center gap-4 sm:gap-6 p-4 sm:p-5"
-        >
-          <Cover
-            title={localizeCatalogLabel(
-              heroMeta?.albumTitle ?? heroTrack.title,
-            )}
-            subtitle={localizeCatalogLabel(heroMeta?.artistCredit ?? '')}
-            src={
-              heroTrack.coverArtPath
-                ? sonoraApi.getCoverUrl(
-                    heroTrack.albumId ?? heroTrack.id,
-                    '512',
-                  )
-                : null
+        <HomeHero
+          title={heroTitle}
+          artist={heroArtist}
+          coverSrc={
+            (featuredAlbum?.coverArtPath ?? heroTrack.coverArtPath)
+              ? sonoraApi.getCoverUrl(heroAlbumId ?? heroTrack.id, '512')
+              : null
+          }
+          flightKey={heroAlbumId ? `album-${heroAlbumId}` : undefined}
+          isPlaying={
+            (isHeroAlbumCurrent || isHeroTrackCurrent) && player.isPlaying
+          }
+          onOpen={
+            heroAlbumId
+              ? () => {
+                  props.onSelectAlbum(heroAlbumId);
+                }
+              : undefined
+          }
+          onPlay={() => {
+            if (isHeroAlbumCurrent || isHeroTrackCurrent) {
+              player.togglePlayPause();
+            } else if (heroAlbumId) {
+              void handleQuickPlayAlbum(heroAlbumId);
+            } else {
+              player.playTrack(heroTrack, heroMeta);
             }
-            size="lg"
-            className="w-20 h-20 sm:w-32 sm:h-32 rounded-lg shrink-0"
-          />
-          <div className="min-w-0 flex-1 space-y-1">
-            <p className="text-xs text-[var(--sn-text-muted)]">
-              Empfehlung für heute
-            </p>
-            <h2 className="text-lg sm:text-2xl font-bold tracking-tight leading-tight sn-text-primary line-clamp-2 sm:line-clamp-1 break-words">
-              {heroTrack.title}
-            </h2>
-            <p className="text-sm sn-text-secondary line-clamp-1">
-              {localizeCatalogLabel(
-                heroMeta?.artistCredit ?? 'Unbekannter Künstler',
-              )}
-              {heroMeta?.albumTitle
-                ? ` · ${localizeCatalogLabel(heroMeta.albumTitle)}`
-                : ''}
-            </p>
-            {heroTrack.albumId ? (
-              <button
-                type="button"
-                onClick={() => {
-                  if (heroTrack.albumId) {
-                    props.onSelectAlbum(heroTrack.albumId);
-                  }
-                }}
-                className="hidden sm:inline-flex mt-2 text-sm font-medium sn-text-secondary hover:text-[var(--sn-text-primary)] cursor-pointer"
-              >
-                Album öffnen
-              </button>
-            ) : null}
-          </div>
-          <button
-            type="button"
-            aria-label={
-              isHeroPlaying
-                ? `${heroTrack.title} pausieren`
-                : isHeroTrackCurrent
-                  ? `${heroTrack.title} weiterspielen`
-                  : `${heroTrack.title} abspielen`
-            }
-            onClick={() => {
-              if (isHeroTrackCurrent) {
-                player.togglePlayPause();
-              } else {
-                player.playTrack(heroTrack, heroMeta);
-              }
-            }}
-            className="w-12 h-12 rounded-full bg-[var(--sn-accent)] hover:bg-[var(--sn-accent-hover)] text-[var(--sn-accent-contrast)] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
-          >
-            <PlayPauseIcon
-              isPlaying={isHeroPlaying}
-              className="w-5 h-5"
-              playOffsetClassName="ml-0.5"
-            />
-          </button>
-        </section>
+          }}
+        />
       ) : null}
 
       {/* Empty Library Onboarding Callout when 0 tracks */}
@@ -515,14 +646,21 @@ export function HomeCatalogView(props: CatalogSharedProps) {
         </div>
       ) : null}
 
-      {/* SECTION 1: WEITERSPIELEN (Quick-Resume) */}
       {resumeCards.length > 0 ? (
-        <section className="space-y-3.5">
-          <SectionHeader title="Weiterspielen" />
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {resumeCards.map((card) => {
-              const handleActivateCard = () => {
+        <Shelf title="Weiterspielen">
+          {resumeCards.map((card) => (
+            <ResumeTile
+              key={card.track.id}
+              card={card}
+              coverSrc={
+                card.track.coverArtPath
+                  ? sonoraApi.getCoverUrl(
+                      card.track.albumId ?? card.track.id,
+                      '256',
+                    )
+                  : null
+              }
+              onActivate={() => {
                 if (card.isActiveTrack) {
                   player.togglePlayPause();
                 } else if (card.resumePositionMs > 0) {
@@ -534,306 +672,144 @@ export function HomeCatalogView(props: CatalogSharedProps) {
                 } else {
                   player.playTrackList(resumeTracks, card.idx, metaByTrackId);
                 }
-              };
-
-              return (
-                <button
-                  key={card.track.id}
-                  type="button"
-                  aria-label={
-                    card.isPlayingNow
-                      ? `${card.track.title} pausieren`
-                      : `${card.track.title} weiterspielen`
-                  }
-                  onClick={handleActivateCard}
-                  className={`sn-card-enter group flex items-center gap-3.5 rounded-[18px] p-2.5 pr-3.5 text-left border transition-all duration-200 cursor-pointer ${
-                    card.isActiveTrack
-                      ? 'bg-brand/[0.08] border-brand/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]'
-                      : 'bg-[var(--sn-bg-surface)] hover:bg-[var(--sn-bg-interactive)] border-[var(--sn-border-subtle)] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
-                  }`}
-                >
-                  <Cover
-                    title={card.title}
-                    subtitle={card.subtitle}
-                    src={
-                      card.track.coverArtPath
-                        ? sonoraApi.getCoverUrl(
-                            card.track.albumId ?? card.track.id,
-                            '256',
-                          )
-                        : null
-                    }
-                    size="sm"
-                    className="w-12 h-12 rounded-xl shadow-md shrink-0 transition-transform duration-300 group-hover:scale-[1.03]"
-                  />
-
-                  <div className="min-w-0 flex-1 space-y-1.5">
-                    <div className="min-w-0">
-                      <h3 className="sn-text-primary font-semibold text-[13.5px] leading-tight truncate">
-                        {card.track.title}
-                      </h3>
-                      <p className="sn-text-muted text-[11.5px] leading-tight truncate mt-0.5">
-                        {card.subtitle}
-                        {card.remainingLabel ? ` · ${card.remainingLabel}` : ''}
-                      </p>
-                    </div>
-
-                    {/* Leaf Progress Bar component isolating usePlayerTime() */}
-                    <ResumeProgressBar
-                      isActiveTrack={card.isActiveTrack}
-                      storedPct={card.storedPct}
-                    />
-                  </div>
-
-                  <span
-                    aria-hidden="true"
-                    className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-all duration-200 ${
-                      card.isActiveTrack
-                        ? 'bg-brand text-[var(--sn-accent-contrast)] shadow-md'
-                        : 'bg-[var(--sn-bg-interactive)] text-[var(--sn-text-secondary)] group-hover:bg-brand group-hover:text-[var(--sn-accent-contrast)]'
-                    }`}
-                  >
-                    {card.isPlayingNow ? (
-                      <PauseIcon className="w-3.5 h-3.5" />
-                    ) : (
-                      <PlayIcon className="w-3.5 h-3.5 ml-0.5" />
-                    )}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
+              }}
+            />
+          ))}
+        </Shelf>
       ) : null}
 
-      {/* SECTION 2: ZULETZT HINZUGEFÜGT */}
       {recentAlbums.length > 0 ? (
-        <section className="space-y-4">
-          <SectionHeader
-            title="Zuletzt hinzugefügt"
-            actionLabel={
-              albums.length > 12
-                ? `Alle anzeigen (${String(albums.length)})`
-                : props.onOpenAlbums
-                  ? 'Alle Alben'
-                  : undefined
-            }
-            onAction={props.onOpenAlbums}
-          />
-
-          <div className="sn-carousel">
-            {recentAlbums.map((album) => {
-              const albumArtist = album.albumArtistId
-                ? artistById.get(album.albumArtistId)?.name
-                : undefined;
-
-              return (
-                <div
-                  key={album.id}
-                  className="sn-card-enter sn-card-lift sn-cover-card group"
-                >
-                  <div className="sn-cover-frame w-full bg-studio-elevated">
-                    <button
-                      type="button"
-                      onClick={(event) => {
-                        launchCoverFlight(
-                          `album-${album.id}`,
-                          event.currentTarget,
-                        );
-                        props.onSelectAlbum(album.id);
-                      }}
-                      aria-label={`Album ${album.title} öffnen`}
-                      className="block w-full h-full cursor-pointer text-left"
-                    >
-                      <Cover
-                        title={album.title}
-                        subtitle={
-                          albumArtist ??
-                          (album.releaseYear
-                            ? String(album.releaseYear)
-                            : 'Album')
-                        }
-                        src={
-                          album.coverArtPath
-                            ? sonoraApi.getCoverUrl(album.id, '256')
-                            : null
-                        }
-                        size="fill"
-                        className="rounded-none"
-                      />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Album ${album.title} abspielen`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void handleQuickPlayAlbum(album.id);
-                      }}
-                      className="sn-hover-reveal sn-force-white absolute bottom-3 right-3 z-10 w-11 h-11 rounded-full bg-black/75 hover:bg-brand text-white hover:text-[var(--sn-accent-contrast)] flex items-center justify-center shadow-lg opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transform translate-y-1.5 group-hover:translate-y-0 transition-all duration-300 cursor-pointer"
-                    >
-                      <PlayIcon className="w-4 h-4 ml-0.5" />
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      props.onSelectAlbum(album.id);
-                    }}
-                    className="min-w-0 text-left cursor-pointer"
-                  >
-                    <h3 className="sn-text-primary font-medium text-[14px] leading-snug truncate">
-                      {album.title}
-                    </h3>
-                    <p className="sn-text-muted text-[13px] truncate">
-                      {localizeCatalogLabel(
-                        albumArtist ?? 'Unbekannter Künstler',
-                      )}
-                    </p>
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </section>
+        <Shelf
+          title="Zuletzt hinzugefügt"
+          actionLabel="Alle"
+          onAction={props.onOpenAlbums}
+        >
+          {recentAlbums.map((album, idx) => {
+            const title = localizeCatalogLabel(album.title);
+            return (
+              <CoverTile
+                key={album.id}
+                index={idx}
+                glow
+                title={title}
+                subtitle={localizeCatalogLabel(
+                  (album.albumArtistId
+                    ? artistById.get(album.albumArtistId)?.name
+                    : undefined) ?? 'Unbekannter Künstler',
+                )}
+                src={
+                  album.coverArtPath
+                    ? sonoraApi.getCoverUrl(album.id, '256')
+                    : null
+                }
+                isPlaying={player.currentItem?.track.albumId === album.id}
+                flightKey={`album-${album.id}`}
+                openLabel={`Album ${title} öffnen`}
+                onOpen={() => {
+                  props.onSelectAlbum(album.id);
+                }}
+                playLabel={`Album ${title} abspielen`}
+                onPlay={() => {
+                  void handleQuickPlayAlbum(album.id);
+                }}
+              />
+            );
+          })}
+        </Shelf>
       ) : null}
 
-      {/* SECTION 3: STIMMUNGS-STATIONEN (Discovery Mood Hubs) */}
       {moodHubs.length > 0 ? (
-        <section className="space-y-4">
-          <SectionHeader title="Nach Stimmung" />
-          <div className="sn-grid-tiles">
-            {moodHubs.map((hub) => (
-              <button
+        <section>
+          <ShelfHeading title="Nach Stimmung" />
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+            {moodHubs.map((hub, idx) => (
+              <MoodTile
                 key={hub.id}
-                type="button"
+                index={MOOD_FIELD_BY_ID[hub.id] ?? idx}
+                label={hub.label}
+                detail={`${String(hub.trackCount)} Titel`}
                 disabled={hub.tracks.length === 0}
                 onClick={() => {
-                  if (hub.tracks.length > 0) {
-                    player.playTrackList(hub.tracks, 0, metaByTrackId);
-                    pushToast(`„${hub.label}“ wird abgespielt`, 'success');
-                  }
+                  player.playTrackList(hub.tracks, 0, metaByTrackId);
+                  pushToast(`„${hub.label}“ wird abgespielt`, 'success');
                 }}
-                className="sn-card sn-card-lift p-4 text-left flex items-start gap-3 cursor-pointer disabled:opacity-50"
-              >
-                <span className="mt-0.5 w-9 h-9 rounded-full bg-[var(--sn-bg-interactive)] flex items-center justify-center shrink-0">
-                  <PlayIcon className="w-3.5 h-3.5 ml-0.5 sn-text-primary" />
-                </span>
-                <span className="min-w-0 space-y-0.5">
-                  <span className="block sn-text-primary text-[15px] font-semibold">
-                    {hub.label}
-                  </span>
-                  <span className="block sn-text-secondary text-[13px] line-clamp-2">
-                    {hub.description}
-                  </span>
-                  <span className="block sn-text-muted text-xs sn-tabular">
-                    {String(hub.trackCount)} Titel
-                  </span>
-                </span>
-              </button>
+              />
             ))}
           </div>
         </section>
       ) : null}
 
-      {/* SECTION 4: DEKADEN-ZEITREISE */}
       {decades.length > 0 ? (
-        <section className="space-y-4">
-          <SectionHeader title="Nach Jahrzehnt" />
-          <div className="sn-grid-compact">
+        <section>
+          <ShelfHeading title="Nach Jahrzehnt" />
+          <div className="st-shelf [--st-shelf-size:max-content]">
             {decades.map((dec) => {
               const isBusy = activeDecadeLoading === dec.decade;
               return (
-                <button
+                <motion.button
                   key={dec.decade}
                   type="button"
                   disabled={isBusy}
+                  whileTap={{ scale: 0.95 }}
+                  transition={SPRING.bouncy}
                   onClick={() => {
                     void handleStartDecadeRadio(dec.decade);
                   }}
-                  className="sn-card sn-card-lift p-4 text-left space-y-1 cursor-pointer disabled:opacity-50"
+                  className="st-focus cursor-pointer rounded-[20px] bg-[var(--st-fill)] px-5 py-3.5 text-left disabled:opacity-50"
                 >
-                  <p className="text-lg font-bold tracking-tight sn-text-primary sn-tabular">
+                  <span className="st-display st-tabular block text-[28px] font-bold leading-none">
                     {dec.label || `${String(dec.decade)}er`}
-                  </p>
-                  <p className="text-xs sn-text-secondary sn-tabular">
+                  </span>
+                  <span className="st-tabular mt-1.5 block whitespace-nowrap text-[13px] text-[var(--st-text-2)]">
                     {isBusy
-                      ? 'Starte Radio…'
-                      : `${String(dec.albumCount)} Alben · ${String(dec.trackCount)} Titel`}
-                  </p>
-                </button>
+                      ? 'Startet …'
+                      : `${String(dec.albumCount)} ${dec.albumCount === 1 ? 'Album' : 'Alben'}, ${String(dec.trackCount)} Titel`}
+                  </span>
+                </motion.button>
               );
             })}
           </div>
         </section>
       ) : null}
 
-      {/* SECTION 5: VERGESSENE SCHÄTZE */}
       {forgottenGems.length > 0 ? (
-        <section className="space-y-4">
-          <SectionHeader
-            title="Vergessene Schätze"
-            actionLabel="Alle abspielen"
-            onAction={() => {
-              player.playTrackList(forgottenGems, 0, metaByTrackId);
-              pushToast('Mix „Vergessene Schätze“ gestartet', 'success');
-            }}
-          />
-          <div className="sn-carousel">
-            {forgottenGems.slice(0, 12).map((gem, idx) => {
-              const meta = metaByTrackId[gem.id];
-              return (
-                <button
-                  key={gem.id}
-                  type="button"
-                  onClick={() => {
-                    player.playTrackList(forgottenGems, idx, metaByTrackId);
-                  }}
-                  className="sn-card-lift sn-cover-card group text-left cursor-pointer"
-                >
-                  <div className="sn-cover-frame w-full bg-studio-elevated">
-                    <Cover
-                      title={gem.title}
-                      subtitle={meta?.artistCredit}
-                      src={
-                        gem.coverArtPath
-                          ? sonoraApi.getCoverUrl(gem.albumId ?? gem.id, '256')
-                          : null
-                      }
-                      size="fill"
-                      className="rounded-none"
-                    />
-                    <span
-                      aria-hidden="true"
-                      className="sn-hover-reveal sn-force-white absolute bottom-3 right-3 w-10 h-10 rounded-full bg-black/75 text-white flex items-center justify-center opacity-0 translate-y-1.5 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300 shadow-lg"
-                    >
-                      <PlayIcon className="w-4 h-4 ml-0.5" />
-                    </span>
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="sn-text-primary font-medium text-[14px] leading-snug truncate">
-                      {gem.title}
-                    </h3>
-                    <p className="sn-text-muted text-[13px] truncate">
-                      {localizeCatalogLabel(
-                        meta?.artistCredit ?? 'Unbekannter Künstler',
-                      )}
-                    </p>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </section>
+        <Shelf
+          title="Vergessene Schätze"
+          actionLabel="Abspielen"
+          onAction={() => {
+            player.playTrackList(forgottenGems, 0, metaByTrackId);
+            pushToast('Mix „Vergessene Schätze“ gestartet', 'success');
+          }}
+        >
+          {forgottenGems.slice(0, 12).map((gem, idx) => (
+            <CoverTile
+              key={gem.id}
+              index={idx}
+              glow
+              title={gem.title}
+              subtitle={localizeCatalogLabel(
+                metaByTrackId[gem.id]?.artistCredit ?? 'Unbekannter Künstler',
+              )}
+              src={
+                gem.coverArtPath
+                  ? sonoraApi.getCoverUrl(gem.albumId ?? gem.id, '256')
+                  : null
+              }
+              isPlaying={player.currentItem?.track.id === gem.id}
+              openLabel={`${gem.title} abspielen`}
+              onOpen={() => {
+                player.playTrackList(forgottenGems, idx, metaByTrackId);
+              }}
+            />
+          ))}
+        </Shelf>
       ) : null}
 
-      {/* SECTION 6: KURATIERTE SAMMLUNGEN */}
       {curatedCollections.length > 0 ? (
-        <section className="space-y-4">
-          <SectionHeader
+        <section>
+          <ShelfHeading
             title="Sammlungen"
-            actionLabel={
-              props.onOpenCollections ? 'Alle Sammlungen' : undefined
-            }
+            actionLabel="Alle"
             onAction={
               props.onOpenCollections
                 ? () => {
@@ -844,37 +820,36 @@ export function HomeCatalogView(props: CatalogSharedProps) {
           />
           <div className="sn-grid-tiles">
             {curatedCollections.slice(0, 6).map((col) => (
-              <button
+              <motion.button
                 key={col.id}
                 type="button"
+                whileTap={{ scale: 0.97 }}
+                transition={SPRING.snappy}
                 onClick={() => {
                   void handleOpenOrPlayCollection(col.id, col.name);
                 }}
-                className="sn-surface-interactive p-4 rounded-2xl flex items-center justify-between gap-4 text-left hover:border-brand/40 transition cursor-pointer"
+                className="st-focus flex cursor-pointer items-center gap-3.5 rounded-[20px] bg-[var(--st-fill)] p-3.5 text-left"
               >
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-brand/15 text-brand">
-                    <FolderIcon className="w-5 h-5" />
+                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[var(--st-fill)]">
+                  <FolderIcon className="h-5 w-5" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block truncate text-[15px] font-semibold">
+                    {col.name}
                   </span>
-                  <div className="min-w-0">
-                    <h3 className="sn-text-primary text-sm font-bold truncate">
-                      {col.name}
-                    </h3>
-                    <p className="sn-text-muted text-xs truncate">
-                      {col.itemCount !== undefined
-                        ? `${String(col.itemCount)} Einträge`
-                        : 'Sammlung'}
-                      {col.description ? ` · ${col.description}` : ''}
-                    </p>
-                  </div>
-                </div>
-              </button>
+                  <span className="block truncate text-[13px] text-[var(--st-text-2)]">
+                    {col.itemCount !== undefined
+                      ? `${String(col.itemCount)} Einträge`
+                      : 'Sammlung'}
+                    {col.description ? `, ${col.description}` : ''}
+                  </span>
+                </span>
+              </motion.button>
             ))}
           </div>
         </section>
       ) : null}
 
-      {/* SECTION 7: TITEL (Unified TrackRow & TrackActionSheet) */}
       {tracks.length > 0 ? (
         <section className="space-y-3">
           <SectionHeader

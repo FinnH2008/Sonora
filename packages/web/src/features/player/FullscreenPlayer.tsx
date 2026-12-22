@@ -1131,7 +1131,7 @@ export function FullscreenPlayer({
                     borderRadius: 16,
                     width: stage.hasSidePanel
                       ? '100%'
-                      : `min(100%, max(180px, calc(100dvh - ${showVolumeControl ? '452px' : '404px'})))`,
+                      : `min(100%, max(180px, calc(100dvh - ${showVolumeControl ? '492px' : '404px'})))`,
                   }}
                 >
                   <motion.div

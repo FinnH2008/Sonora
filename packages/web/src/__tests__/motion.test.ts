@@ -159,9 +159,12 @@ describe('Cover-Flug', () => {
     expect(PLAYER_COVER_FLIGHT).toBe('player-cover');
   });
 
-  it('is wired from grid and mini player to their targets', () => {
+  it('is wired from grid and dock to their targets', () => {
     const albums = readSource('../features/catalog/AlbumsView.tsx');
-    expect(albums).toContain('launchCoverFlight(');
+    expect(albums).toContain('flightKey={`album-${album.id}`}');
+    expect(readSource('../studio/CatalogParts.tsx')).toContain(
+      'launchCoverFlight(flightKey',
+    );
     expect(albums).toContain('useCoverFlightTarget<HTMLDivElement>(');
     const dock = readSource('../studio/GlassDock.tsx');
     expect(dock).toContain('launchCoverFlight(PLAYER_COVER_FLIGHT');

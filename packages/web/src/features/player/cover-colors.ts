@@ -242,7 +242,9 @@ export function extractDominantPaletteFromPixels(
       sB = clampRgbByte(secBucket.bSum / secBucket.weightSum);
     }
   } else {
-    const fallbackSecond = PRESET_DEFAULT_PALETTES[tintPreset].mesh2Hex;
+    // Einfarbiges Cover: eine hellere Abstufung statt einer fremden Farbe.
+    const lighten = (v: number) => v + (255 - v) * 0.22;
+    const fallbackSecond = rgbToHex(lighten(pR), lighten(pG), lighten(pB));
     const mesh1Hex = rgbToHex(pR, pG, pB);
     return {
       tintPreset,

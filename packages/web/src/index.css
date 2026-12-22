@@ -14,7 +14,7 @@
   --color-brand-soft: rgba(242, 107, 58, 0.14);
   --color-brand-border: rgba(242, 107, 58, 0.35);
 
-  --color-studio-base: #0e0e0d;
+  --color-studio-base: #0b0b0d;
   --color-studio-surface: #161615;
   --color-studio-elevated: #1e1e1c;
   --color-studio-border: #2a2a27;
@@ -36,7 +36,7 @@
 :root,
 [data-theme='dark'] {
   color-scheme: dark;
-  --sn-bg-canvas: #0e0e0d;
+  --sn-bg-canvas: #0b0b0d;
   --sn-bg-surface: #161615;
   --sn-bg-elevated: #1e1e1c;
   --sn-bg-grouped: #141413;
@@ -501,20 +501,22 @@ input[type='radio'] {
    5. Komponenten
    -------------------------------------------------------------------------- */
 @layer components {
-  /* Typografie: Seitentitel 28 · Abschnitt 20 · Zwischentitel 16 · Hinweis 12 */
+  /* Typografie: Seitentitel 34–38 · Abschnitt 22 · Zwischentitel 16 · Hinweis 12 */
   .sn-title-lg {
-    font-size: 1.75rem;
-    line-height: 1.15;
+    font-family: var(--st-font-display);
+    font-size: 2.375rem;
+    line-height: 1.08;
     font-weight: 700;
-    letter-spacing: -0.02em;
+    letter-spacing: -0.028em;
     color: var(--sn-text-primary);
   }
 
   .sn-title {
-    font-size: 1.25rem;
-    line-height: 1.25;
-    font-weight: 650;
-    letter-spacing: -0.012em;
+    font-family: var(--st-font-display);
+    font-size: 1.375rem;
+    line-height: 1.2;
+    font-weight: 700;
+    letter-spacing: -0.022em;
     color: var(--sn-text-primary);
   }
 
@@ -533,33 +535,33 @@ input[type='radio'] {
 
   @media (max-width: 640px) {
     .sn-title-lg {
-      font-size: 1.5rem;
+      font-size: 2.125rem;
     }
   }
 
   /* Flächen */
   .sn-card {
     background-color: var(--sn-bg-surface);
-    border: 1px solid var(--sn-border);
-    border-radius: var(--sn-radius-lg);
+    border: 1px solid var(--sn-border-subtle);
+    border-radius: 20px;
   }
 
   .sn-surface {
     background-color: var(--sn-bg-surface);
     border: 1px solid var(--sn-border-subtle);
-    border-radius: var(--sn-radius-lg);
+    border-radius: 20px;
   }
 
   .sn-surface-tinted {
     background-color: var(--sn-bg-surface);
-    border: 1px solid var(--sn-border);
-    border-radius: var(--sn-radius-lg);
+    border: 1px solid var(--sn-border-subtle);
+    border-radius: 20px;
   }
 
   .sn-surface-interactive {
     background-color: var(--sn-bg-interactive);
     border: 1px solid var(--sn-border-subtle);
-    border-radius: var(--sn-radius-md);
+    border-radius: 16px;
   }
 
   .sn-hairline-t {
@@ -585,15 +587,15 @@ input[type='radio'] {
   }
 
   .sn-settings-group {
-    border-radius: var(--sn-radius-lg);
+    border-radius: 20px;
     border: 1px solid var(--sn-border-subtle);
     background-color: var(--sn-bg-surface);
     overflow: hidden;
   }
 
   .sn-settings-row {
-    min-height: 2.875rem;
-    padding: 0.65rem 1rem;
+    min-height: 3.25rem;
+    padding: 0.75rem 1.125rem;
   }
 
   /* Buttons */
@@ -602,10 +604,10 @@ input[type='radio'] {
     align-items: center;
     justify-content: center;
     gap: 0.45rem;
-    min-height: 2.25rem;
-    padding: 0.45rem 0.95rem;
-    border-radius: var(--sn-radius-md);
-    font-size: 0.8125rem;
+    min-height: 2.5rem;
+    padding: 0.5rem 1.15rem;
+    border-radius: 9999px;
+    font-size: 0.875rem;
     font-weight: 600;
     cursor: pointer;
     transition:
@@ -656,19 +658,19 @@ input[type='radio'] {
   }
 
   .sn-btn-primary {
-    background-color: var(--sn-accent);
-    color: var(--sn-accent-contrast);
+    background-color: var(--st-text);
+    color: var(--st-bg);
     border: 1px solid transparent;
   }
 
   .sn-btn-primary:hover:not(:disabled) {
-    background-color: var(--sn-accent-hover);
+    background-color: color-mix(in srgb, var(--st-text) 88%, transparent);
   }
 
   .sn-btn-secondary {
-    background-color: var(--sn-bg-interactive);
+    background-color: var(--st-fill);
     color: var(--sn-text-primary);
-    border: 1px solid var(--sn-border-subtle);
+    border: 1px solid transparent;
   }
 
   .sn-btn-secondary:hover:not(:disabled) {
@@ -698,7 +700,7 @@ input[type='radio'] {
     justify-content: center;
     min-width: 2.25rem;
     min-height: 2.25rem;
-    border-radius: var(--sn-radius-md);
+    border-radius: 9999px;
     cursor: pointer;
     transition:
       background-color var(--sn-duration-fast) var(--sn-ease-out),
@@ -734,11 +736,11 @@ input[type='radio'] {
   /* Eingabefelder */
   .sn-input {
     width: 100%;
-    min-height: 2.5rem;
-    padding: 0.5rem 0.85rem;
-    border-radius: var(--sn-radius-md);
-    background-color: var(--sn-bg-canvas);
-    border: 1px solid var(--sn-border-strong);
+    min-height: 2.875rem;
+    padding: 0.6rem 1rem;
+    border-radius: 14px;
+    background-color: var(--st-fill);
+    border: 1px solid transparent;
     color: var(--sn-text-primary);
     font-size: 0.875rem;
     transition:
@@ -751,8 +753,9 @@ input[type='radio'] {
   }
 
   .sn-input:focus {
-    border-color: var(--sn-accent);
-    box-shadow: 0 0 0 3px var(--sn-accent-soft);
+    border-color: var(--st-hairline-strong);
+    box-shadow: 0 0 0 3px var(--st-fill);
+    outline: none;
   }
 
   .sn-input:focus:not(:focus-visible) {
@@ -854,17 +857,17 @@ input[type='radio'] {
     display: inline-flex;
     align-items: center;
     gap: 0.375rem;
-    min-height: 2rem;
-    padding: 0.3rem 0.75rem;
+    min-height: 2.25rem;
+    padding: 0.35rem 0.95rem;
     border-radius: 9999px;
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     font-weight: 500;
     white-space: nowrap;
     flex-shrink: 0;
     cursor: pointer;
     color: var(--sn-text-secondary);
-    background-color: transparent;
-    border: 1px solid var(--sn-border-strong);
+    background-color: var(--st-fill);
+    border: 1px solid transparent;
     transition:
       background-color var(--sn-duration-fast) var(--sn-ease-out),
       color var(--sn-duration-fast) var(--sn-ease-out),
@@ -985,7 +988,7 @@ input[type='radio'] {
   .sn-cover {
     position: relative;
     overflow: hidden;
-    border-radius: var(--sn-radius-md);
+    border-radius: var(--st-radius-card);
   }
 
   .sn-cover-card .sn-cover-frame {
@@ -1075,12 +1078,12 @@ input[type='radio'] {
   .sn-carousel {
     display: grid;
     grid-auto-flow: column;
-    grid-auto-columns: minmax(9rem, 10.5rem);
+    grid-auto-columns: minmax(9.75rem, 11.75rem);
     gap: var(--sn-space-4);
     overflow-x: auto;
     padding-block-end: var(--sn-space-2);
     scroll-snap-type: x proximity;
-    scrollbar-width: thin;
+    scrollbar-width: none;
   }
 
   .sn-carousel > * {

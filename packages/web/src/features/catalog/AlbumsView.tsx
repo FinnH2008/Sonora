@@ -14,19 +14,15 @@ import {
   type MetadataEditorTarget,
 } from '../../components/MetadataEditorModal.js';
 import { HardwareThemedCastButton } from '../remote/UpnpCastDrawer.js';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
-  launchCoverFlight,
   peekCoverFlightKey,
   useCoverFlightTarget,
 } from '../../components/CoverFlight.js';
 import { TabPanelTransition } from '../../components/MotionPrimitives.js';
 import {
   CheckCircleIcon,
-  ChevronLeftIcon,
   DownloadIcon,
   EditIcon,
-  FilterIcon,
   HeartIcon,
   MoreHorizontalIcon,
   PlayIcon,
@@ -37,11 +33,8 @@ import {
 import { TrackActionSheet } from '../../components/TrackActionSheet.js';
 import {
   Button,
-  Cover,
   EmptyState,
   ErrorState,
-  IconButton,
-  Input,
   isTrackHiRes,
   List,
   Sheet,
@@ -56,6 +49,13 @@ import {
 } from '../../player/offline-cache.js';
 import { usePlayer } from '../../player/PlayerContext.js';
 import { loadCatalogSortPrefs, saveCatalogSortPrefs } from '../../prefs.js';
+import {
+  CoverTile,
+  DetailHero,
+  HeroPlayButton,
+  HeroRoundButton,
+} from '../../studio/CatalogParts.js';
+import { CatalogToolbar, FilterChips } from '../../studio/CatalogToolbar.js';
 import { localizeCatalogLabel } from '../../utils/i18n.js';
 import { fetchAllPaginated } from '../../utils/pagination.js';
 import type { CatalogSharedProps } from './catalogTypes.js';
@@ -67,7 +67,7 @@ const QUALITY_FILTERS: ReadonlyArray<{
   id: '' | AudioQualityFilter;
   label: string;
 }> = [
-  { id: '', label: 'Alle Qualitäten' },
+  { id: '', label: 'Alle' },
   { id: 'hires', label: 'Hi-Res' },
   { id: 'lossless', label: 'Lossless' },
   { id: 'lossy', label: 'Komprimiert' },
@@ -77,7 +77,7 @@ const RELEASE_TYPE_FILTERS: ReadonlyArray<{
   id: '' | AlbumReleaseType;
   label: string;
 }> = [
-  { id: '', label: 'Alle Formate' },
+  { id: '', label: 'Alle' },
   { id: 'album', label: 'Album' },
   { id: 'ep', label: 'EP' },
   { id: 'single', label: 'Single' },
@@ -85,6 +85,24 @@ const RELEASE_TYPE_FILTERS: ReadonlyArray<{
   { id: 'compilation', label: 'Compilation' },
   { id: 'soundtrack', label: 'Soundtrack' },
 ];
+
+const COMPILATION_FILTERS: ReadonlyArray<{
+  id: 'all' | 'albums' | 'compilations';
+  label: string;
+}> = [
+  { id: 'all', label: 'Alben und Sampler' },
+  { id: 'albums', label: 'Nur Alben' },
+  { id: 'compilations', label: 'Nur Sampler' },
+];
+
+const ALBUM_SORT_OPTIONS: ReadonlyArray<{ id: CatalogSortBy; label: string }> =
+  [
+    { id: 'alphabetical', label: 'Alphabetisch' },
+    { id: 'recent', label: 'Zuletzt hinzugefügt' },
+    { id: 'year', label: 'Erscheinungsjahr' },
+    { id: 'most_played', label: 'Meistgespielt' },
+    { id: 'quality', label: 'Audioqualität' },
+  ];
 
 function formatReleaseTypeLabelDe(
   releaseType: AlbumReleaseType | undefined,
@@ -131,7 +149,6 @@ export function AlbumsView(
 ) {
   const player = usePlayer();
   const { pushToast } = useToast();
-  const prefersReducedMotion = useReducedMotion();
 
   const {
     albums,
@@ -162,7 +179,6 @@ export function AlbumsView(
   const [compilationFilter, setCompilationFilter] = useState<
     'all' | 'albums' | 'compilations'
   >('all');
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const [showAllGenres, setShowAllGenres] = useState(false);
   const [actionTrack, setActionTrack] = useState<Track | null>(null);
   const [isSavingAlbumOffline, setIsSavingAlbumOffline] = useState(false);
@@ -336,14 +352,6 @@ export function AlbumsView(
     if (props.selectedAlbumId && albumDetailQuery.isLoading) {
       return (
         <div className="space-y-8">
-          <button
-            type="button"
-            onClick={props.onClearSelectedAlbum}
-            className="inline-flex min-h-9 items-center gap-1.5 text-sm font-medium text-brand hover:underline cursor-pointer"
-          >
-            <ChevronLeftIcon className="w-4 h-4" />
-            <span>Alben</span>
-          </button>
           <div className="flex flex-col sm:flex-row sm:items-end gap-6">
             <Skeleton className="w-48 h-48 sm:w-60 sm:h-60 rounded-2xl shrink-0" />
             <div className="flex-1 space-y-3">
@@ -359,14 +367,6 @@ export function AlbumsView(
     if (props.selectedAlbumId && albumDetailQuery.isError) {
       return (
         <div className="space-y-4">
-          <button
-            type="button"
-            onClick={props.onClearSelectedAlbum}
-            className="inline-flex min-h-9 items-center gap-1.5 text-sm font-medium text-brand hover:underline cursor-pointer"
-          >
-            <ChevronLeftIcon className="w-4 h-4" />
-            <span>Alben</span>
-          </button>
           <ErrorState
             title="Album konnte nicht geladen werden"
             message={
@@ -412,88 +412,54 @@ export function AlbumsView(
 
       return (
         <div className="space-y-8">
-          <div>
-            <button
-              type="button"
-              onClick={props.onClearSelectedAlbum}
-              className="inline-flex min-h-9 items-center gap-1.5 text-sm font-medium text-brand hover:underline cursor-pointer"
-            >
-              <ChevronLeftIcon className="w-4 h-4" />
-              <span>Alben</span>
-            </button>
-          </div>
-
-          <section className="flex flex-col sm:flex-row items-center sm:items-end gap-5 sm:gap-8">
-            <div ref={detailCoverRef} data-flight className="shrink-0">
-              <Cover
-                title={displayAlbumTitle}
-                subtitle={artistNames}
-                src={
-                  album.coverArtPath
-                    ? sonoraApi.getCoverUrl(album.id, '512')
-                    : null
-                }
-                size="lg"
-                className="w-48 h-48 sm:w-56 sm:h-56 rounded-xl shadow-[var(--sn-elevation-2)] shrink-0"
-              />
-            </div>
-
-            <div className="space-y-3 w-full flex-1 min-w-0 text-center sm:text-left">
-              <div className="space-y-1">
-                <h1 className="sn-text-primary text-2xl sm:text-4xl font-bold tracking-tight break-words">
-                  {displayAlbumTitle}
-                </h1>
-                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-1.5 text-base sm:text-lg font-medium sn-text-primary">
-                  {artists.length > 0 ? (
-                    artists.map((artistCredit, idx) => (
-                      <span
-                        key={artistCredit.artistId}
-                        className="inline-flex items-center"
+          <DetailHero
+            title={displayAlbumTitle}
+            coverSubtitle={artistNames}
+            coverSrc={
+              album.coverArtPath ? sonoraApi.getCoverUrl(album.id, '512') : null
+            }
+            coverRef={detailCoverRef}
+            byline={
+              artists.length > 0
+                ? artists.map((artistCredit, idx) => (
+                    <span key={artistCredit.artistId}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          props.onSelectArtist(artistCredit.artistId);
+                        }}
+                        className="st-focus cursor-pointer rounded hover:underline"
                       >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            props.onSelectArtist(artistCredit.artistId);
-                          }}
-                          className="hover:underline text-left cursor-pointer"
-                        >
-                          {localizeCatalogLabel(artistCredit.artistName)}
-                        </button>
-                        {idx < artists.length - 1 ? (
-                          <span className="sn-text-muted">,</span>
-                        ) : null}
-                      </span>
-                    ))
-                  ) : (
-                    <span>{artistNames}</span>
-                  )}
-                </div>
-                <p className="text-sm sn-text-muted sn-tabular">
-                  {[
-                    releaseTypeLabel,
-                    album.releaseYear ? String(album.releaseYear) : null,
-                    `${String(tracks.length)} Titel`,
-                    totalDurationLabel,
-                    hasHiResTrack ? 'Lossless' : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </p>
-              </div>
-
-              <div className="flex items-center justify-center sm:justify-start gap-2">
-                <Button
-                  variant="primary"
+                        {localizeCatalogLabel(artistCredit.artistName)}
+                      </button>
+                      {idx < artists.length - 1 ? ', ' : null}
+                    </span>
+                  ))
+                : artistNames
+            }
+            meta={[
+              releaseTypeLabel,
+              album.releaseYear ? String(album.releaseYear) : null,
+              `${String(tracks.length)} Titel`,
+              totalDurationLabel,
+              hasHiResTrack ? 'Hi-Res' : null,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+            actions={
+              <>
+                <HeroPlayButton
+                  label="Abspielen"
+                  icon={<PlayIcon className="h-4 w-4 shrink-0" />}
                   disabled={tracks.length === 0}
                   onClick={() => {
                     player.playTrackList(tracks, 0, metaByTrackId);
                   }}
-                >
-                  <PlayIcon className="w-3.5 h-3.5 shrink-0" />
-                  <span>Abspielen</span>
-                </Button>
-                <Button
-                  variant="secondary"
+                />
+                <HeroPlayButton
+                  label="Zufall"
+                  tone="soft"
+                  icon={<ShuffleIcon className="h-4 w-4 shrink-0" />}
                   disabled={tracks.length === 0}
                   onClick={() => {
                     player.playTrackList(
@@ -502,30 +468,30 @@ export function AlbumsView(
                       metaByTrackId,
                     );
                   }}
-                >
-                  <ShuffleIcon className="w-4 h-4 shrink-0" />
-                  <span>Zufall</span>
-                </Button>
-                <IconButton
+                />
+                <HeroRoundButton
                   label={isFav ? 'Aus Favoriten entfernen' : 'Zu Favoriten'}
                   active={isFav}
                   onClick={() => {
                     props.onToggleFavorite('album', album.id);
                   }}
                 >
-                  <HeartIcon filled={isFav} className="w-5 h-5" />
-                </IconButton>
-                <IconButton
+                  <HeartIcon
+                    filled={isFav}
+                    className={`h-5 w-5 ${isFav ? 'sn-heart-pop' : ''}`}
+                  />
+                </HeroRoundButton>
+                <HeroRoundButton
                   label="Weitere Aktionen"
                   onClick={() => {
                     setIsAlbumMenuOpen(true);
                   }}
                 >
-                  <MoreHorizontalIcon className="w-5 h-5" />
-                </IconButton>
-              </div>
-            </div>
-          </section>
+                  <MoreHorizontalIcon className="h-5 w-5" />
+                </HeroRoundButton>
+              </>
+            }
+          />
 
           <Sheet
             open={isAlbumMenuOpen}
@@ -632,6 +598,7 @@ export function AlbumsView(
                     return (
                       <TrackRow
                         key={track.id}
+                        variant="album"
                         index={track.trackNumber ?? overallIdx + 1}
                         title={track.title}
                         artist={artistNames}
@@ -717,20 +684,26 @@ export function AlbumsView(
       );
     }
 
-    const secondaryFilterCount =
-      (selectedGenre ? 1 : 0) +
-      (selectedYear ? 1 : 0) +
-      (selectedCodec ? 1 : 0) +
-      (compilationFilter !== 'all' ? 1 : 0);
+    const activeFilterCount = [
+      selectedGenre,
+      selectedYear,
+      selectedCodec,
+      selectedReleaseType,
+      selectedQuality,
+      compilationFilter !== 'all',
+    ].filter(Boolean).length;
     const hasActiveFilters =
-      secondaryFilterCount > 0 ||
-      Boolean(debouncedAlbumSearch) ||
-      Boolean(selectedReleaseType) ||
-      Boolean(selectedQuality);
-    const hasSecondaryControls =
-      availableYears.length > 0 ||
-      genres.length > 0 ||
-      availableCodecs.length > 0;
+      activeFilterCount > 0 || Boolean(debouncedAlbumSearch);
+    const resetFilters = () => {
+      setSelectedGenre('');
+      setAlbumSearch('');
+      setDebouncedAlbumSearch('');
+      setSelectedYear('');
+      setSelectedReleaseType('');
+      setSelectedQuality('');
+      setSelectedCodec('');
+      setCompilationFilter('all');
+    };
     const displayedGenres = showAllGenres
       ? genres
       : genres.slice(0, GENRE_PREVIEW_LIMIT);
@@ -749,307 +722,109 @@ export function AlbumsView(
         <div className="space-y-4">
           <div>
             <h1 className="sn-title-lg">Alben</h1>
-            <p className="sn-text-muted sn-tabular text-xs mt-0.5">
+            <p className="st-tabular mt-1 text-[14px] text-[var(--st-text-2)]">
               {String(displayedAlbums.length)} Alben
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Input
-              label="Alben filtern"
-              hideLabel
-              wrapperClassName="flex-1 min-w-[12rem]"
-              type="search"
-              placeholder="Album oder Künstler…"
-              value={albumSearch}
-              onChange={(e) => {
-                setAlbumSearch(e.target.value);
-              }}
+          <CatalogToolbar
+            searchLabel="Alben filtern"
+            placeholder="Album oder Künstler"
+            query={albumSearch}
+            onQueryChange={setAlbumSearch}
+            sortLabel="Alben sortieren"
+            sortValue={albumSortBy}
+            sortOptions={ALBUM_SORT_OPTIONS}
+            onSortChange={(next) => {
+              setAlbumSortBy(next);
+              saveCatalogSortPrefs({ albumsSort: next });
+            }}
+            activeFilterCount={activeFilterCount}
+            onReset={resetFilters}
+          >
+            <FilterChips
+              label="Audioqualität"
+              options={QUALITY_FILTERS}
+              value={selectedQuality}
+              onChange={setSelectedQuality}
             />
-
-            <label className="flex flex-col gap-1.5 text-sm">
-              <span className="sr-only">Sortierung</span>
-              <select
-                aria-label="Alben sortieren"
-                value={albumSortBy}
-                onChange={(e) => {
-                  const next = e.target.value as CatalogSortBy;
-                  setAlbumSortBy(next);
-                  saveCatalogSortPrefs({ albumsSort: next });
-                }}
-                className="sn-input min-h-[2.5rem] text-sm"
-              >
-                <option value="alphabetical">Alphabetisch (A–Z)</option>
-                <option value="recent">Zuletzt hinzugefügt</option>
-                <option value="year">Erscheinungsjahr</option>
-                <option value="most_played">Meistgespielt</option>
-                <option value="quality">Audioqualität (Hi-Res)</option>
-              </select>
-            </label>
-
-            {hasSecondaryControls || secondaryFilterCount > 0 ? (
-              <button
-                type="button"
-                aria-expanded={filtersOpen}
-                onClick={() => {
-                  setFiltersOpen((prev) => !prev);
-                }}
-                className={`sn-btn min-h-[2.5rem] ${
-                  filtersOpen || secondaryFilterCount > 0
-                    ? 'sn-btn-primary'
-                    : 'sn-btn-secondary'
-                }`}
-              >
-                <FilterIcon className="w-3.5 h-3.5 shrink-0" />
-                <span>Filter</span>
-                {secondaryFilterCount > 0 ? (
-                  <span className="sn-tabular rounded-full bg-black/25 px-1.5 py-0.5 text-[10px] font-bold">
-                    {String(secondaryFilterCount)}
-                  </span>
-                ) : null}
-              </button>
+            <FilterChips
+              label="Veröffentlichung"
+              options={RELEASE_TYPE_FILTERS}
+              value={selectedReleaseType}
+              onChange={setSelectedReleaseType}
+            />
+            <FilterChips
+              label="Sampler"
+              options={COMPILATION_FILTERS}
+              value={compilationFilter}
+              onChange={setCompilationFilter}
+            />
+            {availableCodecs.length > 1 ? (
+              <FilterChips<'' | AudioCodec>
+                label="Dateiformat"
+                options={[
+                  { id: '', label: 'Alle' },
+                  ...availableCodecs.map((c) => ({
+                    id: c.codec,
+                    label: c.label,
+                  })),
+                ]}
+                value={selectedCodec}
+                onChange={setSelectedCodec}
+              />
             ) : null}
-          </div>
-        </div>
-
-        {/* Audio Quality & Release Type Filter Chips */}
-        <div className="space-y-2">
-          <div
-            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0"
-            role="group"
-            aria-label="Nach Audioqualität filtern"
-          >
-            {QUALITY_FILTERS.map((chip) => {
-              const selected = selectedQuality === chip.id;
-              return (
-                <button
-                  key={chip.id || 'all-quality'}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => {
-                    setSelectedQuality(chip.id);
-                  }}
-                  className={`sn-filter-pill shrink-0 ${
-                    selected ? 'sn-filter-pill--active' : ''
-                  }`}
-                >
-                  {chip.label}
-                </button>
-              );
-            })}
-            {hasActiveFilters ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedGenre('');
-                  setAlbumSearch('');
-                  setDebouncedAlbumSearch('');
-                  setSelectedYear('');
-                  setSelectedReleaseType('');
-                  setSelectedQuality('');
-                  setSelectedCodec('');
-                  setCompilationFilter('all');
-                }}
-                className="sn-filter-pill shrink-0 border-brand/40 text-brand hover:bg-brand/10"
-              >
-                Zurücksetzen ×
-              </button>
-            ) : null}
-          </div>
-
-          <div
-            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0"
-            role="group"
-            aria-label="Nach Veröffentlichungstyp filtern"
-          >
-            {RELEASE_TYPE_FILTERS.map((chip) => {
-              const selected = selectedReleaseType === chip.id;
-              return (
-                <button
-                  key={chip.id || 'all'}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => {
-                    setSelectedReleaseType(chip.id);
-                  }}
-                  className={`sn-filter-pill shrink-0 ${
-                    selected ? 'sn-filter-pill--active' : ''
-                  }`}
-                >
-                  {chip.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Collapsible Secondary Filter Panel (Year, Codec, Format, Genre) */}
-        <AnimatePresence initial={false}>
-          {filtersOpen ? (
-            <motion.section
-              key="albums-filter-drawer"
-              aria-label="Erweiterte Albumfilter"
-              initial={
-                prefersReducedMotion ? false : { opacity: 0, y: -8, height: 0 }
-              }
-              animate={
-                prefersReducedMotion
-                  ? { opacity: 1 }
-                  : { opacity: 1, y: 0, height: 'auto' }
-              }
-              exit={
-                prefersReducedMotion
-                  ? { opacity: 0 }
-                  : { opacity: 0, y: -8, height: 0 }
-              }
-              transition={
-                prefersReducedMotion
-                  ? { duration: 0 }
-                  : { duration: 0.24, ease: [0.22, 1, 0.36, 1] }
-              }
-              className="sn-surface overflow-hidden p-4 space-y-4"
-            >
-              <div className="flex flex-wrap items-end justify-between gap-3">
-                <div className="flex flex-wrap items-end gap-3">
-                  {availableCodecs.length > 0 ? (
-                    <label className="flex flex-col gap-1 text-xs">
-                      <span className="sn-text-secondary font-medium">
-                        Audio-Codec
-                      </span>
-                      <select
-                        aria-label="Nach Audio-Codec filtern"
-                        value={selectedCodec}
-                        onChange={(e) => {
-                          setSelectedCodec(e.target.value as '' | AudioCodec);
-                        }}
-                        className="sn-input min-h-[2.5rem] text-sm"
-                      >
-                        <option value="">Alle Codecs</option>
-                        {availableCodecs.map((c) => (
-                          <option key={c.codec} value={c.codec}>
-                            {c.label} ({String(c.albumCount)})
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  ) : null}
-
-                  {availableYears.length > 0 ? (
-                    <label className="flex flex-col gap-1 text-xs">
-                      <span className="sn-text-secondary font-medium">
-                        Jahr
-                      </span>
-                      <select
-                        aria-label="Nach Jahr filtern"
-                        value={selectedYear}
-                        onChange={(e) => {
-                          setSelectedYear(e.target.value);
-                        }}
-                        className="sn-input min-h-[2.5rem] text-sm"
-                      >
-                        <option value="">Alle Jahre</option>
-                        {availableYears.map((yr) => (
-                          <option key={yr} value={String(yr)}>
-                            {String(yr)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  ) : null}
-
-                  <label className="flex flex-col gap-1 text-xs">
-                    <span className="sn-text-secondary font-medium">
-                      Format
-                    </span>
-                    <select
-                      aria-label="Nach Veröffentlichungstyp filtern"
-                      value={compilationFilter}
-                      onChange={(e) => {
-                        const v = e.target.value;
-                        setCompilationFilter(
-                          v === 'albums' || v === 'compilations' ? v : 'all',
-                        );
-                      }}
-                      className="sn-input min-h-[2.5rem] text-sm"
-                    >
-                      <option value="all">Alben &amp; Sampler</option>
-                      <option value="albums">Nur Alben</option>
-                      <option value="compilations">Nur Sampler</option>
-                    </select>
-                  </label>
-                </div>
-
-                {hasActiveFilters ? (
+            {genres.length > 0 ? (
+              <div>
+                <FilterChips
+                  label="Genre"
+                  options={[
+                    { id: '', label: 'Alle' },
+                    ...displayedGenres.map((g) => ({
+                      id: g.id,
+                      label: g.name,
+                    })),
+                  ]}
+                  value={selectedGenre}
+                  onChange={setSelectedGenre}
+                />
+                {genres.length > GENRE_PREVIEW_LIMIT ? (
                   <Button
                     variant="ghost"
                     onClick={() => {
-                      setSelectedGenre('');
-                      setAlbumSearch('');
-                      setDebouncedAlbumSearch('');
-                      setSelectedYear('');
-                      setSelectedReleaseType('');
-                      setSelectedQuality('');
-                      setSelectedCodec('');
-                      setCompilationFilter('all');
+                      setShowAllGenres((prev) => !prev);
                     }}
                   >
-                    Filter zurücksetzen
+                    {showAllGenres
+                      ? 'Weniger Genres'
+                      : `${String(genres.length - GENRE_PREVIEW_LIMIT)} weitere`}
                   </Button>
                 ) : null}
               </div>
-
-              {genres.length > 0 ? (
-                <div className="space-y-2">
-                  <p className="sn-text-secondary text-xs font-medium">Genre</p>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      aria-pressed={selectedGenre === ''}
-                      onClick={() => {
-                        setSelectedGenre('');
-                      }}
-                      className={`sn-filter-pill ${
-                        selectedGenre === '' ? 'sn-filter-pill--active' : ''
-                      }`}
-                    >
-                      Alle Genres
-                    </button>
-                    {displayedGenres.map((g) => {
-                      const selected = selectedGenre === g.id;
-                      return (
-                        <button
-                          key={g.id}
-                          type="button"
-                          aria-pressed={selected}
-                          onClick={() => {
-                            setSelectedGenre(g.id);
-                          }}
-                          className={`sn-filter-pill ${
-                            selected ? 'sn-filter-pill--active' : ''
-                          }`}
-                        >
-                          {g.name}
-                        </button>
-                      );
-                    })}
-                    {genres.length > GENRE_PREVIEW_LIMIT ? (
-                      <Button
-                        variant="ghost"
-                        onClick={() => {
-                          setShowAllGenres((prev) => !prev);
-                        }}
-                      >
-                        {showAllGenres
-                          ? 'Weniger Genres'
-                          : `+${String(genres.length - GENRE_PREVIEW_LIMIT)} weitere`}
-                      </Button>
-                    ) : null}
-                  </div>
-                </div>
-              ) : null}
-            </motion.section>
-          ) : null}
-        </AnimatePresence>
+            ) : null}
+            {availableYears.length > 1 ? (
+              <label className="block max-w-[14rem]">
+                <span className="mb-2 block text-[13px] text-[var(--st-text-2)]">
+                  Jahr
+                </span>
+                <select
+                  value={selectedYear}
+                  onChange={(e) => {
+                    setSelectedYear(e.target.value);
+                  }}
+                  className="sn-input text-[15px]"
+                >
+                  <option value="">Alle Jahre</option>
+                  {availableYears.map((yr) => (
+                    <option key={yr} value={String(yr)}>
+                      {String(yr)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+          </CatalogToolbar>
+        </div>
 
         {isErrorState ? (
           <ErrorState
@@ -1084,14 +859,7 @@ export function AlbumsView(
               hasActiveFilters
                 ? {
                     label: 'Alle Filter zurücksetzen',
-                    onClick: () => {
-                      setSelectedGenre('');
-                      setAlbumSearch('');
-                      setDebouncedAlbumSearch('');
-                      setSelectedYear('');
-                      setSelectedReleaseType('');
-                      setCompilationFilter('all');
-                    },
+                    onClick: resetFilters,
                   }
                 : props.isAdmin && props.onOpenAdmin
                   ? {
@@ -1105,95 +873,52 @@ export function AlbumsView(
           <div className="sn-grid-cards">
             {displayedAlbums.map((album, idx) => {
               const displayTitle = localizeCatalogLabel(album.title);
-              const rawArtist = album.albumArtistId
+              const artistName = album.albumArtistId
                 ? artistById.get(album.albumArtistId)?.name
                 : undefined;
-              const albumArtist = rawArtist
-                ? localizeCatalogLabel(rawArtist)
-                : undefined;
-
               return (
-                <div
+                <CoverTile
                   key={album.id}
-                  className={`sn-card-enter sn-card-lift sn-cover-card group ${
-                    idx >= 8 ? 'sn-deferred-card' : ''
-                  }`}
-                >
-                  <div className="sn-cover-frame w-full bg-studio-elevated">
-                    <button
-                      type="button"
-                      onClick={(event) => {
-                        launchCoverFlight(
-                          `album-${album.id}`,
-                          event.currentTarget,
-                        );
+                  index={idx}
+                  title={displayTitle}
+                  subtitle={
+                    artistName
+                      ? localizeCatalogLabel(artistName)
+                      : album.releaseYear
+                        ? String(album.releaseYear)
+                        : 'Album'
+                  }
+                  src={
+                    album.coverArtPath
+                      ? sonoraApi.getCoverUrl(album.id, '256')
+                      : null
+                  }
+                  isPlaying={player.currentItem?.track.albumId === album.id}
+                  flightKey={`album-${album.id}`}
+                  openLabel={`Album ${displayTitle} öffnen`}
+                  onOpen={() => {
+                    props.onSelectAlbum(album.id);
+                  }}
+                  playLabel={`Album ${displayTitle} abspielen`}
+                  onPlay={() => {
+                    void sonoraApi
+                      .getAlbum(album.id)
+                      .then((detail) => {
+                        if (detail.tracks.length > 0) {
+                          player.playTrackList(
+                            detail.tracks,
+                            0,
+                            buildTrackMetaMap(detail.tracks),
+                          );
+                        } else {
+                          props.onSelectAlbum(album.id);
+                        }
+                      })
+                      .catch(() => {
                         props.onSelectAlbum(album.id);
-                      }}
-                      aria-label={`Album ${displayTitle} öffnen`}
-                      className="block w-full h-full cursor-pointer text-left"
-                    >
-                      <Cover
-                        title={displayTitle}
-                        subtitle={
-                          albumArtist ??
-                          (album.releaseYear
-                            ? String(album.releaseYear)
-                            : 'Album')
-                        }
-                        src={
-                          album.coverArtPath
-                            ? sonoraApi.getCoverUrl(album.id, '256')
-                            : null
-                        }
-                        size="fill"
-                        className="rounded-none"
-                      />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Album ${displayTitle} abspielen`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void sonoraApi
-                          .getAlbum(album.id)
-                          .then((detail) => {
-                            if (detail.tracks.length > 0) {
-                              player.playTrackList(
-                                detail.tracks,
-                                0,
-                                buildTrackMetaMap(detail.tracks),
-                              );
-                            } else {
-                              props.onSelectAlbum(album.id);
-                            }
-                          })
-                          .catch(() => {
-                            props.onSelectAlbum(album.id);
-                          });
-                      }}
-                      className="sn-hover-reveal sn-force-white absolute bottom-3 right-3 z-10 w-11 h-11 rounded-full bg-black/75 hover:bg-brand text-white hover:text-[var(--sn-accent-contrast)] flex items-center justify-center shadow-lg opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transform translate-y-1.5 group-hover:translate-y-0 transition-all duration-300 cursor-pointer"
-                    >
-                      <PlayIcon className="w-4 h-4 ml-0.5" />
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      props.onSelectAlbum(album.id);
-                    }}
-                    className="min-w-0 text-left cursor-pointer"
-                  >
-                    <h2 className="sn-text-primary truncate text-[14px] font-medium leading-snug">
-                      {displayTitle}
-                    </h2>
-                    <p className="sn-text-muted truncate text-[13px]">
-                      {albumArtist ?? 'Unbekannter Künstler'}
-                      {album.releaseYear
-                        ? ` · ${String(album.releaseYear)}`
-                        : ''}
-                    </p>
-                  </button>
-                </div>
+                      });
+                  }}
+                />
               );
             })}
           </div>

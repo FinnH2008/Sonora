@@ -1,6 +1,9 @@
 import type { TrackLyrics } from '@sonora/core';
+import { AnimatePresence, motion } from 'motion/react';
 import { type RefObject, useEffect, useRef, useState } from 'react';
 import { ChevronDownIcon, RefreshIcon } from '../../components/StudioIcons.js';
+import { TimingIcon } from '../../studio/icons.js';
+import { SPRING } from '../../studio/motion.js';
 
 export interface LyricsPanelProps {
   trackId: string;
@@ -36,6 +39,7 @@ export function LyricsPanel({
 }: LyricsPanelProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const userInteractedRef = useRef(false);
+  const [toolsOpen, setToolsOpen] = useState(lyricsOffsetMs !== 0);
   const [isUserScrolledAway, setIsUserScrolledAway] = useState(false);
 
   const scrollActiveLineIntoViewport = () => {
@@ -85,84 +89,11 @@ export function LyricsPanel({
 
   const formattedOffsetLabel =
     lyricsOffsetMs === 0
-      ? '0,0s'
-      : `${lyricsOffsetMs > 0 ? '+' : ''}${(lyricsOffsetMs / 1000).toFixed(1).replace('.', ',')}s`;
+      ? '0,0 s'
+      : `${lyricsOffsetMs > 0 ? '+' : ''}${(lyricsOffsetMs / 1000).toFixed(1).replace('.', ',')} s`;
 
   return (
-    <div className="relative flex flex-col h-full max-h-[calc(100dvh-7.5rem)]">
-      {/* Top Status, Sync-Offset & Refresh Bar */}
-      <div className="flex flex-wrap items-center justify-end gap-2 pb-1">
-        {trackLyrics?.source && trackLyrics.source !== 'none' ? (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--sn-text-secondary)]">
-            {trackLyrics.isSynced ? (
-              <>
-                <span
-                  aria-hidden="true"
-                  className="h-1.5 w-1.5 rounded-full bg-brand"
-                />
-                <span>Live-Sync</span>
-              </>
-            ) : (
-              <span>Nur Text (ohne Zeitstempel)</span>
-            )}
-          </span>
-        ) : null}
-
-        {trackLyrics?.isSynced && onAdjustLyricsOffset ? (
-          <div
-            className="sn-surface-interactive inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[11px] font-semibold text-[var(--sn-text-secondary)]"
-            role="group"
-            aria-label="Songtext-Timing anpassen"
-          >
-            <button
-              type="button"
-              onClick={() => {
-                onAdjustLyricsOffset(-500);
-              }}
-              aria-label="Songtext 0,5 Sekunden später"
-              title="Songtext 0,5s verzögern"
-              className="min-h-9 rounded-full px-2.5 py-1 hover:bg-[var(--sn-bg-interactive)] hover:text-[var(--sn-text-primary)] transition cursor-pointer"
-            >
-              −0,5s
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onAdjustLyricsOffset('reset');
-              }}
-              disabled={lyricsOffsetMs === 0}
-              title="Timing zurücksetzen"
-              className="sn-tabular min-h-9 rounded-full px-2 py-1 text-[10px] font-mono text-[var(--sn-text-primary)] hover:bg-[var(--sn-bg-interactive)] disabled:opacity-60 transition cursor-pointer"
-            >
-              {formattedOffsetLabel}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onAdjustLyricsOffset(500);
-              }}
-              aria-label="Songtext 0,5 Sekunden früher"
-              title="Songtext 0,5s vorziehen"
-              className="min-h-9 rounded-full px-2.5 py-1 hover:bg-[var(--sn-bg-interactive)] hover:text-[var(--sn-text-primary)] transition cursor-pointer"
-            >
-              +0,5s
-            </button>
-          </div>
-        ) : null}
-
-        <button
-          type="button"
-          disabled={isLoadingLyrics}
-          onClick={onRefreshLyrics}
-          className="sn-surface-interactive inline-flex items-center gap-1.5 min-h-9 rounded-full px-3 py-1.5 text-xs font-semibold text-[var(--sn-text-secondary)] hover:bg-[var(--sn-bg-interactive)] hover:text-[var(--sn-text-primary)] transition cursor-pointer disabled:opacity-40"
-        >
-          <RefreshIcon
-            className={`w-3.5 h-3.5 ${isLoadingLyrics ? 'animate-spin' : ''}`}
-          />
-          <span>{isLoadingLyrics ? 'Suche…' : 'Aktualisieren'}</span>
-        </button>
-      </div>
-
+    <div className="relative flex flex-col h-full min-h-0 flex-1">
       {/* Scrollable Lyrics Viewport */}
       <div
         ref={viewportRef}
@@ -220,7 +151,7 @@ export function LyricsPanel({
                 lyricsOffsetMs,
               );
               const depthClass = isActive
-                ? 'sn-lyric-active opacity-100 scale-[1.03] blur-0 transition-all duration-300'
+                ? 'sn-lyric-active st-lyric-now opacity-100 scale-[1.03] blur-0 transition-all duration-300'
                 : distance === 1
                   ? 'text-[var(--sn-text-primary)] opacity-55 scale-[0.99] blur-[0.35px] hover:opacity-95 hover:blur-0 hover:scale-[1.01] transition-all duration-300'
                   : distance === 2
@@ -257,7 +188,7 @@ export function LyricsPanel({
                       />
                     </span>
                   ) : (
-                    <span className="block text-2xl sm:text-3xl lg:text-[34px] font-extrabold leading-[1.18] tracking-tight">
+                    <span className="st-display block text-[28px] font-bold leading-[1.16] sm:text-[34px]">
                       {line.text}
                     </span>
                   )}
@@ -267,6 +198,9 @@ export function LyricsPanel({
           </div>
         ) : trackLyrics?.rawLyrics ? (
           <div className="space-y-4 pb-20">
+            <p className="text-[13px] text-[var(--st-text-2)]">
+              Nur Text (ohne Zeitstempel)
+            </p>
             {trackLyrics.rawLyrics.split(/\r?\n/).map((rawLine, idx) => {
               const trimmed = rawLine.trim();
               if (!trimmed) {
@@ -301,13 +235,94 @@ export function LyricsPanel({
         )}
       </div>
 
+      {/* Werkzeuge liegen hinter einem Knopf, damit der Text allein steht */}
+      <div className="absolute bottom-2 right-0 z-10 flex max-w-full items-center gap-1 st-glass rounded-full p-1">
+        <AnimatePresence initial={false}>
+          {toolsOpen ? (
+            <motion.div
+              key="tools"
+              initial={{ width: 0, opacity: 0 }}
+              animate={{ width: 'auto', opacity: 1 }}
+              exit={{ width: 0, opacity: 0 }}
+              transition={SPRING.snappy}
+              className="flex items-center overflow-hidden"
+            >
+              {trackLyrics?.isSynced && onAdjustLyricsOffset ? (
+                <div
+                  role="group"
+                  aria-label="Songtext-Timing anpassen"
+                  className="flex items-center text-[13px] font-medium"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onAdjustLyricsOffset(-500);
+                    }}
+                    aria-label="Songtext 0,5 Sekunden später"
+                    className="h-10 cursor-pointer whitespace-nowrap rounded-full px-3"
+                  >
+                    −0,5 s
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onAdjustLyricsOffset('reset');
+                    }}
+                    disabled={lyricsOffsetMs === 0}
+                    aria-label={`Timing zurücksetzen (aktuell ${formattedOffsetLabel})`}
+                    className="st-tabular h-10 cursor-pointer whitespace-nowrap rounded-full px-2 disabled:opacity-60"
+                  >
+                    {formattedOffsetLabel}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onAdjustLyricsOffset(500);
+                    }}
+                    aria-label="Songtext 0,5 Sekunden früher"
+                    className="h-10 cursor-pointer whitespace-nowrap rounded-full px-3"
+                  >
+                    +0,5 s
+                  </button>
+                </div>
+              ) : null}
+              <button
+                type="button"
+                disabled={isLoadingLyrics}
+                onClick={onRefreshLyrics}
+                aria-label="Songtext neu suchen"
+                className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full disabled:opacity-40"
+              >
+                <RefreshIcon
+                  className={`h-4 w-4 ${isLoadingLyrics ? 'animate-spin' : ''}`}
+                />
+              </button>
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
+        <motion.button
+          type="button"
+          aria-expanded={toolsOpen}
+          aria-label="Songtext-Werkzeuge"
+          onClick={() => {
+            setToolsOpen((open) => !open);
+          }}
+          whileTap={{ scale: 0.86 }}
+          transition={SPRING.bouncy}
+          className="st-focus flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full"
+          style={{ background: toolsOpen ? 'var(--st-fill)' : 'transparent' }}
+        >
+          <TimingIcon size={20} />
+        </motion.button>
+      </div>
+
       {/* Floating Re-Center Pill after manual scrolling */}
       {isUserScrolledAway && trackLyrics?.isSynced ? (
-        <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">
+        <div className="pointer-events-none absolute bottom-2 left-0 flex">
           <button
             type="button"
             onClick={handleRecenter}
-            className="pointer-events-auto sn-btn sn-btn-primary text-xs shadow-xl"
+            className="pointer-events-auto sn-btn sn-btn-primary h-12 shadow-xl"
           >
             <ChevronDownIcon className="w-3.5 h-3.5" />
             <span>Zur aktuellen Zeile</span>

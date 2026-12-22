@@ -1547,10 +1547,10 @@ describe('@sonora/web api client, design system & playback engine', () => {
         onSeekToSeconds: () => {},
       }),
     );
-    expect(syncedHtml).toContain('Live-Sync');
-    expect(syncedHtml).toContain('−0,5s');
-    expect(syncedHtml).toContain('+0,5s');
-    expect(syncedHtml).toContain('+0,5s');
+    expect(syncedHtml).toContain('Songtext-Werkzeuge');
+    expect(syncedHtml).toContain('−0,5 s');
+    expect(syncedHtml).toContain('+0,5 s');
+    expect(syncedHtml).not.toContain('Nur Text (ohne Zeitstempel)');
 
     const plainHtml = renderToStaticMarkup(
       createElement(LyricsPanel, {
@@ -1744,7 +1744,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
       expect(css).toContain(token.darkValue);
       expect(css).toContain(token.lightValue);
     }
-    expect(COLOR_TOKENS_SPEC[0]?.darkValue).toBe('#0e0e0d');
+    expect(COLOR_TOKENS_SPEC[0]?.darkValue).toBe('#0b0b0d');
 
     // Flat surfaces: no frosted glass, glow orbs or scroll-driven effects.
     expect(css).not.toContain('backdrop-filter');
@@ -2147,8 +2147,15 @@ describe('@sonora/web api client, design system & playback engine', () => {
 
     expect(albumsSrc).not.toContain('bg-white/[0.04] text-studio-light');
     expect(albumsSrc).toContain('TabPanelTransition');
-    expect(albumsSrc).toContain('AnimatePresence');
-    expect(albumsSrc).toContain('sn-filter-pill--active');
+    const toolbarSrc = readFileSync(
+      new URL('../studio/CatalogToolbar.tsx', import.meta.url),
+      'utf8',
+    );
+    expect(albumsSrc).toContain('CatalogToolbar');
+    expect(artistsSrc).toContain('CatalogToolbar');
+    expect(titlesSrc).toContain('CatalogToolbar');
+    expect(toolbarSrc).toContain('AnimatePresence');
+    expect(toolbarSrc).toContain('sn-filter-pill--active');
 
     for (const src of [artistsSrc, collectionsSrc]) {
       expect(src).not.toContain('TiltCoverCard');
@@ -2160,7 +2167,6 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(searchSrc).toContain('TabPanelTransition');
     expect(searchSrc).toContain('sn-filter-pill--active');
     expect(titlesSrc).toContain('TabPanelTransition');
-    expect(titlesSrc).toContain('sn-filter-pill--active');
     expect(titlesSrc).toContain('embedded');
 
     const { createElement } = await import('react');

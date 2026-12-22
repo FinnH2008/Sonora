@@ -16,6 +16,7 @@ import {
   useMemo,
   useState,
 } from 'react';
+import { CatalogToolbar, FilterChips } from '../studio/CatalogToolbar.js';
 import { sonoraApi } from '../client.js';
 import { TabPanelTransition } from '../components/MotionPrimitives.js';
 import { PlayIcon, ShuffleIcon } from '../components/StudioIcons.js';
@@ -24,7 +25,6 @@ import {
   Button,
   EmptyState,
   ErrorState,
-  Input,
   List,
   Skeleton,
   Tabs,
@@ -317,10 +317,10 @@ export function TitlesView({
 
   return (
     <div className="space-y-6">
-      <div className="sn-hairline-b pb-3.5 flex flex-wrap items-end justify-between gap-3">
+      <div className="space-y-3 sm:flex sm:items-end sm:justify-between sm:space-y-0">
         <div>
           <h1 className="sn-title-lg">Titel</h1>
-          <p className="sn-text-secondary text-xs mt-0.5">
+          <p className="st-tabular mt-1 text-[14px] text-[var(--st-text-2)]">
             {tab === 'all'
               ? hasActiveFilters
                 ? `${String(totalMatchingCount)} Treffer`
@@ -359,179 +359,115 @@ export function TitlesView({
           </Suspense>
         ) : (
           <section className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
-              <Input
-                label="Titel filtern"
-                hideLabel
-                wrapperClassName="flex-1 min-w-[12rem]"
-                type="search"
-                placeholder="z. B. Künstler Titel, Album, FLAC oder Hi-Res"
-                value={query}
-                onChange={(e) => {
-                  setQuery(e.target.value);
+            <CatalogToolbar
+              searchLabel="Titel filtern"
+              placeholder="Titel suchen"
+              query={query}
+              onQueryChange={(next) => {
+                setQuery(next);
+                setVisibleCount(PAGE_SIZE);
+              }}
+              sortLabel="Titel sortieren"
+              sortValue={sortKey}
+              sortOptions={SORT_OPTIONS}
+              onSortChange={(next) => {
+                setSortKey(next);
+                saveCatalogSortPrefs({ tracksSort: next });
+              }}
+              activeFilterCount={
+                (selectedCodec === 'all' ? 0 : 1) +
+                (qualityFilter === 'all' ? 0 : 1)
+              }
+              onReset={resetFilters}
+            >
+              <FilterChips<TrackQualityFilter>
+                label="Auswahl"
+                value={qualityFilter}
+                onChange={(next) => {
+                  setQualityFilter(next);
                   setVisibleCount(PAGE_SIZE);
                 }}
-              />
-              <label className="flex flex-col gap-1.5 text-sm">
-                <span className="sn-text-secondary font-medium">
-                  Sortierung
-                </span>
-                <select
-                  value={sortKey}
-                  onChange={(e) => {
-                    const next = SORT_OPTIONS.find(
-                      (o) => o.id === e.target.value,
-                    );
-                    if (next) {
-                      setSortKey(next.id);
-                      saveCatalogSortPrefs({ tracksSort: next.id });
-                    }
-                  }}
-                  className="sn-input"
-                >
-                  {SORT_OPTIONS.map((option) => (
-                    <option key={option.id} value={option.id}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-
-            <div
-              role="group"
-              aria-label="Schnellfilter"
-              className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0"
-            >
-              {(
-                [
-                  {
-                    id: 'all',
-                    label: 'Alle',
-                    count:
-                      useServerPaging && !hasActiveFilters
-                        ? serverTotal
-                        : tracks.length,
-                    showCount: !useServerPaging || !hasActiveFilters,
-                  },
-                  {
-                    id: 'hires',
-                    label: 'Hi-Res',
-                    count: qualityCounts.hires,
-                    showCount: !useServerPaging,
-                  },
-                  {
-                    id: 'lossless',
-                    label: 'Lossless',
-                    count: qualityCounts.lossless,
-                    showCount: !useServerPaging,
-                  },
-                  {
-                    id: 'lossy',
-                    label: 'Komprimiert',
-                    count: qualityCounts.lossy,
-                    showCount: !useServerPaging,
-                  },
-                  {
-                    id: 'favorites',
-                    label: 'Favoriten',
-                    count: qualityCounts.favorites,
-                    showCount: true,
-                  },
-                  {
-                    id: 'offline',
-                    label: 'Offline verfügbar',
-                    count: qualityCounts.offline,
-                    showCount: true,
-                  },
-                ] as const
-              )
-                .filter(
-                  (chip) =>
-                    chip.id === 'all' ||
-                    chip.id === 'hires' ||
-                    chip.id === 'lossless' ||
-                    chip.id === 'lossy' ||
-                    chip.count > 0 ||
-                    qualityFilter === chip.id,
+                options={(
+                  [
+                    {
+                      id: 'all',
+                      label: 'Alle',
+                      count:
+                        useServerPaging && !hasActiveFilters
+                          ? serverTotal
+                          : tracks.length,
+                      showCount: !useServerPaging || !hasActiveFilters,
+                    },
+                    {
+                      id: 'hires',
+                      label: 'Hi-Res',
+                      count: qualityCounts.hires,
+                      showCount: !useServerPaging,
+                    },
+                    {
+                      id: 'lossless',
+                      label: 'Lossless',
+                      count: qualityCounts.lossless,
+                      showCount: !useServerPaging,
+                    },
+                    {
+                      id: 'lossy',
+                      label: 'Komprimiert',
+                      count: qualityCounts.lossy,
+                      showCount: !useServerPaging,
+                    },
+                    {
+                      id: 'favorites',
+                      label: 'Favoriten',
+                      count: qualityCounts.favorites,
+                      showCount: true,
+                    },
+                    {
+                      id: 'offline',
+                      label: 'Offline verfügbar',
+                      count: qualityCounts.offline,
+                      showCount: true,
+                    },
+                  ] as const
                 )
-                .map((chip) => {
-                  const active = qualityFilter === chip.id;
-                  return (
-                    <button
-                      key={chip.id}
-                      type="button"
-                      onClick={() => {
-                        setQualityFilter(chip.id);
-                        setVisibleCount(PAGE_SIZE);
-                      }}
-                      aria-pressed={active}
-                      className={`sn-filter-pill shrink-0 ${
-                        active ? 'sn-filter-pill--active' : ''
-                      }`}
-                    >
-                      {chip.showCount && chip.count > 0
+                  .filter(
+                    (chip) =>
+                      chip.id === 'all' ||
+                      chip.id === 'hires' ||
+                      chip.id === 'lossless' ||
+                      chip.id === 'lossy' ||
+                      chip.count > 0 ||
+                      qualityFilter === chip.id,
+                  )
+                  .map((chip) => ({
+                    id: chip.id,
+                    label:
+                      chip.showCount && chip.count > 0
                         ? `${chip.label} (${String(chip.count)})`
-                        : chip.label}
-                    </button>
-                  );
-                })}
-
-              {hasActiveFilters ? (
-                <button
-                  type="button"
-                  onClick={resetFilters}
-                  className="sn-filter-pill shrink-0 border-brand/40 text-brand hover:bg-brand/10"
-                >
-                  Filter zurücksetzen ×
-                </button>
-              ) : null}
-            </div>
-
-            {availableCodecs.length > 1 ? (
-              <div
-                role="group"
-                aria-label="Dateiformat-Filter"
-                className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0"
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedCodec('all');
+                        : chip.label,
+                  }))}
+              />
+              {availableCodecs.length > 1 ? (
+                <FilterChips<'all' | AudioCodec>
+                  label="Dateiformat"
+                  value={selectedCodec}
+                  onChange={(next) => {
+                    setSelectedCodec(next);
                     setVisibleCount(PAGE_SIZE);
                   }}
-                  aria-pressed={selectedCodec === 'all'}
-                  className={`sn-filter-pill shrink-0 ${
-                    selectedCodec === 'all' ? 'sn-filter-pill--active' : ''
-                  }`}
-                >
-                  {useServerPaging
-                    ? 'Alle Formate'
-                    : `Alle Formate (${String(tracks.length)})`}
-                </button>
-                {availableCodecs.map((item) => {
-                  const active = selectedCodec === item.codec;
-                  return (
-                    <button
-                      key={item.codec}
-                      type="button"
-                      onClick={() => {
-                        setSelectedCodec(item.codec);
-                        setVisibleCount(PAGE_SIZE);
-                      }}
-                      aria-pressed={active}
-                      className={`sn-filter-pill shrink-0 ${
-                        active ? 'sn-filter-pill--active' : ''
-                      }`}
-                    >
-                      {item.count > 0
-                        ? `${item.label} (${String(item.count)})`
-                        : item.label}
-                    </button>
-                  );
-                })}
-              </div>
-            ) : null}
+                  options={[
+                    { id: 'all', label: 'Alle' },
+                    ...availableCodecs.map((item) => ({
+                      id: item.codec,
+                      label:
+                        item.count > 0
+                          ? `${item.label} (${String(item.count)})`
+                          : item.label,
+                    })),
+                  ]}
+                />
+              ) : null}
+            </CatalogToolbar>
 
             <div className="flex flex-wrap items-center gap-2">
               <Button
@@ -542,7 +478,7 @@ export function TitlesView({
                 }}
               >
                 <PlayIcon className="w-3.5 h-3.5 shrink-0" />
-                <span>Alle abspielen ({String(visibleTracks.length)})</span>
+                <span>Alle abspielen</span>
               </Button>
               <Button
                 variant="secondary"

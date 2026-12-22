@@ -22,6 +22,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Studio-Oberfläche, Teil 2: Player und Mediathek (`@sonora/web`)**:
   - Vollbildplayer neu: klappt aus dem Dock auf und wieder hinein, das Cover fliegt in beide Richtungen, schrumpft beim Pausieren und wandert auf dem Handy in die Kopfzeile, sobald Songtext, Klang oder „Als Nächstes“ offen ist; weichgezeichnetes Cover und Filterwelt färben den Hintergrund, die Wellenform schlägt am Abspielkopf mit. Der Chip zwischen den Zeiten zeigt Qualität, Ausgabegerät und Schlaf-Timer und öffnet den Signalweg.
   - Das Dock zeigt auf breiten Bildschirmen einen Lautstärkeregler (auch für Radio). Der alte `MiniPlayer` ist entfernt.
+  - „Als Nächstes“: Titel lassen sich am Griff ziehen (Tastatur: Pfeiltasten, Entf), Wischen nach links entfernt; die bereits gespielten Titel stehen darunter. Songtext: die aktive Zeile leuchtet mit der Musik, Timing und Neusuche liegen hinter einem Knopf.
+  - Startseite, Alben, Künstler, Titel und Suche neu: großer Aufmacher, Regale bis an den Bildschirmrand, Farbfelder für Stimmungen und Genres, Detailseiten in den Farben des Covers mit mitscrollendem Cover, Cover-Flug auch zur Künstlerseite. Suche, Sortierung und Filter liegen in einer gemeinsamen Zeile (`CatalogToolbar`), alle Filter klappen auf Wunsch auf.
+  - Gemeinsame Bausteine (Knöpfe, Eingabefelder, Karten, Pillen, Titel) in allen Ansichten auf Studio umgestellt; heller Modus überarbeitet.
 
 - **Neues Design System v3 „Plattenladen“ und überarbeiteter App-Rahmen (`@sonora/web`)**:
   - Flache, warme Neutraltöne (`#0e0e0d` / `#f7f6f3`) mit einer einzigen Akzentfarbe (Orange, wählbar aus sechs festen Tönen) ersetzen das bisherige Glas-Design; entfernt wurden Frosted Glass, Farbkugeln, Neigungs-/Glanzkarten, gestaffelte Einblendungen, scroll-gesteuerte Effekte, Eyebrow-Kicker und die cover-abhängige Akzentfarbe.
@@ -85,6 +88,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **Ersteinrichtung und Navigation (`@sonora/web`)**: Wird die Seite nach dem Anlegen des Administrator-Kontos neu geladen, geht die Einrichtung beim letzten Schritt weiter, statt auf einer leeren Startseite zu enden. „Zurück“ zum Konto-Schritt versucht nicht mehr, das Konto ein zweites Mal anzulegen. Die Ordnerliste ist auf dem Handy vollständig lesbar und zeigt Ordner mit Musik zuerst. Direkt geöffnete Album- und Künstlerseiten haben wieder einen Zurück-Knopf.
 - **KI-Playlists sehen nur freigegebene Bibliotheken (`@sonora/{db,server}`)**: Das an das Modell gesendete Bibliotheksprofil (Genres, Künstler, Alben, Titel, Zähler) enthielt bisher auch Bibliotheken, auf die der Nutzer keinen Zugriff hat. Es ist jetzt wie die Ergebnisse auf die freigegebenen Bibliotheken beschränkt; Künstler werden nach Titelanzahl statt alphabetisch ausgewählt, damit große Sammlungen nicht bei „A“ abgeschnitten werden.
 
 - **UPnP-Lautstärke per Tastatur (`@sonora/web`)**: Pfeiltasten am Lautstärkeregler der Fernbedienung gingen nach dem ersten Schritt verloren, weil der Regler während jedes Befehls gesperrt war. Lautstärke sperrt die Bedienung nicht mehr und sendet bei schnellen Schritten nur den neuesten Wert.

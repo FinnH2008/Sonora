@@ -20,7 +20,7 @@ export const COLOR_TOKENS_SPEC: readonly ColorTokenSpec[] = [
   {
     variable: '--sn-bg-canvas',
     role: 'Seitenhintergrund (warmes Schwarz / warmes Papier)',
-    darkValue: '#0e0e0d',
+    darkValue: '#0b0b0d',
     lightValue: '#f7f6f3',
     darkContrastRatio: 1.0,
     lightContrastRatio: 1.0,

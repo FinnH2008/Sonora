@@ -235,3 +235,19 @@ export const VolumeIcon = ({
     )}
   </StrokeIcon>
 );
+export const GripIcon = (p: IconProps) => (
+  <StrokeIcon {...p}>
+    <path d="M5 9h14M5 15h14" />
+  </StrokeIcon>
+);
+export const TimingIcon = (p: IconProps) => (
+  <StrokeIcon {...p}>
+    <circle cx="12" cy="13" r="7.5" />
+    <path d="M12 9v4l2.6 1.8M9.5 3h5" />
+  </StrokeIcon>
+);
+export const SortIcon = (p: IconProps) => (
+  <StrokeIcon {...p}>
+    <path d="M8 5v14M4.5 15.5 8 19l3.5-3.5M16 19V5M12.5 8.5 16 5l3.5 3.5" />
+  </StrokeIcon>
+);

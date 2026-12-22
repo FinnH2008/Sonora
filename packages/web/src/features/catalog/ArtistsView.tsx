@@ -7,13 +7,13 @@ import type {
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { sonoraApi } from '../../client.js';
+import { useCoverFlightTarget } from '../../components/CoverFlight.js';
 import {
   MetadataEditorModal,
   type MetadataEditorTarget,
 } from '../../components/MetadataEditorModal.js';
 import { TabPanelTransition } from '../../components/MotionPrimitives.js';
 import {
-  ChevronLeftIcon,
   EditIcon,
   HeartIcon,
   PlayIcon,
@@ -22,11 +22,8 @@ import {
 } from '../../components/StudioIcons.js';
 import { TrackActionSheet } from '../../components/TrackActionSheet.js';
 import {
-  Button,
-  Cover,
   EmptyState,
   ErrorState,
-  Input,
   List,
   SectionHeader,
   Skeleton,
@@ -35,6 +32,14 @@ import {
 } from '../../design-system/components.js';
 import { usePlayer } from '../../player/PlayerContext.js';
 import { loadCatalogSortPrefs, saveCatalogSortPrefs } from '../../prefs.js';
+import {
+  CoverTile,
+  DetailHero,
+  HeroPlayButton,
+  HeroRoundButton,
+  Shelf,
+} from '../../studio/CatalogParts.js';
+import { CatalogToolbar, FilterChips } from '../../studio/CatalogToolbar.js';
 import { localizeCatalogLabel } from '../../utils/i18n.js';
 import { fetchAllPaginated } from '../../utils/pagination.js';
 import type { CatalogSharedProps } from './catalogTypes.js';
@@ -58,10 +63,18 @@ const ARTIST_QUALITY_FILTERS: ReadonlyArray<{
   id: '' | AudioQualityFilter;
   label: string;
 }> = [
-  { id: '', label: 'Alle Qualitäten' },
+  { id: '', label: 'Alle' },
   { id: 'hires', label: 'Hi-Res' },
   { id: 'lossless', label: 'Lossless' },
   { id: 'lossy', label: 'Komprimiert' },
+];
+
+const ARTIST_SORT_OPTIONS: ReadonlyArray<{
+  id: 'alphabetical' | 'recent';
+  label: string;
+}> = [
+  { id: 'alphabetical', label: 'Alphabetisch' },
+  { id: 'recent', label: 'Zuletzt hinzugefügt' },
 ];
 
 export function ArtistsView(
@@ -180,6 +193,12 @@ export function ArtistsView(
     enabled: Boolean(props.selectedArtistId),
   });
 
+  const detailCoverRef = useCoverFlightTarget<HTMLDivElement>(
+    props.selectedArtistId && artistDetailQuery.data
+      ? `artist-${props.selectedArtistId}`
+      : null,
+  );
+
   const similarArtistsQuery = useQuery({
     queryKey: ['catalog', 'artist', 'similar', props.selectedArtistId],
     queryFn: () =>
@@ -231,14 +250,6 @@ export function ArtistsView(
     if (props.selectedArtistId && artistDetailQuery.isLoading) {
       return (
         <div className="space-y-8">
-          <button
-            type="button"
-            onClick={props.onClearSelectedArtist}
-            className="inline-flex min-h-9 items-center gap-1.5 text-sm font-medium text-brand hover:underline cursor-pointer"
-          >
-            <ChevronLeftIcon className="w-4 h-4" />
-            <span>Künstler</span>
-          </button>
           <div className="flex items-center gap-5">
             <Skeleton className="w-28 h-28 sm:w-36 sm:h-36 rounded-full shrink-0" />
             <div className="flex-1 space-y-3">
@@ -254,14 +265,6 @@ export function ArtistsView(
     if (props.selectedArtistId && artistDetailQuery.isError) {
       return (
         <div className="space-y-4">
-          <button
-            type="button"
-            onClick={props.onClearSelectedArtist}
-            className="inline-flex min-h-9 items-center gap-1.5 text-sm font-medium text-brand hover:underline cursor-pointer"
-          >
-            <ChevronLeftIcon className="w-4 h-4" />
-            <span>Künstler</span>
-          </button>
           <ErrorState
             title="Künstler konnte nicht geladen werden"
             message={
@@ -323,64 +326,25 @@ export function ArtistsView(
 
       return (
         <div className="space-y-8">
-          <div>
-            <button
-              type="button"
-              onClick={props.onClearSelectedArtist}
-              className="inline-flex min-h-9 items-center gap-1.5 text-sm font-medium text-brand hover:underline cursor-pointer"
-            >
-              <ChevronLeftIcon className="w-4 h-4" />
-              <span>Künstler</span>
-            </button>
-          </div>
-
-          {/* Editorial Artist Detail Hero */}
-          <section className="sn-hero relative overflow-hidden p-4 sm:p-8 flex flex-col sm:flex-row items-center sm:items-end gap-5 sm:gap-7">
-            <Cover
-              title={displayName}
-              subtitle="Künstler"
-              src={sonoraApi.getCoverUrl(artist.id, '512')}
-              size="lg"
-              className="relative z-10 w-28 h-28 sm:w-40 sm:h-40 rounded-full shadow-2xl shrink-0"
-            />
-
-            <div className="relative z-10 min-w-0 flex-1 w-full space-y-3 text-center sm:text-left">
-              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                <span className="sn-chip sn-tabular">
-                  {String(artistAlbums.length)} Alben ·{' '}
-                  {String(artistTracks.length)} Titel
-                </span>
-              </div>
-
-              <h1 className="sn-text-primary text-2xl sm:text-5xl font-bold tracking-tight leading-tight break-words">
-                {displayName}
-              </h1>
-
-              {artist.bio ? (
-                <p className="sn-text-secondary text-xs sm:text-sm max-w-2xl leading-relaxed line-clamp-3">
-                  {artist.bio}
-                </p>
-              ) : null}
-              {artist.imageAttribution ? (
-                <p className="sn-text-muted text-[10px] max-w-2xl truncate">
-                  Foto: {artist.imageAttribution}
-                </p>
-              ) : null}
-
-              <div className="pt-1 flex flex-wrap items-center justify-center sm:justify-start gap-2 sm:gap-2.5">
-                <Button
-                  variant="primary"
+          <DetailHero
+            title={displayName}
+            coverSubtitle="Künstler"
+            coverSrc={sonoraApi.getCoverUrl(artist.id, '512')}
+            coverRef={detailCoverRef}
+            round
+            meta={`${String(artistAlbums.length)} ${artistAlbums.length === 1 ? 'Album' : 'Alben'} · ${String(artistTracks.length)} Titel`}
+            actions={
+              <>
+                <HeroPlayButton
+                  label="Abspielen"
+                  icon={<PlayIcon className="h-4 w-4 shrink-0" />}
                   disabled={artistTracks.length === 0}
                   onClick={() => {
                     player.playTrackList(artistTracks, 0, metaByTrackId);
                   }}
-                >
-                  <PlayIcon className="w-3.5 h-3.5 shrink-0" />
-                  <span>Abspielen</span>
-                </Button>
-
-                <Button
-                  variant="secondary"
+                />
+                <HeroRoundButton
+                  label="Zufällig abspielen"
                   disabled={artistTracks.length === 0}
                   onClick={() => {
                     player.playTrackList(
@@ -390,50 +354,57 @@ export function ArtistsView(
                     );
                   }}
                 >
-                  <ShuffleIcon className="w-4 h-4 shrink-0" />
-                  <span>Zufall</span>
-                </Button>
-
-                <Button
-                  variant="secondary"
+                  <ShuffleIcon className="h-5 w-5" />
+                </HeroRoundButton>
+                <HeroRoundButton
+                  label={
+                    isLaunchingRadio
+                      ? 'Künstler-Radio startet …'
+                      : 'Künstler-Radio starten'
+                  }
                   disabled={isLaunchingRadio || artistTracks.length === 0}
                   onClick={() => {
                     void handleStartArtistRadio(artist.id, displayName);
                   }}
                 >
-                  <RadioIcon className="w-4 h-4 shrink-0" />
-                  <span>
-                    {isLaunchingRadio ? 'Starte Radio…' : 'Künstler-Radio'}
-                  </span>
-                </Button>
-
-                <Button
-                  variant="secondary"
+                  <RadioIcon className="h-5 w-5" />
+                </HeroRoundButton>
+                <HeroRoundButton
+                  label={isFav ? 'Aus Favoriten entfernen' : 'Zu Favoriten'}
+                  active={isFav}
                   onClick={() => {
                     props.onToggleFavorite('artist', artist.id);
                   }}
                 >
                   <HeartIcon
                     filled={isFav}
-                    className={`w-4 h-4 shrink-0 ${isFav ? 'sn-heart-pop' : ''}`}
+                    className={`h-5 w-5 ${isFav ? 'sn-heart-pop' : ''}`}
                   />
-                  <span>{isFav ? 'Favorit' : 'Favorisieren'}</span>
-                </Button>
-
+                </HeroRoundButton>
                 {props.isAdmin ? (
-                  <Button
-                    variant="secondary"
+                  <HeroRoundButton
+                    label="Metadaten bearbeiten"
                     onClick={() => {
                       setMetadataTarget({ kind: 'artist', artist });
                     }}
                   >
-                    <EditIcon className="w-4 h-4 shrink-0" />
-                    <span>Metadaten bearbeiten</span>
-                  </Button>
+                    <EditIcon className="h-5 w-5" />
+                  </HeroRoundButton>
                 ) : null}
-              </div>
-            </div>
-          </section>
+              </>
+            }
+          >
+            {artist.bio ? (
+              <p className="mx-auto mt-3 line-clamp-4 max-w-2xl text-[14px] leading-relaxed text-[var(--st-text-2)] sm:mx-0">
+                {artist.bio}
+              </p>
+            ) : null}
+            {artist.imageAttribution ? (
+              <p className="mt-1.5 truncate text-[12px] text-[var(--st-text-3)]">
+                Foto: {artist.imageAttribution}
+              </p>
+            ) : null}
+          </DetailHero>
 
           {/* Top-Titel */}
           {artistTracks.length > 0 ? (
@@ -493,91 +464,55 @@ export function ArtistsView(
             </section>
           ) : null}
 
-          {/* Discography grouped by Release Type */}
           {discographySections.map((section) => (
-            <section key={section.id} className="space-y-4">
-              <SectionHeader title={section.title} />
-              <div className="sn-grid-cards">
-                {section.items.map((al) => {
-                  const displayAlbumTitle = localizeCatalogLabel(al.title);
-                  return (
-                    <button
-                      key={al.id}
-                      type="button"
-                      onClick={() => {
-                        props.onSelectAlbum(al.id);
-                      }}
-                      className="sn-card-lift sn-cover-card group text-left cursor-pointer"
-                    >
-                      <div className="sn-cover-frame w-full">
-                        <Cover
-                          title={displayAlbumTitle}
-                          subtitle={displayName}
-                          src={
-                            al.coverArtPath
-                              ? sonoraApi.getCoverUrl(al.id, '256')
-                              : null
-                          }
-                          size="fill"
-                          className="rounded-none transition-transform duration-500 group-hover:scale-[1.03]"
-                        />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="sn-text-primary truncate text-[14px] font-medium">
-                          {displayAlbumTitle}
-                        </p>
-                        <p className="sn-text-muted text-[13px] sn-tabular">
-                          {al.releaseYear ? String(al.releaseYear) : 'Album'}
-                        </p>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
+            <Shelf key={section.id} title={section.title}>
+              {section.items.map((al, idx) => {
+                const displayAlbumTitle = localizeCatalogLabel(al.title);
+                return (
+                  <CoverTile
+                    key={al.id}
+                    index={idx}
+                    glow
+                    title={displayAlbumTitle}
+                    subtitle={al.releaseYear ? String(al.releaseYear) : 'Album'}
+                    src={
+                      al.coverArtPath
+                        ? sonoraApi.getCoverUrl(al.id, '256')
+                        : null
+                    }
+                    isPlaying={player.currentItem?.track.albumId === al.id}
+                    flightKey={`album-${al.id}`}
+                    openLabel={`Album ${displayAlbumTitle} öffnen`}
+                    onOpen={() => {
+                      props.onSelectAlbum(al.id);
+                    }}
+                  />
+                );
+              })}
+            </Shelf>
           ))}
 
-          {/* Ähnliche Künstler Shelf */}
           {similarItems.length > 0 ? (
-            <section className="space-y-4">
-              <SectionHeader title="Ähnliche Künstler" />
-              <div className="sn-grid-artists">
-                {similarItems.map((item) => {
-                  const simName = localizeCatalogLabel(item.artist.name);
-                  return (
-                    <button
-                      key={item.artist.id}
-                      type="button"
-                      onClick={() => {
-                        props.onSelectArtist(item.artist.id);
-                      }}
-                      className="sn-card-lift sn-card-lift sn-cover-card sn-cover-card--round group items-center text-center cursor-pointer"
-                    >
-                      <div className="sn-cover-frame w-full max-w-[7rem] sm:max-w-[8rem] aspect-square">
-                        <Cover
-                          title={simName}
-                          subtitle="Künstler"
-                          src={sonoraApi.getCoverUrl(item.artist.id, '256')}
-                          size="fill"
-                          className="rounded-full transition-transform duration-500 group-hover:scale-105"
-                        />
-                      </div>
-                      <div className="min-w-0 max-w-full">
-                        <p className="sn-text-primary truncate text-sm font-medium group-hover:text-brand transition-colors">
-                          {simName}
-                        </p>
-                        <p className="sn-text-muted text-xs sn-tabular truncate">
-                          {item.albumCount > 0
-                            ? `${String(item.albumCount)} Alben · `
-                            : ''}
-                          {String(item.trackCount)} Titel
-                        </p>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
+            <Shelf title="Ähnliche Künstler">
+              {similarItems.map((item, idx) => {
+                const simName = localizeCatalogLabel(item.artist.name);
+                return (
+                  <CoverTile
+                    key={item.artist.id}
+                    index={idx}
+                    round
+                    title={simName}
+                    subtitle={`${String(item.trackCount)} Titel`}
+                    src={sonoraApi.getCoverUrl(item.artist.id, '256')}
+                    flightKey={`artist-${item.artist.id}`}
+                    openLabel={`Künstler ${simName} öffnen`}
+                    onOpen={() => {
+                      props.onSelectArtist(item.artist.id);
+                    }}
+                  />
+                );
+              })}
+            </Shelf>
           ) : null}
 
           <TrackActionSheet
@@ -631,105 +566,56 @@ export function ArtistsView(
 
     return (
       <div className="space-y-7">
-        <div className="sn-hairline-b pb-3.5 flex flex-wrap items-end justify-between gap-3">
+        <div className="space-y-4">
           <div>
             <h1 className="sn-title-lg">Künstler</h1>
-            <p className="sn-text-muted sn-tabular text-xs mt-0.5">
+            <p className="st-tabular mt-1 text-[14px] text-[var(--st-text-2)]">
               {String(displayedArtists.length)} Künstler
             </p>
           </div>
-
-          <div className="flex flex-wrap items-end gap-2.5">
-            <Input
-              label="Künstler filtern"
-              hideLabel
-              wrapperClassName="flex-1 min-w-[12rem]"
-              type="search"
-              placeholder="Name eingeben…"
-              value={artistSearch}
-              onChange={(e) => {
-                setArtistSearch(e.target.value);
-              }}
+          <CatalogToolbar
+            searchLabel="Künstler filtern"
+            placeholder="Name"
+            query={artistSearch}
+            onQueryChange={setArtistSearch}
+            sortLabel="Künstler sortieren"
+            sortValue={artistSortBy}
+            sortOptions={ARTIST_SORT_OPTIONS}
+            onSortChange={(next) => {
+              setArtistSortBy(next);
+              saveCatalogSortPrefs({ artistsSort: next });
+            }}
+            activeFilterCount={
+              [selectedQuality, selectedCodec].filter(Boolean).length
+            }
+            onReset={() => {
+              setSelectedQuality('');
+              setSelectedCodec('');
+              setArtistSearch('');
+              setDebouncedArtistSearch('');
+            }}
+          >
+            <FilterChips
+              label="Audioqualität"
+              options={ARTIST_QUALITY_FILTERS}
+              value={selectedQuality}
+              onChange={setSelectedQuality}
             />
-            {availableCodecs.length > 0 ? (
-              <label className="flex flex-col gap-1 text-xs">
-                <span className="sn-text-secondary font-medium">
-                  Audio-Codec
-                </span>
-                <select
-                  aria-label="Künstler nach Audio-Codec filtern"
-                  value={selectedCodec}
-                  onChange={(e) => {
-                    setSelectedCodec(e.target.value as '' | AudioCodec);
-                  }}
-                  className="sn-input min-h-[2.5rem] text-sm"
-                >
-                  <option value="">Alle Codecs</option>
-                  {availableCodecs.map((c) => (
-                    <option key={c.codec} value={c.codec}>
-                      {c.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+            {availableCodecs.length > 1 ? (
+              <FilterChips<'' | AudioCodec>
+                label="Dateiformat"
+                options={[
+                  { id: '', label: 'Alle' },
+                  ...availableCodecs.map((c) => ({
+                    id: c.codec,
+                    label: c.label,
+                  })),
+                ]}
+                value={selectedCodec}
+                onChange={setSelectedCodec}
+              />
             ) : null}
-            <label className="flex flex-col gap-1 text-xs">
-              <span className="sr-only">Sortierung</span>
-              <select
-                aria-label="Künstler sortieren"
-                value={artistSortBy}
-                onChange={(e) => {
-                  const next =
-                    e.target.value === 'recent' ? 'recent' : 'alphabetical';
-                  setArtistSortBy(next);
-                  saveCatalogSortPrefs({ artistsSort: next });
-                }}
-                className="sn-input min-h-[2.5rem] text-sm"
-              >
-                <option value="alphabetical">Alphabetisch (A–Z)</option>
-                <option value="recent">Zuletzt hinzugefügt</option>
-              </select>
-            </label>
-          </div>
-        </div>
-
-        <div
-          className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0"
-          role="group"
-          aria-label="Künstler nach Audioqualität filtern"
-        >
-          {ARTIST_QUALITY_FILTERS.map((chip) => {
-            const selected = selectedQuality === chip.id;
-            return (
-              <button
-                key={chip.id || 'all-quality'}
-                type="button"
-                aria-pressed={selected}
-                onClick={() => {
-                  setSelectedQuality(chip.id);
-                }}
-                className={`sn-filter-pill shrink-0 ${
-                  selected ? 'sn-filter-pill--active' : ''
-                }`}
-              >
-                {chip.label}
-              </button>
-            );
-          })}
-          {selectedQuality || selectedCodec || debouncedArtistSearch ? (
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedQuality('');
-                setSelectedCodec('');
-                setArtistSearch('');
-                setDebouncedArtistSearch('');
-              }}
-              className="rounded-full px-3 py-1.5 text-xs font-semibold text-brand border border-brand/35 hover:bg-brand/10 transition cursor-pointer"
-            >
-              Zurücksetzen ×
-            </button>
-          ) : null}
+          </CatalogToolbar>
         </div>
 
         {isErrorState ? (
@@ -747,7 +633,7 @@ export function ArtistsView(
             }}
           />
         ) : isLoadingState ? (
-          <div className="sn-grid-artists gap-7">
+          <div className="sn-grid-artists">
             <Skeleton className="aspect-square w-full rounded-full" />
             <Skeleton className="aspect-square w-full rounded-full" />
             <Skeleton className="aspect-square w-full rounded-full" />
@@ -783,7 +669,7 @@ export function ArtistsView(
             }
           />
         ) : (
-          <div className="sn-grid-artists gap-7">
+          <div className="sn-grid-artists">
             {displayedArtists.map((artist, idx) => {
               const counts = countsByArtistId.get(artist.id);
               const subtitleParts: string[] = [];
@@ -801,34 +687,19 @@ export function ArtistsView(
                   : 'Künstler';
 
               return (
-                <button
+                <CoverTile
                   key={artist.id}
-                  type="button"
-                  onClick={() => {
+                  index={idx}
+                  round
+                  title={artist.name}
+                  subtitle={countsLabel}
+                  src={sonoraApi.getCoverUrl(artist.id, '256')}
+                  flightKey={`artist-${artist.id}`}
+                  openLabel={`Künstler ${artist.name} öffnen`}
+                  onOpen={() => {
                     props.onSelectArtist(artist.id);
                   }}
-                  className={`sn-card-enter sn-card-lift sn-card-lift sn-cover-card sn-cover-card--round group items-center text-center cursor-pointer ${
-                    idx >= 8 ? 'sn-deferred-card' : ''
-                  }`}
-                >
-                  <div className="sn-cover-frame w-full max-w-[9rem] sm:max-w-[10rem] aspect-square">
-                    <Cover
-                      title={artist.name}
-                      subtitle="Künstler"
-                      src={sonoraApi.getCoverUrl(artist.id, '256')}
-                      size="fill"
-                      className="rounded-full transition-transform duration-500 group-hover:scale-105"
-                    />
-                  </div>
-                  <div className="min-w-0 max-w-full">
-                    <h3 className="sn-text-primary truncate text-[14px] font-medium group-hover:text-brand transition-colors">
-                      {artist.name}
-                    </h3>
-                    <p className="sn-text-muted text-[12px] sn-tabular truncate">
-                      {countsLabel}
-                    </p>
-                  </div>
-                </button>
+                />
               );
             })}
           </div>
