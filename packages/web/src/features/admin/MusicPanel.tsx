@@ -550,7 +550,7 @@ export function MusicPanel() {
           )}
           {isStandalone() ? (
             <p className="text-[15px] text-[var(--st-text-2)]">
-              Weitere Ordner wählst du oben rechts in den Einstellungen der App
+              Weitere Ordner wählst du oben links unter „Auf diesem Rechner“
               aus.
             </p>
           ) : (

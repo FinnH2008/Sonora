@@ -563,7 +563,7 @@ export function DevicesPanel() {
       <AdminBlock
         id="admin-dlna"
         title="Fernseher und Receiver"
-        hint="Geräte im Heimnetz können deine Musik direkt vom Server abspielen."
+        hint="Geräte im Heimnetz können deine Musik direkt von Sonora abspielen."
       >
         {dlnaQuery.data ? (
           <HomeNetwork status={dlnaQuery.data} />
