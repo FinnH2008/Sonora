@@ -3,27 +3,54 @@ import react from '@vitejs/plugin-react';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
 import { defineConfig, type Plugin } from 'vite';
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 
-function stampServiceWorkerBuildId(): Plugin {
+/**
+ * Trägt Fassung und Programmteile in den Service Worker ein und legt neben
+ * jede Textdatei eine stark gepackte Kopie, die der Server direkt ausliefert.
+ */
+function finishBuild(): Plugin {
+  const distDir = path.resolve(currentDir, 'dist');
   return {
-    name: 'sonora-stamp-sw-build-id',
+    name: 'sonora-finish-build',
     apply: 'build',
     closeBundle() {
-      const swPath = path.resolve(currentDir, 'dist/sw.js');
+      const swPath = path.join(distDir, 'sw.js');
       if (!fs.existsSync(swPath)) return;
-      const raw = fs.readFileSync(swPath, 'utf8');
-      const stamped = raw.replace(/__BUILD_ID__/g, String(Date.now()));
+      const assets = fs.readdirSync(path.join(distDir, 'assets')).sort();
+      const list = assets.map((name) => `'/assets/${name}',`).join('\n  ');
+      const stamped = fs
+        .readFileSync(swPath, 'utf8')
+        .replace(/__BUILD_ID__/g, String(Date.now()))
+        .replace('/* __BUILD_ASSETS__ */', list);
       fs.writeFileSync(swPath, stamped, 'utf8');
+
+      for (const name of assets) {
+        if (!/\.(?:js|css|svg)$/.test(name)) continue;
+        const file = path.join(distDir, 'assets', name);
+        const raw = fs.readFileSync(file);
+        if (raw.byteLength < 1024) continue;
+        fs.writeFileSync(`${file}.gz`, zlib.gzipSync(raw, { level: 9 }));
+        fs.writeFileSync(
+          `${file}.br`,
+          zlib.brotliCompressSync(raw, {
+            params: {
+              [zlib.constants.BROTLI_PARAM_QUALITY]: 11,
+              [zlib.constants.BROTLI_PARAM_SIZE_HINT]: raw.byteLength,
+            },
+          }),
+        );
+      }
     },
   };
 }
 
 export default defineConfig({
   root: currentDir,
-  plugins: [react(), tailwindcss(), stampServiceWorkerBuildId()],
+  plugins: [react(), tailwindcss(), finishBuild()],
   resolve: {
     alias: {
       '@sonora/core': path.resolve(currentDir, '../core/src/index.ts'),

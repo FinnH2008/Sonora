@@ -679,10 +679,13 @@ export async function buildServer(
       root: staticDir,
       prefix: '/',
       wildcard: false,
+      preCompressed: true,
       setHeaders(reply, filePath) {
         const normalized = filePath.replace(/\\/g, '/');
         if (normalized.includes('/assets/')) {
           reply.header('Cache-Control', 'public, max-age=31536000, immutable');
+        } else if (normalized.includes('/fonts/')) {
+          reply.header('Cache-Control', 'public, max-age=2592000');
         } else if (
           normalized.endsWith('/index.html') ||
           normalized.endsWith('/sw.js') ||

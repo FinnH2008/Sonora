@@ -1,7 +1,9 @@
 import type { PaginatedResponse } from '@sonora/core';
 
-export interface FetchAllPaginatedOptions {
+export interface FetchAllPaginatedOptions<T> {
   maxPages?: number;
+  /** Erhält die erste Seite, sobald sie da ist und noch weitere folgen. */
+  onFirstPage?: (page: PaginatedResponse<T>) => void;
 }
 
 const DEFAULT_MAX_PAGES = 100;
@@ -12,7 +14,7 @@ const DEFAULT_MAX_PAGES = 100;
  */
 export async function fetchAllPaginated<T>(
   fetchPage: (cursor?: string) => Promise<PaginatedResponse<T>>,
-  options?: FetchAllPaginatedOptions,
+  options?: FetchAllPaginatedOptions<T>,
 ): Promise<PaginatedResponse<T>> {
   const maxPages = Math.max(1, options?.maxPages ?? DEFAULT_MAX_PAGES);
   const items: T[] = [];
@@ -38,6 +40,7 @@ export async function fetchAllPaginated<T>(
       };
     }
 
+    if (pageIndex === 0) options?.onFirstPage?.(page);
     seenCursors.add(nextCursor);
     cursor = nextCursor;
   }

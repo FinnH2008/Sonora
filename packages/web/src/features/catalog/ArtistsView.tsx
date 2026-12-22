@@ -1,3 +1,4 @@
+import { useGrowingList } from '../../utils/useGrowingList.js';
 import type {
   Album,
   AudioCodec,
@@ -88,13 +89,12 @@ export function ArtistsView(
   const {
     artists,
     albums,
-    tracks,
     isLoading: isCatalogLoading,
     isError: isCatalogError,
     error: catalogError,
     refetch: refetchCatalog,
-    metaByTrackId,
-  } = useCatalogLookup(props.libraryId);
+    buildTrackMetaMap,
+  } = useCatalogLookup(props.libraryId, { includeTracks: false });
 
   const [artistSearch, setArtistSearch] = useState('');
   const [debouncedArtistSearch, setDebouncedArtistSearch] = useState('');
@@ -130,26 +130,15 @@ export function ArtistsView(
     };
   }, [artistSearch]);
 
-  // Compute per-artist album & track counts from catalog lookup
-  const countsByArtistId = useMemo(() => {
-    const map = new Map<string, { albumCount: number; trackCount: number }>();
-    for (const al of albums) {
-      if (!al.albumArtistId) continue;
-      const cur = map.get(al.albumArtistId) ?? { albumCount: 0, trackCount: 0 };
-      cur.albumCount += 1;
-      map.set(al.albumArtistId, cur);
-    }
-    for (const tr of tracks) {
-      if (!tr.primaryArtistId) continue;
-      const cur = map.get(tr.primaryArtistId) ?? {
-        albumCount: 0,
-        trackCount: 0,
-      };
-      cur.trackCount += 1;
-      map.set(tr.primaryArtistId, cur);
+  const albumCountByArtistId = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const { albumArtistId } of albums) {
+      if (albumArtistId) {
+        map.set(albumArtistId, (map.get(albumArtistId) ?? 0) + 1);
+      }
     }
     return map;
-  }, [albums, tracks]);
+  }, [albums]);
 
   const isDefaultFilterState =
     !debouncedArtistSearch &&
@@ -226,7 +215,7 @@ export function ArtistsView(
       const radio = await sonoraApi.getArtistRadio(artistId, 25);
       const radioTracks = radio.items.map((it) => it.track);
       if (radioTracks.length > 0) {
-        player.playTrackList(radioTracks, 0, metaByTrackId);
+        player.playTrackList(radioTracks, 0, buildTrackMetaMap(radioTracks));
         pushToast(
           `Künstler-Radio gestartet: „${artistName}“ (${String(radioTracks.length)} Titel)`,
           'success',
@@ -245,6 +234,18 @@ export function ArtistsView(
       setIsLaunchingRadio(false);
     }
   }
+
+  const { visible: visibleArtists, endRef: artistsEndRef } = useGrowingList(
+    displayedArtists,
+    [
+      'artists',
+      props.libraryId,
+      debouncedArtistSearch,
+      artistSortBy,
+      selectedQuality,
+      selectedCodec,
+    ].join('|'),
+  );
 
   const activeView = (() => {
     if (props.selectedArtistId && artistDetailQuery.isLoading) {
@@ -286,6 +287,7 @@ export function ArtistsView(
         albums: artistAlbums,
         tracks: artistTracks,
       } = artistDetailQuery.data;
+      const metaByTrackId = buildTrackMetaMap(artistTracks);
       const displayName = localizeCatalogLabel(artist.name);
       const isFav = props.favoriteArtistIds.has(artist.id);
       const similarItems = similarArtistsQuery.data?.items ?? [];
@@ -669,40 +671,34 @@ export function ArtistsView(
             }
           />
         ) : (
-          <div className="sn-grid-artists">
-            {displayedArtists.map((artist, idx) => {
-              const counts = countsByArtistId.get(artist.id);
-              const subtitleParts: string[] = [];
-              if (counts && counts.albumCount > 0) {
-                subtitleParts.push(
-                  `${String(counts.albumCount)} ${counts.albumCount === 1 ? 'Album' : 'Alben'}`,
-                );
-              }
-              if (counts && counts.trackCount > 0) {
-                subtitleParts.push(`${String(counts.trackCount)} Titel`);
-              }
-              const countsLabel =
-                subtitleParts.length > 0
-                  ? subtitleParts.join(' · ')
-                  : 'Künstler';
+          <>
+            <div className="sn-grid-artists">
+              {visibleArtists.map((artist, idx) => {
+                const albumCount = albumCountByArtistId.get(artist.id) ?? 0;
+                const countsLabel =
+                  albumCount === 0
+                    ? 'Künstler'
+                    : `${String(albumCount)} ${albumCount === 1 ? 'Album' : 'Alben'}`;
 
-              return (
-                <CoverTile
-                  key={artist.id}
-                  index={idx}
-                  round
-                  title={artist.name}
-                  subtitle={countsLabel}
-                  src={sonoraApi.getCoverUrl(artist.id, '256')}
-                  flightKey={`artist-${artist.id}`}
-                  openLabel={`Künstler ${artist.name} öffnen`}
-                  onOpen={() => {
-                    props.onSelectArtist(artist.id);
-                  }}
-                />
-              );
-            })}
-          </div>
+                return (
+                  <CoverTile
+                    key={artist.id}
+                    index={idx}
+                    round
+                    title={artist.name}
+                    subtitle={countsLabel}
+                    src={sonoraApi.getCoverUrl(artist.id, '256')}
+                    flightKey={`artist-${artist.id}`}
+                    openLabel={`Künstler ${artist.name} öffnen`}
+                    onOpen={() => {
+                      props.onSelectArtist(artist.id);
+                    }}
+                  />
+                );
+              })}
+            </div>
+            <div ref={artistsEndRef} aria-hidden="true" />
+          </>
         )}
       </div>
     );

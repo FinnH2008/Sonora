@@ -28,6 +28,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Performance
 
+- **Schnellerer Start (`@sonora/web`, `@sonora/server`)**: Die App steht beim Öffnen sofort da, auch wenn der Server träge oder nicht erreichbar ist, und bestätigt die Sitzung im Hintergrund. Der zuletzt gehörte Titel lädt erst beim Abspielen ganz. Programmdateien liegen fertig gepackt (Brotli und gzip) bereit und werden nach dem ersten Laden nicht mehr abgefragt.
+- **Große Mediatheken (`@sonora/web`)**: Alben und Künstler zeichnen sich beim Scrollen stückweise statt alle auf einmal, und die erste Seite ist sofort sichtbar. Künstler und Sammlungen laden nicht mehr sämtliche Titel. Unter den Künstlern steht deshalb nur noch die Zahl der Alben.
 - **Große Bibliotheken (`@sonora/db`, Migration 016)**: Neue Indizes und Abfragen, die den Hörverlauf zuerst je Titel zusammenfassen. Gemessen mit 30.000 Titeln und 60.000 Wiedergaben laden Statistik und Startseite etwa zweieinhalbmal so schnell. Die Künstlerseite schlägt gezielt nach, statt alle Alben zu durchlaufen.
 - Der Server zählt beim Start und nach jedem Abgleich mit Änderungen seine Tabellen (`ANALYZE`), damit SQLite den passenden Index wählt. „Zuletzt hinzugefügt“ braucht dadurch bei 30.000 Titeln 1 statt rund 90 ms.
 - Klangdaten für Empfehlungen bleiben im Speicher, statt bei jeder Anfrage neu gelesen zu werden.

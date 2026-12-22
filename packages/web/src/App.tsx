@@ -22,6 +22,8 @@ import { type PublicUserDto, sonoraApi } from './client.js';
 import {
   applySessionChange,
   SESSION_BOOTSTRAP_QUERY_KEY,
+  loadRememberedSession,
+  rememberSession,
 } from './session-cache.js';
 import { peekCoverFlightKey } from './components/CoverFlight.js';
 import { ErrorBoundary } from './components/ErrorBoundary.js';
@@ -431,7 +433,13 @@ function SonoraStudioRoot() {
     queryKey: SESSION_BOOTSTRAP_QUERY_KEY,
     queryFn: () => sonoraApi.getSessionBootstrap(),
     retry: false,
+    initialData: loadRememberedSession,
+    initialDataUpdatedAt: 0,
   });
+  const session = authQuery.data;
+  useEffect(() => {
+    if (session) rememberSession(session.user);
+  }, [session]);
 
   useEffect(() => {
     const handleUnauthorized = () => {

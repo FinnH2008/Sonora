@@ -1,5 +1,6 @@
+import { fetchAllPaginated } from '../../utils/pagination.js';
 import type { CollectionDetailResponse, Track } from '@sonora/core';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useRef, useState } from 'react';
 import { sonoraApi } from '../../client.js';
 import { TabPanelTransition } from '../../components/MotionPrimitives.js';
@@ -60,7 +61,7 @@ export function CollectionDetail({
   const player = usePlayer();
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
-  const catalog = useCatalogLookup(libraryId);
+  const catalog = useCatalogLookup(libraryId, { includeTracks: false });
   const chainRef = useRef<Promise<void>>(Promise.resolve());
   const [editing, setEditing] = useState(false);
   const [open, setOpen] = useState<'more' | 'form' | 'picker' | null>(null);
@@ -73,9 +74,36 @@ export function CollectionDetail({
   });
   const detail = detailQuery.data;
   const items = useMemo(() => detail?.items ?? [], [detail]);
+  // Nur die Titel der Alben und Künstler dieser Sammlung, nicht alle
+  const memberTracks = useQueries({
+    queries: items.flatMap(({ album, artist }) => {
+      const filter = album
+        ? { albumId: album.id }
+        : artist
+          ? { artistId: artist.id }
+          : null;
+      if (!filter) return [];
+      return [
+        {
+          queryKey: ['catalog', 'member-tracks', libraryId ?? 'all', filter],
+          staleTime: 60_000,
+          queryFn: () =>
+            fetchAllPaginated((cursor) =>
+              sonoraApi.listTracks({
+                limit: 500,
+                cursor,
+                libraryId,
+                ...filter,
+              }),
+            ),
+        },
+      ];
+    }),
+    combine: (results) => results.flatMap((result) => result.data?.items ?? []),
+  });
   const playable = useMemo(
-    () => collectPlayableTracks(items, catalog.tracks),
-    [items, catalog.tracks],
+    () => collectPlayableTracks(items, memberTracks),
+    [items, memberTracks],
   );
   const cards = items.flatMap((entry) => {
     const card = toCollectionCard(entry);
@@ -111,7 +139,7 @@ export function CollectionDetail({
 
   const { collection } = detail;
   const isOwner = collection.ownerUserId === currentUserId;
-  const meta = catalog.metaByTrackId;
+  const meta = catalog.buildTrackMetaMap(playable);
   const tracks = items.flatMap((entry) => (entry.track ? [entry.track] : []));
   const albums = items.flatMap((entry) => (entry.album ? [entry.album] : []));
   const artists = items.flatMap((entry) =>

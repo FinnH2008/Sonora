@@ -1,3 +1,4 @@
+import { useGrowingList } from '../../utils/useGrowingList.js';
 import type {
   Album,
   AlbumReleaseType,
@@ -348,6 +349,22 @@ export function AlbumsView(
       return effectiveType === selectedReleaseType;
     });
   }, [rawDisplayedAlbums, selectedReleaseType]);
+
+  const { visible: visibleAlbums, endRef: albumsEndRef } = useGrowingList(
+    displayedAlbums,
+    [
+      'albums',
+      props.libraryId,
+      selectedGenre,
+      debouncedAlbumSearch,
+      albumSortBy,
+      selectedYear,
+      selectedReleaseType,
+      selectedQuality,
+      selectedCodec,
+      compilationFilter,
+    ].join('|'),
+  );
 
   const activeView = (() => {
     if (props.selectedAlbumId && albumDetailQuery.isLoading) {
@@ -849,58 +866,61 @@ export function AlbumsView(
             }
           />
         ) : (
-          <div className="sn-grid-cards">
-            {displayedAlbums.map((album, idx) => {
-              const displayTitle = localizeCatalogLabel(album.title);
-              const artistName = album.albumArtistId
-                ? artistById.get(album.albumArtistId)?.name
-                : undefined;
-              return (
-                <CoverTile
-                  key={album.id}
-                  index={idx}
-                  title={displayTitle}
-                  subtitle={
-                    artistName
-                      ? localizeCatalogLabel(artistName)
-                      : album.releaseYear
-                        ? String(album.releaseYear)
-                        : 'Album'
-                  }
-                  src={
-                    album.coverArtPath
-                      ? sonoraApi.getCoverUrl(album.id, '256')
-                      : null
-                  }
-                  isPlaying={player.currentItem?.track.albumId === album.id}
-                  flightKey={`album-${album.id}`}
-                  openLabel={`Album ${displayTitle} öffnen`}
-                  onOpen={() => {
-                    props.onSelectAlbum(album.id);
-                  }}
-                  playLabel={`Album ${displayTitle} abspielen`}
-                  onPlay={() => {
-                    void sonoraApi
-                      .getAlbum(album.id)
-                      .then((detail) => {
-                        if (detail.tracks.length > 0) {
-                          player.playTrackList(
-                            detail.tracks,
-                            0,
-                            buildTrackMetaMap(detail.tracks),
-                          );
-                        } else {
+          <>
+            <div className="sn-grid-cards">
+              {visibleAlbums.map((album, idx) => {
+                const displayTitle = localizeCatalogLabel(album.title);
+                const artistName = album.albumArtistId
+                  ? artistById.get(album.albumArtistId)?.name
+                  : undefined;
+                return (
+                  <CoverTile
+                    key={album.id}
+                    index={idx}
+                    title={displayTitle}
+                    subtitle={
+                      artistName
+                        ? localizeCatalogLabel(artistName)
+                        : album.releaseYear
+                          ? String(album.releaseYear)
+                          : 'Album'
+                    }
+                    src={
+                      album.coverArtPath
+                        ? sonoraApi.getCoverUrl(album.id, '256')
+                        : null
+                    }
+                    isPlaying={player.currentItem?.track.albumId === album.id}
+                    flightKey={`album-${album.id}`}
+                    openLabel={`Album ${displayTitle} öffnen`}
+                    onOpen={() => {
+                      props.onSelectAlbum(album.id);
+                    }}
+                    playLabel={`Album ${displayTitle} abspielen`}
+                    onPlay={() => {
+                      void sonoraApi
+                        .getAlbum(album.id)
+                        .then((detail) => {
+                          if (detail.tracks.length > 0) {
+                            player.playTrackList(
+                              detail.tracks,
+                              0,
+                              buildTrackMetaMap(detail.tracks),
+                            );
+                          } else {
+                            props.onSelectAlbum(album.id);
+                          }
+                        })
+                        .catch(() => {
                           props.onSelectAlbum(album.id);
-                        }
-                      })
-                      .catch(() => {
-                        props.onSelectAlbum(album.id);
-                      });
-                  }}
-                />
-              );
-            })}
-          </div>
+                        });
+                    }}
+                  />
+                );
+              })}
+            </div>
+            <div ref={albumsEndRef} aria-hidden="true" />
+          </>
         )}
       </div>
     );

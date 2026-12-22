@@ -10,6 +10,56 @@ export interface SessionBootstrap {
   setupTokenRequired: boolean;
 }
 
+const REMEMBERED_SESSION_KEY = 'sonora:last-session';
+
+function isRememberedUser(value: unknown): value is PublicUserDto {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'id' in value &&
+    typeof value.id === 'string' &&
+    'username' in value &&
+    typeof value.username === 'string' &&
+    'roleName' in value &&
+    typeof value.roleName === 'string'
+  );
+}
+
+/**
+ * Die zuletzt bestätigte Sitzung. Damit steht die App beim Öffnen sofort da,
+ * statt erst auf den Server zu warten. Gespeichert ist nur, wer angemeldet
+ * war, kein Zugangsschlüssel: Ob die Sitzung noch gilt, entscheidet weiter der
+ * Server, und ohne ihn kommen keine Daten.
+ */
+export function loadRememberedSession(): SessionBootstrap | undefined {
+  try {
+    const raw = window.localStorage.getItem(REMEMBERED_SESSION_KEY);
+    const user: unknown = raw ? JSON.parse(raw) : null;
+    if (!isRememberedUser(user)) return undefined;
+    return {
+      authenticated: true,
+      user,
+      setupRequired: false,
+      setupTokenRequired: false,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Merkt sich die Sitzung oder vergisst sie nach dem Abmelden. */
+export function rememberSession(user: PublicUserDto | null): void {
+  try {
+    if (user) {
+      window.localStorage.setItem(REMEMBERED_SESSION_KEY, JSON.stringify(user));
+    } else {
+      window.localStorage.removeItem(REMEMBERED_SESSION_KEY);
+    }
+  } catch {
+    // Ohne Speicher (z. B. privates Fenster) startet die App wie bisher.
+  }
+}
+
 /**
  * Wechselt die Sitzung (Anmelden/Abmelden), ohne die Anmeldeabfrage selbst
  * zu verwerfen: Daten des alten Kontos werden entfernt, der Sitzungsstatus

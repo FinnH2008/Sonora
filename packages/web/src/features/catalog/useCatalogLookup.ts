@@ -1,5 +1,5 @@
-import type { Album, Artist, Track } from '@sonora/core';
-import { useQuery } from '@tanstack/react-query';
+import type { Album, Artist, PaginatedResponse, Track } from '@sonora/core';
+import { type QueryKey, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
 import { sonoraApi } from '../../client.js';
 import { localizeCatalogLabel } from '../../utils/i18n.js';
@@ -10,37 +10,49 @@ export interface UseCatalogLookupOptions {
   includeTracks?: boolean | undefined;
 }
 
+/**
+ * Lädt eine ganze Liste seitenweise. Beim allerersten Laden ist die erste
+ * Seite sofort sichtbar, der Rest kommt nach. Ist schon etwas da, bleibt es
+ * stehen, bis alles neu geladen ist, damit die Liste nicht kurz schrumpft.
+ */
+function useFullList<T>(
+  queryKey: QueryKey,
+  fetchPage: (cursor?: string) => Promise<PaginatedResponse<T>>,
+  enabled = true,
+) {
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey,
+    enabled,
+    staleTime: 60_000,
+    queryFn: () =>
+      fetchAllPaginated(fetchPage, {
+        onFirstPage: (page) => {
+          if (queryClient.getQueryData(queryKey) === undefined) {
+            queryClient.setQueryData(queryKey, page);
+          }
+        },
+      }),
+  });
+}
+
 export function useCatalogLookup(
   libraryId?: string,
   options?: UseCatalogLookupOptions,
 ) {
   const includeTracks = options?.includeTracks ?? true;
   const scopeKey = libraryId ?? 'all';
-  const artistsQuery = useQuery({
-    queryKey: ['catalog', 'artists', scopeKey],
-    staleTime: 60_000,
-    queryFn: () =>
-      fetchAllPaginated((cursor) =>
-        sonoraApi.listArtists({ limit: 500, cursor, libraryId }),
-      ),
-  });
-  const albumsQuery = useQuery({
-    queryKey: ['catalog', 'albums', scopeKey],
-    staleTime: 60_000,
-    queryFn: () =>
-      fetchAllPaginated((cursor) =>
-        sonoraApi.listAlbums({ limit: 500, cursor, libraryId }),
-      ),
-  });
-  const tracksQuery = useQuery({
-    queryKey: ['catalog', 'tracks', scopeKey],
-    enabled: includeTracks,
-    staleTime: 60_000,
-    queryFn: () =>
-      fetchAllPaginated((cursor) =>
-        sonoraApi.listTracks({ limit: 500, cursor, libraryId }),
-      ),
-  });
+  const artistsQuery = useFullList(['catalog', 'artists', scopeKey], (cursor) =>
+    sonoraApi.listArtists({ limit: 500, cursor, libraryId }),
+  );
+  const albumsQuery = useFullList(['catalog', 'albums', scopeKey], (cursor) =>
+    sonoraApi.listAlbums({ limit: 500, cursor, libraryId }),
+  );
+  const tracksQuery = useFullList(
+    ['catalog', 'tracks', scopeKey],
+    (cursor) => sonoraApi.listTracks({ limit: 500, cursor, libraryId }),
+    includeTracks,
+  );
   const genresQuery = useQuery({
     queryKey: ['catalog', 'genres', scopeKey],
     staleTime: 60_000,

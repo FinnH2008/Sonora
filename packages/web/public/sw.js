@@ -1,11 +1,17 @@
-/* global self, caches, fetch, URL, navigator, Response, Headers */
+/* global self, caches, fetch, URL, navigator, Response, Headers, setTimeout */
 
 const BUILD_STAMP = '__BUILD_ID__';
 const CACHE_NAME = BUILD_STAMP.includes('BUILD_ID')
   ? 'sonora-shell-v3'
   : `sonora-shell-${BUILD_STAMP}`;
 const OFFLINE_AUDIO_CACHE = 'sonora-offline-audio-v1';
+/** Alle Programmteile dieser Fassung, beim Bauen eingetragen. */
+const BUILD_ASSETS = [/* __BUILD_ASSETS__ */];
+/** So lange darf der Server beim Öffnen brauchen, bevor die Kopie einspringt. */
+const NAVIGATION_TIMEOUT_MS = 350;
 const SHELL_ASSETS = [
+  '/fonts/inter-variable-latin.woff2',
+  '/fonts/inter-tight-variable-latin.woff2',
   '/manifest.webmanifest',
   '/favicon.png',
   '/icon-192.png',
@@ -16,7 +22,13 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(SHELL_ASSETS))
+      .then((cache) =>
+        Promise.allSettled(
+          ['/', ...SHELL_ASSETS, ...BUILD_ASSETS].map((path) =>
+            cache.add(path),
+          ),
+        ),
+      )
       .catch(() => undefined),
   );
   self.skipWaiting();
@@ -26,18 +38,60 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) =>
-        Promise.all(
-          keys
-            .filter(
-              (key) => key.startsWith('sonora-shell-') && key !== CACHE_NAME,
-            )
-            .map((key) => caches.delete(key)),
-        ),
-      )
+      .then((keys) => {
+        // Die vorige Fassung bleibt liegen: Eine noch offene Seite holt sich
+        // von dort ihre alten Programmteile, die der Server nicht mehr hat.
+        const previous = keys
+          .filter(
+            (key) => key.startsWith('sonora-shell-') && key !== CACHE_NAME,
+          )
+          .sort();
+        return Promise.all(
+          previous.slice(0, -1).map((key) => caches.delete(key)),
+        );
+      })
       .then(() => self.clients.claim()),
   );
 });
+
+/**
+ * Öffnet die App: Antwortet der Server zügig, gilt seine Fassung, sonst sofort
+ * die gespeicherte. Die Antwort des Servers wird in beiden Fällen gemerkt.
+ */
+async function openShell(request) {
+  const cache = await caches.open(CACHE_NAME);
+  const fromNetwork = fetch(request, { cache: 'no-store' }).then((response) => {
+    if (
+      response.ok &&
+      (response.headers.get('content-type') ?? '').includes('text/html')
+    ) {
+      void cache.put('/', response.clone());
+    }
+    return response;
+  });
+  const cached = await cache.match('/');
+  if (!cached) return fromNetwork;
+  return Promise.race([
+    fromNetwork.catch(() => cached),
+    new Promise((resolve) => {
+      setTimeout(() => resolve(cached), NAVIGATION_TIMEOUT_MS);
+    }),
+  ]);
+}
+
+/** Programmteile tragen ihre Fassung im Namen und ändern sich nie. */
+async function loadAsset(request) {
+  const cached = await caches.match(request);
+  const isHtml = (response) =>
+    (response.headers.get('content-type') ?? '').includes('text/html');
+  if (cached && !isHtml(cached)) return cached;
+  const response = await fetch(request, cached ? { cache: 'reload' } : {});
+  if (response.ok && !isHtml(response)) {
+    const copy = response.clone();
+    void caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+  }
+  return response;
+}
 
 async function buildRangeResponse(cachedResponse, rangeHeader) {
   const buf = await cachedResponse.arrayBuffer();
@@ -129,7 +183,9 @@ self.addEventListener('fetch', (event) => {
             (await cache.match(request)) ??
             (await cache.match(url.pathname, { ignoreSearch: true }));
           if (cached) {
-            return rangeHeader ? buildRangeResponse(cached, rangeHeader) : cached;
+            return rangeHeader
+              ? buildRangeResponse(cached, rangeHeader)
+              : cached;
           }
         }
         try {
@@ -140,7 +196,9 @@ self.addEventListener('fetch', (event) => {
             (await cache.match(request)) ??
             (await cache.match(url.pathname, { ignoreSearch: true }));
           if (cached) {
-            return rangeHeader ? buildRangeResponse(cached, rangeHeader) : cached;
+            return rangeHeader
+              ? buildRangeResponse(cached, rangeHeader)
+              : cached;
           }
           throw err;
         }
@@ -164,23 +222,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request, { cache: 'no-store' })
-        .then((response) => {
-          if (
-            response.ok &&
-            (response.headers.get('content-type') ?? '').includes('text/html')
-          ) {
-            const copy = response.clone();
-            void caches.open(CACHE_NAME).then((cache) => cache.put('/', copy));
-          }
-          return response;
-        })
-        .catch(async () => {
-          const cached = await caches.match('/');
-          return cached ?? fetch(request);
-        }),
-    );
+    event.respondWith(openShell(request));
     return;
   }
 
@@ -188,32 +230,6 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/assets/') ||
     SHELL_ASSETS.includes(url.pathname)
   ) {
-    event.respondWith(
-      caches.match(request).then(async (cached) => {
-        if (
-          cached &&
-          url.pathname.startsWith('/assets/') &&
-          (cached.headers.get('content-type') ?? '').includes('text/html')
-        ) {
-          void caches.open(CACHE_NAME).then((c) => c.delete(request));
-          return fetch(request, { cache: 'reload' });
-        }
-        const networkPromise = fetch(request)
-          .then((response) => {
-            const ct = response.headers.get('content-type') ?? '';
-            const isPoisonedHtmlForAsset =
-              url.pathname.startsWith('/assets/') && ct.includes('text/html');
-            if (response.ok && !isPoisonedHtmlForAsset) {
-              const copy = response.clone();
-              void caches
-                .open(CACHE_NAME)
-                .then((cache) => cache.put(request, copy));
-            }
-            return response;
-          })
-          .catch(() => cached);
-        return cached ?? (await networkPromise);
-      }),
-    );
+    event.respondWith(loadAsset(request));
   }
 });

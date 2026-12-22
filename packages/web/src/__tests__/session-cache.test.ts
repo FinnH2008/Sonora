@@ -1,8 +1,10 @@
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PublicUserDto } from '../client.js';
 import {
   applySessionChange,
+  loadRememberedSession,
+  rememberSession,
   SESSION_BOOTSTRAP_QUERY_KEY,
   type SessionBootstrap,
 } from '../session-cache.js';
@@ -76,5 +78,45 @@ describe('Sitzungswechsel (applySessionChange)', () => {
     expect(observer.getCurrentResult().data?.user).toBeNull();
     expect(observer.getCurrentResult().data?.authenticated).toBe(false);
     unsubscribe();
+  });
+});
+
+describe('Gemerkte Sitzung', () => {
+  function stubStorage(): Map<string, string> {
+    const store = new Map<string, string>();
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => store.set(key, value),
+        removeItem: (key: string) => store.delete(key),
+      },
+    });
+    return store;
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('kennt nach dem Neustart das Konto und vergisst es beim Abmelden', () => {
+    stubStorage();
+    expect(loadRememberedSession()).toBeUndefined();
+    rememberSession(admin);
+    expect(loadRememberedSession()?.user?.username).toBe('admin');
+    rememberSession(null);
+    expect(loadRememberedSession()).toBeUndefined();
+  });
+
+  it('verwirft beschädigte Einträge und kommt ohne Speicher aus', () => {
+    const store = stubStorage();
+    for (const broken of ['{kaputt', '{"id":1}', 'null']) {
+      store.set('sonora:last-session', broken);
+      expect(loadRememberedSession()).toBeUndefined();
+    }
+    vi.stubGlobal('window', {});
+    expect(loadRememberedSession()).toBeUndefined();
+    expect(() => {
+      rememberSession(admin);
+    }).not.toThrow();
   });
 });

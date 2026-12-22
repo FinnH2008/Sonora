@@ -1082,6 +1082,9 @@ export function PlayerProvider({
       const targetPosSec = pendingSeekSecRef.current ?? 0;
       setPositionSec(Math.floor(targetPosSec));
       setLyricsPositionMs(Math.round(targetPosSec * 1000));
+      // Der gemerkte letzte Titel soll beim Start nicht gleich ganz laden:
+      // Eine große Datei würde Coverbilder und Listen ausbremsen.
+      audio.preload = isPlayingRef.current ? 'auto' : 'metadata';
       audio.src = streamUrl;
       audio.load();
     }
@@ -1102,6 +1105,7 @@ export function PlayerProvider({
     if (!audio || (!currentItem && !activeRadioStation)) return;
 
     if (isPlaying) {
+      audio.preload = 'auto';
       if (audio.paused) {
         void safePlayElement(audio);
       }
