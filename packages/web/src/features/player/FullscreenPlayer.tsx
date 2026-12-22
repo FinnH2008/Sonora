@@ -16,6 +16,8 @@ import {
   type ReactNode,
   type RefObject,
   type TouchEvent,
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useRef,
@@ -268,6 +270,10 @@ function ModeButton({
   );
 }
 
+const KaraokeStage = lazy(async () => ({
+  default: (await import('../karaoke/KaraokeStage.js')).KaraokeStage,
+}));
+
 export function FullscreenPlayer({
   open,
   onClose,
@@ -344,6 +350,10 @@ export function FullscreenPlayer({
 
   const [stageViewMode, setStageViewMode] =
     useState<ArtworkStageViewMode>('cover');
+  const [isSinging, setIsSinging] = useState(false);
+  const stopSinging = useCallback(() => {
+    setIsSinging(false);
+  }, []);
   const [isLookOpen, setIsLookOpen] = useState(false);
   const [shareSubject, setShareSubject] = useState<ShareSubject | null>(null);
   const remainingSec = Math.max(0, durationSec - positionSec);
@@ -982,6 +992,19 @@ export function FullscreenPlayer({
           event.stopPropagation();
         }}
       >
+        <Suspense fallback={null}>
+          <AnimatePresence>
+            {isSinging ? (
+              <KaraokeStage
+                key="karaoke"
+                trackLyrics={trackLyrics}
+                isLoadingLyrics={isLoadingLyrics}
+                lyricsOffsetMs={lyricsOffsetMs}
+                onClose={stopSinging}
+              />
+            ) : null}
+          </AnimatePresence>
+        </Suspense>
         <ShareSheet
           subject={shareSubject}
           onClose={() => {
@@ -1567,6 +1590,9 @@ export function FullscreenPlayer({
                       onAdjustLyricsOffset={onAdjustLyricsOffset}
                       onRefreshLyrics={onRefreshLyrics}
                       onSeekToSeconds={onSeekToSeconds}
+                      onOpenKaraoke={() => {
+                        setIsSinging(true);
+                      }}
                     />
                   ) : stage.activePanel === 'queue' ? (
                     <QueuePanel

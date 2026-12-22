@@ -2,7 +2,7 @@ import type { TrackLyrics } from '@sonora/core';
 import { AnimatePresence, motion } from 'motion/react';
 import { type RefObject, useEffect, useRef, useState } from 'react';
 import { ChevronDownIcon, RefreshIcon } from '../../components/StudioIcons.js';
-import { TimingIcon } from '../../studio/icons.js';
+import { MicIcon, TimingIcon } from '../../studio/icons.js';
 import { SPRING } from '../../studio/motion.js';
 
 export interface LyricsPanelProps {
@@ -16,6 +16,8 @@ export interface LyricsPanelProps {
   onAdjustLyricsOffset?: ((deltaMs: number | 'reset') => void) | undefined;
   onRefreshLyrics: () => void;
   onSeekToSeconds: (seconds: number) => void;
+  /** Öffnet die Karaoke-Bühne, sobald es mitlaufenden Text gibt. */
+  onOpenKaraoke?: (() => void) | undefined;
 }
 
 export function computeLyricLineSeekSeconds(
@@ -36,6 +38,7 @@ export function LyricsPanel({
   onAdjustLyricsOffset,
   onRefreshLyrics,
   onSeekToSeconds,
+  onOpenKaraoke,
 }: LyricsPanelProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const userInteractedRef = useRef(false);
@@ -234,6 +237,21 @@ export function LyricsPanel({
           </div>
         )}
       </div>
+
+      {trackLyrics?.isSynced && onOpenKaraoke && !isUserScrolledAway ? (
+        <motion.button
+          type="button"
+          onClick={onOpenKaraoke}
+          initial={{ opacity: 0, scale: 0.6 }}
+          animate={{ opacity: 1, scale: 1 }}
+          whileTap={{ scale: 0.92 }}
+          transition={SPRING.bouncy}
+          className="st-focus absolute bottom-2 left-0 z-10 flex h-12 cursor-pointer items-center gap-2 rounded-full bg-[#f4f4f2] pl-4 pr-5 text-[15px] font-semibold text-[#0b0b0e]"
+        >
+          <MicIcon size={20} />
+          Karaoke
+        </motion.button>
+      ) : null}
 
       {/* Werkzeuge liegen hinter einem Knopf, damit der Text allein steht */}
       <div className="absolute bottom-2 right-0 z-10 flex max-w-full items-center gap-1 st-glass rounded-full p-1">

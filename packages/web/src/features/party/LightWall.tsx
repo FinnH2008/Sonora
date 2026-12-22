@@ -7,7 +7,7 @@ import {
   useRef,
 } from 'react';
 import { encodeQrMatrix } from '../../design-system/qrcode.js';
-import { syntheticBreath } from '../../studio/audio-pulse.js';
+import { readPulse, syntheticBreath } from '../../studio/audio-pulse.js';
 import {
   ART_SCALE,
   cellNoise,
@@ -66,11 +66,6 @@ function paintCode(
   const { data } = context.getImageData(0, 0, side, side);
   context.putImageData(new ImageData(weaveCode(data, grid), side, side), 0, 0);
   return canvas;
-}
-
-function readPulse(name: string): number {
-  const value = document.documentElement.style.getPropertyValue(name);
-  return Number(value) || 0;
 }
 
 /**

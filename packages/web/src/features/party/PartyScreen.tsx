@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CloseIcon } from '../../studio/icons.js';
+import { useScreenAwake } from '../../utils/screen-awake.js';
 import { SPRING } from '../../studio/motion.js';
 import type { ExtractedCoverPalette } from '../player/cover-colors.js';
 import { trackCoverUrl } from '../playlists/playlist-helpers.js';
@@ -32,34 +33,6 @@ import { useWishFlights } from './useWishFlights.js';
 /** So lange zeigt die Wand den Code, danach kurz das Licht. */
 const CODE_MS = 24_000;
 const LIGHT_MS = 6_000;
-
-/** Hält den Bildschirm an, wo der Browser es erlaubt (nur über HTTPS). */
-function useScreenAwake(): void {
-  useEffect(() => {
-    if (!('wakeLock' in navigator)) return undefined;
-    let lock: WakeLockSentinel | null = null;
-    let isGone = false;
-    const request = () => {
-      if (document.hidden) return;
-      navigator.wakeLock.request('screen').then(
-        (next) => {
-          if (isGone) void next.release();
-          else lock = next;
-        },
-        () => {
-          // Ohne Sperre dimmt das Gerät eben wie gewohnt.
-        },
-      );
-    };
-    request();
-    document.addEventListener('visibilitychange', request);
-    return () => {
-      isGone = true;
-      document.removeEventListener('visibilitychange', request);
-      void lock?.release();
-    };
-  }, []);
-}
 
 /** Großbild für Fernseher oder Tablet: Lichtwand, Code, was läuft. */
 export function PartyScreen({

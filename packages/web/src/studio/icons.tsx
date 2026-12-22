@@ -274,3 +274,8 @@ export const ShareIcon = (p: IconProps) => (
     <path d="M12 14.500V3.500M8 7.200l4-3.900 4 3.900M7.500 11H6a1.500 1.500 0 0 0-1.500 1.500v6.500A1.500 1.500 0 0 0 6 20.500h12a1.500 1.500 0 0 0 1.500-1.500v-6.500A1.500 1.500 0 0 0 18 11h-1.500" />
   </StrokeIcon>
 );
+export const MicIcon = (p: IconProps) => (
+  <StrokeIcon {...p}>
+    <path d="M12 3.500a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0v-5a3 3 0 0 1 3-3zM5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21" />
+  </StrokeIcon>
+);

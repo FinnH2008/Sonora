@@ -107,6 +107,13 @@ function writePulse(target: HTMLElement, pulse: AudioPulseState): void {
   target.style.setProperty('--st-beat', pulse.beat.toFixed(3));
 }
 
+/** Aktueller Wert einer Puls-Variable, für Zeichenflächen. */
+export function readPulse(
+  name: '--st-level' | '--st-bass' | '--st-beat',
+): number {
+  return Number(document.documentElement.style.getPropertyValue(name)) || 0;
+}
+
 export interface UseAudioPulseOptions {
   sampleSpectrumBars: (barCount?: number) => Float32Array;
   isPlaying: boolean;
