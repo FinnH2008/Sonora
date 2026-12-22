@@ -272,6 +272,15 @@ function buildArtistWhereClause(options?: ArtistListFilterOptions): {
   };
 }
 
+const MAX_FOLDER_COVERS = 3;
+
+interface FolderTrackRow {
+  id: string;
+  file_path: string;
+  album_id: string | null;
+  has_cover: 0 | 1;
+}
+
 export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
   const stmtCache = createStatementCache(db);
 
@@ -2712,11 +2721,9 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       const rows =
         currentPath !== ''
           ? stmtCache
-              .prepare<
-                [string, string, string],
-                { id: string; file_path: string }
-              >(
-                `SELECT t.id, t.file_path
+              .prepare<[string, string, string], FolderTrackRow>(
+                `SELECT t.id, t.file_path, t.album_id,
+                        t.cover_art_path IS NOT NULL AS has_cover
                  FROM tracks t
                  WHERE t.library_id = ?
                    AND t.deleted_at IS NULL
@@ -2726,8 +2733,9 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
               )
               .all(selectedLibrary.id, `${currentPath}/`, `${currentPath}0`)
           : stmtCache
-              .prepare<[string], { id: string; file_path: string }>(
-                `SELECT t.id, t.file_path
+              .prepare<[string], FolderTrackRow>(
+                `SELECT t.id, t.file_path, t.album_id,
+                        t.cover_art_path IS NOT NULL AS has_cover
                  FROM tracks t
                  WHERE t.library_id = ?
                    AND t.deleted_at IS NULL
@@ -2738,7 +2746,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       const prefix = currentPath ? `${currentPath}/` : '';
       const dirAgg = new Map<
         string,
-        { trackCount: number; subdirs: Set<string> }
+        { trackCount: number; subdirs: Set<string>; coverIds: Set<string> }
       >();
       const directTrackIds: string[] = [];
 
@@ -2758,10 +2766,17 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         const subRest = rest.slice(slashIdx + 1);
         let entry = dirAgg.get(childName);
         if (!entry) {
-          entry = { trackCount: 0, subdirs: new Set<string>() };
+          entry = {
+            trackCount: 0,
+            subdirs: new Set<string>(),
+            coverIds: new Set<string>(),
+          };
           dirAgg.set(childName, entry);
         }
         entry.trackCount += 1;
+        if (row.has_cover === 1 && entry.coverIds.size < MAX_FOLDER_COVERS) {
+          entry.coverIds.add(row.album_id ?? row.id);
+        }
         const nextSlash = subRest.indexOf('/');
         if (nextSlash !== -1) {
           entry.subdirs.add(subRest.slice(0, nextSlash));
@@ -2791,6 +2806,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
           relativePath: currentPath ? `${currentPath}/${name}` : name,
           trackCount: info.trackCount,
           subdirectoryCount: info.subdirs.size,
+          coverIds: [...info.coverIds],
         }))
         .sort((a, b) => a.name.localeCompare(b.name));
 

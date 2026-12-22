@@ -322,6 +322,8 @@ export const FolderEntrySchema = z.object({
   relativePath: z.string(),
   trackCount: z.number().int().nonnegative(),
   subdirectoryCount: z.number().int().nonnegative(),
+  /** Bis zu drei IDs für `/api/v1/cover/:id`, je Album höchstens eine. */
+  coverIds: z.array(z.string().min(1)).max(3),
 });
 export type FolderEntry = z.infer<typeof FolderEntrySchema>;
 

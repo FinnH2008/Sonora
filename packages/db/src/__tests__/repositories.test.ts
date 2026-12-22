@@ -533,6 +533,13 @@ describe('@sonora/db typed repositories', () => {
     const rootBrowse = repos.catalog.browseFolder({ libraryId: libA.id });
     expect(rootBrowse.directories.map((d) => d.name)).toEqual(['Collab One']);
     expect(rootBrowse.tracks).toHaveLength(0);
+    expect(rootBrowse.directories[0]?.coverIds).toEqual([]);
+    db.prepare("UPDATE tracks SET cover_art_path = 'c.jpg'").run();
+    // Je Album ein Cover, hier sind es zwei gleichnamige Alben.
+    expect(
+      repos.catalog.browseFolder({ libraryId: libA.id }).directories[0]
+        ?.coverIds,
+    ).toEqual([t1.albumId, t2.albumId]);
 
     const subBrowse = repos.catalog.browseFolder({
       libraryId: libA.id,

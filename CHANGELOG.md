@@ -50,6 +50,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - „Rückblick“ ersetzt die Statistik: 24-Stunden-Uhr mit antippbaren Stunden, Ranglisten, deren Zeilen sich beim Wechsel des Zeitraums überholen, Monatssäulen und das Jahr als Geschichte in Vollbild. Bei „Bewegung reduzieren“ läuft sie nicht von selbst weiter.
   - ListenBrainz ist ein eigener Bereich mit verständlichen Texten.
 
+- **Ordner-API (`@sonora/core`, `@sonora/db`)**: `GET /api/v1/folders` liefert je Unterordner bis zu drei `coverIds`.
+
 - **Neues Design System v3 „Plattenladen“ und überarbeiteter App-Rahmen (`@sonora/web`)**:
   - Flache, warme Neutraltöne (`#0e0e0d` / `#f7f6f3`) mit einer einzigen Akzentfarbe (Orange, wählbar aus sechs festen Tönen) ersetzen das bisherige Glas-Design; entfernt wurden Frosted Glass, Farbkugeln, Neigungs-/Glanzkarten, gestaffelte Einblendungen, scroll-gesteuerte Effekte, Eyebrow-Kicker und die cover-abhängige Akzentfarbe.
   - Gemeinsame Maße (`--sn-sidebar-w`, `--sn-topbar-h`, `--sn-tabbar-h`, `--sn-mini-h`, `--sn-player-h`) für alle festen Leisten: Der mobile Mini-Player überdeckt die Tab-Leiste nicht mehr, die Desktop-Player-Leiste verdeckt keinen Inhalt mehr.
