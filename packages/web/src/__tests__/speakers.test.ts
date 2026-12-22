@@ -133,3 +133,17 @@ describe('Fernbedienung', () => {
     ).toBe('Pausiert');
   });
 });
+
+describe('Cover vom Lautsprecher', () => {
+  it('holt eigene Cover über die Adresse der App statt über das Heimnetz', async () => {
+    const { resolveCastCoverUrl } =
+      await import('../features/remote/cast-cover.js');
+    expect(
+      resolveCastCoverUrl('http://192.168.178.20:3000/dlna/cover/alb%201.jpg'),
+    ).toMatch(/^\/api\/v1\/cover\/alb%201\?size=512/);
+    expect(resolveCastCoverUrl('https://radio.example/logo.png')).toBe(
+      'https://radio.example/logo.png',
+    );
+    expect(resolveCastCoverUrl(null)).toBeNull();
+  });
+});

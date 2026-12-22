@@ -23,6 +23,7 @@ import {
   SpeakerControls,
   VolumeRing,
 } from './SpeakerParts.js';
+import { resolveCastCoverUrl } from './cast-cover.js';
 import { SpeakerBody } from './SpeakerBody.js';
 import {
   readStyleChoices,
@@ -395,7 +396,7 @@ function SpeakerRoom({
                     volume={volume}
                     coverSrc={
                       hasMusic
-                        ? status.currentArtUrl
+                        ? resolveCastCoverUrl(status.currentArtUrl)
                         : (sendable?.coverSrc ?? null)
                     }
                     className="w-full"

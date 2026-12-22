@@ -192,16 +192,7 @@ export function DeviceStylePlayerStage({
         data-theme="dark"
         className="sn-hardware-chassis flex-1 min-h-0 max-w-md lg:max-w-4xl w-full mx-auto rounded-[2rem] border border-[#d4af37]/30 bg-gradient-to-b from-[#17161a] via-[#0e0d11] to-[#08080a] p-5 sm:p-7 text-[#f5efe6] shadow-[0_24px_70px_rgba(0,0,0,0.6)] flex flex-col justify-between gap-4 lg:grid lg:grid-cols-2 lg:gap-8 lg:items-center"
       >
-        <div className="flex flex-col items-center justify-center min-h-0 gap-2">
-          <div className="text-center shrink-0">
-            <span
-              className="text-[10px] font-semibold uppercase tracking-[0.26em]"
-              style={{ color: '#d4af37' }}
-            >
-              Sonora · Kugel
-            </span>
-          </div>
-
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-5">
           <div
             data-no-sheet-swipe="true"
             role="slider"
@@ -230,7 +221,7 @@ export function DeviceStylePlayerStage({
             onPointerMove={handleRingMove}
             onPointerUp={handleRingUp}
             onPointerCancel={handleRingCancel}
-            className="relative w-[224px] h-[224px] sm:w-[252px] sm:h-[252px] lg:w-[280px] lg:h-[280px] shrink-0 flex items-center justify-center rounded-full touch-none select-none cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d4af37]"
+            className="relative aspect-square w-[max(196px,min(100%,40dvh))] shrink-0 flex items-center justify-center rounded-full touch-none select-none cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d4af37]"
           >
             {isPlaying ? (
               <div
@@ -283,7 +274,7 @@ export function DeviceStylePlayerStage({
               />
             </svg>
             <div
-              className="w-[154px] h-[154px] sm:w-[176px] sm:h-[176px] lg:w-[194px] lg:h-[194px] rounded-full overflow-hidden shadow-2xl pointer-events-none transition-transform duration-500"
+              className="h-[69%] w-[69%] rounded-full overflow-hidden shadow-2xl pointer-events-none transition-transform duration-500"
               style={{
                 transform: `scale(${isPlaying ? 1 : 0.9})`,
                 boxShadow:
@@ -310,10 +301,10 @@ export function DeviceStylePlayerStage({
             <button
               type="button"
               onClick={onToggleMute}
-              className="min-h-11 px-3 rounded-full text-[11px] uppercase tracking-[0.2em] tabular-nums min-w-[116px] text-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d4af37]"
+              className="min-h-11 px-3 rounded-full text-[15px] font-semibold tabular-nums min-w-[136px] text-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d4af37]"
               style={{ color: '#d4af37' }}
             >
-              {isMuted ? 'STUMM' : `PEGEL · ${String(effectiveVol)} %`}
+              {isMuted ? 'Stumm' : `Lautstärke ${String(effectiveVol)} %`}
             </button>
             <button
               type="button"
@@ -571,8 +562,8 @@ export function DeviceStylePlayerStage({
           </div>
         </div>
 
-        <div className="flex flex-col justify-between gap-4 min-w-0">
-          <div className="flex flex-col items-center justify-center py-1 min-h-0">
+        <div className="flex flex-1 flex-col justify-between gap-4 min-w-0">
+          <div className="flex flex-1 flex-col items-center justify-center py-1 min-h-0">
             <div className="flex items-center gap-5">
               <button
                 type="button"
@@ -591,7 +582,7 @@ export function DeviceStylePlayerStage({
               <button
                 type="button"
                 onClick={onToggleMute}
-                className="relative w-32 h-32 rounded-full flex items-center justify-center active:scale-95 transition cursor-pointer"
+                className="relative w-40 h-40 rounded-full flex items-center justify-center active:scale-95 transition cursor-pointer"
                 style={{
                   background:
                     'radial-gradient(circle at 35% 30%, #323740, #14171b 72%)',

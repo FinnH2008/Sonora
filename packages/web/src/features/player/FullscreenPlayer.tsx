@@ -56,8 +56,10 @@ import { resolveAdaptiveDeviceTheme } from '../remote/speaker-styles.js';
 import { useUpnpCast } from '../remote/UpnpCastContext.js';
 import type { ExtractedCoverPalette } from './cover-colors.js';
 import { EffectsStudioPanel } from './EffectsStudioPanel.js';
+import { resolveCastCoverUrl } from '../remote/cast-cover.js';
 import { DeviceStylePlayerStage } from './DeviceStylePlayerStage.js';
 import { LyricsPanel } from './LyricsPanel.js';
+import { PlayerLookSheet } from './PlayerLookSheet.js';
 import { QueuePanel } from './QueuePanel.js';
 import { SpectrumCanvas } from './SpectrumCanvas.js';
 import {
@@ -342,6 +344,7 @@ export function FullscreenPlayer({
 
   const [stageViewMode, setStageViewMode] =
     useState<ArtworkStageViewMode>('cover');
+  const [isLookOpen, setIsLookOpen] = useState(false);
   const remainingSec = Math.max(0, durationSec - positionSec);
 
   // Focus Trap, Escape Handling & Focus Restoration
@@ -513,18 +516,6 @@ export function FullscreenPlayer({
       upnpCast.status?.transportState === 'TRANSITIONING'),
   );
 
-  const nextStageViewMode: ArtworkStageViewMode =
-    stageViewMode === 'cover'
-      ? 'turntable'
-      : stageViewMode === 'turntable'
-        ? 'spectrum'
-        : 'cover';
-  const stageViewLabel =
-    stageViewMode === 'cover'
-      ? 'Cover'
-      : stageViewMode === 'turntable'
-        ? 'Plattenspieler'
-        : 'Spektrum';
   const togglePanelTab = (panel: 'lyrics' | 'queue' | 'effects') => {
     onChangeSheetTab(sheetTab === panel ? 'now-playing' : panel);
   };
@@ -940,27 +931,47 @@ export function FullscreenPlayer({
             className="h-[5px] w-10 rounded-full bg-white/30"
           />
         </div>
-        {brandTheme === 'sonora' ? (
-          <motion.button
-            type="button"
-            onClick={() => {
-              setStageViewMode(nextStageViewMode);
-              if (stage.hasSidePanel && !isWide) {
-                onChangeSheetTab('now-playing');
-              }
-            }}
-            aria-label={`Bühnendarstellung wechseln (aktuell: ${stageViewLabel})`}
-            title={`Darstellung: ${stageViewLabel}`}
-            whileTap={{ scale: 0.86, rotate: 90 }}
-            transition={SPRING.snappy}
-            className="st-focus flex h-11 w-11 cursor-pointer items-center justify-center rounded-full"
-          >
-            <DiscIcon size={22} />
-          </motion.button>
-        ) : (
-          <span className="h-11 w-11" />
-        )}
+        <motion.button
+          type="button"
+          onClick={() => {
+            setIsLookOpen(true);
+          }}
+          aria-label="Aussehen des Players ändern"
+          title="Aussehen des Players ändern"
+          aria-haspopup="dialog"
+          whileTap={{ scale: 0.86, rotate: 90 }}
+          transition={SPRING.snappy}
+          className="st-focus flex h-11 w-11 cursor-pointer items-center justify-center rounded-full"
+        >
+          <DiscIcon size={22} />
+        </motion.button>
       </header>
+      {/* Wischen im Blatt darf den Player dahinter nicht bewegen. */}
+      <div
+        onTouchStart={(event) => {
+          event.stopPropagation();
+        }}
+        onTouchMove={(event) => {
+          event.stopPropagation();
+        }}
+        onTouchEnd={(event) => {
+          event.stopPropagation();
+        }}
+      >
+        <PlayerLookSheet
+          open={isLookOpen}
+          look={brandTheme === 'sonora' ? stageViewMode : brandTheme}
+          title={currentItem.track.title}
+          coverSrc={coverSrc512}
+          onChooseStage={(mode) => {
+            setStageViewMode(mode);
+            if (stage.hasSidePanel && !isWide) onChangeSheetTab('now-playing');
+          }}
+          onClose={() => {
+            setIsLookOpen(false);
+          }}
+        />
+      </div>
 
       {/* Schmale Kopfzeile, in die das Cover schrumpft, sobald ein Panel offen ist */}
       {stage.hasSidePanel && !isWide ? (
@@ -1039,9 +1050,9 @@ export function FullscreenPlayer({
               currentItem.artistCredit ?? 'Unbekannter Künstler'
             }
             coverUrl={
-              isUpnpActivelyCasting && upnpCast.status?.currentArtUrl
-                ? upnpCast.status.currentArtUrl
-                : coverSrc512
+              (isUpnpActivelyCasting
+                ? resolveCastCoverUrl(upnpCast.status?.currentArtUrl)
+                : null) ?? coverSrc512
             }
             isPlaying={
               isUpnpActivelyCasting

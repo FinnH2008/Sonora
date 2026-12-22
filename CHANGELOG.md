@@ -72,6 +72,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Andere Apps: Anleitung je App mit Adresse, Benutzername und dem passenden Passwort. Schlüssel sind einzeln gezeichnet, neue Geheimnisse werden direkt am Eintrag aufgedeckt.
   - Behoben: Getönte Flächen blieben orange, wenn eine andere Akzentfarbe gewählt war; Bestätigungsdialoge hatten eckige Kanten.
 
+- **Aussehen des Players (`@sonora/web`)**:
+  - Der Knopf oben rechts im Player öffnet eine Auswahl mit Cover, Plattenspieler, Spektrum, Kugel, Receiver und Tischradio.
+  - Behoben: War ein Geräte-Stil aktiv, fehlte dieser Knopf, und der Stil ließ sich im Player nicht mehr wechseln.
+  - Behoben: Beim Abspielen auf einem Lautsprecher blieb das Cover leer, wenn die Heimnetz-Adresse des Servers im Browser nicht erreichbar war.
+  - Kugel und Receiver nutzen den Platz auf hohen Bildschirmen besser.
+
 - **Ordner-API (`@sonora/core`, `@sonora/db`)**: `GET /api/v1/folders` liefert je Unterordner bis zu drei `coverIds`.
 
 - **Neues Design System v3 „Plattenladen“ und überarbeiteter App-Rahmen (`@sonora/web`)**:
