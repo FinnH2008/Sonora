@@ -1,6 +1,12 @@
-import type { JamSession, Track } from '@sonora/core';
+import {
+  DEFAULT_PARTY_PERMISSIONS,
+  type JamSession,
+  type Track,
+} from '@sonora/core';
 import { describe, expect, it } from 'vitest';
 import {
+  columnHeight,
+  contendersOf,
   describeRules,
   findFreshWishes,
   findMove,
@@ -52,6 +58,54 @@ function guest(guestId: string, nickname: string, tracksAddedCount = 0) {
     isBlocked: false,
   };
 }
+
+describe('Abstimmung', () => {
+  const queueTracks = ['a', 'b', 'c', 'b'].map((id) => track(id));
+  const votes = [{ trackId: 'b', voters: [{ key: 'g-1', name: 'Jo' }] }];
+  const vote = { partyPermissions: { ...DEFAULT_PARTY_PERMISSIONS } };
+
+  it('zeigt nur, was noch kommt, und zählt doppelte Titel einmal', () => {
+    const now = session({ queueTracks, currentIndex: 0, votes, ...vote });
+    expect(
+      contendersOf(now, 9).map(({ key, voters }) => [key, voters.length]),
+    ).toEqual([
+      ['b#0', 1],
+      ['c#0', 0],
+      ['b#1', 0],
+    ]);
+    expect(contendersOf(now, 1)).toHaveLength(1);
+  });
+
+  it('bleibt ohne Abstimmung leer', () => {
+    const now = session({
+      queueTracks,
+      currentIndex: 0,
+      votes,
+      partyPermissions: { ...DEFAULT_PARTY_PERMISSIONS, queueMode: 'direct' },
+    });
+    expect(contendersOf(now, 9)).toEqual([]);
+  });
+
+  it('lässt eine einzelne Stimme nicht wie einen Sieg aussehen', () => {
+    expect(columnHeight(0, 0)).toBe(0);
+    expect(columnHeight(1, 1)).toBeCloseTo(1 / 3);
+    expect(columnHeight(8, 8)).toBe(1);
+  });
+
+  it('findet einen Wunsch auch mitten in der Schlange', () => {
+    const before = session({
+      queueTracks: [track('a'), track('b')],
+      partyGuests: [guest('1', 'Jo')],
+    });
+    const after = session({
+      queueTracks: [track('a'), track('neu'), track('b')],
+      partyGuests: [guest('1', 'Jo', 1)],
+    });
+    expect(findFreshWishes(before, after)).toMatchObject([
+      { personKey: 'g-1', track: { id: 'neu' } },
+    ]);
+  });
+});
 
 describe('Party-Modell', () => {
   it('liest den Absender eines Wunsches aus dem Notizfeld', () => {

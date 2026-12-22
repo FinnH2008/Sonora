@@ -13,6 +13,7 @@ import {
   type PartyGuestEntry,
   type PartyGuestSession,
   type PartyGuestStateResponse,
+  type PartyReaction,
   type UpdatePartyPermissionsRequest,
 } from '@sonora/core';
 import type { SonoraRepositories } from '@sonora/db';
@@ -422,7 +423,7 @@ export class JamSessionManager {
     });
     return {
       ...result,
-      session: toPartyGuestSession(result.session, result.guest.nickname),
+      session: toPartyGuestSession(result.session, result.guest),
     };
   }
 
@@ -447,10 +448,7 @@ export class JamSessionManager {
     return {
       ...state,
       catalogTracks: state.catalogTracks.map(toPartyGuestTrack),
-      session: toPartyGuestSession(
-        state.session,
-        state.guest?.nickname ?? null,
-      ),
+      session: toPartyGuestSession(state.session, state.guest),
     };
   }
 
@@ -485,8 +483,64 @@ export class JamSessionManager {
 
     return {
       ...result,
-      session: toPartyGuestSession(result.session, result.guest.nickname),
+      session: toPartyGuestSession(result.session, result.guest),
     };
+  }
+
+  public voteForTrack(params: {
+    sessionId: string;
+    userId: string;
+    trackId: string;
+    isOn: boolean;
+  }): JamSession {
+    const session = this.repos.jams.voteForTrack({
+      ...params,
+      connectedUserIds: this.getConnectedUserIds(params.sessionId),
+      nowMs: this.nowFn(),
+    });
+    this.broadcastToSession(params.sessionId, {
+      type: 'jam:state',
+      session,
+      actorUserId: params.userId,
+      reason: 'party:vote',
+    });
+    return session;
+  }
+
+  /** Reactions are shown once and never stored. */
+  public react(params: {
+    sessionId: string;
+    userId: string;
+    username: string;
+    reaction: PartyReaction;
+  }): void {
+    if (!this.repos.jams.isUserParticipant(params.sessionId, params.userId)) {
+      throw new ForbiddenError('Du bist bei dieser Party nicht dabei.');
+    }
+    this.broadcastToSession(params.sessionId, {
+      type: 'jam:reaction',
+      sessionId: params.sessionId,
+      reaction: params.reaction,
+      name: params.username,
+    });
+  }
+
+  public reactAsPartyGuest(params: {
+    inviteCode: string;
+    guestId: string;
+    reaction: PartyReaction;
+  }): void {
+    const guest = this.repos.jams.getActivePartyGuest({
+      inviteCode: params.inviteCode,
+      guestId: params.guestId,
+      nowMs: this.nowFn(),
+    });
+    this.broadcastToSession(guest.sessionId, {
+      type: 'jam:reaction',
+      sessionId: guest.sessionId,
+      reaction: params.reaction,
+      name: guest.nickname,
+    });
   }
 
   public attachSseClient(params: {

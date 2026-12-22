@@ -7,7 +7,12 @@ import { SPRING } from '../../studio/motion.js';
 import type { ExtractedCoverPalette } from '../player/cover-colors.js';
 import { trackCoverUrl } from '../playlists/playlist-helpers.js';
 import { LightWall, type LightWallHandle } from './LightWall.js';
-import { type PartyPerson, rulesOf, wishAuthor } from './party-model.js';
+import {
+  contendersOf,
+  type PartyPerson,
+  rulesOf,
+  wishAuthor,
+} from './party-model.js';
 import {
   NowTitle,
   PartyProgress,
@@ -16,6 +21,12 @@ import {
   usePartyClock,
   WishFlights,
 } from './PartyParts.js';
+import {
+  ReactionSky,
+  type ReactionSkyHandle,
+  useReactionSky,
+} from './PartyReactions.js';
+import { VoteRace } from './PartyVotes.js';
 import { useWishFlights } from './useWishFlights.js';
 
 /** So lange zeigt die Wand den Code, danach kurz das Licht. */
@@ -68,6 +79,8 @@ export function PartyScreen({
 }) {
   const wallRef = useRef<LightWallHandle | null>(null);
   const wallBoxRef = useRef<HTMLDivElement | null>(null);
+  const skyRef = useRef<ReactionSkyHandle | null>(null);
+  useReactionSky(skyRef, wallRef, true);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [showCode, setShowCode] = useState(false);
   const positionMs = usePartyClock(session, receivedAtMs);
@@ -79,6 +92,7 @@ export function PartyScreen({
   const guestsAllowed = rulesOf(session).guestAccessEnabled;
   const track = session.currentTrack;
   const next = session.queueTracks[session.currentIndex + 1] ?? null;
+  const contenders = contendersOf(session, 5);
   const lastWish = session.suggestions[0] ?? null;
   useScreenAwake();
 
@@ -169,7 +183,9 @@ export function PartyScreen({
               durationMs={track.durationMs}
             />
           ) : null}
-          {next ? (
+          {contenders.length > 0 ? (
+            <VoteRace contenders={contenders} canVote={guestsAllowed} />
+          ) : next ? (
             <p className="truncate text-[clamp(16px,1.5vw,22px)] text-[#f4f4f2]/75">
               Danach: {next.title}
             </p>
@@ -213,6 +229,7 @@ export function PartyScreen({
         <CloseIcon size={22} />
       </button>
       <WishFlights flights={flights} onLand={land} />
+      <ReactionSky ref={skyRef} size="lg" />
     </motion.div>,
     document.body,
   );

@@ -5,6 +5,7 @@ import {
   type PartyGuestSuggestion,
   type PartyGuestActionRequest,
   type PartyGuestTrack,
+  type PartyReaction,
 } from '@sonora/core';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
@@ -32,7 +33,13 @@ import { SPRING, staggerDelay } from '../../studio/motion.js';
 import { triggerHapticFeedback } from '../../utils/gestures.js';
 import { useDebouncedValue } from '../playlists/TrackPicker.js';
 import { LightWall, type LightWallHandle } from './LightWall.js';
-import { personColor, wishCountLabel } from './party-model.js';
+import { personColor, queueEntries, wishCountLabel } from './party-model.js';
+import {
+  ReactionBar,
+  ReactionSky,
+  type ReactionSkyHandle,
+} from './PartyReactions.js';
+import { VoteButton } from './PartyVotes.js';
 import {
   centerOf,
   type Flight,
@@ -126,6 +133,11 @@ export function PartyGuestView({
   const [tab, setTab] = useState<GuestTab>('wish');
   const [sendingId, setSendingId] = useState<string | null>(null);
   const [flights, setFlights] = useState<Flight[]>([]);
+  /** Eigene Stimmen, die der Server noch nicht bestätigt hat. */
+  const [draftVotes, setDraftVotes] = useState<ReadonlyMap<string, boolean>>(
+    new Map(),
+  );
+  const skyRef = useRef<ReactionSkyHandle | null>(null);
   const wallRef = useRef<LightWallHandle | null>(null);
   const wallBoxRef = useRef<HTMLDivElement | null>(null);
 
@@ -241,6 +253,34 @@ export function PartyGuestView({
     }
   }
 
+  async function vote(trackId: string, isOn: boolean) {
+    if (!identity || isBlocked) return;
+    triggerHapticFeedback(10);
+    setDraftVotes((drafts) => new Map(drafts).set(trackId, isOn));
+    await act({ action: 'vote', guestId: identity.guestId, trackId, isOn });
+    setDraftVotes((drafts) => {
+      const next = new Map(drafts);
+      next.delete(trackId);
+      return next;
+    });
+  }
+
+  function react(reaction: PartyReaction, from: { x: number; y: number }) {
+    if (!identity) return;
+    skyRef.current?.launch(reaction, name, from);
+    wallRef.current?.ripple(color, 0.5, 1);
+    sonoraApi
+      .sendPartyGuestReaction(code, { guestId: identity.guestId, reaction })
+      .catch((error: unknown) => {
+        pushToast(
+          error instanceof Error ? error.message : 'Das kam nicht an',
+          'danger',
+        );
+      });
+  }
+
+  const votesOpen = rules.queueMode === 'vote';
+  const canReact = isInside && !isBlocked && session !== null;
   const isPartyGone = stateQuery.isError && !state;
 
   return (
@@ -248,7 +288,9 @@ export function PartyGuestView({
       data-theme={loadUiPrefs().theme}
       data-testid="party-guest-mobile-view"
       className="min-h-[100dvh] w-full overflow-x-clip bg-[var(--st-bg)] text-[var(--st-text)]"
-      style={{ paddingBottom: 'max(32px, env(safe-area-inset-bottom))' }}
+      style={{
+        paddingBottom: `calc(${canReact ? '96px' : '24px'} + env(safe-area-inset-bottom))`,
+      }}
     >
       <header
         className="party-stage !rounded-none sm:!rounded-b-[34px]"
@@ -402,7 +444,10 @@ export function PartyGuestView({
                 onChange={setTab}
                 options={[
                   { value: 'wish', label: 'Wünschen' },
-                  { value: 'queue', label: 'Gleich kommt' },
+                  {
+                    value: 'queue',
+                    label: votesOpen ? 'Abstimmen' : 'Gleich kommt',
+                  },
                   { value: 'mine', label: 'Deine' },
                 ]}
               />
@@ -432,6 +477,15 @@ export function PartyGuestView({
                 <GuestQueue
                   session={session}
                   coverOf={(item) => cover(item, '128')}
+                  drafts={draftVotes}
+                  color={color}
+                  onVote={
+                    votesOpen && !isBlocked
+                      ? (trackId, isOn) => {
+                          void vote(trackId, isOn);
+                        }
+                      : undefined
+                  }
                   onRemove={
                     identity && rules.allowGuestRemoveTrack && !isBlocked
                       ? (index) => {
@@ -456,6 +510,12 @@ export function PartyGuestView({
           </>
         )}
       </main>
+      {canReact ? (
+        <div className="party-dock">
+          <ReactionBar onReact={react} />
+        </div>
+      ) : null}
+      <ReactionSky ref={skyRef} />
       <WishFlights
         flights={flights}
         onLand={(flight) => {
@@ -661,14 +721,21 @@ function WishList({
 function GuestQueue({
   session,
   coverOf,
+  drafts,
+  color,
+  onVote,
   onRemove,
 }: {
   session: PartyGuestSession;
   coverOf: (track: PartyGuestTrack) => string | null;
+  drafts: ReadonlyMap<string, boolean>;
+  color: string;
+  onVote?: ((trackId: string, isOn: boolean) => void) | undefined;
   onRemove?: ((index: number) => void) | undefined;
 }) {
   const offset = session.currentIndex + 1;
-  const upcoming = session.queueTracks.slice(offset);
+  const upcoming = queueEntries(session.queueTracks).slice(offset);
+  const votes = new Map(session.votes.map((entry) => [entry.trackId, entry]));
   if (upcoming.length === 0) {
     return (
       <p className="py-10 text-center text-[16px] text-[var(--st-text-2)]">
@@ -678,11 +745,17 @@ function GuestQueue({
   }
   return (
     <div className="pt-2">
+      {onVote ? (
+        <p className="pb-2 text-[15px] text-[var(--st-text-2)]">
+          Tipp auf den Pfeil. Wer oben steht, läuft als Nächstes.
+        </p>
+      ) : null}
       <ol>
-        <AnimatePresence initial={false}>
-          {upcoming.slice(0, QUEUE_PREVIEW).map((track, index) => (
+        <AnimatePresence initial={false} mode="popLayout">
+          {upcoming.slice(0, QUEUE_PREVIEW).map(({ key, index, track }) => (
             <motion.li
-              key={`${track.id}-${String(offset + index)}`}
+              key={key}
+              layout="position"
               exit={{ opacity: 0, x: -60 }}
               transition={SPRING.soft}
               className="flex min-h-[64px] items-center gap-3.5"
@@ -694,12 +767,23 @@ function GuestQueue({
                 className="h-12 w-12 rounded-xl"
               />
               <RowText track={track} />
+              {onVote ? (
+                <GuestVote
+                  entry={votes.get(track.id)}
+                  draft={drafts.get(track.id)}
+                  title={track.title}
+                  color={color}
+                  onVote={(isOn) => {
+                    onVote(track.id, isOn);
+                  }}
+                />
+              ) : null}
               {onRemove ? (
                 <button
                   type="button"
                   aria-label={`${track.title} herausnehmen`}
                   onClick={() => {
-                    onRemove(offset + index);
+                    onRemove(index);
                   }}
                   className="st-focus flex h-11 w-11 cursor-pointer items-center justify-center rounded-full text-[var(--st-text-2)]"
                 >
@@ -716,6 +800,32 @@ function GuestQueue({
         </p>
       ) : null}
     </div>
+  );
+}
+
+function GuestVote({
+  entry,
+  draft,
+  title,
+  color,
+  onVote,
+}: {
+  entry: PartyGuestSession['votes'][number] | undefined;
+  draft: boolean | undefined;
+  title: string;
+  color: string;
+  onVote: (isOn: boolean) => void;
+}) {
+  const wasMine = entry?.isMine ?? false;
+  const isMine = draft ?? wasMine;
+  return (
+    <VoteButton
+      title={title}
+      count={(entry?.count ?? 0) + Number(isMine) - Number(wasMine)}
+      isMine={isMine}
+      color={color}
+      onVote={onVote}
+    />
   );
 }
 

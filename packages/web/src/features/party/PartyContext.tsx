@@ -4,6 +4,7 @@ import {
   JamEventPayloadSchema,
   type JamSession,
   type PartyPermissions,
+  type PartyReaction,
   type Track,
   MAX_JAM_QUEUE_ITEMS,
 } from '@sonora/core';
@@ -58,6 +59,8 @@ function storeSessionId(sessionId: string | null): void {
   }
 }
 
+export type ReactionListener = (reaction: PartyReaction, name: string) => void;
+
 interface PartyContextValue {
   session: JamSession | null;
   /** Nach dem Neuladen: Die Party ist gemerkt, aber noch nicht da. */
@@ -92,6 +95,10 @@ interface PartyContextValue {
     decision: 'accept' | 'reject',
     playNext?: boolean,
   ) => Promise<void>;
+  vote: (trackId: string, isOn: boolean) => Promise<void>;
+  react: (reaction: PartyReaction) => void;
+  /** Meldet jede Reaktion aus dem Raum, bis die Rückgabe aufgerufen wird. */
+  onReaction: (listener: ReactionListener) => () => void;
   setRules: (patch: Partial<PartyPermissions>) => Promise<void>;
   manageGuest: (guestId: string, action: GuestAction) => Promise<void>;
   invite: (username: string) => Promise<boolean>;
@@ -138,6 +145,15 @@ export function PartyProvider({
   // Nach einem Neuladen darf der Browser ohne Tippen keinen Ton starten.
   const [isFollowing, setIsFollowing] = useState(() => sessionId === null);
   const isFollowingRef = useRef(isFollowing);
+
+  const reactionListeners = useRef(new Set<ReactionListener>());
+  const onReaction = useCallback((listener: ReactionListener) => {
+    const listeners = reactionListeners.current;
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  }, []);
 
   const setFollowing = useCallback((next: boolean) => {
     isFollowingRef.current = next;
@@ -282,6 +298,11 @@ export function PartyProvider({
           break;
         case 'jam:suggestions':
           patch(payload.sessionId, { suggestions: payload.suggestions });
+          break;
+        case 'jam:reaction':
+          for (const listener of reactionListeners.current) {
+            listener(payload.reaction, payload.name);
+          }
           break;
         case 'jam:host_changed':
           patch(payload.sessionId, {
@@ -509,6 +530,27 @@ export function PartyProvider({
     [act, apply],
   );
 
+  const vote = useCallback(
+    async (trackId: string, isOn: boolean) => {
+      const result = await act(
+        (id) => sonoraApi.voteForJamTrack(id, { trackId, isOn }),
+        'Deine Stimme kam nicht an',
+      );
+      if (result) keep(result.session);
+    },
+    [act, keep],
+  );
+
+  const react = useCallback(
+    (reaction: PartyReaction) => {
+      void act(
+        (id) => sonoraApi.sendJamReaction(id, reaction),
+        'Das kam nicht an',
+      );
+    },
+    [act],
+  );
+
   const setRules = useCallback(
     async (change: Partial<PartyPermissions>) => {
       const before = sessionRef.current;
@@ -659,6 +701,9 @@ export function PartyProvider({
       addTracks,
       suggest,
       resolveWish,
+      vote,
+      react,
+      onReaction,
       setRules,
       manageGuest,
       invite,
@@ -684,6 +729,9 @@ export function PartyProvider({
       addTracks,
       suggest,
       resolveWish,
+      vote,
+      react,
+      onReaction,
       setRules,
       manageGuest,
       invite,

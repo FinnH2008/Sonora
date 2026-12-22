@@ -100,6 +100,7 @@ export function RulesSheet({
                     set({ queueMode });
                   }}
                   options={[
+                    { id: 'vote', label: 'Alle stimmen ab' },
                     { id: 'direct', label: 'Kommt direkt dran' },
                     { id: 'approval', label: 'Ich entscheide' },
                   ]}

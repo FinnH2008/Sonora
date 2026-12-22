@@ -2091,6 +2091,50 @@ export function buildOpenApiV1Spec(
           },
         },
       },
+      '/api/v1/jams/{id}/votes': {
+        post: {
+          operationId: 'voteJamTrack',
+          summary:
+            'Add or withdraw your vote for an upcoming track (queue mode vote, session members only)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'Updated Jam session state' },
+            '403': {
+              description: 'Not a participant, or this party does not vote',
+            },
+            '404': { description: 'Party session or track not found' },
+          },
+        },
+      },
+      '/api/v1/jams/{id}/reactions': {
+        post: {
+          operationId: 'sendJamReaction',
+          summary:
+            'Send an emoji reaction to every screen of the session (never stored)',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'Reaction sent' },
+            '403': { description: 'Not a participant of this Jam session' },
+            '429': { description: 'Too many requests' },
+          },
+        },
+      },
       '/api/v1/jams/{id}/suggestions': {
         post: {
           operationId: 'suggestJamTrack',
@@ -2286,6 +2330,28 @@ export function buildOpenApiV1Spec(
             '429': {
               description: 'Too many Party guest actions from this IP address',
             },
+          },
+        },
+      },
+      '/api/v1/party/{inviteCode}/reactions': {
+        post: {
+          operationId: 'sendPartyGuestReaction',
+          summary: 'Send an emoji reaction as a Party guest (never stored)',
+          parameters: [
+            {
+              name: 'inviteCode',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'Reaction sent' },
+            '403': {
+              description: 'Party guest access disabled or guest blocked',
+            },
+            '404': { description: 'Party session or track not found' },
+            '429': { description: 'Too many requests' },
           },
         },
       },

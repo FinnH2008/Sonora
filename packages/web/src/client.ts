@@ -63,6 +63,9 @@ import type {
   ManagePartyGuestRequest,
   PaginatedResponse,
   PartyGuestActionRequest,
+  PartyGuestReactionRequest,
+  PartyReaction,
+  VoteJamTrackRequest,
   PartyGuestEntry,
   PartyGuestSession,
   PartyGuestStateResponse,
@@ -1151,6 +1154,36 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
           method: 'POST',
           body: JSON.stringify(body),
         },
+      );
+    },
+
+    voteForJamTrack(
+      sessionId: string,
+      body: VoteJamTrackRequest,
+    ): Promise<{ session: JamSession }> {
+      return requestJson<{ session: JamSession }>(
+        `/api/v1/jams/${encodeURIComponent(sessionId)}/votes`,
+        { method: 'POST', body: JSON.stringify(body) },
+      );
+    },
+
+    sendJamReaction(
+      sessionId: string,
+      reaction: PartyReaction,
+    ): Promise<{ sent: boolean }> {
+      return requestJson<{ sent: boolean }>(
+        `/api/v1/jams/${encodeURIComponent(sessionId)}/reactions`,
+        { method: 'POST', body: JSON.stringify({ reaction }) },
+      );
+    },
+
+    sendPartyGuestReaction(
+      inviteCode: string,
+      body: PartyGuestReactionRequest,
+    ): Promise<{ sent: boolean }> {
+      return requestJson<{ sent: boolean }>(
+        `/api/v1/party/${encodeURIComponent(inviteCode)}/reactions`,
+        { method: 'POST', body: JSON.stringify(body) },
       );
     },
 

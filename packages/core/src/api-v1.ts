@@ -23,6 +23,7 @@ import {
   PartyGuestEntrySchema,
   PartyPermissionsSchema,
   PartyQueueModeSchema,
+  PartyReactionSchema,
   PlayHistoryEntrySchema,
   PlaylistSchema,
   PlaylistTrackEntrySchema,
@@ -768,10 +769,35 @@ export const PartyGuestActionRequestSchema = z.discriminatedUnion('action', [
     guestId: z.string().trim().min(1),
     index: z.number().int().nonnegative(),
   }),
+  z.object({
+    action: z.literal('vote'),
+    guestId: z.string().trim().min(1),
+    trackId: z.string().trim().min(1),
+    isOn: z.boolean(),
+  }),
 ]);
 export type PartyGuestActionRequest = z.infer<
   typeof PartyGuestActionRequestSchema
 >;
+
+export const PartyGuestReactionRequestSchema = z.object({
+  guestId: z.string().trim().min(1),
+  reaction: PartyReactionSchema,
+});
+export type PartyGuestReactionRequest = z.infer<
+  typeof PartyGuestReactionRequestSchema
+>;
+
+export const VoteJamTrackRequestSchema = z.object({
+  trackId: z.string().trim().min(1),
+  isOn: z.boolean(),
+});
+export type VoteJamTrackRequest = z.infer<typeof VoteJamTrackRequestSchema>;
+
+export const JamReactionRequestSchema = z.object({
+  reaction: PartyReactionSchema,
+});
+export type JamReactionRequest = z.infer<typeof JamReactionRequestSchema>;
 
 /**
  * What a Party guest sees of a track. Guests have no account, so file paths,
@@ -816,6 +842,14 @@ export const PartyGuestSessionSchema = JamSessionSchema.pick({
   queueTracks: z.array(PartyGuestTrackSchema),
   /** Only the wishes this guest has sent. */
   suggestions: z.array(PartyGuestSuggestionSchema),
+  /** Counts only, guests do not see who voted for what. */
+  votes: z.array(
+    z.object({
+      trackId: z.string().min(1),
+      count: z.number().int().positive(),
+      isMine: z.boolean(),
+    }),
+  ),
 });
 export type PartyGuestSession = z.infer<typeof PartyGuestSessionSchema>;
 
@@ -988,6 +1022,12 @@ export const JamEventPayloadSchema = z.discriminatedUnion('type', [
     type: z.literal('jam:suggestions'),
     sessionId: z.string().min(1),
     suggestions: z.array(JamSuggestionSchema),
+  }),
+  z.object({
+    type: z.literal('jam:reaction'),
+    sessionId: z.string().min(1),
+    reaction: PartyReactionSchema,
+    name: z.string().min(1),
   }),
   z.object({
     type: z.literal('jam:host_changed'),

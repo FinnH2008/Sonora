@@ -12,6 +12,7 @@ import {
   type JamSessionSummary,
   type JamSuggestion,
   type JamSuggestionStatus,
+  type JamTrackVotes,
   NotFoundError,
   type PartyGuestActionRequest,
   type PartyGuestEntry,
@@ -151,6 +152,21 @@ export function createJamRepositories(
     return { row, permissions };
   }
 
+  function requireGuest(row: JamSessionRow, guestId: string): PartyGuestEntry {
+    const guest = parsePartyGuests(row.party_guests_json).find(
+      (entry) => entry.guestId === guestId,
+    );
+    if (!guest) {
+      throw new ForbiddenError(
+        'Bitte tritt der Party zuerst mit deinem Namen bei.',
+      );
+    }
+    if (guest.isBlocked) {
+      throw new ForbiddenError('Der Gastgeber hat dich gesperrt.');
+    }
+    return guest;
+  }
+
   /** Guests see exactly the libraries their host may see (null = all). */
   function hostLibraryIds(row: JamSessionRow): string[] | null {
     return users.getEffectiveAllowedLibraryIds(
@@ -200,6 +216,119 @@ export function createJamRepositories(
       currentIndex: storedIds.slice(0, row.current_index).filter(isPlayable)
         .length,
     };
+  }
+
+  function readVotes(
+    sessionId: string,
+    guests: readonly PartyGuestEntry[],
+  ): JamTrackVotes[] {
+    const rows = stmtCache
+      .prepare<
+        [string],
+        { track_id: string; voter_key: string; username: string | null }
+      >(
+        `SELECT jv.track_id, jv.voter_key, u.username
+         FROM jam_votes jv
+         LEFT JOIN users u ON jv.voter_key = 'u-' || u.id
+         WHERE jv.session_id = ?
+         ORDER BY jv.created_at ASC, jv.voter_key ASC`,
+      )
+      .all(sessionId);
+    const guestNames = new Map(
+      guests.map((guest) => [`g-${guest.guestId}`, guest.nickname]),
+    );
+    const byTrack = new Map<string, JamTrackVotes>();
+    for (const row of rows) {
+      const name = row.username ?? guestNames.get(row.voter_key);
+      if (!name) continue;
+      const entry = byTrack.get(row.track_id) ?? {
+        trackId: row.track_id,
+        voters: [],
+      };
+      entry.voters.push({ key: row.voter_key, name });
+      byTrack.set(row.track_id, entry);
+    }
+    return [...byTrack.values()];
+  }
+
+  /** Setzt oder löscht eine Stimme und sortiert neu, was noch kommt. */
+  function applyVote(params: {
+    sessionId: string;
+    voterKey: string;
+    trackId: string;
+    isOn: boolean;
+    nowMs: number;
+  }): void {
+    const row = selectJamSessionRowById(params.sessionId);
+    if (!row || row.status !== 'active') {
+      throw new NotFoundError('Diese Party läuft nicht mehr.');
+    }
+    if (
+      parsePartyPermissions(row.party_permissions_json).queueMode !== 'vote'
+    ) {
+      throw new ForbiddenError('Auf dieser Party wird nicht abgestimmt.');
+    }
+    const upcoming = parseStringIdsArray(row.queue_track_ids_json).slice(
+      row.current_index + 1,
+    );
+    if (!upcoming.includes(params.trackId)) {
+      throw new NotFoundError('Dieser Titel steht nicht mehr zur Wahl.');
+    }
+    if (params.isOn) {
+      stmtCache
+        .prepare<[string, string, string, string]>(
+          `INSERT OR IGNORE INTO jam_votes
+             (session_id, track_id, voter_key, created_at)
+           VALUES (?, ?, ?, ?)`,
+        )
+        .run(
+          row.id,
+          params.trackId,
+          params.voterKey,
+          new Date(params.nowMs).toISOString(),
+        );
+    } else {
+      stmtCache
+        .prepare<[string, string, string]>(
+          `DELETE FROM jam_votes
+           WHERE session_id = ? AND track_id = ? AND voter_key = ?`,
+        )
+        .run(row.id, params.trackId, params.voterKey);
+    }
+    sortQueueByVotes(row);
+  }
+
+  /** Meiste Stimmen zuerst. Bei Gleichstand bleibt die Reihenfolge stehen. */
+  function sortQueueByVotes(row: JamSessionRow): void {
+    const ids = parseStringIdsArray(row.queue_track_ids_json);
+    const guests = parsePartyGuests(row.party_guests_json);
+    const counts = new Map(
+      readVotes(row.id, guests).map((entry) => [
+        entry.trackId,
+        entry.voters.length,
+      ]),
+    );
+    const upcoming = ids.slice(row.current_index + 1).map((trackId) => {
+      // Steht ein Titel doppelt an, zählt nur sein erster Platz.
+      const count = counts.get(trackId) ?? 0;
+      counts.delete(trackId);
+      return { trackId, count };
+    });
+    upcoming.sort((a, b) => b.count - a.count);
+    stmtCache
+      .prepare<[string, string, string]>(
+        `UPDATE jam_sessions
+         SET queue_track_ids_json = ?, revision = revision + 1, updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(
+        JSON.stringify([
+          ...ids.slice(0, row.current_index + 1),
+          ...upcoming.map((entry) => entry.trackId),
+        ]),
+        nowIso(),
+        row.id,
+      );
   }
 
   function hydrateJamSessionRow(
@@ -337,6 +466,7 @@ export function createJamRepositories(
       invitedUserIds,
       participants,
       suggestions,
+      votes: readVotes(row.id, partyGuests),
       partyPermissions,
       partyGuests,
       createdAt: row.created_at,
@@ -592,6 +722,14 @@ export function createJamRepositories(
         now,
         row.id,
       );
+    // Was läuft oder nicht mehr ansteht, startet beim nächsten Mal bei null.
+    stmtCache
+      .prepare<[string, string]>(
+        `DELETE FROM jam_votes
+         WHERE session_id = ?
+           AND track_id NOT IN (SELECT value FROM json_each(?))`,
+      )
+      .run(row.id, JSON.stringify(queueIds.slice(currentIndex + 1)));
   }
 
   const jams = {
@@ -1541,6 +1679,12 @@ export function createJamRepositories(
          SET party_guests_json = ?, revision = revision + 1, updated_at = ?
          WHERE id = ?`,
       ).run(JSON.stringify(guests), now, params.sessionId);
+      if (params.action !== 'reset_quota') {
+        db.prepare(
+          'DELETE FROM jam_votes WHERE session_id = ? AND voter_key = ?',
+        ).run(params.sessionId, `g-${params.guestId}`);
+        sortQueueByVotes(row);
+      }
 
       const updated = selectJamSessionRowById(params.sessionId);
       if (!updated) throw new NotFoundError('Diese Party läuft nicht mehr.');
@@ -1676,6 +1820,41 @@ export function createJamRepositories(
       };
     },
 
+    /** Der Gast hinter einer Reaktion, ohne die ganze Party zu laden. */
+    getActivePartyGuest(params: {
+      inviteCode: string;
+      guestId: string;
+      nowMs: number;
+    }): { sessionId: string; nickname: string } {
+      const { row } = requireOpenParty(params.inviteCode, params.nowMs);
+      return {
+        sessionId: row.id,
+        nickname: requireGuest(row, params.guestId).nickname,
+      };
+    },
+
+    voteForTrack(params: {
+      sessionId: string;
+      userId: string;
+      trackId: string;
+      isOn: boolean;
+      connectedUserIds?: ReadonlySet<string> | undefined;
+      nowMs: number;
+    }): JamSession {
+      if (!this.isUserParticipant(params.sessionId, params.userId)) {
+        throw new ForbiddenError('Du bist bei dieser Party nicht dabei.');
+      }
+      db.transaction(() => {
+        applyVote({ ...params, voterKey: `u-${params.userId}` });
+      })();
+      const updated = selectJamSessionRowById(params.sessionId);
+      if (!updated) throw new NotFoundError('Diese Party läuft nicht mehr.');
+      return hydrateJamSessionRow(updated, {
+        connectedUserIds: params.connectedUserIds,
+        nowMs: params.nowMs,
+      });
+    },
+
     applyPartyGuestAction(params: {
       inviteCode: string;
       request: PartyGuestActionRequest;
@@ -1690,19 +1869,11 @@ export function createJamRepositories(
       const nowMs = params.nowMs ?? Date.now();
       const { row, permissions } = requireOpenParty(params.inviteCode, nowMs);
 
+      const existingGuest = requireGuest(row, params.request.guestId);
       const guests = parsePartyGuests(row.party_guests_json);
       const guestIdx = guests.findIndex(
-        (g) => g.guestId === params.request.guestId,
+        (g) => g.guestId === existingGuest.guestId,
       );
-      const existingGuest = guestIdx >= 0 ? guests[guestIdx] : undefined;
-      if (!existingGuest) {
-        throw new ForbiddenError(
-          'Bitte tritt der Party zuerst mit deinem Namen bei.',
-        );
-      }
-      if (existingGuest.isBlocked) {
-        throw new ForbiddenError('Der Gastgeber hat dich gesperrt.');
-      }
 
       let updatedGuest = { ...existingGuest };
       const req = params.request;
@@ -1751,7 +1922,7 @@ export function createJamRepositories(
             )
             .run(JSON.stringify(guests), now, row.id);
 
-          if (permissions.queueMode === 'direct') {
+          if (permissions.queueMode !== 'approval') {
             applyControlActionInternal({
               row,
               control: {
@@ -1761,6 +1932,21 @@ export function createJamRepositories(
               },
               nowMs,
             });
+            // Ein Wunsch bringt die eigene Stimme gleich mit.
+            const queued = selectJamSessionRowById(row.id);
+            if (
+              permissions.queueMode === 'vote' &&
+              queued &&
+              queued.current_track_id !== track.id
+            ) {
+              applyVote({
+                sessionId: row.id,
+                voterKey: `g-${updatedGuest.guestId}`,
+                trackId: track.id,
+                isOn: true,
+                nowMs,
+              });
+            }
           } else {
             // Approval mode: store as a pending suggestion under host user with guest attribution
             const suggestionId = generateId();
@@ -1816,6 +2002,17 @@ export function createJamRepositories(
           control: { action: 'remove_queue_index', index: req.index },
           nowMs,
         });
+      } else {
+        const vote = req;
+        db.transaction(() => {
+          applyVote({
+            sessionId: row.id,
+            voterKey: `g-${updatedGuest.guestId}`,
+            trackId: vote.trackId,
+            isOn: vote.isOn,
+            nowMs,
+          });
+        })();
       }
 
       const updatedRow = selectJamSessionRowById(row.id);

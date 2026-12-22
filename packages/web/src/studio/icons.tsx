@@ -251,12 +251,6 @@ export const SortIcon = (p: IconProps) => (
     <path d="M8 5v14M4.5 15.5 8 19l3.5-3.5M16 19V5M12.5 8.5 16 5l3.5 3.5" />
   </StrokeIcon>
 );
-export const GalaxyIcon = (p: IconProps) => (
-  <StrokeIcon {...p}>
-    <circle cx="12" cy="12" r="1.7" fill="currentColor" />
-    <path d="M12 7.300c4.600 0 6.300 5 2.600 8.100M12 16.700c-4.600 0-6.300-5-2.600-8.100M20.500 9.800c.8 5.600-3.300 10.400-8.900 10.400M3.500 14.200C2.700 8.600 6.800 3.800 12.400 3.800" />
-  </StrokeIcon>
-);
 export const RouteIcon = (p: IconProps) => (
   <StrokeIcon {...p}>
     <circle cx="5.500" cy="18" r="2" />
@@ -268,6 +262,11 @@ export const TargetIcon = (p: IconProps) => (
   <StrokeIcon {...p}>
     <circle cx="12" cy="12" r="5.500" />
     <path d="M12 2.800v3.700M12 17.500v3.700M2.800 12h3.700M17.500 12h3.700" />
+  </StrokeIcon>
+);
+export const VoteIcon = (p: IconProps) => (
+  <StrokeIcon {...p}>
+    <path d="M12 19V5.500M6 11.500l6-6.200 6 6.200" />
   </StrokeIcon>
 );
 export const ShareIcon = (p: IconProps) => (
