@@ -6,6 +6,7 @@ import type {
   CatalogSortBy,
   Track,
 } from '@sonora/core';
+import { Select, SheetAction } from '../../design-system/Sheet.js';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { sonoraApi } from '../../client.js';
@@ -501,82 +502,67 @@ export function AlbumsView(
             title={displayAlbumTitle}
             subtitle={artistNames}
           >
-            <div className="p-1.5">
-              <button
-                type="button"
-                disabled={tracks.length === 0}
-                onClick={() => {
+            <SheetAction
+              icon={<QueueListIcon className="h-5 w-5" />}
+              label="Zur Warteschlange hinzufügen"
+              disabled={tracks.length === 0}
+              onClick={() => {
+                setIsAlbumMenuOpen(false);
+                player.enqueueMany(tracks, metaByTrackId);
+              }}
+            />
+            <SheetAction
+              icon={<RadioIcon className="h-5 w-5" />}
+              label="Radio zu diesem Album"
+              disabled={tracks.length === 0}
+              onClick={() => {
+                setIsAlbumMenuOpen(false);
+                void handleStartAlbumRadio(album);
+              }}
+            />
+            {tracks.length > 0 ? (
+              <CastMenuItem
+                trackIds={tracks.map((t) => t.id)}
+                label={album.title}
+                onOpened={() => {
                   setIsAlbumMenuOpen(false);
-                  player.enqueueMany(tracks, metaByTrackId);
                 }}
-                className="w-full flex items-center gap-3 h-11 px-3 rounded-md text-sm sn-text-primary hover:bg-[var(--sn-bg-hover)] disabled:opacity-50 cursor-pointer"
-              >
-                <QueueListIcon className="w-4 h-4 sn-text-secondary" />
-                Zur Warteschlange hinzufügen
-              </button>
-              <button
-                type="button"
-                disabled={tracks.length === 0}
-                onClick={() => {
-                  setIsAlbumMenuOpen(false);
-                  void handleStartAlbumRadio(album);
-                }}
-                className="w-full flex items-center gap-3 h-11 px-3 rounded-md text-sm sn-text-primary hover:bg-[var(--sn-bg-hover)] disabled:opacity-50 cursor-pointer"
-              >
-                <RadioIcon className="w-4 h-4 sn-text-secondary" />
-                Radio zu diesem Album
-              </button>
-              {tracks.length > 0 ? (
-                <a
-                  href={sonoraApi.getAlbumDownloadUrl(album.id)}
-                  download={`${album.title}.zip`}
-                  onClick={() => {
-                    setIsAlbumMenuOpen(false);
-                  }}
-                  className="w-full flex items-center gap-3 h-11 px-3 rounded-md text-sm sn-text-primary hover:bg-[var(--sn-bg-hover)] disabled:opacity-50 cursor-pointer"
-                >
-                  <DownloadIcon className="w-4 h-4 sn-text-secondary" />
-                  Als ZIP herunterladen
-                </a>
-              ) : null}
-              <button
-                type="button"
-                disabled={tracks.length === 0 || isSavingAlbumOffline}
-                onClick={() => {
-                  setIsAlbumMenuOpen(false);
-                  void handleSaveAlbumOffline(album, tracks);
-                }}
-                className="w-full flex items-center gap-3 h-11 px-3 rounded-md text-sm sn-text-primary hover:bg-[var(--sn-bg-hover)] disabled:opacity-50 cursor-pointer"
-              >
-                <CheckCircleIcon className="w-4 h-4 sn-text-secondary" />
-                {isSavingAlbumOffline
+              />
+            ) : null}
+            <SheetAction
+              icon={<CheckCircleIcon className="h-5 w-5" />}
+              label={
+                isSavingAlbumOffline
                   ? 'Wird offline gespeichert …'
-                  : 'Offline verfügbar machen'}
-              </button>
-              {props.isAdmin ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsAlbumMenuOpen(false);
-                    setMetadataTarget({ kind: 'album', album });
-                  }}
-                  className="w-full flex items-center gap-3 h-11 px-3 rounded-md text-sm sn-text-primary hover:bg-[var(--sn-bg-hover)] disabled:opacity-50 cursor-pointer"
-                >
-                  <EditIcon className="w-4 h-4 sn-text-secondary" />
-                  Metadaten bearbeiten
-                </button>
-              ) : null}
-              {tracks.length > 0 ? (
-                <CastMenuItem
-                  trackIds={tracks.map((t) => t.id)}
-                  label={album.title}
-                  onOpened={() => {
-                    setIsAlbumMenuOpen(false);
-                  }}
-                  className="w-full flex items-center gap-3 h-11 px-3 rounded-md text-sm sn-text-primary hover:bg-[var(--sn-bg-hover)] cursor-pointer"
-                />
-              ) : null}
-            </div>
+                  : 'Offline verfügbar machen'
+              }
+              disabled={tracks.length === 0 || isSavingAlbumOffline}
+              onClick={() => {
+                setIsAlbumMenuOpen(false);
+                void handleSaveAlbumOffline(album, tracks);
+              }}
+            />
+            {tracks.length > 0 ? (
+              <SheetAction
+                icon={<DownloadIcon className="h-5 w-5" />}
+                label="Als ZIP herunterladen"
+                href={sonoraApi.getAlbumDownloadUrl(album.id)}
+                download={`${album.title}.zip`}
+                onClick={() => {
+                  setIsAlbumMenuOpen(false);
+                }}
+              />
+            ) : null}
+            {props.isAdmin ? (
+              <SheetAction
+                icon={<EditIcon className="h-5 w-5" />}
+                label="Metadaten bearbeiten"
+                onClick={() => {
+                  setIsAlbumMenuOpen(false);
+                  setMetadataTarget({ kind: 'album', album });
+                }}
+              />
+            ) : null}
           </Sheet>
 
           {discNumbers.map((discNum) => {
@@ -801,25 +787,20 @@ export function AlbumsView(
               </div>
             ) : null}
             {availableYears.length > 1 ? (
-              <label className="block max-w-[14rem]">
-                <span className="mb-2 block text-[13px] text-[var(--st-text-2)]">
-                  Jahr
-                </span>
-                <select
+              <div className="max-w-[14rem]">
+                <Select
+                  label="Jahr"
                   value={selectedYear}
-                  onChange={(e) => {
-                    setSelectedYear(e.target.value);
-                  }}
-                  className="sn-input text-[15px]"
-                >
-                  <option value="">Alle Jahre</option>
-                  {availableYears.map((yr) => (
-                    <option key={yr} value={String(yr)}>
-                      {String(yr)}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  options={[
+                    { value: '', label: 'Alle Jahre' },
+                    ...availableYears.map((year) => ({
+                      value: String(year),
+                      label: String(year),
+                    })),
+                  ]}
+                  onChange={setSelectedYear}
+                />
+              </div>
             ) : null}
           </CatalogToolbar>
         </div>

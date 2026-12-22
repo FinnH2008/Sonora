@@ -35,6 +35,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Alle Menüs aus einem Guss (`@sonora/web`)**: Aktionsmenüs, Auswahllisten, Sicherheitsfragen, Befehlspalette, Tastenkürzel und das Fenster zum Signalweg liegen jetzt auf demselben Glas-Blatt. Es federt auf dem Handy von unten herein und lässt sich nach unten wegziehen. Die grauen Auswahllisten des Betriebssystems sind weg.
 - **Studio-Oberfläche, Teil 1: Fundament und App-Rahmen (`@sonora/web`)**:
   - Neue Gestaltungsgrundlage „Studio“ (`packages/web/src/studio/`): tiefes Schwarz (`#0b0b0d`), Glasflächen, eine Akzentfarbe; Schriften Inter und Inter Tight lokal unter `packages/web/public/fonts` (OFL-1.1, keine externen Anfragen).
   - Bewegungssystem mit Federn und gemeinsamen Layout-IDs (`studio/motion.ts`); gerichtete Ansichtswechsel mit Unschärfe-Übergang, „Bewegung reduzieren“ wird respektiert.

@@ -35,7 +35,7 @@ import {
   getFallbackCoverPalette,
 } from '../features/player/cover-colors.js';
 import { FullscreenPlayer } from '../features/player/FullscreenPlayer.js';
-import { SignalPathPopover } from '../features/player/SignalPathPopover.js';
+import { SignalPathSheet } from '../features/player/SignalPathSheet.js';
 import {
   type EqPresetCategory,
   type FullscreenStageTab,
@@ -3453,12 +3453,13 @@ export function PlayerProvider({
           ) : null}
         </AnimatePresence>
 
-        <SignalPathPopover
+        <SignalPathSheet
           open={isSignalPathOpen}
           onClose={() => {
             setSignalPathOpen(false);
           }}
           currentItem={currentItem}
+          isPlaying={isPlaying}
           streamFormat={streamFormat}
           onChangeStreamFormat={setStreamFormat}
           replayGainEnabled={replayGainEnabled}

@@ -1316,7 +1316,7 @@ function StudioShellFrame({
     const target = e.target as HTMLElement | null;
     if (
       target?.closest(
-        '.sn-carousel, [data-track-row="true"], [role="dialog"], .sn-sheet, input[type="range"], .sn-tablist, [data-no-sheet-swipe="true"]',
+        '.sn-carousel, [data-track-row="true"], [role="dialog"], input[type="range"], .sn-tablist, [data-no-sheet-swipe="true"]',
       )
     ) {
       return;

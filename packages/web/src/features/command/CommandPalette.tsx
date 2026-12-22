@@ -12,7 +12,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { createPortal } from 'react-dom';
+import { SheetShell } from '../../design-system/Sheet.js';
 import type { StudioNavSection } from '../../App.js';
 import { sonoraApi } from '../../client.js';
 import {
@@ -125,14 +125,6 @@ export function filterCommandPaletteItems<
   return scored.map((entry) => entry.item);
 }
 
-function getFocusableElements(container: HTMLElement): HTMLElement[] {
-  return Array.from(
-    container.querySelectorAll<HTMLElement>(
-      'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
-    ),
-  );
-}
-
 export interface CommandPaletteProps {
   open: boolean;
   onClose: () => void;
@@ -171,11 +163,7 @@ export function CommandPalette({
   onOpenShortcutsHelp,
 }: CommandPaletteProps) {
   const player = usePlayer();
-  const dialogRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
 
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -193,55 +181,7 @@ export function CommandPalette({
       setDebouncedQuery('');
       setRemoteResult(null);
       setActiveIndex(0);
-      return;
     }
-
-    previousFocusRef.current =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-
-    inputRef.current?.focus();
-    const timer = window.setTimeout(() => {
-      inputRef.current?.focus();
-    }, 0);
-
-    const onKeyDown = (e: globalThis.KeyboardEvent) => {
-      const modals = document.querySelectorAll('[aria-modal="true"]');
-      if (
-        modals.length > 0 &&
-        modals[modals.length - 1] !== dialogRef.current
-      ) {
-        return;
-      }
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        e.stopImmediatePropagation();
-        onCloseRef.current();
-        return;
-      }
-      if (e.key === 'Tab' && dialogRef.current) {
-        const focusable = getFocusableElements(dialogRef.current);
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-        if (!first || !last) return;
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
-    };
-
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener('keydown', onKeyDown, true);
-      previousFocusRef.current?.focus();
-    };
   }, [open]);
 
   useEffect(() => {
@@ -526,7 +466,7 @@ export function CommandPalette({
         id: 'action-signal-path',
         category: 'action',
         categoryLabel: 'Aktion',
-        label: 'Signalpfad, Qualität & Schlaf-Timer öffnen',
+        label: 'Signalweg, Qualität & Schlaf-Timer öffnen',
         subtitle: 'Lossless/Opus, Audio-DNA, Crossfade & Schlaf-Timer',
         keywords: 'signalpfad lossless opus mp3 crossfade schlaf timer bpm',
         onSelect: () => {
@@ -721,8 +661,6 @@ export function CommandPalette({
     activeOptionRef.current?.scrollIntoView({ block: 'nearest' });
   }, [activeIndex, open]);
 
-  if (!open) return null;
-
   function renderCategoryIcon(item: CommandPaletteItem) {
     if (item.category === 'track' && item.coverSrc) {
       return (
@@ -807,26 +745,19 @@ export function CommandPalette({
     }
   }
 
-  const paletteNode = (
-    <div
-      className="fixed inset-0 z-[86] flex items-start justify-center bg-black/65 p-4 pt-[max(1rem,var(--sn-safe-top))] sm:pt-20"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) {
-          onClose();
-        }
-      }}
-    >
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Befehlspalette"
-        className="sn-dialog-surface sn-dialog-enter w-full max-w-2xl overflow-hidden rounded-3xl"
-      >
-        <div className="sn-hairline-b flex items-center gap-3 px-4 py-3.5 transition-colors focus-within:bg-white/[0.02]">
-          <SearchIcon className="w-5 h-5 text-brand shrink-0" />
+  return (
+    <SheetShell
+      open={open}
+      onClose={onClose}
+      label="Befehlspalette"
+      placement="top"
+      size="lg"
+      header={
+        <div className="flex items-center gap-3 border-b border-[var(--st-hairline)] px-5 py-3.5">
+          <SearchIcon className="h-5 w-5 shrink-0 text-[var(--st-text-2)]" />
           <input
             ref={inputRef}
+            data-autofocus=""
             type="text"
             aria-label="Befehl, Titel, Klangprofil oder Party-Code eingeben"
             value={query}
@@ -859,79 +790,76 @@ export function CommandPalette({
             Esc
           </button>
         </div>
-
-        <div className="max-h-[min(58dvh,28rem)] overflow-y-auto p-2">
-          {items.length === 0 ? (
-            <div className="py-10 text-center space-y-1.5">
-              <p className="text-sm font-semibold text-[var(--sn-text-primary)]">
-                {isSearchingRemote
-                  ? 'Durchsuche Katalog…'
-                  : 'Keine passenden Befehle oder Treffer'}
-              </p>
-              <p className="text-xs text-[var(--sn-text-muted)]">
-                Tippe einen Titel, ein Klangprofil wie „Konzertsaal“ oder einen
-                Party-Code wie „party:AB12CD“.
-              </p>
-            </div>
-          ) : (
-            <ul role="listbox" aria-label="Trefferliste" className="space-y-1">
-              {items.map((item, idx) => {
-                const isSelected = idx === activeIndex;
-                return (
-                  <li key={item.id} role="option" aria-selected={isSelected}>
-                    <button
-                      ref={isSelected ? activeOptionRef : undefined}
-                      type="button"
-                      onMouseEnter={() => {
-                        setActiveIndex(idx);
-                      }}
-                      onClick={item.onSelect}
-                      className={`w-full flex items-center justify-between gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors cursor-pointer ${
-                        isSelected
-                          ? 'bg-[var(--sn-bg-interactive)] ring-1 ring-[var(--sn-accent)]/50'
-                          : 'hover:bg-[var(--sn-bg-interactive)]/60'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3 min-w-0 flex-1">
-                        {renderCategoryIcon(item)}
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-semibold text-[var(--sn-text-primary)]">
-                            {item.label}
-                          </p>
-                          {item.subtitle ? (
-                            <p className="truncate text-xs text-[var(--sn-text-secondary)]">
-                              {item.subtitle}
-                            </p>
-                          ) : null}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="text-[11px] font-medium text-[var(--sn-text-muted)]">
-                          {item.categoryLabel}
-                        </span>
-                        {item.badge ? (
-                          <span className="sn-chip sn-chip--accent">
-                            {item.badge}
-                          </span>
-                        ) : null}
-                      </div>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-
-        <div className="sn-hairline-t hidden sm:flex flex-wrap items-center justify-between gap-2 bg-[var(--sn-bg-grouped)] px-4 py-2.5 text-[11px] text-[var(--sn-text-muted)]">
+      }
+      footer={
+        <div className="border-t border-[var(--st-hairline)] hidden sm:flex flex-wrap items-center justify-between gap-2 px-5 py-2.5 text-[11px] text-[var(--sn-text-muted)]">
           <span>↑ ↓ Navigieren · Eingabe Ausführen · Esc Schließen</span>
           <span>⌘K / Strg+K</span>
         </div>
+      }
+    >
+      <div className="-mx-3 pt-3">
+        {items.length === 0 ? (
+          <div className="py-10 text-center space-y-1.5">
+            <p className="text-sm font-semibold text-[var(--sn-text-primary)]">
+              {isSearchingRemote
+                ? 'Durchsuche Katalog…'
+                : 'Keine passenden Befehle oder Treffer'}
+            </p>
+            <p className="text-xs text-[var(--sn-text-muted)]">
+              Tippe einen Titel, ein Klangprofil wie „Konzertsaal“ oder einen
+              Party-Code wie „party:AB12CD“.
+            </p>
+          </div>
+        ) : (
+          <ul role="listbox" aria-label="Trefferliste" className="space-y-1">
+            {items.map((item, idx) => {
+              const isSelected = idx === activeIndex;
+              return (
+                <li key={item.id} role="option" aria-selected={isSelected}>
+                  <button
+                    ref={isSelected ? activeOptionRef : undefined}
+                    type="button"
+                    onMouseEnter={() => {
+                      setActiveIndex(idx);
+                    }}
+                    onClick={item.onSelect}
+                    className={`w-full flex items-center justify-between gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-[var(--st-fill)]'
+                        : 'hover:bg-[var(--st-fill)]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      {renderCategoryIcon(item)}
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-[var(--sn-text-primary)]">
+                          {item.label}
+                        </p>
+                        {item.subtitle ? (
+                          <p className="truncate text-xs text-[var(--sn-text-secondary)]">
+                            {item.subtitle}
+                          </p>
+                        ) : null}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-[11px] font-medium text-[var(--sn-text-muted)]">
+                        {item.categoryLabel}
+                      </span>
+                      {item.badge ? (
+                        <span className="sn-chip sn-chip--accent">
+                          {item.badge}
+                        </span>
+                      ) : null}
+                    </div>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </div>
-    </div>
+    </SheetShell>
   );
-
-  return typeof document !== 'undefined'
-    ? createPortal(paletteNode, document.body)
-    : paletteNode;
 }

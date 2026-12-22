@@ -314,3 +314,53 @@ html {
   width: 24px;
   height: 24px;
 }
+
+/* --------------------------------------------------------------------------
+   Glas-Blatt: gemeinsame Fläche für Menüs, Auswahlen, Fragen und Fenster
+   -------------------------------------------------------------------------- */
+.st-sheet-backdrop {
+  background: rgba(5, 5, 7, 0.55);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+.st-sheet {
+  color: var(--st-text);
+  background: var(--st-glass-strong);
+  -webkit-backdrop-filter: blur(40px) saturate(180%);
+  backdrop-filter: blur(40px) saturate(180%);
+  border: 1px solid var(--st-hairline);
+  border-radius: 28px;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
+  /* Flächen im Blatt sind durchscheinend statt dunkler Kästen */
+  --sn-bg-surface: rgba(255, 255, 255, 0.05);
+  --sn-bg-grouped: rgba(255, 255, 255, 0.05);
+  --sn-border-subtle: var(--st-hairline);
+}
+
+[data-theme='light'] .st-sheet {
+  --sn-bg-surface: rgba(20, 20, 22, 0.045);
+  --sn-bg-grouped: rgba(20, 20, 22, 0.045);
+}
+
+.st-sheet--bottom {
+  border-bottom: 0;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+/* Signalweg: ein Lichtpunkt läuft durch die Kette, solange Musik spielt */
+@keyframes st-signal {
+  0% {
+    transform: translateY(0);
+    opacity: 0;
+  }
+  12%,
+  84% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(100%);
+    opacity: 0;
+  }
+}

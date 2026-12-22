@@ -133,12 +133,7 @@ function StationForm({
             label="Format"
             value={codec}
             options={CODEC_OPTIONS}
-            onChange={(event) => {
-              const next = CODEC_OPTIONS.find(
-                (option) => option.value === event.target.value,
-              );
-              if (next) setCodec(next.value);
-            }}
+            onChange={setCodec}
           />
           <Input
             label="Bitrate in kbit/s"

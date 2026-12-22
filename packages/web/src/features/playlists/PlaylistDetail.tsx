@@ -51,7 +51,8 @@ import {
   playlistDetailKey,
   usePlaylistEntryActions,
 } from './PlaylistEditor.js';
-import { PlaylistTrackList, SheetAction } from './PlaylistParts.js';
+import { SheetAction } from '../../design-system/Sheet.js';
+import { PlaylistTrackList } from './PlaylistParts.js';
 import { TrackPickerSheet } from './TrackPicker.js';
 
 /** Der Server nimmt höchstens so viele Titel je Anfrage an. */

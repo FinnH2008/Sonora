@@ -1,3 +1,4 @@
+import { Select } from '../../design-system/Sheet.js';
 import type {
   GenreSummary,
   SmartPlaylistCondition,
@@ -117,21 +118,14 @@ function RuleSelect<T extends string>({
   onChange: (next: T) => void;
 }) {
   return (
-    <select
-      aria-label={label}
+    <Select
+      compact
+      hideLabel
+      label={label}
       value={value}
-      onChange={(event) => {
-        const next = options.find(([id]) => id === event.target.value);
-        if (next) onChange(next[0]);
-      }}
-      className="sn-input h-11 w-auto text-[16px]"
-    >
-      {options.map(([id, text]) => (
-        <option key={id} value={id}>
-          {text}
-        </option>
-      ))}
-    </select>
+      options={options.map(([id, text]) => ({ value: id, label: text }))}
+      onChange={onChange}
+    />
   );
 }
 

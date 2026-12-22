@@ -339,12 +339,7 @@ function RulesEditor({
             <Select
               label="Reihenfolge"
               value={sortBy}
-              onChange={(event) => {
-                const next = SORT_OPTIONS.find(
-                  (option) => option === event.target.value,
-                );
-                if (next) setSortBy(next);
-              }}
+              onChange={setSortBy}
               options={SORT_OPTIONS.map((option) => ({
                 value: option,
                 label: translateSmartSortLabel(option),

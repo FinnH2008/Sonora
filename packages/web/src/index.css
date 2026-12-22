@@ -61,7 +61,6 @@
   --sn-success: #4cc38a;
   --sn-warning: #e5b04a;
 
-  --sn-shadow-sheet: 0 -12px 40px rgba(0, 0, 0, 0.55);
   --sn-elevation-3: 0 16px 48px rgba(0, 0, 0, 0.55);
 }
 
@@ -92,7 +91,6 @@
   --sn-success: #1f7a4d;
   --sn-warning: #8a5a00;
 
-  --sn-shadow-sheet: 0 -8px 32px rgba(0, 0, 0, 0.12);
   --sn-elevation-3: 0 16px 40px rgba(0, 0, 0, 0.12);
 
   /*
@@ -379,13 +377,6 @@ input[type='radio'] {
     border-bottom: 1px solid var(--sn-border-subtle);
   }
 
-  .sn-dialog-surface {
-    border-radius: 28px;
-    background-color: var(--sn-bg-elevated);
-    border: 1px solid var(--sn-border-strong);
-    box-shadow: var(--sn-elevation-3);
-  }
-
   .sn-settings-group {
     border-radius: 20px;
     border: 1px solid var(--sn-border-subtle);
@@ -434,7 +425,6 @@ input[type='radio'] {
   /* 44px Mindestgröße für Touch-Ziele */
   @media (pointer: coarse) {
     .sn-btn,
-    select.sn-input,
     .sn-filter-pill {
       min-height: 2.75rem;
     }
@@ -563,27 +553,6 @@ input[type='radio'] {
 
   .sn-input::placeholder {
     color: var(--sn-text-muted);
-  }
-
-  select.sn-input {
-    appearance: none;
-    -webkit-appearance: none;
-    padding-right: 2.35rem;
-    cursor: pointer;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='rgba(244,242,238,0.7)' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' viewBox='0 0 24 24'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
-    background-repeat: no-repeat;
-    background-position: right 0.8rem center;
-    background-size: 0.95rem 0.95rem;
-  }
-
-  [data-theme='light'] select.sn-input {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='rgba(28,27,25,0.68)' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' viewBox='0 0 24 24'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
-  }
-
-  select.sn-input option,
-  select.sn-input optgroup {
-    background-color: var(--sn-bg-elevated);
-    color: var(--sn-text-primary);
   }
 
   /* Tabs: Unterstrich statt Pillen-Segmenten */
@@ -912,41 +881,6 @@ input[type='radio'] {
 }
 
 /* Sheets, Dialoge, Ladezustände */
-.sn-sheet-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: var(--sn-z-sheet);
-  background-color: rgba(0, 0, 0, 0.6);
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  padding-top: max(0.75rem, var(--sn-safe-top));
-}
-
-.sn-sheet {
-  width: 100%;
-  max-width: 40rem;
-  max-height: 90dvh;
-  background-color: var(--sn-bg-elevated);
-  border: 1px solid var(--sn-border-strong);
-  border-bottom: 0;
-  border-radius: var(--sn-radius-xl) var(--sn-radius-xl) 0 0;
-  box-shadow: var(--sn-shadow-sheet);
-}
-
-@media (min-width: 640px) {
-  .sn-sheet-backdrop {
-    align-items: center;
-    padding: 1.5rem;
-  }
-  .sn-sheet {
-    border-bottom: 1px solid var(--sn-border-strong);
-    border-radius: var(--sn-radius-xl);
-    max-height: calc(100dvh - 3rem);
-    box-shadow: var(--sn-elevation-3);
-  }
-}
-
 .sn-skeleton {
   background-color: var(--sn-bg-interactive);
   border-radius: var(--sn-radius-md);
@@ -1145,18 +1079,6 @@ input[type='radio'] {
   }
 }
 
-/* Federndes Erscheinen: Menüs, Dialoge, Popover */
-@keyframes sn-pop-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.95);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
 /* Karten und Raster: leicht angehoben einblenden */
 @keyframes sn-card-in {
   from {
@@ -1166,25 +1088,6 @@ input[type='radio'] {
   to {
     opacity: 1;
     transform: none;
-  }
-}
-
-/* Bottom-Sheet auf dem Handy */
-@keyframes sn-sheet-up {
-  from {
-    transform: translateY(100%);
-  }
-  to {
-    transform: none;
-  }
-}
-
-@keyframes sn-backdrop-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
   }
 }
 
@@ -1200,24 +1103,9 @@ input[type='radio'] {
   }
 }
 
-.sn-dialog-enter {
-  transform-origin: 50% 100%;
-  animation: sn-pop-in 340ms var(--sn-ease-spring) both;
-}
-
 .sn-toast-enter {
   transform-origin: 50% 0;
   animation: sn-toast-in 420ms var(--sn-ease-spring) both;
-}
-
-.sn-sheet-backdrop {
-  animation: sn-backdrop-in var(--sn-duration-normal) var(--sn-ease-out) both;
-}
-
-@media (max-width: 639px) {
-  .sn-sheet.sn-dialog-enter {
-    animation: sn-sheet-up 440ms var(--sn-ease-glide) both;
-  }
 }
 
 /* Listen: Zeilen erscheinen beim Laden gestaffelt (nur die ersten 16) */

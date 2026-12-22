@@ -1,6 +1,5 @@
 import type { Track } from '@sonora/core';
 import { useQueryClient } from '@tanstack/react-query';
-import { motion } from 'motion/react';
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import { TrackActionSheet } from '../../components/TrackActionSheet.js';
 import {
@@ -14,7 +13,6 @@ import {
   useToast,
 } from '../../design-system/components.js';
 import { usePlayer } from '../../player/PlayerContext.js';
-import { SPRING } from '../../studio/motion.js';
 import {
   pickCollageTracks,
   type PlaylistUi,
@@ -272,52 +270,6 @@ export function NumberField({
         <span className="text-[14px] text-[var(--st-text-2)]">{suffix}</span>
       ) : null}
     </span>
-  );
-}
-
-/** Zeile in einem Aktionsblatt. */
-export function SheetAction({
-  icon,
-  label,
-  hint,
-  danger = false,
-  disabled = false,
-  onClick,
-}: {
-  icon: ReactNode;
-  label: string;
-  hint?: string | undefined;
-  danger?: boolean;
-  disabled?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <motion.button
-      type="button"
-      disabled={disabled}
-      onClick={onClick}
-      whileTap={{ scale: 0.98 }}
-      transition={SPRING.snappy}
-      className={`st-focus flex min-h-[52px] w-full cursor-pointer items-center gap-3.5 rounded-xl px-2 text-left text-[15px] hover:bg-[var(--st-fill)] disabled:cursor-default disabled:opacity-45 disabled:hover:bg-transparent ${
-        danger ? 'text-[var(--sn-danger)]' : ''
-      }`}
-    >
-      <span
-        className={`flex w-6 shrink-0 justify-center ${
-          danger ? '' : 'text-[var(--st-text-2)]'
-        }`}
-      >
-        {icon}
-      </span>
-      <span className="min-w-0 flex-1 py-1.5">
-        <span className="block font-medium">{label}</span>
-        {hint ? (
-          <span className="block text-[13px] text-[var(--st-text-2)]">
-            {hint}
-          </span>
-        ) : null}
-      </span>
-    </motion.button>
   );
 }
 

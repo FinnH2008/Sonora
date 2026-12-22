@@ -30,7 +30,7 @@ import { SPRING, staggerDelay } from '../../studio/motion.js';
 import { copyTextToClipboard } from '../../utils/clipboard.js';
 import { triggerHapticFeedback } from '../../utils/gestures.js';
 import { trackCoverUrl } from '../playlists/playlist-helpers.js';
-import { SheetAction } from '../playlists/PlaylistParts.js';
+import { SheetAction } from '../../design-system/Sheet.js';
 import { TrackPicker } from '../playlists/TrackPicker.js';
 import {
   describeRules,

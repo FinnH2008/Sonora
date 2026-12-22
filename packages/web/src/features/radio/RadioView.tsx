@@ -25,7 +25,7 @@ import {
 import { usePlayer } from '../../player/PlayerContext.js';
 import { FilterChips } from '../../studio/CatalogToolbar.js';
 import { copyTextToClipboard } from '../../utils/clipboard.js';
-import { SheetAction } from '../playlists/PlaylistParts.js';
+import { SheetAction } from '../../design-system/Sheet.js';
 import {
   buildSpeakerStreamUrl,
   describeStation,

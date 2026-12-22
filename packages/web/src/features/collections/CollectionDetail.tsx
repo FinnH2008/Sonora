@@ -33,7 +33,8 @@ import {
   type PlaylistUi,
   shuffleTracks,
 } from '../playlists/playlist-helpers.js';
-import { PlaylistTrackList, SheetAction } from '../playlists/PlaylistParts.js';
+import { SheetAction } from '../../design-system/Sheet.js';
+import { PlaylistTrackList } from '../playlists/PlaylistParts.js';
 import {
   collectPlayableTracks,
   toCollectionCard,

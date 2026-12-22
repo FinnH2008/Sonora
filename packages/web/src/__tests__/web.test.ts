@@ -1387,11 +1387,9 @@ describe('@sonora/web api client, design system & playback engine', () => {
     // shell would inherit the dark accent through --color-brand.
     expect(css).toContain(':root,\n[data-theme] {');
     expect(css).toContain('--color-brand: var(--sn-accent)');
-    expect(css).toContain('select.sn-input');
     expect(css).toContain('appearance: none');
     expect(css).toContain('min-height: 2.75rem');
     expect(css).toContain('transform: none !important');
-    expect(css).toContain('.sn-dialog-surface');
     expect(css).toContain('.sn-settings-group');
 
     // Token spec and stylesheet stay in sync.
@@ -1408,15 +1406,8 @@ describe('@sonora/web api client, design system & playback engine', () => {
 
     const { createElement } = await import('react');
     const { renderToStaticMarkup } = await import('react-dom/server');
-    const {
-      FormAlert,
-      SegmentedControl,
-      Select,
-      SettingsGroup,
-      SettingsRow,
-      Switch,
-      TrackRow,
-    } = await import('../design-system/components.js');
+    const { FormAlert, SegmentedControl, Select, Switch, TrackRow } =
+      await import('../design-system/components.js');
 
     const switchHtml = renderToStaticMarkup(
       createElement(Switch, {
@@ -1440,7 +1431,10 @@ describe('@sonora/web api client, design system & playback engine', () => {
         ],
       }),
     );
-    expect(selectHtml).toContain('<select');
+    // Eigene Auswahl statt des Menüs vom Betriebssystem
+    expect(selectHtml).not.toContain('<select');
+    expect(selectHtml).toContain('aria-haspopup="dialog"');
+    expect(selectHtml).toContain('aria-label="Veröffentlichungstyp: Album"');
     expect(selectHtml).toContain('sn-input');
     expect(selectHtml).toContain('Album');
 
@@ -1458,19 +1452,6 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(segHtml).toContain('role="radiogroup"');
     expect(segHtml).toContain('role="radio"');
     expect(segHtml).toContain('aria-checked="true"');
-
-    const settingsHtml = renderToStaticMarkup(
-      createElement(SettingsGroup, {
-        title: 'Wiedergabe',
-        children: createElement(SettingsRow, {
-          label: 'Als Nächstes abspielen',
-          onClick: () => {},
-        }),
-      }),
-    );
-    expect(settingsHtml).toContain('sn-settings-group');
-    expect(settingsHtml).toContain('sn-settings-row');
-    expect(settingsHtml).toContain('Als Nächstes abspielen');
 
     const alertHtml = renderToStaticMarkup(
       createElement(FormAlert, {

@@ -55,13 +55,7 @@ describe('Bewegungssystem', () => {
   });
 
   it('animates only transform and opacity in its keyframes', () => {
-    for (const name of [
-      'sn-pop-in',
-      'sn-card-in',
-      'sn-sheet-up',
-      'sn-toast-in',
-      'sn-heart-pop',
-    ]) {
+    for (const name of ['sn-card-in', 'sn-toast-in', 'sn-heart-pop']) {
       const start = css.indexOf(`@keyframes ${name} {`);
       expect(start).toBeGreaterThan(-1);
       const body = css.slice(start, css.indexOf('\n}\n', start));

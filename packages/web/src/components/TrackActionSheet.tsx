@@ -1,3 +1,4 @@
+import { SheetAction } from '../design-system/Sheet.js';
 import type { Playlist, Track } from '@sonora/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
@@ -8,8 +9,6 @@ import {
   Disclosure,
   Input,
   SegmentedControl,
-  SettingsGroup,
-  SettingsRow,
   Sheet,
   Skeleton,
   useToast,
@@ -32,7 +31,6 @@ import {
   DiscIcon,
   DownloadIcon,
   EditIcon,
-  FolderIcon,
   HeartIcon,
   PlayIcon,
   PlusIcon,
@@ -378,125 +376,89 @@ export function TrackActionSheet({
             </div>
           </div>
 
-          {/* Core Playback Actions */}
-          <SettingsGroup title="Wiedergabe">
-            <SettingsRow
+          <div>
+            <SheetAction
+              icon={<PlayIcon className="h-5 w-5" />}
               label="Als Nächstes abspielen"
-              icon={<PlayIcon className="w-4 h-4" />}
               onClick={() => {
                 player.playNext(activeTrack, trackMeta);
                 onClose();
               }}
             />
-            <SettingsRow
-              label="In Warteschlange"
-              icon={<QueueListIcon className="w-4 h-4" />}
+            <SheetAction
+              icon={<QueueListIcon className="h-5 w-5" />}
+              label="Zur Warteschlange hinzufügen"
               onClick={() => {
                 player.enqueue(activeTrack, trackMeta);
                 onClose();
               }}
             />
-            <SettingsRow
+            <SheetAction
+              icon={<RadioIcon className="h-5 w-5" />}
               label={
-                isLaunchingRadio
-                  ? 'Starte Radio…'
-                  : 'Ähnliches Titel-Radio starten'
+                isLaunchingRadio ? 'Radio startet …' : 'Radio zu diesem Titel'
               }
-              icon={<RadioIcon className="w-4 h-4" />}
               disabled={isLaunchingRadio}
               onClick={() => {
                 void handleLaunchRadio();
               }}
             />
-          </SettingsGroup>
-
-          {/* Library, Offline & File Actions */}
-          <SettingsGroup title="Mediathek & Datei">
-            <SettingsRow
-              label={
-                isFavorite ? 'Favorit entfernen' : 'Zu Favoriten hinzufügen'
-              }
+            <SheetAction
               icon={
                 <HeartIcon
                   filled={isFavorite}
-                  className={`w-4 h-4 ${isFavorite ? 'text-brand' : ''}`}
+                  className={`h-5 w-5 ${isFavorite ? 'sn-heart-pop text-[var(--st-accent)]' : ''}`}
                 />
               }
-              trailing={
-                isFavorite ? (
-                  <span className="text-xs font-semibold text-brand">
-                    Favorit
-                  </span>
-                ) : undefined
-              }
+              label={isFavorite ? 'Aus Favoriten entfernen' : 'Zu Favoriten'}
               onClick={() => {
                 onToggleFavorite(activeTrack.id);
               }}
             />
-            <SettingsRow
-              label={
-                isCachingOffline
-                  ? 'Speichere offline…'
-                  : isOfflineCached
-                    ? 'Offline gespeichert'
-                    : 'Offline verfügbar machen'
-              }
+            <SheetAction
               icon={
                 <CheckCircleIcon
-                  className={`w-4 h-4 ${
+                  className={`h-5 w-5 ${
                     isOfflineCached ? 'text-[var(--sn-success)]' : ''
                   }`}
                 />
               }
-              disabled={isCachingOffline}
-              trailing={
-                isOfflineCached ? (
-                  <span className="text-xs font-semibold text-[var(--sn-success)]">
-                    Aktiv
-                  </span>
-                ) : undefined
+              label={
+                isCachingOffline
+                  ? 'Wird offline gespeichert …'
+                  : isOfflineCached
+                    ? 'Offline gespeichert'
+                    : 'Offline verfügbar machen'
               }
+              disabled={isCachingOffline}
               onClick={() => {
                 void handleToggleOfflineCache();
               }}
             />
-            <a
+            <SheetAction
+              icon={<DownloadIcon className="h-5 w-5" />}
+              label="Original-Datei herunterladen"
               href={sonoraApi.getDownloadUrl(activeTrack.id)}
-              download
-              className="sn-settings-row w-full text-left flex items-center justify-between gap-3 transition-colors hover:bg-[var(--sn-bg-interactive)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--sn-focus-ring)]"
-            >
-              <div className="flex items-center gap-3 min-w-0 flex-1">
-                <span
-                  aria-hidden="true"
-                  className="shrink-0 flex items-center justify-center w-8 h-8 rounded-lg bg-[var(--sn-bg-interactive)] text-studio-muted"
-                >
-                  <DownloadIcon className="w-4 h-4" />
-                </span>
-                <span className="text-sm font-medium text-[var(--sn-text-primary)] truncate">
-                  Original-Datei herunterladen
-                </span>
-              </div>
-              <span className="text-xs font-medium text-studio-muted shrink-0">
-                Original
-              </span>
-            </a>
+              onClick={onClose}
+            />
             {effectiveIsAdmin ? (
-              <SettingsRow
+              <SheetAction
+                icon={<EditIcon className="h-5 w-5" />}
                 label="Metadaten bearbeiten"
-                icon={<EditIcon className="w-4 h-4" />}
                 onClick={() => {
                   setMetadataEditorOpen(true);
                 }}
               />
             ) : null}
-          </SettingsGroup>
+          </div>
 
           {/* Quiet Inline 1-5 Star Rating */}
-          <SettingsGroup
-            title="Bewertung"
-            description="Wird für intelligente Playlists & Favoriten-Mixes genutzt."
+          <section
+            aria-label="Bewertung"
+            className="border-t border-[var(--st-hairline)] pt-4"
           >
-            <div className="sn-settings-row flex flex-wrap items-center justify-between gap-2">
+            <h3 className="px-2 text-[15px] font-medium">Bewertung</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-0.5">
                 {[1, 2, 3, 4, 5].map((star) => {
                   const filled = (currentRating ?? 0) >= star;
@@ -511,7 +473,7 @@ export function TrackActionSheet({
                       onClick={() => {
                         void handleRateTrack(selected ? null : star);
                       }}
-                      className={`inline-flex h-10 w-10 items-center justify-center rounded-full transition hover:bg-[var(--sn-bg-interactive)] cursor-pointer disabled:opacity-50 ${
+                      className={`inline-flex h-11 w-11 items-center justify-center rounded-full transition hover:bg-[var(--sn-bg-interactive)] cursor-pointer disabled:opacity-50 ${
                         filled ? 'text-brand' : 'text-studio-muted'
                       }`}
                     >
@@ -536,309 +498,280 @@ export function TrackActionSheet({
                 </span>
               )}
             </div>
-          </SettingsGroup>
+          </section>
 
-          {/* Progressive Section 1: Add to Playlist */}
-          <Disclosure
-            title="Zu Playlist hinzufügen"
-            summary={
-              playlists.length > 0
-                ? `${String(playlists.length)} eigene Playlists verfügbar`
-                : 'Noch keine Playlist angelegt'
-            }
-            open={playlistOpen}
-            onOpenChange={setPlaylistOpen}
-          >
-            {playlists.length === 0 ? (
-              <p className="text-xs text-studio-muted">
-                Erstelle zuerst eine Playlist im Bereich „Playlists“, um diesen
-                Titel dort abzulegen.
-              </p>
-            ) : (
-              <div className="space-y-3">
-                {playlists.length > 4 ? (
-                  <Input
-                    label="Playlist filtern"
-                    placeholder="Playlist-Name eingeben…"
-                    value={playlistQuery}
-                    onChange={(e) => {
-                      setPlaylistQuery(e.target.value);
-                    }}
-                  />
-                ) : null}
-                {filteredPlaylists.length === 0 ? (
-                  <p className="text-xs text-studio-muted">
-                    Keine passende Playlist gefunden.
-                  </p>
-                ) : (
-                  <ul className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
-                    {filteredPlaylists.map((pl) => (
-                      <li
-                        key={pl.id}
-                        className="flex items-center justify-between gap-3 rounded-xl border border-[var(--sn-border-subtle)] bg-white/[0.02] px-3 py-2"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold text-[var(--sn-text-primary)]">
-                            {pl.name}
-                          </p>
-                          {pl.description ? (
-                            <p className="truncate text-xs text-studio-muted">
-                              {pl.description}
-                            </p>
-                          ) : null}
-                        </div>
-                        <Button
-                          variant="secondary"
+          <div>
+            {/* Progressive Section 1: Add to Playlist */}
+            <Disclosure
+              title="Zu Playlist hinzufügen"
+              summary={
+                playlists.length > 0
+                  ? `${String(playlists.length)} eigene Playlists verfügbar`
+                  : 'Noch keine Playlist angelegt'
+              }
+              open={playlistOpen}
+              onOpenChange={setPlaylistOpen}
+            >
+              {playlists.length === 0 ? (
+                <p className="text-xs text-studio-muted">
+                  Erstelle zuerst eine Playlist im Bereich „Playlists“, um
+                  diesen Titel dort abzulegen.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {playlists.length > 4 ? (
+                    <Input
+                      label="Playlist filtern"
+                      placeholder="Playlist-Name eingeben…"
+                      value={playlistQuery}
+                      onChange={(e) => {
+                        setPlaylistQuery(e.target.value);
+                      }}
+                    />
+                  ) : null}
+                  {filteredPlaylists.length === 0 ? (
+                    <p className="text-xs text-studio-muted">
+                      Keine passende Playlist gefunden.
+                    </p>
+                  ) : (
+                    <div className="max-h-56 overflow-y-auto">
+                      {filteredPlaylists.map((pl) => (
+                        <SheetAction
+                          key={pl.id}
+                          icon={<PlusIcon className="h-5 w-5" />}
+                          label={pl.name}
+                          hint={pl.description ?? undefined}
                           onClick={() => {
                             onAddTrackToPlaylist(pl.id, activeTrack.id);
                             onClose();
                           }}
-                        >
-                          <PlusIcon className="w-3.5 h-3.5" />
-                          <span>Hinzufügen</span>
-                        </Button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
-          </Disclosure>
-
-          {/* Progressive Section 2: Add to Curated Collection */}
-          <Disclosure
-            title="Zu Sammlung hinzufügen"
-            summary="Kuratierte Themen- & Alben-Sammlungen"
-            open={collectionOpen}
-            onOpenChange={setCollectionOpen}
-          >
-            {collectionsQuery.isLoading ? (
-              <Skeleton className="h-16 w-full" />
-            ) : collections.length === 0 ? (
-              <p className="text-xs text-studio-muted">
-                Noch keine Sammlung vorhanden. Lege im Bereich „Sammlungen“ eine
-                neue kuratierte Sammlung an.
-              </p>
-            ) : (
-              <ul className="max-h-52 space-y-1.5 overflow-y-auto pr-1">
-                {collections.map((col) => (
-                  <li
-                    key={col.id}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-[var(--sn-border-subtle)] bg-white/[0.02] px-3 py-2"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <FolderIcon className="w-4 h-4 text-brand shrink-0" />
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-[var(--sn-text-primary)]">
-                          {col.name}
-                        </p>
-                        {col.description ? (
-                          <p className="truncate text-xs text-studio-muted">
-                            {col.description}
-                          </p>
-                        ) : null}
-                      </div>
+                        />
+                      ))}
                     </div>
-                    <Button
-                      variant="secondary"
+                  )}
+                </div>
+              )}
+            </Disclosure>
+
+            {/* Progressive Section 2: Add to Curated Collection */}
+            <Disclosure
+              title="Zu Sammlung hinzufügen"
+              summary="Kuratierte Themen- & Alben-Sammlungen"
+              open={collectionOpen}
+              onOpenChange={setCollectionOpen}
+            >
+              {collectionsQuery.isLoading ? (
+                <Skeleton className="h-16 w-full" />
+              ) : collections.length === 0 ? (
+                <p className="text-xs text-studio-muted">
+                  Noch keine Sammlung vorhanden. Lege im Bereich „Sammlungen“
+                  eine neue kuratierte Sammlung an.
+                </p>
+              ) : (
+                <div className="max-h-56 overflow-y-auto">
+                  {collections.map((col) => (
+                    <SheetAction
+                      key={col.id}
+                      icon={<PlusIcon className="h-5 w-5" />}
+                      label={col.name}
+                      hint={
+                        addingCollectionId === col.id
+                          ? 'Wird hinzugefügt …'
+                          : (col.description ?? undefined)
+                      }
                       disabled={addingCollectionId === col.id}
                       onClick={() => {
                         void handleAddToCollection(col.id, col.name);
                       }}
-                    >
-                      <PlusIcon className="w-3.5 h-3.5" />
-                      <span>
-                        {addingCollectionId === col.id
-                          ? 'Füge hinzu…'
-                          : 'Hinzufügen'}
-                      </span>
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Disclosure>
+                    />
+                  ))}
+                </div>
+              )}
+            </Disclosure>
 
-          {/* Progressive Section 3: Audio-DNA & Similar Tracks */}
-          <Disclosure
-            title="Audio-DNA & ähnliche Titel"
-            summary="Tempo, Tonart, Klangmerkmale & Ähnlichkeits-Mix"
-            open={dnaOpen}
-            onOpenChange={setDnaOpen}
-          >
-            {similarQuery.isLoading ? (
-              <div className="space-y-2">
-                <Skeleton className="h-20 w-full" />
-                <Skeleton className="h-14 w-full" />
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {seedFeatures ? (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    <div className="rounded-xl border border-[var(--sn-border-subtle)] p-2.5">
-                      <p className="text-[11px] text-studio-muted">Tempo</p>
-                      <p className="sn-tabular text-sm font-bold text-[var(--sn-text-primary)]">
-                        {seedFeatures.bpm
-                          ? `${String(Math.round(seedFeatures.bpm))} BPM`
-                          : '—'}
-                      </p>
+            {/* Progressive Section 3: Audio-DNA & Similar Tracks */}
+            <Disclosure
+              title="Audio-DNA & ähnliche Titel"
+              summary="Tempo, Tonart, Klangmerkmale & Ähnlichkeits-Mix"
+              open={dnaOpen}
+              onOpenChange={setDnaOpen}
+            >
+              {similarQuery.isLoading ? (
+                <div className="space-y-2">
+                  <Skeleton className="h-20 w-full" />
+                  <Skeleton className="h-14 w-full" />
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {seedFeatures ? (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <div className="rounded-xl border border-[var(--sn-border-subtle)] p-2.5">
+                        <p className="text-[11px] text-studio-muted">Tempo</p>
+                        <p className="sn-tabular text-sm font-bold text-[var(--sn-text-primary)]">
+                          {seedFeatures.bpm
+                            ? `${String(Math.round(seedFeatures.bpm))} BPM`
+                            : '—'}
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-[var(--sn-border-subtle)] p-2.5">
+                        <p className="text-[11px] text-studio-muted">Tonart</p>
+                        <p className="sn-tabular text-sm font-bold text-[var(--sn-text-primary)]">
+                          {keyLabel ?? '—'}
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-[var(--sn-border-subtle)] p-2.5">
+                        <p className="text-[11px] text-studio-muted">
+                          Lautheit
+                        </p>
+                        <p className="sn-tabular text-sm font-bold text-[var(--sn-text-primary)]">
+                          {seedFeatures.loudnessLufs !== null &&
+                          seedFeatures.loudnessLufs !== undefined
+                            ? `${seedFeatures.loudnessLufs.toFixed(1)} LUFS`
+                            : '—'}
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-[var(--sn-border-subtle)] p-2.5">
+                        <p className="text-[11px] text-studio-muted">Energie</p>
+                        <p className="sn-tabular text-sm font-bold text-[var(--sn-text-primary)]">
+                          {seedFeatures.energy !== null &&
+                          seedFeatures.energy !== undefined
+                            ? `${String(Math.round(seedFeatures.energy * 100))} %`
+                            : '—'}
+                        </p>
+                      </div>
                     </div>
-                    <div className="rounded-xl border border-[var(--sn-border-subtle)] p-2.5">
-                      <p className="text-[11px] text-studio-muted">Tonart</p>
-                      <p className="sn-tabular text-sm font-bold text-[var(--sn-text-primary)]">
-                        {keyLabel ?? '—'}
-                      </p>
-                    </div>
-                    <div className="rounded-xl border border-[var(--sn-border-subtle)] p-2.5">
-                      <p className="text-[11px] text-studio-muted">Lautheit</p>
-                      <p className="sn-tabular text-sm font-bold text-[var(--sn-text-primary)]">
-                        {seedFeatures.loudnessLufs !== null &&
-                        seedFeatures.loudnessLufs !== undefined
-                          ? `${seedFeatures.loudnessLufs.toFixed(1)} LUFS`
-                          : '—'}
-                      </p>
-                    </div>
-                    <div className="rounded-xl border border-[var(--sn-border-subtle)] p-2.5">
-                      <p className="text-[11px] text-studio-muted">Energie</p>
-                      <p className="sn-tabular text-sm font-bold text-[var(--sn-text-primary)]">
-                        {seedFeatures.energy !== null &&
-                        seedFeatures.energy !== undefined
-                          ? `${String(Math.round(seedFeatures.energy * 100))} %`
-                          : '—'}
-                      </p>
-                    </div>
-                  </div>
-                ) : (
-                  <p className="text-xs text-studio-muted">
-                    Für diesen Titel wurden noch keine Audio-Merkmale
-                    analysiert. Starte bei Bedarf die Analyse unter
-                    „Verwaltung“.
-                  </p>
-                )}
+                  ) : (
+                    <p className="text-xs text-studio-muted">
+                      Für diesen Titel wurden noch keine Audio-Merkmale
+                      analysiert. Starte bei Bedarf die Analyse unter
+                      „Verwaltung“.
+                    </p>
+                  )}
 
-                {similarItems.length > 0 ? (
-                  <div className="space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-xs font-semibold text-[var(--sn-text-primary)]">
-                        Ähnlichste Titel ({String(similarItems.length)})
-                      </p>
-                      <Button
-                        variant="primary"
-                        onClick={() => {
-                          const mixTracks = [
-                            activeTrack,
-                            ...similarItems.map((it) => it.track),
-                          ];
-                          player.playTrackList(mixTracks, 0, metaByTrackId);
-                          pushToast(
-                            `Ähnlichkeits-Mix gestartet (${String(mixTracks.length)} Titel)`,
-                            'success',
-                          );
-                          onClose();
-                        }}
-                      >
-                        <SparklesIcon className="w-3.5 h-3.5" />
-                        <span>Mix abspielen</span>
-                      </Button>
-                    </div>
+                  {similarItems.length > 0 ? (
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-semibold text-[var(--sn-text-primary)]">
+                          Ähnlichste Titel ({String(similarItems.length)})
+                        </p>
+                        <Button
+                          variant="primary"
+                          onClick={() => {
+                            const mixTracks = [
+                              activeTrack,
+                              ...similarItems.map((it) => it.track),
+                            ];
+                            player.playTrackList(mixTracks, 0, metaByTrackId);
+                            pushToast(
+                              `Ähnlichkeits-Mix gestartet (${String(mixTracks.length)} Titel)`,
+                              'success',
+                            );
+                            onClose();
+                          }}
+                        >
+                          <SparklesIcon className="w-3.5 h-3.5" />
+                          <span>Mix abspielen</span>
+                        </Button>
+                      </div>
 
-                    <ul className="max-h-56 divide-y divide-[var(--sn-border-subtle)] overflow-y-auto rounded-xl border border-[var(--sn-border-subtle)]">
-                      {similarItems.map((item) => {
-                        const itemMeta = metaByTrackId?.[item.track.id];
-                        const pct = Math.round(item.similarityScore * 100);
-                        return (
-                          <li
-                            key={item.track.id}
-                            className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5"
-                          >
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-2">
-                                <p className="truncate text-xs font-semibold text-[var(--sn-text-primary)]">
-                                  {item.track.title}
+                      <ul className="max-h-56 divide-y divide-[var(--sn-border-subtle)] overflow-y-auto rounded-xl border border-[var(--sn-border-subtle)]">
+                        {similarItems.map((item) => {
+                          const itemMeta = metaByTrackId?.[item.track.id];
+                          const pct = Math.round(item.similarityScore * 100);
+                          return (
+                            <li
+                              key={item.track.id}
+                              className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-2">
+                                  <p className="truncate text-xs font-semibold text-[var(--sn-text-primary)]">
+                                    {item.track.title}
+                                  </p>
+                                  <span className="sn-chip sn-chip--accent sn-tabular">
+                                    {String(pct)}%
+                                  </span>
+                                </div>
+                                <p className="truncate text-[11px] text-studio-muted">
+                                  {itemMeta?.artistCredit ??
+                                    'Unbekannter Künstler'}
+                                  {item.features.bpm
+                                    ? ` · ${String(Math.round(item.features.bpm))} BPM`
+                                    : ''}
                                 </p>
-                                <span className="sn-chip sn-chip--accent sn-tabular">
-                                  {String(pct)}%
-                                </span>
                               </div>
-                              <p className="truncate text-[11px] text-studio-muted">
-                                {itemMeta?.artistCredit ??
-                                  'Unbekannter Künstler'}
-                                {item.features.bpm
-                                  ? ` · ${String(Math.round(item.features.bpm))} BPM`
-                                  : ''}
-                              </p>
-                            </div>
-                            <div className="flex items-center gap-1.5">
-                              <Button
-                                variant="secondary"
-                                onClick={() => {
-                                  player.playTrack(item.track, itemMeta);
-                                }}
-                              >
-                                Abspielen
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                onClick={() => {
-                                  player.enqueue(item.track, itemMeta);
-                                }}
-                              >
-                                + Warteschlange
-                              </Button>
-                            </div>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
-                ) : null}
-              </div>
-            )}
-          </Disclosure>
+                              <div className="flex items-center gap-1.5">
+                                <Button
+                                  variant="secondary"
+                                  onClick={() => {
+                                    player.playTrack(item.track, itemMeta);
+                                  }}
+                                >
+                                  Abspielen
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  onClick={() => {
+                                    player.enqueue(item.track, itemMeta);
+                                  }}
+                                >
+                                  + Warteschlange
+                                </Button>
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  ) : null}
+                </div>
+              )}
+            </Disclosure>
 
-          {/* Progressive Section 4: Server-side Studio Effect Export */}
-          <Disclosure
-            title="Mit Studio-Effekt herunterladen"
-            summary={`Aktives Profil: ${activeEffectName} (${String(player.effectIntensityPercent)} %)`}
-            open={exportOpen}
-            onOpenChange={setExportOpen}
-          >
-            <div className="space-y-3">
-              <p className="text-xs text-studio-muted">
-                Rendert diesen Titel serverseitig mit deinem gewählten
-                Klangprofil als herunterladbare Audiodatei.
-              </p>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <SegmentedControl
-                  ariaLabel="Export-Dateiformat"
-                  size="sm"
-                  value={exportFormat}
-                  onChange={setExportFormat}
-                  options={EXPORT_FORMATS.map((fmt) => ({
-                    value: fmt,
-                    label: fmt.toUpperCase(),
-                  }))}
-                />
+            {/* Progressive Section 4: Server-side Studio Effect Export */}
+            <Disclosure
+              title="Mit Studio-Effekt herunterladen"
+              summary={`Aktives Profil: ${activeEffectName} (${String(player.effectIntensityPercent)} %)`}
+              open={exportOpen}
+              onOpenChange={setExportOpen}
+            >
+              <div className="space-y-3">
+                <p className="text-xs text-studio-muted">
+                  Rendert diesen Titel serverseitig mit deinem gewählten
+                  Klangprofil als herunterladbare Audiodatei.
+                </p>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <SegmentedControl
+                    ariaLabel="Export-Dateiformat"
+                    size="sm"
+                    value={exportFormat}
+                    onChange={setExportFormat}
+                    options={EXPORT_FORMATS.map((fmt) => ({
+                      value: fmt,
+                      label: fmt.toUpperCase(),
+                    }))}
+                  />
 
-                <a
-                  href={sonoraApi.getTrackRenderUrl(activeTrack.id, {
-                    preset: player.activeCustomPresetId
-                      ? `custom:${player.activeCustomPresetId}`
-                      : player.activePreset.presetId,
-                    format: exportFormat,
-                    intensity: Number(
-                      (player.effectIntensityPercent / 100).toFixed(2),
-                    ),
-                    download: true,
-                  })}
-                  download
-                  className="sn-btn sn-btn-primary text-xs"
-                >
-                  Herunterladen ({exportFormat.toUpperCase()})
-                </a>
+                  <a
+                    href={sonoraApi.getTrackRenderUrl(activeTrack.id, {
+                      preset: player.activeCustomPresetId
+                        ? `custom:${player.activeCustomPresetId}`
+                        : player.activePreset.presetId,
+                      format: exportFormat,
+                      intensity: Number(
+                        (player.effectIntensityPercent / 100).toFixed(2),
+                      ),
+                      download: true,
+                    })}
+                    download
+                    className="sn-btn sn-btn-primary text-xs"
+                  >
+                    Herunterladen ({exportFormat.toUpperCase()})
+                  </a>
+                </div>
               </div>
-            </div>
-          </Disclosure>
+            </Disclosure>
+          </div>
         </div>
       </Sheet>
 

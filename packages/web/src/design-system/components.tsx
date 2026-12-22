@@ -6,7 +6,6 @@ import {
   type KeyboardEvent,
   memo,
   type ReactNode,
-  type SelectHTMLAttributes,
   type TouchEvent,
   useCallback,
   useContext,
@@ -16,12 +15,10 @@ import {
   useRef,
   useState,
 } from 'react';
-import { motion } from 'motion/react';
-import { createPortal } from 'react-dom';
+import { AnimatePresence, motion } from 'motion/react';
 import { MOTION } from '../components/MotionPrimitives.js';
 import {
   ChevronDownIcon,
-  ChevronRightIcon,
   CloseIcon,
   HeartIcon,
   MoreHorizontalIcon,
@@ -29,14 +26,12 @@ import {
   PlusIcon,
 } from '../components/StudioIcons.js';
 import { loadUiPrefs, type TrackSwipeAction } from '../prefs.js';
-import {
-  clampElasticOffset,
-  resolveSwipeAxis,
-  shouldTriggerSwipe,
-  type SwipeAxis,
-  triggerHapticFeedback,
-} from '../utils/gestures.js';
+import { triggerHapticFeedback } from '../utils/gestures.js';
+import { SPRING } from '../studio/motion.js';
+import { SheetShell } from './Sheet.js';
 import { clampSliderValue, formatDurationSeconds } from './theme.js';
+
+export { Select, Sheet } from './Sheet.js';
 
 /* ==========================================================================
    1. Button
@@ -51,6 +46,7 @@ export interface ButtonProps extends AriaAttributes {
   ariaLabel?: string | undefined;
   title?: string | undefined;
   className?: string | undefined;
+  'data-autofocus'?: string;
 }
 
 export function Button({
@@ -1009,207 +1005,6 @@ export function List({
 }
 
 /* ==========================================================================
-   8. Sheet (Barrierefreies Bottom-Sheet mit Fokusfalle & Escape)
-   ========================================================================== */
-function getFocusableElements(container: HTMLElement): HTMLElement[] {
-  return Array.from(
-    container.querySelectorAll<HTMLElement>(
-      'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
-    ),
-  );
-}
-
-export interface SheetProps {
-  open: boolean;
-  onClose: () => void;
-  title: string;
-  subtitle?: string | null | undefined;
-  children: ReactNode;
-}
-
-export function Sheet({
-  open,
-  onClose,
-  title,
-  subtitle,
-  children,
-}: SheetProps) {
-  const sheetRef = useRef<HTMLDivElement | null>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-
-  useEffect(() => {
-    if (!open) return;
-    previousFocusRef.current =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-
-    sheetRef.current?.focus();
-
-    function onKeyDown(e: globalThis.KeyboardEvent) {
-      const modals = document.querySelectorAll('[aria-modal="true"]');
-      if (modals.length > 0 && modals[modals.length - 1] !== sheetRef.current) {
-        return;
-      }
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        e.stopImmediatePropagation();
-        onCloseRef.current();
-        return;
-      }
-      if (e.key === 'Tab' && sheetRef.current) {
-        const focusable = getFocusableElements(sheetRef.current);
-        if (focusable.length === 0) return;
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-        if (!first || !last) return;
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
-    }
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown, true);
-      previousFocusRef.current?.focus();
-    };
-  }, [open]);
-
-  const [sheetPullY, setSheetPullY] = useState(0);
-  const sheetSwipeRef = useRef<{
-    startX: number;
-    startY: number;
-    startTime: number;
-    axis: SwipeAxis | null;
-    dy: number;
-  } | null>(null);
-
-  if (!open) return null;
-
-  const handleHeaderTouchStart = (e: TouchEvent<HTMLDivElement>) => {
-    const touch = e.touches[0];
-    if (!touch) return;
-    sheetSwipeRef.current = {
-      startX: touch.clientX,
-      startY: touch.clientY,
-      startTime: Date.now(),
-      axis: null,
-      dy: 0,
-    };
-  };
-
-  const handleHeaderTouchMove = (e: TouchEvent<HTMLDivElement>) => {
-    const state = sheetSwipeRef.current;
-    const touch = e.touches[0];
-    if (!state || !touch) return;
-    const dx = touch.clientX - state.startX;
-    const dy = touch.clientY - state.startY;
-    if (!state.axis) {
-      const nextAxis = resolveSwipeAxis(dx, dy, 10);
-      if (!nextAxis) return;
-      state.axis = nextAxis;
-    }
-    if (state.axis !== 'vertical' || dy <= 0) return;
-    const clampedY = clampElasticOffset(dy, 200, 0.82);
-    state.dy = clampedY;
-    setSheetPullY(clampedY);
-  };
-
-  const handleHeaderTouchEnd = () => {
-    const state = sheetSwipeRef.current;
-    sheetSwipeRef.current = null;
-    setSheetPullY(0);
-    if (!state || state.axis !== 'vertical' || state.dy <= 0) return;
-    if (shouldTriggerSwipe(state.dy, Date.now() - state.startTime, 72, 0.5)) {
-      triggerHapticFeedback(10);
-      onClose();
-    }
-  };
-
-  const handleHeaderTouchCancel = () => {
-    sheetSwipeRef.current = null;
-    setSheetPullY(0);
-  };
-
-  const sheetNode = (
-    <div
-      className="sn-sheet-backdrop"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) {
-          onClose();
-        }
-      }}
-    >
-      <div
-        ref={sheetRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        tabIndex={-1}
-        style={
-          sheetPullY > 0
-            ? {
-                transform: `translate3d(0, ${String(sheetPullY)}px, 0)`,
-                transition: 'none',
-              }
-            : undefined
-        }
-        className="sn-sheet sn-dialog-enter flex flex-col overflow-hidden focus:outline-none"
-      >
-        <div
-          onTouchStart={handleHeaderTouchStart}
-          onTouchMove={handleHeaderTouchMove}
-          onTouchEnd={handleHeaderTouchEnd}
-          onTouchCancel={handleHeaderTouchCancel}
-          className="sn-hairline-b shrink-0 flex flex-col gap-2 px-5 pt-2.5 pb-3.5 sm:px-7 sm:pt-4 sm:pb-4"
-        >
-          <span
-            aria-hidden="true"
-            className="mx-auto block h-1 w-9 rounded-full bg-white/25 sm:hidden"
-          />
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <h2 className="sn-text-primary text-base font-semibold truncate">
-                {title}
-              </h2>
-              {subtitle ? (
-                <p className="sn-text-muted text-xs truncate">{subtitle}</p>
-              ) : null}
-            </div>
-            <Button
-              variant="secondary"
-              onClick={onClose}
-              ariaLabel={`${title} schließen`}
-            >
-              Schließen
-            </Button>
-          </div>
-        </div>
-        <div
-          className="flex-1 min-h-0 overflow-y-auto px-5 pt-4 sm:px-7 sm:pt-5"
-          style={{
-            paddingBottom: 'calc(1.5rem + env(safe-area-inset-bottom, 0px))',
-          }}
-        >
-          {children}
-        </div>
-      </div>
-    </div>
-  );
-
-  return typeof document !== 'undefined'
-    ? createPortal(sheetNode, document.body)
-    : sheetNode;
-}
-
-/* ==========================================================================
    9. Toast (Accessible Polite Live Region Notifications)
    ========================================================================== */
 export type ToastTone = 'info' | 'success' | 'danger';
@@ -1563,102 +1358,52 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
-  const onCancelRef = useRef(onCancel);
-  onCancelRef.current = onCancel;
-  const busyRef = useRef(busy);
-  busyRef.current = busy;
-  const titleId = useId();
   const descId = useId();
-
-  useEffect(() => {
-    if (!open) return;
-    previousFocusRef.current =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    if (dialogRef.current) {
-      const focusable = getFocusableElements(dialogRef.current);
-      if (focusable[0]) focusable[0].focus();
-      else dialogRef.current.focus();
-    }
-    function onKeyDown(e: globalThis.KeyboardEvent) {
-      if (e.key === 'Escape' && !busyRef.current) {
-        e.preventDefault();
-        e.stopPropagation();
-        e.stopImmediatePropagation();
-        onCancelRef.current();
-      } else if (e.key === 'Tab' && dialogRef.current) {
-        const focusable = getFocusableElements(dialogRef.current);
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-        if (!first || !last) return;
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
-    }
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown, true);
-      previousFocusRef.current?.focus();
-    };
-  }, [open]);
-
-  if (!open) return null;
-
-  const dialogNode = (
-    <div
-      className="fixed inset-0 z-[88] flex items-center justify-center bg-black/60 p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !busy) {
-          onCancel();
-        }
+  return (
+    <SheetShell
+      open={open}
+      onClose={() => {
+        if (!busy) onCancel();
       }}
+      label={title}
+      role="alertdialog"
+      describedBy={descId}
+      size="sm"
     >
-      <div
-        ref={dialogRef}
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={descId}
-        tabIndex={-1}
-        className="w-full max-w-md sn-dialog-surface sn-dialog-enter p-5 sm:p-6 space-y-4 focus:outline-none"
-      >
-        <div className="space-y-1.5">
-          <h2
-            id={titleId}
-            className="text-[20px] font-bold leading-tight text-[var(--sn-text-primary)]"
+      <div className="pt-3 sm:pt-6">
+        <h2 className="st-display text-[21px] font-semibold leading-tight">
+          {title}
+        </h2>
+        <p
+          id={descId}
+          className="mt-2 text-[15px] leading-relaxed text-[var(--st-text-2)]"
+        >
+          {description}
+        </p>
+        <div className="mt-6 grid gap-2.5 sm:grid-cols-2">
+          <Button
+            variant={variant}
+            fullWidth
+            disabled={busy}
+            onClick={onConfirm}
+            className="min-h-12 sm:order-last"
           >
-            {title}
-          </h2>
-          <p
-            id={descId}
-            className="text-[15px] leading-relaxed text-studio-muted"
-          >
-            {description}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
-          <Button variant="secondary" disabled={busy} onClick={onCancel}>
-            {cancelLabel}
-          </Button>
-          <Button variant={variant} disabled={busy} onClick={onConfirm}>
             {busy ? 'Bitte warten…' : confirmLabel}
+          </Button>
+          <Button
+            variant="secondary"
+            fullWidth
+            disabled={busy}
+            onClick={onCancel}
+            className="min-h-12"
+            data-autofocus=""
+          >
+            {cancelLabel}
           </Button>
         </div>
       </div>
-    </div>
+    </SheetShell>
   );
-
-  return typeof document !== 'undefined'
-    ? createPortal(dialogNode, document.body)
-    : dialogNode;
 }
 
 /* ==========================================================================
@@ -1697,20 +1442,16 @@ export function Disclosure({
   }
 
   return (
-    <div
-      className={`rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-surface)] overflow-hidden ${className}`.trim()}
-    >
+    <div className={`border-t border-[var(--st-hairline)] ${className}`.trim()}>
       <button
         type="button"
         aria-expanded={isOpen}
         aria-controls={contentId}
         onClick={toggle}
-        className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-white/[0.04] transition cursor-pointer"
+        className="st-focus flex min-h-[60px] w-full cursor-pointer items-center justify-between gap-3 rounded-xl px-2 py-2.5 text-left"
       >
         <div className="min-w-0">
-          <p className="text-[15px] font-semibold text-[var(--sn-text-primary)] truncate">
-            {title}
-          </p>
+          <p className="truncate text-[15px] font-medium">{title}</p>
           {summary ? (
             <p className="text-[13px] text-studio-muted truncate mt-0.5">
               {summary}
@@ -1723,14 +1464,20 @@ export function Disclosure({
           }`}
         />
       </button>
-      {isOpen ? (
-        <div
-          id={contentId}
-          className="border-t border-[var(--sn-border-subtle)] p-4 space-y-3"
-        >
-          {children}
-        </div>
-      ) : null}
+      <AnimatePresence initial={false}>
+        {isOpen ? (
+          <motion.div
+            id={contentId}
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={SPRING.soft}
+            className="overflow-hidden"
+          >
+            <div className="space-y-3 px-2 pb-5 pt-1">{children}</div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 }
@@ -1815,89 +1562,6 @@ export function Switch({
   );
 }
 
-export interface SelectOption {
-  value: string;
-  label: string;
-  disabled?: boolean;
-}
-
-export interface SelectProps extends Omit<
-  SelectHTMLAttributes<HTMLSelectElement>,
-  'children'
-> {
-  label?: string;
-  hint?: string;
-  error?: string;
-  rightSlot?: ReactNode;
-  options?: readonly SelectOption[];
-  children?: ReactNode;
-}
-
-export function Select({
-  label,
-  hint,
-  error,
-  rightSlot,
-  options,
-  children,
-  id: providedId,
-  className = '',
-  ...rest
-}: SelectProps) {
-  const autoId = useId();
-  const selectId = providedId ?? autoId;
-  const hintId = hint ? `${selectId}-hint` : undefined;
-  const errorId = error ? `${selectId}-error` : undefined;
-  const describedBy = [errorId, hintId].filter(Boolean).join(' ') || undefined;
-
-  return (
-    <div className="space-y-1.5 w-full">
-      {label || rightSlot ? (
-        <div className="flex items-center justify-between gap-2">
-          {label ? (
-            <label
-              htmlFor={selectId}
-              className="text-xs font-semibold text-studio-muted tracking-wide"
-            >
-              {label}
-            </label>
-          ) : (
-            <span />
-          )}
-          {rightSlot}
-        </div>
-      ) : null}
-      <select
-        id={selectId}
-        aria-invalid={error ? 'true' : undefined}
-        aria-describedby={describedBy}
-        className={`sn-input w-full ${
-          error ? 'border-[var(--sn-danger)]' : ''
-        } ${className}`.trim()}
-        {...rest}
-      >
-        {options
-          ? options.map((opt) => (
-              <option key={opt.value} value={opt.value} disabled={opt.disabled}>
-                {opt.label}
-              </option>
-            ))
-          : children}
-      </select>
-      {error ? (
-        <p id={errorId} role="alert" className="text-xs sn-text-danger">
-          {error}
-        </p>
-      ) : null}
-      {hint && !error ? (
-        <p id={hintId} className="text-xs text-studio-muted">
-          {hint}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
 export interface SegmentedControlOption<T extends string = string> {
   value: T;
   label: string;
@@ -1941,23 +1605,22 @@ export function SegmentedControl<T extends string>({
     }
   };
 
+  const indicatorId = useId();
   const sizeClass =
-    size === 'sm'
-      ? 'min-h-9 px-3 py-1.5 text-xs'
-      : 'min-h-10 px-3.5 py-2 text-[13px]';
+    size === 'sm' ? 'min-h-9 px-3.5 text-[13px]' : 'min-h-10 px-4 text-[14px]';
 
   return (
     <div
       role="radiogroup"
       aria-label={ariaLabel}
-      className={`inline-flex items-center gap-1 rounded-xl p-1 bg-[var(--sn-bg-interactive)] border border-[var(--sn-border-subtle)] ${
+      className={`inline-flex items-center rounded-full bg-[var(--st-fill)] p-1 ${
         fullWidth ? 'w-full' : ''
       } ${className}`.trim()}
     >
       {options.map((opt, idx) => {
         const selected = opt.value === value;
         return (
-          <button
+          <motion.button
             key={opt.value}
             type="button"
             role="radio"
@@ -1969,131 +1632,34 @@ export function SegmentedControl<T extends string>({
             onKeyDown={(e) => {
               handleKeyDown(e, idx);
             }}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-[10px] transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-focus-ring)] disabled:opacity-45 disabled:cursor-not-allowed ${sizeClass} ${
-              fullWidth ? 'flex-1' : ''
-            } ${
-              selected
-                ? 'bg-[var(--sn-bg-elevated)] text-[var(--sn-text-primary)] font-semibold shadow-sm border border-[var(--sn-border-strong)]'
-                : 'text-studio-muted hover:text-[var(--sn-text-primary)] border border-transparent'
+            whileTap={{ scale: 0.95 }}
+            transition={SPRING.snappy}
+            className={`st-focus relative inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full font-semibold disabled:cursor-not-allowed disabled:opacity-45 ${sizeClass} ${
+              fullWidth ? 'min-w-0 flex-1' : ''
             }`}
+            style={{
+              color: selected ? 'var(--st-bg)' : 'var(--st-text-2)',
+              transition: 'color 200ms ease',
+            }}
           >
-            {opt.icon}
-            <span className="truncate">{opt.label}</span>
+            {selected ? (
+              <motion.span
+                layoutId={indicatorId}
+                transition={SPRING.snappy}
+                aria-hidden="true"
+                className="absolute inset-0 rounded-full bg-[var(--st-text)]"
+              />
+            ) : null}
+            {opt.icon ? <span className="relative">{opt.icon}</span> : null}
+            <span className="relative truncate">{opt.label}</span>
             {opt.badge !== undefined ? (
-              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-[var(--sn-bg-interactive)] text-studio-muted">
+              <span className="st-tabular relative text-[11px] opacity-60">
                 {opt.badge}
               </span>
             ) : null}
-          </button>
+          </motion.button>
         );
       })}
-    </div>
-  );
-}
-
-export function SettingsGroup({
-  title,
-  description,
-  children,
-  className = '',
-}: {
-  title?: string;
-  description?: string;
-  children: ReactNode;
-  className?: string;
-}) {
-  return (
-    <section className={`space-y-1.5 ${className}`.trim()}>
-      {title ? (
-        <h3 className="px-1 text-[13px] font-semibold text-[var(--sn-text-secondary)]">
-          {title}
-        </h3>
-      ) : null}
-      <div className="sn-settings-group divide-y divide-[var(--sn-border-subtle)]">
-        {children}
-      </div>
-      {description ? (
-        <p className="px-2 text-xs text-studio-muted leading-relaxed">
-          {description}
-        </p>
-      ) : null}
-    </section>
-  );
-}
-
-export function SettingsRow({
-  label,
-  description,
-  icon,
-  trailing,
-  onClick,
-  disabled = false,
-  tone = 'default',
-  className = '',
-}: {
-  label: string;
-  description?: string;
-  icon?: ReactNode;
-  trailing?: ReactNode;
-  onClick?: () => void;
-  disabled?: boolean;
-  tone?: 'default' | 'danger';
-  className?: string;
-}) {
-  const labelColorClass =
-    tone === 'danger' ? 'sn-text-danger' : 'text-[var(--sn-text-primary)]';
-
-  const content = (
-    <>
-      <div className="flex items-center gap-3 min-w-0 flex-1">
-        {icon ? (
-          <span
-            aria-hidden="true"
-            className={`shrink-0 flex items-center justify-center w-8 h-8 rounded-lg bg-[var(--sn-bg-interactive)] ${
-              tone === 'danger' ? 'sn-text-danger' : 'text-studio-muted'
-            }`}
-          >
-            {icon}
-          </span>
-        ) : null}
-        <div className="min-w-0 flex-1">
-          <div className={`text-sm font-medium truncate ${labelColorClass}`}>
-            {label}
-          </div>
-          {description ? (
-            <div className="text-xs text-studio-muted leading-snug line-clamp-2">
-              {description}
-            </div>
-          ) : null}
-        </div>
-      </div>
-      <div className="shrink-0 flex items-center gap-2">
-        {trailing}
-        {onClick && trailing === undefined ? (
-          <ChevronRightIcon className="w-4 h-4 text-studio-muted shrink-0" />
-        ) : null}
-      </div>
-    </>
-  );
-
-  if (onClick) {
-    return (
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={onClick}
-        className={`sn-settings-row w-full text-left flex items-center justify-between gap-3 transition-colors hover:bg-[var(--sn-bg-interactive)] disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--sn-focus-ring)] ${className}`.trim()}
-      >
-        {content}
-      </button>
-    );
-  }
-
-  return (
-    <div
-      className={`sn-settings-row flex items-center justify-between gap-3 ${className}`.trim()}
-    >
-      {content}
     </div>
   );
 }

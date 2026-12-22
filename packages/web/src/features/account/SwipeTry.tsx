@@ -136,16 +136,16 @@ export function SwipeTry() {
           label="Nach rechts wischen"
           options={SWIPE_ACTIONS}
           value={actions.right}
-          onChange={(event) => {
-            choose('right', event.target.value as TrackSwipeAction);
+          onChange={(next) => {
+            choose('right', next);
           }}
         />
         <Select
           label="Nach links wischen"
           options={SWIPE_ACTIONS}
           value={actions.left}
-          onChange={(event) => {
-            choose('left', event.target.value as TrackSwipeAction);
+          onChange={(next) => {
+            choose('left', next);
           }}
         />
       </div>

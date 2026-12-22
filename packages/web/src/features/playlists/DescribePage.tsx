@@ -1,3 +1,4 @@
+import { SheetAction } from '../../design-system/Sheet.js';
 import type { Album, GenerateAiPlaylistResponse } from '@sonora/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'motion/react';
@@ -17,7 +18,6 @@ import type { PlaylistRoute } from './playlist-routes.js';
 import {
   LabeledSlider,
   SaveTracksSheet,
-  SheetAction,
   ToolHeading,
 } from './PlaylistParts.js';
 import { ResultSection } from './ResultSection.js';

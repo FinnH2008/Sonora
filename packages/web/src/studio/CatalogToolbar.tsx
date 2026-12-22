@@ -1,3 +1,4 @@
+import { ChoiceSheet } from '../design-system/Sheet.js';
 import { AnimatePresence, motion } from 'motion/react';
 import { type ReactNode, useId, useState } from 'react';
 import { CloseIcon, FilterIcon } from '../components/StudioIcons.js';
@@ -39,6 +40,7 @@ export function CatalogToolbar<S extends string>({
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const [sortOpen, setSortOpen] = useState(false);
   const panelId = useId();
   const activeSort = sortOptions.find((option) => option.id === sortValue);
 
@@ -74,31 +76,37 @@ export function CatalogToolbar<S extends string>({
           ) : null}
         </div>
 
-        {/* Das native Auswahlfeld liegt unsichtbar über dem Knopf */}
-        <div className="relative flex h-12 w-12 shrink-0 items-center justify-center gap-2 rounded-full bg-[var(--st-fill)] focus-within:outline-2 focus-within:outline-[var(--st-accent)] sm:w-auto sm:px-4">
+        <motion.button
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded={sortOpen}
+          aria-label={`${sortLabel}: ${activeSort?.label ?? ''}`}
+          title={activeSort?.label}
+          onClick={() => {
+            setSortOpen(true);
+          }}
+          whileTap={{ scale: 0.92 }}
+          transition={SPRING.bouncy}
+          className="st-focus flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full bg-[var(--st-fill)] sm:w-auto sm:px-4"
+        >
           <SortIcon size={20} />
           <span className="hidden text-[14px] font-medium sm:inline">
             {activeSort?.label}
           </span>
-          <select
-            aria-label={sortLabel}
-            title={activeSort?.label}
-            value={sortValue}
-            onChange={(event) => {
-              const next = sortOptions.find(
-                (option) => option.id === event.target.value,
-              );
-              if (next) onSortChange(next.id);
-            }}
-            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-          >
-            {sortOptions.map((option) => (
-              <option key={option.id} value={option.id}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </div>
+        </motion.button>
+        <ChoiceSheet
+          open={sortOpen}
+          onClose={() => {
+            setSortOpen(false);
+          }}
+          title={sortLabel}
+          value={sortValue}
+          options={sortOptions.map((option) => ({
+            value: option.id,
+            label: option.label,
+          }))}
+          onChange={onSortChange}
+        />
 
         <motion.button
           type="button"

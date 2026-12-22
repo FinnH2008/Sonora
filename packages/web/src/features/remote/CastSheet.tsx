@@ -1,3 +1,4 @@
+import { SheetAction } from '../../design-system/Sheet.js';
 import './remote.css';
 import type { UpnpRendererDevice } from '@sonora/core';
 import { AnimatePresence, motion } from 'motion/react';
@@ -251,26 +252,21 @@ function CastPanel({
 export function CastMenuItem({
   trackIds,
   label,
-  className,
   onOpened,
 }: {
   trackIds: string[];
   label: string;
-  className: string;
   onOpened: () => void;
 }) {
   const { openCastDrawer } = useUpnpCast();
   return (
-    <button
-      type="button"
+    <SheetAction
+      icon={<AirPlayAudioIcon className="h-5 w-5" />}
+      label="Auf Lautsprecher spielen"
       onClick={() => {
         onOpened();
         openCastDrawer({ kind: 'queue', trackIds, startIndex: 0, label });
       }}
-      className={className}
-    >
-      <AirPlayAudioIcon className="sn-text-secondary h-4 w-4" />
-      Auf Lautsprecher spielen
-    </button>
+    />
   );
 }

@@ -424,8 +424,8 @@ export function MetadataEditorModal({
               <Select
                 label="Veröffentlichungstyp"
                 value={albumReleaseType}
-                onChange={(e) => {
-                  setAlbumReleaseType(e.target.value as AlbumReleaseType);
+                onChange={(next: AlbumReleaseType) => {
+                  setAlbumReleaseType(next);
                   setLockedFields((prev) => new Set(prev).add('releaseType'));
                 }}
                 rightSlot={renderLockButton(
