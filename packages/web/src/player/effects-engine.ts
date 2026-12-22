@@ -8,6 +8,7 @@ import {
   TEN_BAND_EQ_FREQUENCIES,
   type TenBandEqState,
 } from '@sonora/core';
+import { SoftSwap } from './soft-swap.js';
 
 export {
   BUILT_IN_TEN_BAND_EQ_PRESETS,
@@ -105,6 +106,8 @@ export interface PlatformAudioCapabilities {
 }
 
 export const RAMP_TIME_CONSTANT_SEC = 0.018; // ~50ms 95% settle time, click-free
+/** Ein neuer Hallraum füllt sich erst, deshalb blendet er langsamer ein. */
+const REVERB_SWAP_TIME_CONSTANT_SEC = 0.04;
 
 /**
  * Detects browser/OS capabilities based on the iOS PWA & preservesPitch technical spike.
@@ -930,14 +933,13 @@ export function generateImpulseResponseSamples(params: {
   const right = new Float32Array(length);
 
   // Deterministic PRNG (Mulberry32) so tests and IR caches are reproducible
-  let seedL = 0x6d2b79f5;
-  let seedR = 0x9e3779b9;
-  const nextRand = (s: number): [number, number] => {
-    let t = (s + 0x6d2b79f5) | 0;
+  const seedL = 0x6d2b79f5;
+  const seedR = 0x9e3779b9;
+  const randomAt = (seed: number): number => {
+    let t = (seed + 0x6d2b79f5) | 0;
     t = Math.imul(t ^ (t >>> 15), t | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    const val = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    return [val * 2 - 1, (s + 1) | 0];
+    return (((t ^ (t >>> 14)) >>> 0) / 4294967296) * 2 - 1;
   };
 
   // Early reflections (stereo staggered taps)
@@ -959,17 +961,14 @@ export function generateImpulseResponseSamples(params: {
   let lpR = 0;
 
   const tailLength = Math.max(1, length - preDelaySamples);
+  // -60 dB (RT60) exponential decay envelope
+  const envStep = Math.exp(-6.9078 / tailLength);
+  let env = 1;
   for (let i = preDelaySamples; i < length; i += 1) {
-    const tNorm = (i - preDelaySamples) / tailLength;
-    // -60 dB (RT60) exponential decay envelope
-    const env = Math.exp(-6.9078 * tNorm);
-    const [rL, nextSeedL] = nextRand(seedL);
-    const [rR, nextSeedR] = nextRand(seedR);
-    seedL = nextSeedL;
-    seedR = nextSeedR;
-
-    lpL += alpha * (rL - lpL);
-    lpR += alpha * (rR - lpR);
+    const step = i - preDelaySamples;
+    if (step > 0) env *= envStep;
+    lpL += alpha * (randomAt((seedL + step) | 0) - lpL);
+    lpR += alpha * (randomAt((seedR + step) | 0) - lpR);
 
     left[i] = (left[i] ?? 0) + lpL * env * 0.35;
     right[i] = (right[i] ?? 0) + lpR * env * 0.35;
@@ -985,8 +984,8 @@ export function generateImpulseResponseSamples(params: {
   const rms = Math.sqrt(sumSq / Math.max(1, length));
   const normScale = rms > 0 ? Math.min(1.5, 0.085 / rms) : 1;
   for (let i = 0; i < length; i += 1) {
-    left[i] = clampNumberToRange((left[i] ?? 0) * normScale, -0.98, 0.98, 0);
-    right[i] = clampNumberToRange((right[i] ?? 0) * normScale, -0.98, 0.98, 0);
+    left[i] = Math.max(-0.98, Math.min(0.98, (left[i] ?? 0) * normScale));
+    right[i] = Math.max(-0.98, Math.min(0.98, (right[i] ?? 0) * normScale));
   }
 
   return { left, right };
@@ -1033,72 +1032,36 @@ export function generateVinylCrackleSamples(params: {
   return out;
 }
 
+/** Typischer Musikpegel, bei dem die Verzerrung gleich laut bleibt wie das Original. */
+const SATURATION_REFERENCE_LEVEL = 0.2;
+
 /**
- * Generates a soft-saturation WaveShaper curve (`tanh` transfer function).
+ * Weiche Sättigung (`tanh`). Ohne Ausgleich hebt sie leise Stellen kräftig an,
+ * der Filter klänge dann vor allem lauter.
  */
+export function createSaturator(drive: number): (sample: number) => number {
+  const safeDrive = clampNumberToRange(drive, 0, 1, 0);
+  const k = 1 + safeDrive * 14;
+  const level =
+    SATURATION_REFERENCE_LEVEL / Math.tanh(k * SATURATION_REFERENCE_LEVEL);
+  return (sample) => Math.tanh(k * sample) * level;
+}
+
+/** Kennlinie der Sättigung für einen `WaveShaperNode`. */
 export function generateSaturationCurve(
   drive: number,
   numSamples = 2048,
-): Float32Array {
-  const safeDrive = clampNumberToRange(drive, 0, 1, 0);
+): Float32Array<ArrayBuffer> {
+  const saturate = createSaturator(drive);
   const curve = new Float32Array(numSamples);
-  const k = 1 + safeDrive * 14;
-  const norm = Math.tanh(k);
-
   for (let i = 0; i < numSamples; i += 1) {
-    const x = (i * 2) / (numSamples - 1) - 1;
-    curve[i] = norm > 0 ? Math.tanh(k * x) / norm : x;
+    curve[i] = saturate((i * 2) / (numSamples - 1) - 1);
   }
   return curve;
 }
 
-/**
- * Self-contained AudioWorkletProcessor code for Lo-Fi bit-crush & sample-rate decimation.
- */
-export const LOFI_BITCRUSHER_WORKLET_CODE = `
-class SonoraBitcrusherProcessor extends AudioWorkletProcessor {
-  static get parameterDescriptors() {
-    return [
-      { name: 'bitDepth', defaultValue: 16, minValue: 6, maxValue: 16, automationRate: 'k-rate' },
-      { name: 'downsampleFactor', defaultValue: 1, minValue: 1, maxValue: 16, automationRate: 'k-rate' },
-      { name: 'mix', defaultValue: 0, minValue: 0, maxValue: 1, automationRate: 'k-rate' }
-    ];
-  }
-  constructor() {
-    super();
-    this._phase = 0;
-    this._heldSamples = [0, 0];
-  }
-  process(inputs, outputs, parameters) {
-    const input = inputs[0];
-    const output = outputs[0];
-    if (!input || !output || input.length === 0) return true;
-    const bitDepth = Math.max(6, Math.min(16, parameters.bitDepth[0] ?? 16));
-    const factor = Math.max(1, Math.round(parameters.downsampleFactor[0] ?? 1));
-    const mix = Math.max(0, Math.min(1, parameters.mix[0] ?? 0));
-    const step = Math.pow(0.5, bitDepth);
-    const frameCount = output[0].length;
-    for (let i = 0; i < frameCount; i++) {
-      this._phase++;
-      const shouldSample = this._phase >= factor;
-      if (shouldSample) {
-        this._phase = 0;
-      }
-      for (let ch = 0; ch < output.length; ch++) {
-        const inChan = input[Math.min(ch, input.length - 1)];
-        const dry = inChan ? inChan[i] : 0;
-        if (shouldSample) {
-          this._heldSamples[ch] = step * Math.floor(dry / step + 0.5);
-        }
-        const wet = this._heldSamples[ch] ?? dry;
-        output[ch][i] = dry * (1 - mix) + wet * mix;
-      }
-    }
-    return true;
-  }
-}
-registerProcessor('sonora-bitcrusher-processor', SonoraBitcrusherProcessor);
-`;
+/** Als Datei ausgeliefert: Die Sicherheitsregel (CSP) erlaubt keine Skripte aus Blobs. */
+const BITCRUSHER_WORKLET_URL = '/worklets/bitcrusher.js';
 
 /**
  * Sets playbackRate and preservesPitch across Safari/WebKit, Firefox, and Chromium.
@@ -1115,14 +1078,17 @@ export function applyMediaElementSpeedAndPitch(
   };
 
   try {
-    if ('preservesPitch' in elWithVendors) {
-      elWithVendors.preservesPitch = preservesPitch;
-    }
-    if ('webkitPreservesPitch' in elWithVendors) {
-      elWithVendors.webkitPreservesPitch = preservesPitch;
-    }
-    if ('mozPreservesPitch' in elWithVendors) {
-      elWithVendors.mozPreservesPitch = preservesPitch;
+    // Bei Originaltempo ist der Schalter ohne Wirkung, das Umlegen aber hörbar.
+    if (Math.abs(clampedRate - 1) > 0.001) {
+      for (const key of [
+        'preservesPitch',
+        'webkitPreservesPitch',
+        'mozPreservesPitch',
+      ] as const) {
+        if (key in elWithVendors && elWithVendors[key] !== preservesPitch) {
+          elWithVendors[key] = preservesPitch;
+        }
+      }
     }
     if (Math.abs(element.playbackRate - clampedRate) > 0.001) {
       element.playbackRate = clampedRate;
@@ -1198,9 +1164,8 @@ export function processPcmBufferWithGraphSpec(params: {
   let heldL = 0;
   let heldR = 0;
 
-  // Saturation k
-  const satK = spec.saturationDrive > 0 ? 1 + spec.saturationDrive * 12 : 0;
-  const satNorm = satK > 0 ? Math.tanh(satK) : 1;
+  const saturate =
+    spec.saturationDrive > 0 ? createSaturator(spec.saturationDrive) : null;
 
   // Bass anchor state for Karaoke-lite
   const bassRc = 1 / (2 * Math.PI * spec.bassAnchorHz);
@@ -1276,9 +1241,9 @@ export function processPcmBufferWithGraphSpec(params: {
       }
 
       // Soft Saturation
-      if (satK > 0) {
-        sL = Math.tanh(satK * sL) / satNorm;
-        sR = Math.tanh(satK * sR) / satNorm;
+      if (saturate) {
+        sL = saturate(sL);
+        sR = saturate(sR);
       }
 
       // Mono / Karaoke-lite Center Vocal Reduction
@@ -1438,7 +1403,9 @@ export class WebAudioEffectsController {
   private highShelfFilter: BiquadFilterNode | null = null;
   private filterLfo: OscillatorNode | null = null;
   private filterLfoGain: GainNode | null = null;
-  private waveShaper: WaveShaperNode | null = null;
+  private saturation: SoftSwap<WaveShaperNode> | null = null;
+  private saturationInput: GainNode | null = null;
+  private saturationDrive = 0;
   private modDelayNode: DelayNode | null = null;
   private modDryGain: GainNode | null = null;
   private modWetGain: GainNode | null = null;
@@ -1452,7 +1419,7 @@ export class WebAudioEffectsController {
   private panLfo: OscillatorNode | null = null;
   private panLfoGain: GainNode | null = null;
   private preDelayNode: DelayNode | null = null;
-  private convolverNode: ConvolverNode | null = null;
+  private reverbRoom: SoftSwap<ConvolverNode> | null = null;
   private reverbDryGain: GainNode | null = null;
   private reverbWetGain: GainNode | null = null;
   private compressorNode: DynamicsCompressorNode | null = null;
@@ -1465,6 +1432,7 @@ export class WebAudioEffectsController {
   private analyserNode: AnalyserNode | null = null;
   private analyserBins: Uint8Array<ArrayBuffer> | null = null;
 
+  private isPlaying = false;
   private lastIrSignature = '';
   private workletLoaded = false;
   private idleSuspendTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1567,8 +1535,20 @@ export class WebAudioEffectsController {
     highShelfFilter.frequency.value = 6500;
     highShelfFilter.gain.value = 0;
 
-    const waveShaper = ctx.createWaveShaper();
-    waveShaper.oversample = '2x';
+    const saturationInput = ctx.createGain();
+    const saturationOutput = ctx.createGain();
+    const makeShaper = (): WaveShaperNode => {
+      const shaper = ctx.createWaveShaper();
+      shaper.oversample = '2x';
+      return shaper;
+    };
+    const saturation = new SoftSwap(
+      ctx,
+      [makeShaper(), makeShaper()],
+      saturationInput,
+      saturationOutput,
+      RAMP_TIME_CONSTANT_SEC,
+    );
 
     // Modulation delay (Lo-Fi wow/flutter & Vaporwave chorus)
     const modDelayNode = ctx.createDelay(0.1);
@@ -1602,7 +1582,6 @@ export class WebAudioEffectsController {
     // Convolution reverb branch
     const preDelayNode = ctx.createDelay(0.2);
     preDelayNode.delayTime.value = 0.012;
-    const convolverNode = ctx.createConvolver();
     const reverbDryGain = ctx.createGain();
     reverbDryGain.gain.value = 1;
     const reverbWetGain = ctx.createGain();
@@ -1684,10 +1663,10 @@ export class WebAudioEffectsController {
     highpassFilter.connect(lowShelfFilter);
     lowShelfFilter.connect(lowpassFilter);
     lowpassFilter.connect(highShelfFilter);
-    highShelfFilter.connect(waveShaper);
+    highShelfFilter.connect(saturationInput);
 
-    waveShaper.connect(modDryGain);
-    waveShaper.connect(modDelayNode);
+    saturationOutput.connect(modDryGain);
+    saturationOutput.connect(modDelayNode);
     modDelayNode.connect(modWetGain);
     modDryGain.connect(modMerge);
     modWetGain.connect(modMerge);
@@ -1769,8 +1748,16 @@ export class WebAudioEffectsController {
 
     spatialPanner.connect(reverbDryGain);
     spatialPanner.connect(preDelayNode);
-    preDelayNode.connect(convolverNode);
-    convolverNode.connect(reverbWetGain);
+    const reverbRoom = new SoftSwap(
+      ctx,
+      [ctx.createConvolver(), ctx.createConvolver()],
+      preDelayNode,
+      reverbWetGain,
+      REVERB_SWAP_TIME_CONSTANT_SEC,
+      (convolver) => {
+        convolver.buffer = null;
+      },
+    );
     reverbDryGain.connect(reverbMerge);
     reverbWetGain.connect(reverbMerge);
 
@@ -1804,7 +1791,8 @@ export class WebAudioEffectsController {
     this.highShelfFilter = highShelfFilter;
     this.filterLfo = filterLfo;
     this.filterLfoGain = filterLfoGain;
-    this.waveShaper = waveShaper;
+    this.saturation = saturation;
+    this.saturationInput = saturationInput;
     this.modDelayNode = modDelayNode;
     this.modDryGain = modDryGain;
     this.modWetGain = modWetGain;
@@ -1814,7 +1802,7 @@ export class WebAudioEffectsController {
     this.panLfo = panLfo;
     this.panLfoGain = panLfoGain;
     this.preDelayNode = preDelayNode;
-    this.convolverNode = convolverNode;
+    this.reverbRoom = reverbRoom;
     this.reverbDryGain = reverbDryGain;
     this.reverbWetGain = reverbWetGain;
     this.compressorNode = compressorNode;
@@ -1831,27 +1819,17 @@ export class WebAudioEffectsController {
   private async initBitcrusherWorkletIfSupported(
     ctx: AudioContext,
   ): Promise<void> {
-    if (
-      this.workletLoaded ||
-      !('audioWorklet' in ctx) ||
-      typeof Blob === 'undefined' ||
-      typeof URL === 'undefined'
-    ) {
+    if (this.workletLoaded || !('audioWorklet' in ctx)) {
       return;
     }
     try {
-      const blob = new Blob([LOFI_BITCRUSHER_WORKLET_CODE], {
-        type: 'application/javascript',
-      });
-      const url = URL.createObjectURL(blob);
-      await ctx.audioWorklet.addModule(url);
-      URL.revokeObjectURL(url);
+      await ctx.audioWorklet.addModule(BITCRUSHER_WORKLET_URL);
       this.workletLoaded = true;
-      if (this.highShelfFilter && this.waveShaper) {
+      if (this.highShelfFilter && this.saturationInput) {
         const node = new AudioWorkletNode(ctx, 'sonora-bitcrusher-processor');
         this.highShelfFilter.disconnect();
         this.highShelfFilter.connect(node);
-        node.connect(this.waveShaper);
+        node.connect(this.saturationInput);
         this.bitcrusherWorklet = node;
         const spec = this.currentSpec;
         if (spec) {
@@ -2014,6 +1992,17 @@ export class WebAudioEffectsController {
     }
   }
 
+  /** Hält das Plattenknistern an, solange die Musik pausiert. */
+  public setPlaying(isPlaying: boolean): void {
+    this.isPlaying = isPlaying;
+    if (!this.ctx || !this.crackleGain) return;
+    this.crackleGain.gain.setTargetAtTime(
+      isPlaying ? (this.currentSpec?.crackleLevel ?? 0) : 0,
+      this.ctx.currentTime,
+      RAMP_TIME_CONSTANT_SEC,
+    );
+  }
+
   public hasInitializedGraph(): boolean {
     return this.ctx !== null;
   }
@@ -2115,12 +2104,13 @@ export class WebAudioEffectsController {
       this.highShelfFilter.gain.setTargetAtTime(spec.highShelfGainDb, now, tc);
     }
 
-    if (this.waveShaper) {
-      const curve =
-        spec.saturationDrive > 0.01
-          ? generateSaturationCurve(spec.saturationDrive, 1024)
-          : null;
-      this.waveShaper.curve = curve as Float32Array<ArrayBuffer> | null;
+    const drive = spec.saturationDrive > 0.01 ? spec.saturationDrive : 0;
+    if (this.saturation && drive !== this.saturationDrive) {
+      this.saturationDrive = drive;
+      const curve = drive > 0 ? generateSaturationCurve(drive, 1024) : null;
+      this.saturation.swap((shaper) => {
+        shaper.curve = curve;
+      });
     }
 
     if (this.bitcrusherWorklet) {
@@ -2187,7 +2177,7 @@ export class WebAudioEffectsController {
 
     // Update procedural impulse response when reverb parameters change
     if (
-      this.convolverNode &&
+      this.reverbRoom &&
       this.reverbDryGain &&
       this.reverbWetGain &&
       this.preDelayNode
@@ -2201,20 +2191,22 @@ export class WebAudioEffectsController {
         const irSig = `${String(Math.round(spec.reverbDecaySec * 10))}-${String(Math.round(spec.reverbDampingHz / 100))}-${String(Math.round(spec.reverbPreDelayMs))}`;
         if (irSig !== this.lastIrSignature) {
           this.lastIrSignature = irSig;
-          const samples = generateImpulseResponseSamples({
-            sampleRateHz: ctx.sampleRate,
-            decaySec: spec.reverbDecaySec,
-            dampingHz: spec.reverbDampingHz,
-            preDelayMs: spec.reverbPreDelayMs,
+          this.reverbRoom.swap((convolver) => {
+            const samples = generateImpulseResponseSamples({
+              sampleRateHz: ctx.sampleRate,
+              decaySec: spec.reverbDecaySec,
+              dampingHz: spec.reverbDampingHz,
+              preDelayMs: spec.reverbPreDelayMs,
+            });
+            const irBuffer = ctx.createBuffer(
+              2,
+              samples.left.length,
+              ctx.sampleRate,
+            );
+            irBuffer.getChannelData(0).set(samples.left);
+            irBuffer.getChannelData(1).set(samples.right);
+            convolver.buffer = irBuffer;
           });
-          const irBuffer = ctx.createBuffer(
-            2,
-            samples.left.length,
-            ctx.sampleRate,
-          );
-          irBuffer.getChannelData(0).set(samples.left);
-          irBuffer.getChannelData(1).set(samples.right);
-          this.convolverNode.buffer = irBuffer;
         }
       }
       // Equal-power wet/dry curve prevents loudness dips
@@ -2225,7 +2217,11 @@ export class WebAudioEffectsController {
     }
 
     if (this.crackleGain) {
-      this.crackleGain.gain.setTargetAtTime(spec.crackleLevel, now, tc);
+      this.crackleGain.gain.setTargetAtTime(
+        this.isPlaying ? spec.crackleLevel : 0,
+        now,
+        tc,
+      );
     }
 
     if (this.compressorNode) {

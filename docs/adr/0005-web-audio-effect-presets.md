@@ -16,7 +16,8 @@ Users want real-time studio and aesthetic audio effects (**Slowed + Reverb**, **
 2. **Procedural Impulse Responses & Lo-Fi `AudioWorklet` (Zero External Assets)**:
    - Convolution reverb (`ConvolverNode` for Slowed + Reverb, 8D Audio, Underwater, and Concert Hall / Cathedral) uses deterministically generated stereo impulse responses (`generateImpulseResponseSamples`) combining staggered early reflections with exponentially decaying damped noise (`dampingHz`).
    - Lo-Fi vinyl crackle (`generateVinylCrackleSamples`) and soft saturation (`WaveShaperNode` `tanh` curve) are generated procedurally in memory.
-   - Bit-crush (`6–16 bit`) and sample-rate decimation (`1–12x`) run in a dedicated `AudioWorkletProcessor` (`sonora-bitcrusher-processor`) with graceful fallback when `AudioWorklet` is unavailable.
+   - Bit-crush (`6–16 bit`) and sample-rate decimation (`1–12x`) run in a dedicated `AudioWorkletProcessor` (`sonora-bitcrusher-processor`, served as `/worklets/bitcrusher.js` because the CSP blocks scripts from blobs) with graceful fallback when `AudioWorklet` is unavailable (it needs HTTPS or localhost).
+   - Saturation curves and impulse responses are swapped through `SoftSwap`: each node exists twice, the silent one is refilled and cross-faded in, so switching and dragging stay click-free. Saturation is level-compensated (`createSaturator`).
 
 3. **Click-Free Transitions, ReplayGain Integration & Brickwall Limiter**:
    - All node parameter updates, intensity adjustments (`0–100%`), and A/B bypass toggles use exponential target ramping (`AudioParam.setTargetAtTime` with $\tau = 18\text{ ms}$) to eliminate clicks and pops.

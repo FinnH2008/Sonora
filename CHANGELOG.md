@@ -16,6 +16,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **Klangfilter (`@sonora/web`, `@sonora/core`)**: Umschalten und Ziehen an den Reglern knackt nicht mehr. Lo-Fi und Radio waren 8 bis 10 dB lauter als das Original und sind jetzt angeglichen. Hallregler bringen die App nicht mehr zum Ruckeln, und das Plattenknistern verstummt in der Pause. Der Bitcrusher von Lo-Fi wurde von der eigenen Sicherheitsregel (CSP) blockiert und läuft jetzt.
+- **KI-Playlists (`docker-compose.yml`, `@sonora/web`)**: Ollama gehört fest zum Stack und lädt sein Modell selbst, ein Extra-Profil ist nicht mehr nötig. Die Wartezeit im Stack beträgt 120 Sekunden, und die App nennt den wirklichen Grund, wenn etwas nicht klappt.
 - **Party mit gelöschten Titeln**: Verschwand ein Titel aus der Mediathek, der in der Party-Schlange stand, galt danach der falsche als laufend und „Entfernen“ traf den Nachbarn. War es der laufende Titel, blieb die Party stehen. Jetzt rückt die Schlange auf und der nächste übernimmt (`@sonora/db`, `@sonora/server`).
 - **Der Server löscht nichts mehr im Musikordner (`@sonora/server`)**: Der alte Aufräumschritt, der beim Start einen Ordner `demo-studio-library` entfernt hat, ist weg.
 - **Fehlermeldungen auf Deutsch (`@sonora/core`, `@sonora/db`, `@sonora/server`)**: Meldungen, die in der App ankommen, sind verständliche deutsche Sätze, auch bei falschen Eingaben.

@@ -199,7 +199,7 @@ export const BUILT_IN_AUDIO_PRESETS: readonly BuiltInAudioPresetCatalogEntry[] =
       description:
         'Band-limited 3–5 kHz response, AudioWorklet bit-crush & decimation, LFO tape wow/flutter, soft WaveShaper saturation, vinyl crackle, and narrowed stereo.',
       preservesPitch: true,
-      makeupGainDb: -1.0,
+      makeupGainDb: 2.5,
       parameterSpecs: [
         {
           key: 'lowpassHz',
@@ -480,7 +480,7 @@ export const BUILT_IN_AUDIO_PRESETS: readonly BuiltInAudioPresetCatalogEntry[] =
       description:
         'Tight voice-band high-pass and low-pass filtering with asymmetrical transistor saturation.',
       preservesPitch: true,
-      makeupGainDb: -1.5,
+      makeupGainDb: 1.2,
       parameterSpecs: [
         {
           key: 'highpassHz',

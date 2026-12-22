@@ -13,6 +13,7 @@ import {
   computeEqFrequencyResponseCurve,
   computeReplayGainLinear,
   detectAudioPlatformCapabilities,
+  createSaturator,
   generateImpulseResponseSamples,
   generateSaturationCurve,
   generateVinylCrackleSamples,
@@ -148,8 +149,12 @@ describe('Web Audio Effect Presets & OfflineAudioContext DSP Engine', () => {
 
     const curve = generateSaturationCurve(0.6, 512);
     expect(curve.length).toBe(512);
-    expect(curve[0]).toBeCloseTo(-1, 3);
-    expect(curve[511]).toBeCloseTo(1, 3);
+    expect(curve[0]).toBeCloseTo(-(curve[511] ?? 0), 5);
+    expect(curve[511]).toBeLessThanOrEqual(1);
+    // Bei normalem Musikpegel bleibt die Lautstärke gleich, egal wie stark verzerrt.
+    for (const drive of [0.1, 0.32, 0.48, 1]) {
+      expect(createSaturator(drive)(0.2)).toBeCloseTo(0.2, 5);
+    }
   });
 
   it('OfflineAudioContext test: verifies Nightcore and Slowed+Reverb duration ratios and preservesPitch=false', async () => {

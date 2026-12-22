@@ -903,6 +903,7 @@ export function PlayerProvider({
   useEffect(() => {
     const controller = effectsControllerRef.current;
     if (!controller) return;
+    controller.setPlaying(isPlaying);
     if (isPlaying) {
       void controller.resumeOnGesture();
     } else {
