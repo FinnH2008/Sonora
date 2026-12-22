@@ -656,13 +656,15 @@ export class JamSessionManager {
         nowMs,
       );
 
-      // Auto-advance only when the current track reaches completion
+      // Advance when the current track is over or was removed from the library
+      const isOver =
+        snapshot.currentTrackDurationMs !== null &&
+        snapshot.currentTrackDurationMs > 0 &&
+        currentPositionMs >= snapshot.currentTrackDurationMs;
       if (
         snapshot.isPlaying &&
         snapshot.currentTrackId !== null &&
-        snapshot.currentTrackDurationMs !== null &&
-        snapshot.currentTrackDurationMs > 0 &&
-        currentPositionMs >= snapshot.currentTrackDurationMs &&
+        (isOver || snapshot.currentTrackIsGone) &&
         this.terminalRevisionBySession.get(sessionId) !== snapshot.revision
       ) {
         const connectedUsers = this.getConnectedUserIds(sessionId);
@@ -675,7 +677,10 @@ export class JamSessionManager {
           this.closeSessionConnections(sessionId, 'session_inactive');
           continue;
         }
-        if (fullSession.currentIndex + 1 < fullSession.queueTrackIds.length) {
+        if (
+          snapshot.currentTrackIsGone ||
+          fullSession.currentIndex + 1 < fullSession.queueTrackIds.length
+        ) {
           const advanced = this.repos.jams.applyControlAction({
             sessionId,
             actorUserId: fullSession.hostUserId,

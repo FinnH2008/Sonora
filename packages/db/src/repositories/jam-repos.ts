@@ -184,6 +184,24 @@ export function createJamRepositories(
     }
   }
 
+  /**
+   * Warteschlange ohne Titel, die inzwischen gelöscht oder ausgeblendet sind.
+   * Der Zeiger rückt entsprechend auf. Ist der laufende Titel selbst weg,
+   * zeigt er auf den nächsten und kann damit hinter dem Ende stehen.
+   */
+  function resolvePlayableQueue(
+    row: JamSessionRow,
+    trackById: ReadonlyMap<string, Track>,
+  ): { trackIds: string[]; currentIndex: number } {
+    const storedIds = parseStringIdsArray(row.queue_track_ids_json);
+    const isPlayable = (trackId: string) => trackById.has(trackId);
+    return {
+      trackIds: storedIds.filter(isPlayable),
+      currentIndex: storedIds.slice(0, row.current_index).filter(isPlayable)
+        .length,
+    };
+  }
+
   function hydrateJamSessionRow(
     row: JamSessionRow,
     options?: {
@@ -193,7 +211,6 @@ export function createJamRepositories(
   ): JamSession {
     const nowMs = options?.nowMs ?? Date.now();
     const connectedSet = options?.connectedUserIds;
-    const queueTrackIds = parseStringIdsArray(row.queue_track_ids_json);
     const invitedUserIds = parseStringIdsArray(row.invited_user_ids_json);
 
     const participantRows = stmtCache
@@ -243,14 +260,15 @@ export function createJamRepositories(
       .all(row.id);
 
     const lookupTrackIds = [
-      ...queueTrackIds,
+      ...parseStringIdsArray(row.queue_track_ids_json),
       ...(row.current_track_id ? [row.current_track_id] : []),
       ...suggestionRows.map((s) => s.track_id),
     ];
     const trackById = catalog.getActiveEnabledTracksByIds(lookupTrackIds);
 
+    const queue = resolvePlayableQueue(row, trackById);
     const queueTracks: Track[] = [];
-    for (const trackId of queueTrackIds) {
+    for (const trackId of queue.trackIds) {
       const fetched = trackById.get(trackId);
       if (fetched) {
         queueTracks.push(fetched);
@@ -303,9 +321,12 @@ export function createJamRepositories(
       status: row.status,
       currentTrackId: row.current_track_id,
       currentTrack,
-      queueTrackIds,
+      queueTrackIds: queue.trackIds,
       queueTracks,
-      currentIndex: row.current_index,
+      currentIndex: Math.min(
+        queue.currentIndex,
+        Math.max(0, queue.trackIds.length - 1),
+      ),
       isPlaying,
       basePositionMs: row.base_position_ms,
       anchorServerTimeMs: row.anchor_server_time_ms,
@@ -345,13 +366,17 @@ export function createJamRepositories(
   }): void {
     const { row, control, nowMs } = params;
     const now = nowIso();
-    let queueIds = parseStringIdsArray(row.queue_track_ids_json);
-    let currentIndex = row.current_index;
+    const tracksById = catalog.getActiveEnabledTracksByIds([
+      ...parseStringIdsArray(row.queue_track_ids_json),
+      ...(row.current_track_id ? [row.current_track_id] : []),
+    ]);
+    const queue = resolvePlayableQueue(row, tracksById);
+    let queueIds = queue.trackIds;
+    let currentIndex = queue.currentIndex;
     let currentTrackId = row.current_track_id;
     let isPlaying = row.is_playing === 1;
-    const currentTrack = currentTrackId
-      ? (findTrackByIdOptional(currentTrackId) ?? null)
-      : null;
+    const currentTrackIsGone =
+      currentTrackId !== null && !tracksById.has(currentTrackId);
 
     let basePositionMs = computeAuthoritativeJamPositionMs(
       {
@@ -359,10 +384,23 @@ export function createJamRepositories(
         basePositionMs: row.base_position_ms,
         anchorServerTimeMs: row.anchor_server_time_ms,
         playbackRate: row.playback_rate,
-        trackDurationMs: currentTrack?.durationMs ?? null,
+        trackDurationMs: currentTrackId
+          ? (tracksById.get(currentTrackId)?.durationMs ?? null)
+          : null,
       },
       nowMs,
     );
+
+    if (currentTrackIsGone) {
+      // Der nächste Titel der Schlange übernimmt, am Ende wird es still.
+      currentTrackId = queueIds[currentIndex] ?? null;
+      currentIndex = Math.min(currentIndex, Math.max(0, queueIds.length - 1));
+      basePositionMs = 0;
+      isPlaying = isPlaying && currentTrackId !== null;
+    }
+    const currentTrack = currentTrackId
+      ? (tracksById.get(currentTrackId) ?? null)
+      : null;
 
     switch (control.action) {
       case 'play': {
@@ -393,7 +431,8 @@ export function createJamRepositories(
         break;
       }
       case 'next': {
-        if (queueIds.length > 0) {
+        // Ein verschwundener Titel hat oben schon Platz gemacht.
+        if (queueIds.length > 0 && !currentTrackIsGone) {
           const nextIdx = Math.min(currentIndex + 1, queueIds.length - 1);
           currentIndex = nextIdx;
           currentTrackId = queueIds[currentIndex] ?? null;
@@ -720,6 +759,8 @@ export function createJamRepositories(
       anchorServerTimeMs: number;
       playbackRate: number;
       currentTrackDurationMs: number | null;
+      /** Der laufende Titel wurde gelöscht oder seine Mediathek ausgeblendet. */
+      currentTrackIsGone: boolean;
       status: JamSessionStatus;
     } | null {
       const row = stmtCache
@@ -736,23 +777,31 @@ export function createJamRepositories(
             playback_rate: number;
             status: JamSessionStatus;
             current_track_duration_ms: number | null;
+            current_track_is_gone: number;
           }
         >(
           `SELECT
              js.id,
              js.revision,
              js.current_track_id,
-             js.current_index,
+             (SELECT COUNT(*)
+              FROM json_each(js.queue_track_ids_json) q
+              JOIN tracks qt ON qt.id = q.value AND qt.deleted_at IS NULL
+              JOIN libraries ql ON ql.id = qt.library_id AND ql.is_enabled = 1
+              WHERE q.key < js.current_index) AS current_index,
              js.is_playing,
              js.base_position_ms,
              js.anchor_server_time_ms,
              js.playback_rate,
              js.status,
-             t.duration_ms AS current_track_duration_ms
+             t.duration_ms AS current_track_duration_ms,
+             (js.current_track_id IS NOT NULL AND t.id IS NULL)
+               AS current_track_is_gone
            FROM jam_sessions js
            LEFT JOIN tracks t
              ON t.id = js.current_track_id
             AND t.deleted_at IS NULL
+            AND t.library_id IN (SELECT id FROM libraries WHERE is_enabled = 1)
            WHERE js.id = ?`,
         )
         .get(sessionId);
@@ -769,6 +818,7 @@ export function createJamRepositories(
         anchorServerTimeMs: row.anchor_server_time_ms,
         playbackRate: row.playback_rate,
         currentTrackDurationMs: row.current_track_duration_ms,
+        currentTrackIsGone: row.current_track_is_gone === 1,
         status: row.status,
       };
     },

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -997,6 +998,75 @@ describe('Prompt 16: Shared Listening Sessions (Jam)', () => {
       expect(wishesOf(mia)).toBe(1);
       expect(wishesOf(jo)).toBe(0);
     } finally {
+      db.close();
+    }
+  });
+
+  it('moves on by itself when the playing track is removed from the library', () => {
+    const db = createDatabase(':memory:');
+    const response = new http.ServerResponse(
+      new http.IncomingMessage(new net.Socket()),
+    );
+    try {
+      runMigrations(db);
+      const repos = createRepositories(db);
+      const library = repos.libraries.createLibrary({
+        name: 'Musik',
+        rootPath: '/srv/musik',
+        isEnabled: true,
+      });
+      const trackIds = ['Eins', 'Zwei'].map(
+        (title) =>
+          repos.catalog.upsertTrack({
+            libraryId: library.id,
+            title,
+            filePath: `/srv/musik/${title}.flac`,
+            fileSizeBytes: 1000,
+            fileMtimeMs: 1,
+            fileHashSha256: title.padEnd(64, '0'),
+            codec: 'flac',
+            container: 'flac',
+            durationMs: 60_000,
+          }).id,
+      );
+      const host = repos.users.createUser({
+        username: 'gastgeber',
+        passwordHash: 'x',
+        roleName: 'user',
+      });
+      const manager = new JamSessionManager({ repos });
+      const jam = manager.createSession({
+        name: 'Party',
+        hostUserId: host.id,
+        initialTrackIds: trackIds,
+        isPlaying: true,
+      });
+      manager.attachSseClient({
+        sessionId: jam.id,
+        userId: host.id,
+        rawResponse: response,
+      });
+
+      const current = () => {
+        const session = manager.getAuthorizedSession(jam.id, host.id);
+        return {
+          title: session.currentTrack?.title ?? null,
+          isPlaying: session.isPlaying,
+        };
+      };
+      manager.emitPeriodicSync();
+      expect(current()).toEqual({ title: 'Eins', isPlaying: true });
+
+      repos.catalog.softDeleteTrack(trackIds[0] ?? '');
+      manager.emitPeriodicSync();
+      expect(current()).toEqual({ title: 'Zwei', isPlaying: true });
+
+      repos.catalog.softDeleteTrack(trackIds[1] ?? '');
+      manager.emitPeriodicSync();
+      expect(current()).toEqual({ title: null, isPlaying: false });
+      manager.shutdown();
+    } finally {
+      response.destroy();
       db.close();
     }
   });

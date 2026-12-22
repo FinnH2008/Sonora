@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **Party mit gelöschten Titeln**: Verschwand ein Titel aus der Mediathek, der in der Party-Schlange stand, galt danach der falsche als laufend und „Entfernen“ traf den Nachbarn. War es der laufende Titel, blieb die Party stehen. Jetzt rückt die Schlange auf und der nächste übernimmt (`@sonora/db`, `@sonora/server`).
 - **Der Server löscht nichts mehr im Musikordner (`@sonora/server`)**: Der alte Aufräumschritt, der beim Start einen Ordner `demo-studio-library` entfernt hat, ist weg.
 - **Fehlermeldungen auf Deutsch (`@sonora/core`, `@sonora/db`, `@sonora/server`)**: Meldungen, die in der App ankommen, sind verständliche deutsche Sätze, auch bei falschen Eingaben.
 - Antwortet ein Radiosender, das Senderverzeichnis, die lokale KI oder ein Lautsprecher nicht, meldet der Server `502` (`UPSTREAM_ERROR`) statt fälschlich `400`. Kaputtes JSON ergibt `400` statt `500`.
