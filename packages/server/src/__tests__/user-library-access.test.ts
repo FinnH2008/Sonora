@@ -409,6 +409,42 @@ describe('@sonora/server per-user library access control', () => {
       expect(aliceFolderARes.statusCode).toBe(200);
       expect(aliceFolderARes.json().selectedLibrary?.id).toBe(libAId);
 
+      const featureRepos = createRepositories(activeDb);
+      for (const trackId of [trackAId, trackBId]) {
+        featureRepos.audioFeatures.upsertFeatures({
+          trackId,
+          fileHashSha256: trackId,
+          status: 'completed',
+          energy: 0.5,
+          embedding: [0.6, 0.8],
+        });
+      }
+      const starsOf = async (cookie: string, query = '') => {
+        const res = await app.inject({
+          method: 'GET',
+          url: `/api/v1/galaxy${query}`,
+          cookies: { [SESSION_COOKIE_NAME]: cookie },
+        });
+        return {
+          status: res.statusCode,
+          ids: ((res.json().stars ?? []) as Array<{ id: string }>)
+            .map((s) => s.id)
+            .sort(),
+        };
+      };
+      expect(await starsOf(adminCookie)).toEqual({
+        status: 200,
+        ids: [trackAId, trackBId].sort(),
+      });
+      expect(await starsOf(aliceCookie)).toEqual({
+        status: 200,
+        ids: [trackAId],
+      });
+      expect(
+        (await starsOf(aliceCookie, `?libraryId=${encodeURIComponent(libBId)}`))
+          .status,
+      ).toBe(403);
+
       const aliceHubsRes = await app.inject({
         method: 'GET',
         url: '/api/v1/discover/hubs',

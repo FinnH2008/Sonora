@@ -1137,6 +1137,20 @@ export function buildOpenApiV1Spec(
           },
         },
       },
+      '/api/v1/galaxy': {
+        get: {
+          operationId: 'getMusicGalaxy',
+          summary:
+            'Get a star map of all analyzed tracks (calm to wild, similar sound close together) with genre regions',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            { name: 'libraryId', in: 'query', schema: { type: 'string' } },
+          ],
+          responses: {
+            '200': { description: 'Star map' },
+          },
+        },
+      },
       '/api/v1/library/ingest-status': {
         get: {
           operationId: 'getPublicIngestStatus',

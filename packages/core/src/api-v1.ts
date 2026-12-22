@@ -1169,6 +1169,40 @@ export const SonicJourneyResponseSchema = z.object({
 });
 export type SonicJourneyResponse = z.infer<typeof SonicJourneyResponseSchema>;
 
+export const GalaxyQuerySchema = z.object({
+  libraryId: z.string().trim().min(1).optional(),
+});
+export type GalaxyQuery = z.infer<typeof GalaxyQuerySchema>;
+
+export const GalaxyStarSchema = z.object({
+  id: z.string().min(1),
+  title: z.string(),
+  artist: z.string().nullable(),
+  hasCover: z.boolean(),
+  /** -1 (calm) to 1 (wild). */
+  x: z.number().min(-1).max(1),
+  y: z.number().min(-1).max(1),
+  energy: z.number().min(0).max(1),
+  valence: z.number().min(0).max(1),
+});
+export type GalaxyStar = z.infer<typeof GalaxyStarSchema>;
+
+export const GalaxyRegionSchema = z.object({
+  name: z.string().min(1),
+  x: z.number().min(-1).max(1),
+  y: z.number().min(-1).max(1),
+  trackCount: z.number().int().positive(),
+});
+export type GalaxyRegion = z.infer<typeof GalaxyRegionSchema>;
+
+export const GalaxyResponseSchema = z.object({
+  stars: z.array(GalaxyStarSchema),
+  regions: z.array(GalaxyRegionSchema),
+  totalTracks: z.number().int().nonnegative(),
+  analyzedTracks: z.number().int().nonnegative(),
+});
+export type GalaxyResponse = z.infer<typeof GalaxyResponseSchema>;
+
 export const DiscoveryMoodHubSchema = z.object({
   id: z.string().min(1),
   label: z.string().min(1),

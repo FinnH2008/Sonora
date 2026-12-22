@@ -162,6 +162,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Musik-Galaxie (`@sonora/web`, `@sonora/server`, `@sonora/db`)**: Die ganze Mediathek als Sternenhimmel. Jeder Titel ist ein Stern, links liegt Ruhiges, rechts Wildes, und was ähnlich klingt, liegt nah beieinander. Zoomen fliegt hinein, aus Sternen werden Cover. Eine gezogene Linie wird zum Sternbild, das sich abspielen und als Playlist sichern lässt. Dazu neu: `GET /api/v1/galaxy`.
 - **Titel und Künstler im Player führen zu Album und Künstler (`@sonora/web`)**: Im Vollbild-Player und in der Desktop-Player-Leiste öffnet ein Klick auf den Titel das Album und ein Klick auf den Künstler die Künstlerseite (mit Tastatur bedienbar, Unterstreichung bei Hover/Fokus). Der Vollbild-Player schließt sich dabei, „Zurück“ führt wieder zur vorherigen Seite. Auf dem Handy öffnet ein Tipp auf den Mini-Player weiterhin den Vollbild-Player; Titellisten bleiben unverändert.
 
 - **KI-Playlists mit kleinem lokalem Modell (`@sonora/{core,db,server,web}`, Docker)**:

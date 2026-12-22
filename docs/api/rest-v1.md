@@ -39,6 +39,7 @@ Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/
 - `GET /api/v1/libraries`: Lists enabled audio libraries with public track and album counts (`PublicLibrarySummarySchema`, omitting host `rootPath` for non-admin privacy).
 - `GET /api/v1/library/ingest-status`: Returns real-time 2-phase ingest and Phase-2 metadata enrichment telemetry (`running`, `scanRunning`, `discoveredCount`, `enrichedCount`, `failedCount`, `totalActiveTracks`, `currentTrackId`, `currentTrackTitle`).
 - `GET /api/v1/folders?libraryId=&path=`: Browses relative directory hierarchies and active tracks for an enabled library (`FolderBrowseResponse`). Each directory carries up to three `coverIds` for `GET /api/v1/cover/:id`.
+- `GET /api/v1/galaxy?libraryId=`: Star map of all analyzed tracks the caller may see. `stars` hold `x` (-1 calm to 1 wild) and `y` (similar sound close together), `regions` the centers of the largest genres. The map is deterministic and cached until tracks or features change.
 - `GET /api/v1/discover/hubs?libraryId=`: Returns personalized and catalog-wide discovery hubs (`recentlyAddedAlbums`, `mostPlayedTracks`, `forgottenGems`, `moodHubs`, `decades`, `genres`, `collections`).
 - `GET /api/v1/artists`: Paginated list of artists (supports `?libraryId=`, `?codec=flac|mp3|aac|vorbis|opus|wav`, `?quality=hires|lossless|lossy`, `?q=`, `?sortBy=`).
 - `GET /api/v1/artists/:id`: Artist metadata (including `bio`, `imagePath`, `metadataLockedFields`), albums, and tracks.

@@ -34,6 +34,7 @@ import type {
   CustomAudioPreset,
   DecadeRadioResponse,
   DiscoveryHubsResponse,
+  GalaxyResponse,
   DlnaStatusResponse,
   EnrichmentStatusResponse,
   Favorite,
@@ -1333,6 +1334,11 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
         method: 'POST',
         body: JSON.stringify(options ?? { missingCoversOnly: true }),
       });
+    },
+
+    getGalaxy(libraryId?: string): Promise<GalaxyResponse> {
+      const qs = buildQuery({ libraryId });
+      return requestJson<GalaxyResponse>(`/api/v1/galaxy${qs}`);
     },
 
     getDiscoveryHubs(libraryId?: string): Promise<DiscoveryHubsResponse> {

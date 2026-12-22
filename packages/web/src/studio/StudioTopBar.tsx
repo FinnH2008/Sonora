@@ -10,6 +10,8 @@ import { BackIcon, CommandIcon, ForwardIcon, SyncIcon } from './icons.js';
 import { SPRING } from './motion.js';
 
 export interface StudioTopBarProps {
+  /** Die Ansicht darunter ist immer dunkel, auch im hellen Modus. */
+  onDark?: boolean;
   brandName: string;
   sectionLabel: string;
   detailLabel: string | null;
@@ -82,6 +84,7 @@ function IconButton({
  * Zurück gibt.
  */
 export function StudioTopBar({
+  onDark = false,
   brandName,
   sectionLabel,
   detailLabel,
@@ -112,6 +115,7 @@ export function StudioTopBar({
 
   return (
     <header
+      data-theme={onDark ? 'dark' : undefined}
       className="sticky top-0 z-[var(--sn-z-topbar)]"
       style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
     >
