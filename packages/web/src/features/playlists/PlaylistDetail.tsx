@@ -59,6 +59,7 @@ import {
 import { SheetAction } from '../../design-system/Sheet.js';
 import { PlaylistTrackList } from './PlaylistParts.js';
 import { TrackPickerSheet } from './TrackPicker.js';
+import { isStandalone } from '../../utils/app-features.js';
 
 /** Der Server nimmt höchstens so viele Titel je Anfrage an. */
 const FEATURE_BATCH_SIZE = 200;
@@ -394,20 +395,22 @@ export function PlaylistDetail({
         }}
         title={playlist.name}
       >
-        <SheetAction
-          icon={<AirPlayAudioIcon className="h-5 w-5" />}
-          label="Auf Lautsprecher spielen"
-          disabled={tracks.length === 0}
-          onClick={() => {
-            setMoreOpen(false);
-            openCastDrawer({
-              kind: 'queue',
-              trackIds,
-              label: playlist.name,
-            });
-          }}
-        />
-        {isOwner ? (
+        {isStandalone() ? null : (
+          <SheetAction
+            icon={<AirPlayAudioIcon className="h-5 w-5" />}
+            label="Auf Lautsprecher spielen"
+            disabled={tracks.length === 0}
+            onClick={() => {
+              setMoreOpen(false);
+              openCastDrawer({
+                kind: 'queue',
+                trackIds,
+                label: playlist.name,
+              });
+            }}
+          />
+        )}
+        {isOwner && !isStandalone() ? (
           <>
             <SheetAction
               icon={<WaveIcon className="h-5 w-5" />}
@@ -441,43 +444,47 @@ export function PlaylistDetail({
             />
           </>
         ) : null}
-        <SheetAction
-          icon={<MusicNoteIcon className="h-5 w-5" />}
-          label="Als M3U-Datei sichern"
-          hint="Nur die Titelliste, für andere Player"
-          disabled={tracks.length === 0}
-          onClick={() => {
-            setMoreOpen(false);
-            window.location.assign(
-              sonoraApi.getPlaylistExportM3u8Url(playlistId),
-            );
-          }}
-        />
-        <SheetAction
-          icon={<CheckCircleIcon className="h-5 w-5" />}
-          label={
-            savingOffline
-              ? 'Wird offline gespeichert …'
-              : 'Offline verfügbar machen'
-          }
-          disabled={tracks.length === 0 || savingOffline}
-          onClick={() => {
-            setMoreOpen(false);
-            void saveOffline();
-          }}
-        />
-        <SheetAction
-          icon={<DownloadIcon className="h-5 w-5" />}
-          label="Musik herunterladen"
-          hint="Alle Dateien in einem ZIP"
-          disabled={tracks.length === 0}
-          onClick={() => {
-            setMoreOpen(false);
-            window.location.assign(
-              sonoraApi.getPlaylistDownloadUrl(playlistId),
-            );
-          }}
-        />
+        {isStandalone() ? null : (
+          <>
+            <SheetAction
+              icon={<MusicNoteIcon className="h-5 w-5" />}
+              label="Als M3U-Datei sichern"
+              hint="Nur die Titelliste, für andere Player"
+              disabled={tracks.length === 0}
+              onClick={() => {
+                setMoreOpen(false);
+                window.location.assign(
+                  sonoraApi.getPlaylistExportM3u8Url(playlistId),
+                );
+              }}
+            />
+            <SheetAction
+              icon={<CheckCircleIcon className="h-5 w-5" />}
+              label={
+                savingOffline
+                  ? 'Wird offline gespeichert …'
+                  : 'Offline verfügbar machen'
+              }
+              disabled={tracks.length === 0 || savingOffline}
+              onClick={() => {
+                setMoreOpen(false);
+                void saveOffline();
+              }}
+            />
+            <SheetAction
+              icon={<DownloadIcon className="h-5 w-5" />}
+              label="Musik herunterladen"
+              hint="Alle Dateien in einem ZIP"
+              disabled={tracks.length === 0}
+              onClick={() => {
+                setMoreOpen(false);
+                window.location.assign(
+                  sonoraApi.getPlaylistDownloadUrl(playlistId),
+                );
+              }}
+            />
+          </>
+        )}
         {isOwner ? (
           <SheetAction
             danger

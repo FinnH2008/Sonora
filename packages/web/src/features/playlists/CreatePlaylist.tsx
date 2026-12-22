@@ -17,6 +17,7 @@ import {
 import { DiscIcon, SoundIcon, SparkIcon } from '../../studio/icons.js';
 import { SPRING, staggerDelay } from '../../studio/motion.js';
 import type { PlaylistRoute } from './playlist-routes.js';
+import { isStandalone } from '../../utils/app-features.js';
 
 type CreateStep = 'choose' | 'empty' | 'import';
 
@@ -29,6 +30,9 @@ interface CreateWay {
   glow: string;
   target: CreateStep | PlaylistRoute;
 }
+
+/** Mix, Regeln, KI und Import rechnet der Server. */
+const FIRST_STEP: CreateStep = isStandalone() ? 'empty' : 'choose';
 
 const CREATE_WAYS: readonly CreateWay[] = [
   {
@@ -148,10 +152,10 @@ export function CreatePlaylistSheet({
   onClose: () => void;
   onNavigate: (route: PlaylistRoute) => void;
 }) {
-  const [step, setStep] = useState<CreateStep>('choose');
+  const [step, setStep] = useState<CreateStep>(FIRST_STEP);
 
   function close() {
-    setStep('choose');
+    setStep(FIRST_STEP);
     onClose();
   }
 

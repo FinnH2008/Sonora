@@ -41,6 +41,7 @@ import {
   SparklesIcon,
   StarIcon,
 } from './StudioIcons.js';
+import { isStandalone } from '../utils/app-features.js';
 
 export type TrackActionSheetSection =
   'actions' | 'playlist' | 'collection' | 'dna' | 'export';
@@ -428,26 +429,28 @@ export function TrackActionSheet({
                 onToggleFavorite(activeTrack.id);
               }}
             />
-            <SheetAction
-              icon={
-                <CheckCircleIcon
-                  className={`h-5 w-5 ${
-                    isOfflineCached ? 'text-[var(--sn-success)]' : ''
-                  }`}
-                />
-              }
-              label={
-                isCachingOffline
-                  ? 'Wird offline gespeichert …'
-                  : isOfflineCached
-                    ? 'Offline gespeichert'
-                    : 'Offline verfügbar machen'
-              }
-              disabled={isCachingOffline}
-              onClick={() => {
-                void handleToggleOfflineCache();
-              }}
-            />
+            {isStandalone() ? null : (
+              <SheetAction
+                icon={
+                  <CheckCircleIcon
+                    className={`h-5 w-5 ${
+                      isOfflineCached ? 'text-[var(--sn-success)]' : ''
+                    }`}
+                  />
+                }
+                label={
+                  isCachingOffline
+                    ? 'Wird offline gespeichert …'
+                    : isOfflineCached
+                      ? 'Offline gespeichert'
+                      : 'Offline verfügbar machen'
+                }
+                disabled={isCachingOffline}
+                onClick={() => {
+                  void handleToggleOfflineCache();
+                }}
+              />
+            )}
             <SheetAction
               icon={<ShareIcon size={20} />}
               label="Als Karte teilen"
@@ -460,12 +463,14 @@ export function TrackActionSheet({
                 onClose();
               }}
             />
-            <SheetAction
-              icon={<DownloadIcon className="h-5 w-5" />}
-              label="Original-Datei herunterladen"
-              href={sonoraApi.getDownloadUrl(activeTrack.id)}
-              onClick={onClose}
-            />
+            {isStandalone() ? null : (
+              <SheetAction
+                icon={<DownloadIcon className="h-5 w-5" />}
+                label="Original-Datei herunterladen"
+                href={sonoraApi.getDownloadUrl(activeTrack.id)}
+                onClick={onClose}
+              />
+            )}
             {effectiveIsAdmin ? (
               <SheetAction
                 icon={<EditIcon className="h-5 w-5" />}

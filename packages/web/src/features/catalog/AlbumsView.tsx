@@ -62,6 +62,7 @@ import { localizeCatalogLabel } from '../../utils/i18n.js';
 import { fetchAllPaginated } from '../../utils/pagination.js';
 import type { CatalogSharedProps } from './catalogTypes.js';
 import { useCatalogLookup } from './useCatalogLookup.js';
+import { isStandalone } from '../../utils/app-features.js';
 
 const GENRE_PREVIEW_LIMIT = 14;
 
@@ -548,20 +549,22 @@ export function AlbumsView(
                 }}
               />
             ) : null}
-            <SheetAction
-              icon={<CheckCircleIcon className="h-5 w-5" />}
-              label={
-                isSavingAlbumOffline
-                  ? 'Wird offline gespeichert …'
-                  : 'Offline verfügbar machen'
-              }
-              disabled={tracks.length === 0 || isSavingAlbumOffline}
-              onClick={() => {
-                setIsAlbumMenuOpen(false);
-                void handleSaveAlbumOffline(album, tracks);
-              }}
-            />
-            {tracks.length > 0 ? (
+            {isStandalone() ? null : (
+              <SheetAction
+                icon={<CheckCircleIcon className="h-5 w-5" />}
+                label={
+                  isSavingAlbumOffline
+                    ? 'Wird offline gespeichert …'
+                    : 'Offline verfügbar machen'
+                }
+                disabled={tracks.length === 0 || isSavingAlbumOffline}
+                onClick={() => {
+                  setIsAlbumMenuOpen(false);
+                  void handleSaveAlbumOffline(album, tracks);
+                }}
+              />
+            )}
+            {tracks.length > 0 && !isStandalone() ? (
               <SheetAction
                 icon={<DownloadIcon className="h-5 w-5" />}
                 label="Als ZIP herunterladen"

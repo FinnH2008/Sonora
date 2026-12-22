@@ -8,6 +8,7 @@ import type { PlaylistUi } from '../playlists/playlist-helpers.js';
 import { RecentPage } from './RecentPage.js';
 import { ScrobblePage } from './ScrobblePage.js';
 import { StatsPage } from './StatsPage.js';
+import { isStandalone } from '../../utils/app-features.js';
 
 const PAGES = [
   { id: 'recent', label: 'Zuletzt' },
@@ -62,7 +63,9 @@ export function HistoryView({
             const next = PAGES.find((entry) => entry.id === id);
             if (next) setPage(next.id);
           }}
-          items={PAGES.map(({ id, label }) => ({ id, label }))}
+          items={PAGES.filter(
+            ({ id }) => id !== 'scrobbling' || !isStandalone(),
+          ).map(({ id, label }) => ({ id, label }))}
         />
       </div>
       <TabPanelTransition activeKey={page}>

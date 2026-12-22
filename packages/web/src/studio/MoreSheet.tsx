@@ -26,6 +26,7 @@ import {
   UserIcon,
 } from './icons.js';
 import { SPRING, staggerDelay } from './motion.js';
+import { isStandalone } from '../utils/app-features.js';
 
 export interface MoreSheetProps {
   open: boolean;
@@ -108,7 +109,9 @@ export function resolveMoreDestinations(isAdmin: boolean): Destination[] {
       tint: '#b9b9c0',
     });
   }
-  return list;
+  return isStandalone()
+    ? list.filter(({ id }) => id === 'history' || id === 'account')
+    : list;
 }
 
 function Row({
@@ -208,7 +211,11 @@ export function MoreSheet({
             {user.username}
           </p>
           <p className="text-[13px] text-[var(--st-text-2)]">
-            {isAdmin ? 'Administrator' : 'Mitglied'}
+            {isStandalone()
+              ? 'Musik von diesem Rechner'
+              : isAdmin
+                ? 'Administrator'
+                : 'Mitglied'}
           </p>
         </div>
       </div>
@@ -406,18 +413,20 @@ export function MoreSheet({
         </div>
       </motion.section>
 
-      <div className="mt-4 rounded-2xl border border-[var(--st-hairline)] bg-white/[0.02] p-1">
-        <Row
-          index={rowIndex}
-          icon={<LogoutIcon size={20} />}
-          label="Abmelden"
-          danger
-          onClick={() => {
-            onClose();
-            onLogout();
-          }}
-        />
-      </div>
+      {isStandalone() ? null : (
+        <div className="mt-4 rounded-2xl border border-[var(--st-hairline)] bg-white/[0.02] p-1">
+          <Row
+            index={rowIndex}
+            icon={<LogoutIcon size={20} />}
+            label="Abmelden"
+            danger
+            onClick={() => {
+              onClose();
+              onLogout();
+            }}
+          />
+        </div>
+      )}
     </SheetShell>
   );
 }

@@ -18,6 +18,7 @@ import { shownPlayerStyle } from './account-model.js';
 import { AppGuide, KeyRing } from './AppAccess.js';
 import { BackstagePass } from './BackstagePass.js';
 import { SwipeTry } from './SwipeTry.js';
+import { isStandalone } from '../../utils/app-features.js';
 
 const PLAYER_STYLES: readonly {
   id: DeviceThemePreference;
@@ -243,63 +244,69 @@ export function AccountView({ user }: { user: PublicUserDto }) {
             );
           })}
         </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={playerStyle === 'auto'}
-          onClick={() => {
-            update(
-              playerStyle === 'auto'
-                ? { deviceTheme: 'sonora' }
-                : { deviceTheme: 'auto', adaptiveDeviceUi: true },
-            );
-          }}
-          className="st-focus mt-3 flex min-h-[56px] w-full cursor-pointer items-center justify-between gap-4 rounded-2xl text-left"
-        >
-          <span>
-            <span className="block text-[16px] font-semibold">
-              Nach dem Lautsprecher richten
-            </span>
-            <span className="block text-[14px] text-[var(--st-text-2)]">
-              Wechselt von selbst, sobald ein passendes Gerät verbunden ist
-            </span>
-          </span>
-          <span
-            aria-hidden="true"
-            className="flex h-8 w-[52px] shrink-0 items-center rounded-full p-1 transition-colors"
-            style={{
-              justifyContent:
-                playerStyle === 'auto' ? 'flex-end' : 'flex-start',
-              background:
+        {isStandalone() ? null : (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={playerStyle === 'auto'}
+            onClick={() => {
+              update(
                 playerStyle === 'auto'
-                  ? 'var(--st-accent)'
-                  : 'var(--st-hairline-strong)',
+                  ? { deviceTheme: 'sonora' }
+                  : { deviceTheme: 'auto', adaptiveDeviceUi: true },
+              );
             }}
+            className="st-focus mt-3 flex min-h-[56px] w-full cursor-pointer items-center justify-between gap-4 rounded-2xl text-left"
           >
-            <motion.span
-              layout
-              transition={SPRING.snappy}
-              className="block h-6 w-6 rounded-full bg-white"
-            />
-          </span>
-        </button>
+            <span>
+              <span className="block text-[16px] font-semibold">
+                Nach dem Lautsprecher richten
+              </span>
+              <span className="block text-[14px] text-[var(--st-text-2)]">
+                Wechselt von selbst, sobald ein passendes Gerät verbunden ist
+              </span>
+            </span>
+            <span
+              aria-hidden="true"
+              className="flex h-8 w-[52px] shrink-0 items-center rounded-full p-1 transition-colors"
+              style={{
+                justifyContent:
+                  playerStyle === 'auto' ? 'flex-end' : 'flex-start',
+                background:
+                  playerStyle === 'auto'
+                    ? 'var(--st-accent)'
+                    : 'var(--st-hairline-strong)',
+              }}
+            >
+              <motion.span
+                layout
+                transition={SPRING.snappy}
+                className="block h-6 w-6 rounded-full bg-white"
+              />
+            </span>
+          </button>
+        )}
       </Block>
 
-      <Block
-        id="acc-apps"
-        title="Andere Musik-Apps"
-        hint="Deine Sammlung läuft auch in Apps, die OpenSubsonic verstehen."
-      >
-        <AppGuide user={user} />
-      </Block>
+      {isStandalone() ? null : (
+        <>
+          <Block
+            id="acc-apps"
+            title="Andere Musik-Apps"
+            hint="Deine Sammlung läuft auch in Apps, die OpenSubsonic verstehen."
+          >
+            <AppGuide user={user} />
+          </Block>
 
-      <Block
-        id="acc-keys"
-        title="Schlüsselbund"
-        hint="Ein Schlüssel ersetzt dein Passwort auf einem Gerät. Geht es verloren, sperrst du nur diesen einen."
-      >
-        <KeyRing />
-      </Block>
+          <Block
+            id="acc-keys"
+            title="Schlüsselbund"
+            hint="Ein Schlüssel ersetzt dein Passwort auf einem Gerät. Geht es verloren, sperrst du nur diesen einen."
+          >
+            <KeyRing />
+          </Block>
+        </>
+      )}
     </div>
   );
 }
