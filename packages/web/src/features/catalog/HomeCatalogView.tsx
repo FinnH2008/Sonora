@@ -11,7 +11,6 @@ import { useMemo, useState } from 'react';
 import { sonoraApi } from '../../client.js';
 import { launchCoverFlight } from '../../components/CoverFlight.js';
 import { PlayPauseIcon } from '../../components/MotionPrimitives.js';
-import { FolderIcon } from '../../components/StudioIcons.js';
 import { TrackActionSheet } from '../../components/TrackActionSheet.js';
 import {
   Button,
@@ -33,6 +32,7 @@ import {
   type CatalogSharedProps,
   sortAlbumsByCreatedAtDesc,
 } from './catalogTypes.js';
+import { CollectionTile } from '../collections/CollectionTile.js';
 import { useCatalogLookup } from './useCatalogLookup.js';
 
 function ResumeProgressBar({
@@ -481,37 +481,6 @@ export function HomeCatalogView(props: CatalogSharedProps) {
     }
   }
 
-  async function handleOpenOrPlayCollection(
-    collectionId: string,
-    collectionName: string,
-  ) {
-    if (props.onOpenCollections) {
-      props.onOpenCollections(collectionId);
-      return;
-    }
-    try {
-      const detail = await sonoraApi.getCollection(collectionId);
-      const colTracks: Track[] = [];
-      for (const entry of detail.items) {
-        if (entry.track) {
-          colTracks.push(entry.track);
-        } else if (entry.album) {
-          colTracks.push(
-            ...tracks.filter((t) => t.albumId === entry.album?.id),
-          );
-        }
-      }
-      if (colTracks.length > 0) {
-        player.playTrackList(colTracks, 0, buildTrackMetaMap(colTracks));
-        pushToast(`Sammlung „${collectionName}“ gestartet`, 'success');
-      } else if (detail.items[0]?.album) {
-        props.onSelectAlbum(detail.items[0].album.id);
-      }
-    } catch {
-      // Ignore transient errors
-    }
-  }
-
   const recentAlbums = useMemo(
     () => sortAlbumsByCreatedAtDesc(albums).slice(0, 12),
     [albums],
@@ -805,46 +774,25 @@ export function HomeCatalogView(props: CatalogSharedProps) {
         </Shelf>
       ) : null}
 
-      {curatedCollections.length > 0 ? (
+      {curatedCollections.length > 0 && props.onOpenCollections ? (
         <section>
           <ShelfHeading
             title="Sammlungen"
             actionLabel="Alle"
-            onAction={
-              props.onOpenCollections
-                ? () => {
-                    props.onOpenCollections?.();
-                  }
-                : undefined
-            }
+            onAction={() => {
+              props.onOpenCollections?.();
+            }}
           />
-          <div className="sn-grid-tiles">
-            {curatedCollections.slice(0, 6).map((col) => (
-              <motion.button
-                key={col.id}
-                type="button"
-                whileTap={{ scale: 0.97 }}
-                transition={SPRING.snappy}
-                onClick={() => {
-                  void handleOpenOrPlayCollection(col.id, col.name);
+          <div className="cl-grid">
+            {curatedCollections.slice(0, 6).map((collection, index) => (
+              <CollectionTile
+                key={collection.id}
+                collection={collection}
+                index={index}
+                onOpen={() => {
+                  props.onOpenCollections?.(collection.id);
                 }}
-                className="st-focus flex cursor-pointer items-center gap-3.5 rounded-[20px] bg-[var(--st-fill)] p-3.5 text-left"
-              >
-                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[var(--st-fill)]">
-                  <FolderIcon className="h-5 w-5" />
-                </span>
-                <span className="min-w-0">
-                  <span className="block truncate text-[15px] font-semibold">
-                    {col.name}
-                  </span>
-                  <span className="block truncate text-[13px] text-[var(--st-text-2)]">
-                    {col.itemCount !== undefined
-                      ? `${String(col.itemCount)} Einträge`
-                      : 'Sammlung'}
-                    {col.description ? `, ${col.description}` : ''}
-                  </span>
-                </span>
-              </motion.button>
+              />
             ))}
           </div>
         </section>

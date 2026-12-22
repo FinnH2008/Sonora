@@ -61,7 +61,6 @@ import { resolvePlayerShortcut } from './shortcuts.js';
 import {
   AlbumsView,
   ArtistsView,
-  FolderBrowserView,
   HomeCatalogView,
   SearchCatalogView,
   useCatalogLookup,
@@ -102,8 +101,11 @@ const AuthSetupView = lazy(async () => ({
   default: (await import('./views/AuthSetupView.js')).AuthSetupView,
 }));
 const CollectionsView = lazy(async () => ({
-  default: (await import('./features/catalog/CollectionsView.js'))
+  default: (await import('./features/collections/CollectionsView.js'))
     .CollectionsView,
+}));
+const FoldersView = lazy(async () => ({
+  default: (await import('./features/folders/FoldersView.js')).FoldersView,
 }));
 const JamView = lazy(async () => ({
   default: (await import('./views/JamView.js')).JamView,
@@ -164,8 +166,8 @@ export interface StudioHistoryEntry {
   section: StudioNavSection;
   selectedAlbumId: string | null;
   selectedArtistId: string | null;
-  /** Unterseite der Playlists, siehe `parsePlaylistRoute`. */
-  playlistRoute: string | null;
+  /** Unterseite: Playlist (siehe `parsePlaylistRoute`), Sammlung oder Ordnerpfad. */
+  subRoute: string | null;
 }
 
 const SECTION_META: Record<
@@ -249,7 +251,8 @@ export function resolveStudioBreadcrumb(
   options?: {
     selectedAlbumTitle?: string | null | undefined;
     selectedArtistName?: string | null | undefined;
-    playlistTitle?: string | null | undefined;
+    /** Name der Unterseite (Playlist, Sammlung oder Ordner). */
+    subRouteTitle?: string | null | undefined;
   },
 ): StudioBreadcrumbInfo {
   const normalizedNav: StudioNavSection =
@@ -260,8 +263,8 @@ export function resolveStudioBreadcrumb(
     detailLabel = options.selectedAlbumTitle;
   } else if (normalizedNav === 'artists' && options?.selectedArtistName) {
     detailLabel = options.selectedArtistName;
-  } else if (normalizedNav === 'playlists' && options?.playlistTitle) {
-    detailLabel = options.playlistTitle;
+  } else if (SUB_ROUTE_SECTIONS.has(normalizedNav) && options?.subRouteTitle) {
+    detailLabel = options.subRouteTitle;
   }
   return {
     category: meta.category,
@@ -269,6 +272,13 @@ export function resolveStudioBreadcrumb(
     detailLabel,
   };
 }
+
+/** Bereiche mit eigenen Unterseiten in der Adresse. */
+const SUB_ROUTE_SECTIONS: ReadonlySet<StudioNavSection> = new Set([
+  'playlists',
+  'collections',
+  'folders',
+]);
 
 export function encodeStudioHash(entry: StudioHistoryEntry): string {
   const normalizedSection: StudioNavSection = SECTION_META[entry.section]
@@ -280,8 +290,8 @@ export function encodeStudioHash(entry: StudioHistoryEntry): string {
   if (normalizedSection === 'artists' && entry.selectedArtistId) {
     return `#/artists/${encodeURIComponent(entry.selectedArtistId)}`;
   }
-  if (normalizedSection === 'playlists' && entry.playlistRoute) {
-    return `#/playlists/${encodeURIComponent(entry.playlistRoute)}`;
+  if (SUB_ROUTE_SECTIONS.has(normalizedSection) && entry.subRoute) {
+    return `#/${normalizedSection}/${encodeURIComponent(entry.subRoute)}`;
   }
   return `#/${normalizedSection}`;
 }
@@ -315,7 +325,7 @@ export function parseStudioHash(rawHash: string): StudioHistoryEntry | null {
     section,
     selectedAlbumId: section === 'albums' ? decodedDetailId : null,
     selectedArtistId: section === 'artists' ? decodedDetailId : null,
-    playlistRoute: section === 'playlists' ? decodedDetailId : null,
+    subRoute: SUB_ROUTE_SECTIONS.has(section) ? decodedDetailId : null,
   };
 }
 
@@ -331,7 +341,7 @@ export function pushStudioHistoryEntry(
     last.section === nextEntry.section &&
     last.selectedAlbumId === nextEntry.selectedAlbumId &&
     last.selectedArtistId === nextEntry.selectedArtistId &&
-    last.playlistRoute === nextEntry.playlistRoute
+    last.subRoute === nextEntry.subRoute
   ) {
     return {
       history: [...safeSlice],
@@ -561,7 +571,7 @@ function AuthenticatedStudioApp({
         section: 'overview',
         selectedAlbumId: null,
         selectedArtistId: null,
-        playlistRoute: null,
+        subRoute: null,
       };
     }
     const fromHash = parseStudioHash(window.location.hash);
@@ -573,7 +583,7 @@ function AuthenticatedStudioApp({
       section: params.get('remote') === '1' ? 'jam' : 'overview',
       selectedAlbumId: null,
       selectedArtistId: null,
-      playlistRoute: null,
+      subRoute: null,
     };
   }, []);
 
@@ -586,8 +596,8 @@ function AuthenticatedStudioApp({
   const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(
     initialRoute.selectedAlbumId,
   );
-  const [playlistRoute, setPlaylistRoute] = useState<string | null>(
-    initialRoute.playlistRoute,
+  const [subRoute, setSubRoute] = useState<string | null>(
+    initialRoute.subRoute,
   );
 
   const favoritesQuery = useQuery({
@@ -673,7 +683,7 @@ function AuthenticatedStudioApp({
             section: 'albums',
             selectedAlbumId: albumId,
             selectedArtistId: null,
-            playlistRoute: null,
+            subRoute: null,
           });
         }}
         onOpenArtist={(artistId) => {
@@ -681,7 +691,7 @@ function AuthenticatedStudioApp({
             section: 'artists',
             selectedAlbumId: null,
             selectedArtistId: artistId,
-            playlistRoute: null,
+            subRoute: null,
           });
         }}
         onHistoryRecorded={() => {
@@ -705,8 +715,8 @@ function AuthenticatedStudioApp({
           setActiveNav={setActiveNav}
           selectedArtistId={selectedArtistId}
           setSelectedArtistId={setSelectedArtistId}
-          playlistRoute={playlistRoute}
-          setPlaylistRoute={setPlaylistRoute}
+          subRoute={subRoute}
+          setSubRoute={setSubRoute}
           selectedAlbumId={selectedAlbumId}
           setSelectedAlbumId={setSelectedAlbumId}
           favoriteTrackIds={favoriteTrackIds}
@@ -738,8 +748,8 @@ function StudioShellFrame({
   setActiveNav,
   selectedArtistId,
   setSelectedArtistId,
-  playlistRoute,
-  setPlaylistRoute,
+  subRoute,
+  setSubRoute,
   selectedAlbumId,
   setSelectedAlbumId,
   favoriteTrackIds,
@@ -761,8 +771,8 @@ function StudioShellFrame({
   setActiveNav: (nav: StudioNavSection) => void;
   selectedArtistId: string | null;
   setSelectedArtistId: (id: string | null) => void;
-  playlistRoute: string | null;
-  setPlaylistRoute: (route: string | null) => void;
+  subRoute: string | null;
+  setSubRoute: (route: string | null) => void;
   selectedAlbumId: string | null;
   setSelectedAlbumId: (id: string | null) => void;
   favoriteTrackIds: Set<string>;
@@ -849,7 +859,7 @@ function StudioShellFrame({
       section: activeNav,
       selectedAlbumId,
       selectedArtistId,
-      playlistRoute,
+      subRoute,
     },
   ]);
   const [historyIdx, setHistoryIdx] = useState(0);
@@ -887,7 +897,7 @@ function StudioShellFrame({
       setProfileMenuOpen(false);
       setSelectedAlbumId(parsed.selectedAlbumId);
       setSelectedArtistId(parsed.selectedArtistId);
-      setPlaylistRoute(parsed.playlistRoute);
+      setSubRoute(parsed.subRoute);
       setNavHistory((prev) => {
         const nextState = pushStudioHistoryEntry(prev, prev.length - 1, parsed);
         setHistoryIdx(nextState.index);
@@ -902,7 +912,7 @@ function StudioShellFrame({
           section: activeNav,
           selectedAlbumId,
           selectedArtistId,
-          playlistRoute,
+          subRoute,
         },
         'replace',
       );
@@ -964,26 +974,27 @@ function StudioShellFrame({
     detail?: {
       albumId?: string | null | undefined;
       artistId?: string | null | undefined;
-      playlistRoute?: string | null | undefined;
+      subRoute?: string | null | undefined;
       /** Ersetzt den aktuellen Eintrag, damit „Zurück“ Zwischenschritte überspringt. */
       replace?: boolean | undefined;
     },
   ) {
     const nextAlbumId = next === 'albums' ? (detail?.albumId ?? null) : null;
     const nextArtistId = next === 'artists' ? (detail?.artistId ?? null) : null;
-    const nextPlaylistRoute =
-      next === 'playlists' ? (detail?.playlistRoute ?? null) : null;
+    const nextSubRoute = SUB_ROUTE_SECTIONS.has(next)
+      ? (detail?.subRoute ?? null)
+      : null;
     const nextEntry: StudioHistoryEntry = {
       section: next,
       selectedAlbumId: nextAlbumId,
       selectedArtistId: nextArtistId,
-      playlistRoute: nextPlaylistRoute,
+      subRoute: nextSubRoute,
     };
     setActiveNav(next);
     setProfileMenuOpen(false);
     setSelectedAlbumId(nextAlbumId);
     setSelectedArtistId(nextArtistId);
-    setPlaylistRoute(nextPlaylistRoute);
+    setSubRoute(nextSubRoute);
     setNavHistory((prev) => {
       const base = detail?.replace
         ? prev.slice(0, historyIdx)
@@ -1009,7 +1020,7 @@ function StudioShellFrame({
         setActiveNav(target.section);
         setSelectedAlbumId(target.selectedAlbumId);
         setSelectedArtistId(target.selectedArtistId);
-        setPlaylistRoute(target.playlistRoute);
+        setSubRoute(target.subRoute);
         syncStudioHash(target, 'replace');
         scrollViewportToTop();
       }
@@ -1025,7 +1036,7 @@ function StudioShellFrame({
         setActiveNav(target.section);
         setSelectedAlbumId(target.selectedAlbumId);
         setSelectedArtistId(target.selectedArtistId);
-        setPlaylistRoute(target.playlistRoute);
+        setSubRoute(target.subRoute);
         syncStudioHash(target, 'replace');
         scrollViewportToTop();
       }
@@ -1151,10 +1162,17 @@ function StudioShellFrame({
     }
   }
 
-  const playlistPage = parsePlaylistRoute(playlistRoute);
+  const playlistPage = parsePlaylistRoute(
+    activeNav === 'playlists' ? subRoute : null,
+  );
   const smartPlaylistsQuery = useQuery({
     queryKey: ['smart-playlists'],
     queryFn: () => sonoraApi.listSmartPlaylists(),
+  });
+  const collectionsQuery = useQuery({
+    queryKey: ['collections'],
+    queryFn: () => sonoraApi.listCollections(),
+    enabled: activeNav === 'collections',
   });
   const playlistCount =
     playlists.length + (smartPlaylistsQuery.data?.smartPlaylists.length ?? 0);
@@ -1221,18 +1239,23 @@ function StudioShellFrame({
     ? artistById.get(selectedArtistId)
     : undefined;
 
-  const hasDetail = Boolean(
-    selectedAlbumId ?? selectedArtistId ?? playlistRoute,
-  );
+  const hasDetail = Boolean(selectedAlbumId ?? selectedArtistId ?? subRoute);
 
   const breadcrumb = resolveStudioBreadcrumb(activeNav, {
     selectedAlbumTitle: selectedAlbumObj?.title ?? null,
     selectedArtistName: selectedArtistObj?.name ?? null,
-    playlistTitle: resolvePlaylistPageTitle(
-      playlistPage,
-      playlists,
-      smartPlaylistsQuery.data?.smartPlaylists ?? [],
-    ),
+    subRouteTitle:
+      activeNav === 'collections'
+        ? collectionsQuery.data?.collections.find(
+            (collection) => collection.id === subRoute,
+          )?.name
+        : activeNav === 'folders'
+          ? subRoute?.split('/').at(-1)
+          : resolvePlaylistPageTitle(
+              playlistPage,
+              playlists,
+              smartPlaylistsQuery.data?.smartPlaylists ?? [],
+            ),
   });
 
   const sharedCatalogProps = {
@@ -1258,6 +1281,9 @@ function StudioShellFrame({
     },
     onOpenFolders: () => {
       navigateTo('folders');
+    },
+    onOpenCollections: (collectionId?: string) => {
+      navigateTo('collections', { subRoute: collectionId });
     },
     onOpenAdmin: isAdmin
       ? () => {
@@ -1429,18 +1455,19 @@ function StudioShellFrame({
                 setSelectedLibraryId(nextLibraryId);
                 setSelectedAlbumId(null);
                 setSelectedArtistId(null);
+                setSubRoute(null);
               }}
             />
           ) : null}
 
           <ViewStage
-            activeKey={`${activeNav}-${selectedAlbumId ?? ''}-${selectedArtistId ?? ''}-${playlistRoute ?? ''}-${selectedLibraryId ?? 'all'}`}
-            depth={hasDetail ? 1 : 0}
+            activeKey={`${activeNav}-${selectedAlbumId ?? ''}-${selectedArtistId ?? ''}-${activeNav === 'folders' ? '' : (subRoute ?? '')}-${selectedLibraryId ?? 'all'}`}
+            depth={hasDetail && activeNav !== 'folders' ? 1 : 0}
             preferFade={peekCoverFlightKey() !== null}
           >
             <ErrorBoundary
               fallbackTitle="Bereich konnte nicht geladen werden"
-              resetKey={`${activeNav}-${playlistRoute ?? ''}-${selectedLibraryId ?? 'all'}`}
+              resetKey={`${activeNav}-${subRoute ?? ''}-${selectedLibraryId ?? 'all'}`}
             >
               <Suspense fallback={<ViewFallback />}>
                 {activeNav === 'overview' ? (
@@ -1463,12 +1490,24 @@ function StudioShellFrame({
                   />
                 ) : activeNav === 'collections' ? (
                   <CollectionsView
-                    api={sonoraApi}
-                    currentUser={user}
                     {...sharedCatalogProps}
+                    currentUserId={user.id}
+                    collectionId={subRoute}
+                    onOpenCollection={(collectionId, options) => {
+                      navigateTo('collections', {
+                        subRoute: collectionId,
+                        replace: options?.replace,
+                      });
+                    }}
                   />
                 ) : activeNav === 'folders' ? (
-                  <FolderBrowserView {...sharedCatalogProps} />
+                  <FoldersView
+                    {...sharedCatalogProps}
+                    path={subRoute ?? ''}
+                    onOpenPath={(path) => {
+                      navigateTo('folders', { subRoute: path || null });
+                    }}
+                  />
                 ) : activeNav === 'search' ? (
                   <SearchCatalogView
                     {...sharedCatalogProps}
@@ -1486,7 +1525,7 @@ function StudioShellFrame({
                     favoriteTrackIds={favoriteTrackIds}
                     onNavigate={(route, options) => {
                       navigateTo('playlists', {
-                        playlistRoute: encodePlaylistRoute(route),
+                        subRoute: encodePlaylistRoute(route),
                         replace: options?.replace,
                       });
                     }}

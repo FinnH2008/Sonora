@@ -56,20 +56,20 @@ describe('Playlist-Adressen', () => {
         section: 'playlists',
         selectedAlbumId: null,
         selectedArtistId: null,
-        playlistRoute: encodePlaylistRoute(route),
+        subRoute: encodePlaylistRoute(route),
       });
       const parsed = parseStudioHash(hash);
       expect(parsed?.section).toBe('playlists');
-      expect(parsePlaylistRoute(parsed?.playlistRoute ?? null)).toEqual(route);
+      expect(parsePlaylistRoute(parsed?.subRoute ?? null)).toEqual(route);
     }
   });
 
   it('trennt Unterseiten im Verlauf', () => {
-    const entry = (playlistRoute: string | null) => ({
+    const entry = (subRoute: string | null) => ({
       section: 'playlists' as const,
       selectedAlbumId: null,
       selectedArtistId: null,
-      playlistRoute,
+      subRoute,
     });
     const next = pushStudioHistoryEntry([entry(null)], 0, entry('a'));
     expect(next.history).toHaveLength(2);

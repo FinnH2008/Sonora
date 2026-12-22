@@ -21,6 +21,7 @@ import type {
   CodecsListResponse,
   Collection,
   CollectionDetailResponse,
+  CollectionItem,
   ContinueListeningItem,
   CreateCollectionRequest,
   CreateCustomAudioPresetRequest,
@@ -1493,8 +1494,8 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
     addCollectionItem(
       id: string,
       body: AddCollectionItemRequest,
-    ): Promise<CollectionDetailResponse> {
-      return requestJson<CollectionDetailResponse>(
+    ): Promise<{ item: CollectionItem }> {
+      return requestJson<{ item: CollectionItem }>(
         `/api/v1/collections/${encodeURIComponent(id)}/items`,
         {
           method: 'POST',
@@ -1519,8 +1520,8 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
     removeCollectionItem(
       id: string,
       itemId: string,
-    ): Promise<CollectionDetailResponse> {
-      return requestJson<CollectionDetailResponse>(
+    ): Promise<{ status: 'removed' }> {
+      return requestJson<{ status: 'removed' }>(
         `/api/v1/collections/${encodeURIComponent(id)}/items/${encodeURIComponent(itemId)}`,
         {
           method: 'DELETE',

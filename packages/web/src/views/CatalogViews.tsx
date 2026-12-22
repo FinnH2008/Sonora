@@ -5,7 +5,6 @@ export {
   formatTrackSpecs,
   sortAlbumsByCreatedAtDesc,
 } from '../features/catalog/catalogTypes.js';
-export { FolderBrowserView } from '../features/catalog/FolderBrowserView.js';
 export { HomeCatalogView } from '../features/catalog/HomeCatalogView.js';
 export { SearchCatalogView } from '../features/catalog/SearchCatalogView.js';
 export { useCatalogLookup } from '../features/catalog/useCatalogLookup.js';

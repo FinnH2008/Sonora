@@ -232,7 +232,7 @@ export function HeroPlayButton({
       disabled={disabled}
       whileTap={{ scale: 0.95 }}
       transition={SPRING.bouncy}
-      className={`st-focus flex h-[50px] min-w-0 flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full px-3 text-[16px] font-semibold disabled:opacity-40 sm:max-w-[190px] ${
+      className={`st-focus flex h-[50px] min-w-0 flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full px-3 text-[16px] [&>svg]:shrink-0 font-semibold disabled:opacity-40 sm:max-w-[190px] ${
         tone === 'solid'
           ? 'bg-[var(--st-text)] text-[var(--st-bg)]'
           : 'bg-[var(--st-fill)] text-[var(--st-text)]'

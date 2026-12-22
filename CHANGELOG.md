@@ -50,6 +50,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - „Rückblick“ ersetzt die Statistik: 24-Stunden-Uhr mit antippbaren Stunden, Ranglisten, deren Zeilen sich beim Wechsel des Zeitraums überholen, Monatssäulen und das Jahr als Geschichte in Vollbild. Bei „Bewegung reduzieren“ läuft sie nicht von selbst weiter.
   - ListenBrainz ist ein eigener Bereich mit verständlichen Texten.
 
+- **Studio-Oberfläche, Teil 6: Sammlungen, Ordner und Radio (`@sonora/web`)**:
+  - Sammlungen: Jede ist ein Fächer aus ihren eigenen Covern, der im Bild aufgeht und mit der Musik schwingt. Neuer Bearbeiten-Modus mit Ziehen und Pfeiltasten; Detailseiten haben eine Adresse (`#/collections/…`), die Startseite führt direkt dorthin.
+  - Ordner: Öffnen taucht vom angetippten Ordner aus in die Tiefe, die Ebenen darüber bleiben als Karteikarten stehen. Cover schauen aus den Ordnern heraus; jeder Ordner hat eine Adresse (`#/folders/…`).
+  - Radio: Empfänger mit ziehbarer Senderskala. Zwischen den Sendern rauscht die Signallinie, auf dem Sender wird sie klar, das Licht wechselt je Sender. Läuft das Radio, schaltet die Skala um. Favoriten stehen vorn.
+  - Behoben: Der Web-Client erwartete beim Hinzufügen und Entfernen von Sammlungseinträgen eine andere Antwort, als der Server liefert.
+
 - **Ordner-API (`@sonora/core`, `@sonora/db`)**: `GET /api/v1/folders` liefert je Unterordner bis zu drei `coverIds`.
 
 - **Neues Design System v3 „Plattenladen“ und überarbeiteter App-Rahmen (`@sonora/web`)**:

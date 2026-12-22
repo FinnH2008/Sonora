@@ -272,14 +272,14 @@ describe('@sonora/web api client, design system & playback engine', () => {
         section: 'overview' as const,
         selectedAlbumId: null,
         selectedArtistId: null,
-        playlistRoute: null,
+        subRoute: null,
       },
     ];
     const step1 = pushStudioHistoryEntry(initial, 0, {
       section: 'albums',
       selectedAlbumId: null,
       selectedArtistId: null,
-      playlistRoute: null,
+      subRoute: null,
     });
     expect(step1.index).toBe(1);
     expect(step1.history.map((e) => e.section)).toEqual(['overview', 'albums']);
@@ -288,7 +288,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
       section: 'albums',
       selectedAlbumId: null,
       selectedArtistId: null,
-      playlistRoute: null,
+      subRoute: null,
     });
     expect(stepSame.index).toBe(1);
     expect(stepSame.history).toHaveLength(2);
@@ -297,7 +297,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
       section: 'artists',
       selectedAlbumId: null,
       selectedArtistId: null,
-      playlistRoute: null,
+      subRoute: null,
     });
     expect(stepBranch.index).toBe(1);
     expect(stepBranch.history.map((e) => e.section)).toEqual([
@@ -1696,20 +1696,28 @@ describe('@sonora/web api client, design system & playback engine', () => {
         section: 'albums',
         selectedAlbumId: 'alb-42/test',
         selectedArtistId: null,
-        playlistRoute: null,
+        subRoute: null,
       }),
     ).toBe('#/albums/alb-42%2Ftest');
     expect(parseStudioHash('#/artists/art%2099')).toEqual({
       section: 'artists',
       selectedAlbumId: null,
       selectedArtistId: 'art 99',
-      playlistRoute: null,
+      subRoute: null,
     });
+    const folderEntry = {
+      section: 'folders' as const,
+      selectedAlbumId: null,
+      selectedArtistId: null,
+      subRoute: 'Ostwind/Salz & Wasser',
+    };
+    expect(parseStudioHash(encodeStudioHash(folderEntry))).toEqual(folderEntry);
+    expect(parseStudioHash('#/radio/x')?.subRoute).toBeNull();
     expect(parseStudioHash('#/remote')).toEqual({
       section: 'jam',
       selectedAlbumId: null,
       selectedArtistId: null,
-      playlistRoute: null,
+      subRoute: null,
     });
     expect(parseStudioHash('#/nonexistent-section')).toBeNull();
     expect(parseStudioHash('#/albums/%E0%A4%A')).toBeNull();
@@ -2085,7 +2093,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(html).toContain('data:image/svg+xml');
   });
 
-  it('wires TabPanelTransition, flat tabs/filter pills and theme-safe RadioView badges', async () => {
+  it('wires TabPanelTransition, flat tabs and filter pills', async () => {
     const { readFileSync } = await import('node:fs');
     const { createElement } = await import('react');
     const { renderToStaticMarkup } = await import('react-dom/server');
@@ -2107,12 +2115,6 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(css).toContain('.sn-card-lift');
     expect(css).not.toContain('sn-tab-lens');
 
-    const radioSource = readFileSync(
-      new URL('../features/radio/RadioView.tsx', import.meta.url),
-      'utf8',
-    );
-    expect(radioSource).toContain('sn-badge-warning');
-    expect(radioSource).not.toContain('text-amber-200');
     expect(css).toContain(
       "[data-theme='light'] .sn-filter-pill.sn-filter-pill--active",
     );
@@ -2120,20 +2122,12 @@ describe('@sonora/web api client, design system & playback engine', () => {
 
   it('enforces Etappe 2 catalog view contracts and renders FavoritesView below the page heading', async () => {
     const { readFileSync } = await import('node:fs');
-    const folderSrc = readFileSync(
-      new URL('../features/catalog/FolderBrowserView.tsx', import.meta.url),
-      'utf8',
-    );
     const albumsSrc = readFileSync(
       new URL('../features/catalog/AlbumsView.tsx', import.meta.url),
       'utf8',
     );
     const artistsSrc = readFileSync(
       new URL('../features/catalog/ArtistsView.tsx', import.meta.url),
-      'utf8',
-    );
-    const collectionsSrc = readFileSync(
-      new URL('../features/catalog/CollectionsView.tsx', import.meta.url),
       'utf8',
     );
     const searchSrc = readFileSync(
@@ -2144,10 +2138,6 @@ describe('@sonora/web api client, design system & playback engine', () => {
       new URL('../views/TitlesView.tsx', import.meta.url),
       'utf8',
     );
-
-    expect(folderSrc).not.toContain('hover:text-white');
-    expect(folderSrc).toContain('ShuffleIcon');
-    expect(folderSrc).toContain('TabPanelTransition');
 
     expect(albumsSrc).not.toContain('bg-white/[0.04] text-studio-light');
     expect(albumsSrc).toContain('TabPanelTransition');
@@ -2161,11 +2151,9 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(toolbarSrc).toContain('AnimatePresence');
     expect(toolbarSrc).toContain('sn-filter-pill--active');
 
-    for (const src of [artistsSrc, collectionsSrc]) {
-      expect(src).not.toContain('TiltCoverCard');
-      expect(src).toContain('TabPanelTransition');
-      expect(src).not.toContain('Math.random() - 0.5');
-    }
+    expect(artistsSrc).not.toContain('TiltCoverCard');
+    expect(artistsSrc).toContain('TabPanelTransition');
+    expect(artistsSrc).not.toContain('Math.random() - 0.5');
     expect(albumsSrc).not.toContain('Math.random() - 0.5');
 
     expect(searchSrc).toContain('TabPanelTransition');
