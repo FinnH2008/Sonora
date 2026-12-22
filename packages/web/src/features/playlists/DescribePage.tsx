@@ -21,10 +21,7 @@ import {
   ToolHeading,
 } from './PlaylistParts.js';
 import { ResultSection } from './ResultSection.js';
-import {
-  describeAiPlaylistErrorDe,
-  summarizeAiStrategyDe,
-} from './smart-rule-utils.js';
+import { summarizeAiStrategyDe } from './smart-rule-utils.js';
 
 const EXAMPLES = [
   'Ruhiges Klavier für einen verregneten Sonntag',
@@ -75,7 +72,9 @@ export function DescribePage({
       );
     } catch (err) {
       setError(
-        describeAiPlaylistErrorDe(err instanceof Error ? err.message : ''),
+        err instanceof Error
+          ? err.message
+          : 'Das hat nicht geklappt. Versuch es noch einmal.',
       );
     } finally {
       setBusy(false);

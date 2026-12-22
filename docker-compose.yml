@@ -42,10 +42,10 @@ services:
       LRCLIB_ENABLED: ${LRCLIB_ENABLED:-true}
       LRCLIB_BASE_URL: ${LRCLIB_BASE_URL:-https://lrclib.net}
       LISTENBRAINZ_BASE_URL: ${LISTENBRAINZ_BASE_URL:-https://api.listenbrainz.org}
-      AI_PLAYLISTS_ENABLED: ${AI_PLAYLISTS_ENABLED:-false}
-      AI_LLM_BASE_URL: ${AI_LLM_BASE_URL:-http://127.0.0.1:11434/v1}
+      AI_PLAYLISTS_ENABLED: ${AI_PLAYLISTS_ENABLED:-true}
+      AI_LLM_BASE_URL: ${AI_LLM_BASE_URL:-http://127.0.0.1:${OLLAMA_PORT:-11434}/v1}
       AI_LLM_MODEL: ${AI_LLM_MODEL:-qwen2.5:1.5b}
-      AI_LLM_TIMEOUT_MS: ${AI_LLM_TIMEOUT_MS:-60000}
+      AI_LLM_TIMEOUT_MS: ${AI_LLM_TIMEOUT_MS:-120000}
       METRICS_ENABLED: ${METRICS_ENABLED:-false}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       TRUST_PROXY: ${TRUST_PROXY:-false}
@@ -73,18 +73,17 @@ services:
       retries: 3
       start_period: 10s
 
-  # Optional: lokales KI-Modell für KI-Playlists (Ollama, MIT-Lizenz).
-  # Start: `docker compose --profile ai up -d` und AI_PLAYLISTS_ENABLED=true setzen
-  # (oder in der App unter Einstellungen → Server einschalten).
+  # Lokales KI-Modell für KI-Playlists (Ollama, MIT-Lizenz). Startet mit dem Stack.
+  # Ohne KI: `docker compose up -d sonora` und AI_PLAYLISTS_ENABLED=false setzen.
   # Sonora läuft im Host-Netzwerk und erreicht Ollama daher über 127.0.0.1:11434.
-  # Der Port ist nur lokal freigegeben und nicht im LAN erreichbar.
+  # Der Port ist nur lokal freigegeben und nicht im LAN erreichbar. Läuft auf dem
+  # Server schon ein Ollama, OLLAMA_PORT auf einen freien Port setzen.
   ollama:
     image: ollama/ollama:latest
     container_name: sonora-ollama
-    profiles: ['ai']
     restart: unless-stopped
     ports:
-      - '127.0.0.1:11434:11434'
+      - '127.0.0.1:${OLLAMA_PORT:-11434}:11434'
     environment:
       # Modell 30 min im RAM halten, damit Folgeanfragen schnell sind; nur ein Modell und eine Anfrage gleichzeitig.
       OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-30m}
@@ -102,8 +101,8 @@ services:
   # Lädt das Modell einmalig herunter (~1 GB für qwen2.5:1.5b) und beendet sich danach.
   ollama-pull:
     image: ollama/ollama:latest
-    profiles: ['ai']
-    restart: 'no'
+    # Bricht der Download ab, versucht es der Dienst erneut.
+    restart: on-failure
     depends_on:
       ollama:
         condition: service_healthy

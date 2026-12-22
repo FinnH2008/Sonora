@@ -145,7 +145,7 @@ docker compose up -d --build
 | **Caddy / Nginx / Traefik**                                 | `TRUST_PROXY="true"`, `FORCE_HTTPS="true"`, `PUBLIC_BASE_URL="https://music.example.com"`                                                                                                | Siehe fertige [Reverse-Proxy-Vorlagen](#reverse-proxy) weiter unten.                                                                                                           |
 
 > [!TIP]
-> **KI-Playlists mit lokalem Mini-Modell:** `docker compose --profile ai up -d` startet zusätzlich Ollama (nur lokal auf `127.0.0.1:11434`) und lädt einmalig `qwen2.5:1.5b` (~1 GB, läuft ohne GPU). Danach `AI_PLAYLISTS_ENABLED="true"` setzen oder KI-Playlists unter Einstellungen → Server einschalten. Das Modell bekommt nur ein kompaktes Bibliotheksprofil und eine Vorauswahl aus der Datenbank, nie Dateipfade, und kann keine Titel erfinden.
+> **KI-Playlists sind im Stack enthalten:** Ollama startet mit (nur lokal auf `127.0.0.1:11434`) und lädt beim ersten Start einmalig `qwen2.5:1.5b` (~1 GB, läuft ohne GPU). Das Ollama-Image belegt zusätzlich rund 9 GB. Ohne KI: `docker compose up -d sonora` und `AI_PLAYLISTS_ENABLED="false"`. Läuft auf dem Server schon ein Ollama, setze `OLLAMA_PORT` auf einen freien Port. Das Modell bekommt nur ein kompaktes Bibliotheksprofil und eine Vorauswahl aus der Datenbank, nie Dateipfade, und kann keine Titel erfinden.
 
 > [!TIP]
 > **UPnP/DLNA SSDP-Discovery in Docker:** Für automatische Geräte-Erkennung im Heimnetz per UDP-Multicast (`1900`) empfiehlt sich `network_mode: host` (oder das Setzen von `DLNA_ADVERTISE_HOST="<DEINE-HOST-LAN-IP>"` bei Bridge-Networking, damit auch Party-QR-Codes und UPnP-Stream-URLs direkt auf die Host-IP zeigen).

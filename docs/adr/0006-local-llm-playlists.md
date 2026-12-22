@@ -29,8 +29,13 @@ Users of a self-hosted music server benefit from natural-language playlist curat
 
 ## Amendment (2026-12-19): Tiny Default Model and Shortlist Curation
 
-- The default model is now `qwen2.5:1.5b` (~1 GB, Apache-2.0) with a `60000` ms per-request timeout, defined once in `@sonora/core` (`DEFAULT_AI_LLM_MODEL`, `DEFAULT_AI_LLM_TIMEOUT_MS`). An optional `ollama` service (compose profile `ai`, bound to `127.0.0.1:11434`) runs it next to Sonora.
+- The default model is now `qwen2.5:1.5b` (~1 GB, Apache-2.0) with a `60000` ms per-request timeout, defined once in `@sonora/core` (`DEFAULT_AI_LLM_MODEL`, `DEFAULT_AI_LLM_TIMEOUT_MS`).
 - Translation requests ask for structured output (`response_format: json_schema` generated from `AiPlaylistTranslationSchema`), so constrained decoding keeps tiny models on the schema; servers that reject it fall back to `json_object`. One repair turn is allowed for schema-invalid answers; answers containing raw SQL are still rejected without repair.
 - A second, failure-tolerant step re-ranks a database shortlist (twice the requested limit, 20–80 candidates, sanitized `artist - title (genre, year, BPM, energy)` lines, never paths). The LLM answers with candidate numbers only (`{"picks": number[]}`), so it cannot invent tracks; unusable answers keep the deterministic order.
 - After validation, `groundTranslationInPrompt` drops fields the request does not support (artists not named in the prompt; year, rating, favorite and key filters without a matching word) and snaps genres to catalog spelling. If a ranked query still returns fewer than half the requested tracks, `relaxedRankedQueries` loosens hard filters step by step and the response reports the filters actually used.
 - We deliberately do not send the whole library as text: it would exceed small context windows, slow CPU inference and invite made-up titles. The vocabulary stays a compact, user-scoped profile.
+
+## Amendment (2026-12-22): Ollama Ships With the Docker Stack
+
+- `docker compose up -d` now starts Ollama (bound to `127.0.0.1`) and a one-shot service that downloads the model; the former `ai` profile is gone. The stack sets `AI_PLAYLISTS_ENABLED=true` and a `120000` ms timeout, because the first answer took about 70 seconds on a single CPU core.
+- The application default stays off, so installations without the stack are unaffected. `ai.enabled` in the settings still wins over the environment. `docker compose up -d sonora` runs Sonora without Ollama.

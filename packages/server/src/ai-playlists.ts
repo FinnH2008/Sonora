@@ -318,7 +318,7 @@ async function requestChatContent(options: {
   if (response.status === 404) {
     await response.body?.cancel();
     throw new UpstreamError(
-      `Das Modell „${llmConfig.model}“ fehlt auf dem KI-Server. Lade es dort mit „ollama pull ${llmConfig.model}“ oder prüfe die Adresse.`,
+      `Das Modell „${llmConfig.model}“ ist noch nicht da. Nach dem ersten Start lädt es einige Minuten. Dauert es länger, hol es mit „ollama pull ${llmConfig.model}“.`,
     );
   }
   if (!response.ok) {
