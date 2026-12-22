@@ -1076,7 +1076,7 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
         )
         .get(id);
       if (!row) {
-        throw new NotFoundError(`Custom audio preset not found: ${id}`);
+        throw new NotFoundError('Diesen eigenen Klang gibt es nicht mehr.');
       }
       return mapUserAudioPresetRow(row);
     },
@@ -1090,7 +1090,7 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
         )
         .get(id, userId);
       if (!row) {
-        throw new NotFoundError(`Custom audio preset not found: ${id}`);
+        throw new NotFoundError('Diesen eigenen Klang gibt es nicht mehr.');
       }
       return mapUserAudioPresetRow(row);
     },
@@ -1102,7 +1102,7 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
     }): CustomAudioPreset {
       const cleanName = params.name.trim();
       if (!cleanName) {
-        throw new ValidationError('Preset name is required');
+        throw new ValidationError('Der Klang braucht einen Namen.');
       }
       const normalized = normalizeAudioPresetDefinition({
         ...params.definition,
@@ -1140,14 +1140,12 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
     }): CustomAudioPreset {
       const existing = this.getById(params.id);
       if (existing.userId !== params.actorUserId) {
-        throw new ForbiddenError(
-          'You can only modify your own custom audio presets',
-        );
+        throw new ForbiddenError('Du kannst nur deine eigenen Klänge ändern.');
       }
       const nextName =
         params.name !== undefined ? params.name.trim() : existing.name;
       if (!nextName) {
-        throw new ValidationError('Preset name cannot be empty');
+        throw new ValidationError('Der Klang braucht einen Namen.');
       }
       const rawDef = params.definition ?? existing.definition;
       const normalized = normalizeAudioPresetDefinition({
@@ -1172,9 +1170,7 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
     delete(params: { id: string; actorUserId: string }): void {
       const existing = this.getById(params.id);
       if (existing.userId !== params.actorUserId) {
-        throw new ForbiddenError(
-          'You can only delete your own custom audio presets',
-        );
+        throw new ForbiddenError('Du kannst nur deine eigenen Klänge löschen.');
       }
       db.prepare('DELETE FROM user_audio_presets WHERE id = ?').run(params.id);
     },

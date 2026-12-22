@@ -10,6 +10,7 @@ import {
   type RadioStreamCodec,
   RateLimitError,
   validateExternalServiceUrl,
+  UpstreamError,
   ValidationError,
 } from '@sonora/core';
 import { z } from 'zod';
@@ -149,7 +150,7 @@ export function extractPlaylistStreamUrl(
 ): string | null {
   if (isHlsPlaylist(body, contentType, sourceUrl)) {
     throw new ValidationError(
-      'HLS-Playlist-Streams (.m3u8) werden für direktes UPnP-Live-Streaming nicht unterstützt. Bitte einen direkten Audio-Stream (MP3, AAC, FLAC, OGG) wählen.',
+      'Diesen Sender (HLS) kann der Lautsprecher nicht direkt spielen. Nimm eine Adresse, die MP3, AAC, FLAC oder OGG liefert.',
     );
   }
 
@@ -337,7 +338,7 @@ export function createRadioRelayManager(
       validateAndResolveExternalUrl(rawUrl, {
         allowHttp: true,
         allowPrivateNetwork: false,
-        label: 'Radio stream URL',
+        label: 'Adresse des Senders',
       }));
   const activeControllers = new Set<AbortController>();
   const activeTranscoders = new Set<ChildProcess>();
@@ -365,7 +366,7 @@ export function createRadioRelayManager(
           },
         });
       } catch (err) {
-        throw new ValidationError('Radio-Stream konnte nicht erreicht werden', {
+        throw new UpstreamError('Der Sender ist gerade nicht erreichbar.', {
           cause: err,
         });
       }
@@ -380,9 +381,7 @@ export function createRadioRelayManager(
         await response.body?.cancel().catch(() => undefined);
         const location = response.headers.get('location');
         if (!location) {
-          throw new ValidationError(
-            'Radio-Stream-Weiterleitung ohne Location-Header',
-          );
+          throw new UpstreamError('Der Sender leitet ins Leere weiter.');
         }
         currentUrl = new URL(location, safeUrl).toString();
         continue;
@@ -390,8 +389,8 @@ export function createRadioRelayManager(
 
       if (!response.ok) {
         await response.body?.cancel().catch(() => undefined);
-        throw new ValidationError(
-          `Radio-Stream antwortete mit HTTP ${String(response.status)}`,
+        throw new UpstreamError(
+          `Der Sender hat mit einem Fehler geantwortet (HTTP ${String(response.status)}).`,
         );
       }
 
@@ -400,8 +399,8 @@ export function createRadioRelayManager(
         upstreamContentType.split(';')[0]?.trim().toLowerCase() ?? '';
       if (mimeLower === 'text/html' || mimeLower === 'application/xhtml+xml') {
         await response.body?.cancel().catch(() => undefined);
-        throw new ValidationError(
-          'Radio-Stream lieferte eine HTML-Seite statt eines Audiostreams',
+        throw new UpstreamError(
+          'Unter dieser Adresse liegt eine Webseite und kein Radiostream.',
         );
       }
 
@@ -419,8 +418,8 @@ export function createRadioRelayManager(
           safeUrl,
         );
         if (!extractedUrl) {
-          throw new ValidationError(
-            'Radio-Playlist enthält keine gültige Stream-URL',
+          throw new UpstreamError(
+            'In der Playlist des Senders steht keine gültige Adresse.',
           );
         }
         playlistResolved = true;
@@ -429,13 +428,13 @@ export function createRadioRelayManager(
       }
 
       if (!response.body) {
-        throw new ValidationError('Radio-Stream lieferte keinen Datenstrom');
+        throw new UpstreamError('Der Sender schickt gerade nichts.');
       }
 
       return { response, finalUrl: safeUrl };
     }
 
-    throw new ValidationError('Zu viele Weiterleitungen beim Radio-Stream');
+    throw new UpstreamError('Der Sender leitet zu oft weiter.');
   }
 
   return {
@@ -473,11 +472,13 @@ export function createRadioRelayManager(
       }
 
       if (closed) {
-        throw new ValidationError('Radio relay is shutting down');
+        throw new UpstreamError('Der Server fährt gerade herunter.');
       }
 
       if (activeControllers.size >= maxConcurrentStreams) {
-        throw new RateLimitError('Maximum concurrent radio streams reached');
+        throw new RateLimitError(
+          'Gerade laufen zu viele Sender gleichzeitig. Versuch es gleich noch einmal.',
+        );
       }
 
       const controller = new AbortController();
@@ -543,7 +544,7 @@ export function createRadioRelayManager(
             );
 
         if (!response.body) {
-          throw new ValidationError('Radio-Stream lieferte keinen Datenstrom');
+          throw new UpstreamError('Der Sender schickt gerade nichts.');
         }
 
         const webStream =
@@ -693,8 +694,8 @@ export function createRadioRelayManager(
             },
           });
           if (!response.ok) {
-            lastError = new ValidationError(
-              `Radio Browser antwortete mit HTTP ${String(response.status)}`,
+            lastError = new UpstreamError(
+              `Das Senderverzeichnis hat mit einem Fehler geantwortet (HTTP ${String(response.status)}).`,
             );
             continue;
           }
@@ -712,8 +713,8 @@ export function createRadioRelayManager(
           { err: lastError },
           'Radio Browser directory search failed on all mirrors',
         );
-        throw new ValidationError(
-          'Radio-Browser-Verzeichnis derzeit nicht erreichbar',
+        throw new UpstreamError(
+          'Das Senderverzeichnis ist gerade nicht erreichbar.',
         );
       }
 
@@ -721,8 +722,8 @@ export function createRadioRelayManager(
         .array(RawRadioBrowserItemSchema)
         .safeParse(rawPayload);
       if (!parsedArray.success) {
-        throw new ValidationError(
-          'Unerwartete Antwort vom Radio-Browser-Verzeichnis',
+        throw new UpstreamError(
+          'Das Senderverzeichnis hat etwas Unlesbares geschickt.',
         );
       }
 
@@ -739,7 +740,7 @@ export function createRadioRelayManager(
 
         const safeStreamUrl = sanitizeOptionalExternalUrl(
           rawCandidate,
-          'Radio stream URL',
+          'Adresse des Senders',
         );
         if (!safeStreamUrl) continue;
 

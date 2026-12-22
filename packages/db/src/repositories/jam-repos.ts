@@ -121,9 +121,7 @@ export function createJamRepositories(
       Number.isFinite(createdMs) &&
       nowMs - createdMs > permissions.sessionTimeoutMinutes * 60_000
     ) {
-      throw new ForbiddenError(
-        'Diese Party-Session ist abgelaufen (Timeout erreicht).',
-      );
+      throw new ForbiddenError('Diese Party ist abgelaufen.');
     }
   }
 
@@ -416,7 +414,9 @@ export function createJamRepositories(
       }
       case 'select_queue_index': {
         if (control.index < 0 || control.index >= queueIds.length) {
-          throw new ValidationError('Queue index out of bounds');
+          throw new ValidationError(
+            'Diese Stelle gibt es in der Warteschlange nicht mehr.',
+          );
         }
         currentIndex = control.index;
         currentTrackId = queueIds[currentIndex] ?? null;
@@ -458,7 +458,7 @@ export function createJamRepositories(
       case 'append_queue': {
         const track = findTrackByIdOptional(control.trackId);
         if (!track) {
-          throw new NotFoundError(`Track not found: ${control.trackId}`);
+          throw new NotFoundError('Diesen Titel gibt es nicht mehr.');
         }
         if (queueIds.length === 0) {
           queueIds = [track.id];
@@ -475,7 +475,9 @@ export function createJamRepositories(
       }
       case 'remove_queue_index': {
         if (control.index < 0 || control.index >= queueIds.length) {
-          throw new ValidationError('Queue index out of bounds');
+          throw new ValidationError(
+            'Diese Stelle gibt es in der Warteschlange nicht mehr.',
+          );
         }
         queueIds.splice(control.index, 1);
         if (queueIds.length === 0) {
@@ -499,7 +501,9 @@ export function createJamRepositories(
           control.toIndex < 0 ||
           control.toIndex >= queueIds.length
         ) {
-          throw new ValidationError('Queue index out of bounds');
+          throw new ValidationError(
+            'Diese Stelle gibt es in der Warteschlange nicht mehr.',
+          );
         }
         if (control.fromIndex !== control.toIndex) {
           const [moved] = queueIds.splice(control.fromIndex, 1);
@@ -908,14 +912,14 @@ export function createJamRepositories(
     }): JamSession {
       const row = selectJamSessionRowById(params.sessionId);
       if (!row || row.status !== 'active') {
-        throw new NotFoundError('Active Jam session not found');
+        throw new NotFoundError('Diese Party läuft nicht mehr.');
       }
       if (row.host_user_id !== params.actorUserId) {
-        throw new ForbiddenError('Only the Jam host can invite users');
+        throw new ForbiddenError('Nur der Gastgeber kann einladen.');
       }
       const targetUser = findUserByIdOptional(params.targetUserId);
       if (!targetUser || !targetUser.isActive) {
-        throw new NotFoundError('Target user not found');
+        throw new NotFoundError('Dieses Konto gibt es nicht.');
       }
 
       const invited = new Set(parseStringIdsArray(row.invited_user_ids_json));
@@ -929,7 +933,7 @@ export function createJamRepositories(
       ).run(JSON.stringify([...invited]), now, params.sessionId);
 
       const updated = selectJamSessionRowById(params.sessionId);
-      if (!updated) throw new NotFoundError('Jam session not found');
+      if (!updated) throw new NotFoundError('Diese Party läuft nicht mehr.');
       return hydrateJamSessionRow(updated, {
         connectedUserIds: params.connectedUserIds,
         nowMs: params.nowMs,
@@ -945,7 +949,7 @@ export function createJamRepositories(
     }): JamSession {
       const row = selectJamSessionRowById(params.sessionId);
       if (!row || row.status !== 'active') {
-        throw new NotFoundError('Active Jam session not found');
+        throw new NotFoundError('Diese Party läuft nicht mehr.');
       }
 
       const existing = db
@@ -974,7 +978,7 @@ export function createJamRepositories(
 
       if (!isExplicitlyInvited && !hasValidCode) {
         throw new ForbiddenError(
-          'You are not invited to this Jam session and did not provide a valid invite code',
+          'Du bist zu dieser Party nicht eingeladen, und der Code passt nicht.',
         );
       }
 
@@ -994,7 +998,7 @@ export function createJamRepositories(
       tx();
 
       const updated = selectJamSessionRowById(params.sessionId);
-      if (!updated) throw new NotFoundError('Jam session not found');
+      if (!updated) throw new NotFoundError('Diese Party läuft nicht mehr.');
       return hydrateJamSessionRow(updated, {
         connectedUserIds: params.connectedUserIds,
         nowMs: params.nowMs,
@@ -1015,7 +1019,7 @@ export function createJamRepositories(
     } {
       const row = selectJamSessionRowById(params.sessionId);
       if (!row || row.status !== 'active') {
-        throw new NotFoundError('Active Jam session not found');
+        throw new NotFoundError('Diese Party läuft nicht mehr.');
       }
 
       const existing = db
@@ -1025,9 +1029,7 @@ export function createJamRepositories(
         .get(params.sessionId, params.userId);
 
       if (!existing) {
-        throw new ForbiddenError(
-          'You are not a participant of this Jam session',
-        );
+        throw new ForbiddenError('Du bist bei dieser Party nicht dabei.');
       }
 
       const now = nowIso();
@@ -1148,12 +1150,10 @@ export function createJamRepositories(
     } {
       const row = selectJamSessionRowById(params.sessionId);
       if (!row || row.status !== 'active') {
-        throw new NotFoundError('Active Jam session not found');
+        throw new NotFoundError('Diese Party läuft nicht mehr.');
       }
       if (row.host_user_id !== params.actorUserId) {
-        throw new ForbiddenError(
-          'Only the current Jam host can transfer host control',
-        );
+        throw new ForbiddenError('Nur der Gastgeber kann die Party übergeben.');
       }
 
       const targetParticipant = db
@@ -1173,7 +1173,7 @@ export function createJamRepositories(
 
       if (!targetParticipant) {
         throw new ValidationError(
-          'New host must be an active participant of this Jam session',
+          'Die Party kann nur an jemanden gehen, der dabei ist.',
         );
       }
 
@@ -1203,7 +1203,7 @@ export function createJamRepositories(
       tx();
 
       const updated = selectJamSessionRowById(params.sessionId);
-      if (!updated) throw new NotFoundError('Jam session not found');
+      if (!updated) throw new NotFoundError('Diese Party läuft nicht mehr.');
       return {
         previousHostUserId,
         newHostUserId: params.newHostUserId,
@@ -1224,12 +1224,10 @@ export function createJamRepositories(
     }): JamSession {
       const row = selectJamSessionRowById(params.sessionId);
       if (!row || row.status !== 'active') {
-        throw new NotFoundError('Active Jam session not found');
+        throw new NotFoundError('Diese Party läuft nicht mehr.');
       }
       if (row.host_user_id !== params.actorUserId) {
-        throw new ForbiddenError(
-          'Only the Jam host can control playback or queue',
-        );
+        throw new ForbiddenError('Nur der Gastgeber steuert die Musik.');
       }
 
       const nowMs = params.nowMs ?? Date.now();
@@ -1240,7 +1238,7 @@ export function createJamRepositories(
       });
 
       const updated = selectJamSessionRowById(params.sessionId);
-      if (!updated) throw new NotFoundError('Jam session not found');
+      if (!updated) throw new NotFoundError('Diese Party läuft nicht mehr.');
       return hydrateJamSessionRow(updated, {
         connectedUserIds: params.connectedUserIds,
         nowMs,
@@ -1255,20 +1253,20 @@ export function createJamRepositories(
     }): JamSuggestion {
       const row = selectJamSessionRowById(params.sessionId);
       if (!row || row.status !== 'active') {
-        throw new NotFoundError('Active Jam session not found');
+        throw new NotFoundError('Diese Party läuft nicht mehr.');
       }
       if (!this.isUserParticipant(params.sessionId, params.userId)) {
         throw new ForbiddenError(
-          'Only participants of this Jam session can suggest tracks',
+          'Wünschen kann nur, wer bei der Party dabei ist.',
         );
       }
       const track = findTrackByIdOptional(params.trackId);
       if (!track) {
-        throw new NotFoundError(`Track not found: ${params.trackId}`);
+        throw new NotFoundError('Diesen Titel gibt es nicht mehr.');
       }
       const user = findUserByIdOptional(params.userId);
       if (!user) {
-        throw new NotFoundError('User not found');
+        throw new NotFoundError('Dieses Konto gibt es nicht mehr.');
       }
 
       const id = generateId();
@@ -1310,12 +1308,10 @@ export function createJamRepositories(
     }): JamSession {
       const row = selectJamSessionRowById(params.sessionId);
       if (!row || row.status !== 'active') {
-        throw new NotFoundError('Active Jam session not found');
+        throw new NotFoundError('Diese Party läuft nicht mehr.');
       }
       if (row.host_user_id !== params.actorUserId) {
-        throw new ForbiddenError(
-          'Only the Jam host can resolve track suggestions',
-        );
+        throw new ForbiddenError('Nur der Gastgeber entscheidet über Wünsche.');
       }
 
       const suggestion = db
@@ -1330,10 +1326,10 @@ export function createJamRepositories(
         .get(params.suggestionId, params.sessionId);
 
       if (!suggestion) {
-        throw new NotFoundError('Track suggestion not found');
+        throw new NotFoundError('Diesen Wunsch gibt es nicht mehr.');
       }
       if (suggestion.status !== 'pending') {
-        throw new ValidationError('Track suggestion has already been resolved');
+        throw new ValidationError('Über diesen Wunsch ist schon entschieden.');
       }
 
       const now = nowIso();
@@ -1369,7 +1365,7 @@ export function createJamRepositories(
       tx();
 
       const updated = selectJamSessionRowById(params.sessionId);
-      if (!updated) throw new NotFoundError('Jam session not found');
+      if (!updated) throw new NotFoundError('Diese Party läuft nicht mehr.');
       return hydrateJamSessionRow(updated, {
         connectedUserIds: params.connectedUserIds,
         nowMs: params.nowMs,
@@ -1379,10 +1375,10 @@ export function createJamRepositories(
     closeSession(params: { sessionId: string; actorUserId: string }): void {
       const row = selectJamSessionRowById(params.sessionId);
       if (!row || row.status !== 'active') {
-        throw new NotFoundError('Active Jam session not found');
+        throw new NotFoundError('Diese Party läuft nicht mehr.');
       }
       if (row.host_user_id !== params.actorUserId) {
-        throw new ForbiddenError('Only the Jam host can close the session');
+        throw new ForbiddenError('Nur der Gastgeber kann die Party beenden.');
       }
       const now = nowIso();
       db.prepare(
@@ -1411,13 +1407,13 @@ export function createJamRepositories(
     }): JamSession {
       const row = selectJamSessionRowById(params.sessionId);
       if (!row || row.status !== 'active') {
-        throw new NotFoundError('Active Jam session not found');
+        throw new NotFoundError('Diese Party läuft nicht mehr.');
       }
       const actor = findUserByIdOptional(params.actorUserId);
       const isAdmin = actor?.roleName === 'admin';
       if (row.host_user_id !== params.actorUserId && !isAdmin) {
         throw new ForbiddenError(
-          'Only the session host or an administrator can update Party permissions',
+          'Nur Gastgeber und Administratoren können die Regeln ändern.',
         );
       }
 
@@ -1437,7 +1433,7 @@ export function createJamRepositories(
       ).run(JSON.stringify(merged), now, params.sessionId);
 
       const updated = selectJamSessionRowById(params.sessionId);
-      if (!updated) throw new NotFoundError('Jam session not found');
+      if (!updated) throw new NotFoundError('Diese Party läuft nicht mehr.');
       return hydrateJamSessionRow(updated, {
         connectedUserIds: params.connectedUserIds,
         nowMs: params.nowMs,
@@ -1454,20 +1450,20 @@ export function createJamRepositories(
     }): JamSession {
       const row = selectJamSessionRowById(params.sessionId);
       if (!row || row.status !== 'active') {
-        throw new NotFoundError('Active Jam session not found');
+        throw new NotFoundError('Diese Party läuft nicht mehr.');
       }
       const actor = findUserByIdOptional(params.actorUserId);
       const isAdmin = actor?.roleName === 'admin';
       if (row.host_user_id !== params.actorUserId && !isAdmin) {
         throw new ForbiddenError(
-          'Only the session host or an administrator can manage Party guests',
+          'Nur Gastgeber und Administratoren können Gäste verwalten.',
         );
       }
 
       let guests = parsePartyGuests(row.party_guests_json);
       const targetIdx = guests.findIndex((g) => g.guestId === params.guestId);
       if (targetIdx === -1) {
-        throw new NotFoundError('Party guest not found');
+        throw new NotFoundError('Dieser Gast ist nicht mehr da.');
       }
 
       if (params.action === 'remove') {
@@ -1497,7 +1493,7 @@ export function createJamRepositories(
       ).run(JSON.stringify(guests), now, params.sessionId);
 
       const updated = selectJamSessionRowById(params.sessionId);
-      if (!updated) throw new NotFoundError('Jam session not found');
+      if (!updated) throw new NotFoundError('Diese Party läuft nicht mehr.');
       return hydrateJamSessionRow(updated, {
         connectedUserIds: params.connectedUserIds,
         nowMs: params.nowMs,
@@ -1554,7 +1550,7 @@ export function createJamRepositories(
       ).run(JSON.stringify(guests), now, row.id);
 
       const updated = selectJamSessionRowById(row.id);
-      if (!updated) throw new NotFoundError('Jam session not found');
+      if (!updated) throw new NotFoundError('Diese Party läuft nicht mehr.');
       const session = hydrateJamSessionRow(updated, {
         connectedUserIds: params.connectedUserIds,
         nowMs,
@@ -1655,9 +1651,7 @@ export function createJamRepositories(
         );
       }
       if (existingGuest.isBlocked) {
-        throw new ForbiddenError(
-          'Dein Gast-Zugang wurde vom Admin für diese Session gesperrt.',
-        );
+        throw new ForbiddenError('Der Gastgeber hat dich gesperrt.');
       }
 
       let updatedGuest = { ...existingGuest };
@@ -1666,7 +1660,7 @@ export function createJamRepositories(
       if (req.action === 'add_track') {
         if (updatedGuest.tracksAddedCount >= permissions.maxTracksPerGuest) {
           throw new ForbiddenError(
-            `Limit erreicht: Maximal ${String(permissions.maxTracksPerGuest)} Lieder pro Gast erlaubt.`,
+            `Mehr als ${String(permissions.maxTracksPerGuest)} Wünsche pro Gast sind nicht drin.`,
           );
         }
         if (
@@ -1678,7 +1672,7 @@ export function createJamRepositories(
           if (elapsedMs < requiredMs) {
             const waitSec = Math.ceil((requiredMs - elapsedMs) / 1000);
             throw new ForbiddenError(
-              `Timeout aktiv: Bitte warte noch ${String(waitSec)}s bis zum nächsten Lied.`,
+              `Dein nächster Wunsch geht in ${String(waitSec)} Sekunden.`,
             );
           }
         }
@@ -1689,7 +1683,7 @@ export function createJamRepositories(
           !track ||
           (libraryIds !== null && !libraryIds.includes(track.libraryId))
         ) {
-          throw new NotFoundError(`Track not found: ${req.trackId}`);
+          throw new NotFoundError('Diesen Titel gibt es nicht mehr.');
         }
 
         updatedGuest = {
@@ -1747,9 +1741,7 @@ export function createJamRepositories(
         tx();
       } else if (req.action === 'play' || req.action === 'pause') {
         if (!permissions.allowGuestPlayPause) {
-          throw new ForbiddenError(
-            'Play/Pause ist für Gäste durch den Admin deaktiviert.',
-          );
+          throw new ForbiddenError('Pausieren darf nur der Gastgeber.');
         }
         applyControlActionInternal({
           row,
@@ -1758,9 +1750,7 @@ export function createJamRepositories(
         });
       } else if (req.action === 'next') {
         if (!permissions.allowGuestSkip) {
-          throw new ForbiddenError(
-            'Überspringen (Skip) ist für Gäste durch den Admin deaktiviert.',
-          );
+          throw new ForbiddenError('Überspringen darf nur der Gastgeber.');
         }
         applyControlActionInternal({
           row,
@@ -1769,9 +1759,7 @@ export function createJamRepositories(
         });
       } else if (req.action === 'remove_queue_index') {
         if (!permissions.allowGuestRemoveTrack) {
-          throw new ForbiddenError(
-            'Das Entfernen von Liedern ist für Gäste durch den Admin deaktiviert.',
-          );
+          throw new ForbiddenError('Titel entfernen darf nur der Gastgeber.');
         }
         applyControlActionInternal({
           row,
@@ -1781,7 +1769,7 @@ export function createJamRepositories(
       }
 
       const updatedRow = selectJamSessionRowById(row.id);
-      if (!updatedRow) throw new NotFoundError('Jam session not found');
+      if (!updatedRow) throw new NotFoundError('Diese Party läuft nicht mehr.');
       const session = hydrateJamSessionRow(updatedRow, {
         connectedUserIds: params.connectedUserIds,
         nowMs,

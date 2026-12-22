@@ -193,17 +193,17 @@ export function registerAuthAndSetupRoutes(
   const loginEndpointIpLimiter = new SlidingWindowRateLimiter(
     15,
     60_000,
-    'Too many login attempts from this IP address',
+    'Zu viele Anmeldeversuche. Warte ein paar Minuten.',
   );
   const authFailureIpLimiter = new SlidingWindowRateLimiter(
     15,
     60_000,
-    'Too many login attempts from this IP address',
+    'Zu viele Anmeldeversuche. Warte ein paar Minuten.',
   );
   const setupIpLimiter = new SlidingWindowRateLimiter(
     10,
     60_000,
-    'Too many setup attempts from this IP address',
+    'Zu viele Versuche. Warte ein paar Minuten.',
   );
 
   function checkIpRateLimit(ip: string): void {
@@ -226,7 +226,7 @@ export function registerAuthAndSetupRoutes(
     const nowMs = Date.now();
     if (user.lockedUntil && Date.parse(user.lockedUntil) > nowMs) {
       throw new RateLimitError(
-        `Account is temporarily locked until ${user.lockedUntil}`,
+        'Zu viele falsche Versuche. Das Konto ist kurz gesperrt, probier es später noch einmal.',
       );
     }
 
@@ -261,7 +261,7 @@ export function registerAuthAndSetupRoutes(
         });
       }
 
-      throw new AuthError('Invalid username or password');
+      throw new AuthError('Name oder Passwort stimmt nicht.');
     }
 
     return repos.users.resetFailedLogins(user.id);
@@ -405,11 +405,11 @@ export function registerAuthAndSetupRoutes(
     const apiKey = repos.apiKeys.findActiveByKeyHash(keyHash);
     if (!apiKey) {
       recordAuthRateLimitFailure(ipAddress);
-      throw new AuthError('Invalid or revoked API key');
+      throw new AuthError('Dieser Zugang ist ungültig oder wurde gelöscht.');
     }
     const user = repos.users.getUserById(apiKey.userId);
     if (!user.isActive) {
-      throw new ForbiddenError('User account is disabled');
+      throw new ForbiddenError('Dieses Konto ist ausgeschaltet.');
     }
     touchApiKeyThrottled(apiKey.id);
     return { user, apiKey };
@@ -466,13 +466,15 @@ export function registerAuthAndSetupRoutes(
       } catch (err) {
         if (err instanceof ForbiddenError) {
           recordAuthRateLimitFailure(request.ip);
-          throw new AuthError('Invalid or revoked API key');
+          throw new AuthError(
+            'Dieser Zugang ist ungültig oder wurde gelöscht.',
+          );
         }
         throw err;
       }
     }
 
-    throw new AuthError('Valid session cookie or API key required');
+    throw new AuthError('Bitte melde dich an.');
   }
 
   async function requireAuth(request: FastifyRequest): Promise<void> {
@@ -482,14 +484,14 @@ export function registerAuthAndSetupRoutes(
   async function requireAdmin(request: FastifyRequest): Promise<void> {
     const ctx = authenticateRequest(request);
     if (ctx.user.roleName !== 'admin') {
-      throw new ForbiddenError('Administrator role required');
+      throw new ForbiddenError('Das dürfen nur Administratoren.');
     }
   }
 
   // First-Run Setup Endpoints (permanently locked returning 404 after first admin exists)
   app.get('/api/setup/status', async (_request, reply) => {
     if (isSetupPermanentlyLocked()) {
-      throw new NotFoundError('First-run setup is permanently locked');
+      throw new NotFoundError('Sonora ist schon eingerichtet.');
     }
 
     return reply.status(200).send({
@@ -501,7 +503,7 @@ export function registerAuthAndSetupRoutes(
   app.post('/api/setup', async (request, reply) => {
     setupIpLimiter.check(request.ip);
     if (isSetupPermanentlyLocked()) {
-      throw new NotFoundError('First-run setup is permanently locked');
+      throw new NotFoundError('Sonora ist schon eingerichtet.');
     }
 
     const parsed = SetupPostBodySchema.safeParse(request.body);
@@ -518,7 +520,9 @@ export function registerAuthAndSetupRoutes(
         !providedToken ||
         !constantTimeStringEquals(providedToken, setupToken)
       ) {
-        throw new AuthError('Invalid or missing first-run setup token');
+        throw new AuthError(
+          'Der Einrichtungscode stimmt nicht. Du findest ihn im Protokoll des Servers.',
+        );
       }
     }
 
@@ -533,7 +537,7 @@ export function registerAuthAndSetupRoutes(
 
     const atomicSetupTx = db.transaction(() => {
       if (isSetupPermanentlyLocked()) {
-        throw new NotFoundError('First-run setup is permanently locked');
+        throw new NotFoundError('Sonora ist schon eingerichtet.');
       }
 
       const adminUser = repos.users.createUser({
@@ -581,13 +585,13 @@ export function registerAuthAndSetupRoutes(
     const parsed = LoginPostBodySchema.safeParse(request.body);
     if (!parsed.success) {
       recordAuthRateLimitFailure(request.ip);
-      throw new ValidationError('Username and password are required');
+      throw new ValidationError('Name und Passwort werden gebraucht.');
     }
 
     const user = repos.users.findUserByUsername(parsed.data.username);
     if (!user || !user.isActive) {
       recordAuthRateLimitFailure(request.ip);
-      throw new AuthError('Invalid username or password');
+      throw new AuthError('Name oder Passwort stimmt nicht.');
     }
 
     let unlockedUser: User;
@@ -691,12 +695,12 @@ export function registerAuthAndSetupRoutes(
       repos.invitations.findActiveByTokenHash(inviteTokenHash);
     if (!activeInvite) {
       throw new ValidationError(
-        'Invitation is invalid, expired, or already used',
+        'Diese Einladung ist ungültig, abgelaufen oder schon eingelöst.',
       );
     }
 
     if (repos.users.findUserByUsername(parsed.data.username)) {
-      throw new ValidationError('Username is already taken');
+      throw new ValidationError('Dieser Name ist schon vergeben.');
     }
 
     const passwordHash = hashPasswordArgon2id(
@@ -780,7 +784,7 @@ export function registerAuthAndSetupRoutes(
       const ctx = authenticateRequest(request);
       const parsed = CreateApiKeyBodySchema.safeParse(request.body);
       if (!parsed.success) {
-        throw new ValidationError('API key label is required');
+        throw new ValidationError('Der Zugang braucht einen Namen.');
       }
 
       const { rawKey, keyPrefix, keyHash } = generateApiKey();
@@ -928,7 +932,7 @@ export function registerAuthAndSetupRoutes(
       }
 
       if (repos.users.findUserByUsername(parsed.data.username)) {
-        throw new ValidationError('Username already exists');
+        throw new ValidationError('Dieser Name ist schon vergeben.');
       }
 
       const passwordHash = hashPasswordArgon2id(
@@ -982,7 +986,7 @@ export function registerAuthAndSetupRoutes(
         (parsed.data.isActive === false || parsed.data.roleName === 'user')
       ) {
         throw new ValidationError(
-          'Cannot deactivate or demote your own administrator account',
+          'Dein eigenes Administratorkonto kannst du nicht ausschalten oder herabstufen.',
         );
       }
 
@@ -1003,7 +1007,7 @@ export function registerAuthAndSetupRoutes(
           repos.users.countAdmins() <= 1
         ) {
           throw new ValidationError(
-            'Cannot demote the last active administrator',
+            'Mindestens ein Administrator muss bleiben.',
           );
         }
         db.prepare(

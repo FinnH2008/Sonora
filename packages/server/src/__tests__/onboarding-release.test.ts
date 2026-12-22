@@ -763,7 +763,7 @@ describe('Phase 10 & 11: First-Run Onboarding E2E, Admin Area, Security Hardenin
     expect(
       (badInviteExistingUser.json() as { error: { message: string } }).error
         .message,
-    ).toContain('Invitation is invalid');
+    ).toContain('Diese Einladung ist ungültig');
 
     // 2. Discover mounted roots (MEDIA_ROOT + EXTRA_MEDIA_ROOTS)
     const rootsRes = await app.inject({

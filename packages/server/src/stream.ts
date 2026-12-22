@@ -258,7 +258,7 @@ export async function serveSeekableAudioFileAsync(
     if (onMissing) {
       onMissing();
     }
-    throw new NotFoundError('Audio file is missing on disk');
+    throw new NotFoundError('Die Musikdatei ist nicht mehr da.');
   }
 
   return sendSeekableFileWithStat(
@@ -286,7 +286,7 @@ export function verifySafeLibraryFilePath(
     realFile = fs.realpathSync(candidatePath);
     realRoot = fs.realpathSync(libraryRootPath);
   } catch {
-    throw new NotFoundError('Track audio file does not exist on disk');
+    throw new NotFoundError('Die Musikdatei ist nicht mehr da.');
   }
 
   const relative = path.relative(realRoot, realFile);
@@ -297,7 +297,7 @@ export function verifySafeLibraryFilePath(
     path.isAbsolute(relative)
   ) {
     throw new ForbiddenError(
-      'Track file path resolves outside its configured library root',
+      'Die Musikdatei liegt außerhalb ihrer Bibliothek.',
     );
   }
 
@@ -786,7 +786,9 @@ export function registerStreamRoutes(
     if (authUser) {
       const allowed = repos.users.getEffectiveAllowedLibraryIds(authUser);
       if (allowed !== null && !allowed.includes(track.libraryId)) {
-        throw new ForbiddenError('Access to track library is forbidden');
+        throw new ForbiddenError(
+          'Für diese Bibliothek hast du keinen Zugriff.',
+        );
       }
     }
     const library = repos.libraries.getLibraryById(track.libraryId);
@@ -831,7 +833,9 @@ export function registerStreamRoutes(
     if (authUser) {
       const allowed = repos.users.getEffectiveAllowedLibraryIds(authUser);
       if (allowed !== null && !allowed.includes(track.libraryId)) {
-        throw new ForbiddenError('Access to track library is forbidden');
+        throw new ForbiddenError(
+          'Für diese Bibliothek hast du keinen Zugriff.',
+        );
       }
     }
     const library = repos.libraries.getLibraryById(track.libraryId);

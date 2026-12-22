@@ -40,7 +40,7 @@ async function resolveInsideBrowseRootAsync(
   relativePath: string;
 }> {
   if (rawSubpath.includes('\0')) {
-    throw new ForbiddenError('Path contains forbidden null byte');
+    throw new ForbiddenError('Dieser Ordnerpfad ist ungültig.');
   }
 
   const absRoot = path.resolve(browseRootConfig);
@@ -55,11 +55,13 @@ async function resolveInsideBrowseRootAsync(
   }
 
   if (!rootAccess.exists) {
-    throw new NotFoundError('Configured media root does not exist on disk');
+    throw new NotFoundError(
+      'Der Musikordner ist nicht da. Prüfe, ob er eingebunden ist.',
+    );
   }
   if (!rootAccess.readable) {
     throw new ForbiddenError(
-      `Permission denied accessing directory '${absRoot}' (${rootAccess.errorCode ?? 'EACCES'})`,
+      `Sonora darf ${absRoot} nicht lesen. Prüfe die Rechte (PUID und PGID).`,
     );
   }
 
@@ -69,7 +71,7 @@ async function resolveInsideBrowseRootAsync(
   const trimmed = rawSubpath.trim();
   const rawSegments = trimmed.split(/[\\/]+/);
   if (rawSegments.includes('..')) {
-    throw new ForbiddenError('Path traversal outside media root is forbidden');
+    throw new ForbiddenError('Dieser Ordner liegt außerhalb des Musikordners.');
   }
 
   const candidate =
@@ -85,9 +87,7 @@ async function resolveInsideBrowseRootAsync(
     relCandidate.startsWith(`..${path.sep}`) ||
     path.isAbsolute(relCandidate)
   ) {
-    throw new ForbiddenError(
-      'Requested directory escapes configured media root',
-    );
+    throw new ForbiddenError('Dieser Ordner liegt außerhalb des Musikordners.');
   }
 
   let stat: fs.Stats;
@@ -97,14 +97,14 @@ async function resolveInsideBrowseRootAsync(
     const code = (err as NodeJS.ErrnoException | undefined)?.code;
     if (code === 'EACCES' || code === 'EPERM') {
       throw new ForbiddenError(
-        `Permission denied accessing directory '${candidate}'`,
+        `Sonora darf ${candidate} nicht lesen. Prüfe die Rechte (PUID und PGID).`,
       );
     }
-    throw new NotFoundError('Requested directory does not exist in media root');
+    throw new NotFoundError('Diesen Ordner gibt es nicht.');
   }
 
   if (!stat.isDirectory()) {
-    throw new ValidationError('Requested path is not a directory');
+    throw new ValidationError('Das ist kein Ordner.');
   }
 
   let realTarget: string;
@@ -114,10 +114,10 @@ async function resolveInsideBrowseRootAsync(
     const code = (err as NodeJS.ErrnoException | undefined)?.code;
     if (code === 'EACCES' || code === 'EPERM') {
       throw new ForbiddenError(
-        `Permission denied resolving directory '${candidate}'`,
+        `Sonora darf ${candidate} nicht lesen. Prüfe die Rechte (PUID und PGID).`,
       );
     }
-    throw new NotFoundError('Requested directory does not exist in media root');
+    throw new NotFoundError('Diesen Ordner gibt es nicht.');
   }
 
   const relReal = path.relative(realBrowseRoot, realTarget);
@@ -127,7 +127,7 @@ async function resolveInsideBrowseRootAsync(
     path.isAbsolute(relReal)
   ) {
     throw new ForbiddenError(
-      'Symbolic link target escapes configured media root',
+      'Dieser Ordner verweist auf einen Ort außerhalb des Musikordners.',
     );
   }
 
@@ -189,7 +189,7 @@ function canonicalizeLibraryTarget(targetPath: string): string {
       cursor = parent;
     }
   }
-  throw new ForbiddenError('Too many levels of symbolic links in rootPath');
+  throw new ForbiddenError('Dieser Ordner verweist im Kreis.');
 }
 
 export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
@@ -256,7 +256,7 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
     async (request, reply) => {
       const parsed = BrowseFsQuerySchema.safeParse(request.query ?? {});
       if (!parsed.success) {
-        throw new ValidationError('Invalid browse path query');
+        throw new ValidationError('Dieser Ordnerpfad ist ungültig.');
       }
 
       const existingLibraries = repos.libraries.listLibraries();
@@ -289,10 +289,10 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
         const code = (err as NodeJS.ErrnoException | undefined)?.code;
         if (code === 'EACCES' || code === 'EPERM') {
           throw new ForbiddenError(
-            `Permission denied reading directory '${realTarget}' (${code})`,
+            `Sonora darf ${realTarget} nicht lesen. Prüfe die Rechte (PUID und PGID).`,
           );
         }
-        throw new NotFoundError('Requested directory could not be read');
+        throw new NotFoundError('Dieser Ordner lässt sich gerade nicht lesen.');
       }
 
       const directories: Array<{
@@ -383,9 +383,7 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
 
       const rawRoot = parsed.data.rootPath.trim();
       if (rawRoot.includes('\0') || rawRoot.split(/[\\/]+/).includes('..')) {
-        throw new ForbiddenError(
-          'Library rootPath contains forbidden traversal segments',
-        );
+        throw new ForbiddenError('Dieser Ordnerpfad ist ungültig.');
       }
 
       const candidateRoot = path.isAbsolute(rawRoot)
@@ -409,12 +407,12 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
       if (fs.existsSync(resolvedRoot)) {
         const stat = fs.statSync(resolvedRoot);
         if (!stat.isDirectory()) {
-          throw new ValidationError('Library rootPath must be a directory');
+          throw new ValidationError('Das ist kein Ordner.');
         }
         const access = await checkDirectoryAccessAsync(resolvedRoot);
         if (!access.readable) {
           throw new ForbiddenError(
-            `Permission denied reading directory '${resolvedRoot}' (${access.errorCode ?? 'EACCES'})`,
+            `Sonora darf ${resolvedRoot} nicht lesen. Prüfe die Rechte (PUID und PGID).`,
           );
         }
       }
@@ -567,7 +565,7 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
       const library = repos.libraries.getLibraryById(request.params.id);
       const parsed = TriggerScanBodySchema.safeParse(request.body ?? {});
       if (!parsed.success) {
-        throw new ValidationError('Invalid scan options');
+        throw new ValidationError('Diese Angaben zum Einlesen sind ungültig.');
       }
 
       repos.auditLog.append({
@@ -685,12 +683,14 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
       const authCtx = authenticateRequest(request);
       const key = request.params.key.trim();
       if (!key || key === 'setup.locked') {
-        throw new ValidationError(`Setting '${key}' cannot be modified`);
+        throw new ValidationError(
+          `Die Einstellung „${key}“ lässt sich hier nicht ändern.`,
+        );
       }
 
       const parsed = PutSettingBodySchema.safeParse(request.body ?? {});
       if (!parsed.success || parsed.data.value === undefined) {
-        throw new ValidationError('Setting value is required');
+        throw new ValidationError('Es fehlt der neue Wert.');
       }
 
       if (isSecretSettingKey(key) && parsed.data.value === '[REDACTED]') {
@@ -728,7 +728,7 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
           nextValue = nextValue === 'true';
         } else {
           throw new ValidationError(
-            `Setting '${key}' requires a boolean value`,
+            `Die Einstellung „${key}“ kennt nur an oder aus.`,
           );
         }
       }
@@ -785,7 +785,9 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
       const authCtx = authenticateRequest(request);
       const parsed = StartAnalysisBodySchema.safeParse(request.body ?? {});
       if (!parsed.success) {
-        throw new ValidationError('Invalid analysis start parameters');
+        throw new ValidationError(
+          'Diese Angaben zur Klanganalyse sind ungültig.',
+        );
       }
 
       if (parsed.data.throttleMs !== undefined) {
@@ -863,7 +865,7 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
       const authCtx = authenticateRequest(request);
       const parsed = RunEnrichmentBodySchema.safeParse(request.body ?? {});
       if (!parsed.success) {
-        throw new ValidationError('Invalid enrichment run parameters');
+        throw new ValidationError('Diese Angaben zur Ergänzung sind ungültig.');
       }
 
       if (parsed.data.libraryId) {
@@ -1037,7 +1039,9 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
     { preHandler: requireAdmin },
     async (request, reply) => {
       if (!dlnaController) {
-        throw new NotFoundError('DLNA MediaServer is not initialized');
+        throw new NotFoundError(
+          'Die Freigabe fürs Heimnetz läuft gerade nicht.',
+        );
       }
       const rawHost = request.headers.host;
       const origin =
@@ -1055,7 +1059,9 @@ export function registerAdminRoutes(ctx: ApiV1RouteContext): void {
     { preHandler: requireAdmin },
     async (request, reply) => {
       if (!dlnaController) {
-        throw new NotFoundError('DLNA MediaServer is not initialized');
+        throw new NotFoundError(
+          'Die Freigabe fürs Heimnetz läuft gerade nicht.',
+        );
       }
       const authCtx = authenticateRequest(request);
       const parsed = UpdateDlnaSettingsRequestSchema.safeParse(

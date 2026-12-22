@@ -4,6 +4,13 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { ForbiddenError, NotFoundError } from '@sonora/core';
 import type { SonoraRepositories } from '@sonora/db';
 
+/** The entity exists but has no picture, so no other lookup may take over. */
+class NoCoverError extends NotFoundError {
+  constructor() {
+    super('Dafür gibt es kein Cover.');
+  }
+}
+
 export type CoverSizeVariant = '128' | '256' | '512' | 'original';
 
 export function resolveCoverVariantPath(
@@ -15,7 +22,7 @@ export function resolveCoverVariantPath(
   try {
     realCacheRoot = fs.realpathSync(coverCacheDir);
   } catch {
-    throw new NotFoundError('Cover art cache directory does not exist');
+    throw new NotFoundError('Der Coverspeicher fehlt.');
   }
 
   const match = /^([0-9a-f]{64})-orig(\.[a-z0-9]+)$/i.exec(originalFilename);
@@ -35,7 +42,7 @@ export function resolveCoverVariantPath(
   try {
     realFile = fs.realpathSync(candidateFull);
   } catch {
-    throw new NotFoundError('Cover art file not found on disk');
+    throw new NotFoundError('Dieses Cover gibt es nicht mehr.');
   }
 
   const rel = path.relative(realCacheRoot, realFile);
@@ -45,7 +52,9 @@ export function resolveCoverVariantPath(
     rel.startsWith(`..${path.sep}`) ||
     path.isAbsolute(rel)
   ) {
-    throw new ForbiddenError('Cover art path escapes cover cache directory');
+    throw new ForbiddenError(
+      'Dieses Cover liegt außerhalb des Coverspeichers.',
+    );
   }
 
   const ext = path.extname(realFile).toLowerCase();
@@ -70,7 +79,7 @@ async function resolveCoverVariantPathAsync(
   try {
     realCacheRoot = fs.realpathSync(coverCacheDir);
   } catch {
-    throw new NotFoundError('Cover art cache directory does not exist');
+    throw new NotFoundError('Der Coverspeicher fehlt.');
   }
 
   const match = /^([0-9a-f]{64})-orig(\.[a-z0-9]+)$/i.exec(originalFilename);
@@ -93,7 +102,7 @@ async function resolveCoverVariantPathAsync(
   try {
     realFile = fs.realpathSync(candidateFull);
   } catch {
-    throw new NotFoundError('Cover art file not found on disk');
+    throw new NotFoundError('Dieses Cover gibt es nicht mehr.');
   }
 
   const rel = path.relative(realCacheRoot, realFile);
@@ -103,7 +112,9 @@ async function resolveCoverVariantPathAsync(
     rel.startsWith(`..${path.sep}`) ||
     path.isAbsolute(rel)
   ) {
-    throw new ForbiddenError('Cover art path escapes cover cache directory');
+    throw new ForbiddenError(
+      'Dieses Cover liegt außerhalb des Coverspeichers.',
+    );
   }
 
   const ext = path.extname(realFile).toLowerCase();
@@ -131,30 +142,24 @@ export function resolveEntityCoverArtFilename(
       repos.catalog.hasAnyTracksForAlbum(album.id) &&
       !repos.catalog.hasActiveEnabledTracksForAlbum(album.id)
     ) {
-      throw new NotFoundError(`Album ${album.id} not found`);
+      throw new NotFoundError('Dieses Album gibt es nicht mehr.');
     }
     if (
       allowedLibraryIds !== undefined &&
       allowedLibraryIds !== null &&
       !repos.catalog.hasActiveEnabledTracksForAlbum(album.id, allowedLibraryIds)
     ) {
-      throw new ForbiddenError('Access to album cover art is forbidden');
+      throw new ForbiddenError('Für diese Bibliothek hast du keinen Zugriff.');
     }
     const resolvedAlbumCover =
       album.coverArtPath ??
       repos.catalog.findFirstTrackCoverForAlbum(album.id, allowedLibraryIds);
     if (!resolvedAlbumCover) {
-      throw new NotFoundError(`No cover art available for ${entityId}`);
+      throw new NoCoverError();
     }
     return resolvedAlbumCover;
   } catch (err) {
-    if (err instanceof ForbiddenError) {
-      throw err;
-    }
-    if (
-      err instanceof NotFoundError &&
-      err.message.startsWith('No cover art')
-    ) {
+    if (err instanceof ForbiddenError || err instanceof NoCoverError) {
       throw err;
     }
   }
@@ -167,7 +172,7 @@ export function resolveEntityCoverArtFilename(
       allowedLibraryIds !== null &&
       !allowedLibraryIds.includes(track.libraryId)
     ) {
-      throw new ForbiddenError('Access to track cover art is forbidden');
+      throw new ForbiddenError('Für diese Bibliothek hast du keinen Zugriff.');
     }
     let coverArtFilename = track.coverArtPath;
     if (!coverArtFilename && track.albumId) {
@@ -182,17 +187,11 @@ export function resolveEntityCoverArtFilename(
           : null);
     }
     if (!coverArtFilename) {
-      throw new NotFoundError(`No cover art available for ${entityId}`);
+      throw new NoCoverError();
     }
     return coverArtFilename;
   } catch (err) {
-    if (err instanceof ForbiddenError) {
-      throw err;
-    }
-    if (
-      err instanceof NotFoundError &&
-      err.message.startsWith('No cover art')
-    ) {
+    if (err instanceof ForbiddenError || err instanceof NoCoverError) {
       throw err;
     }
   }
@@ -201,7 +200,7 @@ export function resolveEntityCoverArtFilename(
   try {
     const artist = repos.catalog.getArtistById(entityId);
     if (!repos.catalog.hasActiveEnabledTracksForArtist(artist.id)) {
-      throw new NotFoundError(`Artist ${artist.id} not found`);
+      throw new NotFoundError('Diesen Künstler gibt es nicht mehr.');
     }
     if (
       allowedLibraryIds !== undefined &&
@@ -211,7 +210,7 @@ export function resolveEntityCoverArtFilename(
         allowedLibraryIds,
       )
     ) {
-      throw new ForbiddenError('Access to artist cover art is forbidden');
+      throw new ForbiddenError('Für diese Bibliothek hast du keinen Zugriff.');
     }
     if (artist.imagePath) {
       return artist.imagePath;
@@ -224,22 +223,16 @@ export function resolveEntityCoverArtFilename(
     const firstAlbumCover =
       artistAlbums.find((a) => a.coverArtPath !== null)?.coverArtPath ?? null;
     if (!firstAlbumCover) {
-      throw new NotFoundError(`No cover art available for ${entityId}`);
+      throw new NoCoverError();
     }
     return firstAlbumCover;
   } catch (err) {
-    if (err instanceof ForbiddenError) {
-      throw err;
-    }
-    if (
-      err instanceof NotFoundError &&
-      err.message.startsWith('No cover art')
-    ) {
+    if (err instanceof ForbiddenError || err instanceof NoCoverError) {
       throw err;
     }
   }
 
-  throw new NotFoundError(`Cover art for ${entityId} not found`);
+  throw new NotFoundError('Dieses Cover gibt es nicht mehr.');
 }
 
 export interface ServeCoverArtReplyOptions {
@@ -282,10 +275,10 @@ export async function serveCoverArtReply(
   try {
     stat = await fs.promises.stat(filePath);
   } catch {
-    throw new NotFoundError('Cover art file not found on disk');
+    throw new NotFoundError('Dieses Cover gibt es nicht mehr.');
   }
   if (!stat.isFile()) {
-    throw new NotFoundError('Cover art file not found on disk');
+    throw new NotFoundError('Dieses Cover gibt es nicht mehr.');
   }
 
   const etag = `"cov-${path.basename(filePath)}-${String(stat.size)}"`;

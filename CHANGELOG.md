@@ -12,6 +12,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Party-Gäste sehen nur noch, was sie brauchen (`@sonora/server`)**: Die Gast-Schnittstelle schickt pro Titel nur Name, Interpret, Album, Länge und ob es ein Cover gibt. Dateipfade, Prüfsummen, Roh-Tags, Mitglieder und Wünsche anderer Gäste verlassen den Server nicht mehr.
 - Gäste können nur in den Bibliotheken suchen und wünschen, auf die der Gastgeber selbst Zugriff hat. Das gilt auch für Cover.
+- Interne Serverfehler zeigen keine Pfade, SQL-Texte oder ffmpeg-Ausgaben mehr. Einzelheiten stehen nur noch im Protokoll.
+
+### Fixed
+
+- **Der Server löscht nichts mehr im Musikordner (`@sonora/server`)**: Der alte Aufräumschritt, der beim Start einen Ordner `demo-studio-library` entfernt hat, ist weg.
+- **Fehlermeldungen auf Deutsch (`@sonora/core`, `@sonora/db`, `@sonora/server`)**: Meldungen, die in der App ankommen, sind verständliche deutsche Sätze, auch bei falschen Eingaben.
+- Antwortet ein Radiosender, das Senderverzeichnis, die lokale KI oder ein Lautsprecher nicht, meldet der Server `502` (`UPSTREAM_ERROR`) statt fälschlich `400`. Kaputtes JSON ergibt `400` statt `500`.
 
 ### Changed
 

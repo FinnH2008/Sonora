@@ -169,7 +169,7 @@ export function createRadioStationRepositories(db: SqliteDatabase) {
         )
         .get(id);
       if (!row) {
-        throw new NotFoundError(`Radio station ${id} not found`);
+        throw new NotFoundError('Diesen Sender gibt es nicht mehr.');
       }
       return mapStationRow(row);
     },

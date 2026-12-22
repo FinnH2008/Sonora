@@ -431,7 +431,7 @@ describe('AI playlists: structured output, repair and shortlist curation', () =>
       headers: { authorization: `Bearer ${adminKey}` },
       payload: { prompt: 'Ruhige Musik' },
     });
-    expect(res.statusCode).toBe(400);
+    expect(res.statusCode).toBe(502);
     expect(res.body).toContain('ollama pull qwen2.5:1.5b');
     await app.close();
   });

@@ -132,7 +132,7 @@ export async function* streamLibraryAudioFiles(
     ) {
       options.onError?.({
         filePath: current.relDir || '.',
-        error: 'Symlink target points outside library media root',
+        error: 'Der Verweis zeigt aus dem Musikordner heraus.',
       });
       continue;
     }
@@ -310,7 +310,7 @@ export async function* streamLibraryAudioFiles(
                   kind: 'error' as const,
                   error: {
                     filePath: candidate.entryRelPath,
-                    error: 'Symlink target points outside library media root',
+                    error: 'Der Verweis zeigt aus dem Musikordner heraus.',
                   },
                 };
               }
@@ -571,7 +571,7 @@ export async function scanLibrary(
           }
 
           if (file.sizeBytes === 0) {
-            throw new ValidationError('Audio file is empty (0 bytes)');
+            throw new ValidationError('Die Datei ist leer.');
           }
 
           // Case-insensitive / NFD-vs-NFC path normalization check on SMB/NTFS/APFS shares

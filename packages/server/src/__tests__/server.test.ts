@@ -153,7 +153,7 @@ describe('@sonora/server HTTP integration', () => {
     expect(notFoundRes.json()).toEqual({
       error: {
         code: 'NOT_FOUND',
-        message: 'Route GET:/api/unknown-route not found',
+        message: 'GET /api/unknown-route gibt es nicht.',
       },
     });
 

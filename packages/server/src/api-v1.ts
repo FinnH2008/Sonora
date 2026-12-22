@@ -48,7 +48,7 @@ export function registerApiV1Routes(
       : {
           dispatch: () => undefined,
           validateTargetUrl: (rawUrl: string) =>
-            validateAndResolveExternalUrl(rawUrl, { label: 'Webhook URL' }),
+            validateAndResolveExternalUrl(rawUrl, { label: 'Webhook-Adresse' }),
           close: async () => undefined,
         });
 

@@ -35,11 +35,15 @@ function parseSqlOffsetCursor(cursor: string | undefined): number {
   }
   const decoded = decodePaginationCursor(cursor);
   if (decoded.sortKey !== 'offset') {
-    throw new ValidationError('Invalid pagination cursor');
+    throw new ValidationError(
+      'Diese Liste lässt sich so nicht weiterblättern. Lade sie bitte neu.',
+    );
   }
   const offset = Number(decoded.id);
   if (!Number.isInteger(offset) || offset < 0) {
-    throw new ValidationError('Invalid pagination cursor');
+    throw new ValidationError(
+      'Diese Liste lässt sich so nicht weiterblättern. Lade sie bitte neu.',
+    );
   }
   return offset;
 }
@@ -199,7 +203,7 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
       const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const artist = repos.catalog.getArtistById(request.params.id);
       if (!repos.catalog.hasActiveEnabledTracksForArtist(artist.id)) {
-        throw new NotFoundError(`Artist ${artist.id} not found`);
+        throw new NotFoundError('Diesen Künstler gibt es nicht mehr.');
       }
       if (
         allowedLibraryIds !== null &&
@@ -208,7 +212,9 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
           allowedLibraryIds,
         )
       ) {
-        throw new ForbiddenError('Access to requested library is forbidden');
+        throw new ForbiddenError(
+          'Für diese Bibliothek hast du keinen Zugriff.',
+        );
       }
       const albums = repos.catalog.listAlbumsForArtist(
         artist.id,
@@ -250,7 +256,7 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
 
       const artist = repos.catalog.getArtistById(request.params.id);
       if (!repos.catalog.hasActiveEnabledTracksForArtist(artist.id)) {
-        throw new NotFoundError(`Artist ${artist.id} not found`);
+        throw new NotFoundError('Diesen Künstler gibt es nicht mehr.');
       }
       if (
         allowedLibraryIds !== null &&
@@ -259,7 +265,9 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
           allowedLibraryIds,
         )
       ) {
-        throw new ForbiddenError('Access to requested library is forbidden');
+        throw new ForbiddenError(
+          'Für diese Bibliothek hast du keinen Zugriff.',
+        );
       }
 
       ensureCatalogAnalyzedIfIdle();
@@ -368,7 +376,7 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
         repos.catalog.hasAnyTracksForAlbum(album.id) &&
         !repos.catalog.hasActiveEnabledTracksForAlbum(album.id)
       ) {
-        throw new NotFoundError(`Album ${album.id} not found`);
+        throw new NotFoundError('Dieses Album gibt es nicht mehr.');
       }
       if (
         allowedLibraryIds !== null &&
@@ -377,7 +385,9 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
           allowedLibraryIds,
         )
       ) {
-        throw new ForbiddenError('Access to requested library is forbidden');
+        throw new ForbiddenError(
+          'Für diese Bibliothek hast du keinen Zugriff.',
+        );
       }
       const artists = repos.catalog.getAlbumArtists(album.id);
       const tracks = repos.catalog.listTracksForAlbum(
@@ -619,9 +629,7 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
       }
 
       if (!features) {
-        throw new NotFoundError(
-          `Audio features not yet available for track ${track.id}`,
-        );
+        throw new NotFoundError('Dieser Titel ist noch nicht analysiert.');
       }
 
       return reply.status(200).send({
@@ -660,9 +668,7 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
       }
 
       if (!seedFeatures || seedFeatures.status !== 'completed') {
-        throw new NotFoundError(
-          `Audio features not yet available for track ${track.id}`,
-        );
+        throw new NotFoundError('Dieser Titel ist noch nicht analysiert.');
       }
 
       ensureCatalogAnalyzedIfIdle();
@@ -693,7 +699,9 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
       const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const parsedQuery = TrackLyricsQuerySchema.safeParse(request.query ?? {});
       if (!parsedQuery.success) {
-        throw new ValidationError('Invalid lyrics query parameters');
+        throw new ValidationError(
+          'Diese Anfrage nach einem Songtext ist ungültig.',
+        );
       }
 
       const track = repos.catalog.getActiveEnabledTrackById(request.params.id);
@@ -796,7 +804,7 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
       const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const parsedQuery = CoverQuerySchema.safeParse(request.query ?? {});
       if (!parsedQuery.success) {
-        throw new ValidationError('Invalid cover art size parameter');
+        throw new ValidationError('Diese Covergröße gibt es nicht.');
       }
 
       return serveCoverArtReply({
@@ -818,7 +826,7 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
       const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const parsedQuery = CoverQuerySchema.safeParse(request.query ?? {});
       if (!parsedQuery.success) {
-        throw new ValidationError('Invalid cover art size parameter');
+        throw new ValidationError('Diese Covergröße gibt es nicht.');
       }
 
       return serveCoverArtReply({

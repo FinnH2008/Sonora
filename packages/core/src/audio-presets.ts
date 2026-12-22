@@ -750,7 +750,7 @@ export const UpdateCustomAudioPresetRequestSchema = z
   })
   .refine(
     (val) => val.name !== undefined || val.definition !== undefined,
-    'At least one of name or definition is required',
+    'Es gibt nichts zu ändern.',
   );
 export type UpdateCustomAudioPresetRequest = z.infer<
   typeof UpdateCustomAudioPresetRequestSchema

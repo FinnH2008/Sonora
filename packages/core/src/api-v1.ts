@@ -68,14 +68,18 @@ export function decodePaginationCursor(
     const raw = Buffer.from(cursor, 'base64url').toString('utf8');
     const parsed = PaginationCursorPayloadSchema.safeParse(JSON.parse(raw));
     if (!parsed.success) {
-      throw new ValidationError('Invalid pagination cursor');
+      throw new ValidationError(
+        'Diese Liste lässt sich so nicht weiterblättern. Lade sie bitte neu.',
+      );
     }
     return parsed.data;
   } catch (err) {
     if (err instanceof ValidationError) {
       throw err;
     }
-    throw new ValidationError('Invalid pagination cursor');
+    throw new ValidationError(
+      'Diese Liste lässt sich so nicht weiterblättern. Lade sie bitte neu.',
+    );
   }
 }
 
@@ -456,7 +460,7 @@ export const BuildMixRequestSchema = z
     limit: z.number().int().min(1).max(100).optional().default(25),
   })
   .refine((val) => val.artistIds.length > 0 || val.albumIds.length > 0, {
-    message: 'Select at least one artist or album to build a mix',
+    message: 'Wähle mindestens einen Künstler oder ein Album für den Mix.',
   });
 export type BuildMixRequest = z.infer<typeof BuildMixRequestSchema>;
 
@@ -843,7 +847,7 @@ export const InviteJamUserRequestSchema = z
   })
   .refine(
     (val) => Boolean(val.userId || val.username),
-    'Either userId or username is required',
+    'Es fehlt, wer eingeladen werden soll.',
   );
 export type InviteJamUserRequest = z.infer<typeof InviteJamUserRequestSchema>;
 

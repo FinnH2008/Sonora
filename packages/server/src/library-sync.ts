@@ -65,7 +65,7 @@ export function assertAllowedMediaDirectoryPath(targetPath: string): void {
     .toLowerCase();
   if (normalizedPosix === '') {
     throw new ForbiddenError(
-      `Library rootPath '${targetPath}' cannot point to the filesystem root`,
+      'Das ganze System lässt sich nicht als Musikordner verbinden. Wähle einen Unterordner.',
     );
   }
   for (const prefix of FORBIDDEN_SYSTEM_PREFIXES) {
@@ -75,7 +75,7 @@ export function assertAllowedMediaDirectoryPath(targetPath: string): void {
       normalizedPosix.startsWith(`${lowerPrefix}/`)
     ) {
       throw new ForbiddenError(
-        `Library rootPath '${targetPath}' is a restricted system directory`,
+        `${targetPath} gehört zum System und lässt sich nicht verbinden.`,
       );
     }
   }
@@ -539,7 +539,7 @@ export async function resolveBrowseRootPath(params: {
     return { rootId: byLib.id, rootPath: path.resolve(byLib.rootPath) };
   }
 
-  throw new NotFoundError(`Configured media root '${rawParam}' was not found`);
+  throw new NotFoundError(`Den Musikordner ${rawParam} gibt es nicht.`);
 }
 
 export interface LibrarySyncServiceOptions {
@@ -951,7 +951,7 @@ export function validatePositiveIntSetting(
   const num = typeof raw === 'number' ? raw : Number(raw);
   if (!Number.isInteger(num) || num < min || num > max) {
     throw new ValidationError(
-      `${label} must be an integer between ${String(min)} and ${String(max)}`,
+      `${label} muss zwischen ${String(min)} und ${String(max)} liegen.`,
     );
   }
   return num;

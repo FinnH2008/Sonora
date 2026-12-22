@@ -99,7 +99,7 @@ export function registerPlaylistsAndDiscoveryRoutes(
         repos.catalog.hasAnyTracksForAlbum(album.id) &&
         !repos.catalog.hasActiveEnabledTracksForAlbum(album.id)
       ) {
-        throw new NotFoundError(`Album ${album.id} not found`);
+        throw new NotFoundError('Dieses Album gibt es nicht mehr.');
       }
       if (
         allowedLibraryIds !== null &&
@@ -108,7 +108,9 @@ export function registerPlaylistsAndDiscoveryRoutes(
           allowedLibraryIds,
         )
       ) {
-        throw new ForbiddenError('Access to requested library is forbidden');
+        throw new ForbiddenError(
+          'Für diese Bibliothek hast du keinen Zugriff.',
+        );
       }
 
       ensureCatalogAnalyzedIfIdle();
@@ -151,7 +153,7 @@ export function registerPlaylistsAndDiscoveryRoutes(
             )
           ) {
             throw new ForbiddenError(
-              'Access to requested library is forbidden',
+              'Für diese Bibliothek hast du keinen Zugriff.',
             );
           }
         }
@@ -163,7 +165,7 @@ export function registerPlaylistsAndDiscoveryRoutes(
             )
           ) {
             throw new ForbiddenError(
-              'Access to requested library is forbidden',
+              'Für diese Bibliothek hast du keinen Zugriff.',
             );
           }
         }
@@ -279,7 +281,9 @@ export function registerPlaylistsAndDiscoveryRoutes(
           allowedLibraryIds,
         )
       ) {
-        throw new ForbiddenError('Access to requested library is forbidden');
+        throw new ForbiddenError(
+          'Für diese Bibliothek hast du keinen Zugriff.',
+        );
       }
 
       ensureCatalogAnalyzedIfIdle();
@@ -468,7 +472,7 @@ export function registerPlaylistsAndDiscoveryRoutes(
         smartPlaylist.ownerUserId !== authCtx.user.id &&
         !smartPlaylist.isPublic
       ) {
-        throw new ForbiddenError('This smart playlist is private');
+        throw new ForbiddenError('Diese Playlist ist privat.');
       }
 
       ensureCatalogAnalyzedIfIdle();
@@ -498,7 +502,9 @@ export function registerPlaylistsAndDiscoveryRoutes(
         request.params.id,
       );
       if (existing.ownerUserId !== authCtx.user.id) {
-        throw new ForbiddenError('Only the smart playlist owner can update it');
+        throw new ForbiddenError(
+          'Nur wer die Playlist angelegt hat, kann sie ändern.',
+        );
       }
 
       const parsed = UpdateSmartPlaylistRequestSchema.safeParse(
@@ -539,7 +545,9 @@ export function registerPlaylistsAndDiscoveryRoutes(
         request.params.id,
       );
       if (existing.ownerUserId !== authCtx.user.id) {
-        throw new ForbiddenError('Only the smart playlist owner can delete it');
+        throw new ForbiddenError(
+          'Nur wer die Playlist angelegt hat, kann sie löschen.',
+        );
       }
 
       repos.smartPlaylists.deleteSmartPlaylist(existing.id);
@@ -835,7 +843,7 @@ export function registerPlaylistsAndDiscoveryRoutes(
       const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const playlist = repos.playlists.getPlaylistById(request.params.id);
       if (playlist.ownerUserId !== authCtx.user.id && !playlist.isPublic) {
-        throw new ForbiddenError('This playlist is private');
+        throw new ForbiddenError('Diese Playlist ist privat.');
       }
 
       const entries = buildPlaylistDetailEntries(
@@ -892,7 +900,7 @@ export function registerPlaylistsAndDiscoveryRoutes(
       const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const playlist = repos.playlists.getPlaylistById(request.params.id);
       if (playlist.ownerUserId !== authCtx.user.id && !playlist.isPublic) {
-        throw new ForbiddenError('This playlist is private');
+        throw new ForbiddenError('Diese Playlist ist privat.');
       }
 
       const entries = buildPlaylistDetailEntries(
@@ -913,7 +921,9 @@ export function registerPlaylistsAndDiscoveryRoutes(
       const authCtx = authenticateRequest(request);
       const playlist = repos.playlists.getPlaylistById(request.params.id);
       if (playlist.ownerUserId !== authCtx.user.id) {
-        throw new ForbiddenError('Only the playlist owner can update it');
+        throw new ForbiddenError(
+          'Nur wer die Playlist angelegt hat, kann sie ändern.',
+        );
       }
 
       const parsed = UpdatePlaylistRequestSchema.safeParse(request.body ?? {});
@@ -935,7 +945,9 @@ export function registerPlaylistsAndDiscoveryRoutes(
       const authCtx = authenticateRequest(request);
       const playlist = repos.playlists.getPlaylistById(request.params.id);
       if (playlist.ownerUserId !== authCtx.user.id) {
-        throw new ForbiddenError('Only the playlist owner can delete it');
+        throw new ForbiddenError(
+          'Nur wer die Playlist angelegt hat, kann sie löschen.',
+        );
       }
 
       repos.playlists.deletePlaylist(playlist.id);
@@ -951,7 +963,9 @@ export function registerPlaylistsAndDiscoveryRoutes(
       const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const playlist = repos.playlists.getPlaylistById(request.params.id);
       if (playlist.ownerUserId !== authCtx.user.id) {
-        throw new ForbiddenError('Only the playlist owner can add tracks');
+        throw new ForbiddenError(
+          'Nur wer die Playlist angelegt hat, kann Titel hinzufügen.',
+        );
       }
 
       const parsed = AddPlaylistTrackRequestSchema.safeParse(
@@ -981,7 +995,9 @@ export function registerPlaylistsAndDiscoveryRoutes(
       const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const playlist = repos.playlists.getPlaylistById(request.params.id);
       if (playlist.ownerUserId !== authCtx.user.id) {
-        throw new ForbiddenError('Only the playlist owner can reorder tracks');
+        throw new ForbiddenError(
+          'Nur wer die Playlist angelegt hat, kann sie sortieren.',
+        );
       }
 
       const parsed = ReorderPlaylistTracksRequestSchema.safeParse(
@@ -1014,7 +1030,9 @@ export function registerPlaylistsAndDiscoveryRoutes(
       const authCtx = authenticateRequest(request);
       const playlist = repos.playlists.getPlaylistById(request.params.id);
       if (playlist.ownerUserId !== authCtx.user.id) {
-        throw new ForbiddenError('Only the playlist owner can remove tracks');
+        throw new ForbiddenError(
+          'Nur wer die Playlist angelegt hat, kann Titel entfernen.',
+        );
       }
 
       repos.playlists.removeEntry(playlist.id, request.params.entryId);

@@ -1649,8 +1649,10 @@ export function buildOpenApiV1Spec(
                 'Translated strategy, evaluated tracks, and optional saved playlist',
             },
             '400': {
-              description:
-                'AI playlists disabled or invalid LLM response/request',
+              description: 'AI playlists disabled or unusable prompt',
+            },
+            '502': {
+              description: 'The local LLM did not answer or answered unusably',
             },
           },
         },
@@ -2723,6 +2725,7 @@ export function buildOpenApiV1Spec(
           responses: {
             '200': { description: 'Updated renderer status after cast' },
             '404': { description: 'Renderer, track, or station not found' },
+            '502': { description: 'The renderer refused or did not answer' },
           },
         },
       },
@@ -2745,6 +2748,7 @@ export function buildOpenApiV1Spec(
               description: 'Updated renderer status and queued track count',
             },
             '404': { description: 'Renderer or tracks not found' },
+            '502': { description: 'The renderer refused or did not answer' },
           },
         },
       },
@@ -2765,6 +2769,7 @@ export function buildOpenApiV1Spec(
           responses: {
             '200': { description: 'Updated renderer status after command' },
             '404': { description: 'Renderer not found' },
+            '502': { description: 'The renderer refused or did not answer' },
           },
         },
       },
@@ -2997,6 +3002,7 @@ export function buildOpenApiV1Spec(
                 },
               },
             },
+            '502': { description: 'Radio Browser is unreachable' },
           },
         },
       },
@@ -3065,7 +3071,8 @@ export function buildOpenApiV1Spec(
             '200': {
               description: 'Live Internet Radio audio stream or HEAD metadata',
             },
-            '400': { description: 'Blocked or unsupported upstream stream' },
+            '400': { description: 'Blocked stream address' },
+            '502': { description: 'The station did not deliver a stream' },
             '404': { description: 'Radio station not found' },
             '429': { description: 'Maximum concurrent radio streams reached' },
           },

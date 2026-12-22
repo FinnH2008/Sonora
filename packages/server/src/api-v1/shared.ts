@@ -140,7 +140,7 @@ export function resolveAllowedLibraries(
     allowedLibraryIds !== null &&
     !allowedLibraryIds.includes(requestedLibraryId)
   ) {
-    throw new ForbiddenError('Access to requested library is forbidden');
+    throw new ForbiddenError('Für diese Bibliothek hast du keinen Zugriff.');
   }
   return allowedLibraryIds;
 }
@@ -153,6 +153,6 @@ export function assertTrackLibraryAccess(
     allowedLibraryIds !== null &&
     !allowedLibraryIds.includes(trackLibraryId)
   ) {
-    throw new ForbiddenError('Access to requested library is forbidden');
+    throw new ForbiddenError('Für diese Bibliothek hast du keinen Zugriff.');
   }
 }

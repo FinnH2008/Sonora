@@ -413,7 +413,7 @@ export async function resolveTrackLyrics(
         allowPrivateNetwork: config.NODE_ENV === 'test',
         trustedOrigins: [config.LRCLIB_BASE_URL],
         skipDnsLookup: config.NODE_ENV === 'test',
-        label: 'LRCLIB base URL',
+        label: 'LRCLIB-Adresse',
       });
     } catch {
       safeBaseUrl = '';

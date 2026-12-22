@@ -52,7 +52,7 @@ export function createWebhookDispatcher(
       allowHttp,
       allowPrivateNetwork,
       skipDnsLookup,
-      label: 'Webhook URL',
+      label: 'Webhook-Adresse',
     });
   }
 

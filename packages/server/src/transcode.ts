@@ -181,7 +181,7 @@ export class AsyncSemaphore {
     ) {
       return Promise.reject(
         new RateLimitError(
-          `Transcode queue is full (active=${String(this.active)}, waiting=${String(this.queue.length)}); please retry shortly`,
+          'Der Server wandelt gerade viele Titel um. Versuch es gleich noch einmal.',
         ),
       );
     }

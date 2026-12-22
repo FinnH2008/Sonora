@@ -314,7 +314,7 @@ export function registerSubsonicRoutes(
           done(
             err instanceof Error
               ? err
-              : new ValidationError('Invalid form body'),
+              : new ValidationError('Die Anfrage ist unlesbar.'),
           );
         }
       },
@@ -1152,7 +1152,7 @@ export function registerSubsonicRoutes(
     const tracksById = repos.catalog.getActiveEnabledTracksByIds(trackIds);
     for (const trackId of trackIds) {
       if (!tracksById.has(trackId)) {
-        throw new NotFoundError(`Track ${trackId} not found`);
+        throw new NotFoundError('Diesen Titel gibt es nicht mehr.');
       }
     }
     return [...trackIds];
@@ -2971,7 +2971,7 @@ export function registerSubsonicRoutes(
           const onFileMissing = (): never => {
             throw new SubsonicProtocolError(
               70,
-              'Audio file is missing on disk',
+              'Die Musikdatei ist nicht mehr da.',
             );
           };
 
@@ -3049,7 +3049,7 @@ export function registerSubsonicRoutes(
           const onFileMissing = (): never => {
             throw new SubsonicProtocolError(
               70,
-              'Audio file is missing on disk',
+              'Die Musikdatei ist nicht mehr da.',
             );
           };
 

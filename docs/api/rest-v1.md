@@ -186,3 +186,18 @@ Catalog, search, folder, codec, discovery hub, radio, mix, smart playlist, HTTP 
 - `GET /dlna/device.xml`, `GET /dlna/scpd/{content-directory,connection-manager}.xml`, `POST /dlna/control/{content-directory,connection-manager}`, `SUBSCRIBE`/`UNSUBSCRIBE /dlna/event/{content-directory,connection-manager}`: UPnP `MediaServer:1` (`DMS-1.50`) discovery (`<URLBase>`, `SERVER`, `EXT:`), GENA eventing, `application/soap+xml` support, connection protocol negotiation (incl. `audio/dsf` and `audio/dff`), and 7-branch `ContentDirectory:1` Browse/BrowseMetadata/Search (`root:playlists`, `root:lossless`, `root:quality`, `root:flags`, `root:dj`, `root:folders`, `root:radio` -> `radio:all`, `radio:favorites`, `radio:lossless`, `radio:genres`). Restricted to private/LAN client IPs when `DLNA_LAN_ONLY=true`.
 - `GET /dlna/stream/:trackIdOrFile` & `GET /dlna/cover/:entityId`: Seekable HTTP `206` lossless & DSD (`.dsf`/`.dff`) DLNA audio streaming (with `transferMode.dlna.org`, `contentFeatures.dlna.org`, and on-demand priority Phase-2 enrichment) and resized cover artwork delivery.
 - `GET /dlna/radio/:stationIdOrFile`: LAN-restricted UPnP/DLNA live Internet Radio relay (instant `HEAD` support, `transferMode.dlna.org: Streaming`, `DLNA.ORG_OP=00`, omitting `size`/`duration` for hardware renderers such as Devialet Phantom II).
+
+## Errors
+
+Every failure answers with `{ "error": { "code", "message" } }`. The message is German and written for the person using the app; branch on `code` and the HTTP status.
+
+| Status | Code                                               | Meaning                                                                                  |
+| ------ | -------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `400`  | `VALIDATION_ERROR`                                 | Missing, malformed, or impossible input, including broken JSON                           |
+| `401`  | `AUTH_ERROR`                                       | Not signed in, or the session or API key is invalid                                      |
+| `403`  | `FORBIDDEN`                                        | Signed in, but not allowed                                                               |
+| `404`  | `NOT_FOUND`                                        | The entity does not exist (any more)                                                     |
+| `416`  | `RANGE_NOT_SATISFIABLE`                            | Byte range outside the file                                                              |
+| `429`  | `RATE_LIMITED`                                     | Too many attempts or a full render/transcode queue                                       |
+| `500`  | `INTERNAL_ERROR`, `DATABASE_ERROR`, `CONFIG_ERROR` | Sonora itself failed; details are only in the server log                                 |
+| `502`  | `UPSTREAM_ERROR`                                   | A radio station, the station directory, the local AI, or a speaker did not answer usably |

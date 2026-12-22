@@ -2833,7 +2833,10 @@
             "description": "Translated strategy, evaluated tracks, and optional saved playlist"
           },
           "400": {
-            "description": "AI playlists disabled or invalid LLM response/request"
+            "description": "AI playlists disabled or unusable prompt"
+          },
+          "502": {
+            "description": "The local LLM did not answer or answered unusably"
           }
         }
       }
@@ -4524,6 +4527,9 @@
           },
           "404": {
             "description": "Renderer, track, or station not found"
+          },
+          "502": {
+            "description": "The renderer refused or did not answer"
           }
         }
       }
@@ -4556,6 +4562,9 @@
           },
           "404": {
             "description": "Renderer or tracks not found"
+          },
+          "502": {
+            "description": "The renderer refused or did not answer"
           }
         }
       }
@@ -4588,6 +4597,9 @@
           },
           "404": {
             "description": "Renderer not found"
+          },
+          "502": {
+            "description": "The renderer refused or did not answer"
           }
         }
       }
@@ -4987,6 +4999,9 @@
                 }
               }
             }
+          },
+          "502": {
+            "description": "Radio Browser is unreachable"
           }
         }
       }
@@ -5093,13 +5108,16 @@
             "description": "Live Internet Radio audio stream or HEAD metadata"
           },
           "400": {
-            "description": "Blocked or unsupported upstream stream"
+            "description": "Blocked stream address"
           },
           "404": {
             "description": "Radio station not found"
           },
           "429": {
             "description": "Maximum concurrent radio streams reached"
+          },
+          "502": {
+            "description": "The station did not deliver a stream"
           }
         }
       },

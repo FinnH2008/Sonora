@@ -44,13 +44,15 @@ export async function validateAndResolveExternalUrl(
   try {
     records = await dns.lookup(bareHost, { all: true, verbatim: true });
   } catch {
-    throw new ValidationError(`${label} hostname could not be resolved`);
+    throw new ValidationError(
+      `${label}: Der Server unter dieser Adresse wurde nicht gefunden.`,
+    );
   }
 
   for (const record of records) {
     if (isCloudMetadataHost(record.address)) {
       throw new ValidationError(
-        `${label} resolved to a restricted link-local or metadata address`,
+        `${label}: Diese Adresse ist aus Sicherheitsgründen gesperrt.`,
       );
     }
     if (
@@ -59,7 +61,7 @@ export async function validateAndResolveExternalUrl(
       isPrivateOrReservedIpAddress(record.address)
     ) {
       throw new ValidationError(
-        `${label} resolved to a restricted private or loopback network address`,
+        `${label}: Adressen im eigenen Netz sind hier nicht erlaubt.`,
       );
     }
   }

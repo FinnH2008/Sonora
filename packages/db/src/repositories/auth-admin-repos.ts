@@ -93,7 +93,7 @@ export function createAuthAndAdminRepositories(db: SqliteDatabase) {
         .prepare<[string], UserRow>('SELECT * FROM users WHERE id = ?')
         .get(id);
       if (!row) {
-        throw new NotFoundError(`User ${id} not found`);
+        throw new NotFoundError('Dieses Konto gibt es nicht mehr.');
       }
       return mapUserRow(row);
     },
@@ -198,7 +198,7 @@ export function createAuthAndAdminRepositories(db: SqliteDatabase) {
       const target = this.getUserById(userId);
       if (target.roleName === 'admin' && mode === 'restricted') {
         throw new ValidationError(
-          'Administrator accounts always have access to all libraries',
+          'Administratoren hören immer alle Bibliotheken.',
         );
       }
 
@@ -214,7 +214,7 @@ export function createAuthAndAdminRepositories(db: SqliteDatabase) {
           .all(...uniqueLibIds);
         if (foundRows.length !== uniqueLibIds.length) {
           throw new ValidationError(
-            'One or more selected libraries do not exist',
+            'Mindestens eine der gewählten Bibliotheken gibt es nicht mehr.',
           );
         }
       }
@@ -427,7 +427,7 @@ export function createAuthAndAdminRepositories(db: SqliteDatabase) {
         .prepare('UPDATE api_keys SET revoked_at = ? WHERE id = ?')
         .run(nowIso(), apiKeyId);
       if (res.changes === 0) {
-        throw new NotFoundError(`API key ${apiKeyId} not found`);
+        throw new NotFoundError('Diesen Zugang gibt es nicht mehr.');
       }
     },
   };
@@ -493,7 +493,7 @@ export function createAuthAndAdminRepositories(db: SqliteDatabase) {
 
       if (!row) {
         throw new ValidationError(
-          'Invitation is invalid, expired, or already used',
+          'Diese Einladung ist ungültig, abgelaufen oder schon eingelöst.',
         );
       }
 
@@ -549,7 +549,7 @@ export function createAuthAndAdminRepositories(db: SqliteDatabase) {
         .prepare<[string], LibraryRow>('SELECT * FROM libraries WHERE id = ?')
         .get(id);
       if (!row) {
-        throw new NotFoundError(`Library ${id} not found`);
+        throw new NotFoundError('Diese Bibliothek gibt es nicht mehr.');
       }
       return mapLibraryRow(row);
     },
@@ -648,7 +648,7 @@ export function createAuthAndAdminRepositories(db: SqliteDatabase) {
       const nextName =
         updates.name !== undefined ? updates.name.trim() : existing.name;
       if (!nextName) {
-        throw new ValidationError('Library name must not be empty');
+        throw new ValidationError('Die Bibliothek braucht einen Namen.');
       }
       const nextEnabled =
         updates.isEnabled !== undefined
@@ -664,7 +664,9 @@ export function createAuthAndAdminRepositories(db: SqliteDatabase) {
           err instanceof Error &&
           err.message.includes('UNIQUE constraint failed')
         ) {
-          throw new ValidationError('A library with that name already exists');
+          throw new ValidationError(
+            'Eine Bibliothek mit diesem Namen gibt es schon.',
+          );
         }
         throw new DatabaseError('Failed to update library', { cause: err });
       }
@@ -774,7 +776,7 @@ export function createAuthAndAdminRepositories(db: SqliteDatabase) {
         .prepare<[string], ScanRunRow>('SELECT * FROM scan_runs WHERE id = ?')
         .get(id);
       if (!row) {
-        throw new NotFoundError(`Scan run ${id} not found`);
+        throw new NotFoundError('Diesen Suchlauf gibt es nicht mehr.');
       }
       return mapScanRunRow(row);
     },
@@ -865,7 +867,7 @@ export function createAuthAndAdminRepositories(db: SqliteDatabase) {
         .prepare<[string], SettingRow>('SELECT * FROM settings WHERE key = ?')
         .get(key);
       if (!row) {
-        throw new NotFoundError(`Setting ${key} not found`);
+        throw new NotFoundError(`Die Einstellung „${key}“ gibt es nicht.`);
       }
       return mapSettingRow(row);
     },

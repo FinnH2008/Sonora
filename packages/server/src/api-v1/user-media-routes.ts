@@ -194,7 +194,7 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
           repos.catalog.hasAnyTracksForAlbum(album.id) &&
           !repos.catalog.hasActiveEnabledTracksForAlbum(album.id)
         ) {
-          throw new NotFoundError(`Album ${entityId} not found`);
+          throw new NotFoundError('Dieses Album gibt es nicht mehr.');
         }
         if (
           allowedLibraryIds !== null &&
@@ -203,12 +203,14 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
             allowedLibraryIds,
           )
         ) {
-          throw new ForbiddenError('Access to requested library is forbidden');
+          throw new ForbiddenError(
+            'Für diese Bibliothek hast du keinen Zugriff.',
+          );
         }
       } else {
         const artist = repos.catalog.getArtistById(entityId);
         if (!repos.catalog.hasActiveEnabledTracksForArtist(artist.id)) {
-          throw new NotFoundError(`Artist ${entityId} not found`);
+          throw new NotFoundError('Diesen Künstler gibt es nicht mehr.');
         }
         if (
           allowedLibraryIds !== null &&
@@ -217,7 +219,9 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
             allowedLibraryIds,
           )
         ) {
-          throw new ForbiddenError('Access to requested library is forbidden');
+          throw new ForbiddenError(
+            'Für diese Bibliothek hast du keinen Zugriff.',
+          );
         }
       }
 
@@ -240,7 +244,7 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
         request.params.entityType,
       );
       if (!parsedType.success) {
-        throw new ValidationError('Invalid favorite entityType');
+        throw new ValidationError('Das lässt sich nicht als Favorit merken.');
       }
 
       repos.favorites.unstar(
@@ -265,7 +269,9 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
       const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const parsed = HistoryListQuerySchema.safeParse(request.query ?? {});
       if (!parsed.success) {
-        throw new ValidationError('Invalid history limit parameter');
+        throw new ValidationError(
+          'Diese Anfrage an den Hörverlauf ist ungültig.',
+        );
       }
 
       const rawEntries = repos.playHistory.listForUser(
@@ -365,7 +371,9 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
         request.query ?? {},
       );
       if (!parsed.success) {
-        throw new ValidationError('Invalid continue-listening limit parameter');
+        throw new ValidationError(
+          'Diese Anfrage an den Hörverlauf ist ungültig.',
+        );
       }
 
       const items = repos.playbackState.listContinueListening(
@@ -539,7 +547,7 @@ export function registerUserMediaRoutes(ctx: ApiV1RouteContext): void {
               allowHttp: config.NODE_ENV === 'test',
               allowPrivateNetwork: config.NODE_ENV === 'test',
               trustedOrigins: [config.LISTENBRAINZ_BASE_URL],
-              label: 'ListenBrainz base URL',
+              label: 'ListenBrainz-Adresse',
             })
           : undefined;
 

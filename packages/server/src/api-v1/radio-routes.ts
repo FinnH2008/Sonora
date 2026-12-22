@@ -98,7 +98,7 @@ export function registerRadioRoutes(ctx: ApiV1RouteContext): void {
       const safeStreamUrl = validateExternalServiceUrl(data.streamUrl, {
         allowHttp: true,
         allowPrivateNetwork: false,
-        label: 'Radio stream URL',
+        label: 'Adresse des Senders',
       });
       const safeHomepageUrl = assertSafeOptionalExternalUrl(
         data.homepageUrl,
@@ -150,7 +150,7 @@ export function registerRadioRoutes(ctx: ApiV1RouteContext): void {
           ? validateExternalServiceUrl(data.streamUrl, {
               allowHttp: true,
               allowPrivateNetwork: false,
-              label: 'Radio stream URL',
+              label: 'Adresse des Senders',
             })
           : undefined;
       const safeHomepageUrl = assertSafeOptionalExternalUrl(

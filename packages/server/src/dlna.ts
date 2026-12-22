@@ -1341,7 +1341,7 @@ export function registerDlnaRoutes(
         .listAccessibleSmartPlaylists('')
         .find((entry) => entry.id === spId);
       if (!sp) {
-        throw new NotFoundError(`Smart playlist ${spId} not found`);
+        throw new NotFoundError('Diese Playlist gibt es nicht mehr.');
       }
       const tracks = repos.smartPlaylists.evaluateRules(
         sp.ownerUserId,
@@ -1780,7 +1780,7 @@ export function registerDlnaRoutes(
       const playlistId = objectId.slice('playlist:'.length);
       const playlist = repos.playlists.getPlaylistById(playlistId);
       if (!playlist.isPublic) {
-        throw new NotFoundError(`Playlist ${playlistId} not found`);
+        throw new NotFoundError('Diese Playlist gibt es nicht mehr.');
       }
       const entries = repos.playlists.listEntries(playlistId);
       return singleContainer(
@@ -1924,7 +1924,7 @@ export function registerDlnaRoutes(
       const playlistId = objectId.slice('playlist:'.length);
       const playlist = repos.playlists.getPlaylistById(playlistId);
       if (!playlist.isPublic) {
-        throw new NotFoundError(`Playlist ${playlistId} not found`);
+        throw new NotFoundError('Diese Playlist gibt es nicht mehr.');
       }
       const entries = repos.playlists.listEntries(playlistId);
       const pageEntries = entries.slice(offset, offset + limit);
@@ -2008,7 +2008,7 @@ export function registerDlnaRoutes(
         .listAccessibleSmartPlaylists('')
         .find((entry) => entry.id === spId);
       if (!sp) {
-        throw new NotFoundError(`Smart playlist ${spId} not found`);
+        throw new NotFoundError('Diese Playlist gibt es nicht mehr.');
       }
       const allTracks = repos.smartPlaylists.evaluateRules(
         sp.ownerUserId,

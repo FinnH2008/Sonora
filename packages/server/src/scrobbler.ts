@@ -105,7 +105,7 @@ export async function submitListenBrainzPlayingNow(options: {
         allowPrivateNetwork: config.NODE_ENV === 'test',
         trustedOrigins: [config.LISTENBRAINZ_BASE_URL],
         skipDnsLookup: config.NODE_ENV === 'test',
-        label: 'ListenBrainz base URL',
+        label: 'ListenBrainz-Adresse',
       },
     );
     const endpoint = `${safeBaseUrl}/1/submit-listens`;
@@ -260,7 +260,7 @@ export async function flushScrobbleQueue(options: {
           allowPrivateNetwork: config.NODE_ENV === 'test',
           trustedOrigins: [config.LISTENBRAINZ_BASE_URL],
           skipDnsLookup: config.NODE_ENV === 'test',
-          label: 'ListenBrainz base URL',
+          label: 'ListenBrainz-Adresse',
         },
       );
       const endpoint = `${safeBaseUrl}/1/submit-listens`;

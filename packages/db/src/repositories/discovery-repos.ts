@@ -419,9 +419,7 @@ export function createDiscoveryRepositories(
       const seedTrack = catalog.getActiveEnabledTrackById(seedTrackId);
       const seedFeatures = this.getByTrackId(seedTrackId);
       if (!seedFeatures || seedFeatures.status !== 'completed') {
-        throw new NotFoundError(
-          `Audio features not yet available for track ${seedTrackId}`,
-        );
+        throw new NotFoundError('Dieser Titel ist noch nicht analysiert.');
       }
 
       const candidateRows = stmtCache
@@ -596,7 +594,7 @@ export function createDiscoveryRepositories(
         return null;
       }
       if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
-        throw new ValidationError('Rating must be an integer between 1 and 5');
+        throw new ValidationError('Bewertungen gehen von 1 bis 5.');
       }
       const now = nowIso();
       db.prepare(
@@ -863,7 +861,7 @@ export function createDiscoveryRepositories(
     }): SmartPlaylist {
       const trimmedName = input.name.trim();
       if (!trimmedName) {
-        throw new ValidationError('Smart playlist name must not be empty');
+        throw new ValidationError('Die Playlist braucht einen Namen.');
       }
       const validatedRules = SmartPlaylistRulesSchema.parse(input.rules);
       const id = generateId();
@@ -891,7 +889,7 @@ export function createDiscoveryRepositories(
         )
         .get(id);
       if (!row) {
-        throw new NotFoundError(`Smart playlist ${id} not found`);
+        throw new NotFoundError('Diese Playlist gibt es nicht mehr.');
       }
       return mapSmartPlaylistRow(row);
     },
@@ -920,7 +918,7 @@ export function createDiscoveryRepositories(
       const nextName =
         updates.name !== undefined ? updates.name.trim() : current.name;
       if (!nextName) {
-        throw new ValidationError('Smart playlist name must not be empty');
+        throw new ValidationError('Die Playlist braucht einen Namen.');
       }
       const nextDesc =
         updates.description !== undefined
@@ -954,7 +952,7 @@ export function createDiscoveryRepositories(
         .prepare('DELETE FROM smart_playlists WHERE id = ?')
         .run(id);
       if (res.changes === 0) {
-        throw new NotFoundError(`Smart playlist ${id} not found`);
+        throw new NotFoundError('Diese Playlist gibt es nicht mehr.');
       }
     },
 
@@ -1128,7 +1126,7 @@ export function createDiscoveryRepositories(
         catalog.hasAnyTracksForAlbum(seedAlbumId) &&
         !catalog.hasActiveEnabledTracksForAlbum(seedAlbumId)
       ) {
-        throw new NotFoundError(`Album ${seedAlbumId} not found`);
+        throw new NotFoundError('Dieses Album gibt es nicht mehr.');
       }
       const clampedLimit = Math.max(1, Math.min(100, limit));
       const albumTracks = catalog.listTracksForAlbum(seedAlbumId);
@@ -1660,7 +1658,7 @@ export function createDiscoveryRepositories(
     findSimilarArtists(artistId: string, limit = 10): SimilarArtistsResponse {
       const seedArtist = catalog.getArtistById(artistId);
       if (!catalog.hasActiveEnabledTracksForArtist(artistId)) {
-        throw new NotFoundError(`Artist ${artistId} not found`);
+        throw new NotFoundError('Diesen Künstler gibt es nicht mehr.');
       }
       const clampedLimit = Math.max(1, Math.min(50, limit));
 
@@ -1835,7 +1833,7 @@ export function createDiscoveryRepositories(
     buildArtistRadio(artistId: string, limit = 25): ArtistRadioResponse {
       const seedArtist = catalog.getArtistById(artistId);
       if (!catalog.hasActiveEnabledTracksForArtist(artistId)) {
-        throw new NotFoundError(`Artist ${artistId} not found`);
+        throw new NotFoundError('Diesen Künstler gibt es nicht mehr.');
       }
       const clampedLimit = Math.max(1, Math.min(100, limit));
 
@@ -1972,7 +1970,7 @@ export function createDiscoveryRepositories(
         )
         .get(genreId, genreId);
       if (!seedGenre) {
-        throw new NotFoundError(`Genre ${genreId} not found`);
+        throw new NotFoundError('Dieses Genre gibt es nicht mehr.');
       }
 
       const clampedLimit = Math.max(1, Math.min(100, limit));
@@ -2062,11 +2060,13 @@ export function createDiscoveryRepositories(
 
     buildDecadeRadio(decade: number, limit = 25): DecadeRadioResponse {
       if (!Number.isFinite(decade)) {
-        throw new ValidationError('Invalid decade');
+        throw new ValidationError('Dieses Jahrzehnt ist ungültig.');
       }
       const normalizedDecade = Math.floor(decade / 10) * 10;
       if (normalizedDecade < 1800 || normalizedDecade > 2100) {
-        throw new ValidationError('Decade must be between 1800 and 2100');
+        throw new ValidationError(
+          'Das Jahrzehnt muss zwischen 1800 und 2100 liegen.',
+        );
       }
       const startYear = normalizedDecade;
       const endYear = normalizedDecade + 9;

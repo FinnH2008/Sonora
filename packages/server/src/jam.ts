@@ -123,10 +123,10 @@ export class JamSessionManager {
       nowMs: this.nowFn(),
     });
     if (!session || session.status !== 'active') {
-      throw new NotFoundError('Active Jam session not found');
+      throw new NotFoundError('Diese Party läuft nicht mehr.');
     }
     if (!this.repos.jams.canUserViewSession(sessionId, userId)) {
-      throw new ForbiddenError('You do not have access to this Jam session');
+      throw new ForbiddenError('Zu dieser Party hast du keinen Zugang.');
     }
     return session;
   }
@@ -182,7 +182,7 @@ export class JamSessionManager {
       nowMs: this.nowFn(),
     });
     if (!found || found.status !== 'active') {
-      throw new NotFoundError('No active Jam session matches this invite code');
+      throw new NotFoundError('Zu diesem Code läuft gerade keine Party.');
     }
     return this.joinSession({
       sessionId: found.id,
@@ -498,12 +498,10 @@ export class JamSessionManager {
       nowMs: this.nowFn(),
     });
     if (!existing || existing.status !== 'active') {
-      throw new NotFoundError('Active Jam session not found');
+      throw new NotFoundError('Diese Party läuft nicht mehr.');
     }
     if (!this.repos.jams.isUserParticipant(params.sessionId, params.userId)) {
-      throw new ForbiddenError(
-        'Only joined participants of this Jam session can subscribe to real-time events',
-      );
+      throw new ForbiddenError('Du bist bei dieser Party nicht dabei.');
     }
 
     const connectionId = crypto.randomUUID();

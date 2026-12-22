@@ -67,7 +67,9 @@ export function resolveSafeMediaPath(
   const rel = path.relative(resolvedRoot, resolvedTarget);
 
   if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
-    throw new ValidationError('Path traversal outside media root is forbidden');
+    throw new ValidationError(
+      'Dieser Ordner liegt außerhalb des Musikordners.',
+    );
   }
 
   return resolvedTarget;
@@ -98,9 +100,7 @@ export function resolveRealMediaPath(
   const canonicalCandidate = fs.realpathSync(candidate);
   const rel = path.relative(canonicalRoot, canonicalCandidate);
   if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
-    throw new ValidationError(
-      'Symlink target points outside library media root',
-    );
+    throw new ValidationError('Der Verweis zeigt aus dem Musikordner heraus.');
   }
 
   return candidate === safeTarget ? canonicalCandidate : safeTarget;
@@ -141,9 +141,7 @@ export async function resolveRealMediaPathAsync(
 
   const rel = path.relative(canonicalRoot, canonicalCandidate);
   if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
-    throw new ValidationError(
-      'Symlink target points outside library media root',
-    );
+    throw new ValidationError('Der Verweis zeigt aus dem Musikordner heraus.');
   }
 
   return targetExists ? canonicalCandidate : safeTarget;

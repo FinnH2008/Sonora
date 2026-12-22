@@ -113,12 +113,12 @@ export function registerCollectionsRoutes(ctx: ApiV1RouteContext): void {
           repos.catalog.hasAnyTracksForAlbum(album.id) &&
           !repos.catalog.hasActiveEnabledTracksForAlbum(album.id)
         ) {
-          throw new NotFoundError(`Album ${entityId} not found`);
+          throw new NotFoundError('Dieses Album gibt es nicht mehr.');
         }
       } else if (entityType === 'artist') {
         const artist = repos.catalog.getArtistById(entityId);
         if (!repos.catalog.hasActiveEnabledTracksForArtist(artist.id)) {
-          throw new NotFoundError(`Artist ${entityId} not found`);
+          throw new NotFoundError('Diesen Künstler gibt es nicht mehr.');
         }
       }
 

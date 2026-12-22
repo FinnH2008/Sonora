@@ -470,6 +470,7 @@ export {
   NotFoundError,
   RangeNotSatisfiableError,
   RateLimitError,
+  UpstreamError,
   SonoraError,
   type SonoraErrorCode,
   ValidationError,

@@ -268,7 +268,7 @@ async function prepareTrackEnrichment(
       (metadata.format.sampleRate === undefined &&
         metadata.format.bitrate === undefined))
   ) {
-    throw new ValidationError('Unrecognized or corrupt audio stream');
+    throw new ValidationError('Die Datei ist beschädigt oder kein Audio.');
   }
 
   const ext = path.extname(track.filePath);

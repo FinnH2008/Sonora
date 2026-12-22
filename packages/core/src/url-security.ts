@@ -156,24 +156,28 @@ export function validateExternalServiceUrl(
   try {
     parsed = new URL(rawUrl.trim());
   } catch {
-    throw new ValidationError(`${label} must be a valid URL`);
+    throw new ValidationError(`${label}: Das ist keine gültige Adresse.`);
   }
 
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-    throw new ValidationError(`${label} must use http or https`);
+    throw new ValidationError(
+      `${label}: Die Adresse muss mit http:// oder https:// beginnen.`,
+    );
   }
 
   if (parsed.username !== '' || parsed.password !== '') {
-    throw new ValidationError(`${label} must not embed credentials`);
+    throw new ValidationError(
+      `${label}: Die Adresse darf keine Zugangsdaten enthalten.`,
+    );
   }
 
   if (!parsed.hostname) {
-    throw new ValidationError(`${label} must include a hostname`);
+    throw new ValidationError(`${label}: In der Adresse fehlt der Servername.`);
   }
 
   if (isCloudMetadataHost(parsed.hostname)) {
     throw new ValidationError(
-      `${label} cannot target link-local or metadata hosts`,
+      `${label}: Diese Adresse ist aus Sicherheitsgründen gesperrt.`,
     );
   }
 
@@ -186,7 +190,9 @@ export function validateExternalServiceUrl(
   });
 
   if (parsed.protocol === 'http:' && !options.allowHttp && !originTrusted) {
-    throw new ValidationError(`${label} must use https`);
+    throw new ValidationError(
+      `${label}: Die Adresse muss mit https:// beginnen.`,
+    );
   }
 
   if (
@@ -195,7 +201,7 @@ export function validateExternalServiceUrl(
     isPrivateOrReservedIpAddress(parsed.hostname)
   ) {
     throw new ValidationError(
-      `${label} cannot target localhost or private network addresses`,
+      `${label}: Adressen im eigenen Netz sind hier nicht erlaubt.`,
     );
   }
 

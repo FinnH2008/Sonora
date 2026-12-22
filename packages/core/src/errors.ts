@@ -7,6 +7,7 @@ export type SonoraErrorCode =
   | 'NOT_FOUND'
   | 'RATE_LIMITED'
   | 'RANGE_NOT_SATISFIABLE'
+  | 'UPSTREAM_ERROR'
   | 'INTERNAL_ERROR';
 
 export class SonoraError extends Error {
@@ -45,13 +46,16 @@ export class ValidationError extends SonoraError {
 }
 
 export class AuthError extends SonoraError {
-  constructor(message = 'Authentication required', options?: ErrorOptions) {
+  constructor(message = 'Bitte melde dich an.', options?: ErrorOptions) {
     super(message, 'AUTH_ERROR', 401, options);
   }
 }
 
 export class ForbiddenError extends SonoraError {
-  constructor(message = 'Insufficient permissions', options?: ErrorOptions) {
+  constructor(
+    message = 'Dafür fehlt dir die Berechtigung.',
+    options?: ErrorOptions,
+  ) {
     super(message, 'FORBIDDEN', 403, options);
   }
 }
@@ -64,10 +68,20 @@ export class NotFoundError extends SonoraError {
 
 export class RateLimitError extends SonoraError {
   constructor(
-    message = 'Too many requests; please try again later',
+    message = 'Das war etwas viel auf einmal. Versuch es gleich noch einmal.',
     options?: ErrorOptions,
   ) {
     super(message, 'RATE_LIMITED', 429, options);
+  }
+}
+
+/**
+ * A service outside of Sonora (radio station, directory, local AI, speaker)
+ * did not answer as expected. The request itself was fine.
+ */
+export class UpstreamError extends SonoraError {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, 'UPSTREAM_ERROR', 502, options);
   }
 }
 
@@ -76,7 +90,7 @@ export class RangeNotSatisfiableError extends SonoraError {
 
   constructor(
     totalSizeBytes: number,
-    message = 'Requested byte range is not satisfiable',
+    message = 'Diese Stelle gibt es in der Datei nicht.',
     options?: ErrorOptions,
   ) {
     super(message, 'RANGE_NOT_SATISFIABLE', 416, options);

@@ -37,14 +37,16 @@ function validateWebhookEvents(
   events: readonly WebhookEventType[],
 ): WebhookEventType[] {
   if (events.length === 0) {
-    throw new ValidationError('At least one webhook event type is required');
+    throw new ValidationError('Wähle mindestens ein Ereignis aus.');
   }
   const unique: WebhookEventType[] = [];
   const seen = new Set<WebhookEventType>();
   for (const event of events) {
     const parsed = WebhookEventTypeSchema.safeParse(event);
     if (!parsed.success) {
-      throw new ValidationError(`Invalid webhook event type: ${String(event)}`);
+      throw new ValidationError(
+        `Das Ereignis „${String(event)}“ gibt es nicht.`,
+      );
     }
     if (!seen.has(parsed.data)) {
       seen.add(parsed.data);
@@ -90,7 +92,7 @@ export function createCollectionsAndWebhooksRepositories(
         )
         .get(id);
       if (!row) {
-        throw new NotFoundError(`Collection ${id} not found`);
+        throw new NotFoundError('Diese Sammlung gibt es nicht mehr.');
       }
       return mapCollectionRow(row);
     },
@@ -101,9 +103,7 @@ export function createCollectionsAndWebhooksRepositories(
     ): CollectionDetailResponse {
       const collection = this.getById(id);
       if (!collection.isPublic && collection.ownerUserId !== requestingUserId) {
-        throw new ForbiddenError(
-          'You do not have access to this private collection',
-        );
+        throw new ForbiddenError('Diese Sammlung ist privat.');
       }
 
       const itemRows = stmtCache
@@ -153,7 +153,7 @@ export function createCollectionsAndWebhooksRepositories(
     create(input: CreateCollectionInput): Collection {
       const cleanName = input.name.trim();
       if (!cleanName) {
-        throw new ValidationError('Collection name must not be empty');
+        throw new ValidationError('Die Sammlung braucht einen Namen.');
       }
       const id = input.id ?? generateId();
       const now = nowIso();
@@ -199,14 +199,14 @@ export function createCollectionsAndWebhooksRepositories(
       const existing = this.getById(id);
       if (existing.ownerUserId !== userId) {
         throw new ForbiddenError(
-          'Only the collection owner can update this collection',
+          'Nur wer die Sammlung angelegt hat, kann sie ändern.',
         );
       }
 
       const nextName =
         input.name !== undefined ? input.name.trim() : existing.name;
       if (!nextName) {
-        throw new ValidationError('Collection name must not be empty');
+        throw new ValidationError('Die Sammlung braucht einen Namen.');
       }
       const nextDescription =
         input.description !== undefined
@@ -248,7 +248,7 @@ export function createCollectionsAndWebhooksRepositories(
       const existing = this.getById(id);
       if (existing.ownerUserId !== userId) {
         throw new ForbiddenError(
-          'Only the collection owner can delete this collection',
+          'Nur wer die Sammlung angelegt hat, kann sie löschen.',
         );
       }
       stmtCache
@@ -264,7 +264,7 @@ export function createCollectionsAndWebhooksRepositories(
       const existing = this.getById(collectionId);
       if (existing.ownerUserId !== userId) {
         throw new ForbiddenError(
-          'Only the collection owner can modify collection items',
+          'Nur wer die Sammlung angelegt hat, kann sie ändern.',
         );
       }
 
@@ -362,7 +362,7 @@ export function createCollectionsAndWebhooksRepositories(
       const existing = this.getById(collectionId);
       if (existing.ownerUserId !== userId) {
         throw new ForbiddenError(
-          'Only the collection owner can remove collection items',
+          'Nur wer die Sammlung angelegt hat, kann etwas entfernen.',
         );
       }
 
@@ -373,7 +373,9 @@ export function createCollectionsAndWebhooksRepositories(
           )
           .run(itemId, collectionId);
         if (res.changes === 0) {
-          throw new NotFoundError(`Collection item ${itemId} not found`);
+          throw new NotFoundError(
+            'Dieser Eintrag steht nicht mehr in der Sammlung.',
+          );
         }
 
         const remaining = stmtCache
@@ -406,7 +408,7 @@ export function createCollectionsAndWebhooksRepositories(
       const existing = this.getById(collectionId);
       if (existing.ownerUserId !== userId) {
         throw new ForbiddenError(
-          'Only the collection owner can reorder collection items',
+          'Nur wer die Sammlung angelegt hat, kann sie sortieren.',
         );
       }
 
@@ -419,7 +421,7 @@ export function createCollectionsAndWebhooksRepositories(
 
         if (rows.length !== itemIds.length) {
           throw new ValidationError(
-            'Reorder item list must match collection item count',
+            'Die Sammlung hat sich inzwischen geändert. Lade sie neu und sortiere noch einmal.',
           );
         }
 
@@ -428,7 +430,7 @@ export function createCollectionsAndWebhooksRepositories(
         for (const itemId of itemIds) {
           if (!existingSet.has(itemId) || seen.has(itemId)) {
             throw new ValidationError(
-              `Item ${itemId} does not belong to collection ${collectionId}`,
+              'Die Sammlung hat sich inzwischen geändert. Lade sie neu und sortiere noch einmal.',
             );
           }
           seen.add(itemId);
@@ -499,7 +501,7 @@ export function createCollectionsAndWebhooksRepositories(
         .prepare<[string], WebhookRow>('SELECT * FROM webhooks WHERE id = ?')
         .get(id);
       if (!row) {
-        throw new NotFoundError(`Webhook ${id} not found`);
+        throw new NotFoundError('Diesen Webhook gibt es nicht mehr.');
       }
       return mapWebhookRow(row);
     },
@@ -511,7 +513,7 @@ export function createCollectionsAndWebhooksRepositories(
         )
         .get(id);
       if (!row) {
-        throw new NotFoundError(`Webhook ${id} not found`);
+        throw new NotFoundError('Diesen Webhook gibt es nicht mehr.');
       }
       return row.secret && row.secret.length > 0 ? row.secret : null;
     },
@@ -520,10 +522,10 @@ export function createCollectionsAndWebhooksRepositories(
       const cleanName = input.name.trim();
       const cleanUrl = input.url.trim();
       if (!cleanName) {
-        throw new ValidationError('Webhook name must not be empty');
+        throw new ValidationError('Der Webhook braucht einen Namen.');
       }
       if (!cleanUrl) {
-        throw new ValidationError('Webhook URL must not be empty');
+        throw new ValidationError('Dem Webhook fehlt die Adresse.');
       }
       const events = validateWebhookEvents(input.events);
       const secret = input.secret?.trim() ? input.secret.trim() : null;
@@ -571,18 +573,18 @@ export function createCollectionsAndWebhooksRepositories(
         .prepare<[string], WebhookRow>('SELECT * FROM webhooks WHERE id = ?')
         .get(id);
       if (!existingRow) {
-        throw new NotFoundError(`Webhook ${id} not found`);
+        throw new NotFoundError('Diesen Webhook gibt es nicht mehr.');
       }
 
       const nextName =
         input.name !== undefined ? input.name.trim() : existingRow.name;
       if (!nextName) {
-        throw new ValidationError('Webhook name must not be empty');
+        throw new ValidationError('Der Webhook braucht einen Namen.');
       }
       const nextUrl =
         input.url !== undefined ? input.url.trim() : existingRow.url;
       if (!nextUrl) {
-        throw new ValidationError('Webhook URL must not be empty');
+        throw new ValidationError('Dem Webhook fehlt die Adresse.');
       }
       const nextSecret =
         input.secret === undefined
@@ -633,7 +635,7 @@ export function createCollectionsAndWebhooksRepositories(
         .prepare<[string]>('DELETE FROM webhooks WHERE id = ?')
         .run(id);
       if (res.changes === 0) {
-        throw new NotFoundError(`Webhook ${id} not found`);
+        throw new NotFoundError('Diesen Webhook gibt es nicht mehr.');
       }
     },
 

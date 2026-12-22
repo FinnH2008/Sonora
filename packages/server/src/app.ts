@@ -54,6 +54,7 @@ import {
   isPrivateLanIpv4,
   type UpnpControlPoint,
 } from './upnp-control-point.js';
+import { applyGermanValidationMessages } from './validation-messages.js';
 
 export interface BuildServerOptions {
   config: EnvConfig;
@@ -78,6 +79,24 @@ export interface BuildServerOptions {
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const defaultWebDist = path.resolve(currentDir, '../../web/dist');
+
+applyGermanValidationMessages();
+
+const INTERNAL_ERROR_MESSAGE =
+  'Auf dem Server ist etwas schiefgegangen. Näheres steht im Protokoll des Servers.';
+
+/** Fastify's own 4xx errors, such as broken JSON or an oversized body. */
+function isClientError(
+  error: unknown,
+): error is Error & { statusCode: number } {
+  return (
+    error instanceof Error &&
+    'statusCode' in error &&
+    typeof error.statusCode === 'number' &&
+    error.statusCode >= 400 &&
+    error.statusCode < 500
+  );
+}
 
 const SENSITIVE_QUERY_KEYS = new Set([
   'sessiontoken',
@@ -355,7 +374,26 @@ export async function buildServer(
       return reply.status(error.statusCode).send({
         error: {
           code: error.code,
-          message: error.message,
+          // Internal failures may quote paths, SQL or ffmpeg output.
+          message:
+            error.code === 'INTERNAL_ERROR' ||
+            error.code === 'DATABASE_ERROR' ||
+            error.code === 'CONFIG_ERROR'
+              ? INTERNAL_ERROR_MESSAGE
+              : error.message,
+        },
+      });
+    }
+
+    if (isClientError(error)) {
+      request.log.warn({ err: error }, 'Rejected malformed request');
+      return reply.status(error.statusCode).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          message:
+            error.statusCode === 413
+              ? 'Das ist zu groß.'
+              : 'Die Anfrage ist unlesbar.',
         },
       });
     }
@@ -364,7 +402,7 @@ export async function buildServer(
     return reply.status(500).send({
       error: {
         code: 'INTERNAL_ERROR',
-        message: 'Internal server error',
+        message: INTERNAL_ERROR_MESSAGE,
       },
     });
   });
@@ -594,7 +632,7 @@ export async function buildServer(
 
   app.get('/metrics', async (_request, reply) => {
     if (!config.METRICS_ENABLED) {
-      throw new NotFoundError('Metrics endpoint is disabled');
+      throw new NotFoundError('Die Messwerte sind ausgeschaltet.');
     }
 
     const summary = repos.stats.getServerMetricsSummary();
@@ -676,13 +714,13 @@ export async function buildServer(
         return reply.sendFile('index.html');
       }
       throw new NotFoundError(
-        `Route ${request.method}:${redactSensitiveUrlQuery(request.url)} not found`,
+        `${request.method} ${redactSensitiveUrlQuery(request.url)} gibt es nicht.`,
       );
     });
   } else {
     app.setNotFoundHandler((request) => {
       throw new NotFoundError(
-        `Route ${request.method}:${redactSensitiveUrlQuery(request.url)} not found`,
+        `${request.method} ${redactSensitiveUrlQuery(request.url)} gibt es nicht.`,
       );
     });
   }

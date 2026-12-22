@@ -121,7 +121,7 @@ export function resolveRenderPresetForUser(
 ): ResolvedRenderPreset {
   const trimmed = rawPresetParam.trim();
   if (!SAFE_PRESET_IDENTIFIER_RE.test(trimmed)) {
-    throw new ValidationError('Invalid preset identifier format');
+    throw new ValidationError('Diesen Klang gibt es nicht.');
   }
 
   const lower = trimmed.toLowerCase();
@@ -156,7 +156,7 @@ export function resolveRenderPresetForUser(
       : trimmed;
 
   if (!customId || !/^[a-zA-Z0-9_-]{1,80}$/.test(customId)) {
-    throw new NotFoundError(`Audio effect preset not found: ${trimmed}`);
+    throw new NotFoundError('Diesen Klang gibt es nicht mehr.');
   }
 
   const customPreset = repos.audioPresets.getByIdForUser(customId, userId);
@@ -203,7 +203,7 @@ export function normalizeRenderBitrateKbps(
 
 function fmtSafeNumber(value: number, decimals = 3): string {
   if (!Number.isFinite(value)) {
-    throw new ValidationError('Non-finite numeric value in filter parameter');
+    throw new ValidationError('Dieser Klang enthält ungültige Werte.');
   }
   const fixed = value.toFixed(decimals);
   if (decimals === 0) {
@@ -1096,7 +1096,7 @@ export class BoundedRenderQueue {
     if (this.active >= this.maxConcurrent) {
       if (this.waiting.length >= this.maxQueueSize) {
         throw new RateLimitError(
-          `Effect render queue is full (active=${String(this.active)}, waiting=${String(this.waiting.length)}); please retry shortly`,
+          'Der Server rechnet gerade an vielen Titeln. Versuch es gleich noch einmal.',
         );
       }
     }

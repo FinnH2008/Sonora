@@ -11,6 +11,8 @@ import {
   type UpnpRendererDevice,
   type UpnpRendererStatus,
   type UpnpRendererTransportState,
+  SonoraError,
+  UpstreamError,
   ValidationError,
 } from '@sonora/core';
 
@@ -680,19 +682,19 @@ export function createUpnpControlPoint(
             'Auf diesem Gerät ist aktuell kein Medium geladen — sende zuerst einen Titel oder Radiosender.',
           );
         }
-        throw new ValidationError(
+        throw new UpstreamError(
           `UPnP-Befehl ${action} fehlgeschlagen: ${fault}`,
         );
       }
       return text;
     } catch (err) {
-      if (err instanceof ValidationError) throw err;
+      if (err instanceof SonoraError) throw err;
       const reason =
         err instanceof Error && err.name === 'AbortError'
           ? 'Zeitüberschreitung'
           : 'nicht erreichbar';
-      throw new ValidationError(
-        `UPnP-Gerät ${reason} (${action}) — prüfe, ob Gerät und Server im selben LAN sind`,
+      throw new UpstreamError(
+        `UPnP-Gerät ${reason} (${action}) — prüfe, ob beide im selben Netz sind`,
         {
           cause: err,
         },

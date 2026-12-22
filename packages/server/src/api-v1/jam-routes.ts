@@ -67,17 +67,17 @@ export function registerJamAndPartyRoutes(ctx: ApiV1RouteContext): void {
   const partyJoinLimiter = new SlidingWindowRateLimiter(
     20,
     60_000,
-    'Too many Party join attempts from this IP address',
+    'Zu viele Versuche. Warte kurz und probier es noch einmal.',
   );
   const partyActionLimiter = new SlidingWindowRateLimiter(
     90,
     60_000,
-    'Too many Party guest actions from this IP address',
+    'Das war etwas viel auf einmal. Warte kurz.',
   );
   const partyStateLimiter = new SlidingWindowRateLimiter(
     180,
     60_000,
-    'Too many Party state requests from this IP address',
+    'Das war etwas viel auf einmal. Warte kurz.',
   );
 
   // Shared Listening Sessions (Jam)
@@ -192,14 +192,14 @@ export function registerJamAndPartyRoutes(ctx: ApiV1RouteContext): void {
         );
         if (!userByUsername) {
           throw new NotFoundError(
-            `User '${parsed.data.username}' not found on this server`,
+            `„${parsed.data.username}“ gibt es auf diesem Server nicht.`,
           );
         }
         targetUserId = userByUsername.id;
       }
 
       if (!targetUserId) {
-        throw new ValidationError('Target user is required');
+        throw new ValidationError('Es fehlt, wer eingeladen werden soll.');
       }
 
       const session = jamManager.inviteUser({
@@ -471,7 +471,7 @@ export function registerJamAndPartyRoutes(ctx: ApiV1RouteContext): void {
       partyStateLimiter.check(request.ip);
       const parsedQuery = PartyCoverQuerySchema.safeParse(request.query ?? {});
       if (!parsedQuery.success) {
-        throw new ValidationError('Invalid cover art size parameter');
+        throw new ValidationError('Diese Covergröße gibt es nicht.');
       }
 
       return serveCoverArtReply({

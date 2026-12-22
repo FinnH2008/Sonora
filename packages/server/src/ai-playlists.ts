@@ -5,6 +5,7 @@ import {
   type AiRankedLibraryQuery,
   type EnvConfig,
   type Track,
+  UpstreamError,
   ValidationError,
 } from '@sonora/core';
 import type { SonoraRepositories } from '@sonora/db';
@@ -292,13 +293,13 @@ async function requestChatContent(options: {
         err instanceof Error &&
         (err.name === 'TimeoutError' || err.name === 'AbortError');
       if (timedOut) {
-        throw new ValidationError(
-          `Local LLM timed out after ${String(llmConfig.timeoutMs)} ms (model "${llmConfig.model}")`,
+        throw new UpstreamError(
+          `Die KI hat nach ${String(Math.round(llmConfig.timeoutMs / 1000))} Sekunden nicht geantwortet (Modell „${llmConfig.model}“).`,
         );
       }
       const detail = err instanceof Error ? err.message : 'Connection failed';
-      throw new ValidationError(
-        `Failed to reach local LLM endpoint (${llmConfig.baseUrl}): ${detail}`,
+      throw new UpstreamError(
+        `Die KI ist unter ${llmConfig.baseUrl} nicht erreichbar (${detail}).`,
       );
     }
   };
@@ -316,14 +317,14 @@ async function requestChatContent(options: {
 
   if (response.status === 404) {
     await response.body?.cancel();
-    throw new ValidationError(
-      `Local LLM model "${llmConfig.model}" was not found at the endpoint; pull it first (e.g. "ollama pull ${llmConfig.model}") or check ai.base_url`,
+    throw new UpstreamError(
+      `Das Modell „${llmConfig.model}“ fehlt auf dem KI-Server. Lade es dort mit „ollama pull ${llmConfig.model}“ oder prüfe die Adresse.`,
     );
   }
   if (!response.ok) {
     await response.body?.cancel();
-    throw new ValidationError(
-      `Local LLM endpoint returned HTTP ${String(response.status)}`,
+    throw new UpstreamError(
+      `Der KI-Server hat mit einem Fehler geantwortet (HTTP ${String(response.status)}).`,
     );
   }
 
@@ -331,14 +332,12 @@ async function requestChatContent(options: {
   try {
     bodyJson = await response.json();
   } catch {
-    throw new ValidationError('Local LLM endpoint returned non-JSON payload');
+    throw new UpstreamError('Der KI-Server hat etwas Unlesbares geschickt.');
   }
 
   const content = readChoiceContent(bodyJson);
   if (!content) {
-    throw new ValidationError(
-      'Local LLM response did not include choices[0].message.content',
-    );
+    throw new UpstreamError('Der KI-Server hat eine leere Antwort geschickt.');
   }
   return content;
 }
@@ -351,7 +350,7 @@ async function resolveEndpointUrl(
     allowHttp: true,
     allowPrivateNetwork: true,
     skipDnsLookup: config.NODE_ENV === 'test',
-    label: 'Configured AI base URL',
+    label: 'Adresse der KI',
   });
   return `${safeBaseUrl}/chat/completions`;
 }
@@ -371,7 +370,7 @@ function parseTranslation(content: string): TranslationAttempt {
   const serializedCheck = JSON.stringify(extracted);
   if (FORBIDDEN_SQL_IN_TRANSLATION.test(serializedCheck)) {
     throw new ValidationError(
-      'Rejected LLM translation containing forbidden raw SQL expressions',
+      'Aus dieser Antwort der KI ließ sich keine Playlist bauen. Formuliere den Wunsch etwas anders.',
     );
   }
 
@@ -403,7 +402,7 @@ export async function translatePromptWithLocalLlm(options: {
   const llmConfig = resolveAiLlmConfig(options.config, options.repos);
   if (!llmConfig.enabled) {
     throw new ValidationError(
-      'Local LLM playlist generation is disabled. Enable ai.enabled in Server Settings to use natural-language playlists.',
+      'KI-Playlists sind ausgeschaltet. Ein Administrator kann sie unter Verwaltung, Einstellungen einschalten.',
     );
   }
 
@@ -412,7 +411,7 @@ export async function translatePromptWithLocalLlm(options: {
   const sanitizedPrompt = sanitizeUserPrompt(options.prompt);
   if (sanitizedPrompt.text.length < 2) {
     throw new ValidationError(
-      'Prompt could not be processed after safety sanitization',
+      'Mit diesem Wunsch kann die KI nichts anfangen. Formuliere ihn etwas anders.',
     );
   }
 
@@ -520,8 +519,8 @@ export async function translatePromptWithLocalLlm(options: {
   }
 
   if (!attempt.ok) {
-    throw new ValidationError(
-      `Local LLM translation failed schema validation: ${attempt.issues}`,
+    throw new UpstreamError(
+      'Aus der Antwort der KI ließ sich keine Playlist bauen. Versuch es noch einmal oder nimm ein größeres Modell.',
     );
   }
 

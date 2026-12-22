@@ -767,7 +767,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         .prepare<[string], ArtistRow>('SELECT * FROM artists WHERE id = ?')
         .get(id);
       if (!row) {
-        throw new NotFoundError(`Artist ${id} not found`);
+        throw new NotFoundError('Diesen Künstler gibt es nicht mehr.');
       }
       return mapArtistRow(row);
     },
@@ -987,7 +987,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         .prepare<[string], AlbumRow>('SELECT * FROM albums WHERE id = ?')
         .get(id);
       if (!row) {
-        throw new NotFoundError(`Album ${id} not found`);
+        throw new NotFoundError('Dieses Album gibt es nicht mehr.');
       }
       return mapAlbumRow(row);
     },
@@ -1421,7 +1421,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         )
         .get(id);
       if (!row) {
-        throw new NotFoundError(`Track ${id} not found`);
+        throw new NotFoundError('Diesen Titel gibt es nicht mehr.');
       }
       return mapTrackRow(row);
     },
@@ -1438,7 +1438,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         )
         .get(id);
       if (!row) {
-        throw new NotFoundError(`Track ${id} not found`);
+        throw new NotFoundError('Diesen Titel gibt es nicht mehr.');
       }
       return mapTrackRow(row);
     },
@@ -2681,7 +2681,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       if (params.libraryId) {
         selectedLibrary = libraries.find((lib) => lib.id === params.libraryId);
         if (!selectedLibrary) {
-          throw new NotFoundError(`Library ${params.libraryId} not found`);
+          throw new NotFoundError('Diese Bibliothek gibt es nicht mehr.');
         }
       } else {
         selectedLibrary = libraries[0];
@@ -2700,11 +2700,11 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
 
       const rawPath = params.path ?? '';
       if (rawPath.includes('\0')) {
-        throw new ValidationError('Invalid folder path');
+        throw new ValidationError('Dieser Ordnerpfad ist ungültig.');
       }
       const segments = rawPath.replace(/\\/g, '/').split('/');
       if (segments.includes('..')) {
-        throw new ValidationError('Invalid folder path');
+        throw new ValidationError('Dieser Ordnerpfad ist ungültig.');
       }
       const currentPath = segments
         .filter((seg) => seg.length > 0 && seg !== '.')
@@ -4601,7 +4601,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
           )
           .get(trackId);
         if (!trackRow) {
-          throw new NotFoundError(`Track ${trackId} not found`);
+          throw new NotFoundError('Diesen Titel gibt es nicht mehr.');
         }
 
         const now = nowIso();
@@ -4609,7 +4609,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         if (input.title !== undefined) {
           const cleanTitle = input.title.trim();
           if (!cleanTitle) {
-            throw new ValidationError('Track title must not be empty');
+            throw new ValidationError('Der Titel braucht einen Namen.');
           }
           nextTitle = cleanTitle;
         }
@@ -4622,7 +4622,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         let nextDiscNumber = trackRow.disc_number;
         if (input.discNumber !== undefined) {
           if (!Number.isInteger(input.discNumber) || input.discNumber < 1) {
-            throw new ValidationError('Disc number must be an integer >= 1');
+            throw new ValidationError('Die CD-Nummer muss 1 oder größer sein.');
           }
           nextDiscNumber = input.discNumber;
         }
@@ -4631,7 +4631,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         if (input.artistName !== undefined) {
           const cleanArtistName = input.artistName.trim();
           if (!cleanArtistName) {
-            throw new ValidationError('Artist name must not be empty');
+            throw new ValidationError('Der Künstler braucht einen Namen.');
           }
           const artist = this.upsertArtist({ name: cleanArtistName });
           nextPrimaryArtistId = artist.id;
@@ -4651,7 +4651,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         if (input.albumTitle !== undefined) {
           const cleanAlbumTitle = input.albumTitle.trim();
           if (!cleanAlbumTitle) {
-            throw new ValidationError('Album title must not be empty');
+            throw new ValidationError('Das Album braucht einen Namen.');
           }
           const album = this.upsertAlbum({
             title: cleanAlbumTitle,
@@ -4789,7 +4789,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
           .prepare<[string], AlbumRow>('SELECT * FROM albums WHERE id = ?')
           .get(albumId);
         if (!albumRow) {
-          throw new NotFoundError(`Album ${albumId} not found`);
+          throw new NotFoundError('Dieses Album gibt es nicht mehr.');
         }
 
         const now = nowIso();
@@ -4798,7 +4798,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         if (input.title !== undefined) {
           const cleanTitle = input.title.trim();
           if (!cleanTitle) {
-            throw new ValidationError('Album title must not be empty');
+            throw new ValidationError('Das Album braucht einen Namen.');
           }
           nextTitle = cleanTitle;
           nextNormalizedTitle = normalizeCatalogKey(cleanTitle);
@@ -4881,7 +4881,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
             err.message.includes('UNIQUE constraint failed')
           ) {
             throw new ValidationError(
-              'An album with that title already exists for this artist',
+              'Dieser Künstler hat schon ein Album mit diesem Namen.',
             );
           }
           throw new DatabaseError('Failed to update album metadata', {
@@ -4919,7 +4919,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
           .prepare<[string], ArtistRow>('SELECT * FROM artists WHERE id = ?')
           .get(artistId);
         if (!artistRow) {
-          throw new NotFoundError(`Artist ${artistId} not found`);
+          throw new NotFoundError('Diesen Künstler gibt es nicht mehr.');
         }
 
         const now = nowIso();
@@ -4928,7 +4928,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         if (input.name !== undefined) {
           const cleanName = input.name.trim();
           if (!cleanName) {
-            throw new ValidationError('Artist name must not be empty');
+            throw new ValidationError('Der Künstler braucht einen Namen.');
           }
           nextName = cleanName;
           nextNormalizedName = normalizeCatalogKey(cleanName);
@@ -4990,7 +4990,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
             err.message.includes('UNIQUE constraint failed')
           ) {
             throw new ValidationError(
-              'An artist with that name already exists',
+              'Einen Künstler mit diesem Namen gibt es schon.',
             );
           }
           throw new DatabaseError('Failed to update artist metadata', {
@@ -5032,7 +5032,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
           .prepare<[string], AlbumRow>('SELECT * FROM albums WHERE id = ?')
           .get(albumId);
         if (!albumRow) {
-          throw new NotFoundError(`Album ${albumId} not found`);
+          throw new NotFoundError('Dieses Album gibt es nicht mehr.');
         }
         const now = nowIso();
         const lockedSet = new Set(
@@ -5078,7 +5078,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
           .prepare<[string], ArtistRow>('SELECT * FROM artists WHERE id = ?')
           .get(artistId);
         if (!artistRow) {
-          throw new NotFoundError(`Artist ${artistId} not found`);
+          throw new NotFoundError('Diesen Künstler gibt es nicht mehr.');
         }
         const now = nowIso();
         const lockedSet = new Set(
@@ -5749,7 +5749,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         .prepare<[string], PlaylistRow>('SELECT * FROM playlists WHERE id = ?')
         .get(id);
       if (!row) {
-        throw new NotFoundError(`Playlist ${id} not found`);
+        throw new NotFoundError('Diese Playlist gibt es nicht mehr.');
       }
       return mapPlaylistRow(row);
     },
@@ -5801,7 +5801,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         .prepare('DELETE FROM playlists WHERE id = ?')
         .run(playlistId);
       if (res.changes === 0) {
-        throw new NotFoundError(`Playlist ${playlistId} not found`);
+        throw new NotFoundError('Diese Playlist gibt es nicht mehr.');
       }
     },
 
@@ -5844,7 +5844,9 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
           )
           .run(entryId, playlistId);
         if (res.changes === 0) {
-          throw new NotFoundError(`Playlist entry ${entryId} not found`);
+          throw new NotFoundError(
+            'Dieser Titel steht nicht mehr in der Playlist.',
+          );
         }
 
         const remaining = db
@@ -5878,7 +5880,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
 
         if (existing.length !== orderedEntryIds.length) {
           throw new ValidationError(
-            'Reorder entry list must match playlist entry count',
+            'Die Playlist hat sich inzwischen geändert. Lade sie neu und sortiere noch einmal.',
           );
         }
 
@@ -5886,7 +5888,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         for (const entryId of orderedEntryIds) {
           if (!existingSet.has(entryId)) {
             throw new ValidationError(
-              `Entry ${entryId} does not belong to playlist ${playlistId}`,
+              'Die Playlist hat sich inzwischen geändert. Lade sie neu und sortiere noch einmal.',
             );
           }
         }
