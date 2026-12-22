@@ -1,7 +1,8 @@
-import type {
-  UpnpCommandRequest,
-  UpnpRendererDevice,
-  UpnpRendererStatus,
+import {
+  ConfigError,
+  type UpnpCommandRequest,
+  type UpnpRendererDevice,
+  type UpnpRendererStatus,
 } from '@sonora/core';
 import {
   createContext,
@@ -10,14 +11,13 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { sonoraApi } from '../../client.js';
+import { useToast } from '../../design-system/components.js';
 import {
-  getHardwareRemoteTheme,
-  type HardwareRemoteTheme,
-} from './remoteThemes.js';
-import {
+  createLatestValueSender,
   MAX_CAST_QUEUE_TRACKS,
   pauseLocalPlaybackForCast,
 } from './remote-actions.js';
@@ -27,34 +27,41 @@ export type PendingCastTarget =
   | { kind: 'radio'; stationId: string; label: string }
   | { kind: 'queue'; trackIds: string[]; startIndex?: number; label: string };
 
+/** Ergebnis der letzten Suche, steht direkt bei der Geräteliste. */
+export type ScanOutcome = 'none' | 'found' | null;
+
 interface UpnpCastContextValue {
   renderers: UpnpRendererDevice[];
+  /** Die Liste ist mindestens einmal angekommen. */
+  isReady: boolean;
   activeRenderer: UpnpRendererDevice | null;
-  activeTheme: HardwareRemoteTheme;
   status: UpnpRendererStatus | null;
+  /** Zeitpunkt der letzten Meldung, für die laufende Zeitanzeige. */
+  statusAtMs: number;
   isDrawerOpen: boolean;
   pendingTarget: PendingCastTarget | null;
   isBusy: boolean;
   isScanning: boolean;
-  feedback: string | null;
+  scanOutcome: ScanOutcome;
   openCastDrawer: (target?: PendingCastTarget | null) => void;
   closeCastDrawer: () => void;
   selectRenderer: (rendererId: string) => void;
   discoverRenderers: () => Promise<void>;
-  registerRenderer: (descriptionUrl: string) => Promise<void>;
-  castTrack: (trackId: string, rendererId?: string) => Promise<void>;
-  castRadio: (stationId: string, rendererId?: string) => Promise<void>;
-  castQueue: (
-    trackIds: string[],
-    startIndex?: number,
-    rendererId?: string,
-  ) => Promise<void>;
+  registerRenderer: (descriptionUrl: string) => Promise<boolean>;
+  /** Schickt Musik an ein Gerät; ohne Angabe an das gewählte. */
+  cast: (target: PendingCastTarget, rendererId?: string) => Promise<boolean>;
   sendCommand: (command: UpnpCommandRequest) => Promise<void>;
+  /** Solange eine Ansicht zusieht, kommt der Stand in kurzen Abständen. */
+  watch: () => () => void;
 }
 
 const UpnpCastContext = createContext<UpnpCastContextValue | null>(null);
 
 const STORAGE_KEY = 'sonora_active_upnp_renderer_id';
+const WATCHED_POLL_MS = 2500;
+const QUIET_POLL_MS = 4500;
+/** So lange gilt die eigene Lautstärke mehr als eine ältere Meldung. */
+const VOLUME_HOLD_MS = 2500;
 
 export function UpnpCastProvider({
   enabled,
@@ -63,7 +70,9 @@ export function UpnpCastProvider({
   enabled: boolean;
   children: ReactNode;
 }) {
+  const { pushToast } = useToast();
   const [renderers, setRenderers] = useState<UpnpRendererDevice[]>([]);
+  const [isReady, setIsReady] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(() => {
     try {
       return window.localStorage.getItem(STORAGE_KEY);
@@ -72,317 +81,303 @@ export function UpnpCastProvider({
     }
   });
   const [status, setStatus] = useState<UpnpRendererStatus | null>(null);
+  const [statusAtMs, setStatusAtMs] = useState(0);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [pendingTarget, setPendingTarget] = useState<PendingCastTarget | null>(
     null,
   );
   const [isBusy, setIsBusy] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [scanOutcome, setScanOutcome] = useState<ScanOutcome>(null);
+  const [watchers, setWatchers] = useState(0);
+  const hasScannedRef = useRef(false);
+  const volumeHoldRef = useRef(0);
 
-  const activeRenderer = useMemo(() => {
-    if (renderers.length === 0) return null;
-    if (selectedId) {
-      const found = renderers.find((r) => r.id === selectedId);
-      if (found) return found;
-    }
-    return renderers[0] ?? null;
-  }, [renderers, selectedId]);
+  const activeRenderer = useMemo(
+    () =>
+      renderers.find((renderer) => renderer.id === selectedId) ??
+      renderers[0] ??
+      null,
+    [renderers, selectedId],
+  );
+  const activeId = activeRenderer?.id ?? null;
+  const activeIdRef = useRef(activeId);
+  activeIdRef.current = activeId;
 
-  const activeTheme = useMemo(
-    () => getHardwareRemoteTheme(activeRenderer?.profile),
-    [activeRenderer?.profile],
+  const report = useCallback(
+    (error: unknown, fallback: string) => {
+      pushToast(error instanceof Error ? error.message : fallback, 'danger');
+    },
+    [pushToast],
   );
 
-  const refreshRenderers = useCallback(async () => {
-    if (!enabled) return;
+  const applyStatus = useCallback((next: UpnpRendererStatus) => {
+    if (next.rendererId !== activeIdRef.current) return;
+    setStatusAtMs(Date.now());
+    setStatus((previous) =>
+      previous && Date.now() < volumeHoldRef.current
+        ? { ...next, volume: previous.volume }
+        : next,
+    );
+  }, []);
+
+  const discoverRenderers = useCallback(async () => {
+    hasScannedRef.current = true;
+    setIsScanning(true);
+    setScanOutcome(null);
     try {
-      const res = await sonoraApi.listUpnpRenderers();
-      setRenderers(res.renderers);
-    } catch {
-      // Ignore transient network errors when background polling
+      const result = await sonoraApi.discoverUpnpRenderers();
+      setRenderers(result.renderers);
+      setScanOutcome(result.renderers.length > 0 ? 'found' : 'none');
+    } catch (error) {
+      report(error, 'Die Suche hat nicht geklappt');
+    } finally {
+      setIsScanning(false);
     }
-  }, [enabled]);
+  }, [report]);
 
+  const isWatched = isDrawerOpen || watchers > 0;
+
+  // Beim ersten Hinsehen einmal suchen, wenn der Server noch kein Gerät kennt.
   useEffect(() => {
-    if (!enabled) return;
-    void refreshRenderers();
-  }, [enabled, refreshRenderers]);
-
-  // Poll live renderer status when drawer is open or a renderer has an active/paused session
-  useEffect(() => {
-    if (!enabled || !activeRenderer) return;
-    const shouldPoll =
-      isDrawerOpen ||
-      status?.transportState === 'PLAYING' ||
-      status?.transportState === 'PAUSED_PLAYBACK' ||
-      status?.transportState === 'TRANSITIONING';
-    if (!shouldPoll) return;
-
-    let cancelled = false;
-    const fetchStatus = async () => {
-      try {
-        const next = await sonoraApi.getUpnpRendererStatus(activeRenderer.id);
-        if (!cancelled) setStatus(next);
-      } catch {
-        // Ignore transient status failures
-      }
-    };
-    void fetchStatus();
-    const timer = window.setInterval(() => {
-      void fetchStatus();
-    }, 4500);
+    if (!enabled) return undefined;
+    let isGone = false;
+    sonoraApi.listUpnpRenderers().then(
+      (result) => {
+        if (isGone) return;
+        setRenderers(result.renderers);
+        setIsReady(true);
+        if (
+          isWatched &&
+          result.renderers.length === 0 &&
+          !hasScannedRef.current
+        ) {
+          void discoverRenderers();
+        }
+      },
+      () => {
+        if (!isGone) setIsReady(true);
+      },
+    );
     return () => {
-      cancelled = true;
+      isGone = true;
+    };
+  }, [enabled, isWatched, discoverRenderers]);
+
+  const transportState = status?.transportState;
+  const isInUse =
+    transportState === 'PLAYING' ||
+    transportState === 'PAUSED_PLAYBACK' ||
+    transportState === 'TRANSITIONING';
+  useEffect(() => {
+    if (!enabled || !activeId || !(isWatched || isInUse)) return undefined;
+    let isGone = false;
+    const load = () => {
+      if (document.hidden) return;
+      sonoraApi.getUpnpRendererStatus(activeId).then(
+        (next) => {
+          if (!isGone) applyStatus(next);
+        },
+        () => {
+          // Ein stummes Gerät meldet sich beim nächsten Mal wieder.
+        },
+      );
+    };
+    load();
+    const timer = window.setInterval(
+      load,
+      isWatched ? WATCHED_POLL_MS : QUIET_POLL_MS,
+    );
+    return () => {
+      isGone = true;
       window.clearInterval(timer);
     };
-  }, [enabled, activeRenderer, isDrawerOpen, status?.transportState]);
+  }, [enabled, activeId, isWatched, isInUse, applyStatus]);
+
+  const watch = useCallback(() => {
+    setWatchers((count) => count + 1);
+    return () => {
+      setWatchers((count) => count - 1);
+    };
+  }, []);
 
   const selectRenderer = useCallback((rendererId: string) => {
+    if (activeIdRef.current !== rendererId) setStatus(null);
+    activeIdRef.current = rendererId;
+    volumeHoldRef.current = 0;
     setSelectedId(rendererId);
-    setStatus(null);
     try {
       window.localStorage.setItem(STORAGE_KEY, rendererId);
     } catch {
-      // ignore storage errors
+      // Ohne Speicher gilt die Wahl bis zum Neuladen.
     }
   }, []);
 
-  const openCastDrawer = useCallback(
-    (target?: PendingCastTarget | null) => {
-      setPendingTarget(target ?? null);
-      setFeedback(null);
-      setIsDrawerOpen(true);
-      void refreshRenderers();
-    },
-    [refreshRenderers],
-  );
+  const openCastDrawer = useCallback((target?: PendingCastTarget | null) => {
+    setPendingTarget(target ?? null);
+    setIsDrawerOpen(true);
+  }, []);
 
   const closeCastDrawer = useCallback(() => {
     setIsDrawerOpen(false);
     setPendingTarget(null);
   }, []);
 
-  const discoverRenderers = useCallback(async () => {
-    setIsScanning(true);
-    setFeedback(null);
-    try {
-      const res = await sonoraApi.discoverUpnpRenderers();
-      setRenderers(res.renderers);
-      if (res.renderers.length === 0) {
-        setFeedback(
-          'Keine UPnP-Geräte per SSDP gefunden. Du kannst unten eine LAN-Geräte-URL manuell hinzufügen.',
-        );
-      } else {
-        setFeedback(
-          `${String(res.renderers.length)} UPnP-Gerät${res.renderers.length === 1 ? '' : 'e'} im Heimnetz gefunden.`,
-        );
-      }
-    } catch (err) {
-      setFeedback(
-        err instanceof Error ? err.message : 'Gerätesuche fehlgeschlagen',
-      );
-    } finally {
-      setIsScanning(false);
-    }
-  }, []);
-
   const registerRenderer = useCallback(
     async (descriptionUrl: string) => {
       setIsBusy(true);
-      setFeedback(null);
       try {
         const { renderer } =
           await sonoraApi.registerUpnpRenderer(descriptionUrl);
-        setRenderers((prev) => {
-          const rest = prev.filter((r) => r.id !== renderer.id);
-          return [renderer, ...rest];
-        });
+        setRenderers((previous) => [
+          renderer,
+          ...previous.filter((item) => item.id !== renderer.id),
+        ]);
         selectRenderer(renderer.id);
-        setFeedback(
-          `${renderer.friendlyName} (${renderer.profileLabel}) verbunden.`,
-        );
-      } catch (err) {
-        setFeedback(
-          err instanceof Error
-            ? err.message
-            : 'Gerät konnte nicht registriert werden',
-        );
+        return true;
+      } catch (error) {
+        report(error, 'Unter dieser Adresse meldet sich kein Lautsprecher');
+        return false;
       } finally {
         setIsBusy(false);
       }
     },
-    [selectRenderer],
+    [report, selectRenderer],
   );
 
-  const castTrack = useCallback(
-    async (trackId: string, rendererId?: string) => {
-      const targetId = rendererId ?? activeRenderer?.id;
+  const cast = useCallback(
+    async (target: PendingCastTarget, rendererId?: string) => {
+      const targetId = rendererId ?? activeIdRef.current;
       if (!targetId) {
-        openCastDrawer({ kind: 'track', trackId, label: 'Titel' });
-        return;
+        openCastDrawer(target);
+        return false;
       }
+      selectRenderer(targetId);
       setIsBusy(true);
-      setFeedback(null);
       pauseLocalPlaybackForCast();
       try {
-        const nextStatus = await sonoraApi.castToUpnpRenderer(targetId, {
-          trackId,
-          autoPlay: true,
-        });
-        setStatus(nextStatus);
+        if (target.kind === 'queue') {
+          // Der Server nimmt höchstens MAX_CAST_QUEUE_TRACKS ab dem Starttitel.
+          const start = Math.max(
+            0,
+            Math.min(target.startIndex ?? 0, target.trackIds.length - 1),
+          );
+          const result = await sonoraApi.castQueueToUpnpRenderer(targetId, {
+            trackIds: target.trackIds.slice(
+              start,
+              start + MAX_CAST_QUEUE_TRACKS,
+            ),
+            startIndex: 0,
+            autoPlay: true,
+          });
+          applyStatus(result.status);
+        } else {
+          applyStatus(
+            await sonoraApi.castToUpnpRenderer(
+              targetId,
+              target.kind === 'track'
+                ? { trackId: target.trackId, autoPlay: true }
+                : { radioStationId: target.stationId, autoPlay: true },
+            ),
+          );
+        }
         setPendingTarget(null);
-        setFeedback('Titel an UPnP-Gerät gesendet.');
-      } catch (err) {
-        setFeedback(
-          err instanceof Error ? err.message : 'Casting fehlgeschlagen',
-        );
+        return true;
+      } catch (error) {
+        report(error, 'Der Lautsprecher hat die Musik nicht angenommen');
+        return false;
       } finally {
         setIsBusy(false);
       }
     },
-    [activeRenderer?.id, openCastDrawer],
+    [applyStatus, openCastDrawer, report, selectRenderer],
   );
 
-  const castRadio = useCallback(
-    async (stationId: string, rendererId?: string) => {
-      const targetId = rendererId ?? activeRenderer?.id;
-      if (!targetId) {
-        openCastDrawer({ kind: 'radio', stationId, label: 'Radio-Sender' });
-        return;
-      }
-      setIsBusy(true);
-      setFeedback(null);
-      pauseLocalPlaybackForCast();
-      try {
-        const nextStatus = await sonoraApi.castToUpnpRenderer(targetId, {
-          radioStationId: stationId,
-          autoPlay: true,
-        });
-        setStatus(nextStatus);
-        setPendingTarget(null);
-        setFeedback('Radio-Stream an UPnP-Gerät gesendet.');
-      } catch (err) {
-        setFeedback(
-          err instanceof Error ? err.message : 'Radio-Cast fehlgeschlagen',
-        );
-      } finally {
-        setIsBusy(false);
-      }
-    },
-    [activeRenderer?.id, openCastDrawer],
-  );
-
-  const castQueue = useCallback(
-    async (trackIds: string[], startIndex = 0, rendererId?: string) => {
-      const targetId = rendererId ?? activeRenderer?.id;
-      if (!targetId) {
-        openCastDrawer({
-          kind: 'queue',
-          trackIds,
-          startIndex,
-          label: `${String(trackIds.length)} Titel`,
-        });
-        return;
-      }
-      setIsBusy(true);
-      setFeedback(null);
-      pauseLocalPlaybackForCast();
-      try {
-        // The server accepts at most MAX_CAST_QUEUE_TRACKS titles from the start title on.
-        const safeStart = Math.max(
-          0,
-          Math.min(startIndex, trackIds.length - 1),
-        );
-        const result = await sonoraApi.castQueueToUpnpRenderer(targetId, {
-          trackIds: trackIds.slice(
-            safeStart,
-            safeStart + MAX_CAST_QUEUE_TRACKS,
-          ),
-          startIndex: 0,
-          autoPlay: true,
-        });
-        setStatus(result.status);
-        setPendingTarget(null);
-        setFeedback(
-          result.queuedCount > 1
-            ? `Wiedergabe gestartet – Sonora spielt ${String(result.queuedCount)} Titel nacheinander auf dem Gerät.`
-            : 'Wiedergabe auf dem Gerät gestartet.',
-        );
-      } catch (err) {
-        setFeedback(
-          err instanceof Error
-            ? err.message
-            : 'Übertragen der Warteschlange fehlgeschlagen',
-        );
-      } finally {
-        setIsBusy(false);
-      }
-    },
-    [activeRenderer?.id, openCastDrawer],
+  // Die Lautstärke geht eigene Wege: Sie blockiert keine Tasten, und solange
+  // eine Anfrage läuft, wird nur der neueste Wert nachgeschickt.
+  const volumeSender = useMemo(
+    () =>
+      activeId
+        ? createLatestValueSender<number>(
+            async (volume) => {
+              await sonoraApi.sendUpnpRendererCommand(activeId, {
+                command: 'volume',
+                volume,
+              });
+            },
+            (error) => {
+              volumeHoldRef.current = 0;
+              report(error, 'Die Lautstärke wurde nicht übernommen');
+            },
+          )
+        : null,
+    [activeId, report],
   );
 
   const sendCommand = useCallback(
     async (command: UpnpCommandRequest) => {
-      if (!activeRenderer) return;
+      const targetId = activeIdRef.current;
+      if (!targetId) return;
+      if (command.command === 'volume') {
+        volumeHoldRef.current = Date.now() + VOLUME_HOLD_MS;
+        setStatus((previous) =>
+          previous ? { ...previous, volume: command.volume } : previous,
+        );
+        volumeSender?.push(command.volume);
+        return;
+      }
       setIsBusy(true);
       try {
-        const nextStatus = await sonoraApi.sendUpnpRendererCommand(
-          activeRenderer.id,
-          command,
-        );
-        setStatus(nextStatus);
-      } catch (err) {
-        setFeedback(
-          err instanceof Error ? err.message : 'Befehl fehlgeschlagen',
-        );
+        applyStatus(await sonoraApi.sendUpnpRendererCommand(targetId, command));
+      } catch (error) {
+        report(error, 'Der Lautsprecher reagiert nicht');
       } finally {
         setIsBusy(false);
       }
     },
-    [activeRenderer],
+    [applyStatus, report, volumeSender],
   );
 
   const value = useMemo<UpnpCastContextValue>(
     () => ({
       renderers,
+      isReady,
       activeRenderer,
-      activeTheme,
       status,
+      statusAtMs,
       isDrawerOpen,
       pendingTarget,
       isBusy,
       isScanning,
-      feedback,
+      scanOutcome,
       openCastDrawer,
       closeCastDrawer,
       selectRenderer,
       discoverRenderers,
       registerRenderer,
-      castTrack,
-      castRadio,
-      castQueue,
+      cast,
       sendCommand,
+      watch,
     }),
     [
       renderers,
+      isReady,
       activeRenderer,
-      activeTheme,
       status,
+      statusAtMs,
       isDrawerOpen,
       pendingTarget,
       isBusy,
       isScanning,
-      feedback,
+      scanOutcome,
       openCastDrawer,
       closeCastDrawer,
       selectRenderer,
       discoverRenderers,
       registerRenderer,
-      castTrack,
-      castRadio,
-      castQueue,
+      cast,
       sendCommand,
+      watch,
     ],
   );
 
@@ -394,28 +389,9 @@ export function UpnpCastProvider({
 }
 
 export function useUpnpCast(): UpnpCastContextValue {
-  const ctx = useContext(UpnpCastContext);
-  if (!ctx) {
-    return {
-      renderers: [],
-      activeRenderer: null,
-      activeTheme: getHardwareRemoteTheme(null),
-      status: null,
-      isDrawerOpen: false,
-      pendingTarget: null,
-      isBusy: false,
-      isScanning: false,
-      feedback: null,
-      openCastDrawer: () => {},
-      closeCastDrawer: () => {},
-      selectRenderer: () => {},
-      discoverRenderers: async () => {},
-      registerRenderer: async () => {},
-      castTrack: async () => {},
-      castRadio: async () => {},
-      castQueue: async () => {},
-      sendCommand: async () => {},
-    };
+  const value = useContext(UpnpCastContext);
+  if (!value) {
+    throw new ConfigError('useUpnpCast braucht einen UpnpCastProvider');
   }
-  return ctx;
+  return value;
 }

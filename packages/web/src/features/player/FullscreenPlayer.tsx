@@ -52,7 +52,7 @@ import type {
   StreamFormatProfile,
 } from '../../player/queue.js';
 import { loadUiPrefs } from '../../prefs.js';
-import { resolveAdaptiveDeviceTheme } from '../remote/remoteThemes.js';
+import { resolveAdaptiveDeviceTheme } from '../remote/speaker-styles.js';
 import { useUpnpCast } from '../remote/UpnpCastContext.js';
 import type { ExtractedCoverPalette } from './cover-colors.js';
 import { EffectsStudioPanel } from './EffectsStudioPanel.js';
@@ -1607,11 +1607,7 @@ export function FullscreenPlayer({
           data-testid="hardware-themed-cast-button"
           aria-label={`Ausgabegerät wählen (aktuell: ${outputName})`}
           onClick={() => {
-            upnpCast.openCastDrawer({
-              kind: 'track',
-              trackId: currentItem.track.id,
-              label: currentItem.track.title,
-            });
+            upnpCast.openCastDrawer();
           }}
           className="st-focus relative flex h-[52px] min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl text-[11px] font-medium"
           style={{

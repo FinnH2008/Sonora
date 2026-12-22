@@ -785,7 +785,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
   it('guards QR party guest exit button visibility and filters guest-owned suggestions accurately', async () => {
     const { shouldShowGuestExitButton } = await import('../App.js');
     const { filterGuestSubmittedSuggestions } =
-      await import('../views/jam/PartyGuestMobileView.js');
+      await import('../features/party/party-model.js');
 
     expect(shouldShowGuestExitButton(null)).toBe(false);
     expect(shouldShowGuestExitButton(undefined)).toBe(false);
@@ -1037,7 +1037,8 @@ describe('@sonora/web api client, design system & playback engine', () => {
   });
 
   it('builds initial Jam queues honoring seedWithCatalog toggle and MAX_JAM_QUEUE_ITEMS windowing', async () => {
-    const { buildInitialJamQueue } = await import('../views/JamView.js');
+    const { buildInitialJamQueue } =
+      await import('../features/party/party-model.js');
 
     const trackIds = Array.from(
       { length: MAX_JAM_QUEUE_ITEMS + 50 },
@@ -1201,6 +1202,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
       },
       activeNav: 'overview' as const,
       radioLive: false,
+      partyLive: false,
       theme: 'dark' as const,
       onToggleTheme: () => {},
       onNavigate: () => {},
@@ -1289,166 +1291,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
     );
   });
 
-  it('renders the brand-neutral device remote styles (Kugel, Tischradio, Receiver, Streamer, Graphit, Stein)', async () => {
-    const { renderToStaticMarkup } = await import('react-dom/server');
-    const { renderHardwareRemoteForProfile } =
-      await import('../features/remote/UpnpRemoteView.js');
-    const baseDevice = {
-      id: 'dev-1',
-      udn: 'uuid:dev-1',
-      friendlyName: 'Wohnzimmer',
-      manufacturer: 'Beispielgerät',
-      modelName: 'Kugel 98 dB',
-      modelDescription: null,
-      modelNumber: null,
-      ipAddress: '192.168.178.42',
-      profile: 'devialet-phantom' as const,
-      profileLabel: 'Kugel',
-      supportsVolume: true,
-      supportsMute: true,
-      supportsSeek: true,
-      iconUrl: null,
-      lastSeenAt: '2026-11-27T00:00:00.000Z',
-    };
-    const baseProps = {
-      device: baseDevice,
-      status: {
-        rendererId: 'dev-1',
-        transportState: 'PLAYING' as const,
-        volume: 60,
-        muted: false,
-        positionSec: 42,
-        durationSec: 240,
-        currentTitle: 'Test Track',
-        currentArtist: 'Test Artist',
-        currentAlbum: null,
-        currentArtUrl: null,
-        currentUri: null,
-        queueIndex: null,
-        queueLength: 0,
-        updatedAt: '2026-11-27T00:00:00.000Z',
-      },
-      isBusy: false,
-      isPreviewMode: false,
-      radioStations: [],
-      activeSonoraMedia: null,
-      onCommand: () => {},
-      onCastTrack: () => {},
-      onCastRadio: () => {},
-    };
-
-    const phantomHtml = renderToStaticMarkup(
-      renderHardwareRemoteForProfile('devialet-phantom', baseProps),
-    );
-    expect(phantomHtml).toContain('data-remote-profile="devialet-phantom"');
-    expect(phantomHtml).toContain('Sonora · Kugel');
-    expect(phantomHtml).toContain('aria-label="Lautstärkering"');
-
-    const teufelHtml = renderToStaticMarkup(
-      renderHardwareRemoteForProfile('teufel-radio', {
-        ...baseProps,
-        device: {
-          ...baseDevice,
-          profile: 'teufel-radio',
-          modelName: 'Tischradio',
-        },
-      }),
-    );
-    expect(teufelHtml).toContain('data-remote-profile="teufel-radio"');
-    expect(teufelHtml).toContain('Sonora · Tischradio');
-    expect(teufelHtml).toContain('Stationstasten 1 – 5');
-
-    const yamahaHtml = renderToStaticMarkup(
-      renderHardwareRemoteForProfile('yamaha-avr', {
-        ...baseProps,
-        device: {
-          ...baseDevice,
-          profile: 'yamaha-avr',
-          modelName: 'AV-Receiver',
-        },
-      }),
-    );
-    expect(yamahaHtml).toContain('data-remote-profile="yamaha-avr"');
-    expect(yamahaHtml).toContain('SONORA');
-    expect(yamahaHtml).toContain('PURE DIRECT');
-    expect(yamahaHtml).toContain('MASTER VOLUME');
-
-    const wiimHtml = renderToStaticMarkup(
-      renderHardwareRemoteForProfile('wiim-streamer', {
-        ...baseProps,
-        device: {
-          ...baseDevice,
-          profile: 'wiim-streamer',
-          modelName: 'Netzwerk-Streamer',
-        },
-      }),
-    );
-    expect(wiimHtml).toContain('remote-skin-wiim-streamer');
-    expect(wiimHtml).toContain('HI-RES 24-BIT / 192 kHz');
-
-    const denonHtml = renderToStaticMarkup(
-      renderHardwareRemoteForProfile('denon-heos', {
-        ...baseProps,
-        device: {
-          ...baseDevice,
-          profile: 'denon-heos',
-          modelName: 'AVR-X3800H',
-        },
-      }),
-    );
-    expect(denonHtml).toContain('remote-skin-denon-heos');
-    expect(denonHtml).toContain('Sonora · Graphit');
-
-    const sonosHtml = renderToStaticMarkup(
-      renderHardwareRemoteForProfile('sonos-speaker', {
-        ...baseProps,
-        device: {
-          ...baseDevice,
-          profile: 'sonos-speaker',
-          modelName: 'WLAN-Lautsprecher',
-        },
-      }),
-    );
-    expect(sonosHtml).toContain('remote-skin-sonos-speaker');
-    expect(sonosHtml).toContain('Sonora · Stein');
-
-    // No manufacturer names or wordmarks in any rendered style.
-    for (const html of [
-      phantomHtml,
-      teufelHtml,
-      yamahaHtml,
-      wiimHtml,
-      denonHtml,
-      sonosHtml,
-    ]) {
-      const visible = html.replace(/data-[a-z-]+="[^"]*"/g, '');
-      expect(visible).not.toMatch(
-        /devialet|phantom|teufel|yamaha|musiccast|wiim|denon|marantz|heos|sonos/i,
-      );
-    }
-
-    const genericHtml = renderToStaticMarkup(
-      renderHardwareRemoteForProfile('generic-hifi', {
-        ...baseProps,
-        device: {
-          ...baseDevice,
-          profile: 'generic-hifi',
-          modelName: 'Generic Renderer',
-        },
-      }),
-    );
-    expect(genericHtml).toContain('data-remote-profile="generic-hifi"');
-  });
-
-  it('appends auth tokens to direct device download URLs and maps generic-hifi remote theme to valid --sn-* tokens', async () => {
-    const { getHardwareRemoteTheme } =
-      await import('../features/remote/remoteThemes.js');
-    const theme = getHardwareRemoteTheme('generic-hifi');
-    expect(theme.accent).toBe('var(--sn-accent)');
-    expect(theme.surfaceBg).toBe('var(--sn-bg-elevated)');
-    expect(theme.borderColor).toBe('var(--sn-border-strong)');
-    expect(theme.textPrimary).toBe('var(--sn-text-primary)');
-
+  it('appends auth tokens to direct device download URLs', async () => {
     const { createSonoraApiClient } = await import('../client.js');
     const client = createSonoraApiClient({
       baseUrl: 'https://sonora.example.ts.net',
@@ -1512,7 +1355,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
     const { createElement } = await import('react');
     const { renderToStaticMarkup } = await import('react-dom/server');
     const { resolveAdaptiveDeviceTheme } =
-      await import('../features/remote/remoteThemes.js');
+      await import('../features/remote/speaker-styles.js');
     const { LyricsPanel } = await import('../features/player/LyricsPanel.js');
 
     // Manual selection overrides even when no UPnP renderer is active or adaptiveDeviceUi is false
@@ -2204,30 +2047,6 @@ describe('@sonora/web api client, design system & playback engine', () => {
 
   it('verifies Etappe 3 theme parity, motion wrappers, hover token fixes, and AuthSetupView SSR render', async () => {
     const { readFileSync } = await import('node:fs');
-    const guestSrc = readFileSync(
-      new URL('../views/jam/PartyGuestMobileView.tsx', import.meta.url),
-      'utf8',
-    );
-    const cockpitSrc = readFileSync(
-      new URL('../features/jam/HostSessionCockpit.tsx', import.meta.url),
-      'utf8',
-    );
-    const lobbySrc = readFileSync(
-      new URL('../views/jam/JamLobby.tsx', import.meta.url),
-      'utf8',
-    );
-    const pickerSrc = readFileSync(
-      new URL('../features/jam/TrackPickerCard.tsx', import.meta.url),
-      'utf8',
-    );
-    const jamSrc = readFileSync(
-      new URL('../views/JamView.tsx', import.meta.url),
-      'utf8',
-    );
-    const upnpSrc = readFileSync(
-      new URL('../features/remote/UpnpRemoteView.tsx', import.meta.url),
-      'utf8',
-    );
     const accountAdminSrc = readFileSync(
       new URL('../views/AccountAndAdminView.tsx', import.meta.url),
       'utf8',
@@ -2237,23 +2056,8 @@ describe('@sonora/web api client, design system & playback engine', () => {
       'utf8',
     );
 
-    expect(guestSrc).not.toContain('bg-[#08080c]');
-    expect(guestSrc).not.toContain('hover:text-white');
-    expect(guestSrc).not.toContain('border-white/10');
-    expect(guestSrc).toContain('TabPanelTransition');
-    expect(guestSrc).toContain('PlayPauseIcon');
-    expect(guestSrc).not.toContain('MorphPlayPauseIcon');
-    expect(guestSrc).not.toContain('sn-liquid-glass');
-
-    for (const src of [cockpitSrc, lobbySrc, authSrc]) {
-      expect(src).not.toContain('hover:sn-text-primary');
-    }
-
-    expect(pickerSrc).toContain('[&::-webkit-search-cancel-button]:hidden');
-
-    for (const src of [jamSrc, upnpSrc, accountAdminSrc]) {
-      expect(src).toContain('TabPanelTransition');
-    }
+    expect(authSrc).not.toContain('hover:sn-text-primary');
+    expect(accountAdminSrc).toContain('TabPanelTransition');
     expect(accountAdminSrc).not.toContain('bg-white/[0.06]');
 
     expect(authSrc).toContain('useReducedMotion');

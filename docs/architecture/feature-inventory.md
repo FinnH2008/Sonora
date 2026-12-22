@@ -55,24 +55,24 @@ zwischen alter und neuer Oberfläche (siehe `docs/api/openapi.v1.json`).
 
 ## 5. Klang (Filter & EQ)
 
-- [ ] Effekt-Presets: Direkt, Slowed + Reverb, Nightcore, Lo-Fi-Kassette, 8D-Raum, Bass-Boost, Vaporwave, Unterwasser, Telefon & Radio, Konzerthalle, Karaoke, Tempo & Tonhöhe
-- [ ] Parameter je Preset live einstellbar
-- [ ] Eigene Presets anlegen, bearbeiten, löschen
-- [ ] EQ-Profile (Neutral, Studio-Referenz, Bass-Fundament, Stimmen-Klarheit, Nacht-Modus, Akustik & Warm) und interaktive EQ-Kurve
-- [ ] Serverseitiges Rendern von Effekten für Geräte ohne Web Audio (DLNA/iOS)
+- [x] Effekt-Presets: Direkt, Slowed + Reverb, Nightcore, Lo-Fi-Kassette, 8D-Raum, Bass-Boost, Vaporwave, Unterwasser, Telefon & Radio, Konzerthalle, Karaoke, Tempo & Tonhöhe
+- [x] Parameter je Preset live einstellbar
+- [x] Eigene Presets anlegen, bearbeiten, löschen
+- [x] EQ-Profile (Neutral, Studio-Referenz, Bass-Fundament, Stimmen-Klarheit, Nacht-Modus, Akustik & Warm) und interaktive EQ-Kurve
+- [x] Serverseitiges Rendern von Effekten für Geräte ohne Web Audio (DLNA/iOS)
 
 ## 6. Geräte & Fernbedienung
 
-- [ ] UPnP/DLNA-Renderer finden, registrieren, Status
-- [ ] Auf Renderer streamen, ganze Warteschlange übertragen, Lautstärke, Befehle
-- [ ] Fernbedienungs-Ansicht mit wählbaren Stilen (Kugel, Tischradio, Graphit, Stein, Receiver, Streamer, Hi-Fi)
+- [x] UPnP/DLNA-Renderer finden, registrieren, Status
+- [x] Auf Renderer streamen, ganze Warteschlange übertragen, Lautstärke, Befehle
+- [x] Fernbedienungs-Ansicht mit wählbaren Stilen (Kugel, Tischradio, Graphit, Stein, Receiver, Streamer, Hi-Fi)
 
 ## 7. Party / Jam
 
-- [ ] Session anlegen, beitreten per Code, verlassen, schließen, Gastgeber übertragen
-- [ ] Gäste per QR-Code ohne Konto, Gast-Ansicht für das Handy
-- [ ] Wünsche vorschlagen und annehmen/ablehnen, Gast-Rechte, Gäste verwalten
-- [ ] Gemeinsame Wiedergabe-Steuerung, Live-Updates per SSE
+- [x] Session anlegen, beitreten per Code, verlassen, schließen, Gastgeber übertragen
+- [x] Gäste per QR-Code ohne Konto, Gast-Ansicht für das Handy
+- [x] Wünsche vorschlagen und annehmen/ablehnen, Gast-Rechte, Gäste verwalten
+- [x] Gemeinsame Wiedergabe-Steuerung, Live-Updates per SSE
 
 ## 8. Internet-Radio
 

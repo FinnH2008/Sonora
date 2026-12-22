@@ -1,5 +1,3 @@
-import { useMemo } from 'react';
-
 /**
  * ISO/IEC 18004 QR Code Generator (Byte Mode, ECC Level L, Versions 1..6)
  * Zero external dependencies — renders a crisp, iPhone-Camera-scannable SVG QR code.
@@ -343,55 +341,4 @@ export function encodeQrMatrix(text: string): boolean[][] {
   }
 
   return modules;
-}
-
-export interface QrCodeSvgProps {
-  value: string;
-  size?: number;
-  className?: string;
-}
-
-export function QrCodeSvg({
-  value,
-  size = 220,
-  className = '',
-}: QrCodeSvgProps) {
-  const matrix = useMemo(() => encodeQrMatrix(value), [value]);
-  const margin = 4;
-  const totalModules = matrix.length + margin * 2;
-
-  return (
-    <svg
-      viewBox={`0 0 ${String(totalModules)} ${String(totalModules)}`}
-      width={size}
-      height={size}
-      role="img"
-      aria-label={`QR-Code für ${value}`}
-      className={`rounded-2xl bg-[#ffffff] border border-black/10 p-2 shadow-xl ${className}`.trim()}
-      shapeRendering="crispEdges"
-    >
-      <rect
-        x={0}
-        y={0}
-        width={totalModules}
-        height={totalModules}
-        fill="#ffffff"
-        rx={2}
-      />
-      {matrix.map((row, rIdx) =>
-        row.map((cell, cIdx) =>
-          cell ? (
-            <rect
-              key={`${String(rIdx)}-${String(cIdx)}`}
-              x={cIdx + margin}
-              y={rIdx + margin}
-              width={1}
-              height={1}
-              fill="#09090b"
-            />
-          ) : null,
-        ),
-      )}
-    </svg>
-  );
 }

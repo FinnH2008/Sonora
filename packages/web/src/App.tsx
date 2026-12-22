@@ -53,8 +53,9 @@ import {
   UpnpCastProvider,
   useUpnpCast,
 } from './features/remote/UpnpCastContext.js';
-import { resolveAdaptiveDeviceTheme } from './features/remote/remoteThemes.js';
-import { UpnpCastDrawer } from './features/remote/UpnpCastDrawer.js';
+import { resolveAdaptiveDeviceTheme } from './features/remote/speaker-styles.js';
+import { PartyProvider, useParty } from './features/party/PartyContext.js';
+import { CastSheet } from './features/remote/CastSheet.js';
 import { PlayerProvider, usePlayer } from './player/PlayerContext.js';
 import { loadUiPrefs, saveUiPrefs } from './prefs.js';
 import { resolvePlayerShortcut } from './shortcuts.js';
@@ -107,11 +108,11 @@ const CollectionsView = lazy(async () => ({
 const FoldersView = lazy(async () => ({
   default: (await import('./features/folders/FoldersView.js')).FoldersView,
 }));
-const JamView = lazy(async () => ({
-  default: (await import('./views/JamView.js')).JamView,
+const PartyView = lazy(async () => ({
+  default: (await import('./features/party/PartyView.js')).PartyView,
 }));
-const PartyGuestMobileView = lazy(async () => ({
-  default: (await import('./views/JamView.js')).PartyGuestMobileView,
+const PartyGuestView = lazy(async () => ({
+  default: (await import('./features/party/PartyGuestView.js')).PartyGuestView,
 }));
 const HistoryView = lazy(async () => ({
   default: (await import('./features/history/HistoryView.js')).HistoryView,
@@ -136,8 +137,8 @@ function ViewFallback() {
   );
 }
 
-const UpnpRemoteView = lazy(async () => ({
-  default: (await import('./features/remote/UpnpRemoteView.js')).UpnpRemoteView,
+const RemoteView = lazy(async () => ({
+  default: (await import('./features/remote/RemoteView.js')).RemoteView,
 }));
 
 export type StudioNavSection =
@@ -461,7 +462,7 @@ function SonoraStudioRoot() {
         resetKey={partyInviteCode}
       >
         <Suspense fallback={<ViewFallback />}>
-          <PartyGuestMobileView
+          <PartyGuestView
             inviteCode={partyInviteCode}
             {...(canExitGuestMode
               ? {
@@ -703,34 +704,36 @@ function AuthenticatedStudioApp({
           void queryClient.invalidateQueries({ queryKey: ['scrobbling'] });
         }}
       >
-        <StudioShellFrame
-          user={user}
-          brandName={brandName}
-          onRefetchHealth={onRefetchHealth}
-          theme={theme}
-          onToggleTheme={onToggleTheme}
-          onJoinPartyCode={onJoinPartyCode}
-          onSignedOut={onSignedOut}
-          activeNav={activeNav}
-          setActiveNav={setActiveNav}
-          selectedArtistId={selectedArtistId}
-          setSelectedArtistId={setSelectedArtistId}
-          subRoute={subRoute}
-          setSubRoute={setSubRoute}
-          selectedAlbumId={selectedAlbumId}
-          setSelectedAlbumId={setSelectedAlbumId}
-          favoriteTrackIds={favoriteTrackIds}
-          favoriteAlbumIds={favoriteAlbumIds}
-          favoriteArtistIds={favoriteArtistIds}
-          favoritesData={favoritesQuery.data}
-          playlists={playlists}
-          onToggleFavorite={(entityType, entityId) => {
-            void handleToggleFavorite(entityType, entityId);
-          }}
-          onAddTrackToPlaylist={(playlistId, trackId) => {
-            void handleAddTrackToPlaylist(playlistId, trackId);
-          }}
-        />
+        <PartyProvider currentUser={user}>
+          <StudioShellFrame
+            user={user}
+            brandName={brandName}
+            onRefetchHealth={onRefetchHealth}
+            theme={theme}
+            onToggleTheme={onToggleTheme}
+            onJoinPartyCode={onJoinPartyCode}
+            onSignedOut={onSignedOut}
+            activeNav={activeNav}
+            setActiveNav={setActiveNav}
+            selectedArtistId={selectedArtistId}
+            setSelectedArtistId={setSelectedArtistId}
+            subRoute={subRoute}
+            setSubRoute={setSubRoute}
+            selectedAlbumId={selectedAlbumId}
+            setSelectedAlbumId={setSelectedAlbumId}
+            favoriteTrackIds={favoriteTrackIds}
+            favoriteAlbumIds={favoriteAlbumIds}
+            favoriteArtistIds={favoriteArtistIds}
+            favoritesData={favoritesQuery.data}
+            playlists={playlists}
+            onToggleFavorite={(entityType, entityId) => {
+              void handleToggleFavorite(entityType, entityId);
+            }}
+            onAddTrackToPlaylist={(playlistId, trackId) => {
+              void handleAddTrackToPlaylist(playlistId, trackId);
+            }}
+          />
+        </PartyProvider>
       </PlayerProvider>
     </UpnpCastProvider>
   );
@@ -826,6 +829,7 @@ function StudioShellFrame({
     });
 
   const upnpCast = useUpnpCast();
+  const party = useParty();
   const [adaptiveDeviceUi, setAdaptiveDeviceUi] = useState(
     () => loadUiPrefs().adaptiveDeviceUi,
   );
@@ -1537,9 +1541,9 @@ function StudioShellFrame({
                     onSelectArtist={sharedCatalogProps.onSelectArtist}
                   />
                 ) : activeNav === 'upnp-remote' ? (
-                  <UpnpRemoteView />
+                  <RemoteView isAdmin={isAdmin} />
                 ) : activeNav === 'jam' ? (
-                  <JamView currentUser={user} />
+                  <PartyView currentUser={user} />
                 ) : activeNav === 'favorites' ? (
                   <TitlesView
                     libraryId={selectedLibraryId}
@@ -1630,6 +1634,7 @@ function StudioShellFrame({
         isAdmin={isAdmin}
         activeNav={activeNav}
         radioLive={Boolean(player.activeRadioStation)}
+        partyLive={party.session !== null}
         theme={theme}
         onToggleTheme={onToggleTheme}
         onNavigate={(next) => {
@@ -1697,12 +1702,9 @@ function StudioShellFrame({
         }}
       />
 
-      <UpnpCastDrawer
-        currentTrackId={player.currentItem?.track.id ?? null}
-        currentTrackTitle={player.currentItem?.track.title ?? null}
-        currentQueueTrackIds={player.queue.items.map((item) => item.track.id)}
-        currentQueueIndex={Math.max(0, player.queue.currentIndex)}
-        onOpenFullRemote={() => {
+      <CastSheet
+        isAdmin={isAdmin}
+        onOpenRemote={() => {
           player.setPlayerSheetOpen(false);
           navigateTo('upnp-remote');
         }}

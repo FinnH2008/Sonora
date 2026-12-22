@@ -13,7 +13,7 @@ import {
   MetadataEditorModal,
   type MetadataEditorTarget,
 } from '../../components/MetadataEditorModal.js';
-import { HardwareThemedCastButton } from '../remote/UpnpCastDrawer.js';
+import { CastMenuItem } from '../remote/CastSheet.js';
 import {
   peekCoverFlightKey,
   useCoverFlightTarget,
@@ -567,16 +567,14 @@ export function AlbumsView(
                 </button>
               ) : null}
               {tracks.length > 0 ? (
-                <div className="px-1.5 pt-2 mt-1 border-t border-[var(--sn-border-subtle)]">
-                  <HardwareThemedCastButton
-                    target={{
-                      kind: 'queue',
-                      trackIds: tracks.map((t) => t.id),
-                      startIndex: 0,
-                      label: `Album: ${album.title}`,
-                    }}
-                  />
-                </div>
+                <CastMenuItem
+                  trackIds={tracks.map((t) => t.id)}
+                  label={album.title}
+                  onOpened={() => {
+                    setIsAlbumMenuOpen(false);
+                  }}
+                  className="w-full flex items-center gap-3 h-11 px-3 rounded-md text-sm sn-text-primary hover:bg-[var(--sn-bg-hover)] cursor-pointer"
+                />
               ) : null}
             </div>
           </Sheet>

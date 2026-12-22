@@ -60,7 +60,7 @@ export function TrackPickerSheet({
   );
 }
 
-function TrackPicker({
+export function TrackPicker({
   libraryId,
   pickedIds,
   buildMeta,

@@ -66,7 +66,7 @@ Deine eigene Musiksammlung — kompromisslos lokal, verlustfrei gestreamt und ge
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>🎉 Party-QR-Jukebox &amp; Live-Cockpit</h3>
+      <h3>🎉 Party-QR-Jukebox &amp; Großbild</h3>
       Erzeugt automatisch einen scannbaren <strong>LAN-IP-QR-Code</strong> (<code>http://&lt;LAN-IP&gt;:3000/?party=CODE</code>), der im lokalen WLAN auch bei aktiviertem Tailscale/<code>FORCE_HTTPS</code> direkt auf jedem Smartphone funktioniert — ganz ohne Gast-Account. Mit Song-Limit, Cooldown, Direkt-/Freigabe-Modus und Live-Host-Cockpit via SSE.
     </td>
     <td width="50%" valign="top">
@@ -185,7 +185,7 @@ pnpm dev        # Entwicklung mit tsx
 | **Oberfläche & Mobile UX**          | Dunkel & Hell (WCAG AA), Empfehlung & `Weiterspielen` auf der Startseite, Mediathek-Umschalter, fünf feste Tabs mit „Mehr“-Menü, anpassbare Song-Wischgesten (`TrackRow`), drei wählbare Logos, Keyboard-Shortcuts & `⌘K`-Befehlspalette.                                                                                                                  |
 | **2-Phasen-Scanner & `:ro`-Editor** | Instant Skeleton-Ingest + Embedded-First Background-Enrichment, SHA-256 Move/Rename-Tracking, `256px`/`512px`-Cover-Cache, `:ro`-sicherer Metadaten-Overlay-Editor mit Feldsperren (`metadataLockedFields`) für Titel, Alben (`Album`/`EP`/`Single`/`Live`/`Compilation`/`Soundtrack`) und Künstler.                                                       |
 | **Player, DSP & 10-Band-EQ**        | Deterministische Queue, Gapless Preloading, 64-Bin Waveform-Seekbar, ReplayGain, Crossfade (`0–8 s`) oder DJ-Automix (Outro-Erkennung, Tempoangleich, Beat-Einsatz, Bass-Tausch), Speed (`0.5×–2.0×`), Sleep-Timer, 10-Band-EQ + 10 EQ-Presets, 12 Studio-FX-Filter, Signalpfad-Overlay, Offline-Audio-Cache und serverseitiges `ffmpeg`-Effekt-Rendering. |
-| **Party-QR & UPnP-Fernbedienung**   | Lokaler LAN-IP-QR-Code ohne Gast-Login, konfigurierbare Gäste-Quoten & Cooldowns, Live-Wunsch-Freigabe, Party-Steuerung, UPnP-Cast-Drawer sowie optionale Geräte-Stile (`Kugel`, `Receiver`, `Tischradio`, `Streamer`, `Graphit`, `Stein`).                                                                                                                |
+| **Party-QR & UPnP-Fernbedienung**   | Lokaler LAN-IP-QR-Code ohne Gast-Login, konfigurierbare Gäste-Quoten & Cooldowns, Live-Wunsch-Freigabe, Party-Steuerung, „Auf Lautsprecher spielen“ sowie optionale Geräte-Stile (`Kugel`, `Receiver`, `Tischradio`, `Streamer`, `Graphit`, `Stein`).                                                                                                      |
 | **Discovery, Radio & Playlists**    | 24-D-Audioanalyse (BPM, Tonart, LUFS, Energie, Tanzbarkeit), Discovery Hubs, Track-/Album-/Künstler-/Genre-/Jahrzehnt-Radios, Sonic Journey, Smart-Playlists, M3U/M3U8-Import/Export, lokaler Ollama-KI-Playlist-Generator sowie SSRF-geschütztes Internet-Radio.                                                                                          |
 | **Multi-User, Admin & Security**    | Argon2id + SHA-256 Sessions/API-Keys/Invites, IP-Rate-Limiting & Account-Lockout, Pro-Benutzer-Mediathek-Rechte, Multi-Root-Mount-Discovery mit `realpathSync`-Symlinkschutz, SSRF-geschützte HMAC-Webhooks, Prometheus `/metrics` und Audit-Log.                                                                                                          |
 

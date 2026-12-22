@@ -1,0 +1,219 @@
+import type { JamSession } from '@sonora/core';
+import { AnimatePresence, motion } from 'motion/react';
+import { type CSSProperties, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { CloseIcon } from '../../studio/icons.js';
+import { SPRING } from '../../studio/motion.js';
+import type { ExtractedCoverPalette } from '../player/cover-colors.js';
+import { trackCoverUrl } from '../playlists/playlist-helpers.js';
+import { LightWall, type LightWallHandle } from './LightWall.js';
+import { type PartyPerson, rulesOf, wishAuthor } from './party-model.js';
+import {
+  NowTitle,
+  PartyProgress,
+  PeopleRow,
+  PersonBadge,
+  usePartyClock,
+  WishFlights,
+} from './PartyParts.js';
+import { useWishFlights } from './useWishFlights.js';
+
+/** So lange zeigt die Wand den Code, danach kurz das Licht. */
+const CODE_MS = 24_000;
+const LIGHT_MS = 6_000;
+
+/** Hält den Bildschirm an, wo der Browser es erlaubt (nur über HTTPS). */
+function useScreenAwake(): void {
+  useEffect(() => {
+    if (!('wakeLock' in navigator)) return undefined;
+    let lock: WakeLockSentinel | null = null;
+    let isGone = false;
+    const request = () => {
+      if (document.hidden) return;
+      navigator.wakeLock.request('screen').then(
+        (next) => {
+          if (isGone) void next.release();
+          else lock = next;
+        },
+        () => {
+          // Ohne Sperre dimmt das Gerät eben wie gewohnt.
+        },
+      );
+    };
+    request();
+    document.addEventListener('visibilitychange', request);
+    return () => {
+      isGone = true;
+      document.removeEventListener('visibilitychange', request);
+      void lock?.release();
+    };
+  }, []);
+}
+
+/** Großbild für Fernseher oder Tablet: Lichtwand, Code, was läuft. */
+export function PartyScreen({
+  session,
+  receivedAtMs,
+  people,
+  link,
+  palette,
+  onClose,
+}: {
+  session: JamSession;
+  receivedAtMs: number;
+  people: readonly PartyPerson[];
+  link: string;
+  palette: ExtractedCoverPalette;
+  onClose: () => void;
+}) {
+  const wallRef = useRef<LightWallHandle | null>(null);
+  const wallBoxRef = useRef<HTMLDivElement | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [showCode, setShowCode] = useState(false);
+  const positionMs = usePartyClock(session, receivedAtMs);
+  const { flights, registerBadge, land } = useWishFlights(
+    session,
+    wallRef,
+    wallBoxRef,
+  );
+  const guestsAllowed = rulesOf(session).guestAccessEnabled;
+  const track = session.currentTrack;
+  const next = session.queueTracks[session.currentIndex + 1] ?? null;
+  const lastWish = session.suggestions[0] ?? null;
+  useScreenAwake();
+
+  useEffect(() => {
+    if (!guestsAllowed) {
+      setShowCode(false);
+      return undefined;
+    }
+    const timer = window.setTimeout(
+      () => {
+        setShowCode((value) => !value);
+      },
+      showCode ? CODE_MS : LIGHT_MS,
+    );
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [showCode, guestsAllowed]);
+
+  useEffect(() => {
+    const previous = document.activeElement;
+    rootRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      if (previous instanceof HTMLElement) previous.focus();
+    };
+  }, [onClose]);
+
+  return createPortal(
+    <motion.div
+      ref={rootRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Großbild: ${session.name}`}
+      tabIndex={-1}
+      initial={{ opacity: 0, scale: 1.06 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0, scale: 1.04 }}
+      transition={SPRING.glide}
+      className="party-stage party-screen focus:outline-none"
+    >
+      <div
+        aria-hidden="true"
+        className="party-stage__light"
+        style={
+          {
+            '--party-a': palette.mesh1Hex,
+            '--party-b': palette.mesh2Hex,
+          } as CSSProperties
+        }
+      />
+      <div
+        className="grid min-h-full content-center items-center gap-8 p-6 sm:p-12 lg:grid-cols-[auto_minmax(0,1fr)] lg:gap-[5vw]"
+        style={{ paddingTop: 'max(72px, env(safe-area-inset-top))' }}
+      >
+        <div
+          ref={wallBoxRef}
+          className="mx-auto w-[min(86vw,72vh)] lg:w-[min(48vw,80vh)]"
+        >
+          <LightWall
+            ref={wallRef}
+            code={link}
+            showCode={showCode && guestsAllowed}
+            coverSrc={track ? trackCoverUrl(track, '256') : null}
+            colorA={palette.mesh1Hex}
+            colorB={palette.mesh2Hex}
+            isPlaying={session.isPlaying}
+            label={
+              guestsAllowed ? `QR-Code zur Party ${session.name}` : 'Lichtwand'
+            }
+          />
+        </div>
+        <div className="min-w-0 space-y-7">
+          <p className="text-[clamp(18px,2vw,30px)] font-semibold">
+            {session.name}
+          </p>
+          <NowTitle track={track} fallback="Gleich geht es los" size="lg" />
+          {track ? (
+            <PartyProgress
+              positionMs={positionMs}
+              durationMs={track.durationMs}
+            />
+          ) : null}
+          {next ? (
+            <p className="truncate text-[clamp(16px,1.5vw,22px)] text-[#f4f4f2]/75">
+              Danach: {next.title}
+            </p>
+          ) : null}
+          <PeopleRow people={people} registerBadge={registerBadge} />
+          <AnimatePresence mode="popLayout" initial={false}>
+            {lastWish ? (
+              <motion.p
+                key={lastWish.id}
+                initial={{ opacity: 0, y: 30, scale: 0.9 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -20 }}
+                transition={SPRING.bouncy}
+                className="flex items-center gap-3 text-[clamp(16px,1.5vw,22px)]"
+              >
+                <PersonBadge name={wishAuthor(lastWish).name} size={36} />
+                <span className="min-w-0 truncate">
+                  {wishAuthor(lastWish).name} wünscht sich „
+                  {lastWish.track.title}“
+                </span>
+              </motion.p>
+            ) : null}
+          </AnimatePresence>
+          {guestsAllowed ? (
+            <p className="text-[clamp(16px,1.5vw,22px)]">
+              Code{' '}
+              <span className="party-code text-[1.5em] font-bold">
+                {session.inviteCode}
+              </span>
+            </p>
+          ) : null}
+        </div>
+      </div>
+      <button
+        type="button"
+        aria-label="Großbild schließen"
+        onClick={onClose}
+        className="party-round fixed right-4 bg-[#08080a]/50"
+        style={{ top: 'max(16px, env(safe-area-inset-top))' }}
+      >
+        <CloseIcon size={22} />
+      </button>
+      <WishFlights flights={flights} onLand={land} />
+    </motion.div>,
+    document.body,
+  );
+}

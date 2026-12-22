@@ -86,6 +86,7 @@ import {
   setQueueTracks,
   type StreamFormatProfile,
 } from './queue.js';
+import type { JamPlaybackRemote } from './jam-remote.js';
 
 export {
   type EqPresetCategory,
@@ -203,6 +204,8 @@ export interface PlayerContextValue {
     playbackRate: number;
     forceSeek?: boolean;
   }) => JamDriftCorrectionResult | null;
+  /** Leitet die Bedienung an die laufende Party, bis eigene Musik startet. */
+  setJamRemote: (remote: JamPlaybackRemote | null) => void;
 }
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
@@ -304,6 +307,20 @@ export function PlayerProvider({
   const hasHydratedPlayerStateRef = useRef(false);
   const queueStartedByUserRef = useRef(false);
   const jamSyncActiveRef = useRef(false);
+  const jamRemoteRef = useRef<JamPlaybackRemote | null>(null);
+  const setJamRemote = useCallback((remote: JamPlaybackRemote | null) => {
+    jamRemoteRef.current = remote;
+    if (!remote) jamSyncActiveRef.current = false;
+  }, []);
+  const activeJamRemote = useCallback(
+    () => (jamSyncActiveRef.current ? jamRemoteRef.current : null),
+    [],
+  );
+  const leaveJamSync = useCallback(() => {
+    if (!jamSyncActiveRef.current) return;
+    jamSyncActiveRef.current = false;
+    jamRemoteRef.current?.onDetach();
+  }, []);
   const lastProgressSavedAtRef = useRef(0);
   const lastSavedPlayerStateSigRef = useRef('');
 
@@ -1553,7 +1570,7 @@ export function PlayerProvider({
       setActiveRadioStation(null);
       queueStartedByUserRef.current = true;
       hasHydratedPlayerStateRef.current = true;
-      jamSyncActiveRef.current = false;
+      leaveJamSync();
       pendingSeekSecRef.current = null;
       setQueue((prev) =>
         setQueueTracks(
@@ -1580,7 +1597,7 @@ export function PlayerProvider({
       setActiveRadioStation(null);
       queueStartedByUserRef.current = true;
       hasHydratedPlayerStateRef.current = true;
-      jamSyncActiveRef.current = false;
+      leaveJamSync();
       const targetSec = Math.max(0, positionMs / 1000);
       pendingSeekSecRef.current = targetSec > 0 ? targetSec : null;
       setPositionSec(Math.floor(targetSec));
@@ -1613,7 +1630,7 @@ export function PlayerProvider({
       setActiveRadioStation(null);
       queueStartedByUserRef.current = true;
       hasHydratedPlayerStateRef.current = true;
-      jamSyncActiveRef.current = false;
+      leaveJamSync();
       pendingSeekSecRef.current = null;
       setQueue((prev) =>
         setQueueTracks(prev, tracks, startIndex, metaByTrackId),
@@ -1627,7 +1644,7 @@ export function PlayerProvider({
     (station: InternetRadioStation) => {
       cancelActiveCrossfade();
       void effectsControllerRef.current?.resumeOnGesture();
-      jamSyncActiveRef.current = false;
+      leaveJamSync();
       pendingSeekSecRef.current = null;
       setPlayerSheetOpen(false);
       setPositionSec(0);
@@ -1661,9 +1678,14 @@ export function PlayerProvider({
 
   const enqueue = useCallback(
     (track: Track, meta?: { artistCredit?: string; albumTitle?: string }) => {
+      const jam = activeJamRemote();
+      if (jam) {
+        jam.add([track], false);
+        return;
+      }
       queueStartedByUserRef.current = true;
       hasHydratedPlayerStateRef.current = true;
-      jamSyncActiveRef.current = false;
+      leaveJamSync();
       const wasEmpty = queueRef.current.items.length === 0;
       setQueue((prev) => enqueueTrack(prev, track, meta));
       if (wasEmpty) {
@@ -1686,9 +1708,14 @@ export function PlayerProvider({
       >,
     ) => {
       if (tracks.length === 0) return;
+      const jam = activeJamRemote();
+      if (jam) {
+        jam.add(tracks, false);
+        return;
+      }
       queueStartedByUserRef.current = true;
       hasHydratedPlayerStateRef.current = true;
-      jamSyncActiveRef.current = false;
+      leaveJamSync();
       const wasEmpty = queueRef.current.items.length === 0;
       setQueue((prev) => {
         let next = prev;
@@ -1713,9 +1740,14 @@ export function PlayerProvider({
 
   const playNext = useCallback(
     (track: Track, meta?: { artistCredit?: string; albumTitle?: string }) => {
+      const jam = activeJamRemote();
+      if (jam) {
+        jam.add([track], true);
+        return;
+      }
       queueStartedByUserRef.current = true;
       hasHydratedPlayerStateRef.current = true;
-      jamSyncActiveRef.current = false;
+      leaveJamSync();
       const wasEmpty = queueRef.current.items.length === 0;
       setQueue((prev) => playNextInQueue(prev, track, meta));
       if (wasEmpty) {
@@ -1773,6 +1805,7 @@ export function PlayerProvider({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onPauseForCast = () => {
+      leaveJamSync();
       pauseCurrent();
     };
     window.addEventListener('sonora:pause-local-for-cast', onPauseForCast);
@@ -1782,6 +1815,11 @@ export function PlayerProvider({
   }, [pauseCurrent]);
 
   const togglePlayPause = useCallback(() => {
+    const jam = activeJamRemote();
+    if (jam) {
+      jam.toggle();
+      return;
+    }
     if (!activeRadioStationRef.current && !currentItemRef.current) return;
     if (isPlaying) {
       pauseCurrent();
@@ -1791,6 +1829,11 @@ export function PlayerProvider({
   }, [isPlaying, pauseCurrent, playCurrent]);
 
   const nextTrack = useCallback(() => {
+    const jam = activeJamRemote();
+    if (jam) {
+      jam.next();
+      return;
+    }
     cancelActiveCrossfade();
     void effectsControllerRef.current?.resumeOnGesture();
     activeRadioStationRef.current = null;
@@ -1823,6 +1866,11 @@ export function PlayerProvider({
   ]);
 
   const prevTrack = useCallback(() => {
+    const jam = activeJamRemote();
+    if (jam) {
+      jam.previous();
+      return;
+    }
     cancelActiveCrossfade();
     void effectsControllerRef.current?.resumeOnGesture();
     activeRadioStationRef.current = null;
@@ -1862,6 +1910,11 @@ export function PlayerProvider({
   const seekToSeconds = useCallback(
     (seconds: number) => {
       if (activeRadioStationRef.current) return;
+      const jam = activeJamRemote();
+      if (jam) {
+        jam.seekTo(seconds);
+        return;
+      }
       cancelActiveCrossfade();
       const clamped = clampSliderValue(
         seconds,
@@ -1903,6 +1956,11 @@ export function PlayerProvider({
 
   const selectQueueIndex = useCallback(
     (index: number) => {
+      const jam = activeJamRemote();
+      if (jam) {
+        jam.selectIndex(index);
+        return;
+      }
       cancelActiveCrossfade();
       void effectsControllerRef.current?.resumeOnGesture();
       activeRadioStationRef.current = null;
@@ -1910,7 +1968,7 @@ export function PlayerProvider({
       pendingSeekSecRef.current = null;
       queueStartedByUserRef.current = true;
       hasHydratedPlayerStateRef.current = true;
-      jamSyncActiveRef.current = false;
+      leaveJamSync();
       setQueue((prev) => {
         if (index < 0 || index >= prev.items.length) return prev;
         return {
@@ -1927,6 +1985,14 @@ export function PlayerProvider({
   );
 
   const removeFromQueue = useCallback((queueItemId: string) => {
+    const jam = activeJamRemote();
+    if (jam) {
+      const index = queueRef.current.items.findIndex(
+        (item) => item.queueItemId === queueItemId,
+      );
+      if (index >= 0) jam.removeIndex(index);
+      return;
+    }
     const nextState = removeQueueItem(queueRef.current, queueItemId);
     setQueue(nextState);
     if (nextState.items.length === 0 && !activeRadioStationRef.current) {
@@ -1936,6 +2002,11 @@ export function PlayerProvider({
   }, []);
 
   const moveInQueue = useCallback((fromIndex: number, toIndex: number) => {
+    const jam = activeJamRemote();
+    if (jam) {
+      jam.move(fromIndex, toIndex);
+      return;
+    }
     setQueue((prev) => moveQueueItem(prev, fromIndex, toIndex));
   }, []);
 
@@ -1944,7 +2015,7 @@ export function PlayerProvider({
     pendingSeekSecRef.current = null;
     queueStartedByUserRef.current = true;
     hasHydratedPlayerStateRef.current = true;
-    jamSyncActiveRef.current = false;
+    leaveJamSync();
     setQueue((prev) => ({
       ...prev,
       items: [],
@@ -2433,10 +2504,14 @@ export function PlayerProvider({
 
     try {
       ms.setActionHandler('play', () => {
-        playCurrent();
+        const jam = activeJamRemote();
+        if (jam) jam.toggle();
+        else playCurrent();
       });
       ms.setActionHandler('pause', () => {
-        pauseCurrent();
+        const jam = activeJamRemote();
+        if (jam) jam.toggle();
+        else pauseCurrent();
       });
       ms.setActionHandler('previoustrack', () => {
         prevTrack();
@@ -2587,9 +2662,14 @@ export function PlayerProvider({
       const upcomingItem = peekNextQueueItem(currentQueue);
       if (!upcomingItem) return;
 
-      const advanceRes = advanceQueueTrack(currentQueue, 'next', {
-        autoEnded: true,
-      });
+      // Eine Party läuft immer der Reihe nach, unabhängig von Zufall und Wiederholen.
+      const advanceRes = advanceQueueTrack(
+        jamSyncActiveRef.current
+          ? { ...currentQueue, shuffle: false, repeat: 'off' }
+          : currentQueue,
+        'next',
+        { autoEnded: true },
+      );
       if (advanceRes.wrappedOrStopped) return;
       const chosenNextItem = getCurrentQueueItem(advanceRes.state);
       if (!chosenNextItem) return;
@@ -2906,7 +2986,7 @@ export function PlayerProvider({
       }
 
       const currentQueue = queueRef.current;
-      if (currentQueue.repeat === 'one') {
+      if (currentQueue.repeat === 'one' && !jamSyncActiveRef.current) {
         el.currentTime = 0;
         setPositionSec(0);
         setLyricsPositionMs(0);
@@ -3194,6 +3274,7 @@ export function PlayerProvider({
       sampleSpectrumBars,
       sampleWaveformData,
       syncFromJamState,
+      setJamRemote,
     }),
     [
       activeCustomPresetId,
@@ -3252,6 +3333,7 @@ export function PlayerProvider({
       sleepTimerSnapshotSec,
       stopRadio,
       streamFormat,
+      setJamRemote,
       syncFromJamState,
       tenBandEq,
       toggleEffectBypass,

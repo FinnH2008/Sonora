@@ -10,7 +10,7 @@ import {
 } from '../../components/StudioIcons.js';
 import { Cover } from '../../design-system/components.js';
 import { formatDurationSeconds } from '../../design-system/theme.js';
-import type { AdaptiveDeviceTheme } from '../remote/remoteThemes.js';
+import type { AdaptiveDeviceTheme } from '../remote/speaker-styles.js';
 
 export interface HardwareBrandPlayerStageProps {
   brand: Exclude<AdaptiveDeviceTheme, 'sonora'>;

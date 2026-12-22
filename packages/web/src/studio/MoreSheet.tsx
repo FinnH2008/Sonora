@@ -37,6 +37,7 @@ export interface MoreSheetProps {
   isAdmin: boolean;
   activeNav: StudioNavSection;
   radioLive: boolean;
+  partyLive: boolean;
   theme: ThemeMode;
   onToggleTheme: () => void;
   onNavigate: (next: StudioNavSection) => void;
@@ -155,6 +156,7 @@ export function MoreSheet({
   isAdmin,
   activeNav,
   radioLive,
+  partyLive,
   theme,
   onToggleTheme,
   onNavigate,
@@ -315,7 +317,8 @@ export function MoreSheet({
                         style={{ color: d.tint }}
                       >
                         {d.icon}
-                        {d.id === 'radio' && radioLive ? (
+                        {(d.id === 'radio' && radioLive) ||
+                        (d.id === 'jam' && partyLive) ? (
                           <span className="rounded-full bg-[var(--st-accent)] px-1.5 text-[10px] font-bold leading-[16px] text-[#1a0d06]">
                             Live
                           </span>

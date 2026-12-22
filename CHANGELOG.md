@@ -56,6 +56,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Radio: Empfänger mit ziehbarer Senderskala. Zwischen den Sendern rauscht die Signallinie, auf dem Sender wird sie klar, das Licht wechselt je Sender. Läuft das Radio, schaltet die Skala um. Favoriten stehen vorn.
   - Behoben: Der Web-Client erwartete beim Hinzufügen und Entfernen von Sammlungseinträgen eine andere Antwort, als der Server liefert.
 
+- **Studio-Oberfläche, Teil 7: Party und Fernbedienung (`@sonora/web`)**:
+  - Party: Eine Lichtwand zeigt das laufende Cover als Lichtpunkte und baut sich zum QR-Code um. Kommt ein Wunsch, fliegt sein Cover von der Person zur Wand und schickt eine Welle hindurch. Jede Person behält überall ihre Farbe.
+  - Die Party läuft weiter, wenn man die Seite verlässt; Dock, Player und Sperrbildschirm steuern dann die Party. Nach dem Neuladen steigt man mit „Mitspielen“ wieder ein.
+  - Gästeansicht, Regeln, Gästeliste und Großbild für Fernseher neu gestaltet.
+  - Fernbedienung: Das gewählte Gerät steht als bewegtes Objekt in seinem Raum, die Lautstärke ist ein Ring darum (ziehen oder Pfeiltasten). Sieben gezeichnete Geräte ersetzen die sieben Bedienfelder, das Aussehen wird je Gerät gemerkt. Radiosender starten direkt auf dem Lautsprecher.
+  - Neues Blatt „Auf Lautsprecher spielen“: Antippen genügt. Aus dem Player geht jetzt die ganze restliche Warteschlange mit.
+  - Behoben: Lautstärkeänderungen sprangen kurz auf den alten Wert zurück, und beim Drehen über die Lücke sprang die Lautstärke von leise auf voll.
+  - Entfallen: die doppelten Player-Regler in der Party (±10 Sekunden, Lautstärke, Klangprofile) und das „Lokale Studio-Direktpult“; dafür gibt es Player und Klang-Labor.
+
 - **Ordner-API (`@sonora/core`, `@sonora/db`)**: `GET /api/v1/folders` liefert je Unterordner bis zu drei `coverIds`.
 
 - **Neues Design System v3 „Plattenladen“ und überarbeiteter App-Rahmen (`@sonora/web`)**:

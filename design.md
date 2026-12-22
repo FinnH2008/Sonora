@@ -92,7 +92,7 @@ PWA-Icons, Favicon und `sonora-logo.png` in `packages/web/public` sind aus der S
 
 ## 7. Geräte-Stile (Fernbedienung & Vollbild-Player)
 
-Für die UPnP-Fernbedienung und den Vollbild-Player gibt es eigenständige Stile, die an typische Hi-Fi-Geräteklassen erinnern. Sie tragen neutrale Namen; ein Stil wird manuell gewählt („Konto & Zugänge“ → Geräte-Stil) oder bei „Automatisch“ anhand des erkannten Geräts.
+Für die UPnP-Fernbedienung und den Vollbild-Player gibt es eigenständige Stile, die an typische Hi-Fi-Geräteklassen erinnern. Sie tragen neutrale Namen; ohne eigene Wahl passt er zum erkannten Gerät. Die Fernbedienung zeichnet jedes Gerät als Objekt in einem Raum mit eigener Farbe und merkt sich das Aussehen je Gerät; den Stil des Players wählt man unter „Konto & Zugänge“.
 
 | Stil         | Look                                                 | Vollbild-Player   |
 | :----------- | :--------------------------------------------------- | :---------------- |
