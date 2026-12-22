@@ -63,6 +63,7 @@ import type {
   PaginatedResponse,
   PartyGuestActionRequest,
   PartyGuestEntry,
+  PartyGuestSession,
   PartyGuestStateResponse,
   PlayHistoryEntry,
   PlayHistoryResponse,
@@ -1155,14 +1156,14 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
     joinPartyGuest(
       inviteCode: string,
       body: JoinPartyGuestRequest,
-    ): Promise<{ session: JamSession; guest: PartyGuestEntry }> {
-      return requestJson<{ session: JamSession; guest: PartyGuestEntry }>(
-        `/api/v1/party/${encodeURIComponent(inviteCode)}/join`,
-        {
-          method: 'POST',
-          body: JSON.stringify(body),
-        },
-      );
+    ): Promise<{ session: PartyGuestSession; guest: PartyGuestEntry }> {
+      return requestJson<{
+        session: PartyGuestSession;
+        guest: PartyGuestEntry;
+      }>(`/api/v1/party/${encodeURIComponent(inviteCode)}/join`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
     },
 
     getPartyGuestState(
@@ -1182,7 +1183,7 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       inviteCode: string,
       body: PartyGuestActionRequest,
     ): Promise<{
-      session: JamSession;
+      session: PartyGuestSession;
       guest: PartyGuestEntry;
       remainingQuota: number;
       cooldownRemainingSec: number;

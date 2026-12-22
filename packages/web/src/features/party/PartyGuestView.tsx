@@ -1,10 +1,10 @@
 import './party.css';
 import {
   DEFAULT_PARTY_PERMISSIONS,
-  type JamSession,
-  type JamSuggestion,
+  type PartyGuestSession,
+  type PartyGuestSuggestion,
   type PartyGuestActionRequest,
-  type Track,
+  type PartyGuestTrack,
 } from '@sonora/core';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
@@ -12,7 +12,6 @@ import {
   type CSSProperties,
   type ReactNode,
   useEffect,
-  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -33,11 +32,7 @@ import { SPRING, staggerDelay } from '../../studio/motion.js';
 import { triggerHapticFeedback } from '../../utils/gestures.js';
 import { useDebouncedValue } from '../playlists/TrackPicker.js';
 import { LightWall, type LightWallHandle } from './LightWall.js';
-import {
-  filterGuestSubmittedSuggestions,
-  personColor,
-  wishCountLabel,
-} from './party-model.js';
+import { personColor, wishCountLabel } from './party-model.js';
 import {
   centerOf,
   type Flight,
@@ -148,8 +143,8 @@ export function PartyGuestView({
   const state = stateQuery.data;
   const session = state?.session ?? null;
   const track = session?.currentTrack ?? null;
-  const cover = (item: Track, size: '128' | '256' | '512') =>
-    item.coverArtPath
+  const cover = (item: PartyGuestTrack, size: '128' | '256' | '512') =>
+    item.hasCover
       ? sonoraApi.getPartyCoverUrl(code, item.albumId ?? item.id, size)
       : null;
   const palette = useCoverPalette(
@@ -172,13 +167,7 @@ export function PartyGuestView({
   const isInside = identity !== null && (guest !== null || !state);
   const canWish =
     isInside && !isBlocked && left > 0 && cooldown <= 0 && sendingId === null;
-  const mine = useMemo(
-    () =>
-      session && name
-        ? filterGuestSubmittedSuggestions(session.suggestions, name)
-        : [],
-    [session, name],
-  );
+  const mine = session?.suggestions ?? [];
 
   async function join() {
     const wanted = nickname.trim();
@@ -224,7 +213,7 @@ export function PartyGuestView({
     }
   }
 
-  async function wishFor(item: Track, source: Element) {
+  async function wishFor(item: PartyGuestTrack, source: Element) {
     if (!identity || !canWish) return;
     setSendingId(item.id);
     triggerHapticFeedback(10);
@@ -429,7 +418,7 @@ export function PartyGuestView({
                     new Set(
                       mine
                         .filter((wish) => wish.status === 'pending')
-                        .map((wish) => wish.trackId),
+                        .map((wish) => wish.track.id),
                     )
                   }
                   sendingId={sendingId}
@@ -548,7 +537,13 @@ function WishBudget({
   );
 }
 
-function RowText({ track, hint }: { track: Track; hint?: string | undefined }) {
+function RowText({
+  track,
+  hint,
+}: {
+  track: PartyGuestTrack;
+  hint?: string | undefined;
+}) {
   return (
     <span className="min-w-0 flex-1">
       <span className="block truncate text-[16px] font-medium">
@@ -574,13 +569,13 @@ function WishList({
 }: {
   query: string;
   onQuery: (next: string) => void;
-  tracks: readonly Track[];
-  session: JamSession;
+  tracks: readonly PartyGuestTrack[];
+  session: PartyGuestSession;
   wishedIds: ReadonlySet<string>;
   sendingId: string | null;
   canWish: boolean;
-  coverOf: (track: Track) => string | null;
-  onWish: (track: Track, source: Element) => void;
+  coverOf: (track: PartyGuestTrack) => string | null;
+  onWish: (track: PartyGuestTrack, source: Element) => void;
 }) {
   const planned = new Set(
     session.queueTracks.slice(session.currentIndex).map((item) => item.id),
@@ -668,8 +663,8 @@ function GuestQueue({
   coverOf,
   onRemove,
 }: {
-  session: JamSession;
-  coverOf: (track: Track) => string | null;
+  session: PartyGuestSession;
+  coverOf: (track: PartyGuestTrack) => string | null;
   onRemove?: ((index: number) => void) | undefined;
 }) {
   const offset = session.currentIndex + 1;
@@ -724,7 +719,7 @@ function GuestQueue({
   );
 }
 
-const WISH_STATUS: Record<JamSuggestion['status'], string> = {
+const WISH_STATUS: Record<PartyGuestSuggestion['status'], string> = {
   pending: 'Wird angeschaut',
   accepted: 'Kommt dran',
   rejected: 'Diesmal nicht',
@@ -736,10 +731,10 @@ function MyWishes({
   sentCount,
   coverOf,
 }: {
-  wishes: readonly JamSuggestion[];
+  wishes: readonly PartyGuestSuggestion[];
   isDirect: boolean;
   sentCount: number;
-  coverOf: (track: Track) => string | null;
+  coverOf: (track: PartyGuestTrack) => string | null;
 }) {
   if (wishes.length === 0) {
     return (

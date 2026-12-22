@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import {
   CreateJamSessionRequestSchema,
-  ForbiddenError,
   InviteJamUserRequestSchema,
   JamControlActionSchema,
   JoinJamByCodeRequestSchema,
@@ -475,17 +474,6 @@ export function registerJamAndPartyRoutes(ctx: ApiV1RouteContext): void {
         throw new ValidationError('Invalid cover art size parameter');
       }
 
-      if (!repos.jams.hasActiveSessionByInviteCode(request.params.inviteCode)) {
-        throw new NotFoundError(
-          'Keine aktive Party-Session mit diesem Code gefunden.',
-        );
-      }
-      if (!jamManager.isPartyGuestAccessAllowed(request.params.inviteCode)) {
-        throw new ForbiddenError(
-          'Der Gast-Zugang für diese Party-Session wurde vom Admin deaktiviert.',
-        );
-      }
-
       return serveCoverArtReply({
         request,
         reply,
@@ -494,6 +482,9 @@ export function registerJamAndPartyRoutes(ctx: ApiV1RouteContext): void {
         entityId: request.params.id,
         size: parsedQuery.data.size,
         cacheControl: 'private, max-age=3600',
+        allowedLibraryIds: jamManager.getPartyGuestLibraryIds(
+          request.params.inviteCode,
+        ),
       });
     },
   );

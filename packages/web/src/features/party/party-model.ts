@@ -105,19 +105,6 @@ export function wishAuthor(
   return { name: wish.username, note: raw || null, isGuest: false };
 }
 
-/** Wünsche, die ein Gast mit diesem Namen abgegeben hat. */
-export function filterGuestSubmittedSuggestions(
-  suggestions: readonly JamSuggestion[],
-  nickname: string,
-): JamSuggestion[] {
-  const needle = nickname.trim().toLocaleLowerCase('de-DE');
-  if (!needle) return [];
-  return suggestions.filter((wish) => {
-    const author = wishAuthor(wish);
-    return author.isGuest && author.name.toLocaleLowerCase('de-DE') === needle;
-  });
-}
-
 export interface PartyPerson {
   key: string;
   name: string;
@@ -221,8 +208,8 @@ export function findMove(
 export function livePositionMs(
   session: Pick<
     JamSession,
-    'currentPositionMs' | 'isPlaying' | 'playbackRate' | 'currentTrack'
-  >,
+    'currentPositionMs' | 'isPlaying' | 'playbackRate'
+  > & { currentTrack: Pick<Track, 'durationMs'> | null },
   receivedAtMs: number,
   nowMs: number,
 ): number {

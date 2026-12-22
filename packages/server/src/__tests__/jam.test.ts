@@ -9,7 +9,10 @@ import {
   type JamEventPayload,
   type JamSession,
   MAX_JAM_QUEUE_ITEMS,
+  NotFoundError,
   parseEnvConfig,
+  type PartyGuestSession,
+  type PartyGuestStateResponse,
 } from '@sonora/core';
 import { createDatabase, createRepositories, runMigrations } from '@sonora/db';
 import {
@@ -18,6 +21,7 @@ import {
   writeSyntheticAudioFile,
 } from '@sonora/scanner';
 import { buildServer, TEST_ARGON2ID_PARAMS } from '../index.js';
+import { JamSessionManager } from '../jam.js';
 
 function collectSseEvents(
   url: string,
@@ -924,6 +928,79 @@ describe('Prompt 16: Shared Listening Sessions (Jam)', () => {
     }
   });
 
+  it('limits Party guests to the libraries and wishes that are theirs to see', () => {
+    const db = createDatabase(':memory:');
+    try {
+      runMigrations(db);
+      const repos = createRepositories(db);
+      const makeTrack = (name: string) => {
+        const library = repos.libraries.createLibrary({
+          name,
+          rootPath: `/srv/${name}`,
+          isEnabled: true,
+        });
+        return repos.catalog.upsertTrack({
+          libraryId: library.id,
+          title: `${name} Song`,
+          filePath: `/srv/${name}/song.flac`,
+          fileSizeBytes: 1000,
+          fileMtimeMs: 1,
+          fileHashSha256: name.padEnd(64, '0'),
+          codec: 'flac',
+          container: 'flac',
+          durationMs: 60_000,
+        });
+      };
+      const open = makeTrack('open');
+      const secret = makeTrack('secret');
+      const host = repos.users.createUser({
+        username: 'member',
+        passwordHash: 'x',
+        roleName: 'user',
+      });
+      repos.users.setLibraryAccess(host.id, 'restricted', [open.libraryId]);
+      const manager = new JamSessionManager({ repos });
+      const jam = manager.createSession({
+        name: 'Kleine Party',
+        hostUserId: host.id,
+        initialTrackIds: [open.id],
+        partyPermissions: { queueMode: 'approval', cooldownSeconds: 0 },
+      });
+      const { inviteCode } = jam;
+      const join = (nickname: string) =>
+        manager.joinPartyGuest({ inviteCode, nickname }).guest.guestId;
+      const mia = join('Mia');
+      const jo = join('Jo');
+
+      expect(manager.getPartyGuestLibraryIds(inviteCode)).toEqual([
+        open.libraryId,
+      ]);
+      expect(
+        manager
+          .getPartyGuestState({ inviteCode, guestId: mia })
+          .catalogTracks.map((track) => track.id),
+      ).toEqual([open.id]);
+      expect(() =>
+        manager.applyPartyGuestAction({
+          inviteCode,
+          request: { action: 'add_track', guestId: mia, trackId: secret.id },
+        }),
+      ).toThrow(NotFoundError);
+
+      manager.applyPartyGuestAction({
+        inviteCode,
+        request: { action: 'add_track', guestId: mia, trackId: open.id },
+      });
+      const wishesOf = (guestId: string) =>
+        manager.getPartyGuestState({ inviteCode, guestId }).session.suggestions
+          .length;
+      expect(wishesOf(mia)).toBe(1);
+      expect(wishesOf(jo)).toBe(0);
+    } finally {
+      db.close();
+    }
+  });
+
   it('prevents Party guestId token leaks across guests and closes active SSE streams promptly during app.close()', async () => {
     const trackPath = path.join(mediaRoot, '01 - Teardown Beat.wav');
     writeSyntheticAudioFile(trackPath, {
@@ -998,7 +1075,14 @@ describe('Prompt 16: Shared Listening Sessions (Jam)', () => {
       expect(createRes.statusCode).toBe(201);
       const jam = (createRes.json() as { session: JamSession }).session;
 
-      // Two party guests join: neither must observe the other's guestId in session.partyGuests
+      // Guests hold only the invite code: no paths, hashes, members or ids of others
+      const expectNoSecrets = (body: string): void => {
+        expect(body).not.toContain(mediaRoot);
+        expect(body).not.toMatch(
+          /filePath|fileHashSha256|rawTags|coverArtPath|participants|invitedUserIds|partyGuests|hostUserId/,
+        );
+      };
+
       const joinARes = await app.inject({
         method: 'POST',
         url: `/api/v1/party/${jam.inviteCode}/join`,
@@ -1006,12 +1090,10 @@ describe('Prompt 16: Shared Listening Sessions (Jam)', () => {
       });
       expect(joinARes.statusCode).toBe(200);
       const bodyA = joinARes.json() as {
-        session: JamSession;
+        session: PartyGuestSession;
         guest: { guestId: string };
       };
-      expect(bodyA.session.partyGuests?.map((g) => g.guestId)).toEqual([
-        bodyA.guest.guestId,
-      ]);
+      expectNoSecrets(joinARes.body);
 
       const joinBRes = await app.inject({
         method: 'POST',
@@ -1020,35 +1102,41 @@ describe('Prompt 16: Shared Listening Sessions (Jam)', () => {
       });
       expect(joinBRes.statusCode).toBe(200);
       const bodyB = joinBRes.json() as {
-        session: JamSession;
+        session: PartyGuestSession;
         guest: { guestId: string };
       };
-      expect(bodyB.session.partyGuests?.map((g) => g.guestId)).toEqual([
-        bodyB.guest.guestId,
-      ]);
+      expectNoSecrets(joinBRes.body);
+      expect(joinBRes.body).not.toContain(bodyA.guest.guestId);
 
-      // Polling /state with A's guestId only shows A; without guestId shows []
+      // Polling /state with and without a guestId
       const stateARes = await app.inject({
         method: 'GET',
         url: `/api/v1/party/${jam.inviteCode}/state?guestId=${encodeURIComponent(bodyA.guest.guestId)}`,
       });
       expect(stateARes.statusCode).toBe(200);
+      expectNoSecrets(stateARes.body);
+      expect(stateARes.body).not.toContain(bodyB.guest.guestId);
       expect(
-        (stateARes.json() as { session: JamSession }).session.partyGuests?.map(
-          (g) => g.guestId,
-        ),
-      ).toEqual([bodyA.guest.guestId]);
+        (stateARes.json() as PartyGuestStateResponse).catalogTracks[0],
+      ).toEqual({
+        id: firstTrack.id,
+        albumId: firstTrack.albumId,
+        artistName: 'Sync Test',
+        albumTitle: 'SSE Album',
+        title: 'Teardown Beat',
+        durationMs: firstTrack.durationMs,
+        hasCover: Boolean(firstTrack.coverArtPath),
+      });
 
       const anonStateRes = await app.inject({
         method: 'GET',
         url: `/api/v1/party/${jam.inviteCode}/state`,
       });
       expect(anonStateRes.statusCode).toBe(200);
-      expect(
-        (anonStateRes.json() as { session: JamSession }).session.partyGuests,
-      ).toEqual([]);
+      expectNoSecrets(anonStateRes.body);
+      expect(anonStateRes.body).not.toContain('guest_');
 
-      // Guest action also keeps partyGuests filtered strictly to the acting guest
+      // Guest action answers with the same reduced view
       const actionARes = await app.inject({
         method: 'POST',
         url: `/api/v1/party/${jam.inviteCode}/action`,
@@ -1059,11 +1147,8 @@ describe('Prompt 16: Shared Listening Sessions (Jam)', () => {
         },
       });
       expect(actionARes.statusCode).toBe(200);
-      expect(
-        (actionARes.json() as { session: JamSession }).session.partyGuests?.map(
-          (g) => g.guestId,
-        ),
-      ).toEqual([bodyA.guest.guestId]);
+      expectNoSecrets(actionARes.body);
+      expect(actionARes.body).not.toContain(bodyB.guest.guestId);
 
       // Connect live SSE client and verify app.close() tears down promptly via preClose hook
       const sseClient = collectSseEvents(

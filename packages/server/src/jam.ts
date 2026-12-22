@@ -11,11 +11,12 @@ import {
   NotFoundError,
   type PartyGuestActionRequest,
   type PartyGuestEntry,
+  type PartyGuestSession,
   type PartyGuestStateResponse,
-  type PartyPermissions,
   type UpdatePartyPermissionsRequest,
 } from '@sonora/core';
 import type { SonoraRepositories } from '@sonora/db';
+import { toPartyGuestSession, toPartyGuestTrack } from './party-guest.js';
 
 export interface JamClientConnection {
   connectionId: string;
@@ -44,7 +45,6 @@ export class JamSessionManager {
     string,
     Map<string, JamClientConnection>
   >();
-  private readonly partyGuestAccessByCode = new Map<string, boolean>();
   private readonly terminalRevisionBySession = new Map<string, number>();
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -54,36 +54,8 @@ export class JamSessionManager {
     this.nowFn = options.nowFn ?? (() => Date.now());
   }
 
-  private recordPartyPermissions(
-    inviteCode: string,
-    permissions?: PartyPermissions | undefined,
-  ): void {
-    const normalized = inviteCode.trim().toUpperCase();
-    if (!normalized) return;
-    const allowed =
-      (permissions?.partyModeEnabled ?? true) &&
-      (permissions?.guestAccessEnabled ?? true);
-    this.partyGuestAccessByCode.set(normalized, allowed);
-  }
-
-  public isPartyGuestAccessAllowed(inviteCode: string): boolean {
-    const normalized = inviteCode.trim().toUpperCase();
-    if (!normalized) return false;
-    const cached = this.partyGuestAccessByCode.get(normalized);
-    if (cached !== undefined) {
-      return cached;
-    }
-    const session = this.repos.jams.getSessionByInviteCode(normalized, {
-      nowMs: this.nowFn(),
-    });
-    if (!session) {
-      return false;
-    }
-    const allowed =
-      (session.partyPermissions?.partyModeEnabled ?? true) &&
-      (session.partyPermissions?.guestAccessEnabled ?? true);
-    this.partyGuestAccessByCode.set(normalized, allowed);
-    return allowed;
+  public getPartyGuestLibraryIds(inviteCode: string): string[] | null {
+    return this.repos.jams.getPartyGuestLibraryIds(inviteCode, this.nowFn());
   }
 
   public startHeartbeat(): void {
@@ -142,7 +114,6 @@ export class JamSessionManager {
       ...input,
       nowMs: this.nowFn(),
     });
-    this.recordPartyPermissions(session.inviteCode, session.partyPermissions);
     return session;
   }
 
@@ -393,7 +364,6 @@ export class JamSessionManager {
       connectedUserIds: this.getConnectedUserIds(params.sessionId),
       nowMs: this.nowFn(),
     });
-    this.recordPartyPermissions(session.inviteCode, session.partyPermissions);
     this.broadcastToSession(params.sessionId, {
       type: 'jam:state',
       session,
@@ -426,23 +396,11 @@ export class JamSessionManager {
     return session;
   }
 
-  private sanitizeSessionForPartyGuest(
-    session: JamSession,
-    selfGuestId: string | null | undefined,
-  ): JamSession {
-    return {
-      ...session,
-      partyGuests: selfGuestId
-        ? (session.partyGuests ?? []).filter((g) => g.guestId === selfGuestId)
-        : [],
-    };
-  }
-
   public joinPartyGuest(params: {
     inviteCode: string;
     nickname: string;
     guestId?: string | undefined;
-  }): { session: JamSession; guest: PartyGuestEntry } {
+  }): { session: PartyGuestSession; guest: PartyGuestEntry } {
     const existing = this.repos.jams.getSessionByInviteCode(params.inviteCode, {
       nowMs: this.nowFn(),
     });
@@ -464,10 +422,7 @@ export class JamSessionManager {
     });
     return {
       ...result,
-      session: this.sanitizeSessionForPartyGuest(
-        result.session,
-        result.guest.guestId,
-      ),
+      session: toPartyGuestSession(result.session, result.guest.nickname),
     };
   }
 
@@ -491,9 +446,10 @@ export class JamSessionManager {
     });
     return {
       ...state,
-      session: this.sanitizeSessionForPartyGuest(
+      catalogTracks: state.catalogTracks.map(toPartyGuestTrack),
+      session: toPartyGuestSession(
         state.session,
-        state.guest?.guestId ?? null,
+        state.guest?.nickname ?? null,
       ),
     };
   }
@@ -502,7 +458,7 @@ export class JamSessionManager {
     inviteCode: string;
     request: PartyGuestActionRequest;
   }): {
-    session: JamSession;
+    session: PartyGuestSession;
     guest: PartyGuestEntry;
     remainingQuota: number;
     cooldownRemainingSec: number;
@@ -529,10 +485,7 @@ export class JamSessionManager {
 
     return {
       ...result,
-      session: this.sanitizeSessionForPartyGuest(
-        result.session,
-        result.guest.guestId,
-      ),
+      session: toPartyGuestSession(result.session, result.guest.nickname),
     };
   }
 
@@ -817,7 +770,6 @@ export class JamSessionManager {
   public shutdown(): void {
     this.stopHeartbeat();
     this.terminalRevisionBySession.clear();
-    this.partyGuestAccessByCode.clear();
     for (const [sessionId, conns] of this.connectionsBySession.entries()) {
       for (const conn of conns.values()) {
         conn.close();

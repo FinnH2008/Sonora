@@ -769,12 +769,58 @@ export type PartyGuestActionRequest = z.infer<
   typeof PartyGuestActionRequestSchema
 >;
 
+/**
+ * What a Party guest sees of a track. Guests have no account, so file paths,
+ * hashes and raw tags never leave the server through these schemas.
+ */
+export const PartyGuestTrackSchema = TrackSchema.pick({
+  id: true,
+  albumId: true,
+  artistName: true,
+  albumTitle: true,
+  title: true,
+  durationMs: true,
+}).extend({ hasCover: z.boolean() });
+export type PartyGuestTrack = z.infer<typeof PartyGuestTrackSchema>;
+
+export const PartyGuestSuggestionSchema = JamSuggestionSchema.pick({
+  id: true,
+  note: true,
+  status: true,
+  createdAt: true,
+  resolvedAt: true,
+}).extend({ track: PartyGuestTrackSchema });
+export type PartyGuestSuggestion = z.infer<typeof PartyGuestSuggestionSchema>;
+
+/** The session without members, invitations and other guests. */
+export const PartyGuestSessionSchema = JamSessionSchema.pick({
+  id: true,
+  name: true,
+  status: true,
+  currentTrackId: true,
+  currentIndex: true,
+  isPlaying: true,
+  basePositionMs: true,
+  anchorServerTimeMs: true,
+  currentPositionMs: true,
+  serverTimeMs: true,
+  playbackRate: true,
+  revision: true,
+  partyPermissions: true,
+}).extend({
+  currentTrack: PartyGuestTrackSchema.nullable(),
+  queueTracks: z.array(PartyGuestTrackSchema),
+  /** Only the wishes this guest has sent. */
+  suggestions: z.array(PartyGuestSuggestionSchema),
+});
+export type PartyGuestSession = z.infer<typeof PartyGuestSessionSchema>;
+
 export const PartyGuestStateResponseSchema = z.object({
-  session: JamSessionSchema,
+  session: PartyGuestSessionSchema,
   guest: PartyGuestEntrySchema.nullable(),
   remainingQuota: z.number().int().nonnegative(),
   cooldownRemainingSec: z.number().int().nonnegative(),
-  catalogTracks: z.array(TrackSchema),
+  catalogTracks: z.array(PartyGuestTrackSchema),
 });
 export type PartyGuestStateResponse = z.infer<
   typeof PartyGuestStateResponseSchema

@@ -1,5 +1,5 @@
 import './party.css';
-import type { JamSession, Track } from '@sonora/core';
+import type { Track } from '@sonora/core';
 import { AnimatePresence, motion } from 'motion/react';
 import { type ReactNode, type Ref, useEffect, useState } from 'react';
 import { PlayPauseIcon } from '../../components/MotionPrimitives.js';
@@ -14,7 +14,7 @@ import {
 
 /** Laufende Position zwischen den Meldungen des Servers. */
 export function usePartyClock(
-  session: JamSession | null,
+  session: Parameters<typeof livePositionMs>[0] | null,
   receivedAtMs: number,
 ): number {
   const [now, setNow] = useState(() => Date.now());
@@ -135,7 +135,7 @@ export function NowTitle({
   fallback,
   size = 'md',
 }: {
-  track: Track | null;
+  track: Pick<Track, 'id' | 'title' | 'artistName'> | null;
   fallback: string;
   size?: 'md' | 'lg';
 }) {

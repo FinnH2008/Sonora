@@ -769,10 +769,8 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(formatYearMonthShortDe('2026-03')).toBe('Mär 26');
   });
 
-  it('guards QR party guest exit button visibility and filters guest-owned suggestions accurately', async () => {
+  it('guards QR party guest exit button visibility', async () => {
     const { shouldShowGuestExitButton } = await import('../App.js');
-    const { filterGuestSubmittedSuggestions } =
-      await import('../features/party/party-model.js');
 
     expect(shouldShowGuestExitButton(null)).toBe(false);
     expect(shouldShowGuestExitButton(undefined)).toBe(false);
@@ -786,49 +784,6 @@ describe('@sonora/web api client, design system & playback engine', () => {
         updatedAt: '2026-01-01T00:00:00.000Z',
       }),
     ).toBe(true);
-
-    const track = makeFixtureTrack('t-wish', 'Nachtlicht');
-    const suggestions = [
-      {
-        id: 'sug-1',
-        sessionId: 'jam-1',
-        userId: 'guest-host',
-        username: 'Party-Gast',
-        trackId: track.id,
-        track,
-        note: '[Party-Gast Max] Bitte spielen!',
-        status: 'pending' as const,
-        createdAt: '2026-01-01T00:00:00.000Z',
-        resolvedAt: null,
-      },
-      {
-        id: 'sug-2',
-        sessionId: 'jam-1',
-        userId: 'guest-host',
-        username: 'Party-Gast',
-        trackId: track.id,
-        track,
-        note: 'Vorgeschlagen von Party-Gast max',
-        status: 'accepted' as const,
-        createdAt: '2026-01-01T00:01:00.000Z',
-        resolvedAt: '2026-01-01T00:02:00.000Z',
-      },
-      {
-        id: 'sug-3',
-        sessionId: 'jam-1',
-        userId: 'guest-host',
-        username: 'Party-Gast',
-        trackId: track.id,
-        track,
-        note: '[Party-Gast Maxi] Anderer Gast',
-        status: 'pending' as const,
-        createdAt: '2026-01-01T00:03:00.000Z',
-        resolvedAt: null,
-      },
-    ];
-
-    const filtered = filterGuestSubmittedSuggestions(suggestions, 'Max');
-    expect(filtered.map((s) => s.id)).toEqual(['sug-1', 'sug-2']);
   });
 
   it('extracts vibrant cover palettes with hue-separated secondary mesh and bounded LRU caching', async () => {

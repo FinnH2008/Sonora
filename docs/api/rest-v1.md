@@ -129,6 +129,7 @@ Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/
 - `GET /api/v1/party/:inviteCode/state`: Public QR-code guest state endpoint (`?guestId=&q=`) returning live Now Playing state, shared queue, remaining song quota, active cooldown seconds, and searchable catalog tracks.
 - `POST /api/v1/party/:inviteCode/action`: Public QR-code guest queue & transport actions (`add_track`, `play`, `pause`, `next`, `remove_queue_index`) enforcing `maxTracksPerGuest`, `cooldownSeconds`, `sessionTimeoutMinutes`, and guest transport flags.
 - `GET /api/v1/party/:inviteCode/cover/:id?size=128|256|512|original`: Public guest-scoped cover art endpoint verifying an active party session with `guestAccessEnabled === true`, per-IP rate limits, active enabled track/album lookup, and `fs.realpathSync` containment inside `COVER_CACHE_DIR`.
+- Party guest endpoints return `PartyGuestSession` and `PartyGuestTrack` (`id`, `title`, `artistName`, `albumTitle`, `albumId`, `durationMs`, `hasCover`), never the full `Track` or `JamSession`. Search, wishes, and covers are limited to the libraries the host may access.
 - `POST /api/v1/jams/:id/suggestions`: Session members suggest a catalog track (`{ trackId, note? }`) to the host.
 - `POST /api/v1/jams/:id/suggestions/:suggestionId/resolve`: Host accepts (`decision: 'accept'`, optionally `playNext: true`) or rejects (`decision: 'reject'`) a track suggestion.
 - `DELETE /api/v1/jams/:id`: Host closes the session, broadcasting `jam:closed` and terminating all open SSE connections.

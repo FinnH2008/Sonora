@@ -127,6 +127,39 @@ export function createJamRepositories(
     }
   }
 
+  /** The running party behind an invite code, if guests may enter it. */
+  function requireOpenParty(
+    inviteCode: string,
+    nowMs: number,
+  ): { row: JamSessionRow; permissions: PartyPermissions } {
+    const row = stmtCache
+      .prepare<[string], JamSessionRow>(
+        `SELECT
+           js.*,
+           u.username AS host_username
+         FROM jam_sessions js
+         INNER JOIN users u ON u.id = js.host_user_id
+         WHERE js.invite_code = ? AND js.status = 'active'`,
+      )
+      .get(inviteCode.trim().toUpperCase());
+    if (!row) {
+      throw new NotFoundError('Zu diesem Code läuft gerade keine Party.');
+    }
+    const permissions = parsePartyPermissions(row.party_permissions_json);
+    if (!permissions.partyModeEnabled || !permissions.guestAccessEnabled) {
+      throw new ForbiddenError('Diese Party ist für Gäste gerade geschlossen.');
+    }
+    assertPartySessionNotTimedOut(row, permissions, nowMs);
+    return { row, permissions };
+  }
+
+  /** Guests see exactly the libraries their host may see (null = all). */
+  function hostLibraryIds(row: JamSessionRow): string[] | null {
+    return users.getEffectiveAllowedLibraryIds(
+      users.getUserById(row.host_user_id),
+    );
+  }
+
   function generateJamInviteCode(): string {
     const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     const bytes = crypto.randomBytes(8);
@@ -671,20 +704,6 @@ export function createJamRepositories(
         .get(normalized);
       if (!row) return undefined;
       return hydrateJamSessionRow(row, options);
-    },
-
-    hasActiveSessionByInviteCode(inviteCode: string): boolean {
-      const normalized = inviteCode.trim().toUpperCase();
-      if (!normalized) return false;
-      const row = stmtCache
-        .prepare<[string], { ok: number }>(
-          `SELECT 1 AS ok
-           FROM jam_sessions
-           WHERE invite_code = ? AND status = 'active'
-           LIMIT 1`,
-        )
-        .get(normalized);
-      return Boolean(row);
     },
 
     getSessionSyncSnapshot(sessionId: string): {
@@ -1493,31 +1512,7 @@ export function createJamRepositories(
       nowMs?: number | undefined;
     }): { session: JamSession; guest: PartyGuestEntry } {
       const nowMs = params.nowMs ?? Date.now();
-      const normalizedCode = params.inviteCode.trim().toUpperCase();
-      const row = stmtCache
-        .prepare<[string], JamSessionRow>(
-          `SELECT
-             js.*,
-             u.username AS host_username
-           FROM jam_sessions js
-           INNER JOIN users u ON u.id = js.host_user_id
-           WHERE js.invite_code = ? AND js.status = 'active'`,
-        )
-        .get(normalizedCode);
-
-      if (!row) {
-        throw new NotFoundError(
-          'Keine aktive Party-Session mit diesem Code gefunden.',
-        );
-      }
-
-      const permissions = parsePartyPermissions(row.party_permissions_json);
-      if (!permissions.partyModeEnabled || !permissions.guestAccessEnabled) {
-        throw new ForbiddenError(
-          'Der Gast-Zugang für diese Party-Session wurde vom Admin deaktiviert.',
-        );
-      }
-      assertPartySessionNotTimedOut(row, permissions, nowMs);
+      const { row } = requireOpenParty(params.inviteCode, nowMs);
 
       const cleanNickname = params.nickname.trim().slice(0, 40);
       if (!cleanNickname) {
@@ -1568,6 +1563,14 @@ export function createJamRepositories(
       return { session, guest };
     },
 
+    /** Checks guest access and returns the libraries whose covers are visible. */
+    getPartyGuestLibraryIds(
+      inviteCode: string,
+      nowMs: number = Date.now(),
+    ): string[] | null {
+      return hostLibraryIds(requireOpenParty(inviteCode, nowMs).row);
+    },
+
     getPartyGuestState(params: {
       inviteCode: string;
       guestId?: string | undefined;
@@ -1582,31 +1585,7 @@ export function createJamRepositories(
       catalogTracks: Track[];
     } {
       const nowMs = params.nowMs ?? Date.now();
-      const normalizedCode = params.inviteCode.trim().toUpperCase();
-      const row = stmtCache
-        .prepare<[string], JamSessionRow>(
-          `SELECT
-             js.*,
-             u.username AS host_username
-           FROM jam_sessions js
-           INNER JOIN users u ON u.id = js.host_user_id
-           WHERE js.invite_code = ? AND js.status = 'active'`,
-        )
-        .get(normalizedCode);
-
-      if (!row) {
-        throw new NotFoundError(
-          'Keine aktive Party-Session mit diesem Code gefunden.',
-        );
-      }
-
-      const permissions = parsePartyPermissions(row.party_permissions_json);
-      if (!permissions.partyModeEnabled || !permissions.guestAccessEnabled) {
-        throw new ForbiddenError(
-          'Der Gast-Zugang für diese Party-Session wurde vom Admin deaktiviert.',
-        );
-      }
-      assertPartySessionNotTimedOut(row, permissions, nowMs);
+      const { row, permissions } = requireOpenParty(params.inviteCode, nowMs);
 
       const guests = parsePartyGuests(row.party_guests_json);
       const guest = params.guestId
@@ -1639,6 +1618,7 @@ export function createJamRepositories(
       const catalogTracks = catalog.listActiveTracks({
         q: q && q.length > 0 ? q : undefined,
         limit: 60,
+        allowedLibraryIds: hostLibraryIds(row),
       });
 
       return {
@@ -1662,31 +1642,7 @@ export function createJamRepositories(
       cooldownRemainingSec: number;
     } {
       const nowMs = params.nowMs ?? Date.now();
-      const normalizedCode = params.inviteCode.trim().toUpperCase();
-      const row = stmtCache
-        .prepare<[string], JamSessionRow>(
-          `SELECT
-             js.*,
-             u.username AS host_username
-           FROM jam_sessions js
-           INNER JOIN users u ON u.id = js.host_user_id
-           WHERE js.invite_code = ? AND js.status = 'active'`,
-        )
-        .get(normalizedCode);
-
-      if (!row) {
-        throw new NotFoundError(
-          'Keine aktive Party-Session mit diesem Code gefunden.',
-        );
-      }
-
-      const permissions = parsePartyPermissions(row.party_permissions_json);
-      if (!permissions.partyModeEnabled || !permissions.guestAccessEnabled) {
-        throw new ForbiddenError(
-          'Der Party-Modus für Gäste ist derzeit deaktiviert.',
-        );
-      }
-      assertPartySessionNotTimedOut(row, permissions, nowMs);
+      const { row, permissions } = requireOpenParty(params.inviteCode, nowMs);
 
       const guests = parsePartyGuests(row.party_guests_json);
       const guestIdx = guests.findIndex(
@@ -1728,7 +1684,11 @@ export function createJamRepositories(
         }
 
         const track = findTrackByIdOptional(req.trackId);
-        if (!track) {
+        const libraryIds = hostLibraryIds(row);
+        if (
+          !track ||
+          (libraryIds !== null && !libraryIds.includes(track.libraryId))
+        ) {
           throw new NotFoundError(`Track not found: ${req.trackId}`);
         }
 

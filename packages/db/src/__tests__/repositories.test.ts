@@ -1,3 +1,4 @@
+import { NotFoundError } from '@sonora/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   createDatabase,
@@ -1079,9 +1080,11 @@ describe('@sonora/db typed repositories', () => {
       isPlaying: true,
     });
     expect(
-      repos.jams.hasActiveSessionByInviteCode(jam.inviteCode.toLowerCase()),
-    ).toBe(true);
-    expect(repos.jams.hasActiveSessionByInviteCode('INVALID9')).toBe(false);
+      repos.jams.getPartyGuestLibraryIds(jam.inviteCode.toLowerCase()),
+    ).toBeNull();
+    expect(() => repos.jams.getPartyGuestLibraryIds('INVALID9')).toThrow(
+      NotFoundError,
+    );
     const snapshot = repos.jams.getSessionSyncSnapshot(jam.id);
     expect(snapshot?.id).toBe(jam.id);
     expect(snapshot?.currentTrackId).toBe(tr1.id);
