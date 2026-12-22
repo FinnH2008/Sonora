@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { sonoraApi } from '../../client.js';
 import { Cover } from '../../design-system/components.js';
 import { CountUp } from '../../studio/CountUp.js';
-import { CloseIcon, PlayIcon } from '../../studio/icons.js';
+import { CloseIcon, PlayIcon, ShareIcon } from '../../studio/icons.js';
 import { SPRING } from '../../studio/motion.js';
 import { trackCoverUrl } from '../playlists/playlist-helpers.js';
 import {
@@ -60,6 +60,7 @@ function Big({
 function buildPages(
   review: YearReview,
   onPlayTop: (() => void) | undefined,
+  onShare: () => void,
 ): StoryPage[] {
   const minutes = Math.max(1, Math.round(review.totalListenMs / 60_000));
   const pages: StoryPage[] = [
@@ -211,6 +212,19 @@ function buildPages(
             ) : null,
           )}
         </dl>
+        <motion.button
+          type="button"
+          data-story-control="true"
+          onClick={onShare}
+          initial={{ opacity: 0, scale: 0.6 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ ...SPRING.bouncy, delay: 0.9 }}
+          whileTap={{ scale: 0.94 }}
+          className="st-focus mx-auto flex h-12 cursor-pointer items-center gap-2 rounded-full bg-[#f4f4f2] px-6 text-[16px] font-semibold text-[#0b0b0d]"
+        >
+          <ShareIcon size={19} />
+          Teilen
+        </motion.button>
       </>
     ),
   });
@@ -221,10 +235,12 @@ function buildPages(
 export function YearStory({
   review,
   onPlayTop,
+  onShare,
   onClose,
 }: {
   review: YearReview;
   onPlayTop: () => void;
+  onShare: () => void;
   onClose: () => void;
 }) {
   const reduceMotion = useReducedMotion() ?? false;
@@ -234,7 +250,7 @@ export function YearStory({
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const pressedAtRef = useRef(0);
-  const pages = buildPages(review, onPlayTop);
+  const pages = buildPages(review, onPlayTop, onShare);
   const page = pages[Math.min(index, pages.length - 1)];
   const lastIndex = pages.length - 1;
 

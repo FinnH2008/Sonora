@@ -61,6 +61,7 @@ import { DeviceLook } from './looks/DeviceLook.js';
 import { RidgeLook } from './looks/RidgeLook.js';
 import { TurntableLook } from './looks/TurntableLook.js';
 import { LyricsPanel } from './LyricsPanel.js';
+import { ShareSheet, type ShareSubject } from '../share/ShareSheet.js';
 import { PlayerLookSheet } from './PlayerLookSheet.js';
 import { QueuePanel } from './QueuePanel.js';
 import {
@@ -82,6 +83,7 @@ import {
   QueueIcon,
   RemoteIcon,
   RepeatIcon,
+  ShareIcon,
   ShuffleIcon,
   SoundIcon,
   VolumeIcon,
@@ -343,6 +345,7 @@ export function FullscreenPlayer({
   const [stageViewMode, setStageViewMode] =
     useState<ArtworkStageViewMode>('cover');
   const [isLookOpen, setIsLookOpen] = useState(false);
+  const [shareSubject, setShareSubject] = useState<ShareSubject | null>(null);
   const remainingSec = Math.max(0, durationSec - positionSec);
 
   // Focus Trap, Escape Handling & Focus Restoration
@@ -936,6 +939,25 @@ export function FullscreenPlayer({
         <motion.button
           type="button"
           onClick={() => {
+            setShareSubject({
+              kind: 'track',
+              track: currentItem.track,
+              artist: currentItem.artistCredit ?? 'Unbekannter Künstler',
+              lineIndex: activeLyricIndex,
+            });
+          }}
+          aria-label="Lied teilen"
+          title="Lied teilen"
+          aria-haspopup="dialog"
+          whileTap={{ scale: 0.86, y: -3 }}
+          transition={SPRING.snappy}
+          className="st-focus flex h-11 w-11 cursor-pointer items-center justify-center rounded-full"
+        >
+          <ShareIcon size={22} />
+        </motion.button>
+        <motion.button
+          type="button"
+          onClick={() => {
             setIsLookOpen(true);
           }}
           aria-label="Aussehen des Players ändern"
@@ -960,6 +982,12 @@ export function FullscreenPlayer({
           event.stopPropagation();
         }}
       >
+        <ShareSheet
+          subject={shareSubject}
+          onClose={() => {
+            setShareSubject(null);
+          }}
+        />
         <PlayerLookSheet
           open={isLookOpen}
           look={brandTheme === 'sonora' ? stageViewMode : brandTheme}

@@ -270,3 +270,8 @@ export const TargetIcon = (p: IconProps) => (
     <path d="M12 2.800v3.700M12 17.500v3.700M2.800 12h3.700M17.500 12h3.700" />
   </StrokeIcon>
 );
+export const ShareIcon = (p: IconProps) => (
+  <StrokeIcon {...p}>
+    <path d="M12 14.500V3.500M8 7.200l4-3.900 4 3.900M7.500 11H6a1.500 1.500 0 0 0-1.500 1.500v6.500A1.500 1.500 0 0 0 6 20.500h12a1.500 1.500 0 0 0 1.500-1.500v-6.500A1.500 1.500 0 0 0 18 11h-1.500" />
+  </StrokeIcon>
+);

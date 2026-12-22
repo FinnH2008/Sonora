@@ -30,6 +30,7 @@ import {
   STATS_RANGE_LABELS,
 } from './stats-helpers.js';
 import { MonthBars, RankList } from './StatsParts.js';
+import { ShareSheet, type ShareSubject } from '../share/ShareSheet.js';
 import { YearStory } from './YearStory.js';
 
 const RANGES: readonly StatsRange[] = ['7d', '30d', '90d', '365d', 'all'];
@@ -41,6 +42,7 @@ export function StatsPage({ ui }: { ui: PlaylistUi }) {
   const currentYear = new Date().getFullYear();
   const [year, setYear] = useState(currentYear);
   const [storyOpen, setStoryOpen] = useState(false);
+  const [shareSubject, setShareSubject] = useState<ShareSubject | null>(null);
   const [saveOpen, setSaveOpen] = useState(false);
   const [actionTrack, setActionTrack] = useState<Track | null>(null);
   const statsQuery = useQuery({
@@ -300,11 +302,21 @@ export function StatsPage({ ui }: { ui: PlaylistUi }) {
         </>
       )}
 
+      <ShareSheet
+        subject={shareSubject}
+        onClose={() => {
+          setShareSubject(null);
+        }}
+      />
       <AnimatePresence>
         {storyOpen ? (
           <YearStory
             key="story"
             review={yearInReview}
+            onShare={() => {
+              setStoryOpen(false);
+              setShareSubject({ kind: 'year', review: yearInReview });
+            }}
             onPlayTop={() => {
               const top = yearInReview.topTrack;
               if (top) {
