@@ -57,6 +57,7 @@ import {
 } from './features/remote/UpnpCastContext.js';
 import { resolveAdaptiveDeviceTheme } from './features/remote/speaker-styles.js';
 import { PartyProvider, useParty } from './features/party/PartyContext.js';
+import { AlarmBanner } from './features/alarm/AlarmBanner.js';
 import { CastSheet } from './features/remote/CastSheet.js';
 import { PlayerProvider, usePlayer } from './player/PlayerContext.js';
 import { loadUiPrefs, saveUiPrefs } from './prefs.js';
@@ -89,6 +90,7 @@ const MORE_NAV_SECTIONS = new Set<StudioNavSection>([
   'radio',
   'jam',
   'upnp-remote',
+  'alarm',
   'account',
   'admin',
 ]);
@@ -139,6 +141,9 @@ function ViewFallback() {
   );
 }
 
+const AlarmView = lazy(async () => ({
+  default: (await import('./features/alarm/AlarmView.js')).AlarmView,
+}));
 const GalaxyView = lazy(async () => ({
   default: (await import('./features/galaxy/GalaxyView.js')).GalaxyView,
 }));
@@ -158,6 +163,7 @@ export type StudioNavSection =
   | 'playlists'
   | 'jam'
   | 'upnp-remote'
+  | 'alarm'
   | 'favorites'
   | 'history'
   | 'account'
@@ -245,6 +251,11 @@ const SECTION_META: Record<
     category: 'Mehr',
     label: 'Fernbedienung',
     subtitle: 'Lautsprecher und Receiver im Heimnetz steuern',
+  },
+  alarm: {
+    category: 'Mehr',
+    label: 'Wecker',
+    subtitle: 'Mit Musik aus dem Lautsprecher aufwachen',
   },
   account: {
     category: 'Konto',
@@ -1572,6 +1583,8 @@ function StudioShellFrame({
                   />
                 ) : activeNav === 'upnp-remote' ? (
                   <RemoteView isAdmin={isAdmin} />
+                ) : activeNav === 'alarm' ? (
+                  <AlarmView isAdmin={isAdmin} playlists={playlists} />
                 ) : activeNav === 'jam' ? (
                   <PartyView currentUser={user} />
                 ) : activeNav === 'favorites' ? (
@@ -1731,6 +1744,8 @@ function StudioShellFrame({
           setShortcutsHelpOpen(false);
         }}
       />
+
+      <AlarmBanner isHidden={activeNav === 'alarm'} />
 
       <CastSheet
         isAdmin={isAdmin}

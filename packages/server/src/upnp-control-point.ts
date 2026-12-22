@@ -109,6 +109,8 @@ export interface UpnpControlPoint {
     locationUrl: string,
     serverHeader?: string,
   ): Promise<UpnpRendererDevice | null>;
+  /** Adresse der Gerätebeschreibung, damit ein Gerät später wieder auffindbar ist. */
+  getRendererLocation(rendererId: string): string | null;
   getStatus(rendererId: string): Promise<UpnpRendererStatus>;
   castMedia(
     rendererId: string,
@@ -1246,6 +1248,10 @@ export function createUpnpControlPoint(
     },
 
     registerRendererByLocation,
+
+    getRendererLocation(rendererId) {
+      return renderers.get(rendererId)?.locationUrl ?? null;
+    },
 
     getStatus,
 

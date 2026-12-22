@@ -34,7 +34,9 @@ import type {
   CustomAudioPreset,
   DecadeRadioResponse,
   DiscoveryHubsResponse,
+  AlarmsResponse,
   GalaxyResponse,
+  SaveAlarmRequest,
   DlnaStatusResponse,
   EnrichmentStatusResponse,
   Favorite,
@@ -1367,6 +1369,45 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
         method: 'POST',
         body: JSON.stringify(options ?? { missingCoversOnly: true }),
       });
+    },
+
+    listAlarms(): Promise<AlarmsResponse> {
+      return requestJson<AlarmsResponse>('/api/v1/alarms');
+    },
+
+    /** Ohne `id` entsteht ein neuer Wecker. Antwort ist immer die ganze Liste. */
+    saveAlarm(
+      id: string | null,
+      alarm: SaveAlarmRequest,
+    ): Promise<AlarmsResponse> {
+      return requestJson<AlarmsResponse>(
+        id ? `/api/v1/alarms/${encodeURIComponent(id)}` : '/api/v1/alarms',
+        { method: id ? 'PUT' : 'POST', body: JSON.stringify(alarm) },
+      );
+    },
+
+    toggleAlarm(id: string, isEnabled: boolean): Promise<AlarmsResponse> {
+      return requestJson<AlarmsResponse>(
+        `/api/v1/alarms/${encodeURIComponent(id)}`,
+        { method: 'PATCH', body: JSON.stringify({ isEnabled }) },
+      );
+    },
+
+    deleteAlarm(id: string): Promise<AlarmsResponse> {
+      return requestJson<AlarmsResponse>(
+        `/api/v1/alarms/${encodeURIComponent(id)}`,
+        { method: 'DELETE' },
+      );
+    },
+
+    controlAlarm(
+      id: string,
+      action: 'test' | 'snooze' | 'stop',
+    ): Promise<AlarmsResponse> {
+      return requestJson<AlarmsResponse>(
+        `/api/v1/alarms/${encodeURIComponent(id)}/${action}`,
+        { method: 'POST' },
+      );
     },
 
     getGalaxy(libraryId?: string): Promise<GalaxyResponse> {

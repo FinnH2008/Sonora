@@ -125,6 +125,7 @@ describe('Studio-Rahmen', () => {
         'radio',
         'jam',
         'upnp-remote',
+        'alarm',
         'history',
         'account',
       ]),

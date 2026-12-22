@@ -279,3 +279,8 @@ export const MicIcon = (p: IconProps) => (
     <path d="M12 3.500a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0v-5a3 3 0 0 1 3-3zM5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21" />
   </StrokeIcon>
 );
+export const SunriseIcon = (p: IconProps) => (
+  <StrokeIcon {...p}>
+    <path d="M3 18h18M7 18a5 5 0 0 1 10 0M12 5v4M4.500 10.500l2 2M19.500 10.500l-2 2" />
+  </StrokeIcon>
+);

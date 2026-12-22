@@ -2733,6 +2733,139 @@ export function buildOpenApiV1Spec(
           },
         },
       },
+      '/api/v1/alarms': {
+        get: {
+          operationId: 'listAlarms',
+          summary:
+            'List the music alarms of the caller, including what a ringing alarm is doing',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          responses: {
+            '200': { description: 'All alarms of the caller' },
+          },
+        },
+        post: {
+          operationId: 'createAlarm',
+          summary:
+            'Create a music alarm that starts on a LAN speaker and slowly gets louder',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          responses: {
+            '201': { description: 'All alarms of the caller' },
+            '400': { description: 'Invalid alarm or speaker not reachable' },
+          },
+        },
+      },
+      '/api/v1/alarms/{id}': {
+        put: {
+          operationId: 'updateAlarm',
+          summary: 'Replace the settings of an alarm',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'All alarms of the caller' },
+            '400': { description: 'Invalid alarm or speaker not reachable' },
+            '404': { description: 'Alarm not found' },
+          },
+        },
+        patch: {
+          operationId: 'toggleAlarm',
+          summary: 'Turn an alarm on or off',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'All alarms of the caller' },
+            '404': { description: 'Alarm not found' },
+          },
+        },
+        delete: {
+          operationId: 'deleteAlarm',
+          summary: 'Delete an alarm; a ringing one stops first',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'All alarms of the caller' },
+            '404': { description: 'Alarm not found' },
+          },
+        },
+      },
+      '/api/v1/alarms/{id}/test': {
+        post: {
+          operationId: 'testAlarm',
+          summary: 'Ring now and reach full volume within 20 seconds',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'All alarms of the caller' },
+            '400': { description: 'Invalid alarm or speaker not reachable' },
+            '404': { description: 'Alarm not found' },
+          },
+        },
+      },
+      '/api/v1/alarms/{id}/snooze': {
+        post: {
+          operationId: 'snoozeAlarm',
+          summary: 'Silence a ringing alarm for nine minutes',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'All alarms of the caller' },
+            '404': { description: 'Alarm not found or not ringing' },
+          },
+        },
+      },
+      '/api/v1/alarms/{id}/stop': {
+        post: {
+          operationId: 'stopAlarm',
+          summary: 'Stop a ringing alarm and restore the speaker volume',
+          security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': { description: 'All alarms of the caller' },
+            '404': { description: 'Alarm not found or not ringing' },
+          },
+        },
+      },
       '/api/v1/upnp/renderers': {
         get: {
           operationId: 'listUpnpRenderers',

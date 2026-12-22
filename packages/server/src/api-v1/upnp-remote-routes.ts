@@ -7,6 +7,7 @@ import {
   UpnpRegisterRendererRequestSchema,
   type UpnpRendererDevice,
   type UpnpRendererProfile,
+  type User,
   ValidationError,
 } from '@sonora/core';
 import { detectLanIpv4ForPeer } from '../dlna.js';
@@ -223,6 +224,28 @@ function buildTrackCastPayload(
   };
 }
 
+/** Macht aus Titeln eine Warteschlange, die der Lautsprecher abspielen kann. */
+export async function buildRendererQueue(
+  ctx: ApiV1RouteContext,
+  user: User,
+  renderer: UpnpRendererDevice | undefined,
+  trackIds: readonly string[],
+  autoPlay: boolean,
+): Promise<UpnpCastMediaPayload[]> {
+  const baseUrl = await resolveCastBaseUrl(ctx, user.id, renderer);
+  const allowedLibraryIds = resolveAllowedLibraries(ctx.repos, user);
+  return trackIds.map((trackId) =>
+    buildTrackCastPayload(
+      ctx.repos,
+      baseUrl,
+      trackId,
+      allowedLibraryIds,
+      autoPlay,
+      renderer?.profile,
+    ),
+  );
+}
+
 export function registerUpnpRemoteRoutes(ctx: ApiV1RouteContext): void {
   const {
     app,
@@ -379,26 +402,17 @@ export function registerUpnpRemoteRoutes(ctx: ApiV1RouteContext): void {
       const targetRenderer = upnpControlPoint
         .listRenderers()
         .renderers.find((r) => r.id === request.params.id);
-      const baseUrl = await resolveCastBaseUrl(
-        ctx,
-        authCtx.user.id,
-        targetRenderer,
-      );
-      const allowedLibraryIds = resolveAllowedLibraries(repos, authCtx.user);
       const startIndex = Math.min(
         parsed.data.startIndex,
         parsed.data.trackIds.length - 1,
       );
       const orderedTrackIds = parsed.data.trackIds.slice(startIndex);
-      const payloads = orderedTrackIds.map((trackId) =>
-        buildTrackCastPayload(
-          repos,
-          baseUrl,
-          trackId,
-          allowedLibraryIds,
-          parsed.data.autoPlay,
-          targetRenderer?.profile,
-        ),
+      const payloads = await buildRendererQueue(
+        ctx,
+        authCtx.user,
+        targetRenderer,
+        orderedTrackIds,
+        parsed.data.autoPlay,
       );
 
       const result = await upnpControlPoint.castQueue(
