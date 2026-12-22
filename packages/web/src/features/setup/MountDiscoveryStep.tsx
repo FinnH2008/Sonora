@@ -1,15 +1,24 @@
 import type { FsMountRoot, Library } from '@sonora/core';
+import { motion } from 'motion/react';
 import { type FormEvent, useEffect, useState } from 'react';
 import type { AdminBrowseFsResponseDto } from '../../client.js';
 import {
   CheckIcon,
-  ChevronLeftIcon,
   ChevronRightIcon,
   ChevronUpIcon,
   FolderIcon,
   RefreshIcon,
 } from '../../components/StudioIcons.js';
-import { Button, Input, Tabs } from '../../design-system/components.js';
+import {
+  Button,
+  FormAlert,
+  IconButton,
+  Input,
+  Tabs,
+} from '../../design-system/components.js';
+import { FilterChips } from '../../studio/CatalogToolbar.js';
+import { SPRING } from '../../studio/motion.js';
+import { RisingItem, StepFooter } from './SetupParts.js';
 
 export interface MountDiscoveryStepProps {
   fsRoots: FsMountRoot[];
@@ -75,12 +84,15 @@ export function MountDiscoveryStep({
   const readableRoots = fsRoots.filter((r) => r.readable);
   const activeRootId = browseData?.rootId ?? selectedRootId;
 
-  function pickDirectoryAsTarget(fullPath: string, fallbackLabel: string) {
-    onChangeLibPath(fullPath);
-    if (!newLibName.trim()) {
-      onChangeLibName(fallbackLabel);
-    }
-  }
+  // Ordner, die oben schon als verbunden stehen, nicht doppelt zeigen.
+  const listedIds = new Set(
+    mode === 'volumes'
+      ? fsRoots.map((root) => root.alreadyRegisteredLibraryId)
+      : [],
+  );
+  const unlistedLibraries = libraries.filter(
+    (library) => !listedIds.has(library.id),
+  );
 
   async function handleManualSubmit(e: FormEvent) {
     setIsAddingManual(true);
@@ -91,358 +103,323 @@ export function MountDiscoveryStep({
     }
   }
 
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Tabs
-          ariaLabel="Einbindungsmodus wählen"
-          activeId={mode}
-          onChange={(id) => {
-            setUserToggledMode(true);
-            setMode(id as DiscoveryMode);
-          }}
-          items={[
-            {
-              id: 'volumes',
-              label: 'Gefundene Ordner',
-              badge: fsRoots.length > 0 ? String(fsRoots.length) : undefined,
-            },
-            { id: 'browse', label: 'Anderer Ordner' },
-          ]}
-        />
+  const browsedLabel =
+    browseData?.relativePath.split('/').pop() ||
+    (fsRoots.find((root) => root.id === browseData?.rootId)?.label ?? 'Musik');
 
-        <Button
-          variant="ghost"
+  function openBrowser(rootId?: string) {
+    setUserToggledMode(true);
+    setMode('browse');
+    if (rootId !== undefined) void onReloadBrowser('', rootId);
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-end justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          {' '}
+          <Tabs
+            ariaLabel="Ordner wählen"
+            activeId={mode}
+            onChange={(id) => {
+              setUserToggledMode(true);
+              setMode(id === 'browse' ? 'browse' : 'volumes');
+            }}
+            items={[
+              {
+                id: 'volumes',
+                label: 'Gefunden',
+                badge: fsRoots.length > 0 ? String(fsRoots.length) : undefined,
+              },
+              { id: 'browse', label: 'Selbst suchen' },
+            ]}
+          />
+        </div>
+        <IconButton
+          label="Ordner neu prüfen"
           onClick={() => {
             void onReloadBrowser(browseData?.relativePath ?? '', activeRootId);
           }}
-          ariaLabel="Ordner neu prüfen"
         >
-          <RefreshIcon className="w-3.5 h-3.5 mr-1.5" />
-          Neu prüfen
-        </Button>
+          <RefreshIcon
+            className={`h-5 w-5 ${isBrowsing ? 'animate-spin motion-reduce:animate-none' : ''}`}
+          />
+        </IconButton>
       </div>
 
       {mode === 'volumes' ? (
-        <div className="space-y-3">
-          {fsRoots.length === 0 ? (
-            <div className="rounded-2xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] p-4 text-xs space-y-2">
-              <p className="font-semibold sn-text-primary">
-                Keine Ordner gefunden
-              </p>
-              <p className="sn-text-secondary leading-relaxed">
-                Wechsle auf „Anderer Ordner“, um ein Unterverzeichnis zu wählen
-                oder prüfe dein Docker Volume-Mapping (z. B.{' '}
-                <code>-v /pfad/musik:/music:ro</code>).
-              </p>
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setUserToggledMode(true);
-                  setMode('browse');
-                }}
-              >
-                Anderen Ordner wählen
-              </Button>
-            </div>
-          ) : (
-            <ul className="max-h-[46dvh] space-y-2.5 overflow-y-auto">
-              {sortRootsByMusic(fsRoots).map((root) => {
-                const sourceLabel =
-                  root.source === 'media_root'
-                    ? 'Hauptordner'
-                    : root.source === 'extra_media_root'
-                      ? 'Zusätzlicher Ordner'
-                      : 'Laufwerk';
-                const isConnected = Boolean(root.alreadyRegisteredLibraryId);
-                const isConnecting = connectingRootPath === root.path;
-
-                return (
-                  <li
-                    key={`${root.id}:${root.path}`}
-                    className="space-y-2 rounded-[20px] bg-[var(--st-fill)] p-4 text-xs"
-                  >
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                          <span className="min-w-0 truncate text-[15px] font-semibold">
-                            {root.label}
-                          </span>
-                          <span className="sn-chip text-[10px]">
-                            {sourceLabel}
-                          </span>
-                          {isConnected ? (
-                            <span className="sn-chip sn-chip--accent text-[10px] inline-flex items-center gap-1">
-                              <CheckIcon className="w-3 h-3" />
-                              Verbunden
-                            </span>
-                          ) : null}
-                        </div>
-                        <p className="st-tabular mt-1 break-all text-[13px] text-[var(--st-text-2)]">
-                          {root.path}
-                          {root.readable
-                            ? ` (${String(root.audioFileCount)} Audiodateien)`
-                            : ''}
-                        </p>
-                      </div>
-
-                      {root.exists && root.readable ? (
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          <Button
-                            variant="ghost"
-                            onClick={() => {
-                              setUserToggledMode(true);
-                              setMode('browse');
-                              void onReloadBrowser('', root.id);
-                            }}
-                          >
-                            Durchsuchen
-                          </Button>
-                          {!isConnected ? (
-                            <Button
-                              variant="primary"
-                              disabled={isConnecting}
-                              onClick={() => {
-                                void onConnectCandidateMount(root);
-                              }}
-                            >
-                              {isConnecting ? 'Verbinde…' : 'Verbinden'}
-                            </Button>
-                          ) : null}
-                        </div>
-                      ) : null}
-                    </div>
-
-                    {!root.exists ? (
-                      <p className="sn-text-danger text-[11px]">
-                        Ordner nicht gefunden — prüfe das Docker Volume-Mapping
-                        (z. B. <code>-v /pfad/musik:/music:ro</code>).
-                      </p>
-                    ) : !root.readable ? (
-                      <p className="sn-text-danger text-[11px]">
-                        Zugriff verweigert ({root.errorCode ?? 'EACCES'}) —
-                        prüfe <code>PUID</code>/<code>PGID</code> und
-                        Leserechte.
-                      </p>
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {readableRoots.length > 1 ? (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] sn-text-muted mr-1">Laufwerk:</span>
-              {readableRoots.map((root) => {
-                const isSelected = activeRootId === root.id;
-                return (
-                  <button
-                    key={root.id}
-                    type="button"
-                    aria-pressed={isSelected}
-                    onClick={() => {
-                      void onReloadBrowser('', root.id);
+        fsRoots.length === 0 ? (
+          <div className="space-y-3 rounded-[20px] bg-[var(--st-fill)] p-5">
+            <p className="text-[17px] font-semibold">
+              {isBrowsing ? 'Suche nach Musik…' : 'Kein Ordner gefunden'}
+            </p>
+            {isBrowsing ? null : (
+              <>
+                <p className="text-[15px] leading-relaxed text-[var(--st-text-2)]">
+                  Läuft der Server in Docker, muss dein Musikordner eingebunden
+                  sein, zum Beispiel mit{' '}
+                  <code className="break-all">-v /pfad/musik:/music:ro</code>.
+                </p>
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    openBrowser();
+                  }}
+                >
+                  Selbst suchen
+                </Button>
+              </>
+            )}
+          </div>
+        ) : (
+          <ul className="space-y-2.5">
+            {sortRootsByMusic(fsRoots).map((root, index) => (
+              <li key={`${root.id}:${root.path}`}>
+                <RisingItem index={index}>
+                  <RootCard
+                    root={root}
+                    isConnecting={connectingRootPath === root.path}
+                    onBrowse={() => {
+                      openBrowser(root.id);
                     }}
-                    className={`sn-filter-pill text-xs ${
-                      isSelected ? 'sn-filter-pill--active' : ''
-                    }`}
-                  >
-                    {root.label}
-                  </button>
-                );
-              })}
-            </div>
+                    onConnect={() => {
+                      void onConnectCandidateMount(root);
+                    }}
+                  />
+                </RisingItem>
+              </li>
+            ))}
+          </ul>
+        )
+      ) : (
+        <div className="space-y-5">
+          {readableRoots.length > 1 ? (
+            <FilterChips
+              label="Laufwerk"
+              options={readableRoots.map((root) => ({
+                id: root.id,
+                label: root.label,
+              }))}
+              value={activeRootId ?? ''}
+              onChange={(rootId) => {
+                void onReloadBrowser('', rootId);
+              }}
+            />
           ) : null}
 
-          <div className="rounded-2xl bg-[var(--sn-bg-elevated)] border border-[var(--sn-border-subtle)] p-3.5 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--sn-border-subtle)]">
-              <p className="truncate text-xs font-semibold sn-text-primary sn-tabular flex items-center gap-1.5">
-                <FolderIcon className="w-3.5 h-3.5 text-brand shrink-0" />
-                <span className="truncate">
-                  {browseData?.currentPath ?? 'Verzeichnis wird geladen…'}
-                </span>
-              </p>
-              <div className="flex items-center gap-1.5">
-                {browseData?.parentRelativePath !== null &&
-                browseData?.parentRelativePath !== undefined ? (
-                  <Button
-                    variant="ghost"
-                    onClick={() => {
-                      void onReloadBrowser(
-                        browseData.parentRelativePath ?? '',
-                        browseData.rootId ?? selectedRootId,
-                      );
-                    }}
-                  >
-                    <ChevronUpIcon className="w-3.5 h-3.5 mr-1" />
-                    Höher
-                  </Button>
-                ) : null}
-                {browseData ? (
-                  <Button
-                    variant="secondary"
-                    onClick={() => {
-                      const leaf = browseData.relativePath
-                        ? (browseData.relativePath.split('/').pop() ??
-                          'Musikarchiv')
-                        : (fsRoots.find((r) => r.id === browseData.rootId)
-                            ?.label ?? 'Hauptmediathek');
-                      onChangeLibPath(browseData.currentPath);
-                      onChangeLibName(leaf);
-                    }}
-                  >
-                    Diesen Ordner wählen
-                  </Button>
-                ) : null}
-              </div>
+          <div className="overflow-hidden rounded-[20px] bg-[var(--st-fill)]">
+            <div className="flex items-center gap-2 border-b border-[var(--st-hairline)] py-2 pl-4 pr-2">
+              <FolderIcon className="h-5 w-5 shrink-0 text-[var(--st-accent)]" />
+              <span className="min-w-0 flex-1 break-all py-1.5 text-[15px] font-semibold">
+                {browseData?.currentPath ?? 'Lade Ordner…'}
+              </span>
+              {typeof browseData?.parentRelativePath === 'string' ? (
+                <IconButton
+                  label="Eine Ebene höher"
+                  onClick={() => {
+                    void onReloadBrowser(
+                      browseData.parentRelativePath ?? '',
+                      browseData.rootId ?? selectedRootId,
+                    );
+                  }}
+                >
+                  <ChevronUpIcon className="h-5 w-5" />
+                </IconButton>
+              ) : null}
             </div>
-
-            {isBrowsing ? (
-              <p className="sn-text-muted py-3 text-xs">
-                Durchsuche Musikverzeichnis…
-              </p>
-            ) : browseData && browseData.directories.length > 0 ? (
-              <ul className="max-h-36 divide-y divide-[var(--sn-border-subtle)] overflow-y-auto">
-                {browseData.directories.map((dir) => (
-                  <li
-                    key={dir.relativePath}
-                    className="flex items-center justify-between gap-3 py-2 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate font-semibold sn-text-primary">
-                        {dir.name}
-                      </p>
-                      <p className="sn-text-muted sn-tabular text-[11px]">
-                        {String(dir.audioFileCount)} Audiodateien
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <Button
-                        variant="ghost"
-                        onClick={() => {
-                          void onReloadBrowser(
-                            dir.relativePath,
-                            browseData.rootId ?? selectedRootId,
-                          );
-                        }}
-                      >
-                        Öffnen
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        onClick={() => {
-                          pickDirectoryAsTarget(dir.fullPath, dir.name);
-                          onChangeLibName(dir.name);
-                        }}
-                      >
-                        Auswählen
-                      </Button>
-                    </div>
+            {browseData && browseData.directories.length > 0 ? (
+              <ul className="max-h-[240px] overflow-y-auto">
+                {browseData.directories.map((directory) => (
+                  <li key={directory.relativePath}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void onReloadBrowser(
+                          directory.relativePath,
+                          browseData.rootId ?? selectedRootId,
+                        );
+                      }}
+                      className="st-focus flex min-h-12 w-full cursor-pointer items-center gap-3 px-4 py-2 text-left transition-colors hover:bg-[var(--st-fill)]"
+                    >
+                      <span className="min-w-0 flex-1 break-words text-[16px]">
+                        {directory.name}
+                      </span>
+                      <span className="st-tabular shrink-0 text-[13px] text-[var(--st-text-2)]">
+                        {describeAudioFiles(directory.audioFileCount)}
+                      </span>
+                      <ChevronRightIcon className="h-4 w-4 shrink-0 text-[var(--st-text-3)]" />
+                    </button>
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="py-1.5 text-xs sn-text-muted">
-                Keine Unterordner ({String(browseData?.audioFileCount ?? 0)}{' '}
-                direkte Audiodateien).
+              <p className="px-4 py-3.5 text-[15px] text-[var(--st-text-2)]">
+                {isBrowsing
+                  ? 'Lade Ordner…'
+                  : `Keine Unterordner, ${describeAudioFiles(browseData?.audioFileCount ?? 0)} direkt hier.`}
               </p>
             )}
+            {browseData ? (
+              <div className="border-t border-[var(--st-hairline)] p-3">
+                <Button
+                  variant="secondary"
+                  fullWidth
+                  onClick={() => {
+                    onChangeLibPath(browseData.currentPath);
+                    onChangeLibName(browsedLabel);
+                  }}
+                >
+                  Diesen Ordner nehmen
+                </Button>
+              </div>
+            ) : null}
           </div>
 
           <form
-            onSubmit={handleManualSubmit}
-            className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end"
+            onSubmit={(event) => {
+              void handleManualSubmit(event);
+            }}
+            className="space-y-4"
             noValidate
           >
-            <div className="sm:col-span-5">
-              <Input
-                label="Name der Mediathek"
-                placeholder="Lossless Archiv"
-                value={newLibName}
-                onChange={(e) => {
-                  onChangeLibName(e.target.value);
-                }}
-              />
-            </div>
-            <div className="sm:col-span-7">
-              <Input
-                label="Ordnerpfad"
-                placeholder={browseData?.mediaRoot ?? '/music'}
-                value={newLibPath}
-                onChange={(e) => {
-                  onChangeLibPath(e.target.value);
-                }}
-              />
-            </div>
-            <div className="sm:col-span-12 flex justify-end">
-              <Button
-                type="submit"
-                variant="primary"
-                disabled={isAddingManual}
-                className="w-full sm:w-auto"
-              >
-                {isAddingManual ? 'Verbinde…' : 'Mediathek verbinden'}
-              </Button>
-            </div>
+            <Input
+              label="Ordnerpfad"
+              autoCapitalize="none"
+              placeholder={browseData?.mediaRoot ?? '/music'}
+              value={newLibPath}
+              onChange={(event) => {
+                onChangeLibPath(event.target.value);
+              }}
+            />
+            <Input
+              label="Name in der Mediathek"
+              placeholder="Meine Musik"
+              value={newLibName}
+              onChange={(event) => {
+                onChangeLibName(event.target.value);
+              }}
+            />
+            <Button type="submit" fullWidth disabled={isAddingManual}>
+              {isAddingManual ? 'Verbinde…' : 'Ordner verbinden'}
+            </Button>
           </form>
         </div>
       )}
 
-      {libraries.length > 0 ? (
-        <div className="space-y-1.5">
-          <p className="text-[11px] font-semibold sn-text-muted">
-            Verbundene Mediatheken ({String(libraries.length)})
-          </p>
-          <ul className="divide-y divide-[var(--sn-border-subtle)] rounded-xl border border-[var(--sn-border-subtle)] bg-[var(--sn-bg-elevated)] text-xs max-h-28 overflow-y-auto">
-            {libraries.map((lib) => (
+      {unlistedLibraries.length > 0 ? (
+        <section aria-label="Verbundene Ordner" className="space-y-2">
+          <h2 className="text-[13px] text-[var(--st-text-2)]">Verbunden</h2>
+          <ul className="space-y-2">
+            {unlistedLibraries.map((library) => (
               <li
-                key={lib.id}
-                className="flex items-center justify-between px-3.5 py-2 gap-2"
+                key={library.id}
+                className="flex items-start gap-3 rounded-[16px] bg-[var(--st-fill)] px-4 py-3"
               >
-                <span className="font-semibold sn-text-primary flex items-center gap-1.5 truncate">
-                  <CheckIcon className="w-3.5 h-3.5 text-[var(--sn-success)] shrink-0" />
-                  <span className="truncate">{lib.name}</span>
-                </span>
-                <span className="sn-text-muted truncate sn-tabular">
-                  {lib.rootPath}
+                <CheckIcon className="mt-0.5 h-5 w-5 shrink-0 text-[var(--sn-success)]" />
+                <span className="min-w-0">
+                  <span className="block break-words text-[16px] font-semibold">
+                    {library.name}
+                  </span>
+                  <span className="block break-all text-[13px] text-[var(--st-text-2)]">
+                    {library.rootPath}
+                  </span>
                 </span>
               </li>
             ))}
           </ul>
+        </section>
+      ) : null}
+
+      {stepError ? <FormAlert tone="danger" message={stepError} /> : null}
+
+      <StepFooter onBack={onBack}>
+        <Button
+          variant={libraries.length > 0 ? 'primary' : 'ghost'}
+          onClick={onContinue}
+        >
+          {libraries.length > 0 ? 'Weiter' : 'Später verbinden'}
+          <ChevronRightIcon className="h-4 w-4 shrink-0" />
+        </Button>
+      </StepFooter>
+    </div>
+  );
+}
+
+function describeAudioFiles(count: number): string {
+  if (count === 0) return 'keine Musik';
+  return count === 1 ? '1 Titel' : `${count.toLocaleString('de-DE')} Titel`;
+}
+
+function RootCard({
+  root,
+  isConnecting,
+  onBrowse,
+  onConnect,
+}: {
+  root: FsMountRoot;
+  isConnecting: boolean;
+  onBrowse: () => void;
+  onConnect: () => void;
+}) {
+  const isConnected = Boolean(root.alreadyRegisteredLibraryId);
+  const usable = root.exists && root.readable;
+  return (
+    <div className="rounded-[20px] bg-[var(--st-fill)] p-4">
+      <div className="flex items-start gap-3.5">
+        <span
+          aria-hidden="true"
+          className={`grid h-11 w-11 shrink-0 place-items-center rounded-full transition-colors duration-300 ${
+            isConnected
+              ? 'bg-[var(--st-accent)] text-[var(--sn-accent-contrast)]'
+              : 'bg-[var(--st-fill)] text-[var(--st-text-2)]'
+          }`}
+        >
+          <motion.span
+            key={isConnected ? 'connected' : 'open'}
+            initial={{ scale: 0.4, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            transition={SPRING.bouncy}
+          >
+            {isConnected ? (
+              <CheckIcon className="h-5 w-5" />
+            ) : (
+              <FolderIcon className="h-5 w-5" />
+            )}
+          </motion.span>
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="break-words text-[17px] font-semibold">{root.label}</p>
+          <p className="break-all text-[14px] text-[var(--st-text-2)]">
+            {root.path}
+          </p>
+          {usable ? (
+            <p className="st-tabular mt-0.5 text-[14px] text-[var(--st-text-2)]">
+              {describeAudioFiles(root.audioFileCount)}
+              {isConnected ? ', verbunden' : ''}
+            </p>
+          ) : (
+            <p className="mt-1.5 text-[14px] text-[var(--sn-danger)]">
+              {root.exists
+                ? 'Der Server darf diesen Ordner nicht lesen. Prüfe die Rechte (PUID und PGID).'
+                : 'Diesen Ordner gibt es nicht. Prüfe, ob er in Docker eingebunden ist.'}
+            </p>
+          )}
+        </div>
+      </div>
+      {usable && !isConnected ? (
+        <div className="mt-3.5 flex gap-2">
+          <Button
+            variant={root.audioFileCount > 0 ? 'primary' : 'secondary'}
+            disabled={isConnecting}
+            onClick={onConnect}
+          >
+            {isConnecting ? 'Verbinde…' : 'Verbinden'}
+          </Button>
+          <Button variant="ghost" onClick={onBrowse}>
+            Öffnen
+          </Button>
         </div>
       ) : null}
-
-      {stepError ? (
-        <p
-          role="alert"
-          className="sn-text-danger rounded-xl border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
-        >
-          {stepError}
-        </p>
-      ) : null}
-
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--sn-border-subtle)]">
-        <Button type="button" variant="ghost" onClick={onBack}>
-          <ChevronLeftIcon className="w-4 h-4 shrink-0" />
-          Zurück
-        </Button>
-
-        {libraries.length > 0 ? (
-          <Button variant="primary" onClick={onContinue}>
-            Weiter
-            <ChevronRightIcon className="w-4 h-4 shrink-0" />
-          </Button>
-        ) : (
-          <div className="flex items-center gap-2">
-            <Button variant="ghost" onClick={onContinue}>
-              Später einbinden
-            </Button>
-          </div>
-        )}
-      </div>
     </div>
   );
 }

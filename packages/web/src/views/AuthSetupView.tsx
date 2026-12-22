@@ -4,8 +4,6 @@ import {
   type FormEvent,
   useCallback,
   useEffect,
-  useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -16,32 +14,34 @@ import {
   sonoraApi,
   SonoraApiClientError,
 } from '../client.js';
-import {
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  EyeIcon,
-  EyeOffIcon,
-} from '../components/StudioIcons.js';
-import {
-  Button,
-  FormAlert,
-  IconButton,
-  Input,
-  Tabs,
-  useToast,
-} from '../design-system/components.js';
 import { BrandLogo, useLogoVariant } from '../components/BrandLogo.js';
+import { Button, useToast } from '../design-system/components.js';
 import type { ThemeMode } from '../design-system/theme.js';
-import { StudioAura } from '../studio/StudioAura.js';
+import { AccountStep } from '../features/setup/AccountStep.js';
+import { MountDiscoveryStep } from '../features/setup/MountDiscoveryStep.js';
+import { QualityProfileStep } from '../features/setup/QualityProfileStep.js';
+import { ScanProgressStep } from '../features/setup/ScanProgressStep.js';
+import { RisingItem, RisingTitle } from '../features/setup/SetupParts.js';
+import { SetupSummaryStep } from '../features/setup/SetupSummaryStep.js';
+import { type SignInMode, SignInPanel } from '../features/setup/SignInPanel.js';
+import {
+  MUTE_STRINGS,
+  StringsStage,
+  type StringsStageHandle,
+} from '../features/setup/StringsStage.js';
+import {
+  STRING_COUNT,
+  type StringBand,
+} from '../features/setup/strings-model.js';
 import {
   clearWizardStep,
   loadWizardStep,
   saveWizardStep,
 } from '../features/setup/wizard-progress.js';
-import { MountDiscoveryStep } from '../features/setup/MountDiscoveryStep.js';
-import { QualityProfileStep } from '../features/setup/QualityProfileStep.js';
-import { ScanProgressStep } from '../features/setup/ScanProgressStep.js';
-import { SetupSummaryStep } from '../features/setup/SetupSummaryStep.js';
+import { SPRING, staggerDelay } from '../studio/motion.js';
+import { StudioAura } from '../studio/StudioAura.js';
+import { getTimeOfDayGreeting } from '../utils/greeting.js';
+import { suggestPassword } from '../utils/passwordStrength.js';
 
 export interface AuthSetupViewProps {
   brandName: string;
@@ -64,10 +64,6 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
-import { evaluatePasswordStrength } from '../utils/passwordStrength.js';
-
-export { evaluatePasswordStrength };
-
 export function shouldShowOnboardingWizard(
   setupRequired: boolean,
   hasCreatedAdmin: boolean,
@@ -76,42 +72,81 @@ export function shouldShowOnboardingWizard(
   return setupRequired || hasCreatedAdmin || interactiveWizardActive;
 }
 
-const WIZARD_CHAPTERS: ReadonlyArray<{
+const WIZARD_STEPS: ReadonlyArray<{
   step: OnboardingStep;
+  name: string;
   title: string;
-  maxWidthPx: number;
+  intro: string;
 }> = [
   {
     step: 1,
-    title: 'Willkommen bei Sonora',
-    maxWidthPx: 480,
+    name: 'Start',
+    title: 'Deine Musik, dein Server',
+    intro:
+      'In ein paar Minuten ist alles eingerichtet. Halte nur bereit, wo deine Musik liegt.',
   },
   {
     step: 2,
-    title: 'Administrator-Konto',
-    maxWidthPx: 520,
+    name: 'Konto',
+    title: 'Dein Konto',
+    intro: 'Damit verwaltest du die Musik und lädst andere ein.',
   },
   {
     step: 3,
-    title: 'Musikordner verbinden',
-    maxWidthPx: 680,
+    name: 'Musik',
+    title: 'Wo liegt deine Musik?',
+    intro: 'Deine Dateien bleiben, wo sie sind. Es wird nichts verändert.',
   },
   {
     step: 4,
-    title: 'Mediathek indizieren',
-    maxWidthPx: 580,
+    name: 'Einlesen',
+    title: 'Wir hören uns um',
+    intro: 'Titel, Alben und Cover wandern in deine Mediathek.',
   },
   {
     step: 5,
-    title: 'Klang & Streaming',
-    maxWidthPx: 640,
+    name: 'Klang',
+    title: 'Wie soll es klingen?',
+    intro: 'Das gilt für alle Geräte. Ändern kannst du es jederzeit.',
   },
   {
     step: 6,
-    title: 'Bereit zum Abspielen',
-    maxWidthPx: 540,
+    name: 'Fertig',
+    title: 'Alles gestimmt',
+    intro: 'Such dir etwas aus und dreh auf.',
   },
 ];
+
+const SIGN_IN_INTRO: Record<SignInMode, { title: string; intro: string }> = {
+  login: {
+    title: '',
+    intro: 'Melde dich an und hör dort weiter, wo du aufgehört hast.',
+  },
+  party: {
+    title: 'Komm zur Party',
+    intro: 'Mit dem Code vom Gastgeber wünschst du dir Titel, ganz ohne Konto.',
+  },
+  invite: {
+    title: 'Schön, dass du da bist',
+    intro: 'Löse deine Einladung ein und leg dein eigenes Konto an.',
+  },
+};
+
+/** Zeit für den Schlussakkord, bevor die App aufgeht. */
+const FINALE_MS = 520;
+const WIDE_LAYOUT_PX = 1024;
+
+/** Auf breiten Bildschirmen füllen die Saiten die linke Seite, sonst liegen sie oben. */
+function setupStringBand(
+  width: number,
+  height: number,
+  isWizard: boolean,
+): StringBand {
+  if (width < WIDE_LAYOUT_PX) return { top: 88, bottom: 178 };
+  return isWizard
+    ? { top: height * 0.22, bottom: height * 0.84 }
+    : { top: height * 0.17, bottom: height * 0.55 };
+}
 
 export function AuthSetupView({
   brandName,
@@ -128,7 +163,6 @@ export function AuthSetupView({
   const { pushToast } = useToast();
   const prefersReducedMotion = useReducedMotion();
 
-  // Single-window mode state
   const [interactiveWizardActive, setInteractiveWizardActive] =
     useState<boolean>(
       setupRequired || initialWizardOpen || resumeAdmin !== undefined,
@@ -141,23 +175,22 @@ export function AuthSetupView({
     resumeAdmin ?? null,
   );
   const [isFinishingWizard, setIsFinishingWizard] = useState(false);
+  const [isLeaving, setIsLeaving] = useState(false);
+  const stringsRef = useRef<StringsStageHandle | null>(null);
 
   function goToStep(nextStep: OnboardingStep) {
     setStepDirection(nextStep >= wizardStep ? 1 : -1);
     setWizardStep(nextStep);
+    setFormError(null);
+    window.scrollTo({ top: 0 });
     if (nextStep >= 3) saveWizardStep(nextStep);
   }
 
-  // Sign-In mode tabs inside the single window
-  const [authMode, setAuthMode] = useState<'login' | 'party' | 'invite'>(
-    'login',
-  );
+  const [authMode, setAuthMode] = useState<SignInMode>('login');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [setupToken, setSetupToken] = useState('');
-  const [invitationToken, setInvitationToken] = useState('');
-  const [partyQuickCode, setPartyQuickCode] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -204,15 +237,6 @@ export function AuthSetupView({
     useState<BeforeInstallPromptEvent | null>(null);
   const [pwaInstalled, setPwaInstalled] = useState(false);
 
-  // Dynamic height measurement for smooth single-window scaling
-  const contentMeasureRef = useRef<HTMLDivElement | null>(null);
-  const [measuredHeight, setMeasuredHeight] = useState<number | null>(null);
-
-  const passwordStrength = useMemo(
-    () => evaluatePasswordStrength(password),
-    [password],
-  );
-
   useEffect(() => {
     if (setupRequired || initialWizardOpen) {
       setInteractiveWizardActive(true);
@@ -241,6 +265,26 @@ export function AuthSetupView({
     createdAdmin !== null,
     interactiveWizardActive,
   );
+
+  const stringBand = useCallback(
+    (width: number, height: number) =>
+      setupStringBand(width, height, showOnboardingWizard),
+    [showOnboardingWizard],
+  );
+
+  // Der Abschluss klingt als voller Akkord.
+  useEffect(() => {
+    if (wizardStep === 6) stringsRef.current?.strum();
+  }, [wizardStep]);
+
+  // Solange eingelesen wird, zupft der Fortschritt mit.
+  const scannedFiles = Object.values(activeProgress).reduce(
+    (sum, entry) => sum + entry.filesScanned,
+    0,
+  );
+  useEffect(() => {
+    if (wizardStep === 4 && scannedFiles > 0) stringsRef.current?.strum();
+  }, [wizardStep, scannedFiles]);
 
   // Nach einem Neuladen im Ordner-Schritt die Ordnerliste wieder füllen.
   const resumedRef = useRef(false);
@@ -271,53 +315,6 @@ export function AuthSetupView({
       window.clearInterval(timer);
     };
   }, [showOnboardingWizard, wizardStep, refreshWizardScans]);
-
-  useLayoutEffect(() => {
-    if (typeof window !== 'undefined' && window.innerWidth < 640) {
-      setMeasuredHeight(null);
-      return;
-    }
-    const el = contentMeasureRef.current;
-    if (!el) return;
-
-    const updateHeight = () => {
-      if (typeof window !== 'undefined' && window.innerWidth < 640) {
-        setMeasuredHeight(null);
-        return;
-      }
-      setMeasuredHeight(el.offsetHeight);
-    };
-    updateHeight();
-
-    if (typeof ResizeObserver !== 'undefined') {
-      const observer = new ResizeObserver(() => {
-        updateHeight();
-      });
-      observer.observe(el);
-      return () => {
-        observer.disconnect();
-      };
-    }
-    return undefined;
-  }, [
-    showOnboardingWizard,
-    wizardStep,
-    authMode,
-    formError,
-    step3Error,
-    scanError,
-    isBrowsing,
-    fsRoots.length,
-    selectedRootId,
-    browseData,
-    libraries.length,
-    scanRuns.length,
-    activeProgress,
-    watcherEnabled,
-    scheduleIntervalMinutes,
-    defaultTranscodeFormat,
-    defaultTranscodeBitrate,
-  ]);
 
   async function ensureWizardAdminSession(): Promise<PublicUserDto | null> {
     if (createdAdmin) return createdAdmin;
@@ -379,7 +376,7 @@ export function AuthSetupView({
           setStep3Error(
             browseErr instanceof Error
               ? browseErr.message
-              : 'Ordnerverzeichnis konnte nicht geladen werden',
+              : 'Die Ordner ließen sich nicht laden.',
           );
         }
       }
@@ -387,21 +384,18 @@ export function AuthSetupView({
       setStep3Error(
         err instanceof Error
           ? err.message
-          : 'Ordnerverzeichnis konnte nicht geladen werden',
+          : 'Die Ordner ließen sich nicht laden.',
       );
     } finally {
       setIsBrowsing(false);
     }
   }
 
-  function handleGenerateStrongPassphrase() {
-    const words = ['Studio', 'Master', 'Lossless', 'Analog', 'Vinyl', 'Ribbon'];
-    const pick1 = words[Math.floor(Math.random() * words.length)] ?? 'Studio';
-    const pick2 = words[Math.floor(Math.random() * words.length)] ?? 'Master';
-    const digits = String(1000 + Math.floor(Math.random() * 9000));
-    const generated = `${pick1}-${pick2}!${digits}`;
-    setPassword(generated);
+  function handleSuggestPassword() {
+    setFormError(null);
+    setPassword(suggestPassword());
     setShowPassword(true);
+    stringsRef.current?.strum();
     if (!username.trim()) {
       setUsername('admin');
     }
@@ -416,18 +410,20 @@ export function AuthSetupView({
         await loadFolderBrowser('');
       } else {
         clearWizardStep();
-        onAuthenticated(createdAdmin);
+        enterApp(createdAdmin);
       }
       return;
     }
 
     const trimmedUser = username.trim();
     if (trimmedUser.length < 3) {
-      setFormError('Der Benutzername muss mindestens 3 Zeichen lang sein.');
+      stringsRef.current?.buzz();
+      setFormError('Der Benutzername braucht mindestens 3 Zeichen.');
       return;
     }
     if (password.length < 8) {
-      setFormError('Das Passwort muss mindestens 8 Zeichen lang sein.');
+      stringsRef.current?.buzz();
+      setFormError('Das Passwort braucht mindestens 8 Zeichen.');
       return;
     }
 
@@ -445,13 +441,14 @@ export function AuthSetupView({
         await loadFolderBrowser('');
       } else {
         clearWizardStep();
-        onAuthenticated(res.user);
+        enterApp(res.user);
       }
     } catch (err) {
       const msg =
         err instanceof SonoraApiClientError
           ? err.message
-          : 'Ersteinrichtung konnte nicht abgeschlossen werden';
+          : 'Der Server antwortet nicht. Versuch es gleich noch einmal.';
+      stringsRef.current?.buzz();
       setFormError(msg);
     } finally {
       setIsSubmitting(false);
@@ -485,7 +482,7 @@ export function AuthSetupView({
       setStep3Error(
         err instanceof Error
           ? err.message
-          : 'Ordner konnte nicht registriert werden',
+          : 'Der Ordner ließ sich nicht verbinden.',
       );
     }
   }
@@ -506,7 +503,7 @@ export function AuthSetupView({
       setStep3Error(
         err instanceof Error
           ? err.message
-          : 'Volume konnte nicht verbunden werden',
+          : 'Der Ordner ließ sich nicht verbinden.',
       );
     } finally {
       setConnectingRootPath(null);
@@ -516,9 +513,7 @@ export function AuthSetupView({
   async function handleStartWizardScan() {
     setScanError(null);
     if (libraries.length === 0) {
-      setScanError(
-        'Bitte verbinde zuerst mindestens einen Musikordner in Schritt 03.',
-      );
+      setScanError('Verbinde zuerst einen Musikordner.');
       return;
     }
     setIsScanning(true);
@@ -529,7 +524,11 @@ export function AuthSetupView({
       }
       await refreshWizardScans();
     } catch (err) {
-      setScanError(err instanceof Error ? err.message : 'Scan fehlgeschlagen');
+      setScanError(
+        err instanceof Error
+          ? err.message
+          : 'Das Einlesen ließ sich nicht starten.',
+      );
     } finally {
       setIsScanning(false);
     }
@@ -552,7 +551,7 @@ export function AuthSetupView({
       pushToast(
         err instanceof Error
           ? err.message
-          : 'Sync-Einstellungen konnten nicht gespeichert werden',
+          : 'Die Einstellung ließ sich nicht speichern.',
         'danger',
       );
     } finally {
@@ -588,7 +587,7 @@ export function AuthSetupView({
       pushToast(
         err instanceof Error
           ? err.message
-          : 'Einstellungen konnten nicht gespeichert werden',
+          : 'Die Einstellungen ließen sich nicht speichern.',
         'danger',
       );
     } finally {
@@ -610,14 +609,14 @@ export function AuthSetupView({
   async function handleFinishWizard() {
     clearWizardStep();
     if (createdAdmin) {
-      onAuthenticated(createdAdmin);
+      enterApp(createdAdmin);
       return;
     }
     setIsFinishingWizard(true);
     try {
       const me = await sonoraApi.getMe();
       setCreatedAdmin(me.user);
-      onAuthenticated(me.user);
+      enterApp(me.user);
     } catch {
       setInteractiveWizardActive(false);
       pushToast('Bitte melde dich mit deinem Konto an.', 'info');
@@ -626,411 +625,250 @@ export function AuthSetupView({
     }
   }
 
-  async function handleLoginSubmit(e: FormEvent) {
-    e.preventDefault();
-    setFormError(null);
-    if (!username.trim() || !password) {
-      setFormError('Bitte gib Benutzername und Passwort ein.');
+  /** Schlussakkord, dann öffnet sich die App. */
+  function enterApp(user: PublicUserDto) {
+    if (prefersReducedMotion) {
+      onAuthenticated(user);
       return;
     }
-
-    setIsSubmitting(true);
-    try {
-      const res = await sonoraApi.login({
-        username: username.trim(),
-        password,
-      });
-      pushToast(`Willkommen zurück, ${res.user.username}`, 'success');
-      onAuthenticated(res.user);
-    } catch (err) {
-      const msg =
-        err instanceof SonoraApiClientError
-          ? err.message
-          : 'Anmeldung fehlgeschlagen';
-      setFormError(msg);
-    } finally {
-      setIsSubmitting(false);
-    }
+    setIsLeaving(true);
+    stringsRef.current?.strum();
+    window.setTimeout(() => {
+      onAuthenticated(user);
+    }, FINALE_MS);
   }
 
-  async function handleRedeemInviteSubmit(e: FormEvent) {
-    e.preventDefault();
-    setFormError(null);
-    if (!invitationToken.trim()) {
-      setFormError('Bitte gib deinen Einladungs-Code ein.');
-      return;
-    }
-    if (username.trim().length < 3) {
-      setFormError('Der Benutzername muss mindestens 3 Zeichen lang sein.');
-      return;
-    }
-    if (password.length < 8) {
-      setFormError('Das Passwort muss mindestens 8 Zeichen lang sein.');
-      return;
-    }
-
-    setIsSubmitting(true);
-    try {
-      const res = await sonoraApi.redeemInvitation({
-        invitationToken: invitationToken.trim(),
-        username: username.trim(),
-        password,
-      });
-      pushToast(
-        `Einladung eingelöst — willkommen, ${res.user.username}`,
-        'success',
-      );
-      onAuthenticated(res.user);
-    } catch (err) {
-      const msg =
-        err instanceof SonoraApiClientError
-          ? err.message
-          : 'Einladungs-Code konnte nicht eingelöst werden';
-      setFormError(msg);
-    } finally {
-      setIsSubmitting(false);
-    }
-  }
-
-  function handleJoinPartySubmit(e: FormEvent) {
-    e.preventDefault();
-    const cleaned = partyQuickCode.trim().toUpperCase();
-    if (cleaned.length < 4) {
-      pushToast('Bitte gib einen gültigen Party-Code ein', 'info');
-      return;
-    }
+  function handleJoinParty(code: string) {
     if (onJoinPartyCode) {
-      onJoinPartyCode(cleaned);
-    } else {
-      const url = new URL(window.location.href);
-      url.searchParams.set('party', cleaned);
-      window.location.href = url.toString();
+      onJoinPartyCode(code);
+      return;
     }
+    const url = new URL(window.location.href);
+    url.searchParams.set('party', code);
+    window.location.href = url.toString();
   }
 
-  const passwordToggleSlot = (
-    <IconButton
-      label={showPassword ? 'Passwort verbergen' : 'Passwort anzeigen'}
-      onClick={() => {
-        setShowPassword((prev) => !prev);
-      }}
-      className="shrink-0"
-    >
-      {showPassword ? (
-        <EyeOffIcon className="w-4 h-4" />
-      ) : (
-        <EyeIcon className="w-4 h-4" />
-      )}
-    </IconButton>
-  );
+  const activeStep =
+    WIZARD_STEPS.find((entry) => entry.step === wizardStep) ?? WIZARD_STEPS[0];
+  const signIn = SIGN_IN_INTRO[authMode];
+  const title = showOnboardingWizard
+    ? (activeStep?.title ?? '')
+    : signIn.title || getTimeOfDayGreeting();
+  const intro = showOnboardingWizard ? activeStep?.intro : signIn.intro;
+  const sceneKey = showOnboardingWizard
+    ? `step-${String(wizardStep)}`
+    : authMode;
 
-  const currentChapter =
-    WIZARD_CHAPTERS.find((c) => c.step === wizardStep) ?? WIZARD_CHAPTERS[0];
-  const progressPercentage = showOnboardingWizard
-    ? Math.round((wizardStep / 6) * 100)
-    : 0;
-  const targetMaxWidthPx = showOnboardingWizard
-    ? (currentChapter?.maxWidthPx ?? 520)
-    : 460;
+  const heading = (
+    <div>
+      {showOnboardingWizard ? (
+        <p className="st-tabular mb-2 text-[14px] font-medium text-[var(--st-text-2)] lg:hidden">
+          Schritt {String(wizardStep)} von {String(WIZARD_STEPS.length)}
+        </p>
+      ) : null}
+      <RisingTitle
+        key={title}
+        text={title}
+        className={
+          showOnboardingWizard
+            ? 'text-[36px] leading-[1.04] sm:text-[44px]'
+            : 'text-[44px] leading-[1.02] sm:text-[60px] xl:text-[84px]'
+        }
+      />
+      <p className="mt-2 max-w-[34ch] text-[16px] leading-relaxed text-[var(--st-text-2)] lg:text-[17px]">
+        {intro}
+      </p>
+    </div>
+  );
 
   return (
     <div
-      className="min-h-[100dvh] flex items-center justify-center px-4 pt-[max(1rem,var(--sn-safe-top))] pb-[max(1rem,var(--sn-safe-bottom))] relative isolate overflow-x-hidden bg-[var(--st-bg)] text-[var(--st-text)] sm:p-8"
+      className="relative isolate min-h-[100dvh] overflow-x-hidden bg-[var(--st-bg)] text-[var(--st-text)]"
       data-theme={theme}
     >
-      <StudioAura colorA="#6b4a2a" colorB="#1a2f4a" intensity={0.8} />
-
-      {/* Ein Fenster, das mit seinem Inhalt mitwächst */}
-      <motion.main
-        initial={
-          prefersReducedMotion ? false : { opacity: 0, scale: 0.96, y: 10 }
+      <StudioAura colorA="#6b4a2a" colorB="#1a2f4a" intensity={0.7} />
+      <StringsStage
+        ref={stringsRef}
+        theme={theme}
+        litCount={
+          isLeaving ? STRING_COUNT : showOnboardingWizard ? wizardStep : 0
         }
-        animate={{
-          opacity: 1,
-          scale: 1,
-          y: 0,
-          maxWidth: targetMaxWidthPx,
-        }}
-        transition={
-          prefersReducedMotion
-            ? { duration: 0 }
-            : {
-                type: 'spring',
-                stiffness: 320,
-                damping: 32,
-                mass: 0.9,
-              }
-        }
-        className="st-glass relative z-10 w-full overflow-hidden rounded-[28px] shadow-[var(--st-shadow-hero)]"
-      >
-        {/* Thin Continuous Progress Line at Top Window Edge */}
-        <div
-          aria-hidden="true"
-          className="w-full h-0.5 bg-[var(--sn-border-subtle)] overflow-hidden"
-        >
-          <motion.div
-            className="h-full bg-brand"
-            initial={false}
-            animate={{
-              width: `${String(progressPercentage)}%`,
-              opacity: showOnboardingWizard ? 1 : 0,
-            }}
-            transition={
-              prefersReducedMotion
-                ? { duration: 0 }
-                : {
-                    type: 'spring',
-                    stiffness: 260,
-                    damping: 30,
-                  }
-            }
-          />
-        </div>
+        band={stringBand}
+      />
 
-        {/* Animated Height Container */}
-        <motion.div
-          initial={false}
-          animate={{
-            height: measuredHeight !== null ? measuredHeight : 'auto',
-          }}
-          transition={
-            prefersReducedMotion
-              ? { duration: 0 }
-              : {
-                  type: 'spring',
-                  stiffness: 320,
-                  damping: 32,
-                  mass: 0.9,
-                }
+      <motion.div
+        animate={
+          isLeaving ? { opacity: 0, scale: 1.02 } : { opacity: 1, scale: 1 }
+        }
+        transition={{ duration: 0.3, delay: isLeaving ? 0.2 : 0 }}
+        className="relative z-10"
+        onKeyDown={(event) => {
+          if (event.key.length === 1 || event.key === 'Backspace') {
+            stringsRef.current?.pluck();
           }
-          className="overflow-hidden"
-        >
-          <div ref={contentMeasureRef} className="p-6 sm:p-9 space-y-6">
-            {/* Compact Window Header */}
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-2.5">
-                <BrandLogo variant={logoVariant} className="w-8 h-8 shrink-0" />
-                <div className="min-w-0">
-                  <p className="st-display truncate text-[18px] font-bold leading-tight">
-                    {brandName}
-                  </p>
-                  {showOnboardingWizard ? (
-                    <p className="st-tabular whitespace-nowrap text-[13px] text-[var(--st-text-2)]">
-                      Schritt {String(wizardStep)} von 6
-                    </p>
-                  ) : null}
-                </div>
-              </div>
-
-              <div className="flex shrink-0 items-center">
-                {!setupRequired && showOnboardingWizard ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (createdAdmin) {
-                        void handleFinishWizard();
-                        return;
-                      }
-                      setStepDirection(-1);
-                      setInteractiveWizardActive(false);
-                    }}
-                    className="st-focus h-11 cursor-pointer rounded-full px-3 text-[14px] font-medium text-[var(--st-text-2)] transition-colors hover:text-[var(--st-text)]"
-                  >
-                    Schließen
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  onClick={onToggleTheme}
-                  className="st-focus h-11 cursor-pointer rounded-full px-3 text-[14px] font-medium text-[var(--st-text-2)] transition-colors hover:text-[var(--st-text)]"
-                >
-                  {theme === 'dark' ? 'Hell' : 'Dunkel'}
-                </button>
-              </div>
-            </div>
-
-            <AnimatePresence
-              mode="popLayout"
-              initial={false}
-              custom={stepDirection}
+        }}
+      >
+        <header className="absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-3 px-5 pt-[max(1rem,var(--sn-safe-top))] sm:px-8 lg:px-12 lg:pt-8">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <BrandLogo variant={logoVariant} className="h-8 w-8 shrink-0" />
+            <p className="st-display truncate text-[18px] font-bold">
+              {brandName}
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center">
+            {!setupRequired && showOnboardingWizard ? (
+              <button
+                type="button"
+                onClick={() => {
+                  if (createdAdmin) {
+                    void handleFinishWizard();
+                    return;
+                  }
+                  setStepDirection(-1);
+                  setInteractiveWizardActive(false);
+                }}
+                className={HEADER_BUTTON}
+              >
+                Schließen
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              className={HEADER_BUTTON}
             >
+              {theme === 'dark' ? 'Hell' : 'Dunkel'}
+            </button>
+          </div>
+        </header>
+
+        <div className="lg:grid lg:min-h-[100dvh] lg:grid-cols-[minmax(0,1fr)_minmax(0,600px)] lg:gap-12 lg:px-12">
+          <div className="hidden lg:block">
+            <div className="sticky top-0 h-[100dvh]">
               {showOnboardingWizard ? (
+                <ol aria-label="Schritte der Einrichtung">
+                  {WIZARD_STEPS.map((entry, index) => {
+                    const state =
+                      entry.step === wizardStep
+                        ? 'now'
+                        : entry.step < wizardStep
+                          ? 'done'
+                          : 'next';
+                    return (
+                      <motion.li
+                        key={entry.step}
+                        aria-current={state === 'now' ? 'step' : undefined}
+                        initial={
+                          prefersReducedMotion ? false : { opacity: 0, x: -20 }
+                        }
+                        animate={{ opacity: state === 'next' ? 0.55 : 1, x: 0 }}
+                        transition={{
+                          ...SPRING.soft,
+                          delay: staggerDelay(index, 0.05),
+                        }}
+                        className="absolute left-0 -translate-y-full pb-3"
+                        style={{
+                          top: `${String(22 + (62 * index) / (WIZARD_STEPS.length - 1))}%`,
+                        }}
+                      >
+                        <motion.span
+                          initial={false}
+                          animate={{ scale: state === 'now' ? 1 : 0.62 }}
+                          transition={
+                            prefersReducedMotion ? { duration: 0 } : SPRING.soft
+                          }
+                          className="st-display block origin-bottom-left text-[44px] font-bold leading-none"
+                        >
+                          {entry.name}
+                        </motion.span>
+                      </motion.li>
+                    );
+                  })}
+                </ol>
+              ) : (
+                <div className="absolute inset-x-0 top-[62%]">{heading}</div>
+              )}
+            </div>
+          </div>
+
+          <main
+            {...MUTE_STRINGS}
+            className="px-5 pb-[max(2rem,var(--sn-safe-bottom))] pt-[calc(210px+var(--sn-safe-top))] sm:mx-auto sm:max-w-[640px] sm:px-8 lg:flex lg:w-full lg:max-w-none lg:items-center lg:px-0 lg:py-24"
+          >
+            <div className="w-full lg:rounded-[32px] lg:border lg:border-[var(--st-hairline)] lg:bg-[var(--st-surface)] lg:p-10 lg:shadow-[var(--st-shadow-hero)]">
+              <AnimatePresence
+                mode="popLayout"
+                initial={false}
+                custom={stepDirection}
+              >
                 <motion.div
-                  key={`step-${String(wizardStep)}`}
-                  custom={stepDirection}
+                  key={showOnboardingWizard ? sceneKey : 'sign-in'}
                   initial={
                     prefersReducedMotion
                       ? false
-                      : {
-                          opacity: 0,
-                          x: stepDirection * 24,
-                          scale: 0.985,
-                        }
+                      : { opacity: 0, x: stepDirection * 36 }
                   }
-                  animate={{
-                    opacity: 1,
-                    x: 0,
-                    scale: 1,
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{
+                    opacity: 0,
+                    x: prefersReducedMotion ? 0 : stepDirection * -24,
                   }}
-                  exit={
-                    prefersReducedMotion
-                      ? { opacity: 0 }
-                      : {
-                          opacity: 0,
-                          x: stepDirection * -24,
-                          scale: 0.985,
-                        }
-                  }
                   transition={
-                    prefersReducedMotion
-                      ? { duration: 0 }
-                      : {
-                          type: 'spring',
-                          stiffness: 360,
-                          damping: 34,
-                          mass: 0.85,
-                        }
+                    prefersReducedMotion ? { duration: 0 } : SPRING.soft
                   }
-                  className="space-y-6"
+                  className="space-y-7"
                 >
-                  <div>
-                    <h1 className="st-display text-[30px] font-bold leading-[1.1] sm:text-[36px]">
-                      {currentChapter?.title}
-                    </h1>
+                  <div className={showOnboardingWizard ? '' : 'lg:hidden'}>
+                    {heading}
                   </div>
 
-                  {wizardStep === 1 ? (
-                    <div className="space-y-5">
-                      <p className="text-[15px] leading-relaxed text-[var(--st-text-2)]">
-                        Die Einrichtung dauert ein paar Minuten:
-                      </p>
-                      <ol className="space-y-3 text-[16px] list-decimal pl-5 marker:text-[var(--sn-text-muted)]">
-                        <li>Administrator-Konto anlegen</li>
-                        <li>Musikordner auswählen</li>
-                        <li>Mediathek einlesen</li>
-                        <li>Streaming-Qualität festlegen</li>
-                      </ol>
-
-                      <div className="flex items-center justify-between gap-3 pt-1">
-                        <span />
-                        <Button
-                          variant="primary"
-                          onClick={() => {
-                            goToStep(2);
-                          }}
-                        >
-                          Weiter
-                          <ChevronRightIcon className="w-4 h-4 shrink-0" />
-                        </Button>
-                      </div>
-                    </div>
+                  {!showOnboardingWizard ? (
+                    <SignInPanel
+                      mode={authMode}
+                      onModeChange={(next) => {
+                        setAuthMode(next);
+                        stringsRef.current?.strum();
+                      }}
+                      onSignedIn={enterApp}
+                      onJoinParty={handleJoinParty}
+                      onRejected={() => {
+                        stringsRef.current?.buzz();
+                      }}
+                    />
+                  ) : wizardStep === 1 ? (
+                    <WelcomeStep
+                      onStart={() => {
+                        goToStep(2);
+                      }}
+                    />
                   ) : wizardStep === 2 ? (
-                    <form
-                      onSubmit={handleSetupSubmit}
-                      className="space-y-4"
-                      noValidate
-                    >
-                      <div className="space-y-3">
-                        <p className="text-[15px] text-[var(--st-text-2)]">
-                          Mit diesem Konto verwaltest du Mediathek und Nutzer.
-                        </p>
-                        <button
-                          type="button"
-                          onClick={handleGenerateStrongPassphrase}
-                          className="sn-filter-pill"
-                        >
-                          Sicheres Passwort vorschlagen
-                        </button>
-                      </div>
-
-                      <Input
-                        label="Benutzername"
-                        name="username"
-                        autoComplete="username"
-                        placeholder="admin"
-                        value={username}
-                        onChange={(e) => {
-                          setUsername(e.target.value);
-                        }}
-                      />
-
-                      <div className="space-y-1.5">
-                        <Input
-                          label="Passwort"
-                          name="password"
-                          type={showPassword ? 'text' : 'password'}
-                          autoComplete="new-password"
-                          placeholder="Mindestens 8 Zeichen"
-                          value={password}
-                          onChange={(e) => {
-                            setPassword(e.target.value);
-                          }}
-                          rightSlot={passwordToggleSlot}
-                        />
-
-                        <div
-                          className="grid grid-cols-5 gap-1.5 pt-1"
-                          aria-hidden="true"
-                        >
-                          {[1, 2, 3, 4, 5].map((bar) => (
-                            <div
-                              key={bar}
-                              className={`h-1 rounded-full transition-all ${
-                                password.length > 0 &&
-                                bar <= passwordStrength.score
-                                  ? bar >= 4
-                                    ? 'bg-[var(--sn-success)]'
-                                    : 'bg-brand'
-                                  : 'bg-[var(--sn-border-subtle)]'
-                              }`}
-                            />
-                          ))}
-                        </div>
-                        <p className="text-[11px] sn-text-muted">
-                          {passwordStrength.label}
-                        </p>
-                      </div>
-
-                      {setupTokenRequired ? (
-                        <Input
-                          label="Ersteinrichtungs-Token"
-                          name="setupToken"
-                          placeholder="Aus dem Server-Startprotokoll kopieren"
-                          value={setupToken}
-                          onChange={(e) => {
-                            setSetupToken(e.target.value);
-                          }}
-                        />
-                      ) : null}
-
-                      {formError ? (
-                        <FormAlert tone="danger" message={formError} />
-                      ) : null}
-
-                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--sn-border-subtle)]">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          onClick={() => {
-                            goToStep(1);
-                          }}
-                        >
-                          <ChevronLeftIcon className="w-4 h-4 shrink-0" />
-                          Zurück
-                        </Button>
-
-                        <Button
-                          type="submit"
-                          variant="primary"
-                          disabled={isSubmitting}
-                        >
-                          {isSubmitting ? 'Erstelle Konto…' : 'Weiter'}
-                          {!isSubmitting ? (
-                            <ChevronRightIcon className="w-4 h-4 shrink-0" />
-                          ) : null}
-                        </Button>
-                      </div>
-                    </form>
+                    <AccountStep
+                      username={username}
+                      password={password}
+                      setupToken={setupToken}
+                      setupTokenRequired={setupTokenRequired}
+                      revealed={showPassword}
+                      createdUsername={createdAdmin?.username ?? null}
+                      isSubmitting={isSubmitting}
+                      error={formError}
+                      onChangeUsername={(value) => {
+                        setUsername(value);
+                        setFormError(null);
+                      }}
+                      onChangePassword={(value) => {
+                        setPassword(value);
+                        setFormError(null);
+                      }}
+                      onChangeSetupToken={setSetupToken}
+                      onRevealedChange={setShowPassword}
+                      onSuggestPassword={handleSuggestPassword}
+                      onBack={() => {
+                        goToStep(1);
+                      }}
+                      onSubmit={(event) => {
+                        void handleSetupSubmit(event);
+                      }}
+                    />
                   ) : wizardStep === 3 ? (
                     <MountDiscoveryStep
                       fsRoots={fsRoots}
@@ -1085,6 +923,7 @@ export function AuthSetupView({
                       onSelectProfile={(fmt, kbps) => {
                         setDefaultTranscodeFormat(fmt);
                         setDefaultTranscodeBitrate(kbps);
+                        stringsRef.current?.strum();
                       }}
                       onTogglePreferEmbeddedArt={() => {
                         setPreferEmbeddedArt((prev) => !prev);
@@ -1104,14 +943,13 @@ export function AuthSetupView({
                     <SetupSummaryStep
                       brandName={brandName}
                       adminUsername={
-                        createdAdmin?.username ??
-                        (username.trim() ? username.trim() : null)
+                        createdAdmin?.username ?? (username.trim() || null)
                       }
                       libraries={libraries}
                       defaultTranscodeFormat={defaultTranscodeFormat}
                       defaultTranscodeBitrate={defaultTranscodeBitrate}
                       canInstallPwa={Boolean(deferredPrompt && !pwaInstalled)}
-                      isFinishing={isFinishingWizard}
+                      isFinishing={isFinishingWizard || isLeaving}
                       onInstallPwa={handleInstallPwaClick}
                       onBack={() => {
                         goToStep(5);
@@ -1120,193 +958,51 @@ export function AuthSetupView({
                     />
                   )}
                 </motion.div>
-              ) : (
-                /* SINGLE-WINDOW FOCUSED LOGIN / PARTY-CODE / INVITE */
-                <motion.div
-                  key={`auth-${authMode}`}
-                  initial={
-                    prefersReducedMotion
-                      ? false
-                      : { opacity: 0, y: 8, scale: 0.99 }
-                  }
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={
-                    prefersReducedMotion
-                      ? { opacity: 0 }
-                      : { opacity: 0, y: -8, scale: 0.99 }
-                  }
-                  transition={
-                    prefersReducedMotion
-                      ? { duration: 0 }
-                      : {
-                          type: 'spring',
-                          stiffness: 360,
-                          damping: 34,
-                          mass: 0.85,
-                        }
-                  }
-                  className="space-y-5"
-                >
-                  <div className="space-y-1">
-                    <h1 className="text-2xl font-bold tracking-tight sn-text-primary">
-                      Willkommen bei {brandName}
-                    </h1>
-                    <p className="text-xs sm:text-sm sn-text-muted">
-                      Verlustfreies Musik-Streaming &amp; Smartphone
-                      Party-Modus.
-                    </p>
-                  </div>
-
-                  <Tabs
-                    ariaLabel="Anmeldemodus"
-                    activeId={authMode}
-                    onChange={(id) => {
-                      setAuthMode(id as 'login' | 'party' | 'invite');
-                      setFormError(null);
-                    }}
-                    items={[
-                      { id: 'login', label: 'Anmelden' },
-                      { id: 'party', label: 'Party-Code' },
-                      { id: 'invite', label: 'Einladung' },
-                    ]}
-                  />
-
-                  {authMode === 'login' ? (
-                    <form
-                      onSubmit={handleLoginSubmit}
-                      className="space-y-4"
-                      noValidate
-                    >
-                      <Input
-                        label="Benutzername"
-                        name="username"
-                        autoComplete="username"
-                        placeholder="Dein Benutzername"
-                        value={username}
-                        onChange={(e) => {
-                          setUsername(e.target.value);
-                        }}
-                      />
-
-                      <Input
-                        label="Passwort"
-                        name="password"
-                        type={showPassword ? 'text' : 'password'}
-                        autoComplete="current-password"
-                        placeholder="Dein Passwort"
-                        value={password}
-                        onChange={(e) => {
-                          setPassword(e.target.value);
-                        }}
-                        rightSlot={passwordToggleSlot}
-                      />
-
-                      {formError ? (
-                        <FormAlert tone="danger" message={formError} />
-                      ) : null}
-
-                      <Button
-                        type="submit"
-                        variant="primary"
-                        disabled={isSubmitting}
-                        className="w-full"
-                      >
-                        {isSubmitting ? 'Melde an…' : 'Anmelden'}
-                      </Button>
-                    </form>
-                  ) : authMode === 'party' ? (
-                    <form
-                      onSubmit={handleJoinPartySubmit}
-                      className="space-y-4"
-                      noValidate
-                    >
-                      <p className="text-xs sn-text-muted leading-relaxed">
-                        Gib den 8-stelligen Party-Code ein, um ohne
-                        Benutzerkonto direkt Lieder in die Warteschlange
-                        einzureihen.
-                      </p>
-
-                      <Input
-                        label="Party-Code"
-                        name="partyCode"
-                        placeholder="z. B. AB12CD34"
-                        value={partyQuickCode}
-                        onChange={(e) => {
-                          setPartyQuickCode(e.target.value.toUpperCase());
-                        }}
-                      />
-
-                      <Button
-                        type="submit"
-                        variant="primary"
-                        className="w-full"
-                      >
-                        Party-Warteschlange öffnen
-                        <ChevronRightIcon className="w-4 h-4 shrink-0" />
-                      </Button>
-                    </form>
-                  ) : (
-                    <form
-                      onSubmit={handleRedeemInviteSubmit}
-                      className="space-y-4"
-                      noValidate
-                    >
-                      <Input
-                        label="Einmaliger Einladungs-Code"
-                        name="invitationToken"
-                        placeholder="snr_inv_..."
-                        value={invitationToken}
-                        onChange={(e) => {
-                          setInvitationToken(e.target.value);
-                        }}
-                      />
-
-                      <Input
-                        label="Gewünschter Benutzername"
-                        name="username"
-                        autoComplete="username"
-                        placeholder="Mindestens 3 Zeichen"
-                        value={username}
-                        onChange={(e) => {
-                          setUsername(e.target.value);
-                        }}
-                      />
-
-                      <Input
-                        label="Neues Passwort"
-                        name="password"
-                        type={showPassword ? 'text' : 'password'}
-                        autoComplete="new-password"
-                        placeholder="Mindestens 8 Zeichen"
-                        value={password}
-                        onChange={(e) => {
-                          setPassword(e.target.value);
-                        }}
-                        rightSlot={passwordToggleSlot}
-                      />
-
-                      {formError ? (
-                        <FormAlert tone="danger" message={formError} />
-                      ) : null}
-
-                      <Button
-                        type="submit"
-                        variant="primary"
-                        disabled={isSubmitting}
-                        className="w-full"
-                      >
-                        {isSubmitting
-                          ? 'Löse Einladung ein…'
-                          : 'Konto erstellen & anmelden'}
-                      </Button>
-                    </form>
-                  )}
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-        </motion.div>
-      </motion.main>
+              </AnimatePresence>
+            </div>
+          </main>
+        </div>
+      </motion.div>
     </div>
   );
 }
+
+const HEADER_BUTTON =
+  'st-focus h-11 cursor-pointer rounded-full px-3 text-[14px] font-medium text-[var(--st-text-2)] transition-colors hover:text-[var(--st-text)]';
+
+function WelcomeStep({ onStart }: { onStart: () => void }) {
+  return (
+    <div className="space-y-6">
+      <ul className="space-y-1">
+        {WIZARD_STEPS.slice(1, 5).map((entry, index) => (
+          <li key={entry.step}>
+            <RisingItem
+              index={index + 1}
+              className="flex items-center gap-4 border-b border-[var(--st-hairline)] py-3.5"
+            >
+              <span
+                aria-hidden="true"
+                className="st-display st-tabular w-7 text-[22px] font-bold text-[var(--st-accent)]"
+              >
+                {String(index + 1)}
+              </span>
+              <span className="text-[17px] font-semibold">
+                {WELCOME_LINES[index]}
+              </span>
+            </RisingItem>
+          </li>
+        ))}
+      </ul>
+      <Button fullWidth onClick={onStart}>
+        Los geht’s
+      </Button>
+    </div>
+  );
+}
+
+const WELCOME_LINES = [
+  'Konto anlegen',
+  'Musikordner auswählen',
+  'Musik einlesen lassen',
+  'Klangqualität wählen',
+] as const;

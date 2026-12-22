@@ -1,13 +1,17 @@
 import type { Library, ScanRun } from '@sonora/core';
+import { AnimatePresence, motion } from 'motion/react';
 import type { ScanProgressDto } from '../../client.js';
+import { ChevronRightIcon } from '../../components/StudioIcons.js';
 import {
-  CheckIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  RefreshIcon,
-} from '../../components/StudioIcons.js';
-import { Button, Disclosure, Switch } from '../../design-system/components.js';
-import { translateScanStatus } from '../../utils/i18n.js';
+  Button,
+  Disclosure,
+  FormAlert,
+  Switch,
+} from '../../design-system/components.js';
+import { FilterChips } from '../../studio/CatalogToolbar.js';
+import { CountUp } from '../../studio/CountUp.js';
+import { SPRING } from '../../studio/motion.js';
+import { StepFooter } from './SetupParts.js';
 
 export interface ScanProgressStepProps {
   libraries: Library[];
@@ -25,15 +29,63 @@ export interface ScanProgressStepProps {
   onContinue: () => Promise<void>;
 }
 
-const SYNC_SCHEDULE_PRESETS: ReadonlyArray<{
-  minutes: number;
-  label: string;
-}> = [
-  { minutes: 0, label: 'Aus' },
-  { minutes: 15, label: 'Alle 15 Min.' },
-  { minutes: 60, label: 'Stündlich' },
-  { minutes: 360, label: 'Alle 6 Std.' },
+const SCHEDULE_OPTIONS: ReadonlyArray<{ id: string; label: string }> = [
+  { id: '0', label: 'Aus' },
+  { id: '15', label: 'Alle 15 Minuten' },
+  { id: '60', label: 'Stündlich' },
+  { id: '360', label: 'Alle 6 Stunden' },
 ];
+
+export interface LibraryScanState {
+  libraryId: string;
+  name: string;
+  running: boolean;
+  failed: boolean;
+  filesScanned: number;
+  filesTotal: number;
+  errorCount: number;
+}
+
+/** Je Ordner der laufende Abgleich, sonst der letzte abgeschlossene. */
+export function summarizeLibraryScans(
+  libraries: readonly Library[],
+  scanRuns: readonly ScanRun[],
+  activeProgress: Readonly<Record<string, ScanProgressDto>>,
+): LibraryScanState[] {
+  const live = Object.values(activeProgress);
+  return libraries.map((library) => {
+    const progress = live.find((entry) => entry.libraryId === library.id);
+    const running =
+      progress?.status === 'running' || progress?.status === 'queued';
+    const run = scanRuns.find((entry) => entry.libraryId === library.id);
+    const source = progress ?? run;
+    const filesScanned = source?.filesScanned ?? 0;
+    return {
+      libraryId: library.id,
+      name: library.name,
+      running,
+      failed: source?.status === 'failed',
+      filesScanned,
+      filesTotal: Math.max(filesScanned, progress?.totalFilesDiscovered ?? 0),
+      errorCount: progress?.errors.length ?? run?.errorCount ?? 0,
+    };
+  });
+}
+
+function describeScan(state: LibraryScanState): string {
+  if (state.failed) return 'Abgebrochen. Lies den Ordner noch einmal ein.';
+  if (state.running) {
+    return state.filesTotal > 0
+      ? `${state.filesScanned.toLocaleString('de-DE')} von ${state.filesTotal.toLocaleString('de-DE')} Dateien`
+      : 'Suche Musik…';
+  }
+  if (state.filesScanned === 0) return 'Noch nicht eingelesen';
+  const errors =
+    state.errorCount > 0
+      ? `, ${state.errorCount.toLocaleString('de-DE')} nicht lesbar`
+      : '';
+  return `Fertig${errors}`;
+}
 
 export function ScanProgressStep({
   libraries,
@@ -50,185 +102,147 @@ export function ScanProgressStep({
   onBack,
   onContinue,
 }: ScanProgressStepProps) {
-  const progressList = Object.values(activeProgress);
-  const runningScans = progressList.filter(
-    (p) => p.status === 'running' || p.status === 'queued',
+  const states = summarizeLibraryScans(libraries, scanRuns, activeProgress);
+  const running = isScanning || states.some((state) => state.running);
+  const started = running || states.some((state) => state.filesScanned > 0);
+  const tracks = states.reduce(
+    (sum, state) => sum + Math.max(0, state.filesScanned - state.errorCount),
+    0,
   );
-  const hasRunningScan = runningScans.length > 0;
-
-  const currentScheduleLabel =
-    SYNC_SCHEDULE_PRESETS.find((p) => p.minutes === scheduleIntervalMinutes)
-      ?.label ?? 'Benutzerdefiniert';
+  const scheduleLabel =
+    SCHEDULE_OPTIONS.find(
+      (option) => option.id === String(scheduleIntervalMinutes),
+    )?.label ?? 'Eigener Abstand';
 
   return (
-    <div className="space-y-4">
-      <p className="text-xs sm:text-sm sn-text-secondary leading-relaxed">
-        Liest Künstler-, Album- und ReplayGain-Tags nicht-blockierend ein,
-        erzeugt Cover-Vorschauen und überwacht neue Musikdateien automatisch.
-      </p>
+    <div className="space-y-5">
+      {libraries.length === 0 ? (
+        <p className="rounded-[18px] bg-[var(--st-fill)] p-4 text-[15px] text-[var(--st-text-2)]">
+          Es ist noch kein Ordner verbunden. Das geht auch später in der
+          Verwaltung.
+        </p>
+      ) : (
+        <>
+          <div>
+            <p className="st-display text-[68px] font-bold leading-none sm:text-[84px]">
+              <CountUp
+                value={tracks}
+                format={(current) =>
+                  Math.round(current).toLocaleString('de-DE')
+                }
+              />
+              <span className="sr-only">{tracks.toLocaleString('de-DE')}</span>
+            </p>
+            <p className="mt-1 text-[16px] text-[var(--st-text-2)]">
+              Titel gefunden
+              {running ? ', es werden noch mehr' : ''}
+            </p>
+          </div>
 
-      <div className="rounded-2xl bg-[var(--sn-bg-elevated)] border border-[var(--sn-border-subtle)] p-4 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <p className="text-sm font-semibold sn-text-primary">
-            {libraries.length > 0
-              ? `${String(libraries.length)} Musikordner verbunden`
-              : 'Noch kein Musikordner verbunden'}
-          </p>
-          <p className="text-xs sn-text-secondary mt-0.5">
-            {hasRunningScan
-              ? 'Indizierung läuft gerade im Hintergrund'
-              : libraries.length > 0
-                ? 'Bereit für die Katalog-Indizierung'
-                : 'Du kannst Ordner später unter „Verwaltung“ ergänzen'}
-          </p>
-        </div>
-        <Button
-          variant="primary"
-          disabled={isScanning || hasRunningScan || libraries.length === 0}
-          onClick={() => {
-            void onStartScan();
-          }}
-        >
-          <RefreshIcon
-            className={`w-3.5 h-3.5 mr-1.5 ${hasRunningScan || isScanning ? 'animate-spin' : ''}`}
-          />
-          {hasRunningScan || isScanning
-            ? 'Scan läuft…'
-            : scanRuns.length > 0
-              ? 'Erneut scannen'
-              : 'Jetzt scannen'}
-        </Button>
-      </div>
-
-      {progressList.length > 0 ? (
-        <div className="space-y-2.5 rounded-2xl bg-[var(--sn-bg-elevated)] border border-[var(--sn-border-subtle)] p-3.5 text-xs">
-          {progressList.map((snap) => {
-            const total = Math.max(
-              snap.totalFilesDiscovered,
-              snap.filesScanned,
-            );
-            const pct =
-              total > 0
-                ? Math.min(100, Math.round((snap.filesScanned / total) * 100))
-                : snap.status === 'completed'
-                  ? 100
+          <ul className="space-y-2.5">
+            {states.map((state) => {
+              const share =
+                state.filesTotal > 0
+                  ? state.filesScanned / state.filesTotal
                   : 0;
-            const libName =
-              libraries.find((l) => l.id === snap.libraryId)?.name ??
-              'Mediathek';
-            return (
-              <div key={snap.scanRunId} className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold sn-text-primary truncate">
-                    {libName} · {translateScanStatus(snap.status)}
-                  </span>
-                  <span className="sn-text-secondary sn-tabular shrink-0">
-                    {String(snap.filesScanned)} / {String(total)} Dateien · +
-                    {String(snap.tracksAdded)} neu
-                  </span>
-                </div>
-                <div className="h-1.5 w-full rounded-full bg-[var(--sn-border-subtle)] overflow-hidden">
-                  <div
-                    className="h-full bg-brand transition-all duration-300"
-                    style={{ width: `${String(pct)}%` }}
-                  />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      ) : scanRuns.length > 0 ? (
-        <div className="space-y-2 rounded-2xl bg-[var(--sn-bg-elevated)] border border-[var(--sn-border-subtle)] p-3.5 text-xs">
-          {scanRuns.slice(0, 3).map((run) => (
-            <div
-              key={run.id}
-              className="flex items-center justify-between gap-2"
-            >
-              <span className="font-semibold inline-flex items-center gap-1.5 sn-text-primary">
-                <CheckIcon className="w-3.5 h-3.5 text-[var(--sn-success)] shrink-0" />
-                {translateScanStatus(run.status)}
-              </span>
-              <span className="sn-text-secondary sn-tabular">
-                {String(run.filesScanned)} Dateien · +{String(run.tracksAdded)}{' '}
-                neu
-                {run.errorCount > 0
-                  ? ` · ${String(run.errorCount)} Fehler`
-                  : ''}
-              </span>
-            </div>
-          ))}
-        </div>
-      ) : null}
+              return (
+                <li
+                  key={state.libraryId}
+                  className="rounded-[18px] bg-[var(--st-fill)] p-4"
+                >
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="min-w-0 truncate text-[16px] font-semibold">
+                      {state.name}
+                    </span>
+                    <span className="st-tabular shrink-0 text-[13px] text-[var(--st-text-2)]">
+                      {describeScan(state)}
+                    </span>
+                  </div>
+                  <AnimatePresence initial={false}>
+                    {state.running ? (
+                      <motion.div
+                        initial={{ height: 0, opacity: 0 }}
+                        animate={{ height: 'auto', opacity: 1 }}
+                        exit={{ height: 0, opacity: 0 }}
+                        transition={SPRING.soft}
+                        className="overflow-hidden"
+                      >
+                        <span className="mt-3 block h-1 overflow-hidden rounded-full bg-[var(--st-fill)]">
+                          <motion.span
+                            className="block h-full origin-left rounded-full bg-[var(--st-accent)]"
+                            initial={false}
+                            animate={{ scaleX: share }}
+                            transition={SPRING.glide}
+                          />
+                        </span>
+                      </motion.div>
+                    ) : null}
+                  </AnimatePresence>
+                </li>
+              );
+            })}
+          </ul>
+
+          <Button
+            variant={started ? 'secondary' : 'primary'}
+            disabled={running}
+            onClick={() => {
+              void onStartScan();
+            }}
+          >
+            {running
+              ? 'Liest ein…'
+              : started
+                ? 'Noch einmal einlesen'
+                : 'Jetzt einlesen'}
+          </Button>
+        </>
+      )}
 
       <Disclosure
-        title="Synchronisation anpassen"
-        summary={`Ordner-Überwachung: ${watcherEnabled ? 'Aktiv' : 'Aus'} · Abgleich: ${currentScheduleLabel}`}
+        title="Neue Musik automatisch finden"
+        summary={
+          watcherEnabled
+            ? `Ordner werden beobachtet, Abgleich: ${scheduleLabel}`
+            : `Abgleich: ${scheduleLabel}`
+        }
       >
-        <div className="space-y-3 text-xs">
+        <div className="space-y-5">
           <Switch
             checked={watcherEnabled}
             onChange={onToggleWatcher}
-            label="Ordner-Überwachung (Auto-Sync)"
-            description="Erkennt neue oder geänderte Audiodateien automatisch im Hintergrund."
+            label="Ordner beobachten"
+            description="Neue und geänderte Dateien erscheinen von selbst."
           />
-
-          <div className="pt-2 border-t border-[var(--sn-border-subtle)] space-y-1.5">
-            <p className="font-semibold sn-text-primary">
-              Periodischer Abgleich
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {SYNC_SCHEDULE_PRESETS.map((preset) => {
-                const isSelected = scheduleIntervalMinutes === preset.minutes;
-                return (
-                  <button
-                    key={preset.minutes}
-                    type="button"
-                    aria-pressed={isSelected}
-                    onClick={() => {
-                      onChangeScheduleInterval(preset.minutes);
-                    }}
-                    className={`sn-filter-pill text-xs ${
-                      isSelected ? 'sn-filter-pill--active' : ''
-                    }`}
-                  >
-                    {preset.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <FilterChips
+            label="Zusätzlich nach Zeitplan abgleichen, zum Beispiel bei Netzlaufwerken"
+            options={SCHEDULE_OPTIONS}
+            value={String(scheduleIntervalMinutes)}
+            onChange={(next) => {
+              onChangeScheduleInterval(Number(next));
+            }}
+          />
         </div>
       </Disclosure>
 
-      {scanError ? (
-        <p
-          role="alert"
-          className="sn-text-danger rounded-xl border border-[var(--sn-danger)] px-3 py-2 text-xs font-medium"
-        >
-          {scanError}
-        </p>
-      ) : null}
+      {scanError ? <FormAlert tone="danger" message={scanError} /> : null}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--sn-border-subtle)]">
-        <Button type="button" variant="ghost" onClick={onBack}>
-          <ChevronLeftIcon className="w-4 h-4 shrink-0" />
-          Zurück
-        </Button>
+      <StepFooter onBack={onBack}>
         <Button
-          variant="primary"
           disabled={isSavingSync}
           onClick={() => {
             void onContinue();
           }}
         >
-          {isSavingSync
-            ? 'Speichere…'
-            : hasRunningScan
-              ? 'Im Hintergrund fortsetzen'
-              : 'Weiter'}
-          <ChevronRightIcon className="w-4 h-4 shrink-0" />
+          {isSavingSync ? 'Speichere…' : 'Weiter'}
+          <ChevronRightIcon className="h-4 w-4 shrink-0" />
         </Button>
-      </div>
+      </StepFooter>
+      {running ? (
+        <p className="text-[13px] text-[var(--st-text-2)]">
+          Du kannst schon weitermachen. Das Einlesen läuft im Hintergrund.
+        </p>
+      ) : null}
     </div>
   );
 }

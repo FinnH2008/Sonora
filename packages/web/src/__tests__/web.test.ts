@@ -30,10 +30,8 @@ import {
   removeQueueItem,
   setQueueTracks,
 } from '../player/queue.js';
-import {
-  evaluatePasswordStrength,
-  shouldShowOnboardingWizard,
-} from '../views/AuthSetupView.js';
+import { evaluatePasswordStrength } from '../utils/passwordStrength.js';
+import { shouldShowOnboardingWizard } from '../views/AuthSetupView.js';
 
 function makeFixtureTrack(id: string, title: string): Track {
   return {
@@ -1901,7 +1899,6 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(authSrc).not.toContain('hover:sn-text-primary');
 
     expect(authSrc).toContain('useReducedMotion');
-    expect(authSrc).toContain('FormAlert');
 
     const { createElement } = await import('react');
     const { renderToStaticMarkup } = await import('react-dom/server');
@@ -1921,7 +1918,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
       }),
     );
 
-    expect(loginHtml).toContain('Willkommen bei Sonora');
+    expect(loginHtml).toMatch(/Guten (Morgen|Tag|Abend)/);
     expect(loginHtml).toContain('Anmelden');
     expect(loginHtml).toContain('Party-Code');
     expect(loginHtml).toContain('Einladung');

@@ -87,6 +87,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Behoben: Lautstärkeänderungen sprangen kurz auf den alten Wert zurück, und beim Drehen über die Lücke sprang die Lautstärke von leise auf voll.
   - Entfallen: die doppelten Player-Regler in der Party (±10 Sekunden, Lautstärke, Klangprofile) und das „Lokale Studio-Direktpult“; dafür gibt es Player und Klang-Labor.
 
+- **Studio-Oberfläche, Teil 11: Anmeldung und Ersteinrichtung (`@sonora/web`, `@sonora/server`)**:
+  - Sechs Saiten laufen durch das Bild. Sie schwingen beim Tippen und unter dem Mauszeiger, schnarren bei einem falschen Passwort und klingen als Akkord, wenn sich die App öffnet.
+  - Bei der Einrichtung steht jede Saite für einen Schritt und leuchtet, sobald er erreicht ist.
+  - Der Party-Code hat acht Kacheln, in die sich auch ein kopierter Code einfügen lässt. Ist die Feststelltaste an, sagt es das Passwortfeld.
+  - „Passwort vorschlagen“ erzeugt jetzt wirklich zufällige Passwörter. Bisher gab es nur rund 324.000 mögliche.
+  - Gefundene Musikordner heißen wie ihr Ordner statt „Haupt-Medienpfad (MEDIA_ROOT)“ oder „Mount (/mnt/…)“. Lange Pfade werden auf dem Handy nicht mehr abgeschnitten.
+  - Behoben: Eine späte Antwort der Anmeldung erschien unter dem falschen Reiter.
+
 - **Studio-Oberfläche, Teil 10: Player-Ansichten (`@sonora/web`)**:
   - Kugel, Receiver, Tischradio, Plattenspieler und Spektrum sind neu gezeichnet, reagieren auf Bass und Schlag und nehmen die Farbe der aktiven Filterwelt an.
   - Plattenspieler: Die Nadel sitzt in der Rille, die gerade läuft. Mit dem Finger auf der Platte lässt sich der Titel vor- und zurückdrehen. „Slowed“ und „Nightcore“ ändern auch die Drehzahl.

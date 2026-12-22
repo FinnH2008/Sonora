@@ -27,6 +27,7 @@ import { buildResumeEntries } from '../../resume.js';
 import { CoverTile, Shelf, ShelfHeading } from '../../studio/CatalogParts.js';
 import { MOOD_FIELD_BY_ID, MoodTile } from '../../studio/MoodTile.js';
 import { SPRING } from '../../studio/motion.js';
+import { getTimeOfDayGreeting } from '../../utils/greeting.js';
 import { localizeCatalogLabel } from '../../utils/i18n.js';
 import {
   type CatalogSharedProps,
@@ -57,13 +58,6 @@ function ResumeProgressBar({
       />
     </span>
   );
-}
-
-function getTimeOfDayGreeting(): string {
-  const hour = new Date().getHours();
-  if (hour < 11) return 'Guten Morgen';
-  if (hour < 18) return 'Guten Tag';
-  return 'Guten Abend';
 }
 
 interface ResumeCardModel {

@@ -9,10 +9,10 @@ zwischen alter und neuer Oberfläche (siehe `docs/api/openapi.v1.json`).
 
 ## 1. Einrichtung, Anmeldung, Konto
 
-- [ ] Ersteinrichtung: Admin-Konto, Musikordner erkennen/durchsuchen/verbinden, Einlesen mit Fortschritt, Streaming-Qualität, Zusammenfassung
-- [ ] Einrichtung übersteht Neuladen (Fehler der alten Version)
-- [ ] Setup-Token, falls `SETUP_TOKEN_REQUIRED`
-- [ ] Anmelden, Abmelden, Einladung einlösen
+- [x] Ersteinrichtung: Admin-Konto, Musikordner erkennen/durchsuchen/verbinden, Einlesen mit Fortschritt, Streaming-Qualität, Zusammenfassung
+- [x] Einrichtung übersteht Neuladen (Fehler der alten Version)
+- [x] Setup-Token, falls `SETUP_TOKEN_REQUIRED`
+- [x] Anmelden, Abmelden, Einladung einlösen
 - [x] Konto: API-Schlüssel anlegen/widerrufen, Subsonic-App-Passwort erzeugen/widerrufen
 - [x] Scrobbling (ListenBrainz): Einstellungen, Status, Warteschlange leeren
 

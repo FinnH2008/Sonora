@@ -423,7 +423,7 @@ export async function discoverAudioMountCandidatesAsync(
   await addCandidate({
     id: 'media_root',
     rawPath: config.MEDIA_ROOT,
-    label: 'Haupt-Medienpfad (MEDIA_ROOT)',
+    label: 'Musik',
     source: 'media_root',
     alwaysInclude: true,
   });
@@ -446,7 +446,7 @@ export async function discoverAudioMountCandidatesAsync(
 
     await addCandidate({
       rawPath: sysRoot,
-      label: `Volume (${sysRoot})`,
+      label: path.basename(sysRoot),
       source: 'system_mount',
       alwaysInclude: false,
     });
@@ -473,7 +473,7 @@ export async function discoverAudioMountCandidatesAsync(
             if (childStat.dev !== parentStat.dev || child.name.length > 0) {
               await addCandidate({
                 rawPath: childPath,
-                label: `Mount (${childPath})`,
+                label: child.name,
                 source: 'system_mount',
                 alwaysInclude: true,
               });
@@ -481,7 +481,7 @@ export async function discoverAudioMountCandidatesAsync(
           } catch {
             await addCandidate({
               rawPath: childPath,
-              label: `Mount (${childPath})`,
+              label: child.name,
               source: 'system_mount',
               alwaysInclude: true,
             });
