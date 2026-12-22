@@ -223,7 +223,7 @@ export function GlassDock({ tabs, worldTint }: GlassDockProps) {
                     ? `Radio läuft: ${station.name}`
                     : `Player öffnen: ${item?.track.title ?? ''}`
                 }
-                className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                className="st-focus flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left"
               >
                 <div
                   ref={coverRef}

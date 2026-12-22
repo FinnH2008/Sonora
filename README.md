@@ -43,7 +43,7 @@ Deine eigene Musiksammlung — kompromisslos lokal, verlustfrei gestreamt und ge
 
 <br />
 
-<img src="./docs/screenshots/desktop-studio.png" alt="Sonora am Desktop: Startseite mit Seitenleiste und Player-Leiste" width="100%" />
+<img src="./docs/screenshots/desktop-studio.webp" alt="Sonora am Desktop: Startseite mit schwebender Player-Leiste" width="100%" />
 
 </div>
 
@@ -61,7 +61,7 @@ Deine eigene Musiksammlung — kompromisslos lokal, verlustfrei gestreamt und ge
     </td>
     <td width="50%" valign="top">
       <h3>📱 Mobile-First PWA</h3>
-      Durchgängig deutsche Oberfläche (<code>&lt;html lang="de"&gt;</code>) mit ruhigem, flachem Design in Dunkel und Hell (alle Texte WCAG AA). Fünf feste Tabs mit „Mehr“-Menü, konfigurierbare Wischgesten, Offline-Audio-Cache, drei wählbare Logos und sechs Akzentfarben.
+      Durchgängig deutsche Oberfläche (<code>&lt;html lang="de"&gt;</code>) in Dunkel und Hell (alle Texte WCAG AA). Jede Seite hat ihre eigene animierte Bühne; wer Bewegung reduziert, bekommt sie still. Schwebende Leiste mit vier Bereichen, konfigurierbare Wischgesten, Offline-Audio-Cache, drei wählbare Logos und sechs Akzentfarben.
     </td>
   </tr>
   <tr>
@@ -92,17 +92,21 @@ Deine eigene Musiksammlung — kompromisslos lokal, verlustfrei gestreamt und ge
 
 ## 📸 Screenshots
 
-### Mobile PWA — Start, Vollbild-Player & Klang-Studio
+### Anmeldung
 
-|                     Start & Navigation                     |                   Vollbild-Player & Waveform                    |                12 Studio-FX-Filter & 10-Band-EQ                 |
-| :--------------------------------------------------------: | :-------------------------------------------------------------: | :-------------------------------------------------------------: |
-| ![Sonora Mobile Start](./docs/screenshots/mobile-home.png) | ![Sonora Vollbild-Player](./docs/screenshots/mobile-player.png) | ![Sonora Klang-Studio & DSP](./docs/screenshots/mobile-dsp.png) |
+<img src="./docs/screenshots/desktop-login.webp" alt="Anmeldung: sechs Saiten schwingen beim Tippen" width="100%" />
 
-### Party & Geräte-Stile der Fernbedienung
+### Start, Player & Klang-Labor
 
-|                          Party                          |                            Geräte-Stil „Kugel“                             |                               Geräte-Stil „Tischradio“                               |
-| :-----------------------------------------------------: | :------------------------------------------------------------------------: | :----------------------------------------------------------------------------------: |
-| ![Sonora Party](./docs/screenshots/mobile-party-qr.png) | ![Fernbedienung im Stil Kugel](./docs/screenshots/mobile-remote-kugel.png) | ![Fernbedienung im Stil Tischradio](./docs/screenshots/mobile-remote-tischradio.png) |
+|                            Start                            |                                  Player                                  |                                 Klang-Labor                                 |
+| :---------------------------------------------------------: | :----------------------------------------------------------------------: | :-------------------------------------------------------------------------: |
+| ![Startseite am Handy](./docs/screenshots/mobile-home.webp) | ![Vollbild-Player mit Wellenform](./docs/screenshots/mobile-player.webp) | ![Klang-Labor mit der Filterwelt Lo-Fi](./docs/screenshots/mobile-dsp.webp) |
+
+### Plattenspieler, Party & Fernbedienung
+
+|                       Player als Plattenspieler                        |                       Party mit QR-Code                       |                                Fernbedienung                                |
+| :--------------------------------------------------------------------: | :-----------------------------------------------------------: | :-------------------------------------------------------------------------: |
+| ![Player als Plattenspieler](./docs/screenshots/mobile-turntable.webp) | ![Party mit QR-Code](./docs/screenshots/mobile-party-qr.webp) | ![Fernbedienung im Stil Kugel](./docs/screenshots/mobile-remote-kugel.webp) |
 
 ---
 
