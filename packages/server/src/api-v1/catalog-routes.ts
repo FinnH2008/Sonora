@@ -275,19 +275,9 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
       const similar = repos.radio.findSimilarArtists(
         artist.id,
         parsedQuery.data.limit,
+        allowedLibraryIds,
       );
-      if (allowedLibraryIds === null) {
-        return reply.status(200).send(similar);
-      }
-      return reply.status(200).send({
-        ...similar,
-        items: similar.items.filter((item) =>
-          repos.catalog.hasActiveEnabledTracksForArtist(
-            item.artist.id,
-            allowedLibraryIds,
-          ),
-        ),
-      });
+      return reply.status(200).send(similar);
     },
   );
 
@@ -676,17 +666,9 @@ export function registerCatalogAndCoverRoutes(ctx: ApiV1RouteContext): void {
       const similarResult = repos.audioFeatures.findSimilarTracks(
         track.id,
         parsedQuery.data.limit,
+        allowedLibraryIds,
       );
-
-      if (allowedLibraryIds === null) {
-        return reply.status(200).send(similarResult);
-      }
-      return reply.status(200).send({
-        ...similarResult,
-        items: similarResult.items.filter((item) =>
-          allowedLibraryIds.includes(item.track.libraryId),
-        ),
-      });
+      return reply.status(200).send(similarResult);
     },
   );
 

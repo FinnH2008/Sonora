@@ -40,6 +40,7 @@ import type { createCatalogAndPlaylistRepositories } from './catalog-playlist-re
 type CatalogRepo = ReturnType<
   typeof createCatalogAndPlaylistRepositories
 >['catalog'];
+import { createEmbeddingCache } from './embedding-cache.js';
 import {
   buildAllowedLibrariesFragment,
   type CollectionRow,
@@ -54,6 +55,17 @@ import {
   mapTrackAudioFeaturesRow,
   type UpsertTrackAudioFeaturesInput,
 } from './shared.js';
+
+type SimilarCandidateRow = Pick<
+  TrackAudioFeaturesRow,
+  | 'track_id'
+  | 'updated_at'
+  | 'bpm'
+  | 'musical_key'
+  | 'musical_scale'
+  | 'energy'
+  | 'danceability'
+>;
 
 export function createDiscoveryRepositories(
   db: SqliteDatabase,
@@ -142,6 +154,8 @@ export function createDiscoveryRepositories(
     return { compatible: false, reason: null };
   }
 
+  const embeddingCache = createEmbeddingCache(db);
+
   const audioFeatures = {
     upsertFeatures(input: UpsertTrackAudioFeaturesInput): TrackAudioFeatures {
       const now = nowIso();
@@ -181,6 +195,7 @@ export function createDiscoveryRepositories(
       }
       const mix = input.mix ?? null;
       const mixVersion = mix ? Math.max(1, input.mixVersion ?? 1) : 0;
+      embeddingCache.forget(input.trackId);
 
       db.prepare(
         `INSERT INTO track_audio_features (
@@ -411,6 +426,7 @@ export function createDiscoveryRepositories(
     findSimilarTracks(
       seedTrackId: string,
       limit = 10,
+      allowedLibraryIds?: readonly string[] | null,
     ): {
       seedTrack: Track;
       seedFeatures: TrackAudioFeatures;
@@ -422,31 +438,36 @@ export function createDiscoveryRepositories(
         throw new NotFoundError('Dieser Titel ist noch nicht analysiert.');
       }
 
+      const allowedFrag = buildAllowedLibrariesFragment(
+        't.library_id',
+        allowedLibraryIds,
+      );
       const candidateRows = stmtCache
-        .prepare<[string], TrackAudioFeaturesRow>(
-          `SELECT taf.*
+        .prepare<string[], SimilarCandidateRow>(
+          `SELECT
+             taf.track_id, taf.updated_at, taf.bpm, taf.musical_key,
+             taf.musical_scale, taf.energy, taf.danceability
            FROM track_audio_features taf
            JOIN tracks t ON t.id = taf.track_id
            JOIN libraries l ON l.id = t.library_id
            WHERE taf.track_id != ?
              AND taf.status = 'completed'
              AND t.deleted_at IS NULL
-             AND l.is_enabled = 1`,
+             AND l.is_enabled = 1${allowedFrag.sql}`,
         )
-        .all(seedTrackId);
+        .all(seedTrackId, ...allowedFrag.params);
+      const embeddings = embeddingCache.load(candidateRows);
 
       const scored: Array<{
-        row: TrackAudioFeaturesRow;
-        embedding: number[];
+        trackId: string;
         similarityScore: number;
         matchReasons: string[];
       }> = [];
 
       for (const row of candidateRows) {
-        const candidateEmbedding = parseEmbeddingJson(row.embedding_json);
         const embedSim = computeCosineSimilarity(
           seedFeatures.embedding,
-          candidateEmbedding,
+          embeddings.get(row.track_id) ?? [],
         );
 
         const reasons: string[] = [];
@@ -507,8 +528,7 @@ export function createDiscoveryRepositories(
         );
 
         scored.push({
-          row,
-          embedding: candidateEmbedding,
+          trackId: row.track_id,
           similarityScore,
           matchReasons: reasons,
         });
@@ -516,40 +536,20 @@ export function createDiscoveryRepositories(
 
       scored.sort((a, b) => b.similarityScore - a.similarityScore);
       const topK = scored.slice(0, Math.max(1, limit));
-      const candidateTracks = catalog.getActiveEnabledTracksByIds(
-        topK.map((entry) => entry.row.track_id),
-      );
+      const topIds = topK.map((entry) => entry.trackId);
+      const candidateTracks = catalog.getActiveEnabledTracksByIds(topIds);
+      const candidateFeatures = this.getFeaturesByTrackIds(topIds);
 
       const items: SimilarTrackItem[] = [];
       for (const entry of topK) {
-        const candidateTrack = candidateTracks.get(entry.row.track_id);
-        if (!candidateTrack) {
+        const candidateTrack = candidateTracks.get(entry.trackId);
+        const features = candidateFeatures[entry.trackId];
+        if (!candidateTrack || !features) {
           continue;
         }
         items.push({
           track: candidateTrack,
-          features: {
-            trackId: entry.row.track_id,
-            fileHashSha256: entry.row.file_hash_sha256,
-            status: entry.row.status,
-            analyzerBackend: entry.row.analyzer_backend,
-            bpm: entry.row.bpm,
-            musicalKey: entry.row.musical_key,
-            musicalScale: entry.row.musical_scale,
-            keyStrength: entry.row.key_strength,
-            loudnessLufs: entry.row.loudness_lufs,
-            dynamicRangeDb: entry.row.dynamic_range_db,
-            danceability: entry.row.danceability,
-            energy: entry.row.energy,
-            valence: entry.row.valence,
-            acousticness: entry.row.acousticness,
-            spectralCentroidHz: entry.row.spectral_centroid_hz,
-            embedding: entry.embedding,
-            mix: null,
-            errorMessage: entry.row.error_message,
-            analyzedAt: entry.row.analyzed_at,
-            updatedAt: entry.row.updated_at,
-          },
+          features: { ...features, mix: null },
           similarityScore: entry.similarityScore,
           matchReasons: entry.matchReasons,
         });
@@ -1064,7 +1064,11 @@ export function createDiscoveryRepositories(
   }
 
   const radio = {
-    buildTrackRadio(seedTrackId: string, limit = 25): TrackRadioResponse {
+    buildTrackRadio(
+      seedTrackId: string,
+      limit = 25,
+      allowedLibraryIds?: readonly string[] | null,
+    ): TrackRadioResponse {
       const seedTrack = catalog.getActiveEnabledTrackById(seedTrackId);
       const clampedLimit = Math.max(1, Math.min(100, limit));
 
@@ -1085,6 +1089,7 @@ export function createDiscoveryRepositories(
         const similar = audioFeatures.findSimilarTracks(
           seedTrackId,
           Math.max(clampedLimit * 2, 50),
+          allowedLibraryIds,
         );
         candidateRadioItems = similar.items.map((it) => ({
           track: it.track,
@@ -1095,7 +1100,7 @@ export function createDiscoveryRepositories(
         // Fallback when audio features are not yet analyzed
         const poolLimit = Math.max(clampedLimit * 2, 50);
         const fallbackTracks = catalog
-          .listActiveTracks({ limit: poolLimit + 1 })
+          .listActiveTracks({ limit: poolLimit + 1, allowedLibraryIds })
           .filter((t) => t.id !== seedTrack.id)
           .slice(0, poolLimit);
         candidateRadioItems = fallbackTracks.map((t) => ({
@@ -1655,42 +1660,53 @@ export function createDiscoveryRepositories(
       };
     },
 
-    findSimilarArtists(artistId: string, limit = 10): SimilarArtistsResponse {
+    findSimilarArtists(
+      artistId: string,
+      limit = 10,
+      allowedLibraryIds?: readonly string[] | null,
+    ): SimilarArtistsResponse {
       const seedArtist = catalog.getArtistById(artistId);
       if (!catalog.hasActiveEnabledTracksForArtist(artistId)) {
         throw new NotFoundError('Diesen Künstler gibt es nicht mehr.');
       }
       const clampedLimit = Math.max(1, Math.min(50, limit));
 
-      const embeddingRows = stmtCache
-        .prepare<
-          [],
-          { artist_id: string; track_id: string; embedding_json: string }
-        >(
-          `SELECT DISTINCT rel.artist_id, rel.track_id, taf.embedding_json
-           FROM (
+      const allowedFrag = buildAllowedLibrariesFragment(
+        't.library_id',
+        allowedLibraryIds,
+      );
+      const artistTracksSql = `
              SELECT t.primary_artist_id AS artist_id, t.id AS track_id
              FROM tracks t
              JOIN libraries l ON l.id = t.library_id
              WHERE t.deleted_at IS NULL
                AND l.is_enabled = 1
-               AND t.primary_artist_id IS NOT NULL
+               AND t.primary_artist_id IS NOT NULL${allowedFrag.sql}
              UNION
              SELECT ta.artist_id AS artist_id, t.id AS track_id
              FROM track_artists ta
              JOIN tracks t ON t.id = ta.track_id
              JOIN libraries l ON l.id = t.library_id
              WHERE t.deleted_at IS NULL
-               AND l.is_enabled = 1
-           ) rel
+               AND l.is_enabled = 1${allowedFrag.sql}`;
+      const artistTracksParams = [...allowedFrag.params, ...allowedFrag.params];
+
+      const embeddingRows = stmtCache
+        .prepare<
+          string[],
+          { artist_id: string; track_id: string; updated_at: string }
+        >(
+          `SELECT rel.artist_id, rel.track_id, taf.updated_at
+           FROM (${artistTracksSql}) rel
            JOIN track_audio_features taf
              ON taf.track_id = rel.track_id AND taf.status = 'completed'`,
         )
-        .all();
+        .all(...artistTracksParams);
+      const embeddings = embeddingCache.load(embeddingRows);
 
       const vectorsByArtist = new Map<string, number[][]>();
       for (const row of embeddingRows) {
-        const vec = parseEmbeddingJson(row.embedding_json);
+        const vec = embeddings.get(row.track_id) ?? [];
         if (vec.length === 0) continue;
         const list = vectorsByArtist.get(row.artist_id) ?? [];
         list.push(vec);
@@ -1706,27 +1722,13 @@ export function createDiscoveryRepositories(
       }
 
       const genreRows = stmtCache
-        .prepare<[], { artist_id: string; genre_name: string }>(
+        .prepare<string[], { artist_id: string; genre_name: string }>(
           `SELECT DISTINCT rel.artist_id, g.name AS genre_name
-           FROM (
-             SELECT t.primary_artist_id AS artist_id, t.id AS track_id
-             FROM tracks t
-             JOIN libraries l ON l.id = t.library_id
-             WHERE t.deleted_at IS NULL
-               AND l.is_enabled = 1
-               AND t.primary_artist_id IS NOT NULL
-             UNION
-             SELECT ta.artist_id AS artist_id, t.id AS track_id
-             FROM track_artists ta
-             JOIN tracks t ON t.id = ta.track_id
-             JOIN libraries l ON l.id = t.library_id
-             WHERE t.deleted_at IS NULL
-               AND l.is_enabled = 1
-           ) rel
+           FROM (${artistTracksSql}) rel
            JOIN track_genres tg ON tg.track_id = rel.track_id
            JOIN genres g ON g.id = tg.genre_id`,
         )
-        .all();
+        .all(...artistTracksParams);
 
       const genresByArtist = new Map<string, Map<string, string>>();
       for (const row of genreRows) {
@@ -2354,18 +2356,33 @@ export function createDiscoveryRepositories(
         ...allowedLibFrag.params,
       ];
 
+      // Condense the history to one row per track before joining the tracks.
+      const playsPerTrack = `WITH plays AS MATERIALIZED (
+        SELECT
+          track_id,
+          COUNT(*) AS play_count,
+          MAX(played_at) AS last_played_at
+        FROM play_history
+        WHERE user_id = ?
+        GROUP BY track_id
+      )`;
+
       const mostPlayedRows = db
         .prepare<string[], TrackRow>(
-          `SELECT t.*
-           FROM play_history ph
-           JOIN tracks t ON t.id = ph.track_id
-           JOIN libraries l ON l.id = t.library_id
-           WHERE ph.user_id = ?
-             AND t.deleted_at IS NULL
-             AND l.is_enabled = 1${libFilter}
-           GROUP BY t.id
-           ORDER BY COUNT(*) DESC, MAX(ph.played_at) DESC
-           LIMIT 12`,
+          `${playsPerTrack}
+           SELECT t.*
+           FROM (
+             SELECT p.track_id, p.play_count, p.last_played_at
+             FROM plays p
+             JOIN tracks t ON t.id = p.track_id
+             JOIN libraries l ON l.id = t.library_id
+             WHERE t.deleted_at IS NULL
+               AND l.is_enabled = 1${libFilter}
+             ORDER BY p.play_count DESC, p.last_played_at DESC
+             LIMIT 12
+           ) top
+           JOIN tracks t ON t.id = top.track_id
+           ORDER BY top.play_count DESC, top.last_played_at DESC`,
         )
         .all(userId, ...libFilterParams);
       const mostPlayedTracks = mostPlayedRows.map(mapTrackRow);
@@ -2375,17 +2392,21 @@ export function createDiscoveryRepositories(
       ).toISOString();
       const forgottenRows = db
         .prepare<string[], TrackRow>(
-          `SELECT t.*
-           FROM play_history ph
-           JOIN tracks t ON t.id = ph.track_id
-           JOIN libraries l ON l.id = t.library_id
-           WHERE ph.user_id = ?
-             AND t.deleted_at IS NULL
-             AND l.is_enabled = 1${libFilter}
-           GROUP BY t.id
-           HAVING MAX(ph.played_at) < ?
-           ORDER BY MAX(ph.played_at) ASC, COUNT(*) DESC
-           LIMIT 12`,
+          `${playsPerTrack}
+           SELECT t.*
+           FROM (
+             SELECT p.track_id, p.play_count, p.last_played_at
+             FROM plays p
+             JOIN tracks t ON t.id = p.track_id
+             JOIN libraries l ON l.id = t.library_id
+             WHERE t.deleted_at IS NULL
+               AND l.is_enabled = 1${libFilter}
+               AND p.last_played_at < ?
+             ORDER BY p.last_played_at ASC, p.play_count DESC
+             LIMIT 12
+           ) top
+           JOIN tracks t ON t.id = top.track_id
+           ORDER BY top.last_played_at ASC, top.play_count DESC`,
         )
         .all(userId, ...libFilterParams, staleThresholdIso);
 
@@ -2424,35 +2445,35 @@ export function createDiscoveryRepositories(
         label: string;
         description: string;
         whereSql: string;
-        orderSql: string;
+        rankSql: string;
       }> = [
         {
           id: 'energetic',
           label: 'Energiegeladen & Tanzbar',
           description: 'Hohe Energie und treibender Rhythmus',
           whereSql: 'taf.energy >= 0.68 AND taf.danceability >= 0.58',
-          orderSql: '(taf.energy + taf.danceability) DESC',
+          rankSql: 'taf.energy + taf.danceability',
         },
         {
           id: 'chill',
           label: 'Ruhig & Entspannt',
           description: 'Sanfte Akustik und niedrige Intensität',
           whereSql: 'taf.energy <= 0.45',
-          orderSql: 'taf.energy ASC',
+          rankSql: '-taf.energy',
         },
         {
           id: 'upbeat',
           label: 'Positiv & Hell',
           description: 'Fröhliche Stimmung und hohe Valenz',
           whereSql: 'taf.valence >= 0.65',
-          orderSql: 'taf.valence DESC',
+          rankSql: 'taf.valence',
         },
         {
           id: 'melancholic',
           label: 'Tiefgründig & Melancholisch',
           description: 'Ruhige, nachdenkliche Klangfarben',
           whereSql: 'taf.valence <= 0.35',
-          orderSql: 'taf.valence ASC',
+          rankSql: '-taf.valence',
         },
       ];
 
@@ -2476,15 +2497,20 @@ export function createDiscoveryRepositories(
         const moodTrackRows = db
           .prepare<string[], TrackRow>(
             `SELECT t.*
-             FROM tracks t
-             JOIN libraries l ON l.id = t.library_id
-             JOIN track_audio_features taf ON taf.track_id = t.id
-             WHERE t.deleted_at IS NULL
-               AND l.is_enabled = 1
-               AND taf.status = 'completed'
-               AND ${mood.whereSql}${libFilter}
-             ORDER BY ${mood.orderSql}
-             LIMIT 10`,
+             FROM (
+               SELECT t.id, ${mood.rankSql} AS mood_rank
+               FROM tracks t
+               JOIN libraries l ON l.id = t.library_id
+               JOIN track_audio_features taf ON taf.track_id = t.id
+               WHERE t.deleted_at IS NULL
+                 AND l.is_enabled = 1
+                 AND taf.status = 'completed'
+                 AND ${mood.whereSql}${libFilter}
+               ORDER BY mood_rank DESC
+               LIMIT 10
+             ) top
+             JOIN tracks t ON t.id = top.id
+             ORDER BY top.mood_rank DESC`,
           )
           .all(...libFilterParams);
 
@@ -2504,16 +2530,19 @@ export function createDiscoveryRepositories(
         >(
           `SELECT
              (CAST(al.release_year / 10 AS INTEGER) * 10) AS decade,
-             COUNT(DISTINCT al.id) AS album_count,
-             COUNT(DISTINCT t.id) AS track_count
-           FROM tracks t
-           JOIN libraries l ON l.id = t.library_id
-           JOIN albums al ON al.id = t.album_id
-           WHERE t.deleted_at IS NULL
-             AND l.is_enabled = 1
-             AND al.release_year IS NOT NULL
-             AND al.release_year >= 1800
-             AND al.release_year <= 2100${libFilter}
+             COUNT(*) AS album_count,
+             SUM(per_album.track_count) AS track_count
+           FROM (
+             SELECT t.album_id, COUNT(*) AS track_count
+             FROM tracks t
+             JOIN libraries l ON l.id = t.library_id
+             WHERE t.deleted_at IS NULL
+               AND l.is_enabled = 1
+               AND t.album_id IS NOT NULL${libFilter}
+             GROUP BY t.album_id
+           ) per_album
+           JOIN albums al ON al.id = per_album.album_id
+           WHERE al.release_year BETWEEN 1800 AND 2100
            GROUP BY decade
            ORDER BY decade DESC`,
         )

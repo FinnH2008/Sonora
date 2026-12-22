@@ -607,7 +607,7 @@ export function createAuthAndAdminRepositories(db: SqliteDatabase) {
              l.last_scanned_at,
              l.created_at,
              l.updated_at,
-             COUNT(DISTINCT t.id) AS track_count,
+             COUNT(t.id) AS track_count,
              COUNT(DISTINCT t.album_id) AS album_count
            FROM libraries l
            LEFT JOIN tracks t

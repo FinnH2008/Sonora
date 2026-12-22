@@ -1,7 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseEnvConfig } from '@sonora/core';
-import { createDatabase, createRepositories, runMigrations } from '@sonora/db';
+import {
+  createDatabase,
+  createRepositories,
+  refreshQueryStatistics,
+  runMigrations,
+} from '@sonora/db';
 import {
   BackgroundAnalysisManager,
   BackgroundEnrichmentManager,
@@ -30,10 +35,20 @@ async function main(): Promise<void> {
     essentiaBinaryPath: config.ESSENTIA_BINARY_PATH,
   });
   let appLogger: { warn: (obj: unknown, msg: string) => void } | null = null;
+  const refreshStatistics = (): void => {
+    try {
+      refreshQueryStatistics(db);
+    } catch (err) {
+      // Queries still work, only slower.
+      appLogger?.warn({ err }, 'Refreshing query statistics failed');
+    }
+  };
+  refreshStatistics();
   const enrichmentManager = new BackgroundEnrichmentManager({
     db,
     coverCacheDir: config.COVER_CACHE_DIR,
     onLibraryEnriched: () => {
+      refreshStatistics();
       if (
         analysisManager.isEnabled() &&
         repos.audioFeatures.getCounts().pendingTracks > 0
@@ -51,6 +66,9 @@ async function main(): Promise<void> {
     coverCacheDir: config.COVER_CACHE_DIR,
     enrichmentManager,
     onScanCompleted: (run) => {
+      if (run.tracksAdded + run.tracksUpdated + run.tracksSoftDeleted > 0) {
+        refreshStatistics();
+      }
       webhookDispatcher.dispatch('scan.completed', { scanRun: run });
     },
   });

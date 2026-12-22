@@ -20,6 +20,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Fehlermeldungen auf Deutsch (`@sonora/core`, `@sonora/db`, `@sonora/server`)**: Meldungen, die in der App ankommen, sind verständliche deutsche Sätze, auch bei falschen Eingaben.
 - Antwortet ein Radiosender, das Senderverzeichnis, die lokale KI oder ein Lautsprecher nicht, meldet der Server `502` (`UPSTREAM_ERROR`) statt fälschlich `400`. Kaputtes JSON ergibt `400` statt `500`.
 
+- Die Statistik zeigt bei langem Hörverlauf die letzten 24 Monate. Bisher blieben die ersten 24 stehen und neue Monate fehlten (`@sonora/db`).
+- „Ähnliche Titel“, „Ähnliche Künstler“ und das Titel-Radio füllen sich bei Konten mit eingeschränkten Bibliotheken ganz. Bisher belegten gesperrte Titel Plätze und wurden danach gestrichen.
+
+### Performance
+
+- **Große Bibliotheken (`@sonora/db`, Migration 016)**: Neue Indizes und Abfragen, die den Hörverlauf zuerst je Titel zusammenfassen. Gemessen mit 30.000 Titeln und 60.000 Wiedergaben laden Statistik und Startseite etwa zweieinhalbmal so schnell. Die Künstlerseite schlägt gezielt nach, statt alle Alben zu durchlaufen.
+- Der Server zählt beim Start und nach jedem Abgleich mit Änderungen seine Tabellen (`ANALYZE`), damit SQLite den passenden Index wählt. „Zuletzt hinzugefügt“ braucht dadurch bei 30.000 Titeln 1 statt rund 90 ms.
+- Klangdaten für Empfehlungen bleiben im Speicher, statt bei jeder Anfrage neu gelesen zu werden.
+- Kommt ein abgezogenes Laufwerk zurück, durchsucht der Abgleich nicht mehr für jeden Titel den ganzen Suchindex.
+
 ### Changed
 
 - **Studio-Oberfläche, Teil 1: Fundament und App-Rahmen (`@sonora/web`)**:

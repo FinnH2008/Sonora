@@ -6,7 +6,6 @@ import {
   type CustomAudioPreset,
   DatabaseError,
   ForbiddenError,
-  type HourlyListenStat,
   type ListeningStatsResponse,
   type LyricsLine,
   LyricsLineSchema,
@@ -17,28 +16,27 @@ import {
   type ScrobbleJobStatus,
   type ScrobbleQueueItem,
   type StatsRange,
-  type TopArtistStat,
-  type TopGenreStat,
-  type TopTrackStat,
   type TrackLyrics,
   type UserScrobbleSettings,
   ValidationError,
-  type YearInReviewStat,
 } from '@sonora/core';
 import { z } from 'zod';
 import { createStatementCache, type SqliteDatabase } from '../index.js';
 import {
-  nowIso,
-  generateId,
-  type ArtistRow,
-  type ServerMetricsSummary,
-  type TrackRow,
-  mapArtistRow,
-  mapTrackRow,
-} from './shared.js';
+  createListeningStatsQueries,
+  summarizeActivity,
+} from './listening-stats.js';
+import { nowIso, generateId, type ServerMetricsSummary } from './shared.js';
 
 export function createMediaAndStatsRepositories(db: SqliteDatabase) {
   const stmtCache = createStatementCache(db);
+  const {
+    queryActivityHours,
+    queryUniqueCounts,
+    queryTopTracks,
+    queryTopArtists,
+    queryTopGenres,
+  } = createListeningStatsQueries(stmtCache);
   interface TrackLyricsCacheRow {
     track_id: string;
     source: LyricsSource;
@@ -539,401 +537,68 @@ export function createMediaAndStatsRepositories(db: SqliteDatabase) {
         minIsoDate = new Date(nowMs - 365 * 86_400_000).toISOString();
       }
 
-      const rangeParams: Array<string | number> = [userId];
-      let rangeClause =
-        'ph.user_id = ? AND t.deleted_at IS NULL AND l.is_enabled = 1';
-      if (minIsoDate !== null) {
-        rangeClause += ' AND ph.played_at >= ?';
-        rangeParams.push(minIsoDate);
-      }
-
-      // 1. Overview stats
-      const overviewRow = db
-        .prepare(
-          `SELECT
-             COUNT(*) AS total_plays,
-             COALESCE(SUM(CASE WHEN ph.completed = 1 THEN 1 ELSE 0 END), 0) AS completed_plays,
-             COALESCE(SUM(CASE WHEN ph.position_ms > 0 THEN ph.position_ms ELSE t.duration_ms END), 0) AS total_listen_ms,
-             COUNT(DISTINCT ph.track_id) AS unique_tracks,
-             COUNT(DISTINCT t.primary_artist_id) AS unique_artists,
-             COUNT(DISTINCT t.album_id) AS unique_albums,
-             COUNT(DISTINCT substr(ph.played_at, 1, 10)) AS active_days
-           FROM play_history ph
-           INNER JOIN tracks t ON t.id = ph.track_id
-           INNER JOIN libraries l ON l.id = t.library_id
-           WHERE ${rangeClause}`,
-        )
-        .get(...rangeParams) as
-        | {
-            total_plays: number;
-            completed_plays: number;
-            total_listen_ms: number;
-            unique_tracks: number;
-            unique_artists: number;
-            unique_albums: number;
-            active_days: number;
-          }
-        | undefined;
-
-      // 2. Top Tracks
-      const topTrackRows = db
-        .prepare(
-          `SELECT
-             t.*,
-             COALESCE(ar.name, 'Unknown Artist') AS artist_name,
-             COALESCE(al.title, 'Unknown Album') AS album_title,
-             COUNT(*) AS play_count,
-             COALESCE(SUM(CASE WHEN ph.position_ms > 0 THEN ph.position_ms ELSE t.duration_ms END), 0) AS total_listen_ms,
-             MAX(ph.played_at) AS last_played_at
-           FROM play_history ph
-           INNER JOIN tracks t ON t.id = ph.track_id
-           INNER JOIN libraries l ON l.id = t.library_id
-           LEFT JOIN artists ar ON ar.id = t.primary_artist_id
-           LEFT JOIN albums al ON al.id = t.album_id
-           WHERE ${rangeClause}
-           GROUP BY t.id
-           ORDER BY play_count DESC, total_listen_ms DESC, t.title ASC
-           LIMIT 15`,
-        )
-        .all(...rangeParams) as Array<
-        TrackRow & {
-          artist_name: string;
-          album_title: string;
-          play_count: number;
-          total_listen_ms: number;
-          last_played_at: string;
-        }
-      >;
-
-      const topTracks: TopTrackStat[] = topTrackRows.map((row) => ({
-        track: mapTrackRow(row),
-        artistName: row.artist_name,
-        albumTitle: row.album_title,
-        playCount: row.play_count,
-        totalListenMs: row.total_listen_ms,
-        lastPlayedAt: row.last_played_at,
-      }));
-
-      // 3. Top Artists
-      const topArtistRows = db
-        .prepare(
-          `SELECT
-             ar.*,
-             COUNT(*) AS play_count,
-             COALESCE(SUM(CASE WHEN ph.position_ms > 0 THEN ph.position_ms ELSE t.duration_ms END), 0) AS total_listen_ms,
-             COUNT(DISTINCT t.id) AS unique_tracks_played
-           FROM play_history ph
-           INNER JOIN tracks t ON t.id = ph.track_id
-           INNER JOIN libraries l ON l.id = t.library_id
-           INNER JOIN artists ar ON ar.id = t.primary_artist_id
-           WHERE ${rangeClause}
-           GROUP BY ar.id
-           ORDER BY play_count DESC, total_listen_ms DESC, ar.name ASC
-           LIMIT 15`,
-        )
-        .all(...rangeParams) as Array<
-        ArtistRow & {
-          play_count: number;
-          total_listen_ms: number;
-          unique_tracks_played: number;
-        }
-      >;
-
-      const topArtists: TopArtistStat[] = topArtistRows.map((row) => ({
-        artist: mapArtistRow(row),
-        playCount: row.play_count,
-        totalListenMs: row.total_listen_ms,
-        uniqueTracksPlayed: row.unique_tracks_played,
-      }));
-
-      // 4. Top Genres
-      const topGenreRows = db
-        .prepare(
-          `SELECT
-             g.name AS genre_name,
-             COUNT(*) AS play_count,
-             COALESCE(SUM(CASE WHEN ph.position_ms > 0 THEN ph.position_ms ELSE t.duration_ms END), 0) AS total_listen_ms
-           FROM play_history ph
-           INNER JOIN tracks t ON t.id = ph.track_id
-           INNER JOIN libraries l ON l.id = t.library_id
-           INNER JOIN track_genres tg ON tg.track_id = t.id
-           INNER JOIN genres g ON g.id = tg.genre_id
-           WHERE ${rangeClause}
-           GROUP BY g.id
-           ORDER BY play_count DESC, total_listen_ms DESC, g.name ASC
-           LIMIT 12`,
-        )
-        .all(...rangeParams) as Array<{
-        genre_name: string;
-        play_count: number;
-        total_listen_ms: number;
-      }>;
-
-      const topGenres: TopGenreStat[] = topGenreRows.map((row) => ({
-        genreName: row.genre_name,
-        playCount: row.play_count,
-        totalListenMs: row.total_listen_ms,
-      }));
-
-      // 5. Activity by month (YYYY-MM)
-      const monthRows = db
-        .prepare(
-          `SELECT
-             substr(ph.played_at, 1, 7) AS month_key,
-             COUNT(*) AS play_count,
-             COALESCE(SUM(CASE WHEN ph.position_ms > 0 THEN ph.position_ms ELSE t.duration_ms END), 0) AS total_listen_ms
-           FROM play_history ph
-           INNER JOIN tracks t ON t.id = ph.track_id
-           INNER JOIN libraries l ON l.id = t.library_id
-           WHERE ${rangeClause}
-           GROUP BY month_key
-           ORDER BY month_key ASC
-           LIMIT 24`,
-        )
-        .all(...rangeParams) as Array<{
-        month_key: string;
-        play_count: number;
-        total_listen_ms: number;
-      }>;
-
-      const activityByMonth: MonthlyListenStat[] = monthRows.map((row) => ({
-        month: row.month_key,
-        playCount: row.play_count,
-        totalListenMs: row.total_listen_ms,
-      }));
-
-      // 6. Hour of day distribution (0..23)
-      const hourRows = db
-        .prepare(
-          `SELECT
-             CAST(substr(ph.played_at, 12, 2) AS INTEGER) AS hour_utc,
-             COUNT(*) AS play_count
-           FROM play_history ph
-           INNER JOIN tracks t ON t.id = ph.track_id
-           INNER JOIN libraries l ON l.id = t.library_id
-           WHERE ${rangeClause}
-           GROUP BY hour_utc`,
-        )
-        .all(...rangeParams) as Array<{
-        hour_utc: number;
-        play_count: number;
-      }>;
-      const hourMap = new Map<number, number>();
-      for (const r of hourRows) {
-        if (
-          Number.isInteger(r.hour_utc) &&
-          r.hour_utc >= 0 &&
-          r.hour_utc <= 23
-        ) {
-          hourMap.set(r.hour_utc, r.play_count);
-        }
-      }
-      const hourOfDayDistribution: HourlyListenStat[] = [];
-      for (let h = 0; h < 24; h += 1) {
-        hourOfDayDistribution.push({
-          hour: h,
-          playCount: hourMap.get(h) ?? 0,
-        });
-      }
-
-      // 7. Year in Review
-      const yearRows = db
-        .prepare<[string], { yr: number }>(
-          `SELECT DISTINCT CAST(substr(ph.played_at, 1, 4) AS INTEGER) AS yr
-           FROM play_history ph
-           INNER JOIN tracks t ON t.id = ph.track_id
-           INNER JOIN libraries l ON l.id = t.library_id
-           WHERE ph.user_id = ?
-             AND t.deleted_at IS NULL
-             AND l.is_enabled = 1
-           ORDER BY yr DESC`,
-        )
-        .all(userId);
+      const yearRows = queryActivityHours(userId, null, null);
       const currentYear = new Date().getUTCFullYear();
+      const playedYears = [
+        ...new Set(yearRows.map((row) => Number(row.hour_key.slice(0, 4)))),
+      ]
+        .filter((y) => Number.isInteger(y) && y >= 1970 && y <= 2100)
+        .sort((a, b) => b - a);
       const availableYears =
-        yearRows.length > 0
-          ? yearRows
-              .map((r) => r.yr)
-              .filter((y) => Number.isInteger(y) && y >= 1970 && y <= 2100)
-          : [currentYear];
+        playedYears.length > 0 ? playedYears : [currentYear];
       const selectedYear = options?.year ?? availableYears[0] ?? currentYear;
-      const yearStartIso = `${String(selectedYear)}-01-01T00:00:00.000Z`;
-      const yearEndIso = `${String(selectedYear + 1)}-01-01T00:00:00.000Z`;
+      const yearPrefix = `${String(selectedYear)}-`;
+      const yearFrom = `${String(selectedYear)}-01-01T00:00:00.000Z`;
+      const yearTo = `${String(selectedYear + 1)}-01-01T00:00:00.000Z`;
 
-      const yrOverview = stmtCache
-        .prepare<
-          [string, string, string],
-          {
-            total_plays: number;
-            total_listen_ms: number;
-            active_days: number;
-            unique_tracks: number;
-            unique_artists: number;
-          }
-        >(
-          `SELECT
-             COUNT(*) AS total_plays,
-             COALESCE(SUM(CASE WHEN ph.position_ms > 0 THEN ph.position_ms ELSE t.duration_ms END), 0) AS total_listen_ms,
-             COUNT(DISTINCT substr(ph.played_at, 1, 10)) AS active_days,
-             COUNT(DISTINCT ph.track_id) AS unique_tracks,
-             COUNT(DISTINCT t.primary_artist_id) AS unique_artists
-           FROM play_history ph
-           INNER JOIN tracks t ON t.id = ph.track_id
-           INNER JOIN libraries l ON l.id = t.library_id
-           WHERE ph.user_id = ?
-             AND t.deleted_at IS NULL
-             AND l.is_enabled = 1
-             AND ph.played_at >= ?
-             AND ph.played_at < ?`,
-        )
-        .get(userId, yearStartIso, yearEndIso);
+      const activity = summarizeActivity(
+        minIsoDate === null
+          ? yearRows
+          : queryActivityHours(userId, minIsoDate, null),
+      );
+      const unique = queryUniqueCounts(userId, minIsoDate, null);
 
-      const yrTopArtistRow = stmtCache
-        .prepare<
-          [string, string, string],
-          ArtistRow & {
-            play_count: number;
-            total_listen_ms: number;
-            unique_tracks_played: number;
-          }
-        >(
-          `SELECT
-             ar.*,
-             COUNT(*) AS play_count,
-             COALESCE(SUM(CASE WHEN ph.position_ms > 0 THEN ph.position_ms ELSE t.duration_ms END), 0) AS total_listen_ms,
-             COUNT(DISTINCT t.id) AS unique_tracks_played
-           FROM play_history ph
-           INNER JOIN tracks t ON t.id = ph.track_id
-           INNER JOIN libraries l ON l.id = t.library_id
-           INNER JOIN artists ar ON ar.id = t.primary_artist_id
-           WHERE ph.user_id = ?
-             AND t.deleted_at IS NULL
-             AND l.is_enabled = 1
-             AND ph.played_at >= ?
-             AND ph.played_at < ?
-           GROUP BY ar.id
-           ORDER BY play_count DESC, total_listen_ms DESC
-           LIMIT 1`,
-        )
-        .get(userId, yearStartIso, yearEndIso);
-
-      const yrTopTrackRow = stmtCache
-        .prepare<
-          [string, string, string],
-          TrackRow & {
-            artist_name: string;
-            album_title: string;
-            play_count: number;
-            total_listen_ms: number;
-            last_played_at: string;
-          }
-        >(
-          `SELECT
-             t.*,
-             COALESCE(ar.name, 'Unknown Artist') AS artist_name,
-             COALESCE(al.title, 'Unknown Album') AS album_title,
-             COUNT(*) AS play_count,
-             COALESCE(SUM(CASE WHEN ph.position_ms > 0 THEN ph.position_ms ELSE t.duration_ms END), 0) AS total_listen_ms,
-             MAX(ph.played_at) AS last_played_at
-           FROM play_history ph
-           INNER JOIN tracks t ON t.id = ph.track_id
-           INNER JOIN libraries l ON l.id = t.library_id
-           LEFT JOIN artists ar ON ar.id = t.primary_artist_id
-           LEFT JOIN albums al ON al.id = t.album_id
-           WHERE ph.user_id = ?
-             AND t.deleted_at IS NULL
-             AND l.is_enabled = 1
-             AND ph.played_at >= ?
-             AND ph.played_at < ?
-           GROUP BY t.id
-           ORDER BY play_count DESC, total_listen_ms DESC
-           LIMIT 1`,
-        )
-        .get(userId, yearStartIso, yearEndIso);
-
-      const yrTopGenreRow = stmtCache
-        .prepare<[string, string, string], { genre_name: string; cnt: number }>(
-          `SELECT g.name AS genre_name, COUNT(*) AS cnt
-           FROM play_history ph
-           INNER JOIN tracks t ON t.id = ph.track_id
-           INNER JOIN libraries l ON l.id = t.library_id
-           INNER JOIN track_genres tg ON tg.track_id = t.id
-           INNER JOIN genres g ON g.id = tg.genre_id
-           WHERE ph.user_id = ?
-             AND t.deleted_at IS NULL
-             AND l.is_enabled = 1
-             AND ph.played_at >= ?
-             AND ph.played_at < ?
-           GROUP BY g.id
-           ORDER BY cnt DESC, g.name ASC
-           LIMIT 1`,
-        )
-        .get(userId, yearStartIso, yearEndIso);
-
-      const yrPeakMonthRow = stmtCache
-        .prepare<[string, string, string], { month_key: string; cnt: number }>(
-          `SELECT substr(ph.played_at, 1, 7) AS month_key, COUNT(*) AS cnt
-           FROM play_history ph
-           INNER JOIN tracks t ON t.id = ph.track_id
-           INNER JOIN libraries l ON l.id = t.library_id
-           WHERE ph.user_id = ?
-             AND t.deleted_at IS NULL
-             AND l.is_enabled = 1
-             AND ph.played_at >= ?
-             AND ph.played_at < ?
-           GROUP BY month_key
-           ORDER BY cnt DESC, month_key DESC
-           LIMIT 1`,
-        )
-        .get(userId, yearStartIso, yearEndIso);
-
-      const yearInReview: YearInReviewStat = {
-        year: selectedYear,
-        availableYears,
-        totalPlays: yrOverview?.total_plays ?? 0,
-        totalListenMs: yrOverview?.total_listen_ms ?? 0,
-        activeDays: yrOverview?.active_days ?? 0,
-        uniqueTracks: yrOverview?.unique_tracks ?? 0,
-        uniqueArtists: yrOverview?.unique_artists ?? 0,
-        topArtist: yrTopArtistRow
-          ? {
-              artist: mapArtistRow(yrTopArtistRow),
-              playCount: yrTopArtistRow.play_count,
-              totalListenMs: yrTopArtistRow.total_listen_ms,
-              uniqueTracksPlayed: yrTopArtistRow.unique_tracks_played,
-            }
-          : null,
-        topTrack: yrTopTrackRow
-          ? {
-              track: mapTrackRow(yrTopTrackRow),
-              artistName: yrTopTrackRow.artist_name,
-              albumTitle: yrTopTrackRow.album_title,
-              playCount: yrTopTrackRow.play_count,
-              totalListenMs: yrTopTrackRow.total_listen_ms,
-              lastPlayedAt: yrTopTrackRow.last_played_at,
-            }
-          : null,
-        topGenre: yrTopGenreRow?.genre_name ?? null,
-        peakMonth: yrPeakMonthRow?.month_key ?? null,
-      };
+      const yearActivity = summarizeActivity(
+        yearRows.filter((row) => row.hour_key.startsWith(yearPrefix)),
+      );
+      const yearUnique = queryUniqueCounts(userId, yearFrom, yearTo);
+      let peakMonth: MonthlyListenStat | null = null;
+      for (const month of yearActivity.months) {
+        if (peakMonth === null || month.playCount >= peakMonth.playCount) {
+          peakMonth = month;
+        }
+      }
 
       return {
         range,
         overview: {
-          totalPlays: overviewRow?.total_plays ?? 0,
-          completedPlays: overviewRow?.completed_plays ?? 0,
-          totalListenMs: overviewRow?.total_listen_ms ?? 0,
-          uniqueTracks: overviewRow?.unique_tracks ?? 0,
-          uniqueArtists: overviewRow?.unique_artists ?? 0,
-          uniqueAlbums: overviewRow?.unique_albums ?? 0,
-          activeDays: overviewRow?.active_days ?? 0,
+          totalPlays: activity.totalPlays,
+          completedPlays: activity.completedPlays,
+          totalListenMs: activity.totalListenMs,
+          uniqueTracks: unique.tracks,
+          uniqueArtists: unique.artists,
+          uniqueAlbums: unique.albums,
+          activeDays: activity.activeDays,
         },
-        topTracks,
-        topArtists,
-        topGenres,
-        activityByMonth,
-        hourOfDayDistribution,
-        yearInReview,
+        topTracks: queryTopTracks(userId, minIsoDate, null, 15),
+        topArtists: queryTopArtists(userId, minIsoDate, null, 15),
+        topGenres: queryTopGenres(userId, minIsoDate, null, 12),
+        activityByMonth: activity.months.slice(-24),
+        hourOfDayDistribution: activity.hours,
+        yearInReview: {
+          year: selectedYear,
+          availableYears,
+          totalPlays: yearActivity.totalPlays,
+          totalListenMs: yearActivity.totalListenMs,
+          activeDays: yearActivity.activeDays,
+          uniqueTracks: yearUnique.tracks,
+          uniqueArtists: yearUnique.artists,
+          topArtist: queryTopArtists(userId, yearFrom, yearTo, 1)[0] ?? null,
+          topTrack: queryTopTracks(userId, yearFrom, yearTo, 1)[0] ?? null,
+          topGenre:
+            queryTopGenres(userId, yearFrom, yearTo, 1)[0]?.genreName ?? null,
+          peakMonth: peakMonth?.month ?? null,
+        },
       };
     },
 

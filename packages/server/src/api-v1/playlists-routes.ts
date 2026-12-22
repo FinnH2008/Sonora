@@ -68,16 +68,9 @@ export function registerPlaylistsAndDiscoveryRoutes(
       const radioQueue = repos.radio.buildTrackRadio(
         track.id,
         parsedQuery.data.limit,
+        allowedLibraryIds,
       );
-      if (allowedLibraryIds === null) {
-        return reply.status(200).send(radioQueue);
-      }
-      return reply.status(200).send({
-        ...radioQueue,
-        items: radioQueue.items.filter((item) =>
-          allowedLibraryIds.includes(item.track.libraryId),
-        ),
-      });
+      return reply.status(200).send(radioQueue);
     },
   );
 

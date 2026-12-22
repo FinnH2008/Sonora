@@ -272,6 +272,12 @@ function buildArtistWhereClause(options?: ArtistListFilterOptions): {
   };
 }
 
+/** Tracks an artist leads or is credited on. Binds the artist id twice. */
+const ARTIST_TRACK_IDS_SQL = `
+  SELECT id FROM tracks WHERE primary_artist_id = ?
+  UNION
+  SELECT track_id FROM track_artists WHERE artist_id = ?`;
+
 const MAX_FOLDER_COVERS = 3;
 
 interface FolderTrackRow {
@@ -342,7 +348,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       );
   }
 
-  function syncTrackFts(trackId: string, isNewInsert = false): void {
+  function syncTrackFts(trackId: string, hasNoEntryYet = false): void {
     const trackRow = stmtCache
       .prepare<
         [string],
@@ -364,7 +370,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       return;
     }
 
-    if (!isNewInsert) {
+    if (!hasNoEntryYet) {
       deleteTrackFtsEntry(trackId, trackRow.rowid);
     }
 
@@ -463,7 +469,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
   function upsertTrackInternal(
     input: UpsertTrackInput,
     shouldSyncFts: boolean,
-  ): Track {
+  ): { track: Track; isNew: boolean } {
     const existing = db
       .prepare<[string, string], TrackRow>(
         'SELECT * FROM tracks WHERE library_id = ? AND file_path = ?',
@@ -541,7 +547,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       if (shouldSyncFts) {
         syncTrackFts(existing.id);
       }
-      return catalog.getTrackById(existing.id);
+      return { track: catalog.getTrackById(existing.id), isNew: false };
     }
 
     const id = input.id ?? generateId();
@@ -590,7 +596,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
     if (shouldSyncFts) {
       syncTrackFts(id, true);
     }
-    return catalog.getTrackById(id);
+    return { track: catalog.getTrackById(id), isNew: true };
   }
 
   function setTrackArtistsInternal(
@@ -1035,14 +1041,12 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
               SELECT 1 FROM album_artists aa
               WHERE aa.album_id = al.id AND aa.artist_id = ?
             )
-            OR EXISTS (
-              SELECT 1 FROM tracks te
+            OR al.id IN (
+              SELECT te.album_id FROM tracks te
               JOIN libraries le ON le.id = te.library_id
-              LEFT JOIN track_artists tae ON tae.track_id = te.id
-              WHERE te.album_id = al.id
-                AND te.deleted_at IS NULL
+              WHERE te.deleted_at IS NULL
                 AND le.is_enabled = 1${teAllowed.sql}
-                AND (te.primary_artist_id = ? OR tae.artist_id = ?)
+                AND te.id IN (${ARTIST_TRACK_IDS_SQL})
             )
           )`,
         );
@@ -1204,7 +1208,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
     },
 
     upsertTrack(input: UpsertTrackInput): Track {
-      return upsertTrackInternal(input, true);
+      return upsertTrackInternal(input, true).track;
     },
 
     setTrackArtists(trackId: string, credits: TrackArtistCreditInput[]): void {
@@ -1335,7 +1339,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
           }
         }
 
-        const upsertedTrack = upsertTrackInternal(
+        const { track: upsertedTrack, isNew } = upsertTrackInternal(
           {
             ...input.track,
             albumId: album.id,
@@ -1368,7 +1372,8 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
           setTrackGenresInternal(upsertedTrack.id, [], false);
         }
 
-        syncTrackFts(upsertedTrack.id);
+        // A new track has no search entry yet; looking for one would scan the whole index.
+        syncTrackFts(upsertedTrack.id, isNew);
         return this.getTrackById(upsertedTrack.id);
       });
       return tx();
@@ -2001,9 +2006,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         params.push(options.albumId);
       }
       if (options?.artistId) {
-        whereClauses.push(
-          `(t.primary_artist_id = ? OR EXISTS (SELECT 1 FROM track_artists ta WHERE ta.track_id = t.id AND ta.artist_id = ?))`,
-        );
+        whereClauses.push(`t.id IN (${ARTIST_TRACK_IDS_SQL})`);
         params.push(options.artistId, options.artistId);
       }
       if (options?.genreId) {
@@ -2275,15 +2278,14 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
           `SELECT
              g.id,
              g.name,
-             COUNT(DISTINCT t.id) AS trackCount,
-             COUNT(DISTINCT CASE WHEN t.album_id IS NOT NULL THEN t.album_id END) AS albumCount
+             COUNT(*) AS trackCount,
+             COUNT(DISTINCT t.album_id) AS albumCount
            FROM genres g
            INNER JOIN track_genres tg ON tg.genre_id = g.id
            INNER JOIN tracks t ON t.id = tg.track_id AND t.deleted_at IS NULL
            INNER JOIN libraries l ON l.id = t.library_id AND l.is_enabled = 1
            WHERE 1 = 1${libFilter}
            GROUP BY g.id, g.name
-           HAVING COUNT(DISTINCT t.id) > 0
            ORDER BY g.name ASC`,
         )
         .all(...params);
@@ -2366,14 +2368,12 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
                  SELECT 1 FROM album_artists aa
                  WHERE aa.album_id = al.id AND aa.artist_id = ?
                )
-               OR EXISTS (
-                 SELECT 1 FROM tracks te
+               OR al.id IN (
+                 SELECT te.album_id FROM tracks te
                  JOIN libraries l ON l.id = te.library_id
-                 LEFT JOIN track_artists tae ON tae.track_id = te.id
-                 WHERE te.album_id = al.id
-                   AND te.deleted_at IS NULL
+                 WHERE te.deleted_at IS NULL
                    AND l.is_enabled = 1
-                   AND (te.primary_artist_id = ? OR tae.artist_id = ?)${libFilter}
+                   AND te.id IN (${ARTIST_TRACK_IDS_SQL})${libFilter}
                )
              )
            ORDER BY COALESCE(al.release_year, 0) DESC, COALESCE(al.sort_title, al.normalized_title) ASC`,
@@ -2436,13 +2436,12 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
       }
       const rows = db
         .prepare<string[], TrackRow>(
-          `SELECT DISTINCT ${trackSelectColumns('t')}
+          `SELECT ${trackSelectColumns('t')}
            FROM tracks t
            JOIN libraries l ON l.id = t.library_id
-           LEFT JOIN track_artists ta ON ta.track_id = t.id
            WHERE t.deleted_at IS NULL
              AND l.is_enabled = 1
-             AND (t.primary_artist_id = ? OR ta.artist_id = ?)${libFilter}
+             AND t.id IN (${ARTIST_TRACK_IDS_SQL})${libFilter}
            ORDER BY t.album_id ASC, t.disc_number ASC, COALESCE(t.track_number, 999999) ASC, t.title ASC`,
         )
         .all(...params);
@@ -3122,7 +3121,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
               if (existing.deleted_at === null) {
                 updated += 1;
               } else {
-                syncTrackFts(existing.id);
+                syncTrackFts(existing.id, true);
                 added += 1;
               }
               touchedTrackIds.push(existing.id);
@@ -3308,7 +3307,11 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
                 )
                 .all(existing.id);
 
-              deleteTrackFtsEntry(existing.id, existing.rowid);
+              // Removed tracks lost their search entry already. Looking for it would
+              // scan the whole index for every track of a drive that comes back.
+              if (existing.deleted_at === null) {
+                deleteTrackFtsEntry(existing.id, existing.rowid);
+              }
               insertTrackFtsEntry({
                 rowid: existing.rowid,
                 trackId: existing.id,
@@ -5598,9 +5601,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
         params.push(options.albumId);
       }
       if (options?.artistId) {
-        whereClauses.push(
-          '(t.primary_artist_id = ? OR EXISTS (SELECT 1 FROM track_artists ta WHERE ta.track_id = t.id AND ta.artist_id = ?))',
-        );
+        whereClauses.push(`t.id IN (${ARTIST_TRACK_IDS_SQL})`);
         params.push(options.artistId, options.artistId);
       }
       if (options?.genreId) {
@@ -5664,7 +5665,7 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
           options.allowedLibraryIds,
         );
         whereClauses.push(
-          `(al.album_artist_id = ? OR EXISTS (SELECT 1 FROM album_artists aa WHERE aa.album_id = al.id AND aa.artist_id = ?) OR EXISTS (SELECT 1 FROM tracks te JOIN libraries le ON le.id = te.library_id LEFT JOIN track_artists tae ON tae.track_id = te.id WHERE te.album_id = al.id AND te.deleted_at IS NULL AND le.is_enabled = 1${teAllowed.sql} AND (te.primary_artist_id = ? OR tae.artist_id = ?)))`,
+          `(al.album_artist_id = ? OR EXISTS (SELECT 1 FROM album_artists aa WHERE aa.album_id = al.id AND aa.artist_id = ?) OR al.id IN (SELECT te.album_id FROM tracks te JOIN libraries le ON le.id = te.library_id WHERE te.deleted_at IS NULL AND le.is_enabled = 1${teAllowed.sql} AND te.id IN (${ARTIST_TRACK_IDS_SQL})))`,
         );
         params.push(
           options.artistId,

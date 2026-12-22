@@ -161,6 +161,22 @@ export function listAppliedMigrations(db: SqliteDatabase): MigrationRecord[] {
   }
 }
 
+/**
+ * Counts rows per index so SQLite picks the right one. Without these numbers it
+ * reads tens of thousands of tracks for lists that need fifty. Takes about
+ * 0.2 s for 30,000 tracks; a sampled run (`analysis_limit`) misjudges servers
+ * with a single library.
+ */
+export function refreshQueryStatistics(db: SqliteDatabase): void {
+  try {
+    db.exec('ANALYZE');
+  } catch (err) {
+    throw new DatabaseError('Failed to refresh query statistics', {
+      cause: err,
+    });
+  }
+}
+
 export function checkDatabaseHealth(db: SqliteDatabase): boolean {
   try {
     const row = db.prepare<[], { ok: number }>('SELECT 1 AS ok').get();

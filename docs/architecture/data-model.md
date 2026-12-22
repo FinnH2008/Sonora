@@ -339,7 +339,8 @@ erDiagram
     - `idx_tracks_hash_size (library_id, file_size_bytes, file_hash_sha256)` (fast move detection)
     - `idx_tracks_active (deleted_at) WHERE deleted_at IS NULL`
     - `idx_tracks_enrichment_pending (library_id, metadata_status, created_at ASC) WHERE deleted_at IS NULL AND metadata_status = 'discovered'`
-    - `idx_tracks_album_active (album_id) WHERE deleted_at IS NULL`
+    - `idx_tracks_album_added (album_id, library_id, created_at) WHERE deleted_at IS NULL`
+    - `idx_tracks_active_lookup (id, library_id, album_id, primary_artist_id, duration_ms) WHERE deleted_at IS NULL` (joins that need no full track row)
     - `idx_tracks_artist_active (primary_artist_id) WHERE deleted_at IS NULL`
 - **`track_artists`**:
   - Junction table `(track_id, artist_id, role, position)` supporting multiple artists per track (`main`, `featured`, `composer`, `remixer`) in display order.
@@ -369,7 +370,7 @@ erDiagram
   - Partial unique indexes (`idx_favorites_user_track`, `idx_favorites_user_album`, `idx_favorites_user_artist`) prevent duplicate stars while maintaining true SQLite `FOREIGN KEY` cascading deletes.
 - **`play_history`**:
   - Scoped per user (`user_id NOT NULL REFERENCES users(id) ON DELETE CASCADE`) and track (`track_id NOT NULL REFERENCES tracks(id) ON DELETE CASCADE`).
-  - **Indexes**: `idx_play_history_user_played (user_id, played_at DESC)`, `idx_play_history_track (track_id)`.
+  - **Indexes**: `idx_play_history_user_played (user_id, played_at DESC)`, `idx_play_history_track (track_id)`, `idx_play_history_user_track_plays (user_id, track_id, played_at, position_ms, completed)` (statistics and start page).
 
 ### 2.5 System Settings, Webhooks & Audit Log (`settings`, `webhooks`, `audit_log`)
 
@@ -383,4 +384,5 @@ erDiagram
 
 1. **True Foreign Key Enforcement for Polymorphic Favorites**: Instead of an untyped `entity_id TEXT` column (which bypasses SQLite `FOREIGN KEY` constraints), `favorites` uses nullable `track_id`, `album_id`, and `artist_id` foreign keys guarded by a `CHECK` constraint and partial `UNIQUE` indexes.
 2. **Soft Deletion & Move Resilience**: Storing `deleted_at` and `(file_size_bytes, file_hash_sha256)` on `tracks` ensures renaming a folder or remounting a volume never wipes out user playlists, starred tracks, or play history.
-3. **Forward-Only Migrations**: All schema changes are applied sequentially via numbered `.sql` files in `packages/db/migrations/` inside atomic SQLite transactions with `PRAGMA foreign_keys = ON`.
+3. **Query Planner Statistics**: The server runs `ANALYZE` at startup and after scans that changed something (`refreshQueryStatistics`). Without row counts SQLite picks slow plans on servers with a single large library.
+4. **Forward-Only Migrations**: All schema changes are applied sequentially via numbered `.sql` files in `packages/db/migrations/` inside atomic SQLite transactions with `PRAGMA foreign_keys = ON`.
