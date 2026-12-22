@@ -43,7 +43,7 @@ zwischen alter und neuer Oberfläche (siehe `docs/api/openapi.v1.json`).
 
 - [ ] Mini-Player und Vollbild-Player
 - [ ] Warteschlange: als Nächstes, hinzufügen, entfernen, verschieben, Zufall, Wiederholen
-- [ ] Wellenform-Suchleiste, Spektrum-Anzeige
+- [x] Wellenform-Suchleiste, Spektrum-Anzeige
 - [ ] Songtexte (synchron, LRCLIB)
 - [ ] Signalweg-Anzeige (Quelle → Verarbeitung → Ausgabe)
 - [ ] Gerätestile/Bühnen (u. a. Plattenteller) und farbige Cover-Ableitung

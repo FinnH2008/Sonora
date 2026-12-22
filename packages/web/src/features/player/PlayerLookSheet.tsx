@@ -74,15 +74,18 @@ function LookPreview({
     );
   }
   return (
-    <span className="flex h-[64px] items-end gap-[5px]">
-      {[38, 70, 100, 58, 84, 46, 26].map((height, index) => (
-        <span
-          key={index}
-          className="w-[7px] rounded-full bg-[var(--st-accent)]"
-          style={{ height: `${String(height)}%` }}
+    <svg viewBox="0 0 90 70" className="h-[70px] w-[90px]">
+      {[0, 1, 2, 3, 4].map((row) => (
+        <path
+          key={row}
+          d="M0 40 C14 40 17 28 25 31 S36 2 45 6 S57 34 65 31 S76 40 90 40"
+          transform={`translate(${String((4 - row) * 6)} ${String(row * 7)}) scale(${String(1 - (4 - row) * 0.133)})`}
+          fill="var(--sn-bg-elevated)"
+          stroke={row === 4 ? 'var(--st-text)' : 'var(--st-accent)'}
+          strokeWidth="1.8"
         />
       ))}
-    </span>
+    </svg>
   );
 }
 

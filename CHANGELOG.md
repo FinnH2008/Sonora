@@ -65,6 +65,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Behoben: Lautstärkeänderungen sprangen kurz auf den alten Wert zurück, und beim Drehen über die Lücke sprang die Lautstärke von leise auf voll.
   - Entfallen: die doppelten Player-Regler in der Party (±10 Sekunden, Lautstärke, Klangprofile) und das „Lokale Studio-Direktpult“; dafür gibt es Player und Klang-Labor.
 
+- **Studio-Oberfläche, Teil 10: Player-Ansichten (`@sonora/web`)**:
+  - Kugel, Receiver, Tischradio, Plattenspieler und Spektrum sind neu gezeichnet, reagieren auf Bass und Schlag und nehmen die Farbe der aktiven Filterwelt an.
+  - Plattenspieler: Die Nadel sitzt in der Rille, die gerade läuft. Mit dem Finger auf der Platte lässt sich der Titel vor- und zurückdrehen. „Slowed“ und „Nightcore“ ändern auch die Drehzahl.
+  - Spektrum: ein Klanggebirge, das in die Ferne zieht. Receiver: echter Drehknopf und zwei Zeiger für Bass und Pegel. Tischradio: Skala mit Zeiger zum Spulen.
+  - Auf den Geräten wechselt ein Wisch über das Cover den Titel.
+  - Wo iOS die Lautstärke nicht freigibt, steuern die großen Regler jetzt die Stelle im Titel, statt wirkungslos zu sein.
+
 - **Studio-Oberfläche, Teil 9: Verwaltung (`@sonora/web`)**:
   - Der Server ist eine Bandmaschine: Das Band wandert mit dem echten Fortschritt beim Einlesen, Ergänzen und Auswerten von einer Spule zur anderen, ein Zählwerk zeigt die Titelzahl.
   - Personen hängen als Pässe an der Garderobe, Einladungen sind Abreißkarten, das Protokoll läuft als Papierstreifen in ganzen Sätzen aus dem Gerät.

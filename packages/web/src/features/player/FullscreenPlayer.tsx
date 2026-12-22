@@ -57,18 +57,18 @@ import { useUpnpCast } from '../remote/UpnpCastContext.js';
 import type { ExtractedCoverPalette } from './cover-colors.js';
 import { EffectsStudioPanel } from './EffectsStudioPanel.js';
 import { resolveCastCoverUrl } from '../remote/cast-cover.js';
-import { DeviceStylePlayerStage } from './DeviceStylePlayerStage.js';
+import { DeviceLook } from './looks/DeviceLook.js';
+import { RidgeLook } from './looks/RidgeLook.js';
+import { TurntableLook } from './looks/TurntableLook.js';
 import { LyricsPanel } from './LyricsPanel.js';
 import { PlayerLookSheet } from './PlayerLookSheet.js';
 import { QueuePanel } from './QueuePanel.js';
-import { SpectrumCanvas } from './SpectrumCanvas.js';
 import {
   type ArtworkStageViewMode,
   type FullscreenStageTab,
   resolveFullscreenStageLayout,
   type SleepTimerMode,
 } from './types.js';
-import { VinylTurntableStage } from './VinylTurntableStage.js';
 import { WaveformSeekbar } from './WaveformSeekbar.js';
 import { resolveFilterWorld } from '../../studio/filter-worlds.js';
 import {
@@ -130,7 +130,6 @@ export interface FullscreenPlayerProps {
   resolvedEffectSpec: ResolvedAudioGraphSpec;
   platformCaps: PlatformAudioCapabilities;
   sampleSpectrumBars: (barCount?: number) => Float32Array;
-  sampleWaveformData: (pointCount?: number) => Float32Array;
   tenBandEq: TenBandEqState;
   onSetTenBandEq: (
     next: TenBandEqState | ((prev: TenBandEqState) => TenBandEqState),
@@ -303,7 +302,6 @@ export function FullscreenPlayer({
   resolvedEffectSpec,
   platformCaps,
   sampleSpectrumBars,
-  sampleWaveformData,
   tenBandEq,
   onSetTenBandEq,
   onApplyTenBandEqPreset,
@@ -679,6 +677,10 @@ export function FullscreenPlayer({
   const world = resolveFilterWorld(activePreset.presetId, isEffectBypassed);
   const showStage = !stage.hasSidePanel || isWide;
   const isLabOpen = stage.activePanel === 'effects';
+  const stageTint =
+    world.presetId === 'off'
+      ? (coverPalette?.accentHex ?? '#ff8a5c')
+      : world.tint;
   const labOwnsCover = isLabOpen && !isWide;
   const worldLyrics = {
     lines: trackLyrics?.isSynced ? trackLyrics.lines : [],
@@ -1030,7 +1032,7 @@ export function FullscreenPlayer({
         }`}
       >
         {brandTheme !== 'sonora' && !stage.hasSidePanel ? (
-          <DeviceStylePlayerStage
+          <DeviceLook
             brand={brandTheme}
             title={
               isUpnpActivelyCasting && upnpCast.status?.currentTitle
@@ -1046,9 +1048,6 @@ export function FullscreenPlayer({
                   ? `${currentItem.artistCredit ?? 'Unbekannter Künstler'} — ${currentItem.albumTitle}`
                   : (currentItem.artistCredit ?? 'Unbekannter Künstler')
             }
-            coverFallbackText={
-              currentItem.artistCredit ?? 'Unbekannter Künstler'
-            }
             coverUrl={
               (isUpnpActivelyCasting
                 ? resolveCastCoverUrl(upnpCast.status?.currentArtUrl)
@@ -1061,8 +1060,13 @@ export function FullscreenPlayer({
             }
             isFavorite={isCurrentStarred}
             onToggleFavorite={() => onToggleFavoriteTrack(currentItem.track.id)}
-            qualityLabel={
-              streamFormat === 'raw' ? 'Lossless' : streamFormat.toUpperCase()
+            qualityLabel={formatSignalQuality(streamFormat, currentItem.track)}
+            canSetVolume={isUpnpActivelyCasting || showVolumeControl}
+            isRemote={isUpnpActivelyCasting}
+            world={
+              world.presetId === 'off'
+                ? null
+                : { name: world.shortName, tint: world.tint }
             }
             onOpenSignalPath={onOpenSignalPath}
             currentTimeSec={
@@ -1215,9 +1219,11 @@ export function FullscreenPlayer({
                               ? 'none'
                               : 'transform 110ms ease-out',
                           boxShadow:
-                            '0 36px 70px -22px rgba(0,0,0,0.7), 0 0 0 0.5px rgba(255,255,255,0.14)',
+                            stageViewMode === 'cover'
+                              ? '0 36px 70px -22px rgba(0,0,0,0.7), 0 0 0 0.5px rgba(255,255,255,0.14)'
+                              : undefined,
                         }}
-                        className="relative h-full w-full overflow-hidden rounded-2xl"
+                        className={`relative h-full w-full ${stageViewMode === 'cover' ? 'overflow-hidden rounded-2xl' : ''}`}
                       >
                         {showHeartBurst ? (
                           <div
@@ -1294,24 +1300,29 @@ export function FullscreenPlayer({
                                 className="border-0 rounded-none"
                               />
                             ) : stageViewMode === 'turntable' ? (
-                              <VinylTurntableStage
+                              <TurntableLook
                                 title={currentItem.track.title}
-                                subtitle={
-                                  currentItem.artistCredit ??
-                                  'Unbekannter Künstler'
-                                }
+                                subtitle={artistName}
                                 coverSrc={coverSrc512}
                                 isPlaying={isPlaying}
-                                accentHex={coverPalette?.accentHex}
+                                positionSec={positionSec}
+                                durationSec={durationSec}
+                                playbackRate={resolvedEffectSpec.playbackRate}
+                                waveformPeaks={currentItem.track.waveformPeaks}
+                                tint={stageTint}
+                                onSeekSeconds={onSeekToSeconds}
                               />
                             ) : (
-                              <SpectrumCanvas
-                                isPlaying={isPlaying}
+                              <RidgeLook
                                 title={currentItem.track.title}
+                                isPlaying={isPlaying}
                                 sampleSpectrumBars={sampleSpectrumBars}
-                                sampleWaveformData={sampleWaveformData}
-                                accentHex={coverPalette?.mesh1Hex}
-                                secondaryHex={coverPalette?.mesh2Hex}
+                                colorNear={stageTint}
+                                colorFar={
+                                  world.presetId === 'off'
+                                    ? (coverPalette?.mesh2Hex ?? stageTint)
+                                    : world.auraB
+                                }
                               />
                             )}
                           </motion.div>

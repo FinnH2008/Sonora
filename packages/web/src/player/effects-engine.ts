@@ -1464,7 +1464,6 @@ export class WebAudioEffectsController {
   private limiterNode: DynamicsCompressorNode | null = null;
   private analyserNode: AnalyserNode | null = null;
   private analyserBins: Uint8Array<ArrayBuffer> | null = null;
-  private analyserWaveBins: Float32Array<ArrayBuffer> | null = null;
 
   private lastIrSignature = '';
   private workletLoaded = false;
@@ -1513,30 +1512,6 @@ export class WebAudioEffectsController {
       );
       const raw = this.analyserBins[binIdx] ?? 0;
       out[i] = clampNumberToRange(raw / 255, 0, 1, 0);
-    }
-    return out;
-  }
-
-  /**
-   * Samples real-time post-limiter time-domain waveform points (-1..1) for oscilloscope display.
-   */
-  public sampleWaveformData(pointCount = 128): Float32Array {
-    const safeCount = Math.max(16, Math.min(512, Math.floor(pointCount)));
-    const out = new Float32Array(safeCount);
-    if (
-      !this.analyserNode ||
-      !this.analyserWaveBins ||
-      !this.ctx ||
-      this.ctx.state !== 'running' ||
-      typeof this.analyserNode.getFloatTimeDomainData !== 'function'
-    ) {
-      return out;
-    }
-    this.analyserNode.getFloatTimeDomainData(this.analyserWaveBins);
-    const srcLen = this.analyserWaveBins.length;
-    for (let i = 0; i < safeCount; i += 1) {
-      const idx = Math.min(srcLen - 1, Math.floor((i / safeCount) * srcLen));
-      out[i] = clampNumberToRange(this.analyserWaveBins[idx] ?? 0, -1, 1, 0);
     }
     return out;
   }
@@ -1815,9 +1790,6 @@ export class WebAudioEffectsController {
       this.analyserNode = analyserNode;
       this.analyserBins = new Uint8Array(
         new ArrayBuffer(analyserNode.frequencyBinCount),
-      );
-      this.analyserWaveBins = new Float32Array(
-        new ArrayBuffer(analyserNode.fftSize * Float32Array.BYTES_PER_ELEMENT),
       );
     } else {
       limiterNode.connect(ctx.destination);

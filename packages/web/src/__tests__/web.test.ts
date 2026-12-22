@@ -1413,39 +1413,6 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(rowHtml).toContain('data-track-row="true"');
   });
 
-  it('scopes hardware player stages with dark chassis attributes', async () => {
-    const { createElement } = await import('react');
-    const { renderToStaticMarkup } = await import('react-dom/server');
-    const { DeviceStylePlayerStage } =
-      await import('../features/player/DeviceStylePlayerStage.js');
-    const devialetStageHtml = renderToStaticMarkup(
-      createElement(DeviceStylePlayerStage, {
-        brand: 'kugel',
-        title: 'Kugel Stream',
-        subtitle: 'Artist — Album',
-        coverFallbackText: 'Artist',
-        isPlaying: true,
-        isFavorite: false,
-        qualityLabel: 'Lossless',
-        onOpenSignalPath: () => {},
-        currentTimeSec: 12,
-        durationSec: 180,
-        onSeekSeconds: () => {},
-        volumePercent: 50,
-        isMuted: false,
-        onSetVolumePercent: () => {},
-        onToggleMute: () => {},
-        onTogglePlay: () => {},
-        onPrevious: () => {},
-        onNext: () => {},
-        onStop: () => {},
-      }),
-    );
-    expect(devialetStageHtml).toContain('data-theme="dark"');
-    expect(devialetStageHtml).toContain('sn-hardware-chassis');
-    expect(devialetStageHtml).toContain('lg:grid-cols-2');
-  });
-
   it('encodes and parses Studio URL hashes safely and bumps cover URL cache versions', async () => {
     const { encodeStudioHash, parseStudioHash } = await import('../App.js');
     const {
@@ -1653,8 +1620,8 @@ describe('@sonora/web api client, design system & playback engine', () => {
     const { createElement } = await import('react');
     const { WaveformSeekbar } =
       await import('../features/player/WaveformSeekbar.js');
-    const { DeviceStylePlayerStage } =
-      await import('../features/player/DeviceStylePlayerStage.js');
+    const { DeviceLook } =
+      await import('../features/player/looks/DeviceLook.js');
 
     const seekHtml = renderToStaticMarkup(
       createElement(WaveformSeekbar, {
@@ -1668,7 +1635,11 @@ describe('@sonora/web api client, design system & playback engine', () => {
     const stageProps = {
       title: 'Titel',
       subtitle: 'Künstler',
-      coverFallbackText: 'T',
+      coverUrl: null,
+      canSetVolume: true,
+      isRemote: false,
+      world: null,
+      onToggleFavorite: () => {},
       isPlaying: true,
       isFavorite: false,
       qualityLabel: 'FLAC',
@@ -1686,20 +1657,20 @@ describe('@sonora/web api client, design system & playback engine', () => {
       onStop: () => {},
     };
     const devialetHtml = renderToStaticMarkup(
-      createElement(DeviceStylePlayerStage, {
+      createElement(DeviceLook, {
         ...stageProps,
         brand: 'kugel',
       }),
     );
-    expect(devialetHtml).toContain('aria-label="Lautstärkering"');
+    expect(devialetHtml).toContain('aria-label="Lautstärke"');
     expect(devialetHtml).not.toMatch(/devialet|phantom/i);
     const teufelHtml = renderToStaticMarkup(
-      createElement(DeviceStylePlayerStage, {
+      createElement(DeviceLook, {
         ...stageProps,
         brand: 'tischradio',
       }),
     );
-    expect(teufelHtml).toContain('aria-label="Lautstärkesäule"');
+    expect(teufelHtml).toContain('aria-orientation="vertical"');
     expect(teufelHtml).not.toMatch(/teufel|3sixty/i);
   });
 

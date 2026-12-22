@@ -92,17 +92,19 @@ PWA-Icons, Favicon und `sonora-logo.png` in `packages/web/public` sind aus der S
 
 ## 7. Geräte-Stile (Fernbedienung & Vollbild-Player)
 
-Für die UPnP-Fernbedienung und den Vollbild-Player gibt es eigenständige Stile, die an typische Hi-Fi-Geräteklassen erinnern. Sie tragen neutrale Namen; ohne eigene Wahl passt er zum erkannten Gerät. Die Fernbedienung zeichnet jedes Gerät als Objekt in einem Raum mit eigener Farbe und merkt sich das Aussehen je Gerät; den Stil des Players wählt man unter „Konto & Zugänge“.
+Für die UPnP-Fernbedienung und den Vollbild-Player gibt es eigenständige Stile, die an typische Hi-Fi-Geräteklassen erinnern. Sie tragen neutrale Namen; ohne eigene Wahl passt er zum erkannten Gerät. Die Fernbedienung zeichnet jedes Gerät als Objekt in einem Raum mit eigener Farbe und merkt sich das Aussehen je Gerät; den Stil des Players wählt man im Player oben rechts oder unter „Konto & Zugänge“.
 
 | Stil         | Look                                                 | Vollbild-Player   |
 | :----------- | :--------------------------------------------------- | :---------------- |
-| `Kugel`      | Obsidian und Champagnergold, runder Lautstärkering   | ja (`kugel`)      |
+| `Kugel`      | Glasorb mit Cover, goldene Membranen und Regelring   | ja (`kugel`)      |
 | `Tischradio` | Warmes Holz, Lautsprechergitter, rote LED-Pegelsäule | ja (`tischradio`) |
-| `Receiver`   | Gebürstetes Aluminium, bernsteinfarbenes Display     | ja (`receiver`)   |
+| `Receiver`   | Aluminiumfront, Bernsteinanzeige, zwei Zeiger        | ja (`receiver`)   |
 | `Streamer`   | Dunkelgraues Aluminium, cyanfarbenes Display         | nein              |
 | `Graphit`    | Champagner auf Graphit, blaues Display               | nein              |
 | `Stein`      | Helle Steinoptik, reduziert                          | nein              |
 | `Standard`   | Sonora-Design                                        | —                 |
+
+**Leben im Player:** Membranen, Zeiger und Lichter hängen am Audio-Puls (`--st-level`, `--st-bass`, `--st-beat`). Die Leuchtfarbe (`--lk-light`) gehört dem Gerät, bis eine Filterwelt sie umfärbt. Spielt ein Lautsprecher im Heimnetz, fehlt das Klangsignal; dann atmen die Geräte gleichmäßig. Wo das Gerät die Lautstärke nicht setzen darf (iOS), steuert der große Regler die Stelle im Titel. Bei reduzierter Bewegung stehen alle Ansichten still.
 
 **Regel zu Marken:** In der Oberfläche erscheinen keine Herstellernamen, Logos oder Schriftzüge — weder als Stilname noch auf den Geräte-Flächen. Herstellernamen sind nur dort erlaubt, wo sie sachlich nötig sind: in der internen Geräteerkennung (Profil-IDs der API, z. B. `devialet-phantom`), bei der Anzeige des vom Gerät selbst gemeldeten Namens und in der Kompatibilitätsliste des README mit dem Hinweis, dass keine Verbindung zu den Herstellern besteht (zulässige beschreibende Nennung, vgl. Art. 14 Abs. 1 lit. c UMV / § 23 MarkenG). Frühere, nach Herstellern benannte Stil-IDs in gespeicherten Einstellungen werden beim Laden auf die neuen IDs umgestellt.
 

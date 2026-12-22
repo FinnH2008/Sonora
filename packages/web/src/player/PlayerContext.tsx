@@ -194,7 +194,6 @@ export interface PlayerContextValue {
   setEffectIntensityPercent: (percent: number) => void;
   toggleEffectBypass: () => void;
   sampleSpectrumBars: (barCount?: number) => Float32Array;
-  sampleWaveformData: (pointCount?: number) => Float32Array;
   syncFromJamState: (params: {
     tracks: Track[];
     currentIndex: number;
@@ -2247,14 +2246,6 @@ export function PlayerProvider({
     );
   }, []);
 
-  const sampleWaveformData = useCallback((pointCount = 128): Float32Array => {
-    const safe = Math.max(16, Math.min(512, Math.floor(pointCount)));
-    return (
-      effectsControllerRef.current?.sampleWaveformData(safe) ??
-      new Float32Array(safe)
-    );
-  }, []);
-
   const syncFromJamState = useCallback(
     (params: {
       tracks: Track[];
@@ -3272,7 +3263,6 @@ export function PlayerProvider({
       setEffectIntensityPercent,
       toggleEffectBypass,
       sampleSpectrumBars,
-      sampleWaveformData,
       syncFromJamState,
       setJamRemote,
     }),
@@ -3315,7 +3305,6 @@ export function PlayerProvider({
       resetPresetParameters,
       resolvedEffectSpec,
       sampleSpectrumBars,
-      sampleWaveformData,
       seekToSeconds,
       selectBuiltInPreset,
       selectCustomPreset,
@@ -3429,7 +3418,6 @@ export function PlayerProvider({
               resolvedEffectSpec={resolvedEffectSpec}
               platformCaps={platformCaps}
               sampleSpectrumBars={sampleSpectrumBars}
-              sampleWaveformData={sampleWaveformData}
               tenBandEq={tenBandEq}
               onSetTenBandEq={setTenBandEq}
               onApplyTenBandEqPreset={applyTenBandEqPreset}

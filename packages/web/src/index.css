@@ -137,7 +137,6 @@
     .bg-black\/60,
     .bg-black\/75,
     .sn-force-white,
-    .sn-hardware-chassis,
     .sn-btn-danger,
     .sn-cover-fallback
   ) {
@@ -1649,22 +1648,6 @@ input[type='range'].sn-range::-moz-range-thumb {
   }
 }
 
-@keyframes sn-rotate {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .sn-vinyl-spin {
-    animation: sn-rotate 9s linear infinite;
-  }
-}
-
-.sn-vinyl-spin--paused {
-  animation-play-state: paused;
-}
-
 /* Herz: zusammenziehen, aufschlagen, nachfedern */
 @keyframes sn-heart-pop {
   0% {
@@ -1710,49 +1693,8 @@ input[type='range'].sn-range::-moz-range-thumb {
 }
 
 /* --------------------------------------------------------------------------
-   7. Fernbedienungs-Stile (Gehäuse-Animationen)
+   7. Player-Animationen
    -------------------------------------------------------------------------- */
-@keyframes snKugelRipple {
-  from {
-    transform: scale(0.85);
-    opacity: 0.55;
-  }
-  to {
-    transform: scale(1.35);
-    opacity: 0;
-  }
-}
-.sn-kugel-ripple {
-  animation: snKugelRipple 2.4s ease-out infinite;
-}
-
-@keyframes snVfdMeter {
-  0%,
-  100% {
-    transform: scaleY(0.35);
-  }
-  50% {
-    transform: scaleY(1);
-  }
-}
-.sn-vfd-meter-bar {
-  transform-origin: bottom;
-  animation: snVfdMeter 0.9s ease-in-out infinite;
-}
-
-@keyframes snTischradioPulse {
-  0%,
-  100% {
-    opacity: 0.55;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-.sn-tischradio-pulse {
-  animation: snTischradioPulse 1.8s ease-in-out infinite;
-}
-
 /* Optional: Akzent passt sich dem aktiven Wiedergabegerät an */
 [data-device-theme='kugel'] {
   --sn-user-accent: #d8d4cc;

@@ -625,14 +625,10 @@ describe('Web Audio Effect Presets & OfflineAudioContext DSP Engine', () => {
       expect(deck1Gain.gain.curveCalls[0]?.values[0]).toBeCloseTo(0, 3);
       expect(deck1Gain.gain.curveCalls[0]?.values[64]).toBeCloseTo(1, 3);
 
-      // Spectrum & Waveform sampling work cleanly against the 512 FFT AnalyserNode
+      // Spectrum sampling works cleanly against the 512 FFT AnalyserNode
       const bars = controller.sampleSpectrumBars(16);
       expect(bars).toHaveLength(16);
       expect(bars[0]).toBeCloseTo(128 / 255, 3);
-
-      const wave = controller.sampleWaveformData(32);
-      expect(wave).toHaveLength(32);
-      expect(Math.abs(wave[0] ?? 0)).toBeCloseTo(0.5, 3);
 
       // Apply Mono & Karaoke preset across M/S matrix + Speed update
       const karaokeDef =
