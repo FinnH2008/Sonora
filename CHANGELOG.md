@@ -65,6 +65,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Behoben: Lautstärkeänderungen sprangen kurz auf den alten Wert zurück, und beim Drehen über die Lücke sprang die Lautstärke von leise auf voll.
   - Entfallen: die doppelten Player-Regler in der Party (±10 Sekunden, Lautstärke, Klangprofile) und das „Lokale Studio-Direktpult“; dafür gibt es Player und Klang-Labor.
 
+- **Studio-Oberfläche, Teil 9: Verwaltung (`@sonora/web`)**:
+  - Der Server ist eine Bandmaschine: Das Band wandert mit dem echten Fortschritt beim Einlesen, Ergänzen und Auswerten von einer Spule zur anderen, ein Zählwerk zeigt die Titelzahl.
+  - Personen hängen als Pässe an der Garderobe, Einladungen sind Abreißkarten, das Protokoll läuft als Papierstreifen in ganzen Sätzen aus dem Gerät.
+  - Schalter sichern sofort. Format und Bitrate werden gemeinsam gewählt und können sich nicht mehr widersprechen.
+  - Neu: Protokoll nach Themen filtern und durchsuchen, Mediatheken umbenennen und ausblenden an einer Stelle.
+  - Leere System-Laufwerke werden nicht mehr als Musikordner vorgeschlagen; über „Anderen Ordner verbinden“ bleiben sie erreichbar.
+  - Behoben: Die Bereichsleiste scrollte beim Wechsel nicht zum gewählten Bereich.
+
 - **Studio-Oberfläche, Teil 8: Konto (`@sonora/web`)**:
   - Das Konto ist ein Backstage-Pass, der am Band hängt, sich anstoßen lässt und auspendelt. Farbe und Logo wechseln daran live.
   - Wischgesten lassen sich an einer Probezeile ausprobieren; die Auswahl darunter zeigt sofort, was sich ändert.

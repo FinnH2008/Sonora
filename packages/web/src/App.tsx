@@ -92,8 +92,8 @@ const MORE_NAV_SECTIONS = new Set<StudioNavSection>([
 ]);
 
 // Heavy secondary views are split into their own chunks and loaded on demand.
-const AdminConsoleView = lazy(async () => ({
-  default: (await import('./views/AccountAndAdminView.js')).AdminConsoleView,
+const AdminView = lazy(async () => ({
+  default: (await import('./features/admin/AdminView.js')).AdminView,
 }));
 const AccountView = lazy(async () => ({
   default: (await import('./features/account/AccountView.js')).AccountView,
@@ -1576,7 +1576,7 @@ function StudioShellFrame({
                 ) : activeNav === 'account' ? (
                   <AccountView user={user} />
                 ) : activeNav === 'admin' && isAdmin ? (
-                  <AdminConsoleView />
+                  <AdminView user={user} />
                 ) : null}
               </Suspense>
             </ErrorBoundary>

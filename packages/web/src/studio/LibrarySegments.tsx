@@ -16,18 +16,23 @@ export function LibrarySegments<T extends string>({
   segments,
   activeId,
   onSelect,
+  ariaLabel = 'Mediathek-Bereiche',
 }: {
   segments: readonly LibrarySegment<T>[];
   activeId: T;
   onSelect: (id: T) => void;
+  ariaLabel?: string;
 }) {
-  const activeRef = useRef<HTMLButtonElement | null>(null);
+  const navRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    const el = activeRef.current;
-    if (el && typeof el.scrollIntoView === 'function') {
-      el.scrollIntoView({
-        block: 'nearest',
-        inline: 'center',
+    const nav = navRef.current;
+    // Über das Attribut suchen: motion.button folgt einem wechselnden ref nicht.
+    const el = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    // Nur die Leiste bewegen: scrollIntoView bricht ab, sobald die Seite
+    // beim Bereichswechsel selbst scrollt.
+    if (el && nav && typeof nav.scrollTo === 'function') {
+      nav.scrollTo({
+        left: el.offsetLeft - (nav.clientWidth - el.offsetWidth) / 2,
         behavior: 'smooth',
       });
     }
@@ -35,7 +40,8 @@ export function LibrarySegments<T extends string>({
 
   return (
     <nav
-      aria-label="Mediathek-Bereiche"
+      ref={navRef}
+      aria-label={ariaLabel}
       data-no-sheet-swipe="true"
       className="-mx-4 mb-5 overflow-x-auto px-4 [scrollbar-width:none] sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 [&::-webkit-scrollbar]:hidden"
     >
@@ -45,7 +51,6 @@ export function LibrarySegments<T extends string>({
           return (
             <motion.button
               key={segment.id}
-              ref={active ? activeRef : undefined}
               type="button"
               aria-current={active ? 'page' : undefined}
               onClick={() => {

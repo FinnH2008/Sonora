@@ -1724,11 +1724,11 @@ export function Disclosure({
         className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-white/[0.04] transition cursor-pointer"
       >
         <div className="min-w-0">
-          <p className="text-xs font-semibold text-[var(--sn-text-primary)] truncate">
+          <p className="text-[15px] font-semibold text-[var(--sn-text-primary)] truncate">
             {title}
           </p>
           {summary ? (
-            <p className="text-[11px] text-studio-muted truncate mt-0.5">
+            <p className="text-[13px] text-studio-muted truncate mt-0.5">
               {summary}
             </p>
           ) : null}
@@ -1847,12 +1847,12 @@ export function Switch({
         className={`min-w-0 flex-1 space-y-0.5 ${disabled ? 'opacity-60' : 'cursor-pointer'}`}
       >
         {label ? (
-          <span className="block text-sm font-medium text-[var(--sn-text-primary)]">
+          <span className="block text-[16px] font-semibold text-[var(--sn-text-primary)]">
             {label}
           </span>
         ) : null}
         {description ? (
-          <span className="block text-xs text-studio-muted leading-snug">
+          <span className="block text-[14px] text-studio-muted leading-snug">
             {description}
           </span>
         ) : null}
@@ -2204,7 +2204,7 @@ export function FormAlert({
   return (
     <div
       role={tone === 'danger' || tone === 'warning' ? 'alert' : 'status'}
-      className={`rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed ${FORM_ALERT_CLASSES[tone]} ${className}`.trim()}
+      className={`rounded-xl border px-3.5 py-2.5 text-[14px] leading-relaxed ${FORM_ALERT_CLASSES[tone]} ${className}`.trim()}
     >
       {title ? <p className="font-semibold mb-0.5">{title}</p> : null}
       <p className="font-medium">{message}</p>

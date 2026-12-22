@@ -81,12 +81,12 @@ zwischen alter und neuer Oberfläche (siehe `docs/api/openapi.v1.json`).
 
 ## 9. Verwaltung (Admin)
 
-- [ ] Benutzer und Einladungen, Bibliothekszugriff je Benutzer
-- [ ] Volumes & Bibliotheken: erkennen, Dateisystem durchsuchen, anlegen, bearbeiten, löschen, einlesen
-- [ ] Scan-Läufe, Anreicherung, Audio-Analyse starten/pausieren
-- [ ] Bibliotheks-Inspektor
-- [ ] Server-Einstellungen, DLNA-Einstellungen
-- [ ] Alle API-Schlüssel, Webhooks, Audit-Log
+- [x] Benutzer und Einladungen, Bibliothekszugriff je Benutzer
+- [x] Volumes & Bibliotheken: erkennen, Dateisystem durchsuchen, anlegen, bearbeiten, löschen, einlesen
+- [x] Scan-Läufe, Anreicherung, Audio-Analyse starten/pausieren
+- [x] Bibliotheks-Inspektor
+- [x] Server-Einstellungen, DLNA-Einstellungen
+- [x] Alle API-Schlüssel, Webhooks, Audit-Log
 
 ## 10. Darstellung & Einstellungen
 

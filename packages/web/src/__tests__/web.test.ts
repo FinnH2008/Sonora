@@ -562,22 +562,9 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(translateMusicalKeyDe(null, 'major')).toBeNull();
   });
 
-  it('computes bounded audio analysis progress percentages and keeps setup quality profiles consistent', async () => {
-    const { computeAnalysisProgressPct } =
-      await import('../features/admin/AudioAnalysisSection.js');
+  it('keeps setup quality profiles consistent', async () => {
     const { AUDIO_QUALITY_PROFILES } =
       await import('../features/setup/QualityProfileStep.js');
-
-    expect(computeAnalysisProgressPct(undefined)).toBe(0);
-    expect(
-      computeAnalysisProgressPct({ analyzedTracks: 0, totalTracks: 0 }),
-    ).toBe(0);
-    expect(
-      computeAnalysisProgressPct({ analyzedTracks: 5, totalTracks: 10 }),
-    ).toBe(50);
-    expect(
-      computeAnalysisProgressPct({ analyzedTracks: 15, totalTracks: 10 }),
-    ).toBe(100);
 
     expect(AUDIO_QUALITY_PROFILES.map((p) => p.id)).toEqual([
       'raw',
@@ -1222,73 +1209,6 @@ describe('@sonora/web api client, design system & playback engine', () => {
     );
     expect(memberSheetHtml).not.toContain('Verwaltung');
     expect(memberSheetHtml).not.toContain('Mediathek abgleichen');
-
-    const { ScanRunsSection } =
-      await import('../features/admin/ScanRunsSection.js');
-    const { ServerSettingsSection } =
-      await import('../features/admin/ServerSettingsSection.js');
-    const scansHtml = renderToStaticMarkup(
-      createElement(ScanRunsSection, {
-        scanRuns: [],
-        syncStatus: null,
-        enrichmentStatus: {
-          running: false,
-          discoveredCount: 0,
-          enrichedCount: 10,
-          failedCount: 0,
-          totalActiveTracks: 10,
-          currentTrackId: null,
-          currentTrackTitle: null,
-        },
-        scanWatcherEnabled: true,
-        scanScheduleIntervalMinutes: 0,
-        isSavingSyncSettings: false,
-        isRunningEnrichment: false,
-        isLoading: false,
-        isError: false,
-        onRetry: () => {},
-        onChangeWatcherEnabled: () => {},
-        onChangeScheduleInterval: () => {},
-        onSaveSyncSettings: async () => {},
-        onRunMissingCoverEnrichment: async () => {},
-      }),
-    );
-    expect(scansHtml).toContain(
-      'Fehlende Cover &amp; Künstlerbilder nachladen',
-    );
-
-    const settingsHtml = renderToStaticMarkup(
-      createElement(ServerSettingsSection, {
-        settings: [],
-        isLoading: false,
-        isError: false,
-        onRetry: () => {},
-        transcodeFormat: 'raw',
-        transcodeBitrate: 9216,
-        metadataLookup: true,
-        preferEmbeddedArt: true,
-        onChangeTranscodeFormat: () => {},
-        onChangeTranscodeBitrate: () => {},
-        onChangePreferEmbeddedArt: () => {},
-        onChangeMetadataLookup: () => {},
-        onSaveCoreSettings: async () => {},
-        aiEnabled: false,
-        aiBaseUrl: 'http://127.0.0.1:11434/v1',
-        aiModel: 'llama3.2',
-        aiTimeoutMs: 15000,
-        onChangeAiEnabled: () => {},
-        onChangeAiBaseUrl: () => {},
-        onChangeAiModel: () => {},
-        onChangeAiTimeoutMs: () => {},
-        onSaveAiSettings: async () => {},
-        isRunningEnrichment: false,
-        onRunMissingCoverEnrichment: async () => {},
-        onSaveCustomSetting: async () => {},
-      }),
-    );
-    expect(settingsHtml).toContain(
-      'Fehlende Cover &amp; Künstlerbilder jetzt nachladen',
-    );
   });
 
   it('appends auth tokens to direct device download URLs', async () => {
@@ -2047,18 +1967,12 @@ describe('@sonora/web api client, design system & playback engine', () => {
 
   it('verifies Etappe 3 theme parity, motion wrappers, hover token fixes, and AuthSetupView SSR render', async () => {
     const { readFileSync } = await import('node:fs');
-    const accountAdminSrc = readFileSync(
-      new URL('../views/AccountAndAdminView.tsx', import.meta.url),
-      'utf8',
-    );
     const authSrc = readFileSync(
       new URL('../views/AuthSetupView.tsx', import.meta.url),
       'utf8',
     );
 
     expect(authSrc).not.toContain('hover:sn-text-primary');
-    expect(accountAdminSrc).toContain('TabPanelTransition');
-    expect(accountAdminSrc).not.toContain('bg-white/[0.06]');
 
     expect(authSrc).toContain('useReducedMotion');
     expect(authSrc).toContain('FormAlert');
