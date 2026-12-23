@@ -99,6 +99,16 @@ Das Erklärvideo dauert rund zwei Minuten, führt von der Installation bis zur P
       Kompatibel mit <strong>OpenSubsonic <code>v1.16.1</code></strong> (<code>/rest/*</code>, JSON &amp; XML, API-Key- &amp; Argon2id-Auth — niemals unsicheres MD5). Dazu SSRF-geschütztes Live-Internet-Radio-Relay (inkl. Radio-Browser-Verzeichnis), LRC-Lyrics, ListenBrainz-Scrobbling, HMAC-Webhooks, Pro-Benutzer-Mediathek-Rechte und gehärteter Non-Root-Docker-Container.
     </td>
   </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>🌌 Musik-Galaxie &amp; Karaoke</h3>
+      In der <strong>Galaxie</strong> ist jeder Titel ein Stern, und ähnliche Musik liegt nah beieinander. Tippe einen Stern an oder zieh eine Linie hindurch, und daraus wird eine Playlist. Auf der <strong>Karaoke-Bühne</strong> läuft der Songtext groß mit, und du regelst, wie viel von der Originalstimme bleibt.
+    </td>
+    <td width="50%" valign="top">
+      <h3>⏰ Wecker, Rundgang &amp; kleine Extras</h3>
+      Der <strong>Musik-Wecker</strong> spielt auf einem Lautsprecher im Haus und wird langsam lauter. Beim ersten Start führt ein <strong>Rundgang</strong> durch die App. Dazu Kleinigkeiten: Das Herz deiner Favoriten schlägt im Takt, die Platte knistert in der Auslaufrille, im Browser-Tab dreht sich das Cover, und an Weihnachten schneit es.
+    </td>
+  </tr>
 </table>
 
 ---
@@ -122,6 +132,12 @@ Das Erklärvideo dauert rund zwei Minuten, führt von der Installation bis zur P
 |                       Player als Plattenspieler                        |                       Party mit QR-Code                       |                                Fernbedienung                                |
 | :--------------------------------------------------------------------: | :-----------------------------------------------------------: | :-------------------------------------------------------------------------: |
 | ![Player als Plattenspieler](./docs/screenshots/mobile-turntable.webp) | ![Party mit QR-Code](./docs/screenshots/mobile-party-qr.webp) | ![Fernbedienung im Stil Kugel](./docs/screenshots/mobile-remote-kugel.webp) |
+
+### Galaxie, Karaoke, Wecker & Rundgang
+
+|                                             Galaxie                                              |                                         Karaoke                                         |                                 Wecker                                  |                               Rundgang                               |
+| :----------------------------------------------------------------------------------------------: | :-------------------------------------------------------------------------------------: | :---------------------------------------------------------------------: | :------------------------------------------------------------------: |
+| ![Galaxie: eine Linie durch die Sterne wird zur Playlist](./docs/screenshots/mobile-galaxy.webp) | ![Karaoke-Bühne mit Scheinwerfern und Publikum](./docs/screenshots/mobile-karaoke.webp) | ![Musik-Wecker mit Sonnenaufgang](./docs/screenshots/mobile-alarm.webp) | ![Rundgang durch die Mediathek](./docs/screenshots/mobile-tour.webp) |
 
 ---
 
