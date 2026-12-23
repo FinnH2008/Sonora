@@ -3,7 +3,12 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { parseEnvConfig, ValidationError } from '@sonora/core';
+import {
+  parseEnvConfig,
+  type UpnpRendererQueueResponse,
+  type UpnpRendererStatus,
+  ValidationError,
+} from '@sonora/core';
 import { createDatabase, runMigrations, type SqliteDatabase } from '@sonora/db';
 import { buildServer } from '../app.js';
 import { SESSION_COOKIE_NAME } from '../auth.js';
@@ -427,6 +432,44 @@ describe('UPnP Control Point & Hardware-Adaptive Remote API (/api/v1/upnp/*)', (
       expect(queueBody.status.currentUri).toContain('/dlna/stream/trk-q1.flac');
       expect(nextUri).toContain('/dlna/stream/trk-q2.flac');
       expect(playAttempts).toBe(3);
+
+      const queueUrl = `/api/v1/upnp/renderers/${rendererId}/queue`;
+      const shown = await app.inject({ url: queueUrl, headers: authHeaders });
+      const shownBody = shown.json<UpnpRendererQueueResponse>();
+      expect(shownBody.currentIndex).toBe(0);
+      expect(shownBody.tracks.map((track) => track.id)).toEqual([
+        'trk-q1',
+        'trk-q2',
+      ]);
+      expect((await app.inject({ url: queueUrl })).statusCode).toBe(401);
+
+      const changed = await app.inject({
+        method: 'PUT',
+        url: queueUrl,
+        headers: authHeaders,
+        payload: {
+          trackIds: ['trk-q2', 'trk-q1'],
+          currentIndex: 1,
+          repeat: 'all',
+          shuffle: false,
+        },
+      });
+      expect(changed.statusCode).toBe(200);
+      expect(changed.json<UpnpRendererStatus>()).toMatchObject({
+        queueIndex: 1,
+        queueNextIndex: 0,
+        repeat: 'all',
+      });
+
+      const released = await app.inject({
+        method: 'POST',
+        url: `/api/v1/upnp/renderers/${rendererId}/command`,
+        headers: authHeaders,
+        payload: { command: 'release' },
+      });
+      expect(released.statusCode).toBe(200);
+      const gone = await app.inject({ url: queueUrl, headers: authHeaders });
+      expect(gone.statusCode).toBe(404);
     } finally {
       await app.close();
     }

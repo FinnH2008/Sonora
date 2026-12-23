@@ -73,6 +73,14 @@ function fakeSpeaker(id = 'bett', supportsVolume = true) {
       currentUri: null,
       queueIndex: null,
       queueLength: 0,
+      queueRevision: null,
+      queueNextIndex: null,
+      queueEnded: false,
+      repeat: 'off',
+      shuffle: false,
+      radioStationId: null,
+      sleepMode: 'off',
+      sleepRemainingSec: null,
       updatedAt: '2026-01-01T00:00:00.000Z',
     };
   };
@@ -93,6 +101,8 @@ function fakeSpeaker(id = 'bett', supportsVolume = true) {
         nextQueued: false,
       };
     },
+    updateQueue: getStatus,
+    getQueue: () => null,
     sendCommand: async (_id, command: UpnpCommandRequest) => {
       if (command.command === 'volume') state.volume = command.volume;
       if (command.command === 'mute') state.muted = command.muted;

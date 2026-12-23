@@ -293,8 +293,8 @@ describe('UPnP queue continuation (server-side queue per renderer)', () => {
     await waitFor(() => s.state.transport === 'STOPPED');
     await sleep(POLL_MS * 4);
     const done = await cp.getStatus(id);
-    expect(done.queueIndex).toBeNull();
-    expect(done.queueLength).toBe(0);
+    expect(done.queueEnded).toBe(true);
+    expect(done.queueIndex).toBe(2);
     expect(s.setUris).toEqual([
       track(1).streamUrl,
       track(2).streamUrl,
@@ -387,6 +387,152 @@ describe('UPnP queue continuation (server-side queue per renderer)', () => {
     );
     await sleep(POLL_MS * 3);
     expect((await cp.getStatus(id)).queueLength).toBe(0);
+  });
+
+  it('starts mid-song at the wanted title, also when the queue arrives paused', async () => {
+    const { cp, id, speaker: s } = await setup(false);
+    const { status } = await cp.castQueue(
+      id,
+      [track(1), track(2), track(3)],
+      true,
+      { startIndex: 1, positionSec: 83 },
+    );
+    expect(s.setUris).toEqual([track(2).streamUrl]);
+    expect(s.state.relSec).toBe(83);
+    expect(status.queueIndex).toBe(1);
+    expect(status.queueNextIndex).toBe(2);
+
+    const paused = await cp.castQueue(id, [track(1)], false, {
+      positionSec: 40,
+    });
+    expect(s.state.transport).toBe('STOPPED');
+    expect(paused.status.positionSec).toBe(40);
+    await cp.sendCommand(id, { command: 'seek', positionSec: 55 });
+    await cp.sendCommand(id, { command: 'play' });
+    expect(s.state.transport).toBe('PLAYING');
+    expect(s.state.relSec).toBe(55);
+  });
+
+  it('changes titles, repeat and shuffle around the running title without interrupting it', async () => {
+    const { cp, id, speaker: s } = await setup(true);
+    const before = await cp.castQueue(id, [track(1), track(2)]);
+    expect(s.state.nextUri).toBe(track(2).streamUrl);
+
+    const after = await cp.updateQueue(id, [track(5), track(1), track(3)], {
+      currentIndex: 1,
+      repeat: 'off',
+      shuffle: false,
+    });
+    expect(after.queueIndex).toBe(1);
+    expect(after.queueRevision).not.toBe(before.status.queueRevision);
+    expect(s.state.nextUri).toBe(track(3).streamUrl);
+    expect(s.setUris).toEqual([track(1).streamUrl]);
+
+    // Nothing may follow any more: the preloaded title is taken back.
+    await cp.updateQueue(id, [track(1)], {
+      currentIndex: 0,
+      repeat: 'off',
+      shuffle: false,
+    });
+    expect(s.state.nextUri).toBe('');
+
+    // The running title was removed: the new one starts.
+    await cp.updateQueue(id, [track(7), track(8)], {
+      currentIndex: 1,
+      repeat: 'all',
+      shuffle: false,
+    });
+    expect(s.state.uri).toBe(track(8).streamUrl);
+    expect(s.state.nextUri).toBe(track(7).streamUrl);
+
+    const shuffled = await cp.sendCommand(id, {
+      command: 'mode',
+      repeat: 'off',
+      shuffle: true,
+    });
+    expect(shuffled.queueNextIndex).toBe(0);
+    expect(shuffled.shuffle).toBe(true);
+  });
+
+  it('repeats a single title and starts an ended queue again on play', async () => {
+    const { cp, id, speaker: s } = await setup(false);
+    await cp.castQueue(id, [track(1)], true, { repeat: 'one' });
+    await finishCurrentTitle(s);
+    await waitFor(() => s.setUris.length === 2);
+    expect(s.setUris).toEqual([track(1).streamUrl, track(1).streamUrl]);
+
+    await cp.sendCommand(id, {
+      command: 'mode',
+      repeat: 'off',
+      shuffle: false,
+    });
+    await finishCurrentTitle(s);
+    await sleep(POLL_MS * 4);
+    expect((await cp.getStatus(id)).queueEnded).toBe(true);
+    const again = await cp.sendCommand(id, { command: 'play' });
+    expect(again.transportState).toBe('PLAYING');
+    expect(again.queueEnded).toBe(false);
+  });
+
+  it('jumps to a title, ignores the old title a slow device still reports, and rejects unknown positions', async () => {
+    const { cp, id, speaker: s } = await setup(false);
+    await cp.castQueue(id, [track(1), track(2), track(3)]);
+    const status = await cp.sendCommand(id, { command: 'jump', index: 2 });
+    expect(status.queueIndex).toBe(2);
+    expect(s.state.uri).toBe(track(3).streamUrl);
+    await expect(
+      cp.sendCommand(id, { command: 'jump', index: 9 }),
+    ).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it('ends with the running title when the sleep timer says so', async () => {
+    const { cp, id, speaker: s } = await setup(true);
+    await cp.castQueue(id, [track(1), track(2)]);
+    const set = await cp.sendCommand(id, {
+      command: 'sleep',
+      mode: 'end-of-track',
+    });
+    expect(set.sleepMode).toBe('end-of-track');
+    expect(s.state.nextUri).toBe('');
+    await finishCurrentTitle(s);
+    await sleep(POLL_MS * 4);
+    const done = await cp.getStatus(id);
+    expect(done.queueEnded).toBe(true);
+    expect(done.sleepMode).toBe('off');
+    expect(s.setUris).toEqual([track(1).streamUrl]);
+
+    const timed = await cp.sendCommand(id, {
+      command: 'sleep',
+      mode: 'timed',
+      minutes: 15,
+    });
+    expect(timed.sleepMode).toBe('timed');
+    expect(timed.sleepRemainingSec).toBeGreaterThan(890);
+  });
+
+  it('pauses the device once the sleep timer runs out', async () => {
+    const { cp, id, speaker: s } = await setup(false);
+    await cp.castQueue(id, [track(1), track(2)]);
+    await cp.sendCommand(id, {
+      command: 'sleep',
+      mode: 'timed',
+      minutes: 0.002,
+    });
+    await waitFor(() => s.state.transport === 'PAUSED_PLAYBACK');
+    expect((await cp.getStatus(id)).sleepMode).toBe('off');
+  });
+
+  it('forgets the queue and stops the device on release', async () => {
+    const { cp, id, speaker: s } = await setup(false);
+    await cp.castQueue(id, [{ ...track(1), trackId: 't1' }]);
+    expect(cp.getQueue(id)).toMatchObject({
+      currentIndex: 0,
+      trackIds: ['t1'],
+    });
+    const status = await cp.sendCommand(id, { command: 'release' });
+    expect(s.state.transport).toBe('STOPPED');
+    expect(status.queueRevision).toBeNull();
+    expect(cp.getQueue(id)).toBeNull();
   });
 
   it('stops polling renderers once closed', async () => {
