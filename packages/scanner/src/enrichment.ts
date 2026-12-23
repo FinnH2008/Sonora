@@ -9,6 +9,11 @@ import {
 } from '@sonora/db';
 import { cacheCoverImageBytes, extractAndCacheCoverArt } from './cover.js';
 import {
+  assignArtistIds,
+  extractMusicBrainzIds,
+  readEmbeddedIds,
+} from './embedded-ids.js';
+import {
   type ArtistSidecarInfo,
   classifyCodec,
   computeFileSha256,
@@ -280,6 +285,7 @@ async function prepareTrackEnrichment(
   const durationMs = Math.max(0, Math.round(durationSeconds * 1000));
 
   const common = metadata.common;
+  const embeddedIds = readEmbeddedIds(metadata);
   const embeddedTitle = common.title?.trim() || null;
   const hasEmbeddedArtist = Boolean(
     (common.artists && common.artists.some((name) => name.trim().length > 0)) ||
@@ -398,16 +404,17 @@ async function prepareTrackEnrichment(
   const primaryArtistSortName = common.artistsort?.trim() || null;
   const albumArtistSortName = common.albumartistsort?.trim() || null;
 
+  const sidecarId = (value: string | null | undefined): string | null =>
+    extractMusicBrainzIds(value)[0] ?? null;
+  const sidecarArtistId = sidecarId(trackSidecar?.mbArtistId);
+  const artistIds = assignArtistIds(parsedArtistNames, embeddedIds.artistIds);
+  const primaryArtistMbid = artistIds[0] ?? sidecarArtistId;
+
   const artistCredits: EnrichTrackArtistCreditInput[] = parsedArtistNames.map(
     (name, idx) => ({
       artistName: name,
       sortName: idx === 0 ? primaryArtistSortName : null,
-      mbid:
-        idx === 0
-          ? (common.musicbrainz_artistid?.[0] ??
-            trackSidecar?.mbArtistId ??
-            null)
-          : null,
+      mbid: idx === 0 ? primaryArtistMbid : (artistIds[idx] ?? null),
       role: idx === 0 ? 'main' : 'featured',
       position: idx,
     }),
@@ -438,9 +445,8 @@ async function prepareTrackEnrichment(
       artistName: albumArtistName,
       sortName: albumArtistSortName,
       mbid:
-        common.musicbrainz_albumartistid?.[0] ??
-        trackSidecar?.mbArtistId ??
-        null,
+        assignArtistIds([albumArtistName], embeddedIds.albumArtistIds)[0] ??
+        sidecarArtistId,
       position: 0,
     },
   ];
@@ -499,9 +505,11 @@ async function prepareTrackEnrichment(
       ? embeddedGenres
       : (trackSidecar?.genres ?? []);
   let resolvedAlbumMbid =
-    common.musicbrainz_albumid ?? trackSidecar?.mbAlbumId ?? null;
+    embeddedIds.releaseId ?? sidecarId(trackSidecar?.mbAlbumId);
   let resolvedAlbumReleaseGroupId =
-    common.musicbrainz_releasegroupid ?? trackSidecar?.mbReleaseGroupId ?? null;
+    embeddedIds.releaseGroupId ?? sidecarId(trackSidecar?.mbReleaseGroupId);
+  const recordingMbid =
+    embeddedIds.recordingId ?? sidecarId(trackSidecar?.mbRecordingId);
   let releaseType = deriveAlbumReleaseType({
     metadata,
     isCompilation,
@@ -530,6 +538,9 @@ async function prepareTrackEnrichment(
             trackTitle: resolvedTrackTitle,
             existingAlbumMbid: resolvedAlbumMbid,
             existingReleaseGroupId: resolvedAlbumReleaseGroupId,
+            recordingMbid,
+            barcode: embeddedIds.barcode,
+            isrc: embeddedIds.isrc,
             needCover,
             signal,
           })
@@ -591,8 +602,6 @@ async function prepareTrackEnrichment(
     }
 
     const primaryArtistName = parsedArtistNames[0];
-    const primaryArtistMbid =
-      common.musicbrainz_artistid?.[0] ?? trackSidecar?.mbArtistId ?? null;
     if (
       resolvedArtistBio === null &&
       primaryArtistName &&
@@ -641,6 +650,8 @@ async function prepareTrackEnrichment(
     ...(common.comment !== undefined ? { comment: common.comment } : {}),
     ...(common.composer !== undefined ? { composer: common.composer } : {}),
     ...(common.isrc !== undefined ? { isrc: common.isrc } : {}),
+    ...(embeddedIds.acoustId ? { acoustId: embeddedIds.acoustId } : {}),
+    ...(embeddedIds.barcode ? { barcode: embeddedIds.barcode } : {}),
     ...(bpm !== null ? { bpm } : {}),
     ...(initialKey !== null ? { initialKey } : {}),
     ...(embeddedLyrics ? { lyrics: embeddedLyrics } : {}),
@@ -674,9 +685,8 @@ async function prepareTrackEnrichment(
     artistCredits,
     albumArtistCredits,
     genres: resolvedGenres,
-    trackMbid:
-      common.musicbrainz_recordingid ?? trackSidecar?.mbRecordingId ?? null,
-    mbReleaseTrackId: common.musicbrainz_trackid ?? null,
+    trackMbid: recordingMbid,
+    mbReleaseTrackId: embeddedIds.releaseTrackId,
     replaygainTrackGain: common.replaygain_track_gain?.dB ?? null,
     replaygainTrackPeak: common.replaygain_track_peak?.ratio ?? null,
     replaygainAlbumGain: common.replaygain_album_gain?.dB ?? null,

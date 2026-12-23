@@ -113,10 +113,10 @@ describe('@sonora/scanner', () => {
       discNumber: 1,
       year: 2024,
       genres: ['Ambient', 'Modern Classical'],
-      mbAlbumId: 'mbid-album-lnt',
-      mbReleaseGroupId: 'mbid-rg-lnt',
-      mbArtistId: 'mbid-artist-nf',
-      mbTrackId: 'mbid-track-01',
+      mbAlbumId: 'a1b2c3d4-0000-4000-8000-000000000001',
+      mbReleaseGroupId: 'a1b2c3d4-0000-4000-8000-000000000002',
+      mbArtistId: 'a1b2c3d4-0000-4000-8000-000000000003',
+      mbTrackId: 'a1b2c3d4-0000-4000-8000-000000000004',
       replaygainTrackGainDb: -6.25,
       replaygainTrackPeak: 0.941,
       replaygainAlbumGainDb: -5.9,
@@ -145,7 +145,7 @@ describe('@sonora/scanner', () => {
       discNumber: 2,
       year: 2024,
       genres: ['Ambient'],
-      mbAlbumId: 'mbid-album-lnt',
+      mbAlbumId: 'a1b2c3d4-0000-4000-8000-000000000001',
     });
 
     const firstRun = await scanLibrary(repos, library.id, { coverCacheDir });

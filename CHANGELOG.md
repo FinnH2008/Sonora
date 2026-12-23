@@ -31,11 +31,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- IDs embedded in the files are now used directly: MusicBrainz release, release
+  group, recording, artist and album artist IDs, plus barcode and ISRC. A
+  missing cover, year or genre is looked up with them first and by name only
+  when there is none or it leads nowhere.
 - Filter, Equalizer, Tempo und Übergänge rechnet das eigene Gerät. Solange ein Lautsprecher verbunden ist, sind sie ausgeblendet.
 - Bei laufender Musik braucht die Oberfläche deutlich weniger Rechenleistung: Der Audio-Puls geht nur noch an die Teile, die sich im Takt bewegen, statt mit jedem Bild die ganze Seite neu berechnen zu lassen.
 
 ### Fixed
 
+- Several MusicBrainz artist IDs in one tag are assigned to the right artists
+  instead of being stored as one broken ID, IDs written as web addresses are
+  understood, and MP3 tags from other programs (`MUSICBRAINZ_ALBUMID`) are
+  recognised. Broken IDs from earlier are cleared once; "Angaben neu lesen"
+  fills in the real ones.
 - The sound analysis no longer gets stuck on a track whose file cannot be
   opened; it is marked as failed and the rest carries on.
 - "Fehlende Cover holen" says when it only looks in the music folders because
