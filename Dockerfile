@@ -88,7 +88,7 @@ COPY --chown=node:node --from=build-server /app/packages/server/dist ./packages/
 COPY --chown=node:node --from=build-web /app/packages/web/dist ./packages/web/dist
 
 USER node
-EXPOSE 3000
+EXPOSE 3000 3443
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || '3000') + '/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"

@@ -1,15 +1,16 @@
 services:
   sonora:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    # Fertiges Image. Feste Version: SONORA_VERSION=1.0.0 in die Datei .env schreiben.
+    # Selbst bauen: docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+    image: ghcr.io/finnh2008/sonora:${SONORA_VERSION:-latest}
     container_name: sonora
     restart: unless-stopped
     # Host-Netzwerk für automatische UPnP/DLNA-SSDP-Multicast-Erkennung im gesamten lokalen Netzwerk (Linux-Docker / NAS / Portainer / CasaOS).
     # Hinweis für Docker Desktop (Windows/macOS): Falls `network_mode: host` nicht gewünscht ist, auskommentieren und darunter `ports:` wieder aktivieren.
     network_mode: host
     # ports:
-    #   - '${PORT:-3000}:3000'
+    #   - '${PORT:-3000}:${PORT:-3000}'
+    #   - '${LAN_HTTPS_PORT:-3443}:${LAN_HTTPS_PORT:-3443}'
     environment:
       APP_NAME: ${APP_NAME:-Sonora}
       NODE_ENV: production
@@ -51,11 +52,13 @@ services:
       TRUST_PROXY: ${TRUST_PROXY:-false}
       FORCE_HTTPS: ${FORCE_HTTPS:-false}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      # Verschlüsselte Adresse mit eigenem Zertifikat; wird in der App eingeschaltet. 0 entfernt sie ganz.
+      LAN_HTTPS_PORT: ${LAN_HTTPS_PORT:-3443}
       # Set ALLOW_INSECURE_LAN_COOKIES=true only when accessing via plain HTTP in a private LAN (e.g. CasaOS/Portainer without HTTPS reverse proxy)
       ALLOW_INSECURE_LAN_COOKIES: ${ALLOW_INSECURE_LAN_COOKIES:-false}
     volumes:
+      # Dein Musikordner: MUSIC_HOST_PATH='/pfad/zu/deiner/musik' in die Datei .env schreiben.
       - '${MUSIC_HOST_PATH:-./music}:/music:ro'
-      - '/mnt/media/Musik Full Quality:/music:ro'
       # Optionale zusätzliche Volumes / NAS-Ordner (werden unter /media und /mnt automatisch erkannt):
       # - /pfad/zu/flac:/media/flac:ro
       # - /mnt/hoerbuecher:/mnt/hoerbuecher:ro
