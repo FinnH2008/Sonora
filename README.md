@@ -131,33 +131,36 @@ Das Erklärvideo dauert rund zwei Minuten, führt von der Installation bis zur P
 
 Sonora läuft in einem einzigen, gehärteten Multi-Arch-Container (`linux/amd64` & `linux/arm64`, `node:22-bookworm-slim` + `ffmpeg`, Non-Root-User `node`). Alle persistenten Daten liegen in `/data`, deine Master-Musikdateien werden schreibgeschützt (`:ro`) unter `/music` eingebunden.
 
-### 1. Repository klonen & starten
+### 1. Starten
+
+Drei Zeilen genügen, ein Klon des Repositorys ist nicht nötig. Trag in der zweiten deinen Musikordner ein:
 
 ```bash
-git clone https://github.com/FinnH2008/Sonora.git
-cd Sonora
-mkdir -p music data
-
-# Optional: eigenen NAS-/Musik-Ordner festlegen
-cp .env.example .env
-# MUSIC_HOST_PATH="/pfad/zu/deiner/musik"
-
-docker compose up -d --build
+mkdir sonora && cd sonora && curl -fsSLO https://raw.githubusercontent.com/FinnH2008/Sonora/main/docker-compose.yml
+echo "MUSIC_HOST_PATH='/pfad/zu/deiner/musik'" > .env
+docker compose up -d
 ```
+
+Ohne `MUSIC_HOST_PATH` nimmt Sonora den Ordner `./music`. Du kannst ihn auch später ändern: Die Einrichtung in der App zeigt dir die passende Zeile zum Kopieren.
+
+- **Aktualisieren:** `docker compose pull && docker compose up -d`
+- **Feste Version:** `SONORA_VERSION=1.0.0` in die `.env` schreiben. Damit kommst du nach einem Update auch wieder zurück.
+- **Selbst bauen:** Repository klonen und `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`
 
 Öffne danach **`http://localhost:3000`** (oder im Heimnetz `http://<DEINE-LAN-IP>:3000`) und schließe das geführte **First-Run-Onboarding** ab:
 
 1. **Admin-Konto anlegen** (`/api/setup` wird anschließend dauerhaft mit `404` gesperrt).
-2. **Musik-Volumes per 1-Klick wählen** — Sonora erkennt `/music`, `/media/*`, `/mnt/*` sowie `EXTRA_MEDIA_ROOTS` automatisch inkl. Berechtigungs-Check.
+2. **Musikordner verbinden** — Sonora erkennt `/music`, `/media/*`, `/mnt/*` sowie `EXTRA_MEDIA_ROOTS` automatisch inkl. Berechtigungs-Check.
 3. **Sofort loshören** — dank 2-Phasen-Ingest & Live-Watcher (`FS_WATCHER_ENABLED="true"`) bleibt die Mediathek automatisch aktuell.
 
 ### 2. Betriebsmodi: Heimnetz (HTTP) vs. Tailscale / Reverse-Proxy (HTTPS)
 
-| Szenario                                                    | Empfohlene Konfiguration                                                                                                                                                                 | Hinweis                                                                                                                                                                        |
-| :---------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Heimnetz per HTTP** _(Portainer / CasaOS / NAS ohne TLS)_ | `ALLOW_INSECURE_LAN_COOKIES="true"`                                                                                                                                                      | Deaktiviert `Secure`-Cookie & HSTS für direkten HTTP-Zugriff über `http://<LAN-IP>:3000`.                                                                                      |
-| **Tailscale Serve (HTTPS-Only)**                            | `PUBLIC_BASE_URL="https://sonora.<tailnet>.ts.net"`<br>`docker compose -f docker-compose.yml -f docker-compose.tailscale.yml up -d`<br>`sudo tailscale serve --bg http://127.0.0.1:3000` | Automatische Let's-Encrypt-Zertifikate ohne iOS-Warnungen. `/dlna/*`, `/healthz` und direkte RFC-1918-**Party-QR-Gästerouten** bleiben im lokalen WLAN automatisch erreichbar. |
-| **Caddy / Nginx / Traefik**                                 | `TRUST_PROXY="true"`, `FORCE_HTTPS="true"`, `PUBLIC_BASE_URL="https://music.example.com"`                                                                                                | Siehe fertige [Reverse-Proxy-Vorlagen](#reverse-proxy) weiter unten.                                                                                                           |
+| Szenario                                                     | Empfohlene Konfiguration                                                                                                                                                                 | Hinweis                                                                                                                                                                                                            |
+| :----------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Heimnetz mit eigenem Zertifikat** _(empfohlen ohne Proxy)_ | Schalter in der Einrichtung oder unter `Verwaltung → Einstellungen`                                                                                                                      | Sonora stellt selbst ein Zertifikat aus und ist zusätzlich unter `https://<LAN-IP>:3443` erreichbar. Beim ersten Öffnen warnt der Browser; wer das Zertifikat auf dem Gerät installiert, sieht keine Warnung mehr. |
+| **Heimnetz per HTTP** _(Portainer / CasaOS / NAS ohne TLS)_  | Ohne Einstellung, oder `ALLOW_INSECURE_LAN_COOKIES="true"`                                                                                                                               | Läuft sofort, aber unverschlüsselt. Ohne den Schalter vergisst der Browser die Anmeldung, sobald der Tab zu ist; mit ihm bleibt sie erhalten.                                                                      |
+| **Tailscale Serve (HTTPS-Only)**                             | `PUBLIC_BASE_URL="https://sonora.<tailnet>.ts.net"`<br>`docker compose -f docker-compose.yml -f docker-compose.tailscale.yml up -d`<br>`sudo tailscale serve --bg http://127.0.0.1:3000` | Automatische Let's-Encrypt-Zertifikate ohne iOS-Warnungen. `/dlna/*`, `/healthz` und direkte RFC-1918-**Party-QR-Gästerouten** bleiben im lokalen WLAN automatisch erreichbar.                                     |
+| **Caddy / Nginx / Traefik**                                  | `TRUST_PROXY="true"`, `FORCE_HTTPS="true"`, `PUBLIC_BASE_URL="https://music.example.com"`                                                                                                | Siehe fertige [Reverse-Proxy-Vorlagen](#reverse-proxy) weiter unten.                                                                                                                                               |
 
 > [!TIP]
 > **KI-Playlists sind im Stack enthalten:** Ollama startet mit (nur lokal auf `127.0.0.1:11434`) und lädt beim ersten Start einmalig `qwen2.5:1.5b` (~1 GB, läuft ohne GPU). Das Ollama-Image belegt zusätzlich rund 9 GB. Ohne KI: `docker compose up -d sonora` und `AI_PLAYLISTS_ENABLED="false"`. Läuft auf dem Server schon ein Ollama, setze `OLLAMA_PORT` auf einen freien Port. Das Modell bekommt nur ein kompaktes Bibliotheksprofil und eine Vorauswahl aus der Datenbank, nie Dateipfade, und kann keine Titel erfinden.
@@ -221,6 +224,7 @@ pnpm dev        # Entwicklung mit tsx
 | `/music`                | `${MUSIC_HOST_PATH:-./music}:/music:ro` | `MEDIA_ROOT`          | Schreibgeschütztes Hauptverzeichnis deiner Musiksammlung.                    |
 | `/media`, `/mnt`        | Optionale weitere Mounts (`:ro`)        | `EXTRA_MEDIA_ROOTS`   | Zusätzliche lokale/NAS-Mountpoints werden automatisch erkannt.               |
 | `/data/sonora.db`       | `sonora_data:/data`                     | `DATABASE_PATH`       | SQLite-Datenbank im `WAL`-Modus inkl. FTS5-Index.                            |
+| `/data/tls`             | `sonora_data:/data`                     | `LAN_HTTPS_PORT`      | Eigenes Zertifikat samt privatem Schlüssel fürs Heimnetz.                    |
 | `/data/covers`          | `sonora_data:/data`                     | `COVER_CACHE_DIR`     | Extrahierte Original-Cover sowie `256px`/`512px`-Thumbnails.                 |
 | `/data/transcode-cache` | `sonora_data:/data`                     | `TRANSCODE_CACHE_DIR` | Größenbegrenzter LRU-Cache für transkodierte Streams (`opus`, `mp3`, `aac`). |
 | `/data/render-cache`    | `sonora_data:/data`                     | `RENDER_CACHE_DIR`    | Größenbegrenzter LRU-Cache für serverseitig gerenderte Audio-Effekt-Presets. |
@@ -232,50 +236,51 @@ pnpm dev        # Entwicklung mit tsx
 
 Alle Variablen werden beim Start strikt durch `EnvConfigSchema` in `@sonora/core` validiert. Siehe [`.env.example`](./.env.example).
 
-| Variable                      | Standardwert                     | Beschreibung                                                                                                    |
-| :---------------------------- | :------------------------------- | :-------------------------------------------------------------------------------------------------------------- |
-| `APP_NAME`                    | `"Sonora"`                       | Zentraler Anwendungsname für UI, OpenAPI und `/healthz`.                                                        |
-| `NODE_ENV`                    | `"development"`                  | `development`, `production` oder `test` (`production` aktiviert `Secure`-Cookies & `HSTS`).                     |
-| `HOST`                        | `"0.0.0.0"`                      | HTTP-Bind-Adresse.                                                                                              |
-| `PORT`                        | `3000`                           | HTTP-Port.                                                                                                      |
-| `TRUST_PROXY`                 | `"false"`                        | Auf `"true"` setzen, wenn Sonora hinter einem Reverse-Proxy (Tailscale Serve, Caddy, Nginx, Traefik) läuft.     |
-| `FORCE_HTTPS`                 | `"false"`                        | Erzwingt HTTPS (`308`/`426` + `HSTS`); lässt `/dlna/*`, `/healthz` und direkte RFC-1918-Party-Gästerouten frei. |
-| `PUBLIC_BASE_URL`             | `""`                             | Kanonische HTTPS-Basis-URL (z. B. `"https://sonora.tailnet.ts.net"`) für sichere `FORCE_HTTPS`-Redirects.       |
-| `ALLOW_INSECURE_LAN_COOKIES`  | `"false"`                        | Opt-in für HTTP-LAN-Betrieb (z. B. Portainer `http://<LAN-IP>:3000`); deaktiviert `Secure` & `HSTS`.            |
-| `DATABASE_PATH`               | `"./data/sonora.db"`             | Pfad zur SQLite-Datenbankdatei (in Docker: `/data/sonora.db`).                                                  |
-| `MEDIA_ROOT`                  | `"./music"`                      | Wurzelverzeichnis für Musikdateien (in Docker: `/music`).                                                       |
-| `EXTRA_MEDIA_ROOTS`           | `""`                             | Komma-/Semikolon-getrennte Liste zusätzlicher gemounteter Medienordner (z. B. `/media/flac,/mnt/nas`).          |
-| `AUTO_CREATE_DEFAULT_LIBRARY` | `"true"`                         | Registriert & scannt beim Start automatisch ein lesbares Mount-Volume, falls noch keine Mediathek existiert.    |
-| `FS_WATCHER_ENABLED`          | `"true"`                         | Aktiviert den nativen `fs.watch`-Live-Watcher (`LibrarySyncService`) für inkrementelle Auto-Scans.              |
-| `FS_WATCHER_DEBOUNCE_MS`      | `4000`                           | Debounce-Verzögerung des Watchers vor Auslösen des Auto-Scans in Millisekunden (`500–300000`).                  |
-| `MUSIC_HOST_PATH`             | `"./music"`                      | Host-Pfad für `docker-compose.yml`, der nach `/music:ro` gemountet wird.                                        |
-| `LOG_LEVEL`                   | `"info"`                         | Pino Log-Level: `fatal`, `error`, `warn`, `info`, `debug`, `trace` oder `silent`.                               |
-| `SETUP_TOKEN_REQUIRED`        | `"false"`                        | Wenn `"true"`, wird beim allerersten Start ein Einmal-Setup-Token im Server-Log ausgegeben.                     |
-| `SESSION_TTL_HOURS`           | `168`                            | Gültigkeitsdauer von Browser-Sessions in Stunden (`1–8760`, Standard `168` = 7 Tage).                           |
-| `MAX_CONCURRENT_TRANSCODES`   | `2`                              | Maximale Anzahl gleichzeitiger `ffmpeg`-Transkodierungsprozesse (`1–32`).                                       |
-| `TRANSCODE_CACHE_DIR`         | `"./data/transcode-cache"`       | Verzeichnis für den Transcode-LRU-Cache (in Docker: `/data/transcode-cache`).                                   |
-| `TRANSCODE_CACHE_MAX_BYTES`   | `536870912`                      | Maximale Größe des Transcode-Caches in Bytes (`512 MiB`, `0` = Cache deaktiviert).                              |
-| `COVER_CACHE_DIR`             | `"./data/covers"`                | Verzeichnis für extrahierte Cover-Thumbnails (in Docker: `/data/covers`).                                       |
-| `MAX_CONCURRENT_RENDERS`      | `2`                              | Maximale Anzahl gleichzeitiger serverseitiger `ffmpeg`-Effekt-Renderings (`1–32`).                              |
-| `MAX_RENDER_QUEUE_SIZE`       | `16`                             | Maximale Größe der Warteschlange für serverseitige DSP-Effekt-Renderings (`1–256`).                             |
-| `RENDER_CACHE_DIR`            | `"./data/render-cache"`          | Verzeichnis für gerenderte DSP-Preset-Audiodateien (in Docker: `/data/render-cache`).                           |
-| `RENDER_CACHE_MAX_BYTES`      | `536870912`                      | Maximale Größe des Effekt-Render-LRU-Caches in Bytes (`512 MiB`, `0` = flüchtige Auslieferung).                 |
-| `AUDIO_ANALYSIS_ENABLED`      | `"true"`                         | Aktiviert die Hintergrund-Audioanalyse (BPM, Tonart, LUFS, 24-D-Embeddings).                                    |
-| `AUDIO_ANALYSIS_THROTTLE_MS`  | `50`                             | Pause in Millisekunden zwischen analysierten Tracks (`0–60000`) zur CPU-Entlastung.                             |
-| `ESSENTIA_BINARY_PATH`        | `""`                             | Optionaler Pfad zum nativen `essentia_streaming_extractor_music`-Binary (`AGPL-3.0`).                           |
-| `LRCLIB_ENABLED`              | `"true"`                         | Aktiviert den optionalen Abruf synchronisierter Liedtexte über LRCLIB (mit SQLite-Cache).                       |
-| `LRCLIB_BASE_URL`             | `"https://lrclib.net"`           | Basis-URL für den LRCLIB-Liedtextdienst (`http`/`https`, SSRF-validiert).                                       |
-| `LISTENBRAINZ_BASE_URL`       | `"https://api.listenbrainz.org"` | Standard-Basis-URL für ListenBrainz-Scrobbling (`http`/`https`, SSRF-validiert).                                |
-| `DLNA_ENABLED`                | `"false"`                        | Aktiviert den integrierten UPnP/DLNA `MediaServer:1` (`/dlna/device.xml` & SSDP).                               |
-| `DLNA_LAN_ONLY`               | `"true"`                         | Beschränkt DLNA- und SSDP-Zugriffe auf private/lokale Heimnetz-IPs (`true`) oder öffnet alle IPs (`false`).     |
-| `DLNA_FRIENDLY_NAME`          | `""`                             | Optionaler Gerätename im Heimnetz (Standard: `APP_NAME`).                                                       |
-| `DLNA_ADVERTISE_HOST`         | `""`                             | Optionale feste LAN-IP für SSDP-`LOCATION`, UPnP-Stream-URLs & LAN-Party-QR-Codes (z. B. `192.168.178.20`).     |
-| `DLNA_SSDP_PORT`              | `1900`                           | UDP-Multicast-Port für SSDP (`1900`; `0` deaktiviert SSDP bei aktivem HTTP-`/dlna/*`).                          |
-| `AI_PLAYLISTS_ENABLED`        | `"false"`                        | Aktiviert natürliche Sprach-Playlists über einen lokalen OpenAI-kompatiblen Endpunkt (z. B. Ollama).            |
-| `AI_LLM_BASE_URL`             | `"http://127.0.0.1:11434/v1"`    | Basis-URL des OpenAI-kompatiblen LLM-Endpunkts für KI-Playlists.                                                |
-| `AI_LLM_MODEL`                | `"qwen2.5:1.5b"`                 | Modellname auf dem LLM-Endpunkt; das kleine Standardmodell (~1 GB) läuft auch ohne GPU.                         |
-| `AI_LLM_TIMEOUT_MS`           | `60000`                          | Zeitlimit pro LLM-Anfrage in Millisekunden (`500–120000`).                                                      |
-| `METRICS_ENABLED`             | `"false"`                        | Stellt bei `"true"` Prometheus-Metriken unter `GET /metrics` bereit.                                            |
+| Variable                      | Standardwert                     | Beschreibung                                                                                                       |
+| :---------------------------- | :------------------------------- | :----------------------------------------------------------------------------------------------------------------- |
+| `APP_NAME`                    | `"Sonora"`                       | Zentraler Anwendungsname für UI, OpenAPI und `/healthz`.                                                           |
+| `NODE_ENV`                    | `"development"`                  | `development`, `production` oder `test` (`production` aktiviert `Secure`-Cookies & `HSTS`).                        |
+| `HOST`                        | `"0.0.0.0"`                      | HTTP-Bind-Adresse.                                                                                                 |
+| `PORT`                        | `3000`                           | HTTP-Port.                                                                                                         |
+| `TRUST_PROXY`                 | `"false"`                        | Auf `"true"` setzen, wenn Sonora hinter einem Reverse-Proxy (Tailscale Serve, Caddy, Nginx, Traefik) läuft.        |
+| `FORCE_HTTPS`                 | `"false"`                        | Erzwingt HTTPS (`308`/`426` + `HSTS`); lässt `/dlna/*`, `/healthz` und direkte RFC-1918-Party-Gästerouten frei.    |
+| `PUBLIC_BASE_URL`             | `""`                             | Kanonische HTTPS-Basis-URL (z. B. `"https://sonora.tailnet.ts.net"`) für sichere `FORCE_HTTPS`-Redirects.          |
+| `ALLOW_INSECURE_LAN_COOKIES`  | `"false"`                        | Opt-in für HTTP-LAN-Betrieb (z. B. Portainer `http://<LAN-IP>:3000`); deaktiviert `Secure` & `HSTS`.               |
+| `LAN_HTTPS_PORT`              | `3443`                           | Port der verschlüsselten Adresse mit eigenem Zertifikat. Eingeschaltet wird sie in der App; `0` entfernt sie ganz. |
+| `DATABASE_PATH`               | `"./data/sonora.db"`             | Pfad zur SQLite-Datenbankdatei (in Docker: `/data/sonora.db`).                                                     |
+| `MEDIA_ROOT`                  | `"./music"`                      | Wurzelverzeichnis für Musikdateien (in Docker: `/music`).                                                          |
+| `EXTRA_MEDIA_ROOTS`           | `""`                             | Komma-/Semikolon-getrennte Liste zusätzlicher gemounteter Medienordner (z. B. `/media/flac,/mnt/nas`).             |
+| `AUTO_CREATE_DEFAULT_LIBRARY` | `"true"`                         | Registriert & scannt beim Start automatisch ein lesbares Mount-Volume, falls noch keine Mediathek existiert.       |
+| `FS_WATCHER_ENABLED`          | `"true"`                         | Aktiviert den nativen `fs.watch`-Live-Watcher (`LibrarySyncService`) für inkrementelle Auto-Scans.                 |
+| `FS_WATCHER_DEBOUNCE_MS`      | `4000`                           | Debounce-Verzögerung des Watchers vor Auslösen des Auto-Scans in Millisekunden (`500–300000`).                     |
+| `MUSIC_HOST_PATH`             | `"./music"`                      | Dein Musikordner: Host-Pfad für `docker-compose.yml`, der nach `/music:ro` gemountet wird.                         |
+| `LOG_LEVEL`                   | `"info"`                         | Pino Log-Level: `fatal`, `error`, `warn`, `info`, `debug`, `trace` oder `silent`.                                  |
+| `SETUP_TOKEN_REQUIRED`        | `"false"`                        | Wenn `"true"`, wird beim allerersten Start ein Einmal-Setup-Token im Server-Log ausgegeben.                        |
+| `SESSION_TTL_HOURS`           | `168`                            | Gültigkeitsdauer von Browser-Sessions in Stunden (`1–8760`, Standard `168` = 7 Tage).                              |
+| `MAX_CONCURRENT_TRANSCODES`   | `2`                              | Maximale Anzahl gleichzeitiger `ffmpeg`-Transkodierungsprozesse (`1–32`).                                          |
+| `TRANSCODE_CACHE_DIR`         | `"./data/transcode-cache"`       | Verzeichnis für den Transcode-LRU-Cache (in Docker: `/data/transcode-cache`).                                      |
+| `TRANSCODE_CACHE_MAX_BYTES`   | `536870912`                      | Maximale Größe des Transcode-Caches in Bytes (`512 MiB`, `0` = Cache deaktiviert).                                 |
+| `COVER_CACHE_DIR`             | `"./data/covers"`                | Verzeichnis für extrahierte Cover-Thumbnails (in Docker: `/data/covers`).                                          |
+| `MAX_CONCURRENT_RENDERS`      | `2`                              | Maximale Anzahl gleichzeitiger serverseitiger `ffmpeg`-Effekt-Renderings (`1–32`).                                 |
+| `MAX_RENDER_QUEUE_SIZE`       | `16`                             | Maximale Größe der Warteschlange für serverseitige DSP-Effekt-Renderings (`1–256`).                                |
+| `RENDER_CACHE_DIR`            | `"./data/render-cache"`          | Verzeichnis für gerenderte DSP-Preset-Audiodateien (in Docker: `/data/render-cache`).                              |
+| `RENDER_CACHE_MAX_BYTES`      | `536870912`                      | Maximale Größe des Effekt-Render-LRU-Caches in Bytes (`512 MiB`, `0` = flüchtige Auslieferung).                    |
+| `AUDIO_ANALYSIS_ENABLED`      | `"true"`                         | Aktiviert die Hintergrund-Audioanalyse (BPM, Tonart, LUFS, 24-D-Embeddings).                                       |
+| `AUDIO_ANALYSIS_THROTTLE_MS`  | `50`                             | Pause in Millisekunden zwischen analysierten Tracks (`0–60000`) zur CPU-Entlastung.                                |
+| `ESSENTIA_BINARY_PATH`        | `""`                             | Optionaler Pfad zum nativen `essentia_streaming_extractor_music`-Binary (`AGPL-3.0`).                              |
+| `LRCLIB_ENABLED`              | `"true"`                         | Aktiviert den optionalen Abruf synchronisierter Liedtexte über LRCLIB (mit SQLite-Cache).                          |
+| `LRCLIB_BASE_URL`             | `"https://lrclib.net"`           | Basis-URL für den LRCLIB-Liedtextdienst (`http`/`https`, SSRF-validiert).                                          |
+| `LISTENBRAINZ_BASE_URL`       | `"https://api.listenbrainz.org"` | Standard-Basis-URL für ListenBrainz-Scrobbling (`http`/`https`, SSRF-validiert).                                   |
+| `DLNA_ENABLED`                | `"false"`                        | Aktiviert den integrierten UPnP/DLNA `MediaServer:1` (`/dlna/device.xml` & SSDP).                                  |
+| `DLNA_LAN_ONLY`               | `"true"`                         | Beschränkt DLNA- und SSDP-Zugriffe auf private/lokale Heimnetz-IPs (`true`) oder öffnet alle IPs (`false`).        |
+| `DLNA_FRIENDLY_NAME`          | `""`                             | Optionaler Gerätename im Heimnetz (Standard: `APP_NAME`).                                                          |
+| `DLNA_ADVERTISE_HOST`         | `""`                             | Optionale feste LAN-IP für SSDP-`LOCATION`, UPnP-Stream-URLs & LAN-Party-QR-Codes (z. B. `192.168.178.20`).        |
+| `DLNA_SSDP_PORT`              | `1900`                           | UDP-Multicast-Port für SSDP (`1900`; `0` deaktiviert SSDP bei aktivem HTTP-`/dlna/*`).                             |
+| `AI_PLAYLISTS_ENABLED`        | `"false"`                        | Aktiviert natürliche Sprach-Playlists über einen lokalen OpenAI-kompatiblen Endpunkt (z. B. Ollama).               |
+| `AI_LLM_BASE_URL`             | `"http://127.0.0.1:11434/v1"`    | Basis-URL des OpenAI-kompatiblen LLM-Endpunkts für KI-Playlists.                                                   |
+| `AI_LLM_MODEL`                | `"qwen2.5:1.5b"`                 | Modellname auf dem LLM-Endpunkt; das kleine Standardmodell (~1 GB) läuft auch ohne GPU.                            |
+| `AI_LLM_TIMEOUT_MS`           | `60000`                          | Zeitlimit pro LLM-Anfrage in Millisekunden (`500–120000`).                                                         |
+| `METRICS_ENABLED`             | `"false"`                        | Stellt bei `"true"` Prometheus-Metriken unter `GET /metrics` bereit.                                               |
 
 </details>
 

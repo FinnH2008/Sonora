@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Die `docker-compose.yml` enthielt einen fest eingetragenen Musikpfad, der `MUSIC_HOST_PATH` überschrieb. Wer sich darauf verlassen hat, trägt den Pfad jetzt in die `.env` ein.
 - **Volle Partys hinter einer Adresse (`@sonora/server`)**: Gäste im selben WLAN teilen sich oft eine Internetadresse und bremsten sich gegenseitig aus. Die Grenzen gelten jetzt zusätzlich je Gast und lassen ein volles Haus zu.
 - **Klangfilter (`@sonora/web`, `@sonora/core`)**: Umschalten und Ziehen an den Reglern knackt nicht mehr. Lo-Fi und Radio waren 8 bis 10 dB lauter als das Original und sind jetzt angeglichen. Hallregler bringen die App nicht mehr zum Ruckeln, und das Plattenknistern verstummt in der Pause. Der Bitcrusher von Lo-Fi wurde von der eigenen Sicherheitsregel (CSP) blockiert und läuft jetzt.
 - **KI-Playlists (`docker-compose.yml`, `@sonora/web`)**: Ollama gehört fest zum Stack und lädt sein Modell selbst, ein Extra-Profil ist nicht mehr nötig. Die Wartezeit im Stack beträgt 120 Sekunden, und die App nennt den wirklichen Grund, wenn etwas nicht klappt.
@@ -167,6 +168,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Verschlüsselt im Heimnetz (`@sonora/server`, `@sonora/web`)**: Sonora stellt sich auf Wunsch selbst ein Zertifikat aus und ist dann zusätzlich unter `https://<LAN-IP>:3443` erreichbar. Der Schalter samt Erklärung steht in der Einrichtung und unter `Verwaltung → Einstellungen`. Wer das Zertifikat auf dem Gerät installiert, sieht keine Browserwarnung. Es gilt nur für Adressen in Heimnetzen.
+- **Musikordner finden (`@sonora/web`)**: Sieht Sonora keine Musik, schreibt die Einrichtung die passende Zeile für die Datei `.env` und den Befehl zum Neustart, beides zum Kopieren.
+- **Fertiges Image (`docker-compose.yml`)**: Der Stack lädt das veröffentlichte Image, statt es zu bauen. `SONORA_VERSION` legt eine feste Version fest, `docker-compose.build.yml` baut weiterhin selbst.
 - **Sonora in der Windows-App (`@sonora/server`, `@sonora/web`)**: `startSonora()` startet den ganzen Server aus einem anderen Programm heraus, `bin.ts` benutzt dieselbe Funktion. Die Windows-App bringt Sonora damit selbst mit. `utils/app-features.ts` sagt der Oberfläche, dass sie dort läuft; sie lässt dann nur Downloads, andere Konten und Zugänge für andere Geräte weg. `ffmpeg` öffnet unter Windows kein Fenster.
 - **Playlists offline (`@sonora/web`)**: Im Menü einer Playlist sichert „Offline verfügbar machen“ alle Titel auf einmal, wie bisher schon bei Alben.
 - **Musik-Wecker (`@sonora/server`, `@sonora/web`)**: Der Server weckt über einen Lautsprecher im Heimnetz, das Handy darf aus sein. Die Musik beginnt sehr leise und wird bis zum eingestellten Ziel lauter. Wer am Lautsprecher eingreift, beendet das. Schlummern dauert neun Minuten. Die Uhrzeit gilt in der Zeitzone, in der der Wecker gestellt wurde, auch nach der Zeitumstellung. Neue Migration `018_alarms.sql`.
