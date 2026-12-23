@@ -20,6 +20,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Kurze Hinweise am oberen Rand hatten keinen Hintergrund und waren über Bildern schlecht zu lesen.
+- Die farbige Aura lag auf allen normalen Seiten hinter dem Seitenhintergrund und war nur im großen Player zu sehen.
 - Die `docker-compose.yml` enthielt einen fest eingetragenen Musikpfad, der `MUSIC_HOST_PATH` überschrieb. Wer sich darauf verlassen hat, trägt den Pfad jetzt in die `.env` ein.
 - **Volle Partys hinter einer Adresse (`@sonora/server`)**: Gäste im selben WLAN teilen sich oft eine Internetadresse und bremsten sich gegenseitig aus. Die Grenzen gelten jetzt zusätzlich je Gast und lassen ein volles Haus zu.
 - **Klangfilter (`@sonora/web`, `@sonora/core`)**: Umschalten und Ziehen an den Reglern knackt nicht mehr. Lo-Fi und Radio waren 8 bis 10 dB lauter als das Original und sind jetzt angeglichen. Hallregler bringen die App nicht mehr zum Ruckeln, und das Plattenknistern verstummt in der Pause. Der Bitcrusher von Lo-Fi wurde von der eigenen Sicherheitsregel (CSP) blockiert und läuft jetzt.
@@ -168,6 +170,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Rundgang (`@sonora/web`)**: Beim ersten Start führt Sonora einmal durch die echte App: Startseite, Mediathek, Suche, Player, Songtext, Klang-Labor und alles unter „Mehr“. Er lässt sich jederzeit beenden und unter `Mehr → Rundgang durch die App` wiederholen.
+- **Herzschlag im Takt (`@sonora/web`)**: Das Herz eines Favoriten schlägt im Tempo des laufenden Titels. Aura, Cover und Leiste folgen dem gemessenen Takt jetzt auch ohne Filter.
+- **Auslaufrille**: Ist die Warteschlange zu Ende, läuft die Nadel auf dem Plattenspieler drei Umdrehungen leise knisternd aus und hebt dann ab.
+- **Lebendiger Browser-Tab**: Solange Musik läuft, dreht sich im Tab eine kleine Platte mit dem Cover, daneben stehen Titel und Künstler.
+- **Cover mit Tiefe**: Im großen Player kippt das Cover zum Mauszeiger oder mit dem Handy. iPhone und iPad fragen vorher nach dem Bewegungssensor.
+- **Besondere Tage**: Schnee vom 24. bis 26. Dezember, Feuerwerk im Takt an Silvester ab 18 Uhr und an Neujahr. Beides lässt sich unter `Konto → Kleine Extras` ansehen und abschalten.
+- **Nadel ziehen**: Auf Wunsch lädt ein Zug nach unten die Seite neu, indem er die Nadel auf eine kleine Platte legt. Von Haus aus ist das aus.
 - **Verschlüsselt im Heimnetz (`@sonora/server`, `@sonora/web`)**: Sonora stellt sich auf Wunsch selbst ein Zertifikat aus und ist dann zusätzlich unter `https://<LAN-IP>:3443` erreichbar. Der Schalter samt Erklärung steht in der Einrichtung und unter `Verwaltung → Einstellungen`. Wer das Zertifikat auf dem Gerät installiert, sieht keine Browserwarnung. Es gilt nur für Adressen in Heimnetzen.
 - **Musikordner finden (`@sonora/web`)**: Sieht Sonora keine Musik, schreibt die Einrichtung die passende Zeile für die Datei `.env` und den Befehl zum Neustart, beides zum Kopieren.
 - **Fertiges Image (`docker-compose.yml`)**: Der Stack lädt das veröffentlichte Image, statt es zu bauen. `SONORA_VERSION` legt eine feste Version fest, `docker-compose.build.yml` baut weiterhin selbst.

@@ -92,6 +92,7 @@ describe('glass sheet', () => {
       'YearStory.tsx',
       'PartyScreen.tsx',
       'KaraokeStage.tsx',
+      'Tour.tsx',
       'Sheet.tsx',
     ];
     for (const { file, source } of componentSources()) {

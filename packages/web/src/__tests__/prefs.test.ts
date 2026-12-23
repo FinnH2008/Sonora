@@ -113,6 +113,7 @@ describe('ui preferences', () => {
       storage,
     );
     expect(loadUiPrefs(storage)).toEqual({
+      ...DEFAULT_UI_PREFS,
       theme: 'light',
       accentColor: 'amber',
       logoVariant: 'pegel',
