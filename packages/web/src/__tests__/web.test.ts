@@ -1106,6 +1106,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
       theme: 'dark' as const,
       onToggleTheme: () => {},
       onNavigate: () => {},
+      onOpenSpeakers: () => {},
       onOpenCommandPalette: () => {},
       onOpenShortcuts: () => {},
       onStartTour: () => {},
@@ -1762,6 +1763,8 @@ describe('@sonora/web api client, design system & playback engine', () => {
       await import('@tanstack/react-query');
     const { ToastProvider } = await import('../design-system/components.js');
     const { PlayerProvider } = await import('../player/PlayerContext.js');
+    const { UpnpCastProvider } =
+      await import('../features/remote/UpnpCastContext.js');
     const { FavoritesView } =
       await import('../features/favorites/FavoritesView.js');
 
@@ -1773,18 +1776,21 @@ describe('@sonora/web api client, design system & playback engine', () => {
         createElement(QueryClientProvider, {
           client: queryClient,
           children: createElement(ToastProvider, {
-            children: createElement(PlayerProvider, {
-              favoriteTrackIds: new Set<string>(['tr-fav-1']),
-              onToggleFavoriteTrack: () => {},
-              children: createElement(FavoritesView, {
-                tracks,
-                albums: [],
-                artists: [],
-                playlists: [],
-                onToggleFavorite: () => {},
-                onAddTrackToPlaylist: () => {},
-                onSelectAlbum: () => {},
-                onSelectArtist: () => {},
+            children: createElement(UpnpCastProvider, {
+              enabled: false,
+              children: createElement(PlayerProvider, {
+                favoriteTrackIds: new Set<string>(['tr-fav-1']),
+                onToggleFavoriteTrack: () => {},
+                children: createElement(FavoritesView, {
+                  tracks,
+                  albums: [],
+                  artists: [],
+                  playlists: [],
+                  onToggleFavorite: () => {},
+                  onAddTrackToPlaylist: () => {},
+                  onSelectAlbum: () => {},
+                  onSelectArtist: () => {},
+                }),
               }),
             }),
           }),

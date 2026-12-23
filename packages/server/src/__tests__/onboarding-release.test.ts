@@ -545,7 +545,7 @@ describe('Phase 10 & 11: First-Run Onboarding E2E, Admin Area, Security Hardenin
       'docs/screenshots/mobile-player.webp',
       'docs/screenshots/mobile-dsp.webp',
       'docs/screenshots/mobile-party-qr.webp',
-      'docs/screenshots/mobile-remote-kugel.webp',
+      'docs/screenshots/mobile-speaker.webp',
       'docs/screenshots/mobile-turntable.webp',
       'docs/screenshots/desktop-login.webp',
     ];

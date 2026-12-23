@@ -8,6 +8,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Der Player ist die Fernbedienung (`@sonora/{core,server,web}`)**: Unter „Gerät“ im Player wählst du einen Lautsprecher, und die Musik zieht samt Warteschlange an derselben Stelle um. Danach steuert der normale Player den Lautsprecher, in jeder Ansicht und auch in der kleinen Leiste. Die Lautstärke gleitet erst dann ein, auch am iPhone. „Dieses Gerät“ holt die Musik an derselben Stelle zurück.
+  - Zufall, Wiederholen, Springen, Umsortieren und der Schlaf-Timer gelten am Lautsprecher. Der Schlaf-Timer läuft auf dem Server weiter, auch wenn das Handy schläft.
+  - Steuert jemand anderes denselben Lautsprecher, folgt der Player. Nach dem Neuladen und nach einem Neustart des Servers geht es weiter.
+  - Neue Schnittstellen: `GET` und `PUT /api/v1/upnp/renderers/{id}/queue`, dazu die Befehle `jump`, `mode`, `sleep` und `release`. Eine Warteschlange fasst 500 Titel.
+
+### Changed
+
+- Filter, Equalizer, Tempo und Übergänge rechnet das eigene Gerät. Solange ein Lautsprecher verbunden ist, sind sie ausgeblendet.
+
+### Removed
+
+- Die eigene Seite „Fernbedienung“. Suche, Hinzufügen per Adresse und das Aussehen der Geräte stehen jetzt im Blatt „Wo spielt die Musik?“.
+
 ---
 
 ## [1.0.0] - 2026-12-23

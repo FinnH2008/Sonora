@@ -1,46 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  createLatestValueSender,
-  MAX_CAST_QUEUE_TRACKS,
-  planTrackCast,
-} from '../features/remote/remote-actions.js';
-
-describe('planTrackCast', () => {
-  it('sends the current title together with the rest of the queue', () => {
-    expect(planTrackCast('b', ['a', 'b', 'c', 'd'], 1)).toEqual({
-      kind: 'queue',
-      trackIds: ['b', 'c', 'd'],
-    });
-  });
-
-  it('finds the title elsewhere in the queue when the index is stale', () => {
-    expect(planTrackCast('b', ['a', 'b', 'c'], 0)).toEqual({
-      kind: 'queue',
-      trackIds: ['b', 'c'],
-    });
-  });
-
-  it('falls back to a single title outside the queue or at its end', () => {
-    expect(planTrackCast('x', ['a', 'b'], 0)).toEqual({
-      kind: 'track',
-      trackId: 'x',
-    });
-    expect(planTrackCast('b', ['a', 'b'], 1)).toEqual({
-      kind: 'track',
-      trackId: 'b',
-    });
-  });
-
-  it('caps the handed-over queue at the server limit', () => {
-    const ids = Array.from({ length: 450 }, (_, i) => `t${String(i)}`);
-    const plan = planTrackCast('t10', ids, 10);
-    expect(plan.kind).toBe('queue');
-    if (plan.kind === 'queue') {
-      expect(plan.trackIds).toHaveLength(MAX_CAST_QUEUE_TRACKS);
-      expect(plan.trackIds[0]).toBe('t10');
-    }
-  });
-});
+import { createLatestValueSender } from '../features/remote/remote-actions.js';
 
 describe('createLatestValueSender', () => {
   it('sends only the newest value while a request is running', async () => {

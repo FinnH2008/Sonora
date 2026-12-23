@@ -61,7 +61,7 @@ Der App-Rahmen liegt in `packages/web/src/studio/` und ist auf allen Bildschirmg
 - **Katalog-Bausteine (`CatalogParts`, `CatalogToolbar`, `MoodTile`)**: `CoverTile` für Raster und Regale (farbiger Schein nur in Regalen), `Shelf` läuft bis an den Bildschirmrand, `DetailHero` flutet den Seitenkopf mit den Cover-Farben und lässt das Cover beim Scrollen schrumpfen. `CatalogToolbar` bündelt Suche, Sortierung und Filter in einer Zeile. Stimmungen haben feste Farben (`MOOD_FIELD_BY_ID`).
 - **Glas-Dock (`GlassDock`)**: schwebt unten, vereint Mini-Player und Navigation (Jetzt hören, Mediathek, Suche, Mehr). Wischen nach oben öffnet den Player, seitlich wechselt den Titel. Der Fortschritt leuchtet in der Farbe der Filterwelt.
 - **Mediathek-Segmente (`LibrarySegments`)**: wischbare Pillen für Alben, Künstler, Titel, Playlists, Sammlungen, Ordner, Hörverlauf.
-- **„Mehr“-Blatt (`MoreSheet`)**: Radio, Party, Fernbedienung, Hörverlauf, Konto & Zugänge, Verwaltung (Admins), Abgleichen, Befehle, Tastenkürzel, Darstellung, Akzentfarbe, Logo, Abmelden.
+- **„Mehr“-Blatt (`MoreSheet`)**: Radio, Party, Lautsprecher, Hörverlauf, Konto & Zugänge, Verwaltung (Admins), Abgleichen, Befehle, Tastenkürzel, Darstellung, Akzentfarbe, Logo, Abmelden.
 - Inhalt hält per `.st-shell-main` unten Abstand zum Dock (`--st-dock-height`).
 
 ---
@@ -90,9 +90,9 @@ PWA-Icons, Favicon und `sonora-logo.png` in `packages/web/public` sind aus der S
 
 ---
 
-## 7. Geräte-Stile (Fernbedienung & Vollbild-Player)
+## 7. Geräte-Stile (Lautsprecher & Vollbild-Player)
 
-Für die UPnP-Fernbedienung und den Vollbild-Player gibt es eigenständige Stile, die an typische Hi-Fi-Geräteklassen erinnern. Sie tragen neutrale Namen; ohne eigene Wahl passt er zum erkannten Gerät. Die Fernbedienung zeichnet jedes Gerät als Objekt in einem Raum mit eigener Farbe und merkt sich das Aussehen je Gerät; den Stil des Players wählt man im Player oben rechts oder unter „Konto & Zugänge“.
+Für Lautsprecher und den Vollbild-Player gibt es eigenständige Stile, die an typische Hi-Fi-Geräteklassen erinnern. Sie tragen neutrale Namen; ohne eigene Wahl passt er zum erkannten Gerät. Das Geräte-Blatt („Wo spielt die Musik?“) zeichnet jedes Gerät mit eigener Farbe und merkt sich das Aussehen je Gerät. Beim Verbinden laufen Schallwellen vom Cover weg, und die Lautstärke gleitet in den Player; den Stil des Players wählt man im Player oben rechts oder unter „Konto & Zugänge“.
 
 | Stil         | Look                                                 | Vollbild-Player   |
 | :----------- | :--------------------------------------------------- | :---------------- |

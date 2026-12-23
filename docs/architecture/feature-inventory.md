@@ -69,7 +69,8 @@ zwischen alter und neuer Oberfläche (siehe `docs/api/openapi.v1.json`).
 
 - [x] UPnP/DLNA-Renderer finden, registrieren, Status
 - [x] Auf Renderer streamen, ganze Warteschlange übertragen, Lautstärke, Befehle
-- [x] Fernbedienungs-Ansicht mit wählbaren Stilen (Kugel, Tischradio, Graphit, Stein, Receiver, Streamer, Hi-Fi)
+- [x] Player wird zur Fernbedienung, sobald ein Lautsprecher verbunden ist (gleiche Stelle, ganze Warteschlange, Lautstärke, Zufall, Wiederholen, Schlaf-Timer)
+- [x] Wählbares Aussehen je Lautsprecher (Kugel, Tischradio, Graphit, Stein, Receiver, Streamer, Hi-Fi)
 
 ## 7. Party / Jam
 

@@ -19,7 +19,7 @@ describe('Oberfläche ohne Server', () => {
     expect(destinations.map(({ id }) => id)).toEqual([
       'radio',
       'jam',
-      'upnp-remote',
+      'speakers',
       'alarm',
       'history',
       'account',

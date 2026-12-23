@@ -86,7 +86,7 @@ Das Erklärvideo dauert rund zwei Minuten, führt von der Installation bis zur P
     </td>
     <td width="50%" valign="top">
       <h3>🔊 UPnP/DLNA &amp; Geräte-Stile</h3>
-      Integrierter UPnP <code>MediaServer:1</code> (SSDP + Dateityp-Ordner) sowie LAN-Control-Point zum direkten Casten &amp; Steuern von Lautsprechern und Receivern – Sonora spielt übertragene Warteschlangen selbst weiter, auch auf Geräten ohne Gapless-Unterstützung. Optional wählt Sonora für erkannte Geräte einen passenden Geräte-Stil für Fernbedienung und Vollbild-Player: <strong>Kugel</strong> (Gold-Lautstärkering), <strong>Receiver</strong> (Bernstein-Display &amp; Drehregler), <strong>Tischradio</strong> (Lautsprechergitter &amp; LED-Pegelsäule), <strong>Streamer</strong>, <strong>Graphit</strong> und <strong>Stein</strong>.
+      Integrierter UPnP <code>MediaServer:1</code> (SSDP + Dateityp-Ordner) sowie LAN-Control-Point zum direkten Casten &amp; Steuern von Lautsprechern und Receivern – Sonora spielt übertragene Warteschlangen selbst weiter, auch auf Geräten ohne Gapless-Unterstützung. Optional wählt Sonora für erkannte Geräte einen passenden Geräte-Stil für den Vollbild-Player, der bei verbundenem Lautsprecher zu dessen Fernbedienung wird: <strong>Kugel</strong> (Gold-Lautstärkering), <strong>Receiver</strong> (Bernstein-Display &amp; Drehregler), <strong>Tischradio</strong> (Lautsprechergitter &amp; LED-Pegelsäule), <strong>Streamer</strong>, <strong>Graphit</strong> und <strong>Stein</strong>.
     </td>
   </tr>
   <tr>
@@ -127,11 +127,11 @@ Das Erklärvideo dauert rund zwei Minuten, führt von der Installation bis zur P
 | :---------------------------------------------------------: | :----------------------------------------------------------------------: | :-------------------------------------------------------------------------: |
 | ![Startseite am Handy](./docs/screenshots/mobile-home.webp) | ![Vollbild-Player mit Wellenform](./docs/screenshots/mobile-player.webp) | ![Klang-Labor mit der Filterwelt Lo-Fi](./docs/screenshots/mobile-dsp.webp) |
 
-### Plattenspieler, Party & Fernbedienung
+### Plattenspieler, Party & Lautsprecher
 
-|                       Player als Plattenspieler                        |                       Party mit QR-Code                       |                                Fernbedienung                                |
-| :--------------------------------------------------------------------: | :-----------------------------------------------------------: | :-------------------------------------------------------------------------: |
-| ![Player als Plattenspieler](./docs/screenshots/mobile-turntable.webp) | ![Party mit QR-Code](./docs/screenshots/mobile-party-qr.webp) | ![Fernbedienung im Stil Kugel](./docs/screenshots/mobile-remote-kugel.webp) |
+|                       Player als Plattenspieler                        |                       Party mit QR-Code                       |                                   Lautsprecher                                   |
+| :--------------------------------------------------------------------: | :-----------------------------------------------------------: | :------------------------------------------------------------------------------: |
+| ![Player als Plattenspieler](./docs/screenshots/mobile-turntable.webp) | ![Party mit QR-Code](./docs/screenshots/mobile-party-qr.webp) | ![Musik auf einen Lautsprecher schicken](./docs/screenshots/mobile-speaker.webp) |
 
 ### Galaxie, Karaoke, Wecker & Rundgang
 
@@ -223,7 +223,7 @@ pnpm dev        # Entwicklung mit tsx
 | **Oberfläche & Mobile UX**          | Dunkel & Hell (WCAG AA), Empfehlung & `Weiterspielen` auf der Startseite, Mediathek-Umschalter, fünf feste Tabs mit „Mehr“-Menü, anpassbare Song-Wischgesten (`TrackRow`), drei wählbare Logos, Keyboard-Shortcuts & `⌘K`-Befehlspalette.                                                                                                                  |
 | **2-Phasen-Scanner & `:ro`-Editor** | Instant Skeleton-Ingest + Embedded-First Background-Enrichment, SHA-256 Move/Rename-Tracking, `256px`/`512px`-Cover-Cache, `:ro`-sicherer Metadaten-Overlay-Editor mit Feldsperren (`metadataLockedFields`) für Titel, Alben (`Album`/`EP`/`Single`/`Live`/`Compilation`/`Soundtrack`) und Künstler.                                                       |
 | **Player, DSP & 10-Band-EQ**        | Deterministische Queue, Gapless Preloading, 64-Bin Waveform-Seekbar, ReplayGain, Crossfade (`0–8 s`) oder DJ-Automix (Outro-Erkennung, Tempoangleich, Beat-Einsatz, Bass-Tausch), Speed (`0.5×–2.0×`), Sleep-Timer, 10-Band-EQ + 10 EQ-Presets, 12 Studio-FX-Filter, Signalpfad-Overlay, Offline-Audio-Cache und serverseitiges `ffmpeg`-Effekt-Rendering. |
-| **Party-QR & UPnP-Fernbedienung**   | Lokaler LAN-IP-QR-Code ohne Gast-Login, konfigurierbare Gäste-Quoten & Cooldowns, Live-Wunsch-Freigabe, Party-Steuerung, „Auf Lautsprecher spielen“ sowie optionale Geräte-Stile (`Kugel`, `Receiver`, `Tischradio`, `Streamer`, `Graphit`, `Stein`).                                                                                                      |
+| **Party-QR & Lautsprecher (UPnP)**  | Lokaler LAN-IP-QR-Code ohne Gast-Login, konfigurierbare Gäste-Quoten & Cooldowns, Live-Wunsch-Freigabe, Party-Steuerung, Player als Fernbedienung für Lautsprecher im Haus sowie optionale Geräte-Stile (`Kugel`, `Receiver`, `Tischradio`, `Streamer`, `Graphit`, `Stein`).                                                                               |
 | **Discovery, Radio & Playlists**    | 24-D-Audioanalyse (BPM, Tonart, LUFS, Energie, Tanzbarkeit), Discovery Hubs, Track-/Album-/Künstler-/Genre-/Jahrzehnt-Radios, Sonic Journey, Smart-Playlists, M3U/M3U8-Import/Export, lokaler Ollama-KI-Playlist-Generator sowie SSRF-geschütztes Internet-Radio.                                                                                          |
 | **Multi-User, Admin & Security**    | Argon2id + SHA-256 Sessions/API-Keys/Invites, IP-Rate-Limiting & Account-Lockout, Pro-Benutzer-Mediathek-Rechte, Multi-Root-Mount-Discovery mit `realpathSync`-Symlinkschutz, SSRF-geschützte HMAC-Webhooks, Prometheus `/metrics` und Audit-Log.                                                                                                          |
 

@@ -474,6 +474,17 @@ describe('UPnP queue continuation (server-side queue per renderer)', () => {
     expect(again.queueEnded).toBe(false);
   });
 
+  it('lets go of an ended queue as soon as another app plays there', async () => {
+    const { cp, id, speaker: s } = await setup(false);
+    await cp.castQueue(id, [track(1)]);
+    await finishCurrentTitle(s);
+    await sleep(POLL_MS * 4);
+    expect((await cp.getStatus(id)).queueEnded).toBe(true);
+    s.state.uri = 'http://192.168.1.77/fremde-app/stream.flac';
+    s.state.transport = 'PLAYING';
+    expect((await cp.getStatus(id)).queueRevision).toBeNull();
+  });
+
   it('jumps to a title, ignores the old title a slow device still reports, and rejects unknown positions', async () => {
     const { cp, id, speaker: s } = await setup(false);
     await cp.castQueue(id, [track(1), track(2), track(3)]);

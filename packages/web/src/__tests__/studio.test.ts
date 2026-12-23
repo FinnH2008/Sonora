@@ -124,7 +124,7 @@ describe('Studio-Rahmen', () => {
       expect.arrayContaining([
         'radio',
         'jam',
-        'upnp-remote',
+        'speakers',
         'alarm',
         'history',
         'account',

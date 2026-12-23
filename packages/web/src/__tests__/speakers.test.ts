@@ -4,7 +4,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import {
   describeSpeaker,
-  SpeakerControls,
   VolumeRing,
 } from '../features/remote/SpeakerParts.js';
 import { SpeakerBody } from '../features/remote/SpeakerBody.js';
@@ -17,24 +16,6 @@ import {
 
 const MAKERS =
   /devialet|phantom|teufel|yamaha|musiccast|wiim|denon|marantz|heos|sonos/i;
-
-const device = {
-  id: 'dev-1',
-  udn: 'uuid:dev-1',
-  friendlyName: 'Wohnzimmer',
-  manufacturer: null,
-  modelName: null,
-  modelDescription: null,
-  modelNumber: null,
-  ipAddress: '192.168.178.42',
-  profile: 'generic-hifi' as const,
-  profileLabel: 'Standard',
-  supportsVolume: true,
-  supportsMute: true,
-  supportsSeek: true,
-  iconUrl: null,
-  lastSeenAt: '2026-12-01T20:00:00.000Z',
-};
 
 const status: UpnpRendererStatus = {
   rendererId: 'dev-1',
@@ -50,24 +31,18 @@ const status: UpnpRendererStatus = {
   currentUri: null,
   queueIndex: 0,
   queueLength: 5,
+  queueRevision: 'r1',
+  queueNextIndex: 1,
+  queueEnded: false,
+  repeat: 'off',
+  shuffle: false,
+  radioStationId: null,
+  sleepMode: 'off',
+  sleepRemainingSec: null,
   updatedAt: '2026-12-01T20:00:00.000Z',
 };
 
-function controls(
-  devicePatch: Partial<typeof device> = {},
-  statusPatch: Partial<UpnpRendererStatus> = {},
-): string {
-  return renderToStaticMarkup(
-    createElement(SpeakerControls, {
-      device: { ...device, ...devicePatch },
-      status: { ...status, ...statusPatch },
-      statusAtMs: Date.now(),
-      onCommand: () => {},
-    }),
-  );
-}
-
-describe('Fernbedienung', () => {
+describe('Lautsprecher', () => {
   it('übersetzt Fingerposition und Lautstärke ineinander', () => {
     for (const volume of [0, 12, 50, 73, 100]) {
       const point = ringPoint(volume, 0, 100);
@@ -98,19 +73,6 @@ describe('Fernbedienung', () => {
     }
   });
 
-  it('bietet nur an, was das Gerät kann', () => {
-    const full = controls();
-    expect(full).toContain('aria-label="Ton aus"');
-    expect(full).not.toContain('disabled=""');
-    const limited = controls(
-      { supportsMute: false, supportsSeek: false },
-      { queueLength: 0, queueIndex: null },
-    );
-    expect(limited).not.toContain('Ton aus');
-    // Position, Zurück und Weiter
-    expect(limited.match(/disabled=""/g)).toHaveLength(3);
-  });
-
   it('macht den Lautstärkering per Tastatur bedienbar', () => {
     const html = renderToStaticMarkup(
       createElement(VolumeRing, {
@@ -131,19 +93,5 @@ describe('Fernbedienung', () => {
     expect(
       describeSpeaker({ ...status, transportState: 'PAUSED_PLAYBACK' }, true),
     ).toBe('Pausiert');
-  });
-});
-
-describe('Cover vom Lautsprecher', () => {
-  it('holt eigene Cover über die Adresse der App statt über das Heimnetz', async () => {
-    const { resolveCastCoverUrl } =
-      await import('../features/remote/cast-cover.js');
-    expect(
-      resolveCastCoverUrl('http://192.168.178.20:3000/dlna/cover/alb%201.jpg'),
-    ).toMatch(/^\/api\/v1\/cover\/alb%201\?size=512/);
-    expect(resolveCastCoverUrl('https://radio.example/logo.png')).toBe(
-      'https://radio.example/logo.png',
-    );
-    expect(resolveCastCoverUrl(null)).toBeNull();
   });
 });

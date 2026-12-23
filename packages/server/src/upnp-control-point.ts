@@ -947,7 +947,15 @@ export function createUpnpControlPoint(
         ? null
         : rawMute === '1' || rawMute.toLowerCase() === 'true';
 
-    const queue = queues.get(renderer.device.id);
+    const known = queues.get(renderer.device.id);
+    // The monitor leaves finished queues alone, so look for other apps here.
+    const isTakenOver =
+      known?.hasEnded === true &&
+      transportState === 'PLAYING' &&
+      currentUri !== null &&
+      findQueueIndexForUri(known, currentUri) === -1;
+    if (isTakenOver) clearQueue(renderer.device.id);
+    const queue = isTakenOver ? undefined : known;
     const isWaiting = queue ? queue.pendingStartSec !== null : false;
     const live = liveStations.get(renderer.device.id);
     const sleep = sleepTimers.get(renderer.device.id);
