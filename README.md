@@ -9,11 +9,11 @@
 Deine eigene Musiksammlung — kompromisslos lokal, verlustfrei gestreamt und gestaltet wie eine native iOS-/Studio-App.
 
 <p>
-  <a href="https://github.com/FinnH2008/Sonora---Audio/actions/workflows/ci.yml">
-    <img src="https://github.com/FinnH2008/Sonora---Audio/actions/workflows/ci.yml/badge.svg" alt="CI Status" />
+  <a href="https://github.com/FinnH2008/Sonora/actions/workflows/ci.yml">
+    <img src="https://github.com/FinnH2008/Sonora/actions/workflows/ci.yml/badge.svg" alt="CI Status" />
   </a>
-  <a href="https://github.com/FinnH2008/Sonora---Audio/actions/workflows/release.yml">
-    <img src="https://github.com/FinnH2008/Sonora---Audio/actions/workflows/release.yml/badge.svg" alt="Release & Multi-Arch Docker" />
+  <a href="https://github.com/FinnH2008/Sonora/actions/workflows/release.yml">
+    <img src="https://github.com/FinnH2008/Sonora/actions/workflows/release.yml/badge.svg" alt="Release & Multi-Arch Docker" />
   </a>
   <a href="./LICENSE">
     <img src="https://img.shields.io/badge/Lizenz-AGPL--3.0--only-fa243c?style=flat" alt="License AGPL-3.0-only" />
@@ -134,8 +134,8 @@ Sonora läuft in einem einzigen, gehärteten Multi-Arch-Container (`linux/amd64`
 ### 1. Repository klonen & starten
 
 ```bash
-git clone https://github.com/FinnH2008/Sonora---Audio.git
-cd Sonora---Audio
+git clone https://github.com/FinnH2008/Sonora.git
+cd Sonora
 mkdir -p music data
 
 # Optional: eigenen NAS-/Musik-Ordner festlegen
