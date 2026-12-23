@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
 import { useState } from 'react';
 import { sonoraApi } from '../../client.js';
+import { serverOrigin } from '../../utils/server-origin.js';
 import {
   Disclosure,
   FormAlert,
@@ -13,6 +14,7 @@ import {
   CERTIFICATE_STEPS,
   currentConnection,
   secureOrigin,
+  serverAddress,
 } from './connection-model.js';
 
 const ADMIN_KEY = ['admin', 'lan-https'];
@@ -57,7 +59,8 @@ export function SecureAddress({ onLeave }: { onLeave?: () => void }) {
     queryFn: () => sonoraApi.adminGetLanHttps(),
   });
   const status = query.data;
-  if (!status?.available) return null;
+  const address = serverAddress();
+  if (!status?.available || !address) return null;
   const isOn = status.port !== null;
   const kind = currentConnection();
 
@@ -81,8 +84,7 @@ export function SecureAddress({ onLeave }: { onLeave?: () => void }) {
     }
   };
   // Wer schon über unser Zertifikat hier ist, würde sich sonst aussperren.
-  const isOwnPage =
-    kind === 'secure' && String(status.port) === window.location.port;
+  const isOwnPage = kind === 'secure' && String(status.port) === address.port;
 
   return (
     <div className="space-y-4">
@@ -121,11 +123,11 @@ export function SecureAddress({ onLeave }: { onLeave?: () => void }) {
                   „Weiter“. Danach meldest du dich dort einmal neu an.
                 </p>
                 <a
-                  href={secureOrigin(window.location, status.port)}
+                  href={secureOrigin(address, status.port)}
                   onClick={onLeave}
                   className="sn-btn sn-btn-secondary mt-4 [overflow-wrap:anywhere]"
                 >
-                  {secureOrigin(window.location, status.port)} öffnen
+                  {secureOrigin(address, status.port)} öffnen
                 </a>
               </div>
             )}
@@ -140,7 +142,7 @@ export function SecureAddress({ onLeave }: { onLeave?: () => void }) {
                 Adressen in Heimnetzen, nie für Seiten im Internet.
               </p>
               <a
-                href="/api/v1/lan-https/certificate"
+                href={`${serverOrigin()}/api/v1/lan-https/certificate`}
                 download="sonora.crt"
                 className="sn-btn sn-btn-secondary"
               >
@@ -182,10 +184,11 @@ function SecureLink() {
     retry: false,
   });
   const port = query.data?.port;
-  if (!port) return null;
+  const address = serverAddress();
+  if (!port || !address) return null;
   return (
     <a
-      href={secureOrigin(window.location, port)}
+      href={secureOrigin(address, port)}
       className="st-focus flex min-h-[44px] items-center justify-center gap-2 rounded-xl text-[15px] font-medium text-[var(--st-text-2)] hover:text-[var(--st-text)]"
     >
       <span className="secure-hint__lock">

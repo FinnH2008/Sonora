@@ -1,3 +1,5 @@
+import { serverOrigin } from '../../utils/server-origin.js';
+
 export interface PageAddress {
   protocol: string;
   hostname: string;
@@ -21,11 +23,16 @@ export function connectionKind(page: PageAddress): ConnectionKind {
     : 'open';
 }
 
-/** Wie diese Seite gerade geöffnet ist. */
+/** Die Adresse des Servers; in der Windows-App ist sie nicht die der Seite. */
+export function serverAddress(): PageAddress | null {
+  const origin = typeof window === 'undefined' ? '' : serverOrigin();
+  return URL.canParse(origin) ? new URL(origin) : null;
+}
+
+/** Wie der Server gerade erreicht wird. */
 export function currentConnection(): ConnectionKind {
-  return typeof window === 'undefined'
-    ? 'local'
-    : connectionKind(window.location);
+  const address = serverAddress();
+  return address ? connectionKind(address) : 'local';
 }
 
 /** Dieselbe Adresse, nur verschlüsselt. */

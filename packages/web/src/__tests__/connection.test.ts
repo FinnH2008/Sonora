@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   connectionKind,
+  currentConnection,
   secureOrigin,
+  serverAddress,
 } from '../features/connection/connection-model.js';
 import { musicPathLine } from '../features/setup/folder-guide.js';
 
@@ -42,5 +44,28 @@ describe('Zeile für den Musikordner', () => {
 
   it('zeigt ohne Eingabe ein Beispiel', () => {
     expect(musicPathLine('  ')).toBe("MUSIC_HOST_PATH='/pfad/zu/deiner/musik'");
+  });
+});
+
+describe('serverAddress', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('nimmt die Adresse des Servers', () => {
+    vi.stubGlobal('window', {
+      location: { origin: 'http://nas.local:3000' },
+    });
+    const address = serverAddress();
+    expect(address && secureOrigin(address, 3443)).toBe(
+      'https://nas.local:3443',
+    );
+    expect(currentConnection()).toBe('open');
+  });
+
+  it('kommt ohne Server aus', () => {
+    vi.stubGlobal('window', { location: { origin: '' } });
+    expect(serverAddress()).toBeNull();
+    expect(currentConnection()).toBe('local');
   });
 });
