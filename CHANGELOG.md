@@ -27,6 +27,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Filter, Equalizer, Tempo und Übergänge rechnet das eigene Gerät. Solange ein Lautsprecher verbunden ist, sind sie ausgeblendet.
 - Bei laufender Musik braucht die Oberfläche deutlich weniger Rechenleistung: Der Audio-Puls geht nur noch an die Teile, die sich im Takt bewegen, statt mit jedem Bild die ganze Seite neu berechnen zu lassen.
 
+### Fixed
+
+- Beim Wechsel zwischen Bereichen konnte in seltenen Fällen die alte Seite stehen bleiben. Der Wechsel hängt nicht mehr vom Ende der Animation ab.
+
 ### Removed
 
 - Die eigene Seite „Fernbedienung“. Suche, Hinzufügen per Adresse und das Aussehen der Geräte stehen jetzt im Blatt „Wo spielt die Musik?“.
