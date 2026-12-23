@@ -36,6 +36,8 @@ const RELEASE = 0.12;
 const BEAT_DECAY = 0.86;
 const BEAT_THRESHOLD = 1.28;
 const BASS_AVERAGE_RATE = 0.04;
+/** Rund 30-mal je Sekunde; dazwischen gleiten die CSS-Übergänge. */
+const WRITE_GAP_MS = 30;
 
 function follow(previous: number, target: number): number {
   const rate = target > previous ? ATTACK : RELEASE;
@@ -129,6 +131,16 @@ type PulseName = '--st-level' | '--st-bass' | '--st-beat';
 
 let current: Record<PulseName, string> | null = null;
 
+let isResting = false;
+
+/**
+ * Hält den Puls an. Für Programme, die das Fenster verstecken, ohne dass
+ * `document.hidden` davon weiß.
+ */
+export function restPulse(rest: boolean): void {
+  isResting = rest;
+}
+
 /** Verteilt den Puls; `null` gibt die Elemente an die Ruhewerte zurück. */
 export function writePulse(pulse: AudioPulseState | null): void {
   current = pulse && {
@@ -189,9 +201,10 @@ export function useAudioPulse({
 
     let frame = 0;
     let silentFrames = 0;
+    let writtenAt = 0;
     const tick = (time: number) => {
       frame = window.requestAnimationFrame(tick);
-      if (document.hidden) return;
+      if (document.hidden || isResting) return;
       const bars = sampleRef.current(16);
       let energy = 0;
       for (const value of bars) energy += value;
@@ -203,6 +216,8 @@ export function useAudioPulse({
             : syntheticBreath(time)
           : computeAudioPulse(bars, stateRef.current, gainRef.current);
       stateRef.current = next;
+      if (time - writtenAt < WRITE_GAP_MS) return;
+      writtenAt = time;
       writePulse(next);
     };
     frame = window.requestAnimationFrame(tick);
