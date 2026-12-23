@@ -29,6 +29,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Reihen wie „Vergessene Schätze“ ziehst du mit gedrückter Maustaste zur Seite. Cover lassen sich nicht mehr als Bild wegziehen.
+- Titel wischst du auch mit der Maus: gedrückt halten und nach links oder rechts ziehen.
+- Beim Wischen über die untere Leiste steht „Nächster Titel“ allein in der Mitte statt zwischen den Symbolen, und der Player öffnet sich beim Loslassen nicht mehr.
+- Hinter dem großen Player lässt sich die Seite nicht mehr scrollen.
+- Im Klang-Labor bleiben alle Knöpfe beim Wechsel zwischen den Filtern an ihrem Platz, und die Farbe wandert nicht mehr über den ganzen Bildschirm.
 - **Songtexte laufen von selbst mit (`@sonora/{core,db,scanner,server,web}`)**: Steckt im Titel nur Text ohne Zeitangaben, erscheint er sofort, und die App sucht dazu von allein die mitlaufende Fassung. Bisher ging das nur über „Songtext neu suchen“. Findet sich nichts, fragt der Server erst nach 30 Tagen wieder.
 - Beim Wechsel zwischen Bereichen konnte in seltenen Fällen die alte Seite stehen bleiben. Der Wechsel hängt nicht mehr vom Ende der Animation ab.
 
