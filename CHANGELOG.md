@@ -8,12 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+---
+
+## [1.0.0] - 2026-12-23
+
 ### Security
 
 - `@fastify/static` 11 schließt vier mittlere Meldungen in `glob` und `minimatch` (`pnpm audit --prod` ist leer).
-
-### Security
-
 - **Party-Gäste sehen nur noch, was sie brauchen (`@sonora/server`)**: Die Gast-Schnittstelle schickt pro Titel nur Name, Interpret, Album, Länge und ob es ein Cover gibt. Dateipfade, Prüfsummen, Roh-Tags, Mitglieder und Wünsche anderer Gäste verlassen den Server nicht mehr.
 - Gäste können nur in den Bibliotheken suchen und wünschen, auf die der Gastgeber selbst Zugriff hat. Das gilt auch für Cover.
 - Interne Serverfehler zeigen keine Pfade, SQL-Texte oder ffmpeg-Ausgaben mehr. Einzelheiten stehen nur noch im Protokoll.
