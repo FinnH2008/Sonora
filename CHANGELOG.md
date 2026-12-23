@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **Songtexte laufen von selbst mit (`@sonora/{core,db,scanner,server,web}`)**: Steckt im Titel nur Text ohne Zeitangaben, erscheint er sofort, und die App sucht dazu von allein die mitlaufende Fassung. Bisher ging das nur über „Songtext neu suchen“. Findet sich nichts, fragt der Server erst nach 30 Tagen wieder.
 - Beim Wechsel zwischen Bereichen konnte in seltenen Fällen die alte Seite stehen bleiben. Der Wechsel hängt nicht mehr vom Ende der Animation ab.
 
 ### Removed
