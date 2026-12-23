@@ -1108,6 +1108,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
       onNavigate: () => {},
       onOpenCommandPalette: () => {},
       onOpenShortcuts: () => {},
+      onStartTour: () => {},
       isSyncing: false,
       onQuickSync: () => {},
       onLogout: () => {},
@@ -1121,6 +1122,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
       createElement(MoreSheet, { ...sheetProps, isAdmin: false }),
     );
     expect(memberSheetHtml).not.toContain('Verwaltung');
+    expect(memberSheetHtml).toContain('Rundgang durch die App');
     expect(memberSheetHtml).not.toContain('Mediathek abgleichen');
   });
 
