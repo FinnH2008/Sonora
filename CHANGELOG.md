@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Filter, Equalizer, Tempo und Übergänge rechnet das eigene Gerät. Solange ein Lautsprecher verbunden ist, sind sie ausgeblendet.
+- Bei laufender Musik braucht die Oberfläche deutlich weniger Rechenleistung: Der Audio-Puls geht nur noch an die Teile, die sich im Takt bewegen, statt mit jedem Bild die ganze Seite neu berechnen zu lassen.
 
 ### Removed
 
