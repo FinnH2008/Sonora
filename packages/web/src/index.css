@@ -1233,6 +1233,11 @@ input[type='radio'] {
   z-index: -5;
 }
 
+/* Raketen steigen vor den Covern auf, aber hinter Leiste und Fenstern. */
+.st-season[data-season='fireworks'] {
+  z-index: 5;
+}
+
 .needle-pull {
   position: fixed;
   top: calc(env(safe-area-inset-top, 0px) - 64px);

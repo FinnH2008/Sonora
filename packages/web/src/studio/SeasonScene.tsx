@@ -16,8 +16,9 @@ import { useUiPrefs } from './ui-prefs.js';
 const PREVIEW_EVENT = 'sonora:season-preview';
 const PREVIEW_MS = 12_000;
 const RECHECK_MS = 60_000;
-/** Ohne Musik steigt nur hin und wieder etwas auf. */
-const IDLE_BURST_SEC = 5;
+/** Ohne Musik steigen in Ruhe Raketen auf, mit Musik knallt es auf den Schlag. */
+const IDLE_BURST_SEC = 1.8;
+const CLIMB_SEC = 0.9;
 
 export function previewSeason(season: Season): void {
   window.dispatchEvent(new CustomEvent(PREVIEW_EVENT, { detail: season }));
@@ -88,6 +89,7 @@ function SeasonCanvas({ season }: { season: Season }) {
     let sparks: Spark[] = [];
     let lastBeat = 0;
     let sinceBurst = IDLE_BURST_SEC;
+    let rockets: { x: number; top: number; hue: number; age: number }[] = [];
 
     const isLight = () => canvas.closest('[data-theme="light"]') !== null;
 
@@ -115,28 +117,48 @@ function SeasonCanvas({ season }: { season: Season }) {
       sinceBurst += seconds;
       const isHit = beat > 0.3 && beat > lastBeat + 0.08 && sinceBurst > 0.4;
       lastBeat = beat;
-      if (
-        (isHit || sinceBurst > IDLE_BURST_SEC) &&
-        sparks.length < MAX_SPARKS
-      ) {
+      const hasRoom = sparks.length < MAX_SPARKS;
+      if (hasRoom && (isHit || sinceBurst > IDLE_BURST_SEC)) {
         sinceBurst = 0;
-        sparks.push(
-          ...burst(
-            width * (0.12 + Math.random() * 0.76),
-            height * (0.1 + Math.random() * 0.4),
-            isHit ? beat : 0.35,
-            Math.random() * 360,
-          ),
-        );
+        const x = width * (0.12 + Math.random() * 0.76);
+        const top = height * (0.1 + Math.random() * 0.5);
+        const hue = Math.random() * 360;
+        if (isHit) sparks.push(...burst(x, top, beat, hue));
+        else rockets.push({ x, top, hue, age: 0 });
       }
+      for (const rocket of rockets) {
+        rocket.age += seconds;
+        if (rocket.age >= CLIMB_SEC) {
+          sparks.push(
+            ...burst(
+              rocket.x,
+              rocket.top,
+              0.45 + Math.random() * 0.4,
+              rocket.hue,
+            ),
+          );
+        }
+      }
+      rockets = rockets.filter((rocket) => rocket.age < CLIMB_SEC);
       sparks = moveSparks(sparks, seconds);
       ctx.globalCompositeOperation = isLight() ? 'source-over' : 'lighter';
       ctx.lineCap = 'round';
+      for (const rocket of rockets) {
+        const left = 1 - rocket.age / CLIMB_SEC;
+        const y = rocket.top + (height - rocket.top) * left ** 2;
+        ctx.globalAlpha = 0.35 + left * 0.45;
+        ctx.strokeStyle = `hsl(${rocket.hue.toFixed(0)} 90% 78%)`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(rocket.x, y);
+        ctx.lineTo(rocket.x, y + 12 + left * 46);
+        ctx.stroke();
+      }
       for (const spark of sparks) {
         const left = 1 - spark.age / spark.life;
-        ctx.globalAlpha = left ** 1.5;
+        ctx.globalAlpha = left ** 0.8;
         ctx.strokeStyle = `hsl(${spark.hue.toFixed(0)} 95% ${(58 + left * 24).toFixed(0)}%)`;
-        ctx.lineWidth = 1 + left * 2;
+        ctx.lineWidth = 1 + left * 2.4;
         ctx.beginPath();
         ctx.moveTo(spark.x, spark.y);
         ctx.lineTo(spark.x - spark.vx * 0.09, spark.y - spark.vy * 0.09);
