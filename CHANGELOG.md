@@ -10,6 +10,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Progress in percent for every job under Verwaltung → Musik (looking for new
+  music, missing covers, re-reading tags, artist pictures, sound analysis), with
+  "x of y" and a remaining time once the speed is reliable. The pressed key of
+  the tape machine stays down and shows the same number. The API reports it as
+  `progress` in the enrichment and analysis status, and the scan progress has
+  `totalFilesExpected`.
+
 - **Der Player ist die Fernbedienung (`@sonora/{core,server,web}`)**: Unter „Gerät“ im Player wählst du einen Lautsprecher, und die Musik zieht samt Warteschlange an derselben Stelle um. Danach steuert der normale Player den Lautsprecher, in jeder Ansicht und auch in der kleinen Leiste. Die Lautstärke gleitet erst dann ein, auch am iPhone. „Dieses Gerät“ holt die Musik an derselben Stelle zurück.
   - Zufall, Wiederholen, Springen, Umsortieren und der Schlaf-Timer gelten am Lautsprecher. Der Schlaf-Timer läuft auf dem Server weiter, auch wenn das Handy schläft.
   - Steuert jemand anderes denselben Lautsprecher, folgt der Player. Nach dem Neuladen und nach einem Neustart des Servers geht es weiter.
@@ -29,6 +36,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The sound analysis no longer gets stuck on a track whose file cannot be
+  opened; it is marked as failed and the rest carries on.
+- "Fehlende Cover holen" says when it only looks in the music folders because
+  the online search is switched off.
 - Reihen wie „Vergessene Schätze“ ziehst du mit gedrückter Maustaste zur Seite. Cover lassen sich nicht mehr als Bild wegziehen.
 - Titel wischst du auch mit der Maus: gedrückt halten und nach links oder rechts ziehen.
 - Beim Wischen über die untere Leiste steht „Nächster Titel“ allein in der Mitte statt zwischen den Symbolen, und der Player öffnet sich beim Loslassen nicht mehr.

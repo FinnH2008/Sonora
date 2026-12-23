@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { type Track, ValidationError } from '@sonora/core';
+import { type JobProgress, type Track, ValidationError } from '@sonora/core';
 import {
   createRepositories,
   type EnrichTrackArtistCreditInput,
@@ -103,7 +103,11 @@ async function retryEnrichmentDbWrite<T>(fn: () => T): Promise<T> {
   return fn();
 }
 
+/** Warum die Titel noch einmal drankommen. */
+export type EnrichmentPurpose = 'new' | 'covers' | 'tags';
+
 export interface EnrichmentStatusSnapshot {
+  progress: JobProgress | null;
   running: boolean;
   discoveredCount: number;
   enrichedCount: number;
@@ -773,6 +777,7 @@ export async function enrichMissingArtistImages(params: {
   libraryId?: string | undefined;
   signal?: AbortSignal | undefined;
   isStopped?: (() => boolean) | undefined;
+  onProgress?: ((done: number, total: number) => void) | undefined;
 }): Promise<number> {
   const { repos, client, coverCacheDir, signal } = params;
   if (!readBooleanSetting(repos, 'metadata.lookup_enabled', false)) {
@@ -784,6 +789,7 @@ export async function enrichMissingArtistImages(params: {
   const checkedBeforeIso = new Date(
     Date.now() - ARTIST_IMAGE_RETRY_AFTER_MS,
   ).toISOString();
+  const total = repos.catalog.countArtistsNeedingImage(checkedBeforeIso);
 
   while (!signal?.aborted && !params.isStopped?.()) {
     const batch = repos.catalog
@@ -800,6 +806,7 @@ export async function enrichMissingArtistImages(params: {
       if (signal?.aborted || params.isStopped?.()) {
         return found;
       }
+      params.onProgress?.(attempted.size, total);
       attempted.add(artist.id);
       try {
         const image = await client.lookupArtistImage({
@@ -980,6 +987,11 @@ export class BackgroundEnrichmentManager {
   private readonly activeTrackTitles = new Map<string, string>();
   private wakeResolver: (() => void) | null = null;
   private artistImageRun: Promise<number> | null = null;
+  private purpose: EnrichmentPurpose = 'new';
+  /** Zähler des laufenden Durchgangs. */
+  private run = { startedAt: 0, settled: 0, prepared: 0 };
+  private portraits: { startedAt: number; done: number; total: number } | null =
+    null;
 
   constructor(options: BackgroundEnrichmentManagerOptions) {
     this.db = options.db;
@@ -999,12 +1011,18 @@ export class BackgroundEnrichmentManager {
     this.logger = options.logger;
   }
 
-  public start(libraryId?: string, options?: { localOnly?: boolean }): void {
+  public start(
+    libraryId?: string,
+    options?: { localOnly?: boolean; purpose?: EnrichmentPurpose },
+  ): void {
     if (this.closed || !this.db.open) {
       this.closed = true;
       return;
     }
     this.paused = false;
+    if (options?.purpose || !this.loopPromise) {
+      this.purpose = options?.purpose ?? 'new';
+    }
     if (libraryId) {
       this.targetLibraryIds.add(libraryId);
     } else {
@@ -1041,6 +1059,7 @@ export class BackgroundEnrichmentManager {
     this.activeRunLocalOnly = localOnly;
     this.pendingRunLocalOnly = null;
     let runErrored = false;
+    this.run = { startedAt: Date.now(), settled: 0, prepared: 0 };
 
     this.loopPromise = this.runLoop(controller.signal, localOnly)
       .catch((err: unknown) => {
@@ -1099,11 +1118,33 @@ export class BackgroundEnrichmentManager {
   public getStatus(): EnrichmentStatusSnapshot {
     const stats = this.repos.catalog.getEnrichmentStats();
     const firstActive = this.activeTrackTitles.entries().next();
+    const running = this.loopPromise !== null && !this.paused && !this.closed;
     return {
       ...stats,
-      running: this.loopPromise !== null && !this.paused && !this.closed,
+      running,
+      progress: this.describeProgress(running, stats.discoveredCount),
       currentTrackId: firstActive.done ? null : firstActive.value[0],
       currentTrackTitle: firstActive.done ? null : firstActive.value[1],
+    };
+  }
+
+  private describeProgress(running: boolean, open: number): JobProgress | null {
+    if (running) {
+      const { startedAt, settled, prepared } = this.run;
+      return {
+        kind: this.purpose,
+        done: settled + Math.min(prepared, open),
+        total: settled + open,
+        elapsedMs: Date.now() - startedAt,
+      };
+    }
+    if (!this.portraits) return null;
+    const { startedAt, done, total } = this.portraits;
+    return {
+      kind: 'portraits',
+      done: Math.min(done, total),
+      total,
+      elapsedMs: Date.now() - startedAt,
     };
   }
 
@@ -1226,6 +1267,10 @@ export class BackgroundEnrichmentManager {
       coverCacheDir: this.coverCacheDir,
       signal,
       isStopped: () => this.closed || this.paused || !this.db.open,
+      onProgress: (done, total) => {
+        this.portraits ??= { startedAt: Date.now(), done, total };
+        this.portraits.done = done;
+      },
     })
       .catch((err: unknown) => {
         this.logger?.warn?.({ err }, 'Artist image enrichment failed');
@@ -1233,6 +1278,7 @@ export class BackgroundEnrichmentManager {
       })
       .finally(() => {
         this.artistImageRun = null;
+        this.portraits = null;
       });
     this.artistImageRun = run;
     return run;
@@ -1293,6 +1339,8 @@ export class BackgroundEnrichmentManager {
       this.inFlightTrackIds.add(t.id);
     }
 
+    const run = this.run;
+    let preparedHere = 0;
     try {
       const preparedResults: Array<PreparedTrackEnrichment | null> = new Array(
         batch.length,
@@ -1326,6 +1374,8 @@ export class BackgroundEnrichmentManager {
               caches,
               trackGuard.signal,
             );
+            run.prepared += 1;
+            preparedHere += 1;
           } catch (err) {
             if (
               (this.paused || this.closed || signal?.aborted) &&
@@ -1343,6 +1393,7 @@ export class BackgroundEnrichmentManager {
             ).catch(() => {
               // Ignore secondary markFailed DB errors
             });
+            run.settled += 1;
             this.logger?.warn?.(
               { err, trackId: track.id, filePath: track.filePath },
               'Phase 2 track enrichment failed',
@@ -1405,8 +1456,10 @@ export class BackgroundEnrichmentManager {
       if (enrichedCount > 0) {
         this.safeNotifyBatchCompleted(libraryId, enrichedCount);
       }
+      run.settled += validPrepared.length;
       return enrichedCount;
     } finally {
+      run.prepared -= preparedHere;
       for (const t of batch) {
         this.inFlightTrackIds.delete(t.id);
       }
@@ -1454,6 +1507,7 @@ export class BackgroundEnrichmentManager {
         signal,
       );
       const count = commitEnrichmentBatch(this.db, this.repos, [prepared]);
+      this.run.settled += 1;
       if (count > 0) {
         this.safeNotifyBatchCompleted(track.libraryId, count);
       }

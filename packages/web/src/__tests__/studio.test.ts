@@ -144,6 +144,15 @@ describe('Studio-Rahmen', () => {
     expect(p.active).toBe(true);
     expect(p.ratio).toBeCloseTo(0.5);
     expect(p.label).toBe('Einlesen 50 von 100');
+    const covers = resolveIngestProgress({
+      running: true,
+      scanRunning: false,
+      discoveredCount: 3,
+      enrichedCount: 5000,
+      totalActiveTracks: 5003,
+      progress: { kind: 'covers', done: 1, total: 4, elapsedMs: 900 },
+    });
+    expect(covers.label).toBe('Cover 25 %');
     const scanning = resolveIngestProgress({
       running: false,
       scanRunning: true,

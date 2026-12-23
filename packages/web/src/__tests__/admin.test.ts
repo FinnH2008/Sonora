@@ -5,6 +5,7 @@ import {
   describeLogEntry,
   describeMachine,
   parseSettingValue,
+  percentOf,
   QUALITY_CHOICES,
   rootName,
 } from '../features/admin/admin-model.js';
@@ -50,6 +51,8 @@ describe('Bandmaschine', () => {
       headline: 'Liest „Keller“',
       detail: '120 von 400 Dateien',
       progress: 0.3,
+      percent: 30,
+      key: 'scan',
     });
   });
 
@@ -58,6 +61,55 @@ describe('Bandmaschine', () => {
     expect(describeWith({ lastLook: 'gerade eben' }).detail).toBe(
       'Zuletzt nachgesehen gerade eben',
     );
+  });
+
+  it('zählt nur die Arbeit dieses Durchgangs und nennt die Restzeit', () => {
+    const covers = describeWith({
+      enrichment: {
+        ...enrichment,
+        running: true,
+        discoveredCount: 60,
+        enrichedCount: 9000,
+        currentTrackTitle: 'Atlas',
+        progress: { kind: 'covers', done: 40, total: 100, elapsedMs: 120_000 },
+      },
+    });
+    expect(covers).toMatchObject({
+      headline: 'Sucht fehlende Cover',
+      detail: '40 von 100 Titeln, noch etwa 3 Minuten',
+      percent: 40,
+      key: 'covers',
+    });
+    const analysis = describeWith({
+      enrichment: {
+        ...enrichment,
+        progress: { kind: 'portraits', done: 1, total: 9, elapsedMs: 900 },
+      },
+      analysis: {
+        enabled: true,
+        running: true,
+        paused: false,
+        throttleMs: 50,
+        analyzerBackend: 'x',
+        totalTracks: 500,
+        analyzedTracks: 490,
+        pendingTracks: 10,
+        failedTracks: 0,
+        progress: { kind: 'analysis', done: 2, total: 10, elapsedMs: 900 },
+      },
+    });
+    expect(analysis).toMatchObject({ percent: 20, key: 'analysis' });
+  });
+
+  it('zeigt 100 % erst, wenn alles fertig ist', () => {
+    expect(percentOf(999, 1000)).toBe(99);
+    expect(percentOf(1000, 1000)).toBe(99);
+    expect(percentOf(0, 0)).toBeNull();
+    const counting = describeWith({
+      progress: { l1: { ...scan, totalFilesExpected: null } },
+    });
+    expect(counting.percent).toBeNull();
+    expect(counting.detail).toBe('120 Dateien gefunden, zählt noch');
   });
 
   it('names storage places after their folder', () => {
