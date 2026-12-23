@@ -935,7 +935,7 @@ export const EnrichmentStatusSchema = z.object({
   totalActiveTracks: z.number().int().nonnegative(),
   currentTrackId: z.string().nullable(),
   currentTrackTitle: z.string().nullable(),
-  /** `null` while nothing runs; missing on servers before 1.2. */
+  /** `null` while nothing runs; missing on older servers. */
   progress: JobProgressSchema.nullable().optional(),
 });
 export type EnrichmentStatus = z.infer<typeof EnrichmentStatusSchema>;

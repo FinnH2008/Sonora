@@ -421,7 +421,7 @@ export const AdminAnalysisStatusSchema = z.object({
   analyzedTracks: z.number().int().nonnegative(),
   pendingTracks: z.number().int().nonnegative(),
   failedTracks: z.number().int().nonnegative(),
-  /** `null` while nothing runs; missing on servers before 1.2. */
+  /** `null` while nothing runs; missing on older servers. */
   progress: JobProgressSchema.nullable().optional(),
 });
 export type AdminAnalysisStatus = z.infer<typeof AdminAnalysisStatusSchema>;
