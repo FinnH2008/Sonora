@@ -5,7 +5,11 @@ import {
   secureOrigin,
   serverAddress,
 } from '../features/connection/connection-model.js';
-import { musicPathLine } from '../features/setup/folder-guide.js';
+import {
+  examplePath,
+  hostPathProblem,
+  musicPathLine,
+} from '../features/setup/folder-guide.js';
 
 const page = (url: string) => new URL(url);
 
@@ -30,20 +34,39 @@ describe('Verbindung', () => {
 
 describe('Zeile für den Musikordner', () => {
   it('nimmt Pfade wörtlich, auch mit Leerzeichen und Dollarzeichen', () => {
-    expect(musicPathLine(' /srv/Meine Musik $1 ')).toBe(
+    expect(musicPathLine(' /srv/Meine Musik $1 ', '')).toBe(
       "MUSIC_HOST_PATH='/srv/Meine Musik $1'",
     );
-    expect(musicPathLine('"D:\\Musik"')).toBe("MUSIC_HOST_PATH='D:\\Musik'");
+    expect(musicPathLine('"D:\\Musik"', '')).toBe("MUSIC_HOST_PATH='D:/Musik'");
   });
 
   it('maskiert Anführungszeichen und verhindert weitere Zeilen', () => {
-    expect(musicPathLine("/srv/Rock 'n' Roll\nPORT=1")).toBe(
+    expect(musicPathLine("/srv/Rock 'n' Roll\nPORT=1", '')).toBe(
       "MUSIC_HOST_PATH='/srv/Rock \\'n\\' RollPORT=1'",
     );
   });
 
   it('zeigt ohne Eingabe ein Beispiel', () => {
-    expect(musicPathLine('  ')).toBe("MUSIC_HOST_PATH='/pfad/zu/deiner/musik'");
+    expect(musicPathLine('  ', examplePath('synology'))).toBe(
+      "MUSIC_HOST_PATH='/volume1/music'",
+    );
+  });
+
+  it('erkennt Pfade, mit denen Docker nichts anfangen kann', () => {
+    for (const fine of [
+      '',
+      '/mnt/media/Musik',
+      'D:\\Musik',
+      '"/volume1/music"',
+    ]) {
+      expect(hostPathProblem(fine), fine).toBeNull();
+    }
+    expect(hostPathProblem('\\\\nas\\musik')).toContain('Netzwerkfreigabe');
+    expect(hostPathProblem('smb://nas/musik')).toContain('Netzwerkfreigabe');
+    expect(hostPathProblem('~/Musik')).toContain('Schreib den Pfad aus');
+    expect(hostPathProblem('./music')).toContain('mit / beginnen');
+    expect(hostPathProblem('/')).toContain('der ganze Server');
+    expect(hostPathProblem('/mnt/a:b')).toContain('Doppelpunkt');
   });
 });
 

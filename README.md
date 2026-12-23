@@ -157,7 +157,20 @@ echo "MUSIC_HOST_PATH='/pfad/zu/deiner/musik'" > .env
 docker compose up -d
 ```
 
-Ohne `MUSIC_HOST_PATH` nimmt Sonora den Ordner `./music`. Du kannst ihn auch später ändern: Die Einrichtung in der App zeigt dir die passende Zeile zum Kopieren.
+**Mit Portainer:** Stack anlegen, die [docker-compose.yml](./docker-compose.yml) einfügen und unter „Environment variables“ `MUSIC_HOST_PATH` mit deinem Musikordner eintragen, ohne Anführungszeichen.
+
+Der Pfad ist immer der vollständige Pfad auf dem Server:
+
+| System   | Beispiel            |
+| :------- | :------------------ |
+| Linux    | `/mnt/media/Musik`  |
+| Synology | `/volume1/music`    |
+| Unraid   | `/mnt/user/musik`   |
+| TrueNAS  | `/mnt/tank/musik`   |
+| CasaOS   | `/DATA/Media/Music` |
+| Windows  | `D:/Musik`          |
+
+Eine Netzwerkfreigabe (`\\nas\musik`) bindest du zuerst auf dem Server ein. Ohne `MUSIC_HOST_PATH` nimmt Sonora den Ordner `./music`. Ändern kannst du ihn jederzeit: Die App zeigt dir bei der Einrichtung und unter `Verwaltung → Musik`, was eingetragen ist, ob der Pfad stimmt und was du kopieren musst.
 
 - **Aktualisieren:** `docker compose pull && docker compose up -d`
 - **Feste Version:** `SONORA_VERSION=1.0.0` in die `.env` schreiben. Damit kommst du nach einem Update auch wieder zurück.

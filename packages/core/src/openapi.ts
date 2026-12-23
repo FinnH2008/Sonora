@@ -2506,7 +2506,8 @@ export function buildOpenApiV1Spec(
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
           responses: {
             '200': {
-              description: 'Discovered mount root candidates and audio counts',
+              description:
+                'Discovered mount root candidates, audio counts and the configured MUSIC_HOST_PATH',
             },
           },
         },

@@ -23,6 +23,8 @@ services:
       DLNA_SSDP_PORT: ${DLNA_SSDP_PORT:-1900}
       DATABASE_PATH: /data/sonora.db
       MEDIA_ROOT: /music
+      # Nur zur Anzeige in der App; eingebunden wird der Ordner unten bei „volumes“.
+      MUSIC_HOST_PATH: ${MUSIC_HOST_PATH:-}
       EXTRA_MEDIA_ROOTS: ${EXTRA_MEDIA_ROOTS:-}
       AUTO_CREATE_DEFAULT_LIBRARY: ${AUTO_CREATE_DEFAULT_LIBRARY:-true}
       FS_WATCHER_ENABLED: ${FS_WATCHER_ENABLED:-true}
@@ -57,7 +59,9 @@ services:
       # Set ALLOW_INSECURE_LAN_COOKIES=true only when accessing via plain HTTP in a private LAN (e.g. CasaOS/Portainer without HTTPS reverse proxy)
       ALLOW_INSECURE_LAN_COOKIES: ${ALLOW_INSECURE_LAN_COOKIES:-false}
     volumes:
-      # Dein Musikordner: MUSIC_HOST_PATH='/pfad/zu/deiner/musik' in die Datei .env schreiben.
+      # Dein Musikordner: MUSIC_HOST_PATH als Umgebungsvariable setzen, in Portainer unter
+      # „Environment variables“, sonst in der Datei .env. Format: vollständiger Pfad auf dem Server,
+      # z. B. /mnt/media/Musik, /volume1/music (Synology), /mnt/user/musik (Unraid) oder D:/Musik (Windows).
       - '${MUSIC_HOST_PATH:-./music}:/music:ro'
       # Optionale zusätzliche Volumes / NAS-Ordner (werden unter /media und /mnt automatisch erkannt):
       # - /pfad/zu/flac:/media/flac:ro

@@ -18,6 +18,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Ausführlicher Rundgang (`@sonora/web`)**: Statt zehn sind es rund dreißig Schritte in sechs Kapiteln, vom Finden über Player und Klang bis zu Lautsprecher, Party, Radio, Wecker und Rückblick. Am Anfang kannst du direkt zu einem Kapitel springen.
   - Vieles probierst du sofort aus: in die Wellenform tippen, die Platte drehen, eine Filterwelt wechseln. Der Rundgang führt Plattenspieler und Unterwasser-Klang vor und stellt danach alles wieder zurück.
 
+- **Musikordner als Umgebungsvariable (`@sonora/{core,server,web}`)**: `MUSIC_HOST_PATH` trägst du in Portainer unter „Environment variables“ ein oder in die `.env`. Die App zeigt bei der Einrichtung und unter `Verwaltung → Musik`, was eingetragen ist und ob dort Musik liegt.
+  - Du wählst dein System (Linux, Synology, Unraid, TrueNAS, CasaOS, Windows) und siehst, wie der Pfad aussehen muss. Freigaben, abgekürzte und unvollständige Pfade erkennt die App und sagt, was zu tun ist.
+  - `GET /api/v1/admin/fs/roots` liefert dazu `musicHostPath`.
+
 ### Changed
 
 - Filter, Equalizer, Tempo und Übergänge rechnet das eigene Gerät. Solange ein Lautsprecher verbunden ist, sind sie ausgeblendet.

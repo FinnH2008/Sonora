@@ -713,6 +713,7 @@ describe('Phase 10 & 11: First-Run Onboarding E2E, Admin Area, Security Hardenin
       LOG_LEVEL: 'silent',
       DATABASE_PATH: ':memory:',
       MEDIA_ROOT: primaryRoot,
+      MUSIC_HOST_PATH: '/volume1/music',
       EXTRA_MEDIA_ROOTS: extraVolume,
       COVER_CACHE_DIR: coverCacheDir,
       TRANSCODE_CACHE_DIR: transcodeCacheDir,
@@ -774,6 +775,7 @@ describe('Phase 10 & 11: First-Run Onboarding E2E, Admin Area, Security Hardenin
     });
     expect(rootsRes.statusCode).toBe(200);
     const rootsBody = rootsRes.json() as {
+      musicHostPath: string | null;
       roots: Array<{
         id: string;
         path: string;
@@ -783,6 +785,7 @@ describe('Phase 10 & 11: First-Run Onboarding E2E, Admin Area, Security Hardenin
         audioFileCount: number;
       }>;
     };
+    expect(rootsBody.musicHostPath).toBe('/volume1/music');
     const primaryCandidate = rootsBody.roots.find((r) => r.id === 'media_root');
     const extraCandidate = rootsBody.roots.find(
       (r) => r.source === 'extra_media_root',
