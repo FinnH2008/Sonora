@@ -11,7 +11,7 @@ Every direct and transitive production dependency in the monorepo has been audit
 | Package                 | Version     | SPDX License | AGPL-3.0 Compatible | Purpose in Sonora                                                  |
 | :---------------------- | :---------- | :----------- | :------------------ | :----------------------------------------------------------------- |
 | `@fastify/cookie`       | `^11.1.5`   | `MIT`        | Yes                 | Cookie parsing and signing for `sonora_session` (`@sonora/server`) |
-| `@fastify/static`       | `^10.1.8`   | `MIT`        | Yes                 | Static asset serving for the compiled `@sonora/web` PWA            |
+| `@fastify/static`       | `^11.0.0`   | `MIT`        | Yes                 | Static asset serving for the compiled `@sonora/web` PWA            |
 | `@noble/hashes`         | `^2.4.0`    | `MIT`        | Yes                 | Audited RFC 9106 Argon2id password hashing (`@sonora/server`)      |
 | `@tanstack/react-query` | `^5.105.0`  | `MIT`        | Yes                 | Client-side API caching and state synchronization (`@sonora/web`)  |
 | `better-sqlite3`        | `^13.0.3`   | `MIT`        | Yes                 | Synchronous SQLite driver with WAL & FTS5 (`@sonora/db`)           |

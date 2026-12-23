@@ -22,7 +22,7 @@
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",
-    "@fastify/static": "^10.1.8",
+    "@fastify/static": "^11.0.0",
     "@noble/hashes": "^2.4.0",
     "@sonora/core": "workspace:*",
     "@sonora/db": "workspace:*",
