@@ -355,6 +355,7 @@ export function GlassDock({ tabs, worldTint }: GlassDockProps) {
 
       <nav
         aria-label="Hauptnavigation"
+        data-tour="dock"
         className="relative grid h-[54px]"
         style={{
           gridTemplateColumns: `repeat(${String(tabs.length)}, minmax(0, 1fr))`,

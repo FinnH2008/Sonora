@@ -15,6 +15,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Steuert jemand anderes denselben Lautsprecher, folgt der Player. Nach dem Neuladen und nach einem Neustart des Servers geht es weiter.
   - Neue Schnittstellen: `GET` und `PUT /api/v1/upnp/renderers/{id}/queue`, dazu die Befehle `jump`, `mode`, `sleep` und `release`. Eine Warteschlange fasst 500 Titel.
 
+- **Ausführlicher Rundgang (`@sonora/web`)**: Statt zehn sind es rund dreißig Schritte in sechs Kapiteln, vom Finden über Player und Klang bis zu Lautsprecher, Party, Radio, Wecker und Rückblick. Am Anfang kannst du direkt zu einem Kapitel springen.
+  - Vieles probierst du sofort aus: in die Wellenform tippen, die Platte drehen, eine Filterwelt wechseln. Der Rundgang führt Plattenspieler und Unterwasser-Klang vor und stellt danach alles wieder zurück.
+
 ### Changed
 
 - Filter, Equalizer, Tempo und Übergänge rechnet das eigene Gerät. Solange ein Lautsprecher verbunden ist, sind sie ausgeblendet.

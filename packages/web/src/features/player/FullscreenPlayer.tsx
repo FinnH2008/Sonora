@@ -363,8 +363,22 @@ export function FullscreenPlayer({
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const closePlayerRef = useRef(onClose);
 
-  const [stageViewMode, setStageViewMode] =
+  const [chosenStageMode, setStageViewMode] =
     useState<ArtworkStageViewMode>('cover');
+  // Der Rundgang führt den Plattenspieler vor, die eigene Wahl bleibt.
+  const [isTurntableShown, setIsTurntableShown] = useState(false);
+  const stageViewMode = isTurntableShown ? 'turntable' : chosenStageMode;
+  useEffect(() => {
+    const onShow = (event: Event) => {
+      setIsTurntableShown(
+        event instanceof CustomEvent && event.detail === true,
+      );
+    };
+    window.addEventListener('sonora:show-turntable', onShow);
+    return () => {
+      window.removeEventListener('sonora:show-turntable', onShow);
+    };
+  }, []);
   const [isSinging, setIsSinging] = useState(false);
   const stopSinging = useCallback(() => {
     setIsSinging(false);
@@ -797,6 +811,7 @@ export function FullscreenPlayer({
         isCurrentStarred ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen'
       }
       aria-pressed={isCurrentStarred}
+      data-tour="player-heart"
       onClick={() => {
         onToggleFavoriteTrack(currentItem.track.id);
       }}
@@ -978,6 +993,7 @@ export function FullscreenPlayer({
             });
           }}
           aria-label="Lied teilen"
+          data-tour="player-share"
           title="Lied teilen"
           aria-haspopup="dialog"
           whileTap={{ scale: 0.86, y: -3 }}
@@ -1160,6 +1176,7 @@ export function FullscreenPlayer({
                   layoutId={LAYOUT_ID.playerCover}
                   layoutDependency={stage.activePanel}
                   transition={SPRING.soft}
+                  data-tour="player-stage"
                   className="mx-auto aspect-square"
                   style={{
                     borderRadius: 16,
@@ -1383,7 +1400,11 @@ export function FullscreenPlayer({
                   {favoriteButton}
                 </div>
 
-                <div className={followIn} style={followDelay(1)}>
+                <div
+                  data-tour="player-wave"
+                  className={followIn}
+                  style={followDelay(1)}
+                >
                   <WaveformSeekbar
                     positionSec={positionSec}
                     durationSec={durationSec}
@@ -1395,6 +1416,7 @@ export function FullscreenPlayer({
                     <motion.button
                       type="button"
                       onClick={onOpenSignalPath}
+                      data-tour="player-signal"
                       whileTap={{ scale: 0.94 }}
                       transition={SPRING.snappy}
                       aria-label={`Signalweg, Qualität und Schlaf-Timer öffnen (${qualityLabel}, ${outputName})`}
@@ -1434,6 +1456,7 @@ export function FullscreenPlayer({
                 </div>
 
                 <div
+                  data-tour="player-buttons"
                   className={`flex items-center justify-between ${followIn}`}
                   style={followDelay(2)}
                 >
