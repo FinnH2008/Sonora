@@ -7,6 +7,8 @@ import {
   NotFoundError,
   type OnlineAlbumCandidate,
   type OnlineArtistCandidate,
+  type OnlineTrackCandidate,
+  UpstreamError,
   validateExternalServiceUrl,
   ValidationError,
 } from '@sonora/core';
@@ -106,6 +108,14 @@ export interface OnlineMetadataClient {
     limit?: number | undefined;
     signal?: AbortSignal | undefined;
   }): Promise<OnlineAlbumCandidate[]>;
+  /** Wirft `UpstreamError`, wenn MusicBrainz nicht antwortet. */
+  searchTrackCandidates(params: {
+    query: string;
+    artist?: string | undefined;
+    durationMs?: number | undefined;
+    limit?: number | undefined;
+    signal?: AbortSignal | undefined;
+  }): Promise<OnlineTrackCandidate[]>;
   searchArtistCandidates(params: {
     query: string;
     limit?: number | undefined;
@@ -137,6 +147,10 @@ interface MusicBrainzRelease {
   score?: number;
   'artist-credit'?: Array<{ name?: string; artist?: { name?: string } }>;
   'release-group'?: MusicBrainzReleaseGroup;
+  media?: Array<{
+    position?: number;
+    track?: Array<{ number?: string }>;
+  }>;
   tags?: MusicBrainzTag[];
 }
 
@@ -148,6 +162,8 @@ interface MusicBrainzRecording {
   id?: string;
   title?: string;
   score?: number;
+  length?: number | null;
+  'artist-credit'?: MusicBrainzRelease['artist-credit'];
   releases?: MusicBrainzRelease[];
   tags?: MusicBrainzTag[];
 }
@@ -222,6 +238,40 @@ export function isFreeLicense(license: string): boolean {
 
 function normalizeTextForCompare(value: string): string {
   return value.normalize('NFC').trim().toLocaleLowerCase('en-US');
+}
+
+/** „Song (feat. Anna) [Remastered 2011]“ → „song“ */
+function reduceTrackTitle(value: string): string {
+  return normalizeTextForCompare(
+    value
+      .replace(/[\u2018\u2019\u02bc]/g, "'")
+      .replace(/\s*[([][^)\]]*[)\]]/g, ' ')
+      .replace(/\s+(?:feat\.?|ft\.?)\s.*$/i, ' ')
+      .replace(/\s+/g, ' '),
+  );
+}
+
+/** Das eigentliche Album zählt mehr als Single, Sampler oder Konzert. */
+const RELEASE_TYPE_ORDER: ReadonlyArray<AlbumReleaseType | null> = [
+  'album',
+  'ep',
+  'single',
+  'soundtrack',
+  'compilation',
+  'live',
+  null,
+];
+const LENGTH_TOLERANCE_MS = 6000;
+
+function joinArtistCredit(
+  credit: MusicBrainzRelease['artist-credit'],
+): string | null {
+  return (
+    credit
+      ?.map((entry) => entry.name ?? entry.artist?.name ?? '')
+      .filter(Boolean)
+      .join(', ') || null
+  );
 }
 
 function escapeLucenePhrase(value: string): string {
@@ -1203,6 +1253,106 @@ export function createOnlineMetadataClient(
         });
       }
       return results;
+    },
+
+    async searchTrackCandidates({
+      query,
+      artist,
+      durationMs,
+      limit = 8,
+      signal,
+    }): Promise<OnlineTrackCandidate[]> {
+      const wanted = reduceTrackTitle(query);
+      const searchFor = async (
+        title: string,
+      ): Promise<MusicBrainzRecording[]> => {
+        const phrase = escapeLucenePhrase(title);
+        if (!phrase) return [];
+        const terms = [`recording:"${phrase}"`];
+        const cleanArtist = artist?.trim();
+        if (cleanArtist && cleanArtist !== 'Unknown Artist') {
+          terms.push(`artist:"${escapeLucenePhrase(cleanArtist)}"`);
+        }
+        const data = await fetchJsonSafely<MusicBrainzRecordingSearchResponse>(
+          `${mbBase}/ws/2/recording?query=${encodeURIComponent(terms.join(' AND '))}&fmt=json&limit=25`,
+          signal,
+          true,
+        );
+        if (!data) {
+          throw new UpstreamError('MusicBrainz antwortet gerade nicht.');
+        }
+        return data.recordings ?? [];
+      };
+      let recordings = await searchFor(query.trim());
+      if (
+        recordings.length === 0 &&
+        wanted &&
+        wanted !== normalizeTextForCompare(query)
+      ) {
+        recordings = await searchFor(wanted);
+      }
+
+      const found = recordings.flatMap((recording) => {
+        const isSameTitle =
+          wanted !== '' && reduceTrackTitle(recording.title ?? '') === wanted;
+        const isSameLength =
+          !durationMs ||
+          !recording.length ||
+          Math.abs(recording.length - durationMs) <= LENGTH_TOLERANCE_MS;
+        return (recording.releases ?? []).flatMap((release) => {
+          if (!recording.id || !recording.title) return [];
+          if (!release.id || !release.title) return [];
+          const group = release['release-group'];
+          const releaseType = mapReleaseGroupType(group);
+          const medium = release.media?.[0];
+          const trackNumber = Number(medium?.track?.[0]?.number);
+          const candidate: OnlineTrackCandidate = {
+            kind: 'track',
+            mbid: recording.id,
+            title: recording.title,
+            artistName: joinArtistCredit(recording['artist-credit']),
+            albumMbid: release.id,
+            releaseGroupId: group?.id ?? null,
+            albumTitle: release.title,
+            releaseYear: parseReleaseYear(release.date),
+            releaseType,
+            trackNumber:
+              Number.isInteger(trackNumber) && trackNumber > 0
+                ? trackNumber
+                : null,
+            discNumber: medium?.position ? medium.position : null,
+            coverPreviewUrl: group?.id
+              ? `${caaBase}/release-group/${encodeURIComponent(group.id)}/front-250`
+              : `${caaBase}/release/${encodeURIComponent(release.id)}/front-250`,
+            isConfident: isSameTitle && isSameLength,
+          };
+          const order = [
+            isSameTitle ? 0 : 1,
+            isSameLength ? 0 : 1,
+            release.status && release.status !== 'Official' ? 1 : 0,
+            RELEASE_TYPE_ORDER.indexOf(releaseType),
+            candidate.releaseYear ?? 9999,
+          ];
+          return [{ candidate, order }];
+        });
+      });
+      found.sort((a, b) => {
+        for (const [index, value] of a.order.entries()) {
+          const difference = value - (b.order[index] ?? 0);
+          if (difference !== 0) return difference;
+        }
+        return 0;
+      });
+      const seen = new Set<string>();
+      return found
+        .map((entry) => entry.candidate)
+        .filter((candidate) => {
+          const key = candidate.releaseGroupId ?? candidate.albumMbid;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        })
+        .slice(0, Math.max(1, Math.min(10, limit)));
     },
 
     async searchArtistCandidates({

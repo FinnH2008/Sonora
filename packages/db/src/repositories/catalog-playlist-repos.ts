@@ -4727,6 +4727,14 @@ export function createCatalogAndPlaylistRepositories(db: SqliteDatabase) {
               : {}),
           });
           nextAlbumId = album.id;
+          // Ein neues Album zeigt sonst kein Bild, obwohl der Titel eins hat.
+          if (album.coverArtPath === null && trackRow.cover_art_path) {
+            stmtCache
+              .prepare<[string, string, string]>(
+                'UPDATE albums SET cover_art_path = ?, updated_at = ? WHERE id = ?',
+              )
+              .run(trackRow.cover_art_path, now, album.id);
+          }
           if (input.releaseYear !== undefined) {
             const albumRow = stmtCache
               .prepare<[string], AlbumRow>('SELECT * FROM albums WHERE id = ?')

@@ -5144,7 +5144,7 @@
     "/api/v1/admin/metadata/search": {
       "post": {
         "operationId": "searchOnlineMetadata",
-        "summary": "Search MusicBrainz and Cover Art Archive for album or artist metadata candidates (admin only)",
+        "summary": "Search MusicBrainz and Cover Art Archive for album, artist or track metadata candidates; a track search returns the releases the recording appeared on (admin only)",
         "security": [
           {
             "sessionCookie": []
@@ -5162,6 +5162,9 @@
           },
           "403": {
             "description": "Admin role required"
+          },
+          "502": {
+            "description": "MusicBrainz did not answer (track search)"
           }
         }
       }

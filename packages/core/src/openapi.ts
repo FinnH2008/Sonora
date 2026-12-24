@@ -3099,12 +3099,13 @@ export function buildOpenApiV1Spec(
         post: {
           operationId: 'searchOnlineMetadata',
           summary:
-            'Search MusicBrainz and Cover Art Archive for album or artist metadata candidates (admin only)',
+            'Search MusicBrainz and Cover Art Archive for album, artist or track metadata candidates; a track search returns the releases the recording appeared on (admin only)',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
           responses: {
             '200': { description: 'Matching online metadata candidates' },
             '400': { description: 'Invalid search query' },
             '403': { description: 'Admin role required' },
+            '502': { description: 'MusicBrainz did not answer (track search)' },
           },
         },
       },

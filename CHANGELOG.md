@@ -10,6 +10,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Album prüfen (`@sonora/web`, `@sonora/scanner`, `@sonora/server`)**: Landen Titel aus verschiedenen Alben in einem Topf, etwa unter „[standalone recordings]“, zeigt die Albumseite den Knopf „Prüfen“. Für jedes andere Album steht er im Menü.
+  - Sonora sucht jeden Titel bei MusicBrainz und schlägt sein richtiges Album mit Jahr, Nummer und Cover vor. Das eigentliche Album geht vor Single, Sampler und Konzert.
+  - Jeder Vorschlag lässt sich ändern: anderer Treffer, eigene Suche oder ein selbst eingetippter Albumname.
+  - Geändert wird erst auf Knopfdruck und nur in Sonora. Die Musikdateien bleiben, wie sie sind, und ein neuer Scan macht nichts rückgängig.
+  - `POST /api/v1/admin/metadata/search` kennt dafür `kind: "track"`.
+
 - **Qualitätssiegel auf den Covern (`@sonora/{core,db,web}`)**: Unten links zeigt jedes Album und jede Single, wie gut sie vorliegt: Hi-Res in Champagnergold, Lossless in Silber, Lossy in mattem Graphit.
   - In der Albumansicht stehen Bit-Tiefe und Abtastrate gleich daneben. Ein gemischtes Album trägt das Siegel seines schwächsten Titels.
   - Hi-Res heißt verlustfrei mit mindestens 24 Bit oder 88,2 kHz. Vorher galt jede FLAC-Datei als Hi-Res.

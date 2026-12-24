@@ -164,6 +164,7 @@ export function registerApiV1Routes(
     radioRelayManager,
     upnpControlPoint,
     lanHttps: options.lanHttps,
+    onlineMetadataClient: options.onlineMetadataClient,
     ensureCatalogAnalyzedIfIdle,
   };
 

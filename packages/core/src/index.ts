@@ -525,6 +525,8 @@ export {
   OnlineArtistCandidateSchema,
   type OnlineMetadataCandidate,
   OnlineMetadataCandidateSchema,
+  type OnlineTrackCandidate,
+  OnlineTrackCandidateSchema,
   type OnlineMetadataSearchRequest,
   OnlineMetadataSearchRequestSchema,
   type OnlineMetadataSearchResponse,

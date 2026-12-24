@@ -22,6 +22,47 @@ describe('@sonora/db typed repositories', () => {
     db.close();
   });
 
+  it('nimmt das Cover mit, wenn ein Titel in ein neues Album umzieht', () => {
+    const { id: libraryId } = repos.libraries.createLibrary({
+      name: 'Musik',
+      rootPath: '/music/umzug',
+    });
+    const { tracks } = repos.catalog.ingestSkeletonTracksBatch([
+      {
+        libraryId,
+        filePath: '/music/umzug/a.flac',
+        fileSizeBytes: 10,
+        fileMtimeMs: 1,
+        fileHashSha256: 'umzug-a',
+        codec: 'flac',
+        container: 'FLAC',
+        title: 'Song',
+        artistName: 'Anna',
+        albumTitle: '[standalone recordings]',
+        trackNumber: 1,
+        discNumber: 1,
+        releaseYear: 2019,
+      },
+    ]);
+    const trackId = tracks[0]?.id ?? '';
+    db.prepare('UPDATE tracks SET cover_art_path = ? WHERE id = ?').run(
+      'bild.jpg',
+      trackId,
+    );
+    const { track } = repos.catalog.updateTrackMetadata(trackId, {
+      albumTitle: 'Solo',
+      releaseYear: 2011,
+      trackNumber: 4,
+    });
+    expect(track.trackNumber).toBe(4);
+    expect(track.metadataLockedFields).toContain('albumTitle');
+    expect(repos.catalog.getAlbumById(track.albumId ?? '')).toMatchObject({
+      title: 'Solo',
+      releaseYear: 2011,
+      coverArtPath: 'bild.jpg',
+    });
+  });
+
   it('manages users, sessions, hashed API keys, invitations, settings, and audit log with cascading deletes', () => {
     const admin = repos.users.createUser({
       username: 'AliceAdmin',

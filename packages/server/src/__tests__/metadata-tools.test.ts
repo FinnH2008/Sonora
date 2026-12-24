@@ -4,6 +4,7 @@ import path from 'node:path';
 import { parseEnvConfig } from '@sonora/core';
 import { createDatabase, runMigrations, type SqliteDatabase } from '@sonora/db';
 import { afterEach, describe, expect, it } from 'vitest';
+import { createOnlineMetadataClient } from '@sonora/scanner';
 import { buildServer } from '../app.js';
 import { SESSION_COOKIE_NAME } from '../auth.js';
 import { TEST_ARGON2ID_PARAMS } from '../crypto.js';
@@ -59,10 +60,18 @@ describe('Artwork Upload & Library Quality Inspector API', () => {
       DLNA_ENABLED: 'false',
     });
 
+    const searches: unknown[] = [];
     const app = await buildServer({
       config,
       db,
       argon2Params: TEST_ARGON2ID_PARAMS,
+      onlineMetadataClient: {
+        ...createOnlineMetadataClient(),
+        searchTrackCandidates: (params) => {
+          searches.push(params);
+          return Promise.resolve([]);
+        },
+      },
     });
 
     try {
@@ -140,6 +149,28 @@ describe('Artwork Upload & Library Quality Inspector API', () => {
         now,
         now,
       );
+
+      // Eine Titelsuche nimmt Künstler und Länge vom Titel selbst.
+      db.prepare(
+        `INSERT INTO track_artists (track_id, artist_id, role, position) VALUES ('trk-1', 'art-1', 'main', 0)`,
+      ).run();
+      const search = {
+        method: 'POST',
+        url: '/api/v1/admin/metadata/search',
+        payload: { kind: 'track', query: 'One More Time', trackId: 'trk-1' },
+      } as const;
+      const searchRes = await app.inject({ ...search, headers: authHeaders });
+      expect(searchRes.statusCode).toBe(200);
+      expect(searchRes.json()).toEqual({ candidates: [] });
+      expect(searches).toEqual([
+        {
+          query: 'One More Time',
+          artist: 'Daft Punk',
+          durationMs: 320_000,
+          limit: 6,
+        },
+      ]);
+      expect((await app.inject(search)).statusCode).toBe(401);
 
       // Inspector before cover upload
       const inspRes = await app.inject({
