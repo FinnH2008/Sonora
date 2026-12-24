@@ -47,6 +47,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **Kein Ton auf dem iPhone (`@sonora/web`)**: Nach dem ersten Filter, auch dem aus dem Rundgang, lief die Musik für immer durch den Klang-Teil des Browsers. Verstummte der, blieb alles stumm, während das Lied weiterlief.
+  - Ohne Filter läuft die Musik jetzt wieder direkt. Verstummt der Klang-Teil bei einem Filter, setzt der Player ihn neu auf.
+  - Eine anderswo gespeicherte Lautstärke oder Stummschaltung gilt auf dem iPhone nicht mehr, dort zählen die Tasten am Gerät.
+  - Sperrbildschirm und Dynamic Island zeigen „vorheriger“ und „nächster Titel“ statt „10 Sekunden“.
 - **Wiedergabe bleibt beim Titelwechsel nicht mehr hängen (`@sonora/{server,web}`)**:
   - In AAC umgewandelte Titel (auf dem iPhone etwa OGG und Opus) beginnen sofort. Bisher kam der erste Ton erst, wenn das ganze Lied fertig umgewandelt war.
   - Wer pausiert oder langsam lädt, blockiert das Umwandeln nicht mehr für alle anderen. Bisher genügten zwei solche Hörer, und der nächste Titel bekam nie eine Antwort.
