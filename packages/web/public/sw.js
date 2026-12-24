@@ -170,6 +170,16 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  const wantsOfflineCopy =
+    url.searchParams.has('offline') ||
+    (typeof navigator !== 'undefined' && navigator.onLine === false);
+
+  // Musik geht online direkt zum Browser: Über den Umweg bleiben auf dem Handy
+  // sonst Verbindungen übersprungener Titel offen.
+  if (url.pathname.startsWith('/api/stream/') && !wantsOfflineCopy) {
+    return;
+  }
+
   if (
     url.pathname.startsWith('/api/stream/') ||
     url.pathname.startsWith('/api/v1/cover/')
@@ -177,7 +187,7 @@ self.addEventListener('fetch', (event) => {
     const rangeHeader = request.headers.get('range');
     event.respondWith(
       (async () => {
-        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        if (wantsOfflineCopy) {
           const cache = await caches.open(OFFLINE_AUDIO_CACHE);
           const cached =
             (await cache.match(request)) ??

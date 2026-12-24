@@ -168,4 +168,17 @@ describe('Service Worker', () => {
       'sonora-offline-audio-v1',
     ]);
   });
+
+  it('lässt Musik online direkt durch und liefert Gesichertes auf Wunsch', async () => {
+    const { open, request, fetchSpy } = startWorker(() =>
+      Promise.reject(new TypeError('Server nicht erreichbar')),
+    );
+    const cache = await open('sonora-offline-audio-v1');
+    await cache.put('/api/stream/a', new Response('kopie'));
+
+    expect(await request('/api/stream/a?format=raw')).toBeUndefined();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    const saved = await request('/api/stream/a?offline=1');
+    expect(await saved.text()).toBe('kopie');
+  });
 });

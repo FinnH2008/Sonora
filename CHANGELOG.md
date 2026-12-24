@@ -47,6 +47,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **Wiedergabe bleibt beim Titelwechsel nicht mehr hängen (`@sonora/{server,web}`)**:
+  - In AAC umgewandelte Titel (auf dem iPhone etwa OGG und Opus) beginnen sofort. Bisher kam der erste Ton erst, wenn das ganze Lied fertig umgewandelt war.
+  - Wer pausiert oder langsam lädt, blockiert das Umwandeln nicht mehr für alle anderen. Bisher genügten zwei solche Hörer, und der nächste Titel bekam nie eine Antwort.
+  - Kommt vom Server nichts mehr, lädt der Player den Titel von selbst an derselben Stelle neu. Ist er auf dem Gerät gesichert, spielt er von dort. Nach einem Fehler hilft auch wieder ein Tipp auf Play.
+  - Musik läuft online am Service Worker vorbei direkt zum Browser.
 - Several MusicBrainz artist IDs in one tag are assigned to the right artists
   instead of being stored as one broken ID, IDs written as web addresses are
   understood, and MP3 tags from other programs (`MUSICBRAINZ_ALBUMID`) are

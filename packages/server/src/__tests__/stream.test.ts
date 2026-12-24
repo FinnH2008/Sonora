@@ -520,6 +520,80 @@ describe('@sonora/server audio streaming & transcoding', () => {
     await app.close();
   });
 
+  it('frees the transcode slot even when the listener stops reading', async () => {
+    const dir = makeTempDir('sonora-slow-listener-');
+    const wavPath = path.join(dir, 'lang.wav');
+    fs.writeFileSync(wavPath, createSineWaveWavBuffer(20_000));
+    const cache = new TranscodeCache(path.join(dir, 'cache'), 50_000_000);
+    const semaphore = new AsyncSemaphore(1);
+    const start = (sha: string) =>
+      startLiveTranscode({
+        inputPath: wavPath,
+        fileSha256: sha.repeat(64),
+        format: 'mp3',
+        bitrateKbps: 320,
+        semaphore,
+        cache,
+      });
+
+    const paused = await start('a');
+    // Niemand liest „paused“, trotzdem kommt der nächste Titel dran.
+    const next = await start('b');
+    let nextBytes = 0;
+    for await (const chunk of next.stream)
+      nextBytes += (chunk as Buffer).length;
+    expect(nextBytes).toBeGreaterThan(300_000);
+    expect(semaphore.activeCount()).toBe(0);
+
+    // Der pausierte Hörer bekommt danach noch jedes Byte.
+    let pausedBytes = 0;
+    for await (const chunk of paused.stream)
+      pausedBytes += (chunk as Buffer).length;
+    expect(pausedBytes).toBe(nextBytes);
+    expect(cache.getStats().entryCount).toBe(2);
+  });
+
+  it('sends AAC in short pieces instead of one block at the very end', async () => {
+    const dir = makeTempDir('sonora-aac-pieces-');
+    const wavPath = path.join(dir, 'aac.wav');
+    fs.writeFileSync(wavPath, createSineWaveWavBuffer(6000));
+    const handle = await startLiveTranscode({
+      inputPath: wavPath,
+      fileSha256: 'd'.repeat(64),
+      format: 'aac',
+      bitrateKbps: 128,
+      semaphore: new AsyncSemaphore(1),
+      cache: new TranscodeCache(path.join(dir, 'cache'), 50_000_000),
+    });
+    const chunks: Buffer[] = [];
+    for await (const chunk of handle.stream) chunks.push(chunk as Buffer);
+    const pieces = Buffer.concat(chunks).toString('latin1').split('moof');
+    expect(pieces.length - 1).toBeGreaterThanOrEqual(5);
+  });
+
+  it('still transcodes when the cache folder cannot be written', async () => {
+    const dir = makeTempDir('sonora-no-cache-');
+    const wavPath = path.join(dir, 'kurz.wav');
+    fs.writeFileSync(wavPath, createSineWaveWavBuffer(2_000));
+    const cacheDir = path.join(dir, 'cache');
+    const cache = new TranscodeCache(cacheDir, 50_000_000);
+    fs.rmSync(cacheDir, { recursive: true });
+    fs.writeFileSync(cacheDir, 'keine Ordner hier');
+    const semaphore = new AsyncSemaphore(1);
+    const handle = await startLiveTranscode({
+      inputPath: wavPath,
+      fileSha256: 'c'.repeat(64),
+      format: 'mp3',
+      bitrateKbps: 128,
+      semaphore,
+      cache,
+    });
+    let bytes = 0;
+    for await (const chunk of handle.stream) bytes += (chunk as Buffer).length;
+    expect(bytes).toBeGreaterThan(10_000);
+    expect(semaphore.activeCount()).toBe(0);
+  });
+
   it('rejects semaphore queue overflow with RateLimitError and maintains accurate TranscodeCache totalSizeBytes', async () => {
     const sem = new AsyncSemaphore(1, 1);
     const rel1 = await sem.acquire();
