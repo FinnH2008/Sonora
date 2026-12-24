@@ -241,6 +241,11 @@
           "replaygainAlbumPeak": {
             "type": ["number", "null"]
           },
+          "quality": {
+            "type": ["string", "null"],
+            "enum": ["hires", "lossless", "lossy", null],
+            "description": "Quality of the weakest track on the album"
+          },
           "metadataLockedFields": {
             "type": "array",
             "items": {

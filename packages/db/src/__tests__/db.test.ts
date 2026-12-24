@@ -15,7 +15,7 @@ import {
 } from '../index.js';
 
 describe('@sonora/db migrations', () => {
-  it('applies forward-only migrations 001 through 020 against an empty database', () => {
+  it('applies forward-only migrations 001 through 021 against an empty database', () => {
     const db = createDatabase(':memory:');
     const applied = runMigrations(db);
 
@@ -40,6 +40,7 @@ describe('@sonora/db migrations', () => {
       '018_alarms.sql',
       '019_lyrics_online_check.sql',
       '020_clean_musicbrainz_ids.sql',
+      '021_album_quality_index.sql',
     ]);
     expect(checkDatabaseHealth(db)).toBe(true);
 
@@ -65,6 +66,7 @@ describe('@sonora/db migrations', () => {
       '018_alarms.sql',
       '019_lyrics_online_check.sql',
       '020_clean_musicbrainz_ids.sql',
+      '021_album_quality_index.sql',
     ]);
 
     const userTables = db

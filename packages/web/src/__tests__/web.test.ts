@@ -210,13 +210,6 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(matrix[3]?.[3]).toBe(true);
   });
 
-  it('accurately detects Hi-Res and Lossless track quality', async () => {
-    const { isTrackHiRes } = await import('../design-system/components.js');
-    expect(isTrackHiRes({ codec: 'flac', sampleRateHz: 96000 })).toBe(true);
-    expect(isTrackHiRes({ codec: 'wav', sampleRateHz: 48000 })).toBe(true);
-    expect(isTrackHiRes({ codec: 'mp3', bitrateKbps: 320 })).toBe(false);
-  });
-
   it('resolves contextual breadcrumbs and manages navigation history stack', async () => {
     const { resolveStudioBreadcrumb, pushStudioHistoryEntry } =
       await import('../App.js');

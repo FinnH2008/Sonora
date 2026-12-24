@@ -68,7 +68,7 @@ Der App-Rahmen liegt in `packages/web/src/studio/` und ist auf allen Bildschirmg
 
 ## 5. Bausteine
 
-`design-system/components.tsx` enthält die wiederverwendbaren Elemente: `Button`, `IconButton`, `Input`, `Select`, `Switch`, `SegmentedControl`, `Slider`, `Tabs` (Unterstrich-Tabs), `Disclosure`, `Sheet` (unten auf Mobil, zentriert ab 640 px), `ConfirmDialog`, `SectionHeader`, `TrackRow`, `HiResBadge`, `SettingsGroup`/`SettingsRow`, `FormAlert`, `EmptyState`, `ErrorState`, Skelette und `ToastProvider`.
+`design-system/components.tsx` enthält die wiederverwendbaren Elemente: `Button`, `IconButton`, `Input`, `Select`, `Switch`, `SegmentedControl`, `Slider`, `Tabs` (Unterstrich-Tabs), `Disclosure`, `Sheet` (unten auf Mobil, zentriert ab 640 px), `ConfirmDialog`, `SectionHeader`, `TrackRow`, `SettingsGroup`/`SettingsRow`, `FormAlert`, `EmptyState`, `ErrorState`, Skelette und `ToastProvider` (eigene Datei `toast.tsx`). Das Qualitätssiegel auf Covern ist `studio/QualitySeal.tsx`: Gold für Hi-Res, Silber für Lossless, Graphit für Lossy, unten links und nie als Knopf.
 
 - **Filter-Chips** (`.sn-filter-pill`): aktiv = invertiert (Textfarbe als Fläche), nicht in Akzentfarbe.
 - **Ersatz-Cover** (`Cover` ohne Bild): ruhiges Farbfeld aus acht gedeckten Tönen (`FALLBACK_COVER_COLORS`, per Titel-Hash gewählt), kleines Rillen-Motiv und bis zu zwei Initialen unten links (`computeCoverInitials`). Kein Zufall, keine Verläufe, kein doppelter Titeltext.
@@ -157,4 +157,4 @@ Eigenes Bewegungssystem ohne zusätzliche Abhängigkeit (`motion/react` war bere
 - **Bühnen von Favoriten und Hörverlauf (`features/favorites/heart.css`, `features/history/history.css`):** Herzschlag aus Covern (Favoriten), Flug durch gestaffelte Cover (Zuletzt), Tagesuhr mit den Farben des Himmels (Rückblick), Jahres-Geschichte in Vollbild und die Verbindungslinie zu ListenBrainz.
 - **Bühnen von Sammlungen, Ordnern und Radio (`features/collections/`, `features/folders/`, `features/radio/`):** Kartenfächer, der sich öffnet (Sammlungen), Sog in die Tiefe mit Karteikarten als Rückweg (Ordner), Senderskala mit Rauschen zwischen den Sendern (Radio).
 - **Listen & Raster:** Karten (`.sn-card-enter`) und Listenzeilen (`List` → `.sn-list-reveal`) erscheinen beim Laden gestaffelt, nur für den ersten Bildschirm (12 Karten, 16 Zeilen) — beim Scrollen wird nichts nachanimiert.
-- **Feedback:** Play/Pause morpht mit Drehung, das Herz zieht sich zusammen und federt nach, Icon-Buttons/Chips/Cover sinken beim Drücken ein und federn zurück; Dialoge und Menüs federn auf, Toasts fallen von oben herein, Bottom-Sheets schieben sich auf dem Handy von unten herein.
+- **Feedback:** Play/Pause morpht mit Drehung, das Herz zieht sich zusammen und federt nach, Icon-Buttons/Chips/Cover sinken beim Drücken ein und federn zurück; Dialoge und Menüs federn auf, Meldungen kommen als kleine Platte von oben, rollen zur Seite und ziehen den Text auf, Bottom-Sheets schieben sich auf dem Handy von unten herein.

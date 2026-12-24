@@ -335,6 +335,7 @@ erDiagram
   - **Indexes**:
     - `idx_tracks_library_path (library_id, file_path)` (UNIQUE)
     - `idx_tracks_album_disc_track (album_id, disc_number, track_number)`
+    - `idx_tracks_album_format` (covers the format columns, so album lists can derive `quality` without reading track rows)
     - `idx_tracks_primary_artist (primary_artist_id)`
     - `idx_tracks_hash_size (library_id, file_size_bytes, file_hash_sha256)` (fast move detection)
     - `idx_tracks_active (deleted_at) WHERE deleted_at IS NULL`

@@ -10,6 +10,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Qualitätssiegel auf den Covern (`@sonora/{core,db,web}`)**: Unten links zeigt jedes Album und jede Single, wie gut sie vorliegt: Hi-Res in Champagnergold, Lossless in Silber, Lossy in mattem Graphit.
+  - In der Albumansicht stehen Bit-Tiefe und Abtastrate gleich daneben. Ein gemischtes Album trägt das Siegel seines schwächsten Titels.
+  - Hi-Res heißt verlustfrei mit mindestens 24 Bit oder 88,2 kHz. Vorher galt jede FLAC-Datei als Hi-Res.
+  - Die Schnittstelle liefert dazu `quality` (`hires`, `lossless`, `lossy`) an jedem Album.
+
 - Progress in percent for every job under Verwaltung → Musik (looking for new
   music, missing covers, re-reading tags, artist pictures, sound analysis), with
   "x of y" and a remaining time once the speed is reliable. The pressed key of
@@ -31,6 +36,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Neue Meldungen (`@sonora/web`)**: Eine kleine Platte fällt von oben herein, rollt zur Seite und zieht dabei den Text auf. Bei Favoriten, Playlist und Warteschlange trägt sie das Cover und ein passendes Zeichen.
+  - Gleiches ersetzt sich, statt sich zu stapeln: Herz an, Herz aus bleibt eine Meldung. Nach oben wischen schließt sie, lange Texte bleiben länger stehen.
 - IDs embedded in the files are now used directly: MusicBrainz release, release
   group, recording, artist and album artist IDs, plus barcode and ISRC. A
   missing cover, year or genre is looked up with them first and by name only
