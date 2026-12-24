@@ -41,6 +41,7 @@ describe('@sonora/db migrations', () => {
       '019_lyrics_online_check.sql',
       '020_clean_musicbrainz_ids.sql',
       '021_album_quality_index.sql',
+      '022_album_matching.sql',
     ]);
     expect(checkDatabaseHealth(db)).toBe(true);
 
@@ -67,6 +68,7 @@ describe('@sonora/db migrations', () => {
       '019_lyrics_online_check.sql',
       '020_clean_musicbrainz_ids.sql',
       '021_album_quality_index.sql',
+      '022_album_matching.sql',
     ]);
 
     const userTables = db

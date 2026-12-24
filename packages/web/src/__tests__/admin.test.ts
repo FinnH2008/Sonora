@@ -63,6 +63,22 @@ describe('Bandmaschine', () => {
     );
   });
 
+  it('nennt beim Abgleich mit MusicBrainz das Album', () => {
+    const state = describeWith({
+      enrichment: {
+        ...enrichment,
+        currentTrackTitle: 'Lichter der Stadt',
+        progress: { kind: 'albums', done: 12, total: 48, elapsedMs: 60_000 },
+      },
+    });
+    expect(state).toMatchObject({
+      headline: 'Vergleicht Alben mit MusicBrainz',
+      percent: 25,
+      key: 'tags',
+    });
+    expect(state.detail).toContain('12 von 48 Alben');
+  });
+
   it('zählt nur die Arbeit dieses Durchgangs und nennt die Restzeit', () => {
     const covers = describeWith({
       enrichment: {

@@ -84,6 +84,13 @@ export function registerApiV1Routes(
         })
       : undefined);
 
+  // Auch ohne neues Einlesen: Was früher zerfallen ist, wächst beim Start
+  // zusammen, und ein unterbrochener Abgleich mit MusicBrainz geht weiter.
+  app.addHook('onListen', async () => {
+    enrichmentManager?.mergeSplitAlbums();
+    void enrichmentManager?.matchAlbums();
+  });
+
   const scanManager =
     options.scanManager ??
     new BackgroundScanManager(repos, {

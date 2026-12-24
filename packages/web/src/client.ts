@@ -1368,6 +1368,7 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       libraryId?: string | undefined;
       missingCoversOnly?: boolean | undefined;
       localOnly?: boolean | undefined;
+      retag?: boolean | undefined;
       waitForCompletion?: boolean | undefined;
     }): Promise<{
       requeuedCount: number;

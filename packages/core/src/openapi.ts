@@ -2708,6 +2708,12 @@ export function buildOpenApiV1Spec(
                     libraryId: { type: 'string' },
                     missingCoversOnly: { type: 'boolean', default: true },
                     localOnly: { type: 'boolean', default: false },
+                    retag: {
+                      type: 'boolean',
+                      default: false,
+                      description:
+                        'Re-read all tags, then compare every album with MusicBrainz; ignores the other options',
+                    },
                     waitForCompletion: { type: 'boolean', default: false },
                   },
                 },

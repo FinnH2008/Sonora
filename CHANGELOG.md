@@ -10,6 +10,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Alles neu taggen (`@sonora/{core,db,scanner,server,web}`)**: Der neue Knopf unter Verwaltung → Musik liest alle Dateien frisch und vergleicht danach jedes Album mit MusicBrainz.
+  - Verglichen wird das ganze Album: Name, Reihenfolge und Länge aller Titel. Studio und Konzert, Original und Remix werden so auseinandergehalten. Passt es nicht eindeutig, ändert Sonora nichts.
+  - Ein bestätigtes Album bekommt Art (Album, EP, Single, Konzert, Sampler, Soundtrack), Jahr, richtige Titelnummern und seine Kennungen. Titel, die nur aus dem Dateinamen stammen, bekommen ihren echten Namen.
+  - Ist die Online-Suche eingeschaltet, passiert das von selbst: einmal für alles, danach für neue Musik.
+  - Von Hand geänderte Angaben bleiben, Musikdateien werden nie geändert.
+  - `POST /api/v1/admin/enrichment/run` kennt dafür `retag: true`, der Status zeigt unter `albums`, wie viele Alben bestätigt sind.
+
 - **Playlists für Feste (`@sonora/core`, `@sonora/db`, `@sonora/server`, `@sonora/web`)**: Weihnachten, Silvester, Geburtstag, Karneval, Valentinstag und Halloween füllen sich von selbst aus der eigenen Mediathek und mischen sich jeden Tag neu.
   - Gesucht wird in Titel und Genre, bei Weihnachten und Karneval auch im Albumnamen. Silvester und Geburtstag bekommen tanzbare Musik dazu.
   - Rund um ein Fest steht die Playlist groß auf „Jetzt hören“, das ganze Jahr unter „Playlists“. Sie lässt sich als normale Playlist sichern.
@@ -58,8 +65,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **Alben fallen nicht mehr auseinander (`@sonora/{db,scanner}`)**: Trugen die Titel eines Albums verschiedene MusicBrainz-Kennungen oder Gastkünstler, entstanden mehrere gleiche Alben. Sonora führt sie jetzt zusammen, auch in bestehenden Mediatheken beim nächsten Start. Favoriten und Sammlungen ziehen mit um. Zwei vollständige Ausgaben, etwa Original und Neuauflage, bleiben getrennt.
+- **Sampler werden erkannt (`@sonora/{db,scanner}`)**: Ein Ordner mit einem Albumnamen und vielen Künstlern wird ein Sampler statt vieler Alben mit je einem Titel. „Verschiedene Interpreten“, „V.A.“ und ähnliche Schreibweisen gelten als dasselbe.
 - **Leere Seite beim schnellen Blättern (`@sonora/web`)**: Fiel ein Wechsel genau auf das Ende des vorherigen, blieb die neue Ansicht unsichtbar, bis man noch einmal wechselte.
-
 - **Kein Ton auf dem iPhone (`@sonora/web`)**: Nach dem ersten Filter, auch dem aus dem Rundgang, lief die Musik für immer durch den Klang-Teil des Browsers. Verstummte der, blieb alles stumm, während das Lied weiterlief.
   - Ohne Filter läuft die Musik jetzt wieder direkt. Verstummt der Klang-Teil bei einem Filter, setzt der Player ihn neu auf.
   - Eine anderswo gespeicherte Lautstärke oder Stummschaltung gilt auf dem iPhone nicht mehr, dort zählen die Tasten am Gerät.

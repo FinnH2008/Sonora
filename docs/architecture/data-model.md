@@ -144,6 +144,8 @@ erDiagram
     REAL replaygain_album_gain "dB"
     REAL replaygain_album_peak
     TEXT metadata_locked_fields_json "JSON array of locked overlay fields"
+    INTEGER match_checked_tracks "Track count at the last MusicBrainz comparison (nullable)"
+    TEXT matched_at "Confirmed track by track (nullable)"
     TEXT created_at
     TEXT updated_at
   }
@@ -323,6 +325,8 @@ erDiagram
 - **`albums`**:
   - Linked to primary `album_artist_id REFERENCES artists(id) ON DELETE SET NULL`, with multi-album-artist support via `album_artists (album_id, artist_id, position)`.
   - Includes `is_compilation INTEGER NOT NULL DEFAULT 0 CHECK (is_compilation IN (0, 1))`, `release_type TEXT NOT NULL DEFAULT 'album' CHECK (release_type IN ('album', 'ep', 'single', 'live', 'compilation', 'soundtrack'))`, `mbid`, `mb_release_group_id`, `cover_art_path`, album-level ReplayGain fields (`replaygain_album_gain`, `replaygain_album_peak`), and `metadata_locked_fields_json`.
+  - `match_checked_tracks` holds the number of tracks at the last comparison with MusicBrainz, so an album is compared again only when tracks were added or removed. `matched_at` is set once its complete track list was confirmed; later re-reads then keep type, release group and numbers from that match.
+  - Split albums are merged in the background (`mergeSplitAlbums`): same title and lead artist in one folder, or matching gaps across folders. Two complete editions stay separate. A folder of one title by three or more artists becomes a compilation by "Various Artists".
   - **Indexes**: `idx_albums_album_artist_id (album_artist_id)`, `idx_albums_normalized_title (normalized_title)`, `idx_albums_mbid (mbid) WHERE mbid IS NOT NULL`, `idx_albums_release_year (release_year DESC)`, `idx_albums_release_type (release_type)`.
 - **`tracks`**:
   - Uniquely identified on disk by `UNIQUE (library_id, file_path)`.

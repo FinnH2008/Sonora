@@ -11,6 +11,12 @@ import { createMediaAndStatsRepositories } from './repositories/media-stats-repo
 import { createRadioStationRepositories } from './repositories/radio-repos.js';
 
 export {
+  type AlbumMatch,
+  type AlbumToMatch,
+  type MatchTrack,
+} from './repositories/album-match-repos.js';
+
+export {
   type CreateInternetRadioStationInput,
   type RadioGenreCount,
   type RadioStationListOptions,
@@ -85,8 +91,14 @@ export function createRepositories(db: SqliteDatabase) {
     auditLog,
   } = createAuthAndAdminRepositories(db);
 
-  const { catalog, playlists, favorites, playHistory, playbackState } =
-    createCatalogAndPlaylistRepositories(db);
+  const {
+    catalog,
+    albumMatches,
+    playlists,
+    favorites,
+    playHistory,
+    playbackState,
+  } = createCatalogAndPlaylistRepositories(db);
 
   const { audioFeatures, ratings, smartPlaylists, radio, aiPlaylists } =
     createDiscoveryRepositories(db, catalog);
@@ -118,6 +130,7 @@ export function createRepositories(db: SqliteDatabase) {
     invitations,
     libraries,
     catalog,
+    albumMatches,
     playlists,
     favorites,
     playHistory,

@@ -902,6 +902,23 @@ describe('Plex & Jellyfin Feature Parity HTTP Integration Tests', () => {
         libraryId: libId,
       });
       expect(afterLocalTracks[0]?.title).toBe('Angel Echoes (Local Master)');
+
+      // 5. "Alles neu taggen" re-reads the files, then compares every album
+      const retagRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/admin/enrichment/run',
+        cookies: { [SESSION_COOKIE_NAME]: adminCookie },
+        payload: { retag: true },
+      });
+      expect(retagRes.statusCode).toBe(202);
+      expect(retagRes.json()).toMatchObject({
+        requeuedCount: 1,
+        status: { albums: { matched: 0, total: 1 } },
+      });
+      await enrichmentManager.waitForIdle();
+      await enrichmentManager.matchAlbums();
+      expect(onlineFetchCount).toBeGreaterThan(callsBeforeLocalOnly);
+      expect(repos.albumMatches.countOpenAlbums()).toBe(0);
     } finally {
       await app.close();
     }
