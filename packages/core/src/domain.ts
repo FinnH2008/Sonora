@@ -600,6 +600,7 @@ export type SmartPlaylist = z.infer<typeof SmartPlaylistSchema>;
 
 export const AiRankedLibraryQuerySchema = z.object({
   genres: z.array(z.string().trim().min(1).max(80)).max(10).default([]),
+  withoutGenres: z.array(z.string().trim().min(1).max(80)).max(10).default([]),
   artistNames: z.array(z.string().trim().min(1).max(120)).max(10).default([]),
   searchTerms: z.array(z.string().trim().min(1).max(80)).max(10).default([]),
   yearFrom: z.number().int().min(1800).max(2100).nullable().optional(),

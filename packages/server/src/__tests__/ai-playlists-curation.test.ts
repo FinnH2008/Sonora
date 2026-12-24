@@ -3,7 +3,11 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { type GenerateAiPlaylistResponse, parseEnvConfig } from '@sonora/core';
+import {
+  type AiPlaylistsStatusResponse,
+  type GenerateAiPlaylistResponse,
+  parseEnvConfig,
+} from '@sonora/core';
 import {
   createDatabase,
   createRepositories,
@@ -11,18 +15,27 @@ import {
   type SqliteDatabase,
 } from '@sonora/db';
 import { writeSyntheticAudioFile } from '@sonora/scanner';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  type AiWish,
+  buildWishForm,
+  pickNamedArtists,
+  toTranslation,
+} from '../ai-wish.js';
+import { createAiModelLoader } from '../ai-model-loader.js';
 import {
   aiCandidatePoolSize,
   buildServer,
-  groundTranslationInPrompt,
   relaxedRankedQueries,
+  resolveAiLlmConfig,
   TEST_ARGON2ID_PARAMS,
 } from '../index.js';
 
 interface CapturedLlmRequest {
   body: {
     model: string;
+    max_tokens?: number;
+    reasoning_effort?: string;
     response_format?: {
       type: string;
       json_schema?: { name: string; schema: Record<string, unknown> };
@@ -36,20 +49,16 @@ type LlmReply =
   | { status: number; content?: string }
   | ((req: CapturedLlmRequest) => { status: number; content?: string });
 
-const RANKED_TRANSLATION = JSON.stringify({
+const CALM_WISH: AiWish = {
   name: 'Ruhige Abendmusik',
   explanation: 'Ambient-Titel aus der eigenen Sammlung.',
-  strategy: {
-    kind: 'ranked_query',
-    query: {
-      genres: ['Ambient'],
-      artistNames: [],
-      searchTerms: [],
-      sortBy: 'title_asc',
-      limit: 2,
-    },
-  },
-});
+  genres: ['Ambient'],
+  energy: 'low',
+  mood: 'any',
+  danceable: 'any',
+  acoustic: 'any',
+};
+const CALM_ANSWER = JSON.stringify(CALM_WISH);
 
 function isRerankRequest(req: CapturedLlmRequest): boolean {
   return (
@@ -218,89 +227,114 @@ describe('AI playlists: structured output, repair and shortlist curation', () =>
     }
   }
 
-  it('drops filters the request never asked for and snaps genres to the catalog spelling', () => {
-    const catalogGenres = ['Electronic', 'Rock', 'Hip-Hop', 'Jazz'];
+  it('asks only about what the wish mentions and keeps genres to the list', () => {
+    const genres = ['Rock', 'Klassik'];
+    const plain = buildWishForm('Musik zum Einschlafen', genres);
+    expect(plain.help).not.toMatch(/yearFrom|bpm|withoutGenres|musicalKey/);
+    expect(plain.schema.safeParse(CALM_WISH).success).toBe(false);
+    expect(
+      plain.schema.safeParse({ ...CALM_WISH, genres: ['Klassik'] }).success,
+    ).toBe(true);
+    const rich = buildWishForm(
+      'Rock aus den 90ern ab 120 BPM in Moll, aber keine Klassik',
+      genres,
+    );
+    for (const field of ['yearFrom', 'bpm', 'withoutGenres', 'musicalScale']) {
+      expect(rich.help).toContain(field);
+    }
+  });
+
+  it('drops filters the wish never asked for and snaps genres to the catalog spelling', () => {
+    const genres = ['Electronic', 'Rock', 'Hip-Hop', 'Klassik'];
     const overfilled = {
-      name: 'Training',
-      explanation: 'Energie',
-      strategy: {
-        kind: 'ranked_query' as const,
-        query: {
-          genres: ['Rock', 'Electronik', 'rock'],
-          artistNames: ['Kellerquartett', 'Granitstrom'],
-          searchTerms: ['Training'],
-          yearFrom: 2007,
-          yearTo: 2022,
-          minRating: 4,
-          onlyFavorites: true,
-          targetEnergy: 0.9,
-          musicalKey: 'C' as const,
-          musicalScale: 'minor' as const,
-          sortBy: 'energy_desc' as const,
-          limit: 10,
-        },
-      },
+      ...CALM_WISH,
+      genres: ['Rock', 'Electronik', 'rock', 'Polka'],
+      withoutGenres: ['Klassik'],
+      energy: 'high' as const,
+      yearFrom: 2019,
+      yearTo: 2010,
+      minRating: 4,
+      musicalKey: 'C' as const,
+      musicalScale: 'minor' as const,
     };
+    const translate = (text: string) => {
+      const { strategy } = toTranslation(overfilled, {
+        text,
+        genres,
+        artistNames: [],
+        limit: 10,
+      });
+      return strategy.kind === 'ranked_query' ? strategy.query : null;
+    };
+    expect(translate('Energiegeladener Rock und Elektro')).toMatchObject({
+      genres: ['Rock', 'Electronic'],
+      yearFrom: null,
+      yearTo: null,
+      minRating: null,
+      onlyFavorites: false,
+      musicalKey: null,
+      musicalScale: null,
+      targetEnergy: 0.85,
+      sortBy: 'energy_desc',
+    });
+    expect(
+      translate(
+        'Lieblingssongs mit 4 Sternen aus den 2010ern in c-Moll, keine Klassik',
+      ),
+    ).toMatchObject({
+      withoutGenres: ['Klassik'],
+      yearFrom: 2010,
+      yearTo: 2019,
+      minRating: 4,
+      onlyFavorites: true,
+      musicalScale: 'minor',
+    });
+    expect(translate('Etwas wie mein Lieblingskünstler')).toMatchObject({
+      onlyFavorites: false,
+    });
+  });
 
-    const grounded = groundTranslationInPrompt(
-      overfilled,
-      'Energiegeladener Rock und Elektro fürs Training, gern Granitstrom',
-      catalogGenres,
-    );
-    expect(grounded.strategy.kind).toBe('ranked_query');
-    if (grounded.strategy.kind !== 'ranked_query') return;
-    const q = grounded.strategy.query;
-    expect(q.genres).toEqual(['Rock', 'Electronic']);
-    expect(q.artistNames).toEqual(['Granitstrom']);
-    expect(q.yearFrom).toBeNull();
-    expect(q.yearTo).toBeNull();
-    expect(q.minRating).toBeNull();
-    expect(q.onlyFavorites).toBe(false);
-    expect(q.musicalKey).toBeNull();
-    expect(q.musicalScale).toBeNull();
-    expect(q.targetEnergy).toBe(0.9);
-
-    const asked = groundTranslationInPrompt(
-      overfilled,
-      'Meine Lieblingssongs mit 4 Sternen aus den 2010ern in c-Moll',
-      catalogGenres,
-    );
-    if (asked.strategy.kind !== 'ranked_query') return;
-    expect(asked.strategy.query.yearFrom).toBe(2007);
-    expect(asked.strategy.query.minRating).toBe(4);
-    expect(asked.strategy.query.onlyFavorites).toBe(true);
-    expect(asked.strategy.query.musicalScale).toBe('minor');
-
-    const rules = groundTranslationInPrompt(
+  it('turns a wish of plain facts into rules that can fill themselves', () => {
+    const { strategy } = toTranslation(
+      { ...CALM_WISH, energy: 'any', yearFrom: 1990, yearTo: 1999 },
       {
-        name: 'Jazz',
-        explanation: 'Jazz',
-        strategy: {
-          kind: 'smart_rules',
-          rules: {
-            version: 1,
-            match: 'all',
-            conditions: [
-              { field: 'genre', operator: 'contains', value: 'jaz' },
-              { field: 'rating', operator: 'gte', value: 4 },
-            ],
-            sortBy: 'recently_added',
-            limit: 10,
-          },
-        },
+        text: 'Ambient aus den 90ern',
+        genres: ['Ambient'],
+        artistNames: [],
+        limit: 10,
       },
-      'Entspannter Jazz',
-      catalogGenres,
     );
-    if (rules.strategy.kind !== 'smart_rules') return;
-    expect(rules.strategy.rules.conditions).toEqual([
-      { field: 'genre', operator: 'contains', value: 'Jazz' },
-    ]);
+    expect(strategy).toMatchObject({
+      kind: 'smart_rules',
+      rules: {
+        match: 'all',
+        conditions: [
+          { field: 'genre', operator: 'is', value: 'Ambient' },
+          { field: 'year', operator: 'gte', value: 1990 },
+          { field: 'year', operator: 'lte', value: 1999 },
+        ],
+      },
+    });
+  });
+
+  it('finds artists named in the wish without asking the model', () => {
+    const pick = (wish: string, artists: string[]) =>
+      pickNamedArtists(wish, artists, ['Rock']);
+    expect(
+      pick('Etwas wie rammstein und die ärzte', [
+        'Die Ärzte',
+        'Rammstein',
+        'Ärzte',
+      ]),
+    ).toEqual(['Die Ärzte', 'Rammstein']);
+    expect(pick('AC/DC und Sia bitte', ['AC/DC', 'Sia'])).toHaveLength(2);
+    expect(pick('das und rock dann', ['Dann', 'Rock', 'Das'])).toEqual([]);
   });
 
   it('relaxes hard ranked-query filters step by step', () => {
     const steps = relaxedRankedQueries({
       genres: ['Ambient'],
+      withoutGenres: [],
       artistNames: [],
       searchTerms: [],
       yearFrom: 2000,
@@ -329,6 +363,26 @@ describe('AI playlists: structured output, repair and shortlist curation', () =>
     });
   });
 
+  it('treats the former default model from old stacks as not chosen', () => {
+    const db = createDatabase(':memory:');
+    activeDb = db;
+    runMigrations(db);
+    const repos = createRepositories(db);
+    const model = (name?: string) =>
+      resolveAiLlmConfig(
+        parseEnvConfig({
+          NODE_ENV: 'test',
+          ...(name === undefined ? {} : { AI_LLM_MODEL: name }),
+        }),
+        repos,
+      ).model;
+    expect(model()).toBe('gemma4:e2b');
+    expect(model('qwen2.5:1.5b')).toBe('gemma4:e2b');
+    expect(model('mistral')).toBe('mistral');
+    repos.settings.setSetting('ai.model', 'qwen2.5:1.5b');
+    expect(model()).toBe('qwen2.5:1.5b');
+  });
+
   it('sizes the candidate shortlist at twice the limit, between 20 and 80 tracks', () => {
     expect(aiCandidatePoolSize(5)).toBe(20);
     expect(aiCandidatePoolSize(20)).toBe(40);
@@ -341,13 +395,10 @@ describe('AI playlists: structured output, repair and shortlist curation', () =>
       // 1) translation misses "explanation" -> repair turn
       {
         status: 200,
-        content: JSON.stringify({
-          name: 'Ruhige Abendmusik',
-          strategy: JSON.parse(RANKED_TRANSLATION).strategy as unknown,
-        }),
+        content: JSON.stringify({ ...CALM_WISH, explanation: undefined }),
       },
       // 2) repaired translation
-      { status: 200, content: RANKED_TRANSLATION },
+      { status: 200, content: CALM_ANSWER },
       // 3) re-ranking: picks #5 then #2, plus an invented number that must be ignored
       (req) => {
         const userMessage = req.body.messages[1]?.content ?? '';
@@ -375,8 +426,12 @@ describe('AI playlists: structured output, repair and shortlist curation', () =>
     const first = mock.requests[0];
     expect(first?.body.response_format?.type).toBe('json_schema');
     expect(first?.body.response_format?.json_schema?.schema).toHaveProperty(
-      'properties.strategy',
+      'properties.genres.items.enum',
+      ['Ambient'],
     );
+    // Kleine Modelle hören sonst manchmal nie auf zu schreiben.
+    expect(first?.body.max_tokens).toBe(400);
+    expect(first?.body.reasoning_effort).toBe('none');
     const repair = mock.requests[1]?.body.messages ?? [];
     expect(repair.at(-1)?.content).toContain('explanation');
     expect(
@@ -395,7 +450,7 @@ describe('AI playlists: structured output, repair and shortlist curation', () =>
     const { app, adminKey } = await setupApp(5);
     const mock = await startMockLlm([
       { status: 400 },
-      { status: 200, content: RANKED_TRANSLATION },
+      { status: 200, content: CALM_ANSWER },
       { status: 200, content: JSON.stringify({ picks: [42, 77] }) },
     ]);
     await enableAi(app, adminKey, mock.baseUrl);
@@ -420,41 +475,154 @@ describe('AI playlists: structured output, repair and shortlist curation', () =>
     await app.close();
   });
 
-  it('explains a missing model with the pull command', async () => {
-    const { app, adminKey } = await setupApp(1);
-    const mock = await startMockLlm([{ status: 404 }]);
-    await enableAi(app, adminKey, mock.baseUrl);
-
-    const res = await app.inject({
-      method: 'POST',
-      url: '/api/v1/ai-playlists/generate',
-      headers: { authorization: `Bearer ${adminKey}` },
-      payload: { prompt: 'Ruhige Musik' },
+  /** Ollama mit fehlendem Modell; `finish` schließt den Download ab. */
+  async function startMockOllama(lines: string[]): Promise<{
+    baseUrl: string;
+    calls: string[];
+    finish: () => void;
+  }> {
+    const calls: string[] = [];
+    let isLoaded = false;
+    let finish = () => {};
+    const server = http.createServer((req, res) => {
+      req.resume();
+      calls.push(req.url ?? '');
+      if (req.url === '/api/version') {
+        res.end('{"version":"0.40.0"}');
+      } else if (req.url === '/api/pull') {
+        res.write(`${lines[0] ?? ''}\n`);
+        finish = () => {
+          isLoaded = true;
+          res.end(`${lines.slice(1).join('\n')}\n`);
+        };
+      } else if (!isLoaded) {
+        res.writeHead(404).end('{"error":"model not found"}');
+      } else {
+        res.end(
+          JSON.stringify({ choices: [{ message: { content: CALM_ANSWER } }] }),
+        );
+      }
     });
-    expect(res.statusCode).toBe(502);
-    expect(res.body).toContain('ollama pull qwen2.5:1.5b');
+    servers.push(server);
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+    const port = (server.address() as AddressInfo).port;
+    return {
+      baseUrl: `http://127.0.0.1:${String(port)}/v1`,
+      calls,
+      finish: () => {
+        finish();
+      },
+    };
+  }
+
+  it('loads a missing model itself, shows the progress and then answers', async () => {
+    const { app, adminKey } = await setupApp(3);
+    const ollama = await startMockOllama([
+      '{"status":"pulling","digest":"a","total":200,"completed":86}',
+      '{"status":"success"}',
+    ]);
+    await enableAi(app, adminKey, ollama.baseUrl);
+    const headers = { authorization: `Bearer ${adminKey}` };
+    const generate = () =>
+      app.inject({
+        method: 'POST',
+        url: '/api/v1/ai-playlists/generate',
+        headers,
+        payload: { prompt: 'Ruhige Musik', limit: 3 },
+      });
+    const status = async () =>
+      (
+        await app.inject({
+          method: 'GET',
+          url: '/api/v1/ai-playlists/status',
+          headers,
+        })
+      ).json() as AiPlaylistsStatusResponse;
+
+    const first = await generate();
+    expect(first.statusCode).toBe(502);
+    expect(first.body).toContain('fehlte noch und lädt jetzt');
+    await vi.waitFor(async () => {
+      expect((await status()).download).toEqual({ percent: 43 });
+    });
+    // Ein zweiter Wunsch beginnt keinen zweiten Download.
+    await generate();
+    expect(ollama.calls.filter((url) => url === '/api/pull')).toHaveLength(1);
+
+    ollama.finish();
+    await vi.waitFor(async () => {
+      expect(await status()).toMatchObject({ download: null, problem: null });
+    });
+    const later = await generate();
+    expect(later.statusCode).toBe(200);
+    expect((later.json() as GenerateAiPlaylistResponse).tracks).toHaveLength(3);
     await app.close();
   });
 
-  it('scopes the catalog vocabulary to the given libraries and ranks artists by track count', async () => {
+  it('says in plain words why a model cannot be loaded', async () => {
+    const ollama = await startMockOllama([
+      '{"status":"pulling manifest"}',
+      '{"error":"pull model manifest: 412: requires a newer version of Ollama"}',
+    ]);
+    const loader = createAiModelLoader();
+    expect(await loader.ensure(ollama.baseUrl, 'gemma4:e2b')).toBe('loading');
+    await vi.waitFor(() => {
+      expect(ollama.calls).toContain('/api/pull');
+    });
+    ollama.finish();
+    await vi.waitFor(() => {
+      expect(loader.getProblem()).toContain('dein Ollama zu alt');
+    });
+    expect(loader.getDownload()).toBeNull();
+    // Andere KI-Server kennen diesen Weg nicht.
+    const other = http.createServer((_req, res) => {
+      res.writeHead(404).end();
+    });
+    servers.push(other);
+    await new Promise<void>((resolve) => other.listen(0, '127.0.0.1', resolve));
+    const { port } = other.address() as AddressInfo;
+    expect(
+      await loader.ensure(`http://127.0.0.1:${String(port)}/v1`, 'x'),
+    ).toBeNull();
+    loader.close();
+  });
+
+  it('shows the model only genres of libraries the user may open', async () => {
     const { app, db } = await setupApp(3);
-    const repos = createRepositories(db);
-    const all = repos.aiPlaylists.getUserLibraryVocabulary('nobody');
-    expect(all.totalTracks).toBe(3);
-    expect(all.artists).toHaveLength(3);
+    const { aiPlaylists, libraries } = createRepositories(db);
+    expect(aiPlaylists.listGenreNames()).toEqual(['Ambient']);
+    expect(aiPlaylists.listGenreNames([])).toEqual([]);
+    const ids = libraries.listLibraries().map((library) => library.id);
+    expect(aiPlaylists.listGenreNames(ids)).toEqual(['Ambient']);
+    expect(aiPlaylists.findArtistNamesIn('nur artist 2', ids)).toEqual([
+      'Artist 2',
+    ]);
+    expect(aiPlaylists.findArtistNamesIn('nur artist 2', [])).toEqual([]);
+    await app.close();
+  });
 
-    const none = repos.aiPlaylists.getUserLibraryVocabulary('nobody', []);
-    expect(none.totalTracks).toBe(0);
-    expect(none.artists).toEqual([]);
-    expect(none.genres).toEqual([]);
-
-    const libraryIds = repos.libraries.listLibraries().map((l) => l.id);
-    const scoped = repos.aiPlaylists.getUserLibraryVocabulary(
-      'nobody',
-      libraryIds,
-    );
-    expect(scoped.totalTracks).toBe(3);
-    expect(scoped.genres).toEqual(['Ambient']);
+  it('keeps out genres the wish rules out', async () => {
+    const { app, db } = await setupApp(2);
+    const { aiPlaylists } = createRepositories(db);
+    const query = {
+      genres: [],
+      artistNames: [],
+      searchTerms: [],
+      onlyFavorites: false,
+      sortBy: 'title_asc' as const,
+      limit: 10,
+    };
+    expect(
+      aiPlaylists.evaluateRankedQuery('x', { ...query, withoutGenres: [] }),
+    ).toHaveLength(2);
+    expect(
+      aiPlaylists.evaluateRankedQuery('x', {
+        ...query,
+        withoutGenres: ['ambient'],
+      }),
+    ).toEqual([]);
     await app.close();
   });
 });

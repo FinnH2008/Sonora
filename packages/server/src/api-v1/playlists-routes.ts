@@ -23,12 +23,16 @@ import {
   UpdateSmartPlaylistRequestSchema,
   ValidationError,
 } from '@sonora/core';
+import { createAiModelLoader } from '../ai-model-loader.js';
 import {
+  AI_RERANK_TIME_BUDGET_MS,
   aiCandidatePoolSize,
   getAiPlaylistsStatus,
+  prepareAiModel,
   relaxedRankedQueries,
   rerankCandidatesWithLocalLlm,
   translatePromptWithLocalLlm,
+  varyArtists,
 } from '../ai-playlists.js';
 import { buildAttachmentContentDisposition } from '../stream.js';
 import {
@@ -614,11 +618,26 @@ export function registerPlaylistsAndDiscoveryRoutes(
   );
 
   // Natural-Language Playlists via Local LLM (Ollama / OpenAI-Compatible, off by default)
+  const aiModelLoader = createAiModelLoader({
+    onLoaded: (model) => {
+      app.log.info({ model }, 'AI model downloaded');
+    },
+    onProblem: (model, detail) => {
+      app.log.warn({ model, detail }, 'AI model download failed');
+    },
+  });
+  app.addHook('onListen', async () => {
+    void prepareAiModel({ config, repos, loader: aiModelLoader });
+  });
+  app.addHook('onClose', async () => {
+    aiModelLoader.close();
+  });
+
   app.get(
     '/api/v1/ai-playlists/status',
     { preHandler: requireAuth },
     async (_request, reply) => {
-      const status = getAiPlaylistsStatus(config, repos);
+      const status = getAiPlaylistsStatus(config, repos, aiModelLoader);
       return reply.status(200).send(status);
     },
   );
@@ -640,15 +659,17 @@ export function registerPlaylistsAndDiscoveryRoutes(
 
       ensureCatalogAnalyzedIfIdle();
 
+      const startedAt = Date.now();
       const { translation: rawTranslation, promptInjectionFiltered } =
         await translatePromptWithLocalLlm({
           prompt: parsed.data.prompt,
           limit: parsed.data.limit,
-          userId: authCtx.user.id,
           libraryIds: allowedLibraryIds,
           config,
           repos,
+          loader: aiModelLoader,
         });
+      const isQuickModel = Date.now() - startedAt < AI_RERANK_TIME_BUDGET_MS;
 
       // Step 1: the database builds a larger shortlist from the translated filters.
       const poolSize = aiCandidatePoolSize(parsed.data.limit);
@@ -699,13 +720,14 @@ export function registerPlaylistsAndDiscoveryRoutes(
         translation.strategy.kind === 'smart_rules' &&
         parsed.data.saveAs === 'smart_playlist';
       const reranked =
-        !keepRuleOrder && candidates.length > parsed.data.limit
+        !keepRuleOrder && isQuickModel && candidates.length > parsed.data.limit
           ? await rerankCandidatesWithLocalLlm({
               prompt: parsed.data.prompt,
               candidates,
               limit: parsed.data.limit,
               config,
               repos,
+              loader: aiModelLoader,
               onFailure: (reason) => {
                 request.log.warn(
                   { reason },
@@ -714,7 +736,15 @@ export function registerPlaylistsAndDiscoveryRoutes(
               },
             })
           : null;
-      const tracks = reranked ?? candidates.slice(0, parsed.data.limit);
+      const wantsMix =
+        translation.strategy.kind === 'ranked_query' &&
+        translation.strategy.query.artistNames.length === 0 &&
+        translation.strategy.query.sortBy !== 'play_count_desc';
+      const tracks =
+        reranked ??
+        (wantsMix
+          ? varyArtists(candidates, parsed.data.limit)
+          : candidates.slice(0, parsed.data.limit));
 
       let savedPlaylist: Playlist | null = null;
       let savedSmartPlaylist: SmartPlaylist | null = null;

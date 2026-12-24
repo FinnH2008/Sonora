@@ -59,10 +59,10 @@ Every direct and transitive production dependency in the monorepo has been audit
 
 ## 4. External System Binaries
 
-| Binary               | Invocation Method                                                                                        | License                                    | Notes                                                                                                                            |
-| :------------------- | :------------------------------------------------------------------------------------------------------- | :----------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------- |
-| `ffmpeg` / `ffprobe` | External subprocess (`child_process.spawn` with `shell: false`)                                          | `LGPL-2.1-or-later` / `GPL-2.0-or-later`   | Installed in the container OS (`apt-get install ffmpeg`) and invoked strictly over process boundaries (`stdout`/`stderr` pipes). |
-| `ollama` (optional)  | Separate container (`docker compose --profile ai`), HTTP only (OpenAI-compatible `/v1/chat/completions`) | `MIT` (model `qwen2.5:1.5b`: `Apache-2.0`) | Not bundled or linked; off by default. Sonora talks to it via native `fetch` over the local network.                             |
+| Binary               | Invocation Method                                                                                          | License                                  | Notes                                                                                                                            |
+| :------------------- | :--------------------------------------------------------------------------------------------------------- | :--------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------- |
+| `ffmpeg` / `ffprobe` | External subprocess (`child_process.spawn` with `shell: false`)                                            | `LGPL-2.1-or-later` / `GPL-2.0-or-later` | Installed in the container OS (`apt-get install ffmpeg`) and invoked strictly over process boundaries (`stdout`/`stderr` pipes). |
+| `ollama` (optional)  | Separate container of the Compose stack, HTTP only (OpenAI-compatible `/v1/chat/completions`, `/api/pull`) | `MIT` (model `gemma4:e2b`: `Apache-2.0`) | Not bundled or linked; Sonora asks Ollama to download the model. Sonora talks to it via native `fetch` over the local network.   |
 
 ---
 

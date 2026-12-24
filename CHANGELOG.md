@@ -54,6 +54,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **KI-Playlists mit Gemma 4 E2B (`@sonora/{core,db,server,web}`)**: Das neue Standardmodell von Google versteht Wünsche deutlich besser als das bisherige und läuft ohne Grafikkarte.
+  - Ein Wunsch dauert auf vier CPU-Kernen etwa 11 bis 18 Sekunden. Sonora fragt nur noch das Nötige: passende Genres, Stimmung und was sonst im Wunsch steht. Künstlernamen und Lieblingslieder erkennt es selbst.
+  - „Aber keine Klassik“ wird verstanden: Ausgeschlossene Genres kommen nicht vor.
+  - Fehlt das Modell, lädt Sonora es selbst über Ollama. „Beschreiben“ zeigt den Fortschritt und sagt in klaren Worten, wenn etwas hakt. Der Dienst `ollama-pull` im Stack entfällt.
+  - Das Modell erfährt nur noch Genres, keine Künstler, Alben oder Titel.
+  - Bestehende Stacks wechseln von allein, auch wenn dort noch `qwen2.5:1.5b` als Umgebungsvariable steht. Ein in den Einstellungen eingetragenes Modell bleibt.
 - **Neue Meldungen (`@sonora/web`)**: Eine kleine Platte fällt von oben herein, rollt zur Seite und zieht dabei den Text auf. Bei Favoriten, Playlist und Warteschlange trägt sie das Cover und ein passendes Zeichen.
   - Gleiches ersetzt sich, statt sich zu stapeln: Herz an, Herz aus bleibt eine Meldung. Nach oben wischen schließt sie, lange Texte bleiben länger stehen.
 - IDs embedded in the files are now used directly: MusicBrainz release, release
@@ -65,6 +71,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **KI-Playlists blieben hängen (`@sonora/server`)**: Das kleine Modell schrieb manchmal endlos weiter, bis die Zeit ablief. Jede Antwort hat jetzt eine Obergrenze.
 - **Alben fallen nicht mehr auseinander (`@sonora/{db,scanner}`)**: Trugen die Titel eines Albums verschiedene MusicBrainz-Kennungen oder Gastkünstler, entstanden mehrere gleiche Alben. Sonora führt sie jetzt zusammen, auch in bestehenden Mediatheken beim nächsten Start. Favoriten und Sammlungen ziehen mit um. Zwei vollständige Ausgaben, etwa Original und Neuauflage, bleiben getrennt.
 - **Sampler werden erkannt (`@sonora/{db,scanner}`)**: Ein Ordner mit einem Albumnamen und vielen Künstlern wird ein Sampler statt vieler Alben mit je einem Titel. „Verschiedene Interpreten“, „V.A.“ und ähnliche Schreibweisen gelten als dasselbe.
 - **Leere Seite beim schnellen Blättern (`@sonora/web`)**: Fiel ein Wechsel genau auf das Ende des vorherigen, blieb die neue Ansicht unsichtbar, bis man noch einmal wechselte.

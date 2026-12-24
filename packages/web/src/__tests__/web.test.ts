@@ -669,6 +669,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
         kind: 'ranked_query',
         query: {
           genres: ['House'],
+          withoutGenres: [],
           artistNames: [],
           searchTerms: ['Club'],
           yearFrom: 2020,

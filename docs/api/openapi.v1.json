@@ -2941,7 +2941,7 @@
         ],
         "responses": {
           "200": {
-            "description": "AI playlist service status"
+            "description": "AI playlist service status; `download` shows a running model download, `problem` why the last one failed"
           }
         }
       }

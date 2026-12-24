@@ -1707,7 +1707,10 @@ export function buildOpenApiV1Spec(
             'Check whether local LLM natural-language playlist generation is enabled',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
           responses: {
-            '200': { description: 'AI playlist service status' },
+            '200': {
+              description:
+                'AI playlist service status; `download` shows a running model download, `problem` why the last one failed',
+            },
           },
         },
       },

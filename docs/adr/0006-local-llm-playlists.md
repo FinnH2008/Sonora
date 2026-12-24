@@ -39,3 +39,12 @@ Users of a self-hosted music server benefit from natural-language playlist curat
 
 - `docker compose up -d` now starts Ollama (bound to `127.0.0.1`) and a one-shot service that downloads the model; the former `ai` profile is gone. The stack sets `AI_PLAYLISTS_ENABLED=true` and a `120000` ms timeout, because the first answer took about 70 seconds on a single CPU core.
 - The application default stays off, so installations without the stack are unaffected. `ai.enabled` in the settings still wins over the environment. `docker compose up -d sonora` runs Sonora without Ollama.
+
+## Amendment (2026-12-24): Gemma 4 E2B, a Short Form and Self-Loading Models
+
+- The default model is now `gemma4:e2b` (4.6 GB, Apache-2.0). Measured on four CPU cores with German wishes, `qwen2.5:1.5b` often picked unsuitable genres and sometimes never stopped writing until the timeout; `qwen3:4b-instruct` understood the wishes but was slower and listed artists nobody had named. Gemma 4 E2B chose fitting genres and moods.
+- The model fills in a flat form instead of the nested `AiPlaylistTranslation`: `genres` (an enum of the library's genres), four levels (`any`, `low`, `medium`, `high`) and only those further fields the wish mentions. `ai-wish.ts` turns the form into `smart_rules` or a `ranked_query`. With that a wish takes about 11 to 18 seconds on four CPU cores instead of 70 to 115 seconds.
+- Artists named in the wish are found in the database, favorites by the wording. The model no longer receives artists, albums, titles or listening counts, only genres and the wish.
+- Every request has a token limit and `reasoning_effort: "none"`. Re-ranking runs only when the first answer took less than 8 seconds.
+- Sonora loads a missing model itself through Ollama's `/api/pull`, at start and when a request finds it missing. The one-shot `ollama-pull` service is gone. Other OpenAI-compatible servers are recognised by the missing `/api/version` and get a plain error message.
+- Existing stacks still pass the former default as `AI_LLM_MODEL`, although nobody chose it. `FORMER_DEFAULT_AI_LLM_MODEL` in the environment therefore counts as the current default; `ai.model` in the settings always wins.
