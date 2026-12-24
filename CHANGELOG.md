@@ -58,6 +58,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **Leere Seite beim schnellen Blättern (`@sonora/web`)**: Fiel ein Wechsel genau auf das Ende des vorherigen, blieb die neue Ansicht unsichtbar, bis man noch einmal wechselte.
+
 - **Kein Ton auf dem iPhone (`@sonora/web`)**: Nach dem ersten Filter, auch dem aus dem Rundgang, lief die Musik für immer durch den Klang-Teil des Browsers. Verstummte der, blieb alles stumm, während das Lied weiterlief.
   - Ohne Filter läuft die Musik jetzt wieder direkt. Verstummt der Klang-Teil bei einem Filter, setzt der Player ihn neu auf.
   - Eine anderswo gespeicherte Lautstärke oder Stummschaltung gilt auf dem iPhone nicht mehr, dort zählen die Tasten am Gerät.
