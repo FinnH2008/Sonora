@@ -1,3 +1,4 @@
+import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   AddPlaylistTrackRequestSchema,
@@ -6,6 +7,7 @@ import {
   CreateSmartPlaylistRequestSchema,
   ForbiddenError,
   GalaxyQuerySchema,
+  OccasionIdSchema,
   GenerateAiPlaylistRequestSchema,
   ImportM3uPlaylistRequestSchema,
   NotFoundError,
@@ -252,6 +254,46 @@ export function registerPlaylistsAndDiscoveryRoutes(
         allowedLibraryIds,
       );
       return reply.status(200).send(hubs);
+    },
+  );
+
+  const occasionScope = (request: FastifyRequest) => {
+    const authCtx = authenticateRequest(request);
+    const parsedQuery = GalaxyQuerySchema.safeParse(request.query ?? {});
+    if (!parsedQuery.success) {
+      throw new ValidationError('Diese Mediathek gibt es nicht.');
+    }
+    const { libraryId } = parsedQuery.data;
+    return {
+      libraryId,
+      allowedLibraryIds: resolveAllowedLibraries(
+        repos,
+        authCtx.user,
+        libraryId,
+      ),
+      day: new Date().toISOString().slice(0, 10),
+    };
+  };
+
+  app.get(
+    '/api/v1/occasions',
+    { preHandler: requireAuth },
+    async (request, reply) =>
+      reply
+        .status(200)
+        .send({ occasions: repos.occasions.list(occasionScope(request)) }),
+  );
+
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/occasions/:id',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const parsedId = OccasionIdSchema.safeParse(request.params.id);
+      const detail = parsedId.success
+        ? repos.occasions.get(parsedId.data, occasionScope(request))
+        : null;
+      if (!detail) throw new NotFoundError('Dieses Fest kennt Sonora nicht.');
+      return reply.status(200).send(detail);
     },
   );
 

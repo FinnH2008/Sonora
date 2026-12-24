@@ -10,6 +10,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Playlists für Feste (`@sonora/core`, `@sonora/db`, `@sonora/server`, `@sonora/web`)**: Weihnachten, Silvester, Geburtstag, Karneval, Valentinstag und Halloween füllen sich von selbst aus der eigenen Mediathek und mischen sich jeden Tag neu.
+  - Gesucht wird in Titel und Genre, bei Weihnachten und Karneval auch im Albumnamen. Silvester und Geburtstag bekommen tanzbare Musik dazu.
+  - Rund um ein Fest steht die Playlist groß auf „Jetzt hören“, das ganze Jahr unter „Playlists“. Sie lässt sich als normale Playlist sichern.
+  - Neu: `GET /api/v1/occasions` und `GET /api/v1/occasions/{id}`.
+
 - **Album prüfen (`@sonora/web`, `@sonora/scanner`, `@sonora/server`)**: Landen Titel aus verschiedenen Alben in einem Topf, etwa unter „[standalone recordings]“, zeigt die Albumseite den Knopf „Prüfen“. Für jedes andere Album steht er im Menü.
   - Sonora sucht jeden Titel bei MusicBrainz und schlägt sein richtiges Album mit Jahr, Nummer und Cover vor. Das eigentliche Album geht vor Single, Sampler und Konzert.
   - Jeder Vorschlag lässt sich ändern: anderer Treffer, eigene Suche oder ein selbst eingetippter Albumname.

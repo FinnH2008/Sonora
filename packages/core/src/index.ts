@@ -591,3 +591,18 @@ export {
   type ToggleAlarmRequest,
   ToggleAlarmRequestSchema,
 } from './alarms.js';
+export {
+  fitsOccasion,
+  getOccasion,
+  type Occasion,
+  type OccasionDetailResponse,
+  OccasionDetailResponseSchema,
+  type OccasionId,
+  OccasionIdSchema,
+  occasionOn,
+  OCCASIONS,
+  type OccasionsResponse,
+  OccasionsResponseSchema,
+  type OccasionSummary,
+  OccasionSummarySchema,
+} from './occasions.js';

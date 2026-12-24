@@ -45,6 +45,7 @@ describe('Playlist-Adressen', () => {
     { kind: 'auto', id: '3f2a-77' },
     { kind: 'rules', id: null },
     { kind: 'rules', id: '3f2a-77' },
+    { kind: 'occasion', id: 'silvester' },
     { kind: 'mix' },
     { kind: 'journey' },
     { kind: 'describe' },

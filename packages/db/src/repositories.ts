@@ -5,6 +5,7 @@ import { createCollectionsAndWebhooksRepositories } from './repositories/collect
 import { createDiscoveryRepositories } from './repositories/discovery-repos.js';
 import { createAlarmRepository } from './repositories/alarm-repos.js';
 import { createGalaxyRepository } from './repositories/galaxy-repos.js';
+import { createOccasionRepository } from './repositories/occasion-repos.js';
 import { createJamRepositories } from './repositories/jam-repos.js';
 import { createMediaAndStatsRepositories } from './repositories/media-stats-repos.js';
 import { createRadioStationRepositories } from './repositories/radio-repos.js';
@@ -92,6 +93,8 @@ export function createRepositories(db: SqliteDatabase) {
 
   const galaxy = createGalaxyRepository(db);
 
+  const occasions = createOccasionRepository(db, catalog);
+
   const alarms = createAlarmRepository(db);
 
   const { lyrics, scrobbling, stats, audioPresets } =
@@ -124,6 +127,7 @@ export function createRepositories(db: SqliteDatabase) {
     auditLog,
     audioFeatures,
     galaxy,
+    occasions,
     alarms,
     ratings,
     smartPlaylists,

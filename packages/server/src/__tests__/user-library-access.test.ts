@@ -432,6 +432,37 @@ describe('@sonora/server per-user library access control', () => {
             .sort(),
         };
       };
+      const occasionOf = (cookie: string, id: string) =>
+        app.inject({
+          method: 'GET',
+          url: `/api/v1/occasions/${id}`,
+          cookies: { [SESSION_COOKIE_NAME]: cookie },
+        });
+      activeDb
+        .prepare(
+          "UPDATE tracks_fts SET title = 'Last Christmas' WHERE track_id IN (?, ?)",
+        )
+        .run(trackAId, trackBId);
+      for (const [cookie, count] of [
+        [adminCookie, 2],
+        [aliceCookie, 1],
+      ] as const) {
+        const res = await occasionOf(cookie, 'weihnachten');
+        expect(res.statusCode).toBe(200);
+        expect(res.json().occasion.trackCount).toBe(count);
+        expect(res.json().tracks).toHaveLength(count);
+      }
+      expect((await occasionOf(adminCookie, 'ostern')).statusCode).toBe(404);
+      const occasionsRes = await app.inject({
+        method: 'GET',
+        url: '/api/v1/occasions',
+        cookies: { [SESSION_COOKIE_NAME]: aliceCookie },
+      });
+      expect(occasionsRes.json().occasions[0]).toMatchObject({
+        id: 'weihnachten',
+        trackCount: 1,
+      });
+
       expect(await starsOf(adminCookie)).toEqual({
         status: 200,
         ids: [trackAId, trackBId].sort(),

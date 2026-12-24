@@ -426,7 +426,7 @@ export function AlbumsView(
       );
       const totalDurationLabel = formatDurationSeconds(totalDurationSec);
 
-      const canCheck = props.isAdmin && !isStandalone();
+      const canCheck = props.isAdmin;
 
       // Group tracks by discNumber for multi-disc releases
       const discsMap = new Map<number, Track[]>();

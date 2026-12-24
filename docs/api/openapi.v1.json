@@ -2005,6 +2005,73 @@
         }
       }
     },
+    "/api/v1/occasions": {
+      "get": {
+        "operationId": "listOccasions",
+        "summary": "List playlists for festive days (Christmas, New Year, birthday, carnival, Valentine, Halloween) with how many tracks of the library fit",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "libraryId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Occasions with track counts"
+          }
+        }
+      }
+    },
+    "/api/v1/occasions/{id}": {
+      "get": {
+        "operationId": "getOccasion",
+        "summary": "Get the tracks for a festive day; the order changes once a day",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "libraryId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Occasion with its tracks"
+          },
+          "404": {
+            "description": "Unknown occasion"
+          }
+        }
+      }
+    },
     "/api/v1/galaxy": {
       "get": {
         "operationId": "getMusicGalaxy",
