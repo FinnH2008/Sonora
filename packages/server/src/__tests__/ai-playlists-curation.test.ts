@@ -88,6 +88,11 @@ describe('AI playlists: structured output, repair and shortlist curation', () =>
   }> {
     const requests: CapturedLlmRequest[] = [];
     const server = http.createServer((req, res) => {
+      // Kein Ollama: Die eigene Schnittstelle von Ollama gibt es hier nicht.
+      if (req.url !== '/v1/chat/completions') {
+        res.writeHead(404).end();
+        return;
+      }
       const chunks: Buffer[] = [];
       req.on('data', (chunk: Buffer) => chunks.push(chunk));
       req.on('end', () => {

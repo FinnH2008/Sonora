@@ -145,6 +145,11 @@ describe('Prompt 14: Natural-Language Playlists with Local LLM (Ollama)', () => 
     });
 
     const mockLlmServer = http.createServer((req, res) => {
+      // Kein Ollama: Die eigene Schnittstelle von Ollama gibt es hier nicht.
+      if (req.url !== '/v1/chat/completions') {
+        res.writeHead(404).end();
+        return;
+      }
       const chunks: Buffer[] = [];
       req.on('data', (chunk: Buffer) => chunks.push(chunk));
       req.on('end', () => {

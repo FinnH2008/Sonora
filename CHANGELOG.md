@@ -10,6 +10,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Eigener Bereich „KI“ in der Verwaltung (`@sonora/{core,server,web}`)**: Ein magisches Auge, die Anzeigeröhre alter Radios, zeigt, wie es der KI geht. Es wärmt sich beim Einschalten auf, schließt sich mit dem Download, wandert beim Nachdenken und zwinkert, wenn die Antwort da ist.
+  - Modell wählen: Gemma 4 E2B, Qwen 3 4B, Gemma 4 E4B und alles, was schon auf dem Server liegt. Fehlt eines, lädt es sofort; nicht mehr gebrauchte lassen sich löschen.
+  - „Ausprobieren“ stellt der KI einen Beispielwunsch und zeigt Ergebnis und Dauer.
+  - Gründlichkeit (Schnell, Automatisch, Gründlich) und wie lange das Modell nach einem Wunsch im Arbeitsspeicher bleibt (5 Minuten, 1 Stunde, Immer). Ausschalten gibt den Speicher sofort frei.
+  - Adresse, Schlüssel und Wartezeit für eigene KI-Server liegen unter „Für Fortgeschrittene“.
+  - Neue Endpunkte: `GET`/`PATCH /api/v1/admin/ai`, `POST /api/v1/admin/ai/models/remove`, `POST /api/v1/ai-playlists/wake`.
+
 - **Alles neu taggen (`@sonora/{core,db,scanner,server,web}`)**: Der neue Knopf unter Verwaltung → Musik liest alle Dateien frisch und vergleicht danach jedes Album mit MusicBrainz.
   - Verglichen wird das ganze Album: Name, Reihenfolge und Länge aller Titel. Studio und Konzert, Original und Remix werden so auseinandergehalten. Passt es nicht eindeutig, ändert Sonora nichts.
   - Ein bestätigtes Album bekommt Art (Album, EP, Single, Konzert, Sampler, Soundtrack), Jahr, richtige Titelnummern und seine Kennungen. Titel, die nur aus dem Dateinamen stammen, bekommen ihren echten Namen.
@@ -71,6 +78,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **Erster Wunsch nach einer Pause lief in die Wartezeit (`@sonora/server`)**: Von langsamen Platten braucht das Modell Minuten in den Arbeitsspeicher. Es lädt jetzt schon beim Öffnen von „Beschreiben“, und die Wartezeit beginnt erst danach.
+- **KI-Schalter zeigte „aus“, obwohl die KI lief (`@sonora/web`)**: Die Verwaltung zeigt jetzt, was wirklich gilt, auch wenn es aus den Umgebungsvariablen kommt.
 - **KI-Playlists blieben hängen (`@sonora/server`)**: Das kleine Modell schrieb manchmal endlos weiter, bis die Zeit ablief. Jede Antwort hat jetzt eine Obergrenze.
 - **Alben fallen nicht mehr auseinander (`@sonora/{db,scanner}`)**: Trugen die Titel eines Albums verschiedene MusicBrainz-Kennungen oder Gastkünstler, entstanden mehrere gleiche Alben. Sonora führt sie jetzt zusammen, auch in bestehenden Mediatheken beim nächsten Start. Favoriten und Sammlungen ziehen mit um. Zwei vollständige Ausgaben, etwa Original und Neuauflage, bleiben getrennt.
 - **Sampler werden erkannt (`@sonora/{db,scanner}`)**: Ein Ordner mit einem Albumnamen und vielen Künstlern wird ein Sampler statt vieler Alben mit je einem Titel. „Verschiedene Interpreten“, „V.A.“ und ähnliche Schreibweisen gelten als dasselbe.
