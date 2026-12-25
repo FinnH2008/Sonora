@@ -1,4 +1,4 @@
-import type { Track } from '@sonora/core';
+import { shuffleBySeed, type Track } from '@sonora/core';
 import { describe, expect, it } from 'vitest';
 import { chooseVaried, mixUp } from '../ai-playlists.js';
 import { type AiWish, toTranslation } from '../ai-wish.js';
@@ -16,14 +16,17 @@ const album = (artist: string, name: string, count: number): Track[] =>
       }) as Track,
   );
 const MIW = 'Motionless In White';
-/** So kommt es aus der Datenbank: Album für Album. */
-const library = [
-  ...album(MIW, 'Reincarnate', 12),
-  ...album('Starset', 'Vessels', 13),
-  ...album(MIW, 'Disguise', 11),
-  ...album('Starset', 'Transmissions', 12),
-  ...album('Bad Omens', 'Finding God', 12),
-];
+/** So kommt es aus der Datenbank: Gleich gut Passendes steht gemischt. */
+const library = shuffleBySeed(
+  [
+    ...album(MIW, 'Reincarnate', 12),
+    ...album('Starset', 'Vessels', 13),
+    ...album(MIW, 'Disguise', 11),
+    ...album('Starset', 'Transmissions', 12),
+    ...album('Bad Omens', 'Finding God', 12),
+  ],
+  'test',
+);
 const generate = (text: string, artistNames: string[], limit: number) =>
   mixUp(chooseVaried(library, limit, { text, artistNames }));
 const runs = (tracks: Track[], keyOf: (track: Track) => string | null) =>

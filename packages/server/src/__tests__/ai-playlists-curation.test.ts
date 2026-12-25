@@ -63,9 +63,9 @@ const CALM_WISH: AiWish = {
 };
 const CALM_ANSWER = JSON.stringify(CALM_WISH);
 
-function isRerankRequest(req: CapturedLlmRequest): boolean {
+function isReviewRequest(req: CapturedLlmRequest): boolean {
   return (
-    req.body.response_format?.json_schema?.name === 'sonora_playlist_picks'
+    req.body.response_format?.json_schema?.name === 'sonora_playlist_review'
   );
 }
 
@@ -397,7 +397,7 @@ describe('AI playlists: structured output, repair and shortlist curation', () =>
     expect(aiCandidatePoolSize(100)).toBe(80);
   });
 
-  it('asks for structured output, repairs an invalid answer once, then lets the LLM pick from the shortlist', async () => {
+  it('asks for structured output, repairs an invalid answer once, then lets the LLM strike out what does not fit', async () => {
     const { app, adminKey, mediaRoot } = await setupApp(6);
     const mock = await startMockLlm([
       // 1) translation misses "explanation" -> repair turn
@@ -407,7 +407,7 @@ describe('AI playlists: structured output, repair and shortlist curation', () =>
       },
       // 2) repaired translation
       { status: 200, content: CALM_ANSWER },
-      // 3) re-ranking: picks song 5 then song 2, plus an invented number that must be ignored
+      // 3) review: strikes out songs 5 and 2, plus an invented number that must be ignored
       (req) => {
         const numberOf = (song: string) =>
           Number(
@@ -415,12 +415,12 @@ describe('AI playlists: structured output, repair and shortlist curation', () =>
               req.body.messages[1]?.content ?? '',
             )?.[1],
           );
-        const picks = [
+        const drop = [
           numberOf('Ambient Song 5'),
           99,
           numberOf('Ambient Song 2'),
         ];
-        return { status: 200, content: JSON.stringify({ picks }) };
+        return { status: 200, content: JSON.stringify({ drop }) };
       },
     ]);
     await enableAi(app, adminKey, mock.baseUrl);
@@ -429,14 +429,17 @@ describe('AI playlists: structured output, repair and shortlist curation', () =>
       method: 'POST',
       url: '/api/v1/ai-playlists/generate',
       headers: { authorization: `Bearer ${adminKey}` },
-      payload: { prompt: 'Ruhige Musik für den Abend', limit: 2 },
+      payload: { prompt: 'Ruhige Musik für den Abend', limit: 6 },
     });
     expect(res.statusCode).toBe(200);
     const body = res.json() as GenerateAiPlaylistResponse;
     expect(body.reranked).toBe(true);
-    expect(body.tracks.map((t) => t.title)).toEqual([
-      'Ambient Song 5',
-      'Ambient Song 2',
+    // Lieber vier passende als sechs beliebige.
+    expect(body.tracks.map((t) => t.title).sort()).toEqual([
+      'Ambient Song 1',
+      'Ambient Song 3',
+      'Ambient Song 4',
+      'Ambient Song 6',
     ]);
 
     expect(mock.requests).toHaveLength(3);
@@ -452,7 +455,7 @@ describe('AI playlists: structured output, repair and shortlist curation', () =>
     const repair = mock.requests[1]?.body.messages ?? [];
     expect(repair.at(-1)?.content).toContain('explanation');
     expect(
-      isRerankRequest(
+      isReviewRequest(
         mock.requests[2] ?? { body: { model: '', messages: [] }, raw: '' },
       ),
     ).toBe(true);
@@ -460,6 +463,59 @@ describe('AI playlists: structured output, repair and shortlist curation', () =>
       expect(req.raw).not.toContain(mediaRoot);
       expect(req.raw).not.toContain('.wav');
     }
+    await app.close();
+  });
+
+  it('behält das Beste, auch wenn die KI fast alles streicht', async () => {
+    const { app, adminKey } = await setupApp(6);
+    const mock = await startMockLlm([
+      { status: 200, content: CALM_ANSWER },
+      { status: 200, content: JSON.stringify({ drop: [1, 2, 3, 4, 5, 6] }) },
+    ]);
+    await enableAi(app, adminKey, mock.baseUrl);
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v1/ai-playlists/generate',
+      headers: { authorization: `Bearer ${adminKey}` },
+      payload: { prompt: 'Ruhige Musik für den Abend', limit: 6 },
+    });
+    const body = res.json() as GenerateAiPlaylistResponse;
+    expect(body.reranked).toBe(true);
+    expect(body.tracks).toHaveLength(3);
+    await app.close();
+  });
+
+  it('füllt nach dem Streichen mit den nächstbesten Treffern auf', async () => {
+    const { app, adminKey } = await setupApp(26);
+    const dropped: string[] = [];
+    const mock = await startMockLlm([
+      { status: 200, content: CALM_ANSWER },
+      (req) => {
+        const listed = req.body.messages[1]?.content ?? '';
+        const drop = Array.from({ length: 14 }, (_, index) => index + 1);
+        for (const number of drop) {
+          const line = new RegExp(`^${String(number)}\\. .* - (.+?) \\(`, 'm');
+          dropped.push(line.exec(listed)?.[1] ?? '');
+        }
+        return { status: 200, content: JSON.stringify({ drop }) };
+      },
+    ]);
+    await enableAi(app, adminKey, mock.baseUrl);
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v1/ai-playlists/generate',
+      headers: { authorization: `Bearer ${adminKey}` },
+      payload: { prompt: 'Ruhige Musik für den Abend', limit: 10 },
+    });
+    const titles = (res.json() as GenerateAiPlaylistResponse).tracks.map(
+      (track) => track.title,
+    );
+    expect(titles).toHaveLength(10);
+    expect(new Set(titles).size).toBe(10);
+    expect(dropped.every((title) => title.startsWith('Ambient Song'))).toBe(
+      true,
+    );
+    expect(titles.filter((title) => dropped.includes(title))).toEqual([]);
     await app.close();
   });
 
@@ -481,7 +537,7 @@ describe('AI playlists: structured output, repair and shortlist curation', () =>
       },
       async () => {
         seen.push(await wishNow());
-        return { status: 200, content: JSON.stringify({ picks: [1, 2] }) };
+        return { status: 200, content: JSON.stringify({ drop: [] }) };
       },
     ]);
     await enableAi(app, adminKey, mock.baseUrl);
@@ -504,12 +560,12 @@ describe('AI playlists: structured output, repair and shortlist curation', () =>
     await app.close();
   });
 
-  it('falls back to JSON mode on servers without json_schema and keeps database order when picks are unusable', async () => {
+  it('falls back to JSON mode on servers without json_schema and keeps the database selection when the review is unusable', async () => {
     const { app, adminKey } = await setupApp(5);
     const mock = await startMockLlm([
       { status: 400 },
       { status: 200, content: CALM_ANSWER },
-      { status: 200, content: JSON.stringify({ picks: [42, 77] }) },
+      { status: 200, content: JSON.stringify({ drop: [42, 77] }) },
     ]);
     await enableAi(app, adminKey, mock.baseUrl);
 

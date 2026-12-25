@@ -93,6 +93,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **KI-Playlists mit Titeln, die nicht passen (`@sonora/{core,db,server,web}`)**: Zu „Etwas Warmes und Akustisches“ kam auch Metal. Jetzt geht Passung vor Abwechslung: Titel, die weit neben dem Wunsch klingen, bleiben draußen, bei ruhigen Wünschen auch Künstler mit lauten Genres. Die KI sortiert nicht mehr um, sondern streicht, was nicht passt. Lieber ist die Playlist kürzer als beliebig.
 - **KI-Playlists spielten ganze Alben am Stück (`@sonora/{core,db,server}`)**: Bei gleich guten Treffern gewann immer das zuletzt hinzugefügte Album. Jetzt wechseln sich Künstler und Alben ab, auch wenn im Wunsch Künstler beim Namen stehen. Genannte Künstler füllen etwa 60 % der Playlist, bei „nur …“ alles. Dasselbe Lied kommt nur einmal vor, und derselbe Wunsch ergibt jedes Mal eine neue Mischung.
 - **KI-Playlists hörten bei 80 Titeln auf (`@sonora/server`)**: Die gewünschte Länge gilt jetzt immer, bis 120 Titel.
 - **Erster Wunsch nach einer Pause lief in die Wartezeit (`@sonora/server`)**: Von langsamen Platten braucht das Modell Minuten in den Arbeitsspeicher. Es lädt jetzt schon beim Öffnen von „Beschreiben“, und die Wartezeit beginnt erst danach.
