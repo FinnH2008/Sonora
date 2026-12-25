@@ -93,6 +93,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **Nachmessen nach einem Update (`@sonora/{db,scanner}`)**: Titel mit einer älteren Klangmessung zählen jetzt als offen. Sonora beginnt damit beim Start von selbst, und die Verwaltung zeigt den Fortschritt. Bisher passierte das erst, wenn neue Musik dazukam.
 - **KI-Playlists mit Titeln, die nicht passen (`@sonora/{core,db,server,web}`)**: Zu „Etwas Warmes und Akustisches“ kam auch Metal. Jetzt geht Passung vor Abwechslung: Titel, die weit neben dem Wunsch klingen, bleiben draußen, bei ruhigen Wünschen auch Künstler mit lauten Genres. Die KI sortiert nicht mehr um, sondern streicht, was nicht passt. Lieber ist die Playlist kürzer als beliebig.
 - **KI-Playlists spielten ganze Alben am Stück (`@sonora/{core,db,server}`)**: Bei gleich guten Treffern gewann immer das zuletzt hinzugefügte Album. Jetzt wechseln sich Künstler und Alben ab, auch wenn im Wunsch Künstler beim Namen stehen. Genannte Künstler füllen etwa 60 % der Playlist, bei „nur …“ alles. Dasselbe Lied kommt nur einmal vor, und derselbe Wunsch ergibt jedes Mal eine neue Mischung.
 - **KI-Playlists hörten bei 80 Titeln auf (`@sonora/server`)**: Die gewünschte Länge gilt jetzt immer, bis 120 Titel.
