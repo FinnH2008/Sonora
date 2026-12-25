@@ -8,6 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- **Hörverlauf zählt richtig (`@sonora/{db,web}`)**: Ein ganz gehörter Titel landete doppelt im Verlauf, und jedes Öffnen der App trug den pausierten Titel noch einmal ein. „Zuletzt“, Statistik und Rückblick zeigten dadurch zu viel.
+  - Einmal hören ist jetzt ein Eintrag. Gezählt wird, was wirklich lief: 30 Sekunden oder die halbe Länge. Vorspulen und Öffnen zählen nicht.
+  - Vorhandene Doppel räumt der Server beim ersten Start beiseite (Tabelle `play_history_repeats`), gelöscht wird nichts.
+
 ## [1.7.1] - 2026-12-25
 
 Alles seit 1.0.0. Server und Windows-App tragen ab hier dieselbe Versionsnummer; 1.1 bis 1.7.0 gab es nur für die Windows-App, der Server erschien in dieser Zeit als `latest`.

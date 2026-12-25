@@ -15,7 +15,7 @@ import {
 } from '../index.js';
 
 describe('@sonora/db migrations', () => {
-  it('applies forward-only migrations 001 through 021 against an empty database', () => {
+  it('applies forward-only migrations 001 through 023 against an empty database', () => {
     const db = createDatabase(':memory:');
     const applied = runMigrations(db);
 
@@ -42,6 +42,7 @@ describe('@sonora/db migrations', () => {
       '020_clean_musicbrainz_ids.sql',
       '021_album_quality_index.sql',
       '022_album_matching.sql',
+      '023_one_row_per_play.sql',
     ]);
     expect(checkDatabaseHealth(db)).toBe(true);
 
@@ -69,6 +70,7 @@ describe('@sonora/db migrations', () => {
       '020_clean_musicbrainz_ids.sql',
       '021_album_quality_index.sql',
       '022_album_matching.sql',
+      '023_one_row_per_play.sql',
     ]);
 
     const userTables = db
@@ -98,6 +100,7 @@ describe('@sonora/db migrations', () => {
       'jam_votes',
       'libraries',
       'play_history',
+      'play_history_repeats',
       'playlist_tracks',
       'playlists',
       'roles',

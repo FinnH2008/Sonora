@@ -376,6 +376,7 @@ erDiagram
 - **`play_history`**:
   - Scoped per user (`user_id NOT NULL REFERENCES users(id) ON DELETE CASCADE`) and track (`track_id NOT NULL REFERENCES tracks(id) ON DELETE CASCADE`).
   - **Indexes**: `idx_play_history_user_played (user_id, played_at DESC)`, `idx_play_history_track (track_id)`, `idx_play_history_user_track_plays (user_id, track_id, played_at, position_ms, completed)` (statistics and start page).
+  - **One row per listen**: Players report a title once it counts as heard (30 seconds or half of it) and again when it ends. `playHistory.recordPlay` updates the user's latest row when it is the same track from the same client, still unfinished and less than six hours old. Migration `023` moved older repeats into `play_history_repeats`, which nothing reads; it only keeps the original rows.
 
 ### 2.5 System Settings, Webhooks & Audit Log (`settings`, `webhooks`, `audit_log`)
 

@@ -110,7 +110,7 @@ Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/
 - `GET /api/v1/ratings`: Lists all 1–5 star track ratings (`UserTrackRating[]`) for the authenticated user.
 - `PUT /api/v1/tracks/:id/rating`: Sets (`{ rating: 1..5 }`) or clears (`{ rating: null }`) the authenticated user's star rating on a track.
 - `GET /api/v1/history?limit=<1..200>`: Lists recent play history items for the current user.
-- `POST /api/v1/history`: Records a playback/scrobble event (`{ trackId, completed, positionMs, clientName }`) and enqueues a ListenBrainz `single` scrobble when enabled for the user.
+- `POST /api/v1/history`: Records a playback/scrobble event (`{ trackId, completed, positionMs, clientName }`). A second report for the title that is still playing (`completed: false`, then `completed: true`) updates the same entry. Enqueues a ListenBrainz `single` scrobble when enabled for the user.
 - `GET /api/v1/history/continue?limit=<1..100>`: Lists active/unfinished track resume points (`ContinueListeningItem[]`) ordered by recency.
 - `POST /api/v1/history/progress`: Persists per-track playback position (`{ trackId, positionMs, durationMs }`) for cross-device resume (`Continue Listening`).
 - `GET /api/v1/player/state` & `PUT /api/v1/player/state`: Reads or updates the authenticated user's persisted active play queue (`currentTrackId`, `positionMs`, `queueTrackIds`, `clientName`) synced with OpenSubsonic `getPlayQueue`/`savePlayQueue`.
