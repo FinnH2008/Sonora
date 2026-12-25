@@ -286,7 +286,11 @@ export function BackupPanel() {
   const { busy, run } = useAdminAction();
   const queryClient = useQueryClient();
   const [openId, setOpenId] = useState<string | null>(null);
-  const [rewindingTo, setRewindingTo] = useState<Backup | null>(null);
+  /** Mit der Kennung von vorher; die der Liste ändert sich beim Neustart mit. */
+  const [rewinding, setRewinding] = useState<{
+    backup: Backup;
+    bootId: string;
+  } | null>(null);
   const fileInput = useRef<HTMLInputElement | null>(null);
   const query = useQuery({
     queryKey: KEY,
@@ -475,7 +479,7 @@ export function BackupPanel() {
         </div>
       </AdminBlock>
 
-      {opened && !rewindingTo ? (
+      {opened && !rewinding ? (
         <BackupSheet
           key={opened.id}
           backup={opened}
@@ -484,20 +488,18 @@ export function BackupPanel() {
             setOpenId(null);
           }}
           onRestore={() => {
-            setRewindingTo(opened);
+            setRewinding({ backup: opened, bootId: data.bootId });
             void run(
               'restore',
               () => sonoraApi.adminRestoreBackup(opened.id),
               [],
             ).then((ok) => {
-              if (!ok) setRewindingTo(null);
+              if (!ok) setRewinding(null);
             });
           }}
         />
       ) : null}
-      {rewindingTo ? (
-        <Rewinding backup={rewindingTo} bootId={data.bootId} />
-      ) : null}
+      {rewinding ? <Rewinding {...rewinding} /> : null}
     </div>
   );
 }

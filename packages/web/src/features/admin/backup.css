@@ -108,6 +108,9 @@
   }
 }
 
+body:has(> .rewind) {
+  overflow: hidden;
+}
 .rewind {
   position: fixed;
   inset: 0;
