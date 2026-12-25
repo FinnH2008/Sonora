@@ -163,6 +163,8 @@ Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/
 
 Catalog, search, folder, codec, discovery hub, radio, mix, smart playlist, HTTP audio stream/render, cover art (`/api/v1/cover/:id`), and OpenSubsonic (`/rest/*`) endpoints enforce each user's configured library permissions (`libraryAccessMode: 'all' | 'restricted'`), returning `403 Forbidden` (or OpenSubsonic error `50`) for entities belonging exclusively to unassigned libraries.
 
+- `POST /api/auth/password`: Changes your own password (`{ currentPassword, newPassword }`) and signs out every other device of the account. A wrong current password answers `400`, not `401`, because the session stays valid.
+- `POST /api/admin/users/:id/password`: Gives another account a new password (`{ password }`) and signs it out everywhere; lifts a lockout.
 - `GET /api/admin/users`, `GET /api/admin/users/:id/libraries`, & `PUT /api/admin/users/:id/libraries`: List users with their active `libraryAccessMode` / `allowedLibraryIds` and inspect or update per-user library restrictions (`{ mode: 'all' | 'restricted', libraryIds }` — administrator accounts always retain `'all'` access).
 
 - `GET /api/v1/admin/fs/roots`: Discovers configured media roots (`MEDIA_ROOT`, `EXTRA_MEDIA_ROOTS`), container mount candidates (`/music`, `/media`, `/mnt` and readable subdirectories), permission status (`exists`, `readable`, `errorCode` for `EACCES`/`EPERM`), audio file counts, already connected library IDs, and the configured `MUSIC_HOST_PATH` as `musicHostPath`.

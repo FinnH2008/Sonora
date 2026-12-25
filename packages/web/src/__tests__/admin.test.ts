@@ -164,6 +164,10 @@ describe('Protokoll', () => {
     expect(sentence('admin.setting_updated', {}, 'ai.model').text).toBe(
       'Anna hat das KI-Modell geändert',
     );
+    expect(sentence('admin.user_password_reset', { username: 'Ben' })).toEqual({
+      topic: 'access',
+      text: 'Anna hat „Ben“ ein neues Passwort gegeben',
+    });
     expect(sentence('admin.library_deleted').text).toBe(
       'Anna hat eine Mediathek entfernt',
     );

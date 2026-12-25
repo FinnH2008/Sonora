@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   COMPATIBLE_APPS,
+  describeSignedOut,
   describeWhen,
   keyTeeth,
   scramble,
@@ -19,6 +20,12 @@ describe('Konto', () => {
     expect(
       shownPlayerStyle({ deviceTheme: 'kugel', adaptiveDeviceUi: false }),
     ).toBe('kugel');
+  });
+
+  it('sagt nach einem neuen Passwort, wie viele Geräte abgemeldet sind', () => {
+    expect(describeSignedOut(0)).toBe('Ab jetzt gilt dein neues Passwort.');
+    expect(describeSignedOut(1)).toContain('Ein anderes Gerät ist');
+    expect(describeSignedOut(3)).toContain('3 andere Geräte sind');
   });
 
   it('gibt jedem Schlüssel einen eigenen, gleichbleibenden Bart', () => {

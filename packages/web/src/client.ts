@@ -500,6 +500,16 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
       );
     },
 
+    changePassword(body: {
+      currentPassword: string;
+      newPassword: string;
+    }): Promise<{ signedOutDevices: number }> {
+      return requestJson<{ signedOutDevices: number }>('/api/auth/password', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+    },
+
     getSubsonicAppPasswordStatus(): Promise<{
       configured: boolean;
       createdAt: string | null;
@@ -1869,6 +1879,13 @@ export function createSonoraApiClient(options: SonoraClientOptions = {}) {
           method: 'PATCH',
           body: JSON.stringify(body),
         },
+      );
+    },
+
+    adminResetPassword(userId: string, password: string): Promise<unknown> {
+      return requestJson<unknown>(
+        `/api/admin/users/${encodeURIComponent(userId)}/password`,
+        { method: 'POST', body: JSON.stringify({ password }) },
       );
     },
 

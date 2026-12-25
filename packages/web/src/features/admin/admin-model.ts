@@ -360,6 +360,10 @@ export function describeLogEntry(
           ? `${actor} hat ${person} gesperrt`
           : `${actor} hat das Konto ${person} geändert`,
       );
+    case 'user.password_changed':
+      return say('access', `${actor} hat das eigene Passwort geändert`);
+    case 'admin.user_password_reset':
+      return say('access', `${actor} hat ${person} ein neues Passwort gegeben`);
     case 'admin.user_library_access_updated':
       return say('people', `${actor} hat festgelegt, was ${person} hören darf`);
     case 'admin.invitation_created':

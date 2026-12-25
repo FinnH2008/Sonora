@@ -21,6 +21,7 @@ import {
   discoverAudioMountCandidatesAsync,
   LibrarySyncService,
 } from './library-sync.js';
+import { rescuePassword } from './password-rescue.js';
 import { createWebhookDispatcher } from './webhooks.js';
 
 export interface StartSonoraOptions {
@@ -28,6 +29,8 @@ export interface StartSonoraOptions {
   staticDir?: string;
   /** SQL migrations, for hosts that bundle the server into one file. */
   migrationsDir?: string;
+  /** Messages for whoever reads the log; defaults to stdout. */
+  print?: (text: string) => void;
 }
 
 /** A running Sonora with everything a host process needs to steer it. */
@@ -53,6 +56,14 @@ export async function startSonora(
   const repos = createRepositories(db);
   const abortedScanRuns = repos.scanRuns.markRunningAsAborted(
     'Interrupted by previous server shutdown',
+  );
+  rescuePassword(
+    config,
+    repos,
+    options.print ??
+      ((text) => {
+        process.stdout.write(text);
+      }),
   );
   const webhookDispatcher = createWebhookDispatcher({ db });
   const analysisManager = new BackgroundAnalysisManager(repos, {

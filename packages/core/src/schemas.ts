@@ -58,6 +58,8 @@ export const EnvConfigSchema = z.object({
     .default(4000),
   LOG_LEVEL: LogLevelSchema.default('info'),
   SETUP_TOKEN_REQUIRED: BooleanEnvFlagSchema,
+  /** Name of an account that gets a new password at the next start, once. */
+  RESET_PASSWORD_FOR: z.string().trim().max(64).optional().default(''),
   SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(8760).default(168),
   MAX_CONCURRENT_TRANSCODES: z.coerce.number().int().min(1).max(32).default(2),
   TRANSCODE_CACHE_DIR: z
