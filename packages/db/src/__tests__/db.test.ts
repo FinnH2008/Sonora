@@ -43,6 +43,7 @@ describe('@sonora/db migrations', () => {
       '021_album_quality_index.sql',
       '022_album_matching.sql',
       '023_one_row_per_play.sql',
+      '024_spoken_word.sql',
     ]);
     expect(checkDatabaseHealth(db)).toBe(true);
 
@@ -71,6 +72,7 @@ describe('@sonora/db migrations', () => {
       '021_album_quality_index.sql',
       '022_album_matching.sql',
       '023_one_row_per_play.sql',
+      '024_spoken_word.sql',
     ]);
 
     const userTables = db
@@ -87,6 +89,10 @@ describe('@sonora/db migrations', () => {
       'albums',
       'api_keys',
       'artists',
+      'audiobook_parts',
+      'audiobook_progress',
+      'audiobook_shelf',
+      'audiobooks',
       'audit_log',
       'collection_items',
       'collections',
@@ -103,6 +109,10 @@ describe('@sonora/db migrations', () => {
       'play_history_repeats',
       'playlist_tracks',
       'playlists',
+      'podcast_episodes',
+      'podcast_progress',
+      'podcast_subscriptions',
+      'podcasts',
       'roles',
       'scan_runs',
       'scrobble_queue',

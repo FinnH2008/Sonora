@@ -26,6 +26,7 @@ services:
       # Nur zur Anzeige in der App; eingebunden wird der Ordner unten bei „volumes“.
       MUSIC_HOST_PATH: ${MUSIC_HOST_PATH:-}
       EXTRA_MEDIA_ROOTS: ${EXTRA_MEDIA_ROOTS:-}
+      AUDIOBOOKS_ROOT: /audiobooks
       AUTO_CREATE_DEFAULT_LIBRARY: ${AUTO_CREATE_DEFAULT_LIBRARY:-true}
       FS_WATCHER_ENABLED: ${FS_WATCHER_ENABLED:-true}
       FS_WATCHER_DEBOUNCE_MS: ${FS_WATCHER_DEBOUNCE_MS:-4000}
@@ -68,9 +69,10 @@ services:
       # „Environment variables“, sonst in der Datei .env. Format: vollständiger Pfad auf dem Server,
       # z. B. /mnt/media/Musik, /volume1/music (Synology), /mnt/user/musik (Unraid) oder D:/Musik (Windows).
       - '${MUSIC_HOST_PATH:-./music}:/music:ro'
+      # Deine Hörbücher, getrennt von der Musik: AUDIOBOOKS_HOST_PATH genauso setzen. Wer keine hat, lässt es weg.
+      - '${AUDIOBOOKS_HOST_PATH:-./audiobooks}:/audiobooks:ro'
       # Optionale zusätzliche Volumes / NAS-Ordner (werden unter /media und /mnt automatisch erkannt):
       # - /pfad/zu/flac:/media/flac:ro
-      # - /mnt/hoerbuecher:/mnt/hoerbuecher:ro
       - sonora_data:/data
     healthcheck:
       test:

@@ -8,6 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Unterbau für Podcasts und Hörbücher (`@sonora/{core,db,scanner,server}`)**: Eigene Tabellen und Endpunkte unter `/api/v1/spoken/*`, getrennt von der Musik.
+  - Podcasts: Suche im offenen Verzeichnis von Apple, Abos, neue Folgen kommen stündlich von selbst. Der Ton läuft mit Vorspulen durch Sonora hindurch und wird nicht gespeichert.
+  - Hörbücher: aus einem eigenen Ordner (`AUDIOBOOKS_HOST_PATH`, `AUDIOBOOKS_ROOT`), mit Kapiteln, Sprecher und Cover. CD-Ordner gehören zusammen. Der Ordner darf auch mitten in der Musik liegen, dort taucht er dann nicht mehr auf.
+  - Freie Hörbücher von LibriVox lassen sich suchen und ins Regal stellen.
+  - Die Stelle in jedem Buch und jeder Folge merkt sich Sonora je Konto, auch wenn ein Buch umzieht oder eine Weile fehlt.
+
 ## [1.8.0] - 2026-12-25
 
 ### Added

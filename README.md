@@ -172,6 +172,8 @@ Der Pfad ist immer der vollständige Pfad auf dem Server:
 
 Eine Netzwerkfreigabe (`\\nas\musik`) bindest du zuerst auf dem Server ein. Ohne `MUSIC_HOST_PATH` nimmt Sonora den Ordner `./music`. Ändern kannst du ihn jederzeit: Die App zeigt dir bei der Einrichtung und unter `Verwaltung → Musik`, was eingetragen ist, ob der Pfad stimmt und was du kopieren musst.
 
+**Hörbücher** kommen in einen eigenen Ordner, den du genauso unter `AUDIOBOOKS_HOST_PATH` einträgst: ein Ordner je Buch, oder eine einzelne `.m4b`. CD-Ordner darin gehören zusammen, Titel, Sprecher, Kapitel und Cover kommen aus den Dateien. Podcasts und die freien Bücher von LibriVox brauchen keinen Ordner.
+
 - **Aktualisieren:** `docker compose pull && docker compose up -d`. Beim nächsten Öffnen zeigt die App, was neu ist.
 - **Feste Version:** Ab 1.8.0 bleibt jede Version unter ihrer Nummer verfügbar. Mit `SONORA_VERSION=1.8.0` (in der `.env` oder in Portainer unter „Environment variables“) bleibt Sonora dort, ohne die Variable kommt immer das Neueste.
 - **Zurück nach einem Update:** `SONORA_VERSION` auf die alte Nummer setzen, den Stack neu ausrollen und unter „Verwaltung“ → „Sicherung“ die Kassette „Vor einem Update“ zurückspielen.
@@ -250,16 +252,17 @@ pnpm dev        # Entwicklung mit tsx
 
 ### Docker-Volumes
 
-| Pfad im Container       | Host-Bind / Volume                      | Variable              | Beschreibung                                                                 |
-| :---------------------- | :-------------------------------------- | :-------------------- | :--------------------------------------------------------------------------- |
-| `/music`                | `${MUSIC_HOST_PATH:-./music}:/music:ro` | `MEDIA_ROOT`          | Schreibgeschütztes Hauptverzeichnis deiner Musiksammlung.                    |
-| `/media`, `/mnt`        | Optionale weitere Mounts (`:ro`)        | `EXTRA_MEDIA_ROOTS`   | Zusätzliche lokale/NAS-Mountpoints werden automatisch erkannt.               |
-| `/data/sonora.db`       | `sonora_data:/data`                     | `DATABASE_PATH`       | SQLite-Datenbank im `WAL`-Modus inkl. FTS5-Index.                            |
-| `/data/backups`         | `sonora_data:/data`                     | `BACKUP_DIR`          | Sicherungen der Datenbank, jede Nacht und vor jedem Update.                  |
-| `/data/tls`             | `sonora_data:/data`                     | `LAN_HTTPS_PORT`      | Eigenes Zertifikat samt privatem Schlüssel fürs Heimnetz.                    |
-| `/data/covers`          | `sonora_data:/data`                     | `COVER_CACHE_DIR`     | Extrahierte Original-Cover sowie `256px`/`512px`-Thumbnails.                 |
-| `/data/transcode-cache` | `sonora_data:/data`                     | `TRANSCODE_CACHE_DIR` | Größenbegrenzter LRU-Cache für transkodierte Streams (`opus`, `mp3`, `aac`). |
-| `/data/render-cache`    | `sonora_data:/data`                     | `RENDER_CACHE_DIR`    | Größenbegrenzter LRU-Cache für serverseitig gerenderte Audio-Effekt-Presets. |
+| Pfad im Container       | Host-Bind / Volume                                     | Variable              | Beschreibung                                                                 |
+| :---------------------- | :----------------------------------------------------- | :-------------------- | :--------------------------------------------------------------------------- |
+| `/music`                | `${MUSIC_HOST_PATH:-./music}:/music:ro`                | `MEDIA_ROOT`          | Schreibgeschütztes Hauptverzeichnis deiner Musiksammlung.                    |
+| `/media`, `/mnt`        | Optionale weitere Mounts (`:ro`)                       | `EXTRA_MEDIA_ROOTS`   | Zusätzliche lokale/NAS-Mountpoints werden automatisch erkannt.               |
+| `/audiobooks`           | `${AUDIOBOOKS_HOST_PATH:-./audiobooks}:/audiobooks:ro` | `AUDIOBOOKS_ROOT`     | Deine Hörbücher, getrennt von der Musik.                                     |
+| `/data/sonora.db`       | `sonora_data:/data`                                    | `DATABASE_PATH`       | SQLite-Datenbank im `WAL`-Modus inkl. FTS5-Index.                            |
+| `/data/backups`         | `sonora_data:/data`                                    | `BACKUP_DIR`          | Sicherungen der Datenbank, jede Nacht und vor jedem Update.                  |
+| `/data/tls`             | `sonora_data:/data`                                    | `LAN_HTTPS_PORT`      | Eigenes Zertifikat samt privatem Schlüssel fürs Heimnetz.                    |
+| `/data/covers`          | `sonora_data:/data`                                    | `COVER_CACHE_DIR`     | Extrahierte Original-Cover sowie `256px`/`512px`-Thumbnails.                 |
+| `/data/transcode-cache` | `sonora_data:/data`                                    | `TRANSCODE_CACHE_DIR` | Größenbegrenzter LRU-Cache für transkodierte Streams (`opus`, `mp3`, `aac`). |
+| `/data/render-cache`    | `sonora_data:/data`                                    | `RENDER_CACHE_DIR`    | Größenbegrenzter LRU-Cache für serverseitig gerenderte Audio-Effekt-Presets. |
 
 <details>
 <summary><strong>🔧 Alle Umgebungsvariablen (<code>.env</code>) anzeigen (validiert via <code>EnvConfigSchema</code>)</strong></summary>
@@ -286,6 +289,8 @@ Alle Variablen werden beim Start strikt durch `EnvConfigSchema` in `@sonora/core
 | `FS_WATCHER_ENABLED`          | `"true"`                         | Aktiviert den nativen `fs.watch`-Live-Watcher (`LibrarySyncService`) für inkrementelle Auto-Scans.                                                                                                       |
 | `FS_WATCHER_DEBOUNCE_MS`      | `4000`                           | Debounce-Verzögerung des Watchers vor Auslösen des Auto-Scans in Millisekunden (`500–300000`).                                                                                                           |
 | `MUSIC_HOST_PATH`             | `"./music"`                      | Dein Musikordner: Host-Pfad für `docker-compose.yml`, der nach `/music:ro` gemountet wird.                                                                                                               |
+| `AUDIOBOOKS_HOST_PATH`        | `"./audiobooks"`                 | Dein Hörbuch-Ordner: Host-Pfad für `docker-compose.yml`, der nach `/audiobooks:ro` gemountet wird.                                                                                                       |
+| `AUDIOBOOKS_ROOT`             | `"/audiobooks"`                  | Ordner, in dem Sonora Hörbücher sucht. In der App lässt sich auch ein anderer wählen, zum Beispiel einer mitten in der Musik.                                                                            |
 | `BACKUP_DIR`                  | `""`                             | Ordner für Sicherungen; leer = `backups` neben der Datenbank (in Docker: `/data/backups`). Am sichersten ist ein Ordner auf einem anderen Datenträger.                                                   |
 | `BACKUP_KEEP`                 | `7`                              | So viele Nächte bleiben gesichert (`0–365`, `0` = keine nächtliche Sicherung).                                                                                                                           |
 | `LOG_LEVEL`                   | `"info"`                         | Pino Log-Level: `fatal`, `error`, `warn`, `info`, `debug`, `trace` oder `silent`.                                                                                                                        |

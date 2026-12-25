@@ -15,6 +15,7 @@ In a standard Docker Compose deployment, Sonora stores all persistent state in a
 | `/data/covers/`                      | `COVER_CACHE_DIR`                 | Extracted album/track cover art and `256px`/`512px` JPEG thumbnails                                           | **Recommended** (regenerated on rescan)   |
 | `/data/transcode-cache/`             | `TRANSCODE_CACHE_DIR`             | LRU cache of transcoded `.opus`/`.mp3`/`.m4a` streams                                                         | **Ephemeral** (safe to omit from backups) |
 | `/data/render-cache/`                | `RENDER_CACHE_DIR`                | LRU cache of server-side DSP effect preset renders                                                            | **Ephemeral** (safe to omit from backups) |
+| `/audiobooks/`                       | `AUDIOBOOKS_ROOT`                 | Audiobooks mounted `:ro`, one folder per book; read at start, when someone opens the shelf, and on demand     | **Critical** (managed on host NAS/disk)   |
 | `/music/` (+ `/media/`, `/mnt/`)     | `MEDIA_ROOT`, `EXTRA_MEDIA_ROOTS` | Master audio files mounted `:ro` (auto-discovered by onboarding & `LibrarySyncService`, watched for changes)  | **Critical** (managed on host NAS/disk)   |
 
 ---

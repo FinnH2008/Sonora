@@ -5797,6 +5797,753 @@
         }
       }
     },
+    "/api/v1/spoken/home": {
+      "get": {
+        "operationId": "spokenHome",
+        "summary": "Begun books and episodes, new episodes, followed podcasts, the bookshelf, and the audiobook folder",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Everything the start page of the spoken room needs"
+          }
+        }
+      }
+    },
+    "/api/v1/spoken/refresh": {
+      "post": {
+        "operationId": "spokenRefresh",
+        "summary": "Read the audiobook folder and all due podcast feeds again in the background",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Started"
+          }
+        }
+      }
+    },
+    "/api/v1/spoken/progress": {
+      "put": {
+        "operationId": "spokenSaveProgress",
+        "summary": "Remember where this account stopped in a book or episode",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["kind", "id", "positionSec"],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": ["book", "episode"]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "positionSec": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "isFinished": {
+                    "type": "boolean",
+                    "default": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Saved"
+          },
+          "404": {
+            "description": "Not known"
+          }
+        }
+      }
+    },
+    "/api/v1/spoken/art": {
+      "get": {
+        "operationId": "spokenArt",
+        "summary": "Relay a picture of a search result from Apple's podcast directory or the Internet Archive",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "url",
+            "in": "query",
+            "description": "Address of the picture",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture"
+          },
+          "400": {
+            "description": "Any other place"
+          },
+          "502": {
+            "description": "The provider did not answer properly"
+          }
+        }
+      }
+    },
+    "/api/v1/spoken/podcasts/search": {
+      "get": {
+        "operationId": "searchPodcasts",
+        "summary": "Search Apple's podcast directory; without words, what is popular in Germany",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Words",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Podcasts with `directoryId` and, if known, `feedUrl`"
+          },
+          "502": {
+            "description": "The provider did not answer properly"
+          }
+        }
+      }
+    },
+    "/api/v1/spoken/podcasts": {
+      "post": {
+        "operationId": "openPodcast",
+        "summary": "Read a podcast by feed address or directory entry; does not follow it yet",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "One of both is needed.",
+                "properties": {
+                  "feedUrl": {
+                    "type": "string"
+                  },
+                  "directoryId": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The podcast"
+          },
+          "404": {
+            "description": "Not known"
+          },
+          "502": {
+            "description": "The provider did not answer properly"
+          }
+        }
+      }
+    },
+    "/api/v1/spoken/podcasts/{id}": {
+      "get": {
+        "operationId": "getPodcast",
+        "summary": "A podcast with a page of its episodes, newest first",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Episodes per page",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Episodes to skip",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Podcast, episodes, and their number"
+          },
+          "404": {
+            "description": "Not known"
+          }
+        }
+      }
+    },
+    "/api/v1/spoken/podcasts/{id}/subscription": {
+      "put": {
+        "operationId": "followPodcast",
+        "summary": "Follow a podcast",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The podcast"
+          },
+          "404": {
+            "description": "Not known"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "unfollowPodcast",
+        "summary": "Stop following a podcast",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The podcast"
+          },
+          "404": {
+            "description": "Not known"
+          }
+        }
+      }
+    },
+    "/api/v1/spoken/podcasts/{id}/cover": {
+      "get": {
+        "operationId": "getPodcastCover",
+        "summary": "Cover of a podcast",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "Edge length of the picture",
+            "schema": {
+              "type": "string",
+              "enum": ["128", "256", "512", "original"],
+              "default": "512"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture"
+          },
+          "404": {
+            "description": "Not known"
+          }
+        }
+      }
+    },
+    "/api/v1/spoken/episodes/{id}": {
+      "get": {
+        "operationId": "getPodcastEpisode",
+        "summary": "A single episode",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The episode"
+          },
+          "404": {
+            "description": "Not known"
+          }
+        }
+      }
+    },
+    "/api/v1/spoken/episodes/{id}/audio": {
+      "get": {
+        "operationId": "streamPodcastEpisode",
+        "summary": "Relay the sound of an episode from its provider, seekable and without storing it",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The whole file"
+          },
+          "206": {
+            "description": "Partial content byte range"
+          },
+          "404": {
+            "description": "Not known"
+          },
+          "416": {
+            "description": "Range outside the file"
+          },
+          "429": {
+            "description": "Too many relayed streams at once"
+          },
+          "502": {
+            "description": "The provider did not answer properly"
+          }
+        }
+      }
+    },
+    "/api/v1/spoken/books/search": {
+      "get": {
+        "operationId": "searchFreeAudiobooks",
+        "summary": "Search free audiobooks by LibriVox at the Internet Archive; without words, the most popular ones",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Words from title or author",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "description": "Language of the reading",
+            "schema": {
+              "type": "string",
+              "enum": ["de", "en"],
+              "default": "de"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Books with their `identifier`"
+          },
+          "502": {
+            "description": "The provider did not answer properly"
+          }
+        }
+      }
+    },
+    "/api/v1/spoken/books": {
+      "post": {
+        "operationId": "openFreeAudiobook",
+        "summary": "Read a LibriVox book with its chapters; does not put it on the shelf yet",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["identifier"],
+                "properties": {
+                  "identifier": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The book"
+          },
+          "404": {
+            "description": "Not known"
+          },
+          "502": {
+            "description": "The provider did not answer properly"
+          }
+        }
+      }
+    },
+    "/api/v1/spoken/books/{id}": {
+      "get": {
+        "operationId": "getAudiobook",
+        "summary": "A book with its files (`parts`) and chapters, both counted from the start of the book",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The book"
+          },
+          "404": {
+            "description": "Not known"
+          }
+        }
+      }
+    },
+    "/api/v1/spoken/books/{id}/shelf": {
+      "put": {
+        "operationId": "shelveAudiobook",
+        "summary": "Put a LibriVox book on the own shelf",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The book"
+          },
+          "404": {
+            "description": "Not known"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "unshelveAudiobook",
+        "summary": "Take a LibriVox book from the own shelf",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The book"
+          },
+          "404": {
+            "description": "Not known"
+          }
+        }
+      }
+    },
+    "/api/v1/spoken/books/{id}/cover": {
+      "get": {
+        "operationId": "getAudiobookCover",
+        "summary": "Cover of a book",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "Edge length of the picture",
+            "schema": {
+              "type": "string",
+              "enum": ["128", "256", "512", "original"],
+              "default": "512"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture"
+          },
+          "404": {
+            "description": "Not known"
+          }
+        }
+      }
+    },
+    "/api/v1/spoken/books/{id}/parts/{index}/audio": {
+      "get": {
+        "operationId": "streamAudiobookPart",
+        "summary": "One file of a book, seekable",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "index",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The whole file"
+          },
+          "206": {
+            "description": "Partial content byte range"
+          },
+          "404": {
+            "description": "Not known"
+          },
+          "416": {
+            "description": "Range outside the file"
+          },
+          "429": {
+            "description": "Too many relayed streams at once"
+          },
+          "502": {
+            "description": "The provider did not answer properly"
+          }
+        }
+      }
+    },
+    "/api/v1/spoken/folder": {
+      "put": {
+        "operationId": "setAudiobookFolder",
+        "summary": "Pick the audiobook folder; inside a music library it is left out of the music (admin only)",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["path"],
+                "properties": {
+                  "path": {
+                    "type": ["string", "null"],
+                    "description": "`null` returns to `AUDIOBOOKS_ROOT`"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The folder in use"
+          },
+          "400": {
+            "description": "Not readable, or it holds a music library"
+          },
+          "403": {
+            "description": "Not an admin, or a system folder"
+          }
+        }
+      }
+    },
     "/api/auth/password": {
       "post": {
         "operationId": "changeOwnPassword",

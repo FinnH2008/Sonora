@@ -392,3 +392,14 @@ erDiagram
 2. **Soft Deletion & Move Resilience**: Storing `deleted_at` and `(file_size_bytes, file_hash_sha256)` on `tracks` ensures renaming a folder or remounting a volume never wipes out user playlists, starred tracks, or play history.
 3. **Query Planner Statistics**: The server runs `ANALYZE` at startup and after scans that changed something (`refreshQueryStatistics`). Without row counts SQLite picks slow plans on servers with a single large library.
 4. **Forward-Only Migrations**: All schema changes are applied sequentially via numbered `.sql` files in `packages/db/migrations/` inside atomic SQLite transactions with `PRAGMA foreign_keys = ON`.
+
+---
+
+## Podcasts & Audiobooks (`024_spoken_word.sql`)
+
+Spoken audio has its own tables and never touches `tracks`, `albums`, or `artists`.
+
+- `podcasts` (one row per feed, with `etag`/`last_modified` for conditional requests) → `podcast_episodes` (unique by `podcast_id` + `guid`, chapters as JSON). `podcast_subscriptions` says who follows what. Podcasts nobody follows or has begun are removed after a week.
+- `audiobooks` (`source` = `folder` or `librivox`) → `audiobook_parts` (one row per file with its duration). Chapters are JSON with their start counted from the beginning of the whole book. `signature` lets the scanner skip unchanged folders; `is_available = 0` hides a book whose files are gone without losing anyone's place, and a moved folder is recognized by title, author, and length.
+- `audiobook_shelf` holds the LibriVox books of each account; books from the folder are on every shelf.
+- `audiobook_progress` and `podcast_progress` hold one position per account and item. The last device to report wins.

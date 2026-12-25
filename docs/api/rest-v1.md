@@ -159,6 +159,24 @@ Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/
 - `GET /api/stream/:trackId?format=raw|flac|hires|opus|mp3|aac&maxBitrate=<32..9216>&download=1`: Streams or transcodes an active track with HTTP `206 Partial Content` byte-range support, ReplayGain headers (`X-ReplayGain-*`), on-demand priority Phase-2 enrichment (`prioritizeTrack`), and optional original/derived file download (`?download=1` -> `Content-Disposition: attachment`).
 - `GET /api/v1/cover/:id?size=128|256|512|original`: Resolves `:id` as an album ID, track ID, or artist ID, verifies path containment inside `COVER_CACHE_DIR` via `fs.realpathSync`, and streams the cached cover art image with `ETag` and `304 Not Modified` support.
 
+### Podcasts & Audiobooks (`/api/v1/spoken/*`)
+
+Kept apart from the music catalog. Followed podcasts, LibriVox books on the shelf, and all positions belong to one account; books from the audiobook folder are there for everyone, whatever libraries an account may see.
+
+- `GET /api/v1/spoken/home`: Begun books and episodes, new episodes, followed podcasts, the bookshelf, and the audiobook folder. Also looks for new books if the last look was more than two minutes ago.
+- `PUT /api/v1/spoken/progress`: `{ kind: 'book' | 'episode', id, positionSec, isFinished }`. For books the position counts from the start of the whole book.
+- `POST /api/v1/spoken/refresh`: Reads the folder and all due feeds again in the background (`202`).
+- `GET /api/v1/spoken/podcasts/search?q=`: Searches Apple's open podcast directory; without `q`, what is popular in Germany.
+- `POST /api/v1/spoken/podcasts`: Reads a podcast by `feedUrl` or `directoryId`. `PUT` and `DELETE /api/v1/spoken/podcasts/:id/subscription` follow and unfollow it. Followed feeds are read about once an hour.
+- `GET /api/v1/spoken/podcasts/:id?limit&offset`, `GET /api/v1/spoken/podcasts/:id/cover`, `GET /api/v1/spoken/episodes/:id`
+- `GET /api/v1/spoken/episodes/:id/audio`: Relays the sound from its provider with `Range` support. Nothing is stored.
+- `GET /api/v1/spoken/books/search?q=&language=de|en`: Searches the free audiobooks by LibriVox at the Internet Archive.
+- `POST /api/v1/spoken/books`: Reads a LibriVox book by `identifier`. `PUT` and `DELETE /api/v1/spoken/books/:id/shelf` put it on the own shelf and take it down.
+- `GET /api/v1/spoken/books/:id`, `GET /api/v1/spoken/books/:id/cover`
+- `GET /api/v1/spoken/books/:id/parts/:index/audio`: One file of a book with `Range` support.
+- `GET /api/v1/spoken/art?url=`: Pictures of search results, only from `mzstatic.com` and `archive.org`.
+- `PUT /api/v1/spoken/folder` (admin only): `{ path }` picks the audiobook folder, `null` returns to `AUDIOBOOKS_ROOT`.
+
 ### Admin Control (`requireAdmin`) & Per-User Library Permissions
 
 Catalog, search, folder, codec, discovery hub, radio, mix, smart playlist, HTTP audio stream/render, cover art (`/api/v1/cover/:id`), and OpenSubsonic (`/rest/*`) endpoints enforce each user's configured library permissions (`libraryAccessMode: 'all' | 'restricted'`), returning `403 Forbidden` (or OpenSubsonic error `50`) for entities belonging exclusively to unassigned libraries.
