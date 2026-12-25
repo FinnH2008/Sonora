@@ -69,9 +69,10 @@ describe('Playlists für Feste', () => {
     expect(titles('karneval')).toEqual(['Lied']);
     // Weder Bandname noch Albumname machen ein Lied schaurig.
     expect(titles('halloween')).toEqual([]);
-    expect(repos.occasions.list(scope)[0]).toMatchObject({
+    expect(repos.occasions.list({})[0]).toMatchObject({
       id: 'weihnachten',
       trackCount: 3,
+      matchCount: 3,
     });
   });
 
@@ -117,13 +118,98 @@ describe('Playlists für Feste', () => {
     ).toEqual([]);
   });
 
+  function addSounds(
+    ids: readonly string[],
+    sound: { energy: number; acousticness?: number; danceability?: number },
+  ) {
+    for (const trackId of ids) {
+      repos.audioFeatures.upsertFeatures({
+        trackId,
+        fileHashSha256: trackId,
+        status: 'completed',
+        embedding: [0.6, 0.8],
+        ...sound,
+      });
+    }
+  }
+
+  it('reicht für einen Abend und bringt beim Neumischen andere Musik', () => {
+    const christmas = Array.from(
+      { length: 40 },
+      (_, index): [string, string, string] => [
+        `Christmas ${String(index)}`,
+        `Sänger ${String(index % 9)}`,
+        'Hits',
+      ],
+    );
+    const others = Array.from(
+      { length: 400 },
+      (_, index): [string, string, string] => [
+        `Lied ${String(index)}`,
+        `Band ${String(index % 50)}`,
+        `Album ${String(index % 50)}`,
+      ],
+    );
+    const tracks = addTracks([...christmas, ...others]);
+    const ids = tracks.map((track) => track.id);
+    addSounds(ids.slice(40, 340), { energy: 0.3, acousticness: 0.8 });
+    addSounds(ids.slice(340), { energy: 0.9, acousticness: 0.1 });
+    const wild = new Set(ids.slice(340));
+
+    const open = (mix: number, onlyMatches = false) => {
+      const detail = repos.occasions.get('weihnachten', {
+        ...scope,
+        mix,
+        onlyMatches,
+      });
+      expect(detail?.occasion.matchCount).toBe(40);
+      return detail?.tracks ?? [];
+    };
+    const first = open(0);
+    expect(first).toHaveLength(120);
+    expect(first.some((track) => wild.has(track.id))).toBe(false);
+    expect(repos.occasions.list({})[0]).toMatchObject({ trackCount: 120 });
+    // Nach jedem dritten Titel ist wieder Weihnachten.
+    const isChristmas = first.map(({ title }) => title.startsWith('Christmas'));
+    for (let start = 0; start < 120; start += 6) {
+      expect(isChristmas.slice(start, start + 6)).toContain(true);
+    }
+
+    const filling = (list: typeof first) =>
+      list.filter(({ title }) => title.startsWith('Lied')).map(({ id }) => id);
+    const heard = new Set(filling(first));
+    const second = open(1);
+    expect(second.map(({ id }) => id)).toEqual(open(1).map(({ id }) => id));
+    expect(filling(second)).toHaveLength(80);
+    expect(filling(second).filter((id) => heard.has(id))).toEqual([]);
+
+    const pure = open(0, true);
+    expect(pure).toHaveLength(40);
+    expect(filling(pure)).toEqual([]);
+  });
+
+  it('nimmt jedes Lied nur einmal und nichts Gesprochenes', () => {
+    addTracks([
+      ['Last Christmas', 'Wham', 'Hits'],
+      ['Last Christmas (Pudding Mix)', 'Wham', 'Mehr Hits'],
+      ['Last Christmas - Remastered 2019', 'Wham', 'Noch mehr Hits'],
+      ['Last Christmas', 'Coverband', 'Hits'],
+      ['Weihnachten bei Oma, Kapitel 1', 'Erzähler', 'Geschichten'],
+    ]);
+    db.prepare(
+      "UPDATE tracks_fts SET genre_names = 'Hörspiel' WHERE title LIKE '%Kapitel%'",
+    ).run();
+    const found = repos.occasions.get('weihnachten', scope)?.tracks ?? [];
+    expect(found).toHaveLength(2);
+    expect(repos.occasions.list({})[0]?.trackCount).toBe(2);
+  });
+
   it('sucht mit und ohne Verbindung nach derselben Regel', () => {
     const samples = OCCASIONS.flatMap((occasion) =>
       occasion.words.map((word) => `Lied ${word} hier`),
     );
     addTracks(samples.map((title) => [title, 'Band', 'Solo']));
     for (const occasion of OCCASIONS) {
-      if (occasion.isParty) continue;
       const expected = samples.filter((title) =>
         fitsOccasion(occasion, {
           title,
@@ -132,7 +218,9 @@ describe('Playlists für Feste', () => {
           genres: [],
         }),
       );
-      const found = repos.occasions.get(occasion.id, scope)?.tracks ?? [];
+      const found =
+        repos.occasions.get(occasion.id, { ...scope, onlyMatches: true })
+          ?.tracks ?? [];
       expect(found.map((track) => track.title).sort()).toEqual(expected.sort());
     }
   });

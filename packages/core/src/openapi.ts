@@ -1180,7 +1180,7 @@ export function buildOpenApiV1Spec(
         get: {
           operationId: 'getOccasion',
           summary:
-            'Get the tracks for a festive day; the order changes once a day',
+            'Get up to 120 tracks for a festive day: everything about it plus music that sounds right. The selection changes once a day and with every mix number',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
           parameters: [
             {
@@ -1190,6 +1190,16 @@ export function buildOpenApiV1Spec(
               schema: { type: 'string' },
             },
             { name: 'libraryId', in: 'query', schema: { type: 'string' } },
+            {
+              name: 'mix',
+              in: 'query',
+              schema: { type: 'integer', minimum: 0, maximum: 9999 },
+            },
+            {
+              name: 'only',
+              in: 'query',
+              schema: { type: 'string', enum: ['matches'] },
+            },
           ],
           responses: {
             '200': { description: 'Occasion with its tracks' },

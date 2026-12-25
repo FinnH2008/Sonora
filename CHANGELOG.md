@@ -61,6 +61,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Fest-Playlists reichen für einen Abend (`@sonora/{core,db,server,web}`)**: Bis zu 120 Titel, und auf Knopfdruck neu gemischt.
+  - Drin ist alles, was vom Fest handelt; die Wortlisten kennen jetzt deutlich mehr Lieder. Dazu kommt Musik, die passend klingt: Gemütliches zu Weihnachten, Tanzbares zu Silvester, Geburtstag und Karneval, Zärtliches zum Valentinstag, Düsteres zu Halloween.
+  - „Neu mischen“ bringt zuerst die Titel, die in den letzten Mischungen fehlten. Das Cover wird dabei durchgeschüttelt wie eine Schneekugel.
+  - Wer nur Weihnachtslieder will, wählt „Nur Weihnachtslieder“. Die Seite sagt, woraus die Mischung besteht und bis wann sie läuft.
+  - Dasselbe Lied kommt nur einmal vor, auch wenn es auf mehreren Samplern liegt. Künstler sind über den Abend verteilt, Hörspiele bleiben draußen.
+  - `GET /api/v1/occasions/{id}` kennt dafür `mix` und `only=matches`, die Antwort nennt `matchCount`.
 - **KI-Playlists mit Gemma 4 E2B (`@sonora/{core,db,server,web}`)**: Das neue Standardmodell von Google versteht Wünsche deutlich besser als das bisherige und läuft ohne Grafikkarte.
   - Ein Wunsch dauert auf vier CPU-Kernen etwa 11 bis 18 Sekunden. Sonora fragt nur noch das Nötige: passende Genres, Stimmung und was sonst im Wunsch steht. Künstlernamen und Lieblingslieder erkennt es selbst.
   - „Aber keine Klassik“ wird verstanden: Ausgeschlossene Genres kommen nicht vor.

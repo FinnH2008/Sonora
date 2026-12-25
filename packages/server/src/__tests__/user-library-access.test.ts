@@ -453,6 +453,14 @@ describe('@sonora/server per-user library access control', () => {
         expect(res.json().tracks).toHaveLength(count);
       }
       expect((await occasionOf(adminCookie, 'ostern')).statusCode).toBe(404);
+      const nextMix = await occasionOf(
+        adminCookie,
+        'weihnachten?mix=2&only=matches',
+      );
+      expect(nextMix.json().occasion).toMatchObject({ matchCount: 2 });
+      expect(
+        (await occasionOf(adminCookie, 'weihnachten?mix=-1')).statusCode,
+      ).toBe(400);
       const occasionsRes = await app.inject({
         method: 'GET',
         url: '/api/v1/occasions',
