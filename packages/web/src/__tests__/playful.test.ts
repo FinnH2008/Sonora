@@ -8,11 +8,6 @@ import { DEFAULT_UI_PREFS, parseUiPrefs } from '../prefs.js';
 import { tempoPulse } from '../studio/audio-pulse.js';
 import { recordIconUrl, tabTitle } from '../studio/live-tab.js';
 import {
-  PULL_DROP_PX,
-  pullArmDeg,
-  pullDistance,
-} from '../studio/needle-pull-model.js';
-import {
   burst,
   createFlakes,
   moveFlake,
@@ -94,19 +89,11 @@ describe('Auslaufrille', () => {
   });
 });
 
-describe('Nadel ziehen', () => {
-  it('wird zäher und setzt erst nach genug Weg auf', () => {
-    expect(pullDistance(-20)).toBe(0);
-    expect(pullDistance(60)).toBeLessThan(PULL_DROP_PX);
-    expect(pullDistance(170)).toBeGreaterThan(PULL_DROP_PX - 1);
-    expect(pullArmDeg(0)).toBe(-34);
-    expect(pullArmDeg(PULL_DROP_PX)).toBeCloseTo(0);
-  });
-
-  it('ist ohne eigene Wahl aus, der Rest an', () => {
+describe('Spielereien', () => {
+  it('sind ohne eigene Wahl alle an', () => {
     expect(parseUiPrefs({})).toEqual(DEFAULT_UI_PREFS);
-    expect(DEFAULT_UI_PREFS.needlePull).toBe(false);
-    expect(parseUiPrefs({ needlePull: true }).needlePull).toBe(true);
+    expect(DEFAULT_UI_PREFS.pullToRefresh).toBe(true);
+    expect(parseUiPrefs({ pullToRefresh: false }).pullToRefresh).toBe(false);
     expect(parseUiPrefs({ coverDepth: 'nein' }).coverDepth).toBe(true);
   });
 });
