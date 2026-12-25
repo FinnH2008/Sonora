@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.7.2] - 2026-12-25
+
 ### Fixed
 
 - **Hörverlauf zählt richtig (`@sonora/{db,web}`)**: Ein ganz gehörter Titel landete doppelt im Verlauf, und jedes Öffnen der App trug den pausierten Titel noch einmal ein. „Zuletzt“, Statistik und Rückblick zeigten dadurch zu viel.
