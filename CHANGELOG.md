@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **App bleibt von selbst aktuell (`@sonora/web`)**: Beim Zurückkommen fragt sie den Server nach einer neuen Fassung und lädt sich neu, sobald sie wieder im Hintergrund liegt. Das klappt auch im Heimnetz ohne HTTPS und wartet, solange Musik läuft, ein Fenster offen ist oder jemand etwas eingetippt hat.
+
 - **Startanimation (`@sonora/web`)**: Beim Öffnen liegt sofort eine Schallplatte da, deren fünf Rillen mit dem echten Ladefortschritt aufleuchten. Ist die Mediathek da, öffnet sich das Label wie eine Blende, und man fliegt durch die Platte in die App; Kopfleiste und Dock gleiten dazu.
   - Neuladen im selben Fenster geht schneller, und spätestens nach 4 Sekunden ist die App zu sehen (ohne Antwort des Servers nach 12).
   - Die Platte liegt von Anfang an in der gewählten Helligkeit da; vorher blitzte die helle Ansicht beim Laden kurz dunkel auf.
