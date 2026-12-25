@@ -67,6 +67,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Klang wird neu gemessen (`@sonora/{scanner,db}`)**: Akustisch, Energie, Tanzbarkeit und Stimmung stammen jetzt aus einem kleinen Modell, geeicht an rund 7.900 frei lizenzierten Titeln. Bisher galt Metal als fast so akustisch wie Folk. Gemessen wird um die Mitte des Titels statt am Anfang, und die Wellenform zeigt den ganzen Titel. Nach dem Update misst Sonora die Mediathek einmal im Hintergrund nach; bis dahin richten sich KI-Playlists nach Genre und Künstler. Details: `docs/architecture/sound-model.md`.
 - **KI-Playlist: neue Bühne beim Erstellen (`@sonora/{core,server,web}`)**: Auf der Seite „Beschreiben“ hat die KI jetzt ein Gesicht, das magische Auge. Es antwortet beim Tippen, erkennt Künstler aus der Mediathek und liest danach den Wunsch Wort für Wort mit. Die Cover kreisen dabei als Ring um das Auge. Sobald der Name der Playlist feststeht, erscheint er zusammen mit den Titeln der engeren Wahl, noch bevor die Reihenfolge fertig ist. Zum Schluss fächern sich die Cover auf.
 - **Stand des KI-Wunsches (`@sonora/{core,server}`)**: `GET /api/v1/ai-playlists/status` liefert mit `wish`, was die KI gerade mit dem eigenen Wunsch macht (`waking`, `reading` oder `choosing`), dazu Name, Zahl der Titel und Cover der engeren Wahl.
 - **Fest-Playlists reichen für einen Abend (`@sonora/{core,db,server,web}`)**: Bis zu 120 Titel, und auf Knopfdruck neu gemischt.
