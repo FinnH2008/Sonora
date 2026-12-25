@@ -10,6 +10,7 @@ const BUILD_ASSETS = [/* __BUILD_ASSETS__ */];
 /** So lange darf der Server beim Öffnen brauchen, bevor die Kopie einspringt. */
 const NAVIGATION_TIMEOUT_MS = 350;
 const SHELL_ASSETS = [
+  '/start.js',
   '/fonts/inter-variable-latin.woff2',
   '/fonts/inter-tight-variable-latin.woff2',
   '/manifest.webmanifest',

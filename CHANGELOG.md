@@ -10,6 +10,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Startanimation (`@sonora/web`)**: Beim Öffnen liegt sofort eine Schallplatte da, deren fünf Rillen mit dem echten Ladefortschritt aufleuchten. Ist die Mediathek da, öffnet sich das Label wie eine Blende, und man fliegt durch die Platte in die App; Kopfleiste und Dock gleiten dazu.
+  - Neuladen im selben Fenster geht schneller, und spätestens nach 4 Sekunden ist die App zu sehen (ohne Antwort des Servers nach 12).
+  - Die Platte liegt von Anfang an in der gewählten Helligkeit da; vorher blitzte die helle Ansicht beim Laden kurz dunkel auf.
+  - Bei „Bewegung reduzieren“ blendet sie nur aus.
+
 - **Playlist-Ansicht mit Verlauf als Skyline (`@sonora/{core,db,server,web}`)**: Jede Playlist ab drei Titeln zeigt eine Skyline bei Nacht. Jeder Titel ist ein Haus, so breit wie seine Dauer und so hoch wie sein Tempo, wahlweise nach Energie oder Stimmung. Darunter stehen Uhrzeiten, ein Lichtpunkt wandert mit der Musik und pulst im Takt. Mit der Maus oder dem Finger lässt sich jeder Titel ansteuern und abspielen. Das gilt auch für automatische Playlists, Feste und die Ergebnisse von „Beschreiben“, „Mix“ und „Reise“.
 - **Einblicke in Playlists (`@sonora/web`)**: Künstler und Jahrzehnte filtern die Titelliste per Antippen, und die Skyline hebt die passenden Titel hervor. Der Quintenzirkel zeigt, wie viele Übergänge wie gemischt klingen. „Umsortieren“ ersetzt „Übergänge glätten“ im Menü und lässt sich zurücknehmen. In der Liste steht bei jedem Titel das Tempo.
 - **Erscheinungsjahre im Stapelabruf (`@sonora/{core,db,server}`)**: `POST /api/v1/tracks/features/batch` liefert zusätzlich `years`.
