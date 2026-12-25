@@ -85,10 +85,10 @@ describe('@sonora/web api client, design system & playback engine', () => {
   });
 
   it('formats tabular and accessible durations accurately', () => {
-    expect(formatDurationSeconds(0)).toBe('00:00');
-    expect(formatDurationSeconds(102)).toBe('01:42');
+    expect(formatDurationSeconds(0)).toBe('0:00');
+    expect(formatDurationSeconds(102)).toBe('1:42');
     expect(formatDurationSeconds(3725)).toBe('1:02:05');
-    expect(formatDurationSeconds(-5)).toBe('00:00');
+    expect(formatDurationSeconds(-5)).toBe('0:00');
 
     expect(formatDurationAccessible(0)).toBe('0 Sekunden');
     expect(formatDurationAccessible(45)).toBe('45 Sekunden');
@@ -215,7 +215,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
       await import('../App.js');
     expect(resolveStudioBreadcrumb('overview')).toEqual({
       category: 'Entdecken',
-      sectionLabel: 'Start',
+      sectionLabel: 'Jetzt hören',
       detailLabel: null,
     });
     expect(

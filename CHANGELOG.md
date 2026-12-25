@@ -13,7 +13,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Hörverlauf zählt richtig (`@sonora/{db,web}`)**: Ein ganz gehörter Titel landete doppelt im Verlauf, und jedes Öffnen der App trug den pausierten Titel noch einmal ein. „Zuletzt“, Statistik und Rückblick zeigten dadurch zu viel.
   - Einmal hören ist jetzt ein Eintrag. Gezählt wird, was wirklich lief: 30 Sekunden oder die halbe Länge. Vorspulen und Öffnen zählen nicht.
   - Vorhandene Doppel räumt der Server beim ersten Start beiseite (Tabelle `play_history_repeats`), gelöscht wird nichts.
+- **Sampler zeigen die richtigen Künstler (`@sonora/web`)**: In der Albumansicht stand unter jedem Titel der Künstler des Albums. Jetzt steht dort, wer den Titel singt, und nichts, wenn es derselbe ist.
 - **Adresse des Projekts (`@sonora/server`)**: Anfragen an LRCLIB, ListenBrainz und Radiosender sowie die Angaben für Fernseher nennen jetzt das richtige Repository.
+
+### Changed
+
+- **Schnee und Feuerwerk nur noch auf der Bühne (`@sonora/web`)**: Sie erscheinen auf „Jetzt hören“ und hinter dem Cover im Player, nicht mehr zwischen Listen, Texten und Einstellungen. Die Flocken sind weicher und schmelzen auf halber Höhe.
+- **Leerer Songtext (`@sonora/web`)**: Statt einer technischen Meldung laufen stumme Zeilen durchs Bild, dazu ein Knopf „Noch einmal suchen“.
+- **Aufgeräumt (`@sonora/web`)**: Überall dasselbe Zeichen für Zufall, Zeiten als 3:48 statt 03:48, „Jetzt hören“ heißt auch oben so, die Kachel „Nightcore“ ist nie mehr leer, und die Schalter unter „Geräte & Apps“ stehen in einer Linie.
 
 ## [1.7.1] - 2026-12-25
 
