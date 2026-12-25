@@ -788,7 +788,6 @@ describe('@sonora/web api client, design system & playback engine', () => {
 
   it('orders playlists harmonically via Camelot wheel, BPM & energy while appending unanalyzed tracks', async () => {
     const {
-      buildPlaylistFlowProfile,
       computeHarmonicTransitionCost,
       sortPlaylistEntriesHarmonically,
       toCamelotPosition,
@@ -868,16 +867,6 @@ describe('@sonora/web api client, design system & playback engine', () => {
       'e2', // unanalyzed preserved in original relative order
       'e6',
     ]);
-
-    const profile = buildPlaylistFlowProfile(
-      sorted.map((e) => e.trackId),
-      featuresMap,
-    );
-    expect(profile.analyzedCount).toBe(4);
-    expect(profile.minBpm).toBe(96);
-    expect(profile.maxBpm).toBe(128);
-    expect(profile.distinctKeys).toBe(4);
-    expect(profile.points).toHaveLength(6);
   });
 
   it('parses Party invite codes and ranks CommandPalette items accurately', async () => {

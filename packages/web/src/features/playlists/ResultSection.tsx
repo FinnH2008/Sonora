@@ -7,7 +7,7 @@ import { HeroPlayButton } from '../../studio/CatalogParts.js';
 import { PlayIcon } from '../../studio/icons.js';
 import { SPRING } from '../../studio/motion.js';
 import { describeTracks, type PlaylistUi } from './playlist-helpers.js';
-import { PlaylistTrackList } from './PlaylistParts.js';
+import { PlaylistExperience } from './course/PlaylistExperience.js';
 
 /** Fertige Auswahl: steigt auf, rollt in Sicht, lässt sich spielen und sichern. */
 export function ResultSection({
@@ -71,7 +71,7 @@ export function ResultSection({
             />
           </div>
           <div className="mt-6">
-            <PlaylistTrackList
+            <PlaylistExperience
               label={title}
               tracks={tracks}
               badges={badges}

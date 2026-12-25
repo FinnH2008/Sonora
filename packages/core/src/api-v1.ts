@@ -1345,6 +1345,8 @@ export type BatchTrackFeaturesRequest = z.infer<
 
 export const BatchTrackFeaturesResponseSchema = z.object({
   items: z.record(z.string(), TrackAudioFeaturesSchema.nullable()),
+  /** Erscheinungsjahr des Albums; Titel ohne Jahr fehlen. */
+  years: z.record(z.string(), z.number().int()).optional(),
 });
 export type BatchTrackFeaturesResponse = z.infer<
   typeof BatchTrackFeaturesResponseSchema

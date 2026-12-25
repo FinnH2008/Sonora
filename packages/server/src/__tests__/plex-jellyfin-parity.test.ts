@@ -559,6 +559,9 @@ describe('Plex & Jellyfin Feature Parity HTTP Integration Tests', () => {
       expect(
         Object.keys(batchFeaturesRes.json().items as Record<string, unknown>),
       ).toHaveLength(3);
+      expect(
+        Object.values(batchFeaturesRes.json().years as Record<string, number>),
+      ).toEqual([2024, 2024, 2024]);
 
       // 6. M3U8 Export & Import
       const createPlRes = await app.inject({

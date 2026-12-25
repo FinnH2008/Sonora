@@ -1678,7 +1678,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Map of trackId to audio features"
+            "description": "Audio features and release year by track ID"
           }
         }
       }

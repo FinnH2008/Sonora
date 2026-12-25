@@ -5,7 +5,6 @@ import {
   parseStudioHash,
   pushStudioHistoryEntry,
 } from '../App.js';
-import { hasVisibleFlow } from '../features/playlists/harmonic-sort.js';
 import { flowPose } from '../features/playlists/CoverFlow.js';
 import {
   journeyPoint,
@@ -14,7 +13,6 @@ import {
 import { rotateQuadrants } from '../features/playlists/LiveCollage.js';
 import { orbitRadius } from '../features/playlists/MixStage.js';
 import { resolveMoodAura } from '../features/playlists/MoodStage.js';
-import { buildMoodPath } from '../features/playlists/MoodCurve.js';
 import {
   describeTracks,
   moveItem,
@@ -119,26 +117,6 @@ describe('Playlist-Helfer', () => {
         .map((t) => t.id)
         .sort(),
     ).toEqual(['a', 'b', 'c', 'd']);
-  });
-
-  it('zeichnet mehr Energie höher in die Kurve', () => {
-    const point = (index: number, energy: number, analyzed = true) => ({
-      index,
-      analyzed,
-      energy,
-      bpm: null,
-      camelotCode: null,
-    });
-    const { coords, line } = buildMoodPath([point(0, 0.2), point(1, 0.9)]);
-    expect(coords[1]?.y).toBeLessThan(coords[0]?.y ?? 0);
-    expect(line.startsWith('M')).toBe(true);
-    expect(buildMoodPath([]).line).toBe('');
-
-    const gap = [point(0, 0.2), point(1, 0.35, false), point(2, 0.9)];
-    expect(buildMoodPath(gap).drawn).toHaveLength(2);
-    expect(hasVisibleFlow(gap)).toBe(true);
-    expect(hasVisibleFlow([point(0, 0.5), point(1, 0.52)])).toBe(false);
-    expect(hasVisibleFlow([point(0, 0.2), point(1, 0.9, false)])).toBe(false);
   });
 });
 

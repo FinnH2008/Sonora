@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Playlist-Ansicht mit Verlauf als Skyline (`@sonora/{core,db,server,web}`)**: Jede Playlist ab drei Titeln zeigt eine Skyline bei Nacht. Jeder Titel ist ein Haus, so breit wie seine Dauer und so hoch wie sein Tempo, wahlweise nach Energie oder Stimmung. Darunter stehen Uhrzeiten, ein Lichtpunkt wandert mit der Musik und pulst im Takt. Mit der Maus oder dem Finger lässt sich jeder Titel ansteuern und abspielen. Das gilt auch für automatische Playlists, Feste und die Ergebnisse von „Beschreiben“, „Mix“ und „Reise“.
+- **Einblicke in Playlists (`@sonora/web`)**: Künstler und Jahrzehnte filtern die Titelliste per Antippen, und die Skyline hebt die passenden Titel hervor. Der Quintenzirkel zeigt, wie viele Übergänge wie gemischt klingen. „Umsortieren“ ersetzt „Übergänge glätten“ im Menü und lässt sich zurücknehmen. In der Liste steht bei jedem Titel das Tempo.
+- **Erscheinungsjahre im Stapelabruf (`@sonora/{core,db,server}`)**: `POST /api/v1/tracks/features/batch` liefert zusätzlich `years`.
+
 - **Automatische Playlists bunt gemischt (`@sonora/{core,db,web}`)**: Neue Reihenfolge „Bunt gemischt, jeden Tag neu“ (`sortBy: mixed`), die Künstler und Alben verteilt. Sie ist bei neuen Playlists voreingestellt.
 
 - **Eigener Bereich „KI“ in der Verwaltung (`@sonora/{core,server,web}`)**: Ein magisches Auge, die Anzeigeröhre alter Radios, zeigt, wie es der KI geht. Es wärmt sich beim Einschalten auf, schließt sich mit dem Download, wandert beim Nachdenken und zwinkert, wenn die Antwort da ist.

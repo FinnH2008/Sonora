@@ -20,10 +20,8 @@ import {
   trackCoverUrl,
 } from '../playlists/playlist-helpers.js';
 import { PlaylistDetailSkeleton } from '../playlists/PlaylistDetail.js';
-import {
-  PlaylistTrackList,
-  SaveTracksSheet,
-} from '../playlists/PlaylistParts.js';
+import { PlaylistExperience } from '../playlists/course/PlaylistExperience.js';
+import { SaveTracksSheet } from '../playlists/PlaylistParts.js';
 import { useUpnpCast } from '../remote/UpnpCastContext.js';
 import { useOccasionChoice } from './occasion-choice.js';
 import {
@@ -180,17 +178,13 @@ export function OccasionDetail({
           In deiner Mediathek passt noch kein Titel dazu.
         </p>
       ) : (
-        <div
-          key={`${String(mix)}-${String(onlyMatches)}-${String(isMixing)}`}
-          aria-busy={isMixing}
-          className={isMixing ? 'oc-list oc-list--leaving' : 'oc-list'}
-        >
-          <PlaylistTrackList
-            label={`Titel für ${occasion.name}`}
-            tracks={tracks}
-            ui={ui}
-          />
-        </div>
+        <PlaylistExperience
+          label={`Titel für ${occasion.name}`}
+          tracks={tracks}
+          ui={ui}
+          listKey={`${String(mix)}-${String(onlyMatches)}-${String(isMixing)}`}
+          isRefreshing={isMixing}
+        />
       )}
       <SaveTracksSheet
         open={saveOpen}

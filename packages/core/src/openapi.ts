@@ -959,7 +959,9 @@ export function buildOpenApiV1Spec(
           summary: 'Batch-load audio features for up to 200 track IDs',
           security: [{ sessionCookie: [] }, { bearerApiKey: [] }],
           responses: {
-            '200': { description: 'Map of trackId to audio features' },
+            '200': {
+              description: 'Audio features and release year by track ID',
+            },
           },
         },
       },
