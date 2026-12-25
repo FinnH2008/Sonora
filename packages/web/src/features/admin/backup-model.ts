@@ -61,12 +61,14 @@ export interface DeckState {
 export function describeDeck(
   data: Pick<BackupsResponse, 'backups' | 'keepNights' | 'lastError'>,
   now: Date,
+  isStandalone = false,
 ): DeckState {
   const [latest] = data.backups;
+  // Ein Computer ist nachts meist aus, dann holt er es beim Öffnen nach.
   const nightly =
     data.keepNights === 0
       ? 'Nachts passiert nichts, weil BACKUP_KEEP auf 0 steht.'
-      : `Jede Nacht um vier kommt eine neue dazu, ${
+      : `${isStandalone ? 'Jeden Tag' : 'Jede Nacht um vier'} kommt eine neue dazu, ${
           data.keepNights === 1
             ? 'die letzte bleibt'
             : `die letzten ${String(data.keepNights)} bleiben`

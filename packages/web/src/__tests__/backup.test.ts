@@ -34,6 +34,10 @@ describe('Sicherung', () => {
     expect(deck(9).headline).toBe('Gesichert gestern um 04:00');
     expect(deck(1).headline).toBe('Gesichert am Montag, 1. Juni um 04:00');
     expect(deck(1).detail).toContain('die letzten 7 bleiben');
+    expect(
+      describeDeck({ backups: [], keepNights: 7, lastError: null }, NOW, true)
+        .detail,
+    ).toMatch(/^Jeden Tag /);
     expect(deck(null).headline).toBe('Noch nichts gesichert');
     expect(deck(null, 0).detail).toContain('BACKUP_KEEP');
   });

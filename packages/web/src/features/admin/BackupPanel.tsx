@@ -19,6 +19,7 @@ import {
   Skeleton,
 } from '../../design-system/components.js';
 import { SPRING, staggerDelay } from '../../studio/motion.js';
+import { isStandalone } from '../../utils/app-features.js';
 import { triggerHapticFeedback } from '../../utils/gestures.js';
 import { AdminBlock } from './AdminBlock.js';
 import {
@@ -108,7 +109,7 @@ function Rewinding({ backup, bootId }: { backup: Backup; bootId: string }) {
         </p>
         <p className="mt-3 text-[16px] text-[#b9babf]">
           {isLate
-            ? 'Das dauert länger als sonst. Schau ins Protokoll des Containers oder lade die Seite neu.'
+            ? `Das dauert länger als sonst. ${isStandalone() ? 'Beende die App und öffne sie noch einmal.' : 'Schau ins Protokoll des Containers oder lade die Seite neu.'}`
             : isRestarting
               ? 'Sonora startet neu, die App öffnet sich gleich von selbst.'
               : 'Der jetzige Stand wird noch schnell gesichert. Lass die Seite offen.'}
@@ -196,7 +197,7 @@ function BackupSheet({
       <ConfirmDialog
         open={asking === 'restore'}
         title={`Zurück zum Stand von ${backupTimeInText(backup.createdAt, now)}?`}
-        description={`Playlists, Favoriten, Verlauf und Konten sind dann wieder wie damals. Was ${missingSpan(backup.createdAt, now)} dazukam, fehlt, deine Musikdateien bleiben unberührt. Der jetzige Stand wird vorher gesichert. Sonora startet kurz neu, vielleicht meldest du dich danach mit dem Passwort von damals an.`}
+        description={`${isStandalone() ? 'Playlists, Favoriten und Verlauf' : 'Playlists, Favoriten, Verlauf und Konten'} sind dann wieder wie damals. Was ${missingSpan(backup.createdAt, now)} dazukam, fehlt, deine Musikdateien bleiben unberührt. Der jetzige Stand wird vorher gesichert. Sonora startet kurz neu${isStandalone() ? '' : ', vielleicht meldest du dich danach mit dem Passwort von damals an'}.`}
         confirmLabel="Zurückspulen"
         onCancel={() => {
           setAsking(null);
@@ -296,7 +297,7 @@ export function BackupPanel() {
   const job = data?.job ?? null;
   const isBusy = job !== null || busy !== null;
   const deck = useMemo(
-    () => (data ? describeDeck(data, new Date()) : null),
+    () => (data ? describeDeck(data, new Date(), isStandalone()) : null),
     [data],
   );
 
@@ -437,17 +438,18 @@ export function BackupPanel() {
       >
         <div className="space-y-4">
           <p className="max-w-[60ch] text-[16px]">
-            Gesichert werden Konten, Playlists, Favoriten, Verlauf und
-            Einstellungen. Deine Musikdateien sind nicht dabei, sie sichert
-            Sonora nie mit.
+            Gesichert werden {isStandalone() ? '' : 'Konten, '}Playlists,
+            Favoriten, Verlauf und Einstellungen. Deine Musikdateien sind nicht
+            dabei, sie sichert Sonora nie mit.
           </p>
           <p className="max-w-[60ch] text-[15px] text-[var(--st-text-2)]">
             Der Ordner ist{' '}
             <span className="font-semibold [overflow-wrap:anywhere] text-[var(--st-text)]">
               {data.directory}
             </span>
-            . Auf einem neuen Server holst du hier eine heruntergeladene
-            Kassette ins Regal und spielst sie zurück.
+            . Auf einem neuen {isStandalone() ? 'Computer' : 'Server'} holst du
+            hier eine heruntergeladene Kassette ins Regal und spielst sie
+            zurück.
           </p>
           <input
             ref={fileInput}

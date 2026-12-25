@@ -53,6 +53,15 @@ describe('Liste der Neuigkeiten', () => {
         ).toBe(APP_VERSION);
       }
     }
+    expect(
+      newestVersion(
+        recordsFor(NEWS, {
+          isDesktop: true,
+          isAdmin: true,
+          isStandalone: true,
+        }),
+      ),
+    ).toBe(APP_VERSION);
   });
 
   it('ist lückenlos sortiert, und jeder Titel liegt auf seiner Platte', () => {
@@ -114,6 +123,19 @@ describe('Wer was sieht', () => {
     expect(titles(false, true)).not.toContain('Kleiner Plattenspieler');
     expect(titles(false, true)).toContain('Ein Platz für die KI');
     expect(titles(false, false)).not.toContain('Ein Platz für die KI');
+  });
+
+  it('verschweigt ohne Server, was nur mit einem geht', () => {
+    const alone = recordsFor(NEWS, {
+      isDesktop: true,
+      isAdmin: true,
+      isStandalone: true,
+    })
+      .flatMap(tracksOf)
+      .map(({ title }) => title);
+    expect(titles(true, true)).toContain('Dein Passwort ändern');
+    expect(alone).not.toContain('Dein Passwort ändern');
+    expect(alone).toContain('Jede Nacht eine Kassette');
   });
 
   it('lässt Platten weg, auf denen nichts übrig bleibt', () => {
