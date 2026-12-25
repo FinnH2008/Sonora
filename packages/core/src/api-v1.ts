@@ -614,7 +614,7 @@ export type AiPlaylistSaveMode = z.infer<typeof AiPlaylistSaveModeSchema>;
 
 export const GenerateAiPlaylistRequestSchema = z.object({
   prompt: z.string().trim().min(3).max(600),
-  limit: z.number().int().min(1).max(100).optional().default(25),
+  limit: z.number().int().min(1).max(120).optional().default(25),
   saveAs: AiPlaylistSaveModeSchema.optional().default('none'),
   isPublic: z.boolean().optional().default(false),
 });

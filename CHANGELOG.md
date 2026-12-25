@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Automatische Playlists bunt gemischt (`@sonora/{core,db,web}`)**: Neue Reihenfolge „Bunt gemischt, jeden Tag neu“ (`sortBy: mixed`), die Künstler und Alben verteilt. Sie ist bei neuen Playlists voreingestellt.
+
 - **Eigener Bereich „KI“ in der Verwaltung (`@sonora/{core,server,web}`)**: Ein magisches Auge, die Anzeigeröhre alter Radios, zeigt, wie es der KI geht. Es wärmt sich beim Einschalten auf, schließt sich mit dem Download, wandert beim Nachdenken und zwinkert, wenn die Antwort da ist.
   - Modell wählen: Gemma 4 E2B, Qwen 3 4B, Gemma 4 E4B und alles, was schon auf dem Server liegt. Fehlt eines, lädt es sofort; nicht mehr gebrauchte lassen sich löschen.
   - „Ausprobieren“ stellt der KI einen Beispielwunsch und zeigt Ergebnis und Dauer.
@@ -84,6 +86,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **KI-Playlists spielten ganze Alben am Stück (`@sonora/{core,db,server}`)**: Bei gleich guten Treffern gewann immer das zuletzt hinzugefügte Album. Jetzt wechseln sich Künstler und Alben ab, auch wenn im Wunsch Künstler beim Namen stehen. Genannte Künstler füllen etwa 60 % der Playlist, bei „nur …“ alles. Dasselbe Lied kommt nur einmal vor, und derselbe Wunsch ergibt jedes Mal eine neue Mischung.
+- **KI-Playlists hörten bei 80 Titeln auf (`@sonora/server`)**: Die gewünschte Länge gilt jetzt immer, bis 120 Titel.
 - **Erster Wunsch nach einer Pause lief in die Wartezeit (`@sonora/server`)**: Von langsamen Platten braucht das Modell Minuten in den Arbeitsspeicher. Es lädt jetzt schon beim Öffnen von „Beschreiben“, und die Wartezeit beginnt erst danach.
 - **KI-Schalter zeigte „aus“, obwohl die KI lief (`@sonora/web`)**: Die Verwaltung zeigt jetzt, was wirklich gilt, auch wenn es aus den Umgebungsvariablen kommt.
 - **KI-Playlists blieben hängen (`@sonora/server`)**: Das kleine Modell schrieb manchmal endlos weiter, bis die Zeit ablief. Jede Antwort hat jetzt eine Obergrenze.

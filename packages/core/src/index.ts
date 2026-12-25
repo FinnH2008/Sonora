@@ -606,8 +606,14 @@ export {
   ToggleAlarmRequestSchema,
 } from './alarms.js';
 export {
-  countOccasion,
   hashFraction,
+  shuffleBySeed,
+  spreadOut,
+  takeTurns,
+  uniqueSongs,
+} from './track-mix.js';
+export {
+  countOccasion,
   mixOccasion,
   OCCASION_TRACKS,
   type OccasionCandidate,

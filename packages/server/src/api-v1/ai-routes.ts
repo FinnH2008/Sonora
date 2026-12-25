@@ -10,18 +10,21 @@ import {
   ValidationError,
 } from '@sonora/core';
 import type { FastifyRequest } from 'fastify';
+import crypto from 'node:crypto';
 import { createAiModelLoader } from '../ai-model-loader.js';
 import {
+  AI_POOL_SIZE,
   AI_RERANK_TIME_BUDGET_MS,
   aiCandidatePoolSize,
+  chooseVaried,
   getAiPlaylistsStatus,
+  mixUp,
   prepareAiModel,
   relaxedRankedQueries,
   rerankCandidatesWithLocalLlm,
   resolveAiLlmConfig,
   resolveEndpointUrl,
   translatePromptWithLocalLlm,
-  varyArtists,
 } from '../ai-playlists.js';
 import {
   isSameModel,
@@ -172,36 +175,47 @@ export function registerAiRoutes(ctx: ApiV1RouteContext): void {
           Date.now() - startedAt < AI_RERANK_TIME_BUDGET_MS);
 
       // Step 1: the database builds a larger shortlist from the translated filters.
-      const poolSize = aiCandidatePoolSize(parsed.data.limit);
+      const { limit, prompt } = parsed.data;
       const withinAllowedLibraries = (list: Track[]): Track[] =>
         allowedLibraryIds === null
           ? list
           : list.filter((t) => allowedLibraryIds.includes(t.libraryId));
       let translation = rawTranslation;
+      // A saved smart playlist keeps its live rules, so its preview stays rule-ordered.
+      const keepRuleOrder =
+        translation.strategy.kind === 'smart_rules' &&
+        parsed.data.saveAs === 'smart_playlist';
+      // Every wish gets its own mix, even the same one twice.
+      const seed = crypto.randomUUID();
       let candidates = withinAllowedLibraries(
         translation.strategy.kind === 'smart_rules'
-          ? repos.smartPlaylists.evaluateRules(authCtx.user.id, {
-              ...translation.strategy.rules,
-              limit: poolSize,
-            })
-          : repos.aiPlaylists.evaluateRankedQuery(authCtx.user.id, {
-              ...translation.strategy.query,
-              limit: poolSize,
-            }),
+          ? repos.smartPlaylists.evaluateRules(
+              authCtx.user.id,
+              keepRuleOrder
+                ? translation.strategy.rules
+                : { ...translation.strategy.rules, limit: AI_POOL_SIZE },
+              keepRuleOrder ? undefined : seed,
+            )
+          : repos.aiPlaylists.evaluateRankedQuery(
+              authCtx.user.id,
+              { ...translation.strategy.query, limit: AI_POOL_SIZE },
+              seed,
+            ),
       );
       if (
         translation.strategy.kind === 'ranked_query' &&
-        candidates.length < Math.ceil(parsed.data.limit / 2)
+        candidates.length < Math.ceil(limit / 2)
       ) {
         // Drop hard filters the model may have set without being asked.
         for (const relaxed of relaxedRankedQueries(
           translation.strategy.query,
         )) {
           const more = withinAllowedLibraries(
-            repos.aiPlaylists.evaluateRankedQuery(authCtx.user.id, {
-              ...relaxed,
-              limit: poolSize,
-            }),
+            repos.aiPlaylists.evaluateRankedQuery(
+              authCtx.user.id,
+              { ...relaxed, limit: AI_POOL_SIZE },
+              seed,
+            ),
           );
           if (more.length > candidates.length) {
             candidates = more;
@@ -210,21 +224,32 @@ export function registerAiRoutes(ctx: ApiV1RouteContext): void {
               strategy: { kind: 'ranked_query', query: relaxed },
             };
           }
-          if (candidates.length >= Math.ceil(parsed.data.limit / 2)) break;
+          if (candidates.length >= Math.ceil(limit / 2)) break;
         }
       }
 
       // Step 2: the LLM picks and orders the best matches from that shortlist.
-      // A saved smart playlist keeps its live rules, so its preview stays rule-ordered.
-      const keepRuleOrder =
-        translation.strategy.kind === 'smart_rules' &&
-        parsed.data.saveAs === 'smart_playlist';
+      const { strategy } = translation;
+      const wish = {
+        text: prompt,
+        artistNames:
+          strategy.kind === 'ranked_query' ? strategy.query.artistNames : [],
+      };
+      const isMostPlayed =
+        strategy.kind === 'ranked_query' &&
+        strategy.query.sortBy === 'play_count_desc';
+      const choose = (count: number) =>
+        keepRuleOrder || isMostPlayed
+          ? candidates.slice(0, count)
+          : chooseVaried(candidates, count, wish);
+      const shortlistSize = aiCandidatePoolSize(limit);
+      const shortlist = choose(shortlistSize);
       const reranked =
-        !keepRuleOrder && mayRerank && candidates.length > parsed.data.limit
+        !keepRuleOrder && mayRerank && shortlist.length > limit
           ? await rerankCandidatesWithLocalLlm({
-              prompt: parsed.data.prompt,
-              candidates,
-              limit: parsed.data.limit,
+              prompt,
+              candidates: mixUp(shortlist),
+              limit,
               config,
               repos,
               loader,
@@ -237,15 +262,8 @@ export function registerAiRoutes(ctx: ApiV1RouteContext): void {
             })
           : null;
       void applyKeepAwake();
-      const wantsMix =
-        translation.strategy.kind === 'ranked_query' &&
-        translation.strategy.query.artistNames.length === 0 &&
-        translation.strategy.query.sortBy !== 'play_count_desc';
-      const tracks =
-        reranked ??
-        (wantsMix
-          ? varyArtists(candidates, parsed.data.limit)
-          : candidates.slice(0, parsed.data.limit));
+      const chosen = reranked ?? choose(limit);
+      const tracks = keepRuleOrder ? chosen : mixUp(chosen);
 
       let savedPlaylist: Playlist | null = null;
       let savedSmartPlaylist: SmartPlaylist | null = null;

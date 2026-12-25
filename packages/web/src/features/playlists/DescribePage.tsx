@@ -206,7 +206,7 @@ export function DescribePage({
             label="Länge"
             valueText={`${String(limit)} Titel`}
             min={1}
-            max={100}
+            max={120}
             step={1}
             value={limit}
             onChange={setLimit}

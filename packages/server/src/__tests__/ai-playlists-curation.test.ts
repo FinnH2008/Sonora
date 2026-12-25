@@ -404,11 +404,20 @@ describe('AI playlists: structured output, repair and shortlist curation', () =>
       },
       // 2) repaired translation
       { status: 200, content: CALM_ANSWER },
-      // 3) re-ranking: picks #5 then #2, plus an invented number that must be ignored
+      // 3) re-ranking: picks song 5 then song 2, plus an invented number that must be ignored
       (req) => {
-        const userMessage = req.body.messages[1]?.content ?? '';
-        expect(userMessage).toContain('5. Artist 5 - Ambient Song 5');
-        return { status: 200, content: JSON.stringify({ picks: [5, 99, 2] }) };
+        const numberOf = (song: string) =>
+          Number(
+            new RegExp(`^(\\d+)\\. Artist \\d - ${song}\\b`, 'm').exec(
+              req.body.messages[1]?.content ?? '',
+            )?.[1],
+          );
+        const picks = [
+          numberOf('Ambient Song 5'),
+          99,
+          numberOf('Ambient Song 2'),
+        ];
+        return { status: 200, content: JSON.stringify({ picks }) };
       },
     ]);
     await enableAi(app, adminKey, mock.baseUrl);
@@ -469,10 +478,7 @@ describe('AI playlists: structured output, repair and shortlist curation', () =>
     expect(res.statusCode).toBe(200);
     const body = res.json() as GenerateAiPlaylistResponse;
     expect(body.reranked).toBe(false);
-    expect(body.tracks.map((t) => t.title)).toEqual([
-      'Ambient Song 1',
-      'Ambient Song 2',
-    ]);
+    expect(new Set(body.tracks.map((t) => t.title)).size).toBe(2);
     expect(mock.requests[0]?.body.response_format?.type).toBe('json_schema');
     expect(mock.requests[1]?.body.response_format?.type).toBe('json_object');
     // The endpoint is remembered: the re-ranking call goes straight to JSON mode.

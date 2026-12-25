@@ -1,4 +1,5 @@
 import type { Occasion } from './occasions.js';
+import { shuffleBySeed, spreadOut, uniqueSongs } from './track-mix.js';
 
 /** So viele Titel reichen für einen ganzen Abend. */
 export const OCCASION_TRACKS = 120;
@@ -24,55 +25,6 @@ export interface OccasionMixOptions {
   mix: number;
 }
 
-/** FNV-1a mit Nachmischen: gleicher Text, gleiche Zahl zwischen 0 und 1. */
-export function hashFraction(text: string): number {
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < text.length; index += 1) {
-    hash = Math.imul(hash ^ text.charCodeAt(index), 0x01000193);
-  }
-  hash = Math.imul(hash ^ (hash >>> 16), 0x85ebca6b);
-  hash = Math.imul(hash ^ (hash >>> 13), 0xc2b2ae35);
-  return ((hash ^ (hash >>> 16)) >>> 0) / 0x1_0000_0000;
-}
-
-/** „Last Christmas (Pudding Mix)“ und „Last Christmas - Remastered“ sind ein Lied. */
-function songKey({ title, artistId }: OccasionCandidate): string {
-  const base = title
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .replace(/(\S)\s*[([].*$/u, '$1')
-    .replace(
-      /\s[-–]\s.*\b(?:remaster\w*|version|edit|mix|live|mono|stereo|single|radio)\b.*$/u,
-      '',
-    )
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim();
-  return `${artistId ?? ''}:${base || title}`;
-}
-
-function uniqueSongs<T extends OccasionCandidate>(
-  rows: readonly T[],
-  taken = new Set<string>(),
-): T[] {
-  return rows.filter((row) => {
-    const key = songKey(row);
-    if (taken.has(key)) return false;
-    taken.add(key);
-    return true;
-  });
-}
-
-function shuffle<T extends OccasionCandidate>(
-  rows: readonly T[],
-  seed: string,
-): T[] {
-  return rows
-    .map((row) => ({ row, rank: hashFraction(`${seed}:${row.id}`) }))
-    .sort((a, b) => a.rank - b.rank)
-    .map(({ row }) => row);
-}
-
 /**
  * Wählt `limit` Titel: von vielen Künstlern je einen, bevor einer zweimal
  * drankommt, und zuerst die, die in den letzten Mischungen noch fehlten.
@@ -87,7 +39,7 @@ function pickFresh<T extends OccasionCandidate>(
   let picked: T[] = [];
   for (let round = mix - (mix % ROUNDS_WITH_MEMORY); round <= mix; round += 1) {
     const turns = new Map<string | null, number>();
-    picked = shuffle(rows, `${day}:${String(round)}`)
+    picked = shuffleBySeed(rows, `${day}:${String(round)}`)
       .map((row) => ({ row, played: timesPlayed.get(row.id) ?? 0 }))
       .sort((a, b) => a.played - b.played)
       .map(({ row, played }) => {
@@ -106,28 +58,7 @@ function pickFresh<T extends OccasionCandidate>(
   return picked;
 }
 
-/** Verteilt die Titel jedes Künstlers gleichmäßig über die ganze Liste. */
-function spreadArtists<T extends OccasionCandidate>(
-  rows: readonly T[],
-  seed: string,
-): T[] {
-  const byArtist = new Map<string | null, T[]>();
-  for (const row of shuffle(rows, seed)) {
-    const group = byArtist.get(row.artistId);
-    if (group) group.push(row);
-    else byArtist.set(row.artistId, [row]);
-  }
-  return [...byArtist.values()]
-    .flatMap((group) => {
-      const start = hashFraction(`${seed}:${group[0]?.id ?? ''}:start`);
-      return group.map((row, index) => ({
-        row,
-        at: (index + start) / group.length,
-      }));
-    })
-    .sort((a, b) => a.at - b.at)
-    .map(({ row }) => row);
-}
+const byArtist = (row: OccasionCandidate) => row.artistId;
 
 /** Verteilt `extras` gleichmäßig zwischen `songs`; ein Lied vom Fest beginnt. */
 function weave<T>(songs: readonly T[], extras: readonly T[]): T[] {
@@ -144,10 +75,10 @@ function chooseSongs<T extends OccasionCandidate>(
   fillers: readonly T[],
 ) {
   const taken = new Set<string>();
-  const songs = uniqueSongs(matches, taken);
+  const songs = uniqueSongs(matches, (row) => row, taken);
   const matchCount = Math.min(songs.length, OCCASION_TRACKS);
   const missing = OCCASION_TRACKS - matchCount;
-  const rest = missing > 0 ? uniqueSongs(fillers, taken) : [];
+  const rest = missing > 0 ? uniqueSongs(fillers, (row) => row, taken) : [];
   const fillerCount = Math.min(
     missing,
     rest.length,
@@ -182,11 +113,10 @@ export function mixOccasion<T extends OccasionCandidate>(
     fillers,
   );
   const seed = `${options.day}:${String(options.mix)}`;
+  const arrange = (rows: readonly T[], count: number) =>
+    spreadOut(shuffleBySeed(pickFresh(rows, count, options), seed), byArtist);
   return {
-    tracks: weave(
-      spreadArtists(pickFresh(songs, matchCount, options), seed),
-      spreadArtists(pickFresh(rest, fillerCount, options), seed),
-    ),
+    tracks: weave(arrange(songs, matchCount), arrange(rest, fillerCount)),
     matchCount,
   };
 }
