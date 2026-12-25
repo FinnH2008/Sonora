@@ -167,6 +167,11 @@ Catalog, search, folder, codec, discovery hub, radio, mix, smart playlist, HTTP 
 - `POST /api/admin/users/:id/password`: Gives another account a new password (`{ password }`) and signs it out everywhere; lifts a lockout.
 - `GET /api/admin/users`, `GET /api/admin/users/:id/libraries`, & `PUT /api/admin/users/:id/libraries`: List users with their active `libraryAccessMode` / `allowedLibraryIds` and inspect or update per-user library restrictions (`{ mode: 'all' | 'restricted', libraryIds }` — administrator accounts always retain `'all'` access).
 
+- `GET /api/v1/admin/backups`: Lists all backups, newest first, with folder, free space, the running job (`job.progress` from 0 to 1), the last error, and `bootId`, which changes with every start.
+- `POST /api/v1/admin/backups`: Starts a backup and answers `202` at once; `409` while another one runs.
+- `GET /api/v1/admin/backups/:id/download`, `DELETE /api/v1/admin/backups/:id`: Downloads or deletes one backup.
+- `POST /api/v1/admin/backups/upload?name=<file name>`: Takes a `.db.gz` or `.db` as raw body (`application/octet-stream`) and puts it on the shelf after checking it.
+- `POST /api/v1/admin/backups/:id/restore`: Saves the present state, puts the chosen one in its place, and restarts Sonora (`202`).
 - `GET /api/v1/admin/fs/roots`: Discovers configured media roots (`MEDIA_ROOT`, `EXTRA_MEDIA_ROOTS`), container mount candidates (`/music`, `/media`, `/mnt` and readable subdirectories), permission status (`exists`, `readable`, `errorCode` for `EACCES`/`EPERM`), audio file counts, already connected library IDs, and the configured `MUSIC_HOST_PATH` as `musicHostPath`.
 - `GET /api/v1/admin/fs/browse?root=<rootIdOrPath>&path=<subpath>`: Browses directories inside any allowed mounted root or registered library with `fs.realpathSync` containment checks and recursive audio file counts.
 - `GET /api/v1/admin/libraries`, `POST /api/v1/admin/libraries`, `PATCH /api/v1/admin/libraries/:id`, & `DELETE /api/v1/admin/libraries/:id`: List (including full `rootPath`), idempotently register (with optional `autoScan`), enable/disable, and delete library root directories (cleaning up associated tracks, `tracks_fts` entries, and orphaned albums/artists/genres).

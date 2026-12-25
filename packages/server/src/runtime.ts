@@ -17,6 +17,7 @@ import {
 } from '@sonora/scanner';
 import { triggerLibraryScanPipeline } from './api-v1/shared.js';
 import { buildServer } from './app.js';
+import { applyWaitingRestore, BackupService } from './backup.js';
 import {
   discoverAudioMountCandidatesAsync,
   LibrarySyncService,
@@ -29,6 +30,11 @@ export interface StartSonoraOptions {
   staticDir?: string;
   /** SQL migrations, for hosts that bundle the server into one file. */
   migrationsDir?: string;
+  /**
+   * Closes this runtime and starts Sonora in a new process. Only a host can do
+   * that, so without it backups cannot be brought back.
+   */
+  restart?: () => void;
   /** Messages for whoever reads the log; defaults to stdout. */
   print?: (text: string) => void;
 }
@@ -51,9 +57,25 @@ export async function startSonora(
   config: EnvConfig,
   options: StartSonoraOptions = {},
 ): Promise<SonoraRuntime> {
+  const wasRestored = applyWaitingRestore(config.DATABASE_PATH);
   const db = createDatabase(config.DATABASE_PATH);
+  const backups = new BackupService({
+    config,
+    db,
+    migrationsDir: options.migrationsDir,
+    restart: options.restart,
+  });
+  // A restored state already is a backup.
+  if (!wasRestored) await backups.saveBeforeUpdate();
   const appliedMigrations = runMigrations(db, options.migrationsDir);
   const repos = createRepositories(db);
+  backups.rememberVersion();
+  if (wasRestored) {
+    repos.auditLog.append({
+      action: 'admin.backup_restored',
+      targetType: 'backup',
+    });
+  }
   const abortedScanRuns = repos.scanRuns.markRunningAsAborted(
     'Interrupted by previous server shutdown',
   );
@@ -126,6 +148,7 @@ export async function startSonora(
     analysisManager,
     librarySync,
     webhookDispatcher,
+    backups,
     ...(options.staticDir !== undefined
       ? { staticDir: options.staticDir }
       : {}),
@@ -219,6 +242,7 @@ export async function startSonora(
     let isClean = true;
     try {
       librarySync.close();
+      await backups.close();
       await app.close();
     } catch (err) {
       isClean = false;
@@ -246,6 +270,7 @@ export async function startSonora(
   });
 
   librarySync.start();
+  backups.start(app.log);
 
   if (!startedBackgroundScan) {
     const startPendingAnalysis = (): void => {

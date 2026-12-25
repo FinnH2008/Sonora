@@ -56,6 +56,10 @@ export const EnvConfigSchema = z.object({
     .min(500)
     .max(300_000)
     .default(4000),
+  /** Empty = folder `backups` next to the database. */
+  BACKUP_DIR: z.string().trim().optional().default(''),
+  /** Nightly backups to keep; 0 turns them off. */
+  BACKUP_KEEP: z.coerce.number().int().min(0).max(365).default(7),
   LOG_LEVEL: LogLevelSchema.default('info'),
   SETUP_TOKEN_REQUIRED: BooleanEnvFlagSchema,
   /** Name of an account that gets a new password at the next start, once. */

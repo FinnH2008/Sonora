@@ -13,6 +13,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Passwort ändern und zurücksetzen (`@sonora/{server,web}`)**: Unter „Konto“ steht jetzt ein Schloss: Fünf Stifte zeigen beim Tippen, wie sicher das neue Passwort ist, beim Sichern schnappt es zu. Alle anderen Geräte werden dabei abgemeldet (`POST /api/auth/password`).
   - Unter „Personen“ gibt die Verwaltung jemandem ein neues Passwort (`POST /api/admin/users/:id/password`). Es wird erzeugt und genau einmal gezeigt.
   - Notausgang, wenn niemand mehr hineinkommt: `RESET_PASSWORD_FOR` in Portainer auf den Namen des Kontos setzen und neu starten. Das neue Passwort steht einmal im Log. Solange die Variable stehen bleibt, passiert beim nächsten Start nichts weiter.
+- **Automatische Sicherung (`@sonora/{core,db,server,web}`)**: Sonora sichert seine Datenbank jede Nacht um vier und vor jedem Update von selbst, im laufenden Betrieb und gepackt nach `/data/backups`. Die letzten sieben Nächte bleiben (`BACKUP_KEEP`), der Ordner ist wählbar (`BACKUP_DIR`).
+  - Unter „Verwaltung“ → „Sicherung“ steht jeder Stand als Kassette im Regal. Ein Tipp holt ihn zurück: Sonora sichert den jetzigen Stand, prüft den alten, startet sich selbst neu und öffnet die App wieder.
+  - Dazu „Jetzt sichern“, Herunterladen, Löschen und Hochladen, zum Beispiel für den Umzug auf einen neuen Server. Musikdateien sind nie dabei.
+  - Klappt eine Sicherung nicht, etwa weil der Datenträger voll ist, steht der Grund in der App und im Log.
+
+### Fixed
+
+- **Beenden kurz nach dem Start (`@sonora/server`)**: Lief die Vorbereitung der KI noch, konnte der Server beim Herunterfahren mit einem Fehler abbrechen.
 
 ## [1.7.2] - 2026-12-25
 

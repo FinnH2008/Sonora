@@ -168,6 +168,10 @@ describe('Protokoll', () => {
       topic: 'access',
       text: 'Anna hat „Ben“ ein neues Passwort gegeben',
     });
+    expect(sentence('admin.backup_restored')).toEqual({
+      topic: 'settings',
+      text: 'Sonora wurde auf einen früheren Stand gebracht',
+    });
     expect(sentence('admin.library_deleted').text).toBe(
       'Anna hat eine Mediathek entfernt',
     );

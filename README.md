@@ -174,6 +174,7 @@ Eine Netzwerkfreigabe (`\\nas\musik`) bindest du zuerst auf dem Server ein. Ohne
 
 - **Aktualisieren:** `docker compose pull && docker compose up -d`. Beim nächsten Öffnen zeigt die App, was neu ist.
 - **Feste Version:** `SONORA_VERSION=1.0.0` in die `.env` schreiben. Damit kommst du nach einem Update auch wieder zurück.
+- **Sicherung:** Sonora sichert sich jede Nacht und vor jedem Update selbst. Zurück geht es mit einem Tipp unter „Verwaltung“ → „Sicherung“. Ab und zu eine Sicherung herunterladen schützt auch vor einem kaputten Datenträger.
 - **Selbst bauen:** Repository klonen und `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`
 
 Öffne danach **`http://localhost:3000`** (oder im Heimnetz `http://<DEINE-LAN-IP>:3000`) und schließe das geführte **First-Run-Onboarding** ab:
@@ -253,6 +254,7 @@ pnpm dev        # Entwicklung mit tsx
 | `/music`                | `${MUSIC_HOST_PATH:-./music}:/music:ro` | `MEDIA_ROOT`          | Schreibgeschütztes Hauptverzeichnis deiner Musiksammlung.                    |
 | `/media`, `/mnt`        | Optionale weitere Mounts (`:ro`)        | `EXTRA_MEDIA_ROOTS`   | Zusätzliche lokale/NAS-Mountpoints werden automatisch erkannt.               |
 | `/data/sonora.db`       | `sonora_data:/data`                     | `DATABASE_PATH`       | SQLite-Datenbank im `WAL`-Modus inkl. FTS5-Index.                            |
+| `/data/backups`         | `sonora_data:/data`                     | `BACKUP_DIR`          | Sicherungen der Datenbank, jede Nacht und vor jedem Update.                  |
 | `/data/tls`             | `sonora_data:/data`                     | `LAN_HTTPS_PORT`      | Eigenes Zertifikat samt privatem Schlüssel fürs Heimnetz.                    |
 | `/data/covers`          | `sonora_data:/data`                     | `COVER_CACHE_DIR`     | Extrahierte Original-Cover sowie `256px`/`512px`-Thumbnails.                 |
 | `/data/transcode-cache` | `sonora_data:/data`                     | `TRANSCODE_CACHE_DIR` | Größenbegrenzter LRU-Cache für transkodierte Streams (`opus`, `mp3`, `aac`). |
@@ -283,6 +285,8 @@ Alle Variablen werden beim Start strikt durch `EnvConfigSchema` in `@sonora/core
 | `FS_WATCHER_ENABLED`          | `"true"`                         | Aktiviert den nativen `fs.watch`-Live-Watcher (`LibrarySyncService`) für inkrementelle Auto-Scans.                                                                                                       |
 | `FS_WATCHER_DEBOUNCE_MS`      | `4000`                           | Debounce-Verzögerung des Watchers vor Auslösen des Auto-Scans in Millisekunden (`500–300000`).                                                                                                           |
 | `MUSIC_HOST_PATH`             | `"./music"`                      | Dein Musikordner: Host-Pfad für `docker-compose.yml`, der nach `/music:ro` gemountet wird.                                                                                                               |
+| `BACKUP_DIR`                  | `""`                             | Ordner für Sicherungen; leer = `backups` neben der Datenbank (in Docker: `/data/backups`). Am sichersten ist ein Ordner auf einem anderen Datenträger.                                                   |
+| `BACKUP_KEEP`                 | `7`                              | So viele Nächte bleiben gesichert (`0–365`, `0` = keine nächtliche Sicherung).                                                                                                                           |
 | `LOG_LEVEL`                   | `"info"`                         | Pino Log-Level: `fatal`, `error`, `warn`, `info`, `debug`, `trace` oder `silent`.                                                                                                                        |
 | `SETUP_TOKEN_REQUIRED`        | `"false"`                        | Wenn `"true"`, wird beim allerersten Start ein Einmal-Setup-Token im Server-Log ausgegeben.                                                                                                              |
 | `RESET_PASSWORD_FOR`          | `""`                             | Passwort vergessen: Name des Kontos eintragen und neu starten. Das neue Passwort steht einmal im Log, danach die Variable wieder entfernen.                                                              |

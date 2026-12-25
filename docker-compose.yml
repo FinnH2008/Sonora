@@ -38,6 +38,9 @@ services:
       MAX_CONCURRENT_RENDERS: ${MAX_CONCURRENT_RENDERS:-2}
       MAX_RENDER_QUEUE_SIZE: ${MAX_RENDER_QUEUE_SIZE:-16}
       SETUP_TOKEN_REQUIRED: ${SETUP_TOKEN_REQUIRED:-false}
+      # Sicherungen: leer = /data/backups. Für einen anderen Datenträger dort einen Ordner einhängen
+      BACKUP_DIR: ${BACKUP_DIR:-}
+      BACKUP_KEEP: ${BACKUP_KEEP:-7}
       # Passwort vergessen: hier den Namen des Kontos eintragen und neu starten. Das neue Passwort steht im Log.
       RESET_PASSWORD_FOR: ${RESET_PASSWORD_FOR:-}
       SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-168}
