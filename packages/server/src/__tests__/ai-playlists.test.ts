@@ -374,6 +374,7 @@ describe('Prompt 14: Natural-Language Playlists with Local LLM (Ollama)', () => 
       model: 'llama3.2-local',
       download: null,
       problem: null,
+      wish: null,
     });
 
     // 6. Alice generates a Smart Playlist via the mocked LLM (smart_rules mode)

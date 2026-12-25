@@ -536,6 +536,18 @@ export type PreviewSmartPlaylistResponse = z.infer<
   typeof PreviewSmartPlaylistResponseSchema
 >;
 
+/** Was die KI gerade mit dem Wunsch macht. */
+export const AiWishProgressSchema = z.object({
+  phase: z.enum(['waking', 'reading', 'choosing']),
+  /** Ab `choosing` steht der Name der Playlist fest. */
+  name: z.string().nullable(),
+  /** So viele Titel sind in der engeren Wahl. */
+  found: z.number().int().nullable(),
+  /** Album- oder Titel-IDs für Cover aus der engeren Wahl. */
+  coverIds: z.array(z.string()).max(24),
+});
+export type AiWishProgress = z.infer<typeof AiWishProgressSchema>;
+
 export const AiPlaylistsStatusResponseSchema = z.object({
   enabled: z.boolean(),
   provider: z.literal('openai_compatible'),
@@ -547,6 +559,8 @@ export const AiPlaylistsStatusResponseSchema = z.object({
     .optional(),
   /** Why the last download failed. */
   problem: z.string().nullable().optional(),
+  /** The caller's own wish while it is being answered. */
+  wish: AiWishProgressSchema.nullable().optional(),
 });
 export type AiPlaylistsStatusResponse = z.infer<
   typeof AiPlaylistsStatusResponseSchema

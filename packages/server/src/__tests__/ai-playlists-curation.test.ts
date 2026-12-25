@@ -45,9 +45,12 @@ interface CapturedLlmRequest {
   raw: string;
 }
 
+interface LlmAnswer {
+  status: number;
+  content?: string;
+}
 type LlmReply =
-  | { status: number; content?: string }
-  | ((req: CapturedLlmRequest) => { status: number; content?: string });
+  LlmAnswer | ((req: CapturedLlmRequest) => LlmAnswer | Promise<LlmAnswer>);
 
 const CALM_WISH: AiWish = {
   name: 'Ruhige Abendmusik',
@@ -95,7 +98,7 @@ describe('AI playlists: structured output, repair and shortlist curation', () =>
       }
       const chunks: Buffer[] = [];
       req.on('data', (chunk: Buffer) => chunks.push(chunk));
-      req.on('end', () => {
+      req.on('end', async () => {
         const raw = Buffer.concat(chunks).toString('utf8');
         const captured: CapturedLlmRequest = {
           raw,
@@ -103,7 +106,7 @@ describe('AI playlists: structured output, repair and shortlist curation', () =>
         };
         requests.push(captured);
         const next = replies.shift() ?? { status: 500 };
-        const reply = typeof next === 'function' ? next(captured) : next;
+        const reply = typeof next === 'function' ? await next(captured) : next;
         res.writeHead(reply.status, { 'Content-Type': 'application/json' });
         res.end(
           reply.content === undefined
@@ -457,6 +460,47 @@ describe('AI playlists: structured output, repair and shortlist curation', () =>
       expect(req.raw).not.toContain(mediaRoot);
       expect(req.raw).not.toContain('.wav');
     }
+    await app.close();
+  });
+
+  it('sagt dem Nutzer unterwegs, wie weit sein Wunsch ist', async () => {
+    const { app, adminKey } = await setupApp(6);
+    const wishNow = async () => {
+      const res = await app.inject({
+        method: 'GET',
+        url: '/api/v1/ai-playlists/status',
+        headers: { authorization: `Bearer ${adminKey}` },
+      });
+      return (res.json() as AiPlaylistsStatusResponse).wish;
+    };
+    const seen: Awaited<ReturnType<typeof wishNow>>[] = [];
+    const mock = await startMockLlm([
+      async () => {
+        seen.push(await wishNow());
+        return { status: 200, content: CALM_ANSWER };
+      },
+      async () => {
+        seen.push(await wishNow());
+        return { status: 200, content: JSON.stringify({ picks: [1, 2] }) };
+      },
+    ]);
+    await enableAi(app, adminKey, mock.baseUrl);
+    expect(await wishNow()).toBeNull();
+    await app.inject({
+      method: 'POST',
+      url: '/api/v1/ai-playlists/generate',
+      headers: { authorization: `Bearer ${adminKey}` },
+      payload: { prompt: 'Ruhige Musik für den Abend', limit: 2 },
+    });
+    expect(seen).toEqual([
+      { phase: 'reading', name: null, found: null, coverIds: [] },
+      expect.objectContaining({
+        phase: 'choosing',
+        name: CALM_WISH.name,
+        found: 6,
+      }),
+    ]);
+    expect(await wishNow()).toBeNull();
     await app.close();
   });
 

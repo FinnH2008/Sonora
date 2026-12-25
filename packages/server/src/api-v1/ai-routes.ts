@@ -1,5 +1,6 @@
 import {
   type AdminAiResponse,
+  type AiWishProgress,
   GenerateAiPlaylistRequestSchema,
   type Playlist,
   RemoveAiModelRequestSchema,
@@ -9,7 +10,7 @@ import {
   UpdateAdminAiRequestSchema,
   ValidationError,
 } from '@sonora/core';
-import type { FastifyRequest } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import crypto from 'node:crypto';
 import { createAiModelLoader } from '../ai-model-loader.js';
 import {
@@ -107,6 +108,28 @@ export function registerAiRoutes(ctx: ApiV1RouteContext): void {
     return waking;
   }
 
+  /** Wünsche, die gerade beantwortet werden, je Nutzer der neueste. */
+  const wishes = new Map<string, AiWishProgress>();
+  function trackWish(userId: string, reply: FastifyReply) {
+    let current: AiWishProgress | null = null;
+    let isClosed = false;
+    reply.raw.once('close', () => {
+      isClosed = true;
+      if (wishes.get(userId) === current) wishes.delete(userId);
+    });
+    return (step: Partial<AiWishProgress>) => {
+      if (isClosed) return;
+      current = {
+        phase: 'waking',
+        name: null,
+        found: null,
+        coverIds: [],
+        ...step,
+      };
+      wishes.set(userId, current);
+    };
+  }
+
   app.addHook('onListen', async () => {
     void prepareAiModel({ config, repos, loader }).then(async () => {
       const { keepAwake } = resolveAiLlmConfig(config, repos);
@@ -123,9 +146,10 @@ export function registerAiRoutes(ctx: ApiV1RouteContext): void {
   app.get(
     '/api/v1/ai-playlists/status',
     { preHandler: requireAuth },
-    async (_request, reply) => {
+    async (request, reply) => {
       const status = getAiPlaylistsStatus(config, repos, loader);
-      return reply.status(200).send(status);
+      const wish = wishes.get(authenticateRequest(request).user.id) ?? null;
+      return reply.status(200).send({ ...status, wish });
     },
   );
 
@@ -154,10 +178,13 @@ export function registerAiRoutes(ctx: ApiV1RouteContext): void {
       }
 
       ensureCatalogAnalyzedIfIdle();
+      const report = trackWish(authCtx.user.id, reply);
+      report({ phase: 'waking' });
 
       // Von einer langsamen Platte dauert das Laden; die Wartezeit der KI soll
       // erst danach beginnen.
       await wakeModel();
+      report({ phase: 'reading' });
       const startedAt = Date.now();
       const { translation: rawTranslation, promptInjectionFiltered } =
         await translatePromptWithLocalLlm({
@@ -244,6 +271,18 @@ export function registerAiRoutes(ctx: ApiV1RouteContext): void {
           : chooseVaried(candidates, count, wish);
       const shortlistSize = aiCandidatePoolSize(limit);
       const shortlist = choose(shortlistSize);
+      report({
+        phase: 'choosing',
+        name: translation.name,
+        found: shortlist.length,
+        coverIds: [
+          ...new Set(
+            shortlist
+              .filter((track) => track.coverArtPath)
+              .map((track) => track.albumId ?? track.id),
+          ),
+        ].slice(0, 24),
+      });
       const reranked =
         !keepRuleOrder && mayRerank && shortlist.length > limit
           ? await rerankCandidatesWithLocalLlm({

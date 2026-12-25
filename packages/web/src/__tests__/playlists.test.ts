@@ -12,7 +12,13 @@ import {
 } from '../features/playlists/JourneyStage.js';
 import { rotateQuadrants } from '../features/playlists/LiveCollage.js';
 import { orbitRadius } from '../features/playlists/MixStage.js';
-import { resolveMoodAura } from '../features/playlists/MoodStage.js';
+import {
+  fillRing,
+  findKnownArtist,
+  receptionOf,
+  replyTo,
+  resolveMoodAura,
+} from '../features/playlists/wish-model.js';
 import {
   describeTracks,
   moveItem,
@@ -168,5 +174,37 @@ describe('Bühnen der Playlist-Seiten', () => {
     expect(run.speedSeconds).toBeLessThan(rain.speedSeconds);
     expect(resolveMoodAura('Erst Party, dann Regen')).toEqual(rain);
     expect(resolveMoodAura('xyz')).toEqual(resolveMoodAura(''));
+  });
+});
+
+describe('Der Wunsch an die KI', () => {
+  const names = ['Starset', 'Motionless In White', 'Kiss', 'In', 'White'];
+
+  it('erkennt Künstler aus der Mediathek beim Tippen', () => {
+    expect(findKnownArtist('motionless in white soll rein', names)).toBe(
+      'Motionless In White',
+    );
+    expect(findKnownArtist('etwas wie Starset, laut', names)).toBe('Starset');
+    expect(findKnownArtist('ein kiss unterm Baum', names)).toBeNull();
+    expect(findKnownArtist('Starsets', names)).toBeNull();
+  });
+
+  it('antwortet passend und hört mit jedem Wort besser', () => {
+    expect(replyTo('', names)).toBe('Ich bin ganz Ohr.');
+    expect(replyTo('Klavier im Regen', names)).toContain('Regen');
+    expect(replyTo('Starset im Regen', names)).toBe('Starset kenne ich.');
+    expect(receptionOf('')).toBe(0);
+    expect(receptionOf('laut und schnell')).toBeCloseTo(1 / 3);
+    expect(receptionOf('a b c d e f g h i j k')).toBe(1);
+  });
+
+  it('füllt den Ring auch mit wenigen Covern', () => {
+    expect(fillRing([], 4)).toEqual([]);
+    expect(fillRing(['a', 'b'], 4)).toEqual(['a', 'b', 'a', 'b']);
+    expect(fillRing(['a', 'b', 'c', 'd', 'e', 'f'], 3)).toEqual([
+      'a',
+      'c',
+      'e',
+    ]);
   });
 });

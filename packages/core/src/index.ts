@@ -21,6 +21,8 @@ export {
   UpdateAdminAiRequestSchema,
   type AiPlaylistsStatusResponse,
   AiPlaylistsStatusResponseSchema,
+  type AiWishProgress,
+  AiWishProgressSchema,
   type AlbumDetailResponse,
   AlbumDetailResponseSchema,
   type AlbumRadioResponse,

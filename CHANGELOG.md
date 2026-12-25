@@ -67,6 +67,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **KI-Playlist: neue Bühne beim Erstellen (`@sonora/{core,server,web}`)**: Auf der Seite „Beschreiben“ hat die KI jetzt ein Gesicht, das magische Auge. Es antwortet beim Tippen, erkennt Künstler aus der Mediathek und liest danach den Wunsch Wort für Wort mit. Die Cover kreisen dabei als Ring um das Auge. Sobald der Name der Playlist feststeht, erscheint er zusammen mit den Titeln der engeren Wahl, noch bevor die Reihenfolge fertig ist. Zum Schluss fächern sich die Cover auf.
+- **Stand des KI-Wunsches (`@sonora/{core,server}`)**: `GET /api/v1/ai-playlists/status` liefert mit `wish`, was die KI gerade mit dem eigenen Wunsch macht (`waking`, `reading` oder `choosing`), dazu Name, Zahl der Titel und Cover der engeren Wahl.
 - **Fest-Playlists reichen für einen Abend (`@sonora/{core,db,server,web}`)**: Bis zu 120 Titel, und auf Knopfdruck neu gemischt.
   - Drin ist alles, was vom Fest handelt; die Wortlisten kennen jetzt deutlich mehr Lieder. Dazu kommt Musik, die passend klingt: Gemütliches zu Weihnachten, Tanzbares zu Silvester, Geburtstag und Karneval, Zärtliches zum Valentinstag, Düsteres zu Halloween.
   - „Neu mischen“ bringt zuerst die Titel, die in den letzten Mischungen fehlten. Das Cover wird dabei durchgeschüttelt wie eine Schneekugel.
