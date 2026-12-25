@@ -172,7 +172,7 @@ Der Pfad ist immer der vollständige Pfad auf dem Server:
 
 Eine Netzwerkfreigabe (`\\nas\musik`) bindest du zuerst auf dem Server ein. Ohne `MUSIC_HOST_PATH` nimmt Sonora den Ordner `./music`. Ändern kannst du ihn jederzeit: Die App zeigt dir bei der Einrichtung und unter `Verwaltung → Musik`, was eingetragen ist, ob der Pfad stimmt und was du kopieren musst.
 
-- **Aktualisieren:** `docker compose pull && docker compose up -d`
+- **Aktualisieren:** `docker compose pull && docker compose up -d`. Beim nächsten Öffnen zeigt die App, was neu ist.
 - **Feste Version:** `SONORA_VERSION=1.0.0` in die `.env` schreiben. Damit kommst du nach einem Update auch wieder zurück.
 - **Selbst bauen:** Repository klonen und `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`
 

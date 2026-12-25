@@ -8,9 +8,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-25
+
+Alles seit 1.0.0. Server und Windows-App tragen ab hier dieselbe Versionsnummer; 1.1 bis 1.7.0 gab es nur für die Windows-App, der Server erschien in dieser Zeit als `latest`.
+
 ### Added
 
+- **Neuigkeiten nach jedem Update (`@sonora/web`)**: Beim ersten Öffnen nach einem Update zeigt die App, was neu ist. Jede Version ist eine Schallplatte mit eigener Hülle, die Änderungen sind ihre Titel. Manches lässt sich gleich ausprobieren, anderes mit „Ansehen“ öffnen, und alle früheren Versionen bis 1.0 stehen darunter in der Kiste.
+  - Jederzeit unter „Mehr“ → „Neuigkeiten“, dort steht auch die Versionsnummer.
+  - Wer zum ersten Mal da ist, bekommt den Rundgang und Neuigkeiten erst ab dem nächsten Update. Was nur Administratoren betrifft, sehen nur sie.
 - **App bleibt von selbst aktuell (`@sonora/web`)**: Beim Zurückkommen fragt sie den Server nach einer neuen Fassung und lädt sich neu, sobald sie wieder im Hintergrund liegt. Das klappt auch im Heimnetz ohne HTTPS und wartet, solange Musik läuft, ein Fenster offen ist oder jemand etwas eingetippt hat.
+- **Bereiche der Verwaltung in der Adresse (`@sonora/web`)**: `#/admin/ai` öffnet zum Beispiel direkt den Bereich „KI“.
 
 - **Startanimation (`@sonora/web`)**: Beim Öffnen liegt sofort eine Schallplatte da, deren fünf Rillen mit dem echten Ladefortschritt aufleuchten. Ist die Mediathek da, öffnet sich das Label wie eine Blende, und man fliegt durch die Platte in die App; Kopfleiste und Dock gleiten dazu.
   - Neuladen im selben Fenster geht schneller, und spätestens nach 4 Sekunden ist die App zu sehen (ohne Antwort des Servers nach 12).

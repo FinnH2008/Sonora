@@ -3,7 +3,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ForbiddenError, NotFoundError, parseEnvConfig } from '@sonora/core';
+import {
+  APP_VERSION,
+  ForbiddenError,
+  NotFoundError,
+  parseEnvConfig,
+} from '@sonora/core';
 import {
   createDatabase,
   createRepositories,
@@ -482,7 +487,7 @@ describe('Phase 10 & 11: First-Run Onboarding E2E, Admin Area, Security Hardenin
     };
 
     expect(pkgJson.license).toBe('AGPL-3.0-only');
-    expect(pkgJson.version).toBe('1.0.0');
+    expect(pkgJson.version).toBe(APP_VERSION);
     expect(pkgJson.private).toBe(true);
 
     const depSet = new Set<string>([
@@ -498,9 +503,11 @@ describe('Phase 10 & 11: First-Run Onboarding E2E, Admin Area, Security Hardenin
       );
       if (fs.existsSync(workspacePkgPath)) {
         const wsPkg = JSON.parse(fs.readFileSync(workspacePkgPath, 'utf8')) as {
+          version: string;
           dependencies?: Record<string, string>;
           devDependencies?: Record<string, string>;
         };
+        expect(wsPkg.version, pkgName).toBe(APP_VERSION);
         for (const dep of [
           ...Object.keys(wsPkg.dependencies ?? {}),
           ...Object.keys(wsPkg.devDependencies ?? {}),
@@ -524,7 +531,7 @@ describe('Phase 10 & 11: First-Run Onboarding E2E, Admin Area, Security Hardenin
       path.join(repoRoot, 'CHANGELOG.md'),
       'utf8',
     );
-    expect(changelogMd).toContain('## [1.0.0]');
+    expect(changelogMd).toContain(`## [${APP_VERSION}] - `);
 
     const opsMd = fs.readFileSync(
       path.join(repoRoot, 'docs/architecture/operations.md'),
