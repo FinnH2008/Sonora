@@ -14,6 +14,7 @@ import {
   newestVersion,
   recordsFor,
   rememberVersion,
+  sidesOf,
   tracksOf,
 } from '../features/news/news-model.js';
 import { SleeveArt } from '../features/news/SleeveArt.js';
@@ -177,6 +178,34 @@ describe('Neu seit dem letzten Mal', () => {
     expect(fresh('1.7.0')).toEqual(['1.8.0', '1.7.1']);
     expect(fresh('1.8.0')).toEqual([]);
     expect(fresh(null)).toEqual(['1.8.0']);
+  });
+
+  it('legt Neues als Zugabe obenauf, statt es zwischen Bekanntem zu verstecken', () => {
+    const platte: NewsRecord = {
+      ...record('1.7', '1.7.0', '1.7.1'),
+      sideB: ['1.7.2', '1.7.1'].map((since) => ({
+        since,
+        title: `b${since}`,
+        text: since,
+      })),
+    };
+    const view = (lastSeen: string | null) =>
+      sidesOf(platte, [platte], lastSeen).map(({ mark, tracks }) => [
+        mark,
+        ...tracks.map(({ since }) => since),
+      ]);
+    expect(view('1.7.1')).toEqual([
+      ['Z', '1.7.2'],
+      ['A', '1.7.0', '1.7.1'],
+      ['B', '1.7.1'],
+    ]);
+    const plain = [
+      ['A', '1.7.0', '1.7.1'],
+      ['B', '1.7.2', '1.7.1'],
+    ];
+    expect(view('1.6.0')).toEqual(plain);
+    expect(view('1.7.2')).toEqual(plain);
+    expect(view(null)).toEqual(plain);
   });
 
   it('kommt mit kaputtem oder gesperrtem Speicher zurecht', () => {

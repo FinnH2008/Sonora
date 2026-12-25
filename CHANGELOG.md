@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - **Schnee und Feuerwerk nur noch auf der Bühne (`@sonora/web`)**: Sie erscheinen auf „Jetzt hören“ und hinter dem Cover im Player, nicht mehr zwischen Listen, Texten und Einstellungen. Die Flocken sind weicher und schmelzen auf halber Höhe.
+- **Neues liegt obenauf (`@sonora/web`)**: Kam seit dem letzten Besuch nur ein Teil einer Platte dazu, steht er in den Neuigkeiten als „Zugabe“ ganz oben.
 - **Leerer Songtext (`@sonora/web`)**: Statt einer technischen Meldung laufen stumme Zeilen durchs Bild, dazu ein Knopf „Noch einmal suchen“.
 - **Aufgeräumt (`@sonora/web`)**: Überall dasselbe Zeichen für Zufall, Zeiten als 3:48 statt 03:48, „Jetzt hören“ heißt auch oben so, die Kachel „Nightcore“ ist nie mehr leer, und die Schalter unter „Geräte & Apps“ stehen in einer Linie.
 
