@@ -67,6 +67,25 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Every version gets its own tag on its first push to main and keeps it, so
+      # SONORA_VERSION can go back to exactly that image.
+      - name: Check whether this version is new
+        id: version
+        run: |
+          version=$(node -p "require('./package.json').version")
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:$version"
+          if output=$(docker buildx imagetools inspect "$image" 2>&1); then
+            is_new=false
+          elif grep -qi 'not found' <<<"$output"; then
+            is_new=true
+          else
+            echo "$output"
+            exit 1
+          fi
+          echo "$image new: $is_new"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "is_new=$is_new" >> "$GITHUB_OUTPUT"
+
       - name: Extract Docker metadata (tags, labels)
         id: meta
         uses: docker/metadata-action@v5
@@ -75,6 +94,7 @@ jobs:
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}},enable=${{ !contains(github.ref_name, '-') }}
+            type=raw,value=${{ steps.version.outputs.version }},enable=${{ steps.version.outputs.is_new == 'true' }}
             type=raw,value=beta,enable=${{ contains(github.ref_name, '-beta') }}
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' || (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')) }}
 

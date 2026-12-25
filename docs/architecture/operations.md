@@ -79,6 +79,13 @@ Download a backup from the old server, set up the new one with any account, uplo
    curl -fsS http://localhost:3000/healthz
    ```
 
+### 3.3 Going Back to an Earlier Release
+
+Every release is published under its own number (`ghcr.io/finnh2008/sonora:<x.y.z>`, from 1.8.0 on) and never overwritten; `latest` follows `main`.
+
+1. Set `SONORA_VERSION` to the old number and recreate the container.
+2. Restore the backup **Vor einem Update** that carries this number (see Section 2.2). Migrations only go forward, so the older release should not keep working on the newer database.
+
 ---
 
 ## 4. Observability: Structured Logs & Prometheus Metrics

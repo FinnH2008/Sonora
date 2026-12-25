@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Unter „Verwaltung“ → „Sicherung“ steht jeder Stand als Kassette im Regal. Ein Tipp holt ihn zurück: Sonora sichert den jetzigen Stand, prüft den alten, startet sich selbst neu und öffnet die App wieder.
   - Dazu „Jetzt sichern“, Herunterladen, Löschen und Hochladen, zum Beispiel für den Umzug auf einen neuen Server. Musikdateien sind nie dabei.
   - Klappt eine Sicherung nicht, etwa weil der Datenträger voll ist, steht der Grund in der App und im Log.
+- **Feste Versionen des Servers**: Jede Version erscheint jetzt zusätzlich unter ihrer Nummer, zum Beispiel `ghcr.io/finnh2008/sonora:1.8.0`, und wird nie überschrieben. `SONORA_VERSION` hält den Stack dort fest, zusammen mit der Sicherung vor dem Update kommt man auch wieder zurück.
 
 ### Fixed
 
