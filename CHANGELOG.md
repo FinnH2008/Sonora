@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-25
+
 ### Added
 
 - **Passwort ändern und zurücksetzen (`@sonora/{server,web}`)**: Unter „Konto“ steht jetzt ein Schloss: Fünf Stifte zeigen beim Tippen, wie sicher das neue Passwort ist, beim Sichern schnappt es zu. Alle anderen Geräte werden dabei abgemeldet (`POST /api/auth/password`).

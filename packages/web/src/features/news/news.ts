@@ -2,6 +2,7 @@ import type { StudioNavSection } from '../../App.js';
 
 /** Worum es auf einer Platte geht; danach richtet sich ihre Hülle. */
 export type SleeveMotif =
+  | 'cassette'
   | 'strings'
   | 'skyline'
   | 'eye'
@@ -43,6 +44,51 @@ export interface NewsRecord {
  * fehl.
  */
 export const NEWS: readonly NewsRecord[] = [
+  {
+    version: '1.8',
+    title: 'Sicher ist sicher',
+    date: '2026-12-25',
+    motif: 'cassette',
+    sideA: [
+      {
+        since: '1.8.0',
+        title: 'Dein Passwort ändern',
+        text: 'Unter „Konto“ hängt jetzt ein Schloss für deinen Zugang zum Server. Fünf Stifte zeigen beim Tippen, wie sicher das neue Passwort ist, dann schnappt es zu. Alle anderen Geräte werden abgemeldet.',
+        place: { section: 'account' },
+      },
+      {
+        since: '1.8.0',
+        title: 'Jede Nacht eine Kassette',
+        text: 'Sonora sichert Playlists, Favoriten, Verlauf und Einstellungen jede Nacht von selbst, dazu vor jedem Update. Im Regal stehen alle Stände, ein Tipp spult dorthin zurück.',
+        isForAdmins: true,
+        place: { section: 'admin', subRoute: 'backup' },
+      },
+      {
+        since: '1.8.0',
+        title: 'Passwort vergessen',
+        text: 'Weiß jemand sein Passwort nicht mehr, gibst du unter „Personen“ ein neues. Es steht auf einer Abreißkarte und ist nur einmal zu sehen.',
+        isForAdmins: true,
+        only: 'web',
+        place: { section: 'admin', subRoute: 'people' },
+      },
+    ],
+    sideB: [
+      {
+        since: '1.8.0',
+        title: 'Notausgang',
+        text: 'Kommst du selbst nicht mehr hinein, trag in Portainer RESET_PASSWORD_FOR mit deinem Namen ein und starte neu. Dein neues Passwort steht dann im Log.',
+        isForAdmins: true,
+        only: 'web',
+      },
+      {
+        since: '1.8.0',
+        title: 'Zurück nach einem Update',
+        text: 'Jede Version des Servers bleibt jetzt unter ihrer Nummer verfügbar. Mit SONORA_VERSION hältst du sie fest.',
+        isForAdmins: true,
+        only: 'web',
+      },
+    ],
+  },
   {
     version: '1.7',
     title: 'Saitenwechsel',
