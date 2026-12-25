@@ -53,7 +53,7 @@ describe('Prompt 15: Synchronized Lyrics (LRC), ListenBrainz Scrobbling & Listen
   it('parses synchronized LRC timestamps, [offset:] headers, multi-timestamp lines, and plain text fallback', () => {
     const ua = buildPoliteUserAgent(DEFAULT_APP_NAME);
     expect(ua).toContain(DEFAULT_APP_NAME);
-    expect(ua).toContain('+https://github.com/sonora/sonora');
+    expect(ua).toContain('+https://github.com/FinnH2008/Sonora');
 
     const lrcRaw = [
       '[ti:Midnight Horizon]',
