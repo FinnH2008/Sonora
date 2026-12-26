@@ -11,6 +11,7 @@ import {
 } from '../../design-system/components.js';
 import { ForwardIcon } from '../../studio/icons.js';
 import { isStandalone } from '../../utils/app-features.js';
+import { pickFolder } from '../../utils/pick-folder.js';
 import { rootName } from '../admin/admin-model.js';
 import { HOME_KEY, spokenApi } from './api.js';
 import { plural } from './format.js';
@@ -37,7 +38,31 @@ export function FolderCard({
       pushToast(err.message, 'danger');
     },
   });
+  // Ohne Server liegen die Bücher auf diesem Rechner, da passt sein Dialog.
+  const dialog = isStandalone() ? pickFolder : null;
+  const choose = useMutation({
+    mutationFn: async (open: NonNullable<typeof pickFolder>) => {
+      const path = await open();
+      if (path !== null) await spokenApi.setFolder(path);
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: HOME_KEY });
+    },
+    onError: (err) => {
+      pushToast(err.message, 'danger');
+    },
+  });
+  const forget = useMutation({
+    mutationFn: () => spokenApi.setFolder(null),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: HOME_KEY });
+    },
+    onError: (err) => {
+      pushToast(err.message, 'danger');
+    },
+  });
   if (!isAdmin && folder.bookCount > 0) return null;
+  const isUnset = isStandalone() && !folder.isReadable;
   return (
     <section className="kk-folder" aria-label="Eigene Hörbücher">
       <span className="kk-folder__icon">
@@ -50,12 +75,14 @@ export function FolderCard({
             ? 'Der Ordner wird gerade gelesen …'
             : folder.bookCount > 0
               ? `${plural(folder.bookCount, 'Buch', 'Bücher')} aus dem Ordner `
-              : folder.isReadable
-                ? 'Leg deine Hörbücher in diesen Ordner, am besten ein Unterordner pro Buch: '
-                : isAdmin
-                  ? 'Diesen Ordner gibt es noch nicht: '
-                  : 'Dafür ist noch kein Ordner eingerichtet.'}
-          {!folder.isScanning && (isAdmin || folder.isReadable) ? (
+              : isUnset
+                ? 'Sag Sonora, wo deine Hörbücher liegen, am besten ein Unterordner pro Buch.'
+                : folder.isReadable
+                  ? 'Leg deine Hörbücher in diesen Ordner, am besten ein Unterordner pro Buch: '
+                  : isAdmin
+                    ? 'Diesen Ordner gibt es noch nicht: '
+                    : 'Dafür ist noch kein Ordner eingerichtet.'}
+          {!folder.isScanning && !isUnset && (isAdmin || folder.isReadable) ? (
             <code className="kk-path">{folder.path}</code>
           ) : null}
         </p>
@@ -73,8 +100,10 @@ export function FolderCard({
             <button
               type="button"
               className="kk-quiet st-focus"
+              disabled={choose.isPending}
               onClick={() => {
-                setIsOpen(true);
+                if (dialog) choose.mutate(dialog);
+                else setIsOpen(true);
               }}
             >
               Ordner wählen
@@ -89,6 +118,18 @@ export function FolderCard({
                 }}
               >
                 Neu einlesen
+              </button>
+            ) : null}
+            {dialog && folder.isReadable ? (
+              <button
+                type="button"
+                className="kk-quiet st-focus"
+                disabled={forget.isPending}
+                onClick={() => {
+                  forget.mutate();
+                }}
+              >
+                Ordner entfernen
               </button>
             ) : null}
           </div>

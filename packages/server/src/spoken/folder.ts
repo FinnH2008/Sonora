@@ -45,6 +45,8 @@ export class AudiobookShelf {
   private readonly closing = new AbortController();
   private running: Promise<void> | null = null;
   private isDirty = false;
+  /** Another folder was picked since the last look. */
+  private isNewFolder = false;
   private lastScanAt = 0;
   private isReadable = false;
 
@@ -100,7 +102,9 @@ export class AudiobookShelf {
   private async readFolder(): Promise<void> {
     const { repos, config, log } = this.options;
     do {
+      const { isNewFolder } = this;
       this.isDirty = false;
+      this.isNewFolder = false;
       this.lastScanAt = Date.now();
       try {
         const { isReadable } = await scanAudiobookFolder(repos, this.folder, {
@@ -108,6 +112,13 @@ export class AudiobookShelf {
           signal: this.closing.signal,
         });
         this.isReadable = isReadable;
+        // An unplugged drive comes back, a folder nobody wants any more does not.
+        if (!isReadable && isNewFolder) {
+          repos.audiobooks.setAvailable(
+            repos.audiobooks.listKnown('folder').map(({ id }) => id),
+            false,
+          );
+        }
       } catch (err) {
         if (this.closing.signal.aborted) return;
         log.warn({ err }, 'Reading the audiobook folder failed');
@@ -129,6 +140,7 @@ export class AudiobookShelf {
       );
     }
     if (this.folder === before) return;
+    this.isNewFolder = true;
     void this.scan();
     this.options.onFolderChanged(
       repos.libraries

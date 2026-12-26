@@ -118,6 +118,14 @@ export function goBack(fallback: RoomRoute): void {
 export function leaveRoom(): void {
   const depth = roomDepth();
   if (depth > 0) {
+    // Eine Adresse von Hand oder ein Lesezeichen kennt den Weg hinaus nicht.
+    window.addEventListener(
+      'popstate',
+      () => {
+        if (isRoomOpen()) leaveRoom();
+      },
+      { once: true },
+    );
     window.history.go(-depth);
     return;
   }

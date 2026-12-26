@@ -84,7 +84,12 @@ let player: SpokenPlayer | null = null;
 export function spokenPlayer(): SpokenPlayer {
   if (player) return player;
   const created = new SpokenPlayer({
-    createAudio: () => new Audio(),
+    createAudio: () => {
+      const audio = new Audio();
+      // Auf der Seite sieht auch der Neustart nach einem Update, dass es läuft.
+      document.body.append(audio);
+      return audio;
+    },
     getUrl: (item, partIndex) =>
       item.kind === 'book'
         ? spokenApi.bookPartUrl(item.book.id, partIndex)

@@ -467,8 +467,12 @@ describe('Podcasts und Hörbücher', () => {
         )
         .toEqual([{ file_path: 'Lied.wav' }]);
 
+      // Fehlt der andere Ordner, bleiben auch keine toten Bücher zurück.
+      fs.rmSync(path.join(base, 'books'), { recursive: true });
       expect((await set(null)).body.folder.path).toBe(path.join(base, 'books'));
       expect(await readShelf()).toEqual([]);
+      await set(chosen);
+      expect(await readShelf()).toMatchObject([{ title: 'Momo' }]);
     });
   });
 
