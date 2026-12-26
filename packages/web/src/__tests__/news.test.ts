@@ -18,6 +18,7 @@ import {
   tracksOf,
 } from '../features/news/news-model.js';
 import { SleeveArt } from '../features/news/SleeveArt.js';
+import { encodeRoomHash, parseRoomHash } from '../features/spoken/route.js';
 
 const css = readFileSync(
   fileURLToPath(new URL('../features/news/news.css', import.meta.url)),
@@ -100,6 +101,12 @@ describe('Liste der Neuigkeiten', () => {
   it('führt nur an Orte, die es gibt und die erlaubt sind', () => {
     for (const { place, isForAdmins, title } of NEWS.flatMap(tracksOf)) {
       if (!place) continue;
+      if ('room' in place) {
+        expect(parseRoomHash(encodeRoomHash(place.room)), title).toEqual(
+          place.room,
+        );
+        continue;
+      }
       const hash = `#/${place.section}${place.subRoute ? `/${place.subRoute}` : ''}`;
       expect(parseStudioHash(hash), title).toMatchObject({
         section: place.section,

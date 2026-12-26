@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Sonora REST API",
-    "version": "1.8.0",
+    "version": "1.9.0",
     "description": "Native REST API v1 for Sonora multi-user audio streaming server.",
     "license": {
       "name": "GNU Affero General Public License v3.0 only",

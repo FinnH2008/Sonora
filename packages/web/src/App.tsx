@@ -1821,8 +1821,9 @@ function StudioShellFrame({
           <NewsCenter
             isAdmin={isAdmin}
             isNewcomer={isNewcomer}
-            onOpenPlace={({ section, subRoute }) => {
-              navigateTo(section, { subRoute });
+            onOpenPlace={(place) => {
+              if ('room' in place) openRoom(place.room);
+              else navigateTo(place.section, { subRoute: place.subRoute });
             }}
           />
         </Suspense>
