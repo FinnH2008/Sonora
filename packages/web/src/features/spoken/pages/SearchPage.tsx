@@ -74,13 +74,20 @@ function PodcastSearch() {
   });
   const open = useMutation({
     mutationFn: spokenApi.openPodcast,
-    onSuccess: ({ podcast }) => {
+    onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: [SPOKEN_KEY, 'home'] });
-      goTo({ page: 'podcast', id: podcast.id });
     },
   });
+  const openAndShow = (body: Parameters<typeof spokenApi.openPodcast>[0]) => {
+    open.mutate(body, {
+      // Hier statt oben: Wer inzwischen weitergegangen ist, bleibt, wo er ist.
+      onSuccess: ({ podcast }) => {
+        goTo({ page: 'podcast', id: podcast.id });
+      },
+    });
+  };
   const openSuggestion = ({ directoryId, feedUrl }: PodcastSuggestion) => {
-    open.mutate(feedUrl ? { feedUrl, directoryId } : { directoryId });
+    openAndShow(feedUrl ? { feedUrl, directoryId } : { directoryId });
   };
   const items = results.data?.items ?? [];
   return (
@@ -108,7 +115,7 @@ function PodcastSearch() {
             className="kk-cta st-focus"
             disabled={open.isPending}
             onClick={() => {
-              open.mutate({ feedUrl: settled });
+              openAndShow({ feedUrl: settled });
             }}
           >
             {open.isPending ? 'Wird geholt …' : 'Diesen Podcast öffnen'}
@@ -196,7 +203,6 @@ function BookSearch() {
       spokenApi.openBook(identifier),
     onSuccess: (data) => {
       queryClient.setQueryData(bookKey(data.book.id), data);
-      goTo({ page: 'book', id: data.book.id });
     },
   });
   const items = results.data?.items ?? [];
@@ -279,7 +285,12 @@ function BookSearch() {
                   : undefined
               }
               onClick={() => {
-                if (!open.isPending) open.mutate(item);
+                if (open.isPending) return;
+                open.mutate(item, {
+                  onSuccess: ({ book }) => {
+                    goTo({ page: 'book', id: book.id });
+                  },
+                });
               }}
             />
           ))}
