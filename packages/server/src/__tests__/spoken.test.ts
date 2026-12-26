@@ -479,9 +479,10 @@ describe('Podcasts und Hörbücher', () => {
   describe('LibriVox', () => {
     const item = (collection: string[]) => ({
       metadata: {
-        title: 'Die Verwandlung (Librivox)',
+        title: 'Die Verwandlung, von Franz Kafka (Librivox)',
         creator: 'Franz Kafka',
-        description: '<p>Gregor <i>Samsa</i></p>',
+        description:
+          '<a href="http://librivox.org/">LibriVox</a> recording of <i>Die Verwandlung</i>, by Franz Kafka.\nRead in German by Mark F. Muster.\n\nGregor <i>Samsa</i>\nerwacht.\n\nFor further information, including links, visit <a href="http://librivox.org/">LibriVox</a>.\n\nBuch in M4B Format',
         collection,
       },
       files: [
@@ -494,7 +495,9 @@ describe('Podcasts und Hörbücher', () => {
             length: n === 1 ? '90.5' : '02:00',
           })),
         ),
+        { name: 'v_mp3.zip.old', format: '128Kbps MP3', length: '9' },
         { name: 'bild.jpg', format: 'JPEG', size: '99' },
+        { name: 'tonkurve.png', format: 'PNG', size: '999' },
         { name: 'x_meta.xml', format: 'Metadata' },
       ],
     });
@@ -514,6 +517,12 @@ describe('Podcasts und Hörbücher', () => {
                 creator: ['Franz Kafka'],
                 runtime: '2:12:05',
               },
+              {
+                identifier: 'dracula_librivox',
+                title: 'Dracula',
+                creator: 'Unknown',
+                runtime: '16:31.09',
+              },
             ],
           },
         });
@@ -531,14 +540,23 @@ describe('Podcasts und Hörbücher', () => {
           coverUrl: 'https://archive.org/services/img/verwandlung_librivox',
           durationSec: 7925,
         },
+        {
+          identifier: 'dracula_librivox',
+          title: 'Dracula',
+          author: null,
+          coverUrl: 'https://archive.org/services/img/dracula_librivox',
+          durationSec: 59469,
+        },
       ]);
 
       web.on('https://archive.org/metadata/verwandlung_librivox', () =>
         json(item(['librivoxaudio', 'audio'])),
       );
       const place = 'https://archive.org/download/verwandlung_librivox';
+      // Das große Bild fehlt gerade, dann reicht das kleine aus der Suche.
+      web.on(`${place}/bild.jpg`, () => new Response('', { status: 503 }));
       web.on(
-        `${place}/bild.jpg`,
+        'https://archive.org/services/img/verwandlung_librivox',
         () => new Response(new Uint8Array(createSyntheticPngBuffer())),
       );
       web.on(`${place}/v%201_128.mp3`, () =>
@@ -556,7 +574,8 @@ describe('Podcasts und Hörbücher', () => {
         source: 'librivox',
         title: 'Die Verwandlung',
         author: 'Franz Kafka',
-        description: 'Gregor Samsa',
+        narrator: 'Mark F. Muster',
+        description: 'Gregor Samsa\nerwacht.',
         hasCover: true,
         isOnShelf: false,
         durationSec: 210.5,
@@ -577,22 +596,46 @@ describe('Podcasts und Hörbücher', () => {
       expect((await home(ben)).books).toEqual([]);
     });
 
-    it('keeps numbers that tell the chapters apart', async () => {
-      const numbered = item(['librivoxaudio']);
-      for (const file of numbered.files) {
-        if ('track' in file) file.title = `${file.track.charAt(0)}. Teil`;
+    it.each([
+      [
+        ['1. Teil', '2. Teil'],
+        ['1. Teil', '2. Teil'],
+      ],
+      [
+        ['114_frau_holle', '120_das_rätsel'],
+        ['Frau holle', 'Das rätsel'],
+      ],
+      [
+        ['wonderland_ch_01', 'wonderland_ch_02'],
+        ['Kapitel 1', 'Kapitel 2'],
+      ],
+      [
+        ['01 Die Klippe', '02 Für und Wider'],
+        ['Die Klippe', 'Für und Wider'],
+      ],
+      [
+        ['1 Plans - 2 War', '3 Attack - 4 Rest'],
+        ['1 Plans - 2 War', '3 Attack - 4 Rest'],
+      ],
+      [
+        ['Die Verwandlung - Teil 01', 'Die Verwandlung - Teil 02'],
+        ['Teil 01', 'Teil 02'],
+      ],
+    ])('names the chapters %j', async (titles, shown) => {
+      const raw = item(['librivoxaudio']);
+      for (const file of raw.files) {
+        if ('track' in file) {
+          file.title = titles[Number(file.track.charAt(0)) - 1] ?? '';
+        }
       }
-      web.on('https://archive.org/metadata/faust', () => json(numbered));
+      web.on('https://archive.org/metadata/faust', () => json(raw));
       const { body } = await call<{ book: AudiobookDetail }>(
         'POST',
         '/books',
         ben,
         { identifier: 'faust' },
       );
-      expect(body.book.chapters.map(({ title }) => title)).toEqual([
-        '1. Teil',
-        '2. Teil',
-      ]);
+      expect(body.book.chapters.map(({ title }) => title)).toEqual(shown);
     });
 
     it('opens nothing from elsewhere in the archive', async () => {

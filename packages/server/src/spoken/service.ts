@@ -142,15 +142,18 @@ export class SpokenService {
     const { repos, config, log } = this.options;
     const known = repos.audiobooks.findId('librivox', identifier);
     if (known) return known;
-    const { coverUrl, ...book } = await this.ask((signal) =>
+    const { coverUrls, ...book } = await this.ask((signal) =>
       fetchLibrivoxBook(this.web, identifier, signal),
     );
-    const coverArtPath = await this.ask((signal) =>
-      fetchCover(this.web, coverUrl, config.COVER_CACHE_DIR, signal),
-    ).catch((err: unknown) => {
-      log.warn({ err, identifier }, 'Audiobook cover failed');
-      return null;
-    });
+    let coverArtPath: string | null = null;
+    for (const url of coverUrls) {
+      coverArtPath ??= await this.ask((signal) =>
+        fetchCover(this.web, url, config.COVER_CACHE_DIR, signal),
+      ).catch((err: unknown) => {
+        log.warn({ err, identifier }, 'Audiobook cover failed');
+        return null;
+      });
+    }
     return (
       repos.audiobooks.findId('librivox', identifier) ??
       repos.audiobooks.save('librivox', { ...book, coverArtPath })
