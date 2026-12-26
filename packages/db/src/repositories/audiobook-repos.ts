@@ -5,6 +5,7 @@ import {
   AudiobookSourceSchema,
   NotFoundError,
   type SpokenChapter,
+  type SpokenProgress,
 } from '@sonora/core';
 import { createStatementCache, type SqliteDatabase } from '../index.js';
 import { parseChapters } from './podcast-repos.js';
@@ -328,7 +329,8 @@ export function createAudiobookRepository(db: SqliteDatabase) {
       userId: string,
       positionSec: number,
       isFinished: boolean,
-    ): void {
+    ): SpokenProgress {
+      const updatedAt = nowIso();
       audiobooks.getForUser(bookId, userId);
       stmtCache
         .prepare<[string, string, number, number, string]>(
@@ -340,7 +342,8 @@ export function createAudiobookRepository(db: SqliteDatabase) {
              is_finished = excluded.is_finished,
              updated_at = excluded.updated_at`,
         )
-        .run(userId, bookId, positionSec, isFinished ? 1 : 0, nowIso());
+        .run(userId, bookId, positionSec, isFinished ? 1 : 0, updatedAt);
+      return { positionSec, isFinished, updatedAt };
     },
   };
 

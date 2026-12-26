@@ -61,15 +61,16 @@ export function registerSpokenRoutes(
     return reply.status(202).send({ status: 'started' });
   });
 
-  app.put(`${base}/progress`, open, async (request, reply) => {
+  app.put(`${base}/progress`, open, async (request) => {
     const { user } = authenticateRequest(request);
     const { kind, id, positionSec, isFinished } = read(
       SaveSpokenProgressRequestSchema,
       request.body,
     );
     const target = kind === 'book' ? repos.audiobooks : repos.podcasts;
-    target.saveProgress(id, user.id, positionSec, isFinished);
-    return reply.status(204).send();
+    return {
+      progress: target.saveProgress(id, user.id, positionSec, isFinished),
+    };
   });
 
   app.get(`${base}/art`, open, async (request, reply) => {

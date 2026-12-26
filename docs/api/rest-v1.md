@@ -164,7 +164,7 @@ Collection endpoints (`GET /api/v1/artists`, `GET /api/v1/albums`, `GET /api/v1/
 Kept apart from the music catalog. Followed podcasts, LibriVox books on the shelf, and all positions belong to one account; books from the audiobook folder are there for everyone, whatever libraries an account may see.
 
 - `GET /api/v1/spoken/home`: Begun books and episodes, new episodes, followed podcasts, the bookshelf, and the audiobook folder. Also looks for new books if the last look was more than two minutes ago.
-- `PUT /api/v1/spoken/progress`: `{ kind: 'book' | 'episode', id, positionSec, isFinished }`. For books the position counts from the start of the whole book.
+- `PUT /api/v1/spoken/progress`: `{ kind: 'book' | 'episode', id, positionSec, isFinished }`. For books the position counts from the start of the whole book. Answers `{ progress }` as stored.
 - `POST /api/v1/spoken/refresh`: Reads the folder and all due feeds again in the background (`202`).
 - `GET /api/v1/spoken/podcasts/search?q=`: Searches Apple's open podcast directory; without `q`, what is popular in Germany.
 - `POST /api/v1/spoken/podcasts`: Reads a podcast by `feedUrl` or `directoryId`. `PUT` and `DELETE /api/v1/spoken/podcasts/:id/subscription` follow and unfollow it. Followed feeds are read about once an hour.

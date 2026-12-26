@@ -97,6 +97,14 @@ function trackNumber(file: ArchiveFile): number {
   return track ? Number(track) : Number.MAX_SAFE_INTEGER;
 }
 
+/** The list numbers chapters itself, unless the number is all that differs. */
+function chapterTitles(titles: string[]): string[] {
+  const bare = titles.map((title) =>
+    title.replace(/^\d{1,3}\s*[-.:]\s*/, '').trim(),
+  );
+  return new Set(bare).size === bare.length ? bare : titles;
+}
+
 /** Turns an item of the archive into a book Sonora can keep. */
 export function readArchiveItem(
   identifier: string,
@@ -131,11 +139,11 @@ export function readArchiveItem(
       .split('/')
       .map(encodeURIComponent)
       .join('/')}`;
+  const titles = chapterTitles(audio.map(({ title }) => title ?? ''));
   let startSec = 0;
   const chapters: SpokenChapter[] = audio.map((file, index) => {
-    const title = (file.title ?? '').replace(/^\d{1,3}\s*[-.:]\s*/, '').trim();
     const chapter = {
-      title: title || `Kapitel ${String(index + 1)}`,
+      title: titles[index] || `Kapitel ${String(index + 1)}`,
       startSec,
     };
     startSec += file.seconds;

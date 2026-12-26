@@ -109,6 +109,16 @@ Das Erklärvideo dauert rund zwei Minuten, führt von der Installation bis zur P
       Der <strong>Musik-Wecker</strong> spielt auf einem Lautsprecher im Haus und wird langsam lauter. Beim ersten Start führt ein <strong>Rundgang</strong> in sechs Kapiteln durch die App, vieles probierst du dabei gleich aus. Dazu Kleinigkeiten: Das Herz deiner Favoriten schlägt im Takt, die Platte knistert in der Auslaufrille, im Browser-Tab dreht sich das Cover, und an Weihnachten schneit es.
     </td>
   </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>📖 Kopfkino: Podcasts &amp; Hörbücher</h3>
+      Ein eigener Raum neben der Musik, mit eigener Leiste und eigenem Player. <strong>Podcasts</strong> suchen und abonnieren, neue Folgen kommen von selbst. <strong>Hörbücher</strong> aus dem eigenen Ordner stehen als Buchrücken im Regal, mit Kapiteln und Cover, dazu kostenlose Klassiker von LibriVox. Sonora merkt sich jede Stelle auf allen Geräten, der Schlaf-Timer ist eine Leselampe.
+    </td>
+    <td width="50%" valign="top">
+      <h3>📼 Sicherung &amp; feste Versionen</h3>
+      Jede Nacht und vor jedem Update sichert Sonora Playlists, Favoriten, Verlauf und Einstellungen von selbst. Jeder Stand steht als Kassette im Regal und lässt sich mit einem Tipp zurückholen. Jede Version des Servers bleibt unter ihrer Nummer verfügbar.
+    </td>
+  </tr>
 </table>
 
 ---

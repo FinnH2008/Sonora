@@ -86,7 +86,7 @@ export function buildSpokenPaths() {
       put: operation(
         'spokenSaveProgress',
         'Remember where this account stopped in a book or episode',
-        { '204': 'Saved' },
+        'What was saved, with the time of the server',
         {
           requestBody: body({
             type: 'object',

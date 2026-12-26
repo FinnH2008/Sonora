@@ -121,6 +121,18 @@ Der Tab „Klang“ im Vollbildplayer (`EffectsStudioPanel`) macht das Cover zum
 
 ---
 
+## 7b. Kopfkino
+
+Podcasts und Hörbücher wohnen in einem eigenen Raum (`features/spoken/`), nicht zwischen der Musik. Die Tür steht als breiter Knopf unter „Mehr“ (`RoomDoor`). Beim Eintreten geht das Licht aus und eine Lampe an, „Zur Musik“ führt genau dahin zurück, wo man war. Musik läuft beim Stöbern weiter und hält erst an, wenn jemand vorliest; umgekehrt genauso (`player/audio-turn.ts`).
+
+- **Leselicht**: `.kk` überschreibt die `--st-*`-Farben, solange `:root[data-room='kopfkino']` gesetzt ist. Dunkel ist es ein grüner Lesesaal mit warmem Licht, hell ein Zimmer am Vormittag. Überschriften stehen in der Buchschrift des Systems (`ui-serif`, `New York`, `Georgia`), alles andere bleibt in der Systemschrift.
+- **Lampe** (`Lamp`): steht auf der Startseite und im Player. Sie ist auch der Schlaf-Timer: Ein Tipp zieht an der Kette, danach wird es bis zum Ende langsam dunkler (`lampLight`).
+- **Buch** (`OpenBook`): Links liegen die gehörten Seiten, rechts die restlichen, die Stapel wachsen und schrumpfen mit der Stelle. Bei jedem neuen Kapitel blättert eine Seite um. Podcasts sind dünner, wie ein Heft.
+- **Regal** (`Spine`, `Shelf`): Buchrücken in zehn gedeckten Einbandstoffen (`cloth.ts`), je länger das Buch, desto dicker. Angefangene haben ein Lesebändchen. Quadratische Cover werden nicht beschnitten, sondern sitzen auf einem Einband mit dem Namen des Autors.
+- **Leiste**: vier Bereiche (Weiterhören, Bücher, Podcasts, Stöbern), der aktive trägt ein Lesezeichen. Darüber liegt der Streifen mit dem, was gerade läuft. In der Musik schwebt stattdessen eine kleine Pille.
+
+---
+
 ## 8. Barrierefreiheit
 
 - Globaler `:focus-visible`-Ring in Akzentfarbe für alle Bedienelemente.

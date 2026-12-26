@@ -4,6 +4,7 @@ import {
   type PodcastEpisode,
   type SpokenChapter,
   SpokenChapterSchema,
+  type SpokenProgress,
 } from '@sonora/core';
 import { z } from 'zod';
 import { createStatementCache, type SqliteDatabase } from '../index.js';
@@ -421,7 +422,8 @@ export function createPodcastRepository(db: SqliteDatabase) {
       userId: string,
       positionSec: number,
       isFinished: boolean,
-    ): void {
+    ): SpokenProgress {
+      const updatedAt = nowIso();
       podcasts.getEpisodeAudio(episodeId);
       stmtCache
         .prepare<[string, string, number, number, string]>(
@@ -433,7 +435,8 @@ export function createPodcastRepository(db: SqliteDatabase) {
              is_finished = excluded.is_finished,
              updated_at = excluded.updated_at`,
         )
-        .run(userId, episodeId, positionSec, isFinished ? 1 : 0, nowIso());
+        .run(userId, episodeId, positionSec, isFinished ? 1 : 0, updatedAt);
+      return { positionSec, isFinished, updatedAt };
     },
   };
 

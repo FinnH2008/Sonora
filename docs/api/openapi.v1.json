@@ -5876,8 +5876,8 @@
           }
         },
         "responses": {
-          "204": {
-            "description": "Saved"
+          "200": {
+            "description": "What was saved, with the time of the server"
           },
           "404": {
             "description": "Not known"

@@ -238,7 +238,9 @@ describe('Podcasts und Hörbücher', () => {
         id: newest?.id,
         positionSec: 61.5,
       });
-      expect(saved.status).toBe(204);
+      expect(saved.body).toMatchObject({
+        progress: { positionSec: 61.5, isFinished: false },
+      });
       const after = await home(anna);
       expect(after.newEpisodes).toHaveLength(1);
       expect(after.continue).toMatchObject([
@@ -569,6 +571,24 @@ describe('Podcasts und Hörbücher', () => {
       expect((await home(anna)).books).toEqual([]);
       await call('DELETE', `/books/${book.id}/shelf`, ben);
       expect((await home(ben)).books).toEqual([]);
+    });
+
+    it('keeps numbers that tell the chapters apart', async () => {
+      const numbered = item(['librivoxaudio']);
+      for (const file of numbered.files) {
+        if ('track' in file) file.title = `${file.track.charAt(0)}. Teil`;
+      }
+      web.on('https://archive.org/metadata/faust', () => json(numbered));
+      const { body } = await call<{ book: AudiobookDetail }>(
+        'POST',
+        '/books',
+        ben,
+        { identifier: 'faust' },
+      );
+      expect(body.book.chapters.map(({ title }) => title)).toEqual([
+        '1. Teil',
+        '2. Teil',
+      ]);
     });
 
     it('opens nothing from elsewhere in the archive', async () => {

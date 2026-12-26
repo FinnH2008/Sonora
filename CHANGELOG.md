@@ -10,6 +10,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Kopfkino, ein eigener Raum für Podcasts und Hörbücher (`@sonora/web`)**: Unter „Mehr“ gibt es eine neue Tür. Dahinter ist alles anders: Leselicht, eigene Leiste, eigener Player. „Zur Musik“ bringt dich zurück, genau dahin, wo du warst.
+  - Weiterhören, Bücherregal, Podcasts und eine Suche für Podcasts und die freien Hörbücher von LibriVox. Bücher stehen als Buchrücken im Regal, je länger, desto dicker.
+  - Player mit Kapiteln, 30 Sekunden vor und zurück, Tempo von 0,7 bis 2,5 und Schlaf-Timer auf Zeit oder bis zum Kapitelende. Nach einer Pause geht es ein paar Sekunden früher weiter.
+  - Musik und Gesprochenes wechseln sich ab: Was zuletzt gestartet wurde, spielt und gehört auf den Sperrbildschirm. Wer in der Musik weiterstöbert, hat das Buch als kleine Pille dabei.
+  - Die Verwaltung wählt unten im Regal einen anderen Ordner für Hörbücher.
 - **Unterbau für Podcasts und Hörbücher (`@sonora/{core,db,scanner,server}`)**: Eigene Tabellen und Endpunkte unter `/api/v1/spoken/*`, getrennt von der Musik.
   - Podcasts: Suche im offenen Verzeichnis von Apple, Abos, neue Folgen kommen stündlich von selbst. Der Ton läuft mit Vorspulen durch Sonora hindurch und wird nicht gespeichert.
   - Hörbücher: aus einem eigenen Ordner (`AUDIOBOOKS_HOST_PATH`, `AUDIOBOOKS_ROOT`), mit Kapiteln, Sprecher und Cover. CD-Ordner gehören zusammen. Der Ordner darf auch mitten in der Musik liegen, dort taucht er dann nicht mehr auf.

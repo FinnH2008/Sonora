@@ -1,4 +1,4 @@
-import { NotFoundError, UpstreamError } from '@sonora/core';
+import { NotFoundError, UpstreamError, ValidationError } from '@sonora/core';
 import type { z } from 'zod';
 import { validateAndResolveExternalUrl } from '../url-guard.js';
 
@@ -20,6 +20,22 @@ export interface OpenOptions {
   remembersTarget?: boolean;
 }
 
+const LABEL = 'Adresse';
+
+/** Listeners tap a cover and never see the address, so the label only confuses. */
+async function validatePublicUrl(url: string): Promise<string> {
+  try {
+    return await validateAndResolveExternalUrl(url, {
+      allowHttp: true,
+      allowPrivateNetwork: false,
+      label: LABEL,
+    });
+  } catch (err) {
+    if (!(err instanceof ValidationError)) throw err;
+    throw new ValidationError(err.message.replace(`${LABEL}: `, ''));
+  }
+}
+
 /** Fetches from the open web and follows redirects only to public addresses. */
 export class PublicWeb {
   private readonly fetchImpl: typeof fetch;
@@ -28,14 +44,7 @@ export class PublicWeb {
 
   constructor(options: WebOptions = {}) {
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
-    this.validateUrl =
-      options.validateUrl ??
-      ((url) =>
-        validateAndResolveExternalUrl(url, {
-          allowHttp: true,
-          allowPrivateNetwork: false,
-          label: 'Adresse',
-        }));
+    this.validateUrl = options.validateUrl ?? validatePublicUrl;
   }
 
   /** Answers with any final status; only an unreachable server throws. */
