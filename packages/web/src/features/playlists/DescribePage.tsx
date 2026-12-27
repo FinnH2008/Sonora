@@ -12,7 +12,8 @@ import { LabeledSlider, ToolHeading } from './PlaylistParts.js';
 import { PlaylistTalk } from './talk/PlaylistTalk.js';
 import { useTalk } from './talk/takes.js';
 import { WishStage } from './WishStage.js';
-import { isStandalone } from '../../utils/app-features.js';
+import { MagicEyeIcon } from '../../studio/icons.js';
+import { chooseAi } from '../../utils/own-ai.js';
 
 const EXAMPLES = [
   'Ruhiges Klavier für einen verregneten Sonntag',
@@ -71,7 +72,12 @@ export function DescribePage({
     queryFn: () => sonoraApi.getAiPlaylistsStatus(),
     // Beim Aussuchen erzählt der Server, wie weit der Wunsch ist.
     refetchInterval: (query) =>
-      busy ? 900 : query.state.data?.download ? 2000 : false,
+      busy
+        ? 900
+        : // In der App kann sich nebenan jederzeit ändern, wer hier denkt.
+          query.state.data?.download || chooseAi
+          ? 2000
+          : false,
   });
   const libraryCovers = useMemo(
     () => albums.filter((album) => album.coverArtPath).map(({ id }) => id),
@@ -182,15 +188,28 @@ export function DescribePage({
     <div className="space-y-7">
       <ToolHeading title="Beschreiben">
         Sag in eigenen Worten, was du hören möchtest. Die KI läuft bei dir zu
-        Hause und sucht in deiner Mediathek.
+        Hause und sucht in deiner Mediathek. Danach feilt ihr zusammen daran.
       </ToolHeading>
 
       {statusQuery.data?.enabled === false ? (
-        <p className="max-w-[56ch] text-[15px] leading-relaxed">
-          {isStandalone()
-            ? 'Die KI ist noch ausgeschaltet. Installiere Ollama auf diesem Rechner und schalte sie in der Verwaltung unter „KI“ ein.'
-            : 'Die KI ist auf diesem Server noch ausgeschaltet. Wer den Server verwaltet, kann sie in der Verwaltung unter „KI“ einschalten.'}
-        </p>
+        <div className="max-w-[56ch] space-y-5 text-[15px] leading-relaxed">
+          {chooseAi ? (
+            <>
+              <p>
+                Hier denkt noch niemand mit. Such dir ein Modell aus, es läuft
+                dann nur auf diesem PC und braucht kein Konto.
+              </p>
+              <Button variant="primary" onClick={chooseAi}>
+                KI aussuchen
+              </Button>
+            </>
+          ) : (
+            <p>
+              Die KI ist auf diesem Server noch ausgeschaltet. Wer den Server
+              verwaltet, kann sie in der Verwaltung unter „KI“ einschalten.
+            </p>
+          )}
+        </div>
       ) : (
         <form
           onSubmit={(event) => {
@@ -257,13 +276,26 @@ export function DescribePage({
               {error ?? statusQuery.data?.problem}
             </p>
           ) : null}
-          <Button
-            type="submit"
-            variant="primary"
-            disabled={busy || download !== null}
-          >
-            {busy ? 'Wird ausgesucht …' : 'Aussuchen lassen'}
-          </Button>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={busy || download !== null}
+            >
+              {busy ? 'Wird ausgesucht …' : 'Aussuchen lassen'}
+            </Button>
+            {chooseAi && statusQuery.data ? (
+              <button
+                type="button"
+                aria-label={`Hier denkt ${statusQuery.data.model}. Ändern`}
+                onClick={chooseAi}
+                className="st-focus inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full px-4 text-[14px] text-[var(--st-text-2)] transition-colors hover:bg-[var(--st-fill)] hover:text-[var(--st-text)]"
+              >
+                <MagicEyeIcon className="h-4 w-4" />
+                {statusQuery.data.model}
+              </button>
+            ) : null}
+          </div>
           {busy ? (
             <p className="text-[14px] text-[var(--st-text-2)]">
               Ohne Grafikkarte dauert das oft bis zu einer Minute.
