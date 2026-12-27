@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AiDraftSchema,
   BUILT_IN_TEN_BAND_EQ_PRESETS,
   DEFAULT_APP_NAME,
   MAX_JAM_QUEUE_ITEMS,
@@ -626,7 +627,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
       clampConditionValue,
       resolveBetweenValueTo,
       summarizeSmartConditionDe,
-      summarizeAiStrategyDe,
+      summarizeAiQueryDe,
     } = await import('../features/playlists/smart-rule-utils.js');
 
     expect(clampConditionValue('energy', 1.4)).toBe(1);
@@ -665,29 +666,15 @@ describe('@sonora/web api client, design system & playback engine', () => {
     ).toBe('Energie 50 % – 80 %');
 
     expect(
-      summarizeAiStrategyDe({
-        kind: 'ranked_query',
-        query: {
-          genres: ['House'],
-          withoutGenres: [],
-          artistNames: [],
-          searchTerms: ['Club'],
-          yearFrom: 2020,
-          yearTo: 2025,
-          minRating: 4,
-          onlyFavorites: true,
-          targetBpm: 124,
-          targetEnergy: 0.8,
-          targetDanceability: 0.75,
-          targetValence: null,
-          targetAcousticness: null,
-          musicalKey: 'A',
-          musicalScale: 'minor',
-          sortBy: 'energy_desc',
-          limit: 25,
-        },
+      summarizeAiQueryDe({
+        ...AiDraftSchema.parse({ query: { limit: 25 } }).query,
+        genres: ['House', 'Techno'],
+        withoutArtistNames: ['Adele'],
+        yearFrom: 1990,
+        yearTo: 1999,
+        targetEnergy: 0.8,
       }),
-    ).toContain('Tonart: A-Moll');
+    ).toEqual(['House, Techno', 'ohne Adele', '1990 bis 1999']);
   });
 
   it('converts UTC hourly listening distribution to local time while preserving total play counts', async () => {
