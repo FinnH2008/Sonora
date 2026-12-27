@@ -266,12 +266,13 @@ describe('AI playlists: structured output, repair and shortlist curation', () =>
       musicalScale: 'minor' as const,
     };
     const translate = (text: string) => {
-      const { strategy } = toTranslation(overfilled, {
+      const { translation } = toTranslation(overfilled, {
         text,
         genres,
         artistNames: [],
         limit: 10,
       });
+      const { strategy } = translation;
       return strategy.kind === 'ranked_query' ? strategy.query : null;
     };
     expect(translate('Energiegeladener Rock und Elektro')).toMatchObject({
@@ -303,7 +304,7 @@ describe('AI playlists: structured output, repair and shortlist curation', () =>
   });
 
   it('turns a wish of plain facts into rules that can fill themselves', () => {
-    const { strategy } = toTranslation(
+    const { translation } = toTranslation(
       { ...CALM_WISH, energy: 'any', yearFrom: 1990, yearTo: 1999 },
       {
         text: 'Ambient aus den 90ern',
@@ -312,7 +313,7 @@ describe('AI playlists: structured output, repair and shortlist curation', () =>
         limit: 10,
       },
     );
-    expect(strategy).toMatchObject({
+    expect(translation.strategy).toMatchObject({
       kind: 'smart_rules',
       rules: {
         match: 'all',
@@ -344,6 +345,7 @@ describe('AI playlists: structured output, repair and shortlist curation', () =>
       genres: ['Ambient'],
       withoutGenres: [],
       artistNames: [],
+      withoutArtistNames: [],
       searchTerms: [],
       yearFrom: 2000,
       yearTo: 2009,
@@ -720,6 +722,7 @@ describe('AI playlists: structured output, repair and shortlist curation', () =>
     const query = {
       genres: [],
       artistNames: [],
+      withoutArtistNames: [],
       searchTerms: [],
       onlyFavorites: false,
       sortBy: 'title_asc' as const,

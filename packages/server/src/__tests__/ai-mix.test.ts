@@ -80,12 +80,13 @@ describe('KI-Playlists durchmischen', () => {
       acoustic: 'any',
     };
     const orderOf = (text: string) => {
-      const { strategy } = toTranslation(wish, {
+      const { translation } = toTranslation(wish, {
         text,
         genres: ['Rock'],
         artistNames: [],
         limit: 25,
       });
+      const { strategy } = translation;
       return strategy.kind === 'smart_rules'
         ? strategy.rules.sortBy
         : strategy.query.sortBy;

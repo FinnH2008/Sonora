@@ -21,3 +21,6 @@ export const DEFAULT_AI_LLM_TIMEOUT_MS = 120000 as const;
  * Maximum number of tracks allowed when seeding or replacing a Jam/Party queue.
  */
 export const MAX_JAM_QUEUE_ITEMS = 2000 as const;
+
+/** So lang darf eine Playlist der KI höchstens werden. */
+export const MAX_AI_PLAYLIST_TRACKS = 120;
