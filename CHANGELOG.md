@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.10.0] - 2026-12-27
+
+### Added
+
+- **„Auf CD brennen“ in der Windows-App (`@sonora/web`)**: Alben und Playlists haben dort einen neuen Menüpunkt, der sie zum Brenntisch der App bringt. Im Browser fehlt er, denn der kommt an kein Laufwerk. Das Brennen selbst steckt in `sonora-desktop` (Modul `utils/burn-disc`, das die App austauscht).
+- **Neuigkeiten zu 1.10 (`@sonora/web`)**: Die neue Platte heißt „Selbst gebrannt“.
+
 ## [1.9.0] - 2026-12-26
 
 ### Added
