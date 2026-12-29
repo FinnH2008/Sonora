@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.12.2] - 2026-12-29
+
+### Geändert
+
+- **KI im CD-Regal (Windows-App)**: Neben „Neue CD“ und in „Was soll auf die CD?“ führt ein Knopf direkt zur KI.
+
 ## [1.12.1] - 2026-12-29
 
 ### Geändert
