@@ -86,7 +86,7 @@ Das Erklärvideo dauert rund zwei Minuten, führt von der Installation bis zur P
     </td>
     <td width="50%" valign="top">
       <h3>🔊 UPnP/DLNA &amp; Geräte-Stile</h3>
-      Integrierter UPnP <code>MediaServer:1</code> (SSDP + Dateityp-Ordner) sowie LAN-Control-Point zum direkten Casten &amp; Steuern von Lautsprechern und Receivern – Sonora spielt übertragene Warteschlangen selbst weiter, auch auf Geräten ohne Gapless-Unterstützung. Optional wählt Sonora für erkannte Geräte einen passenden Geräte-Stil für den Vollbild-Player, der bei verbundenem Lautsprecher zu dessen Fernbedienung wird: <strong>Kugel</strong> (Gold-Lautstärkering), <strong>Receiver</strong> (Bernstein-Display &amp; Drehregler), <strong>Tischradio</strong> (Lautsprechergitter &amp; LED-Pegelsäule), <strong>Streamer</strong>, <strong>Graphit</strong> und <strong>Stein</strong>.
+      Integrierter UPnP <code>MediaServer:1</code> (SSDP + Dateityp-Ordner) sowie LAN-Control-Point zum direkten Casten &amp; Steuern von Lautsprechern und Receivern – Sonora spielt übertragene Warteschlangen selbst weiter, auch auf Geräten ohne Gapless-Unterstützung. Optional wählt Sonora für erkannte Geräte einen passenden Geräte-Stil für den Vollbild-Player, der bei verbundenem Lautsprecher zu dessen Fernbedienung wird: <strong>Kugel</strong> (Gold-Lautstärkering), <strong>Receiver</strong> (Bernstein-Display &amp; Drehregler), <strong>Tischradio</strong> (Lautsprechergitter &amp; LED-Pegelsäule), <strong>Streamer</strong>, <strong>Graphit</strong> und <strong>Stein</strong>. Läuft auf dem PC die <a href="https://github.com/FinnH2008/sonora-desktop">Windows-App</a>, steht auch er in der Geräteliste und lässt sich samt Filtern vom Handy steuern.
     </td>
   </tr>
   <tr>

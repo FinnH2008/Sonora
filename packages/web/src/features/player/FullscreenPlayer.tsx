@@ -90,6 +90,7 @@ import {
   PlayIcon,
   PreviousIcon,
   QueueIcon,
+  ComputerIcon,
   RemoteIcon,
   RepeatIcon,
   ShareIcon,
@@ -1701,7 +1702,11 @@ export function FullscreenPlayer({
             color: speaker ? 'var(--st-accent)' : 'rgba(244,244,242,0.72)',
           }}
         >
-          <RemoteIcon size={21} />
+          {speaker?.profile === 'sonora-app' ? (
+            <ComputerIcon size={21} />
+          ) : (
+            <RemoteIcon size={21} />
+          )}
           <span className="max-w-full truncate px-1">
             {speaker ? outputName : 'Gerät'}
           </span>

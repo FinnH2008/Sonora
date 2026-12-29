@@ -70,6 +70,7 @@ zwischen alter und neuer Oberfläche (siehe `docs/api/openapi.v1.json`).
 - [x] UPnP/DLNA-Renderer finden, registrieren, Status
 - [x] Auf Renderer streamen, ganze Warteschlange übertragen, Lautstärke, Befehle
 - [x] Player wird zur Fernbedienung, sobald ein Lautsprecher verbunden ist (gleiche Stelle, ganze Warteschlange, Lautstärke, Zufall, Wiederholen, Schlaf-Timer)
+- [x] PC mit der Windows-App als Lautsprecher: Streifen „Läuft auf …“, Warteschlange, Lautstärke, Schlaf-Timer und Filter vom Handy aus
 - [x] Wählbares Aussehen je Lautsprecher (Kugel, Tischradio, Graphit, Stein, Receiver, Streamer, Hi-Fi)
 
 ## 7. Party / Jam

@@ -38,7 +38,7 @@ const START_GRACE_MS = 4000;
 /** So oft darf ein Gerät schweigen, bevor die Verbindung als verloren gilt. */
 const LOST_AFTER_MISSES = 8;
 /** Ein PC wird öfter gefragt und ist nach einem Server-Neustart gleich zurück. */
-const APP_LOST_AFTER_MISSES = 25;
+const APP_LOST_AFTER_MISSES = 10;
 const TICK_MS = 250;
 
 export interface SpeakerEvents {
