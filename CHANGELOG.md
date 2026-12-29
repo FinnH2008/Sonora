@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Geändert
 
+- **Knöpfe in Akzentfarbe (`@sonora/web`)**: Die Schrift darauf richtet sich nach der Akzentfarbe und bleibt auch im hellen Design gut lesbar.
 - **Einsteigen beim Radio (`@sonora/web`)**: Wer still ist und einen Lautsprecher wählt, auf dem schon Radio läuft, steigt dort ein, statt den Sender mit der eigenen Warteschlange zu überspielen.
 
 ## [1.11.0] - 2026-12-29

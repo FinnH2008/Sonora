@@ -428,7 +428,7 @@ export function GlassDock({ tabs, worldTint }: GlassDockProps) {
             >
               {tab.icon}
               {tab.badge ? (
-                <span className="absolute -right-2 -top-1 rounded-full bg-[var(--st-accent)] px-1 text-[9px] leading-[14px] text-[#1a0d06]">
+                <span className="absolute -right-2 -top-1 rounded-full bg-[var(--st-accent)] px-1 text-[9px] leading-[14px] text-[var(--sn-accent-contrast)]">
                   {tab.badge}
                 </span>
               ) : null}
