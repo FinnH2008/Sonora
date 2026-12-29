@@ -44,6 +44,23 @@ export function shareWindow(
   return { start, length: limit };
 }
 
+/**
+ * Wo steht der laufende Titel in der neuen Liste? Das andere Gerät weiß vom
+ * letzten Titelwechsel vielleicht noch nichts, sein `currentIndex` zählt nur,
+ * wenn dort derselbe Titel steht. Sonst gewinnt der nächstgelegene, nach vorn.
+ */
+function findRunning(
+  tracks: readonly Track[],
+  trackId: string,
+  near: number,
+): number | null {
+  for (let distance = 0; distance < tracks.length; distance += 1) {
+    if (tracks[near + distance]?.id === trackId) return near + distance;
+    if (tracks[near - distance]?.id === trackId) return near - distance;
+  }
+  return null;
+}
+
 /** Setzt neue Titel in den Ausschnitt ein, ohne den laufenden zu unterbrechen. */
 export function rebuildQueue(
   queue: QueueState,
@@ -57,17 +74,22 @@ export function rebuildQueue(
 ): QueueState {
   const end = window.start + window.length;
   const running = queue.items[queue.currentIndex];
+  const replaced = queue.items.slice(window.start, end);
+  const isInside =
+    queue.currentIndex >= window.start && queue.currentIndex < end;
+  const found =
+    running && isInside
+      ? findRunning(order.tracks, running.track.id, order.currentIndex)
+      : null;
   const reusable = new Map<string, QueueItem[]>();
-  for (const item of queue.items.slice(window.start, end)) {
+  for (const item of replaced) {
     if (item === running) continue;
     const same = reusable.get(item.track.id);
     if (same) same.push(item);
     else reusable.set(item.track.id, [item]);
   }
   const placed = order.tracks.map((track, index) => {
-    if (index === order.currentIndex && running?.track.id === track.id) {
-      return running;
-    }
+    if (index === found && running) return running;
     return reusable.get(track.id)?.shift() ?? createQueueItem(track);
   });
   const items = [
@@ -75,11 +97,18 @@ export function rebuildQueue(
     ...placed,
     ...queue.items.slice(end),
   ];
+  // Läuft ein Titel außerhalb des Ausschnitts, bleibt er einfach der laufende.
+  const currentIndex =
+    !running || isInside
+      ? window.start + (found ?? order.currentIndex)
+      : queue.currentIndex < window.start
+        ? queue.currentIndex
+        : queue.currentIndex + placed.length - replaced.length;
   return withModes(
     {
       ...queue,
       items,
-      currentIndex: window.start + order.currentIndex,
+      currentIndex,
       upcomingShuffleIndex: null,
     },
     order.repeat,

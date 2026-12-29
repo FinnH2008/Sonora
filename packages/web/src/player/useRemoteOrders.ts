@@ -1,7 +1,6 @@
 import type {
   InternetRadioStation,
   RemotePlayerOrder,
-  RemotePlayerOrderMessage,
   SoundSettings,
   Track,
   UpnpCommandRequest,
@@ -18,6 +17,7 @@ import {
 import { sonoraApi } from '../client.js';
 import { speakerOffer } from '../utils/speaker-offer.js';
 import type { QueueState } from './queue.js';
+import { openRemoteLink } from './remote-link.js';
 import {
   describePlayer,
   type PlayerSnapshot,
@@ -32,7 +32,6 @@ const SETTLE_MS = 90;
 /** Weicht die Stelle im Lied stärker ab als gedacht, wurde gespult. */
 const JUMP_SEC = 1.5;
 const HEARTBEAT_MS = 15_000;
-const RETRY_MS = [3000, 6000, 15_000, 60_000] as const;
 /** So lange nach dem letzten Auftrag gilt das andere Gerät als Fernbedienung. */
 const SENDER_MS = 45_000;
 
@@ -102,11 +101,6 @@ export function useRemoteOrders({
 
   useEffect(() => {
     if (!id || isBlocked) return undefined;
-    let isGone = false;
-    let isOpen = false;
-    let source: EventSource | null = null;
-    let failures = 0;
-    let retryTimer = 0;
     let tellTimer = 0;
     let senderTimer = 0;
     let shared: Shared | null = null;
@@ -133,43 +127,41 @@ export function useRemoteOrders({
       return shared;
     };
 
-    const tell = async (answers?: string): Promise<void> => {
+    const report = async (answers: string | undefined): Promise<void> => {
       const player = readPlayer.current?.();
-      if (!player || !isOpen) return;
+      if (!player) return;
       const { window, ids, revision } = share(player.queue);
-      const report = describePlayer(player, window, revision);
+      const state = describePlayer(player, window, revision);
       const queue = { revision, trackIds: ids ? ids.split(' ') : [] };
       const isKnown = sentRevision === revision;
       told = {
-        positionSec: report.positionSec,
+        positionSec: state.positionSec,
         atMs: Date.now(),
-        speed: player.isPlaying ? report.speed : 0,
+        speed: player.isPlaying ? state.speed : 0,
       };
       const send = (withQueue: boolean) =>
         sonoraApi.reportRemotePlayer(id, {
-          ...report,
+          ...state,
           ...(answers ? { answers } : {}),
-          ...(withQueue && report.queueRevision !== null ? { queue } : {}),
+          ...(withQueue && state.queueRevision !== null ? { queue } : {}),
         });
       try {
         const { needsQueue } = await send(!isKnown);
         if (needsQueue) await send(true);
-        sentRevision = report.queueRevision;
-      } catch {
-        // Beim nächsten Verbinden geht alles noch einmal hinüber.
+        sentRevision = state.queueRevision;
+      } catch (error) {
+        // Beim nächsten Versuch geht alles noch einmal hinüber.
         sentRevision = null;
+        throw error;
       }
-    };
-    const tellSoon = () => {
-      window.clearTimeout(tellTimer);
-      tellTimer = window.setTimeout(() => void tell(), SETTLE_MS);
     };
 
     const carryOut = (order: RemotePlayerOrder) => {
       const player = readPlayer.current?.();
       const act = actions.current;
       if (!player || !act) return;
-      const { window } = share(player.queue);
+      // Stellen im Auftrag beziehen sich auf das, was zuletzt gemeldet wurde.
+      const { window } = shared ?? share(player.queue);
       switch (order.type) {
         case 'queue':
           act.start({
@@ -189,23 +181,18 @@ export function useRemoteOrders({
       }
     };
 
-    const connect = () => {
-      if (isGone) return;
-      const stream = new EventSource(
-        sonoraApi.getRemoteOrdersUrl({ id, name }),
-        { withCredentials: true },
-      );
-      source = stream;
-      stream.addEventListener('hello', () => {
-        failures = 0;
-        isOpen = true;
+    const link = openRemoteLink({
+      createSource: () =>
+        new EventSource(sonoraApi.getRemoteOrdersUrl({ id, name }), {
+          withCredentials: true,
+        }),
+      report,
+      onHello: () => {
         sentRevision = null;
-        void tell();
-      });
-      stream.addEventListener('order', (event: MessageEvent<string>) => {
-        const message = JSON.parse(event.data) as RemotePlayerOrderMessage;
+      },
+      onOrder: (message) => {
         carryOut(message.order);
-        window.setTimeout(() => void tell(message.id), SETTLE_MS);
+        window.setTimeout(() => void link.tell(message.id), SETTLE_MS);
         setSender((before) => ({
           name: message.from,
           count: (before?.count ?? 0) + 1,
@@ -214,21 +201,16 @@ export function useRemoteOrders({
         senderTimer = window.setTimeout(() => {
           setSender(null);
         }, SENDER_MS);
-      });
-      stream.onerror = () => {
-        isOpen = false;
-        // Solange der Browser es selbst noch einmal versucht, reicht warten.
-        if (stream.readyState !== EventSource.CLOSED || isGone) return;
-        stream.close();
-        const pause = RETRY_MS[Math.min(failures, RETRY_MS.length - 1)];
-        failures += 1;
-        retryTimer = window.setTimeout(connect, pause);
-      };
+      },
+    });
+    const tellSoon = () => {
+      window.clearTimeout(tellTimer);
+      tellTimer = window.setTimeout(() => void link.tell(), SETTLE_MS);
     };
 
     // Spulen meldet kein Zustand, die Uhr verrät es.
     const watch = window.setInterval(() => {
-      const player = isOpen ? readPlayer.current?.() : null;
+      const player = link.isOpen() ? readPlayer.current?.() : null;
       if (!player) return;
       const passed = Date.now() - told.atMs;
       const expected = told.positionSec + (passed / 1000) * told.speed;
@@ -236,26 +218,25 @@ export function useRemoteOrders({
         Math.abs(player.positionSec - expected) > JUMP_SEC ||
         (player.isPlaying && passed > HEARTBEAT_MS)
       ) {
-        void tell();
+        void link.tell();
       }
     }, 1000);
     const leave = () => {
-      if (isOpen) void sonoraApi.closeRemotePlayer(id).catch(() => undefined);
+      if (link.isOpen()) {
+        void sonoraApi.closeRemotePlayer(id).catch(() => undefined);
+      }
     };
 
     tellRef.current = tellSoon;
-    connect();
     window.addEventListener('pagehide', leave);
     return () => {
-      isGone = true;
       tellRef.current = null;
       window.removeEventListener('pagehide', leave);
       window.clearInterval(watch);
-      window.clearTimeout(retryTimer);
       window.clearTimeout(tellTimer);
       window.clearTimeout(senderTimer);
       leave();
-      source?.close();
+      link.close();
       setSender(null);
     };
   }, [actions, id, isBlocked, name, readPlayer]);

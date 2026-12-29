@@ -1,8 +1,9 @@
-import type { UpnpRendererStatus } from '@sonora/core';
+import type { SoundSettings, UpnpRendererStatus } from '@sonora/core';
 import { describe, expect, it } from 'vitest';
 import type { QueueState } from '../player/queue.js';
 import {
   adjustSpeakerClock,
+  createOwnSoundKeeper,
   cropQueueForSpeaker,
   describeQueueDuty,
   planSpeakerOrders,
@@ -95,5 +96,21 @@ describe('Player als Fernbedienung', () => {
     expect(adjustSpeakerClock(clock, at(60), 3500).sec).toBe(60);
     const paused = adjustSpeakerClock(clock, at(12, 'PAUSED_PLAYBACK'), 3500);
     expect(readSpeakerClock(paused, 99_000)).toBe(12);
+  });
+});
+
+describe('Eigener Klang', () => {
+  const sound = (intensityPercent: number) =>
+    ({ intensityPercent }) as SoundSettings;
+
+  it('bleibt von PC zu PC liegen und kommt erst danach zurück', () => {
+    const keep = createOwnSoundKeeper();
+    const own = sound(10);
+    expect(keep(null, own)).toBeNull();
+    expect(keep('sonora-app-a', own)).toBeNull();
+    // Beim Wechsel steht hier noch der Klang von PC A.
+    expect(keep('sonora-app-b', sound(70))).toBeNull();
+    expect(keep(null, sound(80))).toBe(own);
+    expect(keep(null, own)).toBeNull();
   });
 });

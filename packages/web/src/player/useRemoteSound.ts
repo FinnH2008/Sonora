@@ -3,10 +3,11 @@ import {
   type SoundSettings,
   type UpnpRendererDevice,
 } from '@sonora/core';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { sonoraApi } from '../client.js';
 import { createLatestValueSender } from '../features/remote/remote-actions.js';
 import { useUpnpCast } from '../features/remote/UpnpCastContext.js';
+import { createOwnSoundKeeper } from './speaker-link.js';
 
 /** So lange gilt der eigene Griff mehr als eine ältere Meldung. */
 const HOLD_MS = 2500;
@@ -37,9 +38,15 @@ export function useRemoteSound(
     null,
   );
 
+  const [keepOwn] = useState(createOwnSoundKeeper);
+
+  useEffect(() => {
+    const back = keepOwn(remoteId, soundRef.current);
+    if (back) applyRef.current(back);
+  }, [keepOwn, remoteId]);
+
   useEffect(() => {
     if (!remoteId) return undefined;
-    const own = soundRef.current;
     thereRef.current = null;
     holdUntilRef.current = 0;
     senderRef.current = createLatestValueSender<SoundSettings>(
@@ -56,7 +63,6 @@ export function useRemoteSound(
     return () => {
       senderRef.current = null;
       thereRef.current = null;
-      applyRef.current(own);
     };
   }, [remoteId]);
 

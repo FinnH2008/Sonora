@@ -191,7 +191,8 @@ export function UpnpCastProvider({
     return () => {
       isGone = true;
     };
-  }, [enabled, isWatched, discoverRenderers]);
+    // Ein getrennter Lautsprecher soll auch aus der offenen Liste verschwinden.
+  }, [enabled, isWatched, speakerId, discoverRenderers]);
 
   useEffect(() => {
     if (!enabled || !speakerId) return undefined;

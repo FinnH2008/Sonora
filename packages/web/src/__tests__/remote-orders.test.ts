@@ -78,6 +78,53 @@ describe('Aufträge von anderen Geräten', () => {
     expect(new Set(after.items.map((item) => item.queueItemId)).size).toBe(8);
   });
 
+  const update = (ids: string, currentIndex: number) => ({
+    tracks: [...ids].map(track),
+    currentIndex,
+    repeat: 'off' as const,
+    shuffle: false,
+  });
+
+  it('springt bei einem veralteten Umbau nicht zum vorigen Titel zurück', () => {
+    // Der PC ist schon bei b, das Handy hängt noch bei a und hängt x an.
+    const before = queueOf('abc', { currentIndex: 1 });
+    const after = rebuildQueue(
+      before,
+      { start: 0, length: 3 },
+      update('abcx', 0),
+    );
+    expect(after.currentIndex).toBe(1);
+    expect(after.items[1]).toBe(before.items[1]);
+    expect(after.items[0]).toBe(before.items[0]);
+    // Von zwei gleichen Titeln zählt der nächstgelegene, nach vorn zuerst.
+    const twice = queueOf('abcb', { currentIndex: 3 });
+    expect(
+      rebuildQueue(twice, { start: 0, length: 4 }, update('babcb', 2))
+        .currentIndex,
+    ).toBe(2);
+    // Ist der laufende Titel weg, gilt wieder, was das Handy sagt.
+    expect(
+      rebuildQueue(before, { start: 0, length: 3 }, update('acx', 1))
+        .currentIndex,
+    ).toBe(1);
+  });
+
+  it('lässt einen laufenden Titel außerhalb des Ausschnitts in Ruhe', () => {
+    const later = queueOf('abcdef', { currentIndex: 5 });
+    const after = rebuildQueue(
+      later,
+      { start: 0, length: 3 },
+      update('abcxy', 1),
+    );
+    expect(after.currentIndex).toBe(7);
+    expect(after.items[7]).toBe(later.items[5]);
+    const earlier = queueOf('abcdef', { currentIndex: 0 });
+    expect(
+      rebuildQueue(earlier, { start: 3, length: 3 }, update('d', 0))
+        .currentIndex,
+    ).toBe(0);
+  });
+
   it('würfelt den nächsten Zufallstitel nicht ohne Grund neu', () => {
     const shuffled = queueOf('abcdef', {
       shuffle: true,
