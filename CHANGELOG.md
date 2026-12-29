@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.12.1] - 2026-12-29
+
+### Geändert
+
+- **Von der leeren CD-Seite zur KI (Windows-App)**: Neben „Musik aussuchen“ steht „Von der KI zusammenstellen“.
+
 ## [1.12.0] - 2026-12-29
 
 ### Hinzugefügt
