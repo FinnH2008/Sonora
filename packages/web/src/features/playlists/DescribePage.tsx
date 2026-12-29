@@ -11,6 +11,7 @@ import type { PlaylistRoute } from './playlist-routes.js';
 import { LabeledSlider, ToolHeading } from './PlaylistParts.js';
 import { PlaylistTalk } from './talk/PlaylistTalk.js';
 import { useTalk } from './talk/takes.js';
+import { SleepingEye } from './SleepingEye.js';
 import { WishStage } from './WishStage.js';
 import { MagicEyeIcon } from '../../studio/icons.js';
 import { chooseAi } from '../../utils/own-ai.js';
@@ -192,24 +193,30 @@ export function DescribePage({
       </ToolHeading>
 
       {statusQuery.data?.enabled === false ? (
-        <div className="max-w-[56ch] space-y-5 text-[15px] leading-relaxed">
-          {chooseAi ? (
-            <>
-              <p>
-                Hier denkt noch niemand mit. Such dir ein Modell aus, es läuft
-                dann nur auf diesem PC und braucht kein Konto.
-              </p>
-              <Button variant="primary" onClick={chooseAi}>
+        chooseAi ? (
+          <SleepingEye
+            dreams={EXAMPLES}
+            action={
+              <button
+                type="button"
+                onClick={chooseAi}
+                className="st-focus inline-flex min-h-12 cursor-pointer items-center rounded-full bg-white px-6 text-[15px] font-semibold text-[#100b12] transition-transform active:scale-95"
+              >
                 KI aussuchen
-              </Button>
-            </>
-          ) : (
-            <p>
-              Die KI ist auf diesem Server noch ausgeschaltet. Wer den Server
-              verwaltet, kann sie in der Verwaltung unter „KI“ einschalten.
-            </p>
-          )}
-        </div>
+              </button>
+            }
+          >
+            <h2>Hier schläft noch jemand</h2>
+            Such dir ein Modell aus. Es läuft dann nur auf diesem PC und braucht
+            kein Konto.
+          </SleepingEye>
+        ) : (
+          <SleepingEye dreams={EXAMPLES}>
+            <h2>Die KI schläft</h2>
+            Auf diesem Server ist sie noch ausgeschaltet. Wer ihn verwaltet,
+            weckt sie in der Verwaltung unter „KI“.
+          </SleepingEye>
+        )
       ) : (
         <form
           onSubmit={(event) => {

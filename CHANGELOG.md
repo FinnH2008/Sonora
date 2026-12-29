@@ -17,7 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Die KI darf auf dem Gerät der App laufen (`@sonora/{core,server}`)**: Mit `engine: 'client'` stellt der Server seine Fragen der App statt dem eigenen Modell (`POST /api/v1/ai-playlists/questions/:id/answer`). Das geht auch, wenn der Server gar keine KI hat.
 - **Ein Gespräch neben der Playlist (`@sonora/web`)**: Nach dem Wunsch bleibt das Magische Auge neben der Playlist stehen und hört weiter zu. Jeder Satz macht einen neuen Take: Titel rutschen heraus, neue kommen herein, der Rest rückt sichtbar an seinen Platz. Frühere Takes sind einen Tipp entfernt.
   - „Mit der KI weiterarbeiten“ steht jetzt auch bei jeder gesicherten Playlist mit bis zu 200 Titeln. Beim Sichern wählst du, ob sie sich ändert oder eine neue entsteht.
-- **Eigene KI in der Windows-App (`@sonora/web`)**: „Beschreiben“ und die Verwaltung führen dort zur Wahl, wo die KI läuft (Modul `utils/own-ai`, das die App austauscht). Im Browser bleibt alles bei der KI des Servers.
+- **Eigene KI in der Windows-App (`@sonora/web`)**: „Beschreiben“ und die Verwaltung führen dort zur Wahl, wo die KI läuft (Modul `utils/own-ai`, das die App austauscht). Im Browser bleibt alles bei der KI des Servers. Ist noch keine KI da, schläft auf der Seite das magische Auge und träumt von Wünschen.
 
 ## [1.10.0] - 2026-12-27
 
