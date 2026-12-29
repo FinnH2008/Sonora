@@ -155,8 +155,11 @@ describe('Andere Sonora-Apps als Lautsprecher', () => {
       if (!response.body) return;
       let rest = '';
       const decoder = new TextDecoder();
-      for await (const chunk of response.body) {
-        rest += decoder.decode(chunk, { stream: true });
+      const reader = response.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return;
+        rest += decoder.decode(value, { stream: true });
         const events = rest.split('\n\n');
         rest = events.pop() ?? '';
         for (const event of events) {

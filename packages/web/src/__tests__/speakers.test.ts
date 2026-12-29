@@ -39,6 +39,7 @@ const status: UpnpRendererStatus = {
   radioStationId: null,
   sleepMode: 'off',
   sleepRemainingSec: null,
+  sound: null,
   updatedAt: '2026-12-01T20:00:00.000Z',
 };
 
@@ -71,6 +72,21 @@ describe('Lautsprecher', () => {
       const visible = bodies[index]?.replace(/data-[a-z-]+="[^"]*"/g, '');
       expect(visible).not.toMatch(MAKERS);
     }
+  });
+
+  it('zeigt einen Computer als Computer, wählbar ist er für Lautsprecher nicht', () => {
+    expect(SPEAKER_STYLE_LIST.map(({ profile }) => profile)).not.toContain(
+      'sonora-app',
+    );
+    const html = renderToStaticMarkup(
+      createElement(SpeakerBody, {
+        profile: 'sonora-app',
+        isPlaying: true,
+        coverSrc: '/cover.jpg',
+      }),
+    );
+    expect(html).toContain('spk-screen');
+    expect(html).toContain('/cover.jpg');
   });
 
   it('macht den Lautstärkering per Tastatur bedienbar', () => {

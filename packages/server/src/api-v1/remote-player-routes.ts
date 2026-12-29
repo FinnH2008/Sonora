@@ -208,7 +208,7 @@ export function registerRemotePlayerRoutes(ctx: ApiV1RouteContext): void {
     async (request, reply) => {
       const { user } = authenticateRequest(request);
       remotePlayers.disconnect(user.id, parseId(request.params.id));
-      return reply.status(204).send();
+      return reply.status(200).send({ closed: true });
     },
   );
 }

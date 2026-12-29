@@ -5435,7 +5435,7 @@
           }
         ],
         "responses": {
-          "204": {
+          "200": {
             "description": "No longer listed"
           }
         }

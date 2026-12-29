@@ -3286,7 +3286,7 @@ export function buildOpenApiV1Spec(
               schema: { type: 'string' },
             },
           ],
-          responses: { '204': { description: 'No longer listed' } },
+          responses: { '200': { description: 'No longer listed' } },
         },
       },
       '/api/v1/albums/{id}/artwork': {

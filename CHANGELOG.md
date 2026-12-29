@@ -11,6 +11,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Hinzugefügt
 
 - **Der PC als Lautsprecher (`@sonora/core`, `@sonora/server`)**: Eine Sonora-App kann sich den anderen Geräten desselben Kontos als Lautsprecher anbieten. Sie hält dafür einen Ereignis-Strom offen (`GET /api/v1/remote-players/{id}/orders`), meldet, was sie spielt (`PUT …/report`), und steht dann in `GET /api/v1/upnp/renderers` mit dem Profil `sonora-app`. Alle Befehle für Lautsprecher gelten auch für sie, dazu kommt `sound` für den Filter. Andere Konten sehen sie nicht.
+- **PC vom Handy steuern (`@sonora/web`)**: Läuft auf dem PC die Windows-App, steht er unter „Wo spielt die Musik?“ mit eigener Zeichnung in der Liste. Spielt er, während es hier still ist, fährt oben aus der Leiste ein Streifen heraus: Ein Tipp auf „Steuern“ übernimmt Warteschlange, Stelle, Lautstärke, Schlaf-Timer und Filter. Das Klang-Labor verstellt dann den Filter am PC, der eigene kommt zurück, sobald die Musik wieder hier spielt. Der PC zeigt mit einem kleinen Zeichen, welches Gerät gerade mitsteuert.
+
+### Geändert
+
+- **Einsteigen beim Radio (`@sonora/web`)**: Wer still ist und einen Lautsprecher wählt, auf dem schon Radio läuft, steigt dort ein, statt den Sender mit der eigenen Warteschlange zu überspielen.
 
 ## [1.11.0] - 2026-12-29
 
