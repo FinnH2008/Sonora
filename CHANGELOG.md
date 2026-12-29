@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [Unreleased]
+
+### Hinzugefügt
+
+- **Der PC als Lautsprecher (`@sonora/core`, `@sonora/server`)**: Eine Sonora-App kann sich den anderen Geräten desselben Kontos als Lautsprecher anbieten. Sie hält dafür einen Ereignis-Strom offen (`GET /api/v1/remote-players/{id}/orders`), meldet, was sie spielt (`PUT …/report`), und steht dann in `GET /api/v1/upnp/renderers` mit dem Profil `sonora-app`. Alle Befehle für Lautsprecher gelten auch für sie, dazu kommt `sound` für den Filter. Andere Konten sehen sie nicht.
+
 ## [1.11.0] - 2026-12-29
 
 ### Added
