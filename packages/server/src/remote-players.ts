@@ -14,7 +14,11 @@ import {
 
 /** What the hub needs to know about a title or station to describe it. */
 export interface RemotePlayerCatalog {
-  describeTrack(trackId: string): {
+  /** Null also for a title this user is not allowed to hear. */
+  describeTrack(
+    userId: string,
+    trackId: string,
+  ): {
     title: string;
     artist: string | null;
     album: string | null;
@@ -38,11 +42,18 @@ interface RemotePlayer {
   goneTimer: NodeJS.Timeout | null;
   report: RemotePlayerReport | null;
   reportedAtMs: number;
+  /** The last sign of life, also a report that still needs its titles. */
+  heardAtMs: number;
+  /** Whether the sign-in that opened the stream still holds. */
+  isSignedIn: () => boolean;
   queue: { revision: string; trackIds: string[] } | null;
   pending: Map<string, PendingOrder>;
 }
 
 const MAX_PLAYERS_PER_USER = 8;
+const TICK_MS = 10_000;
+/** A playing app reports every 15 s, so this long a silence means it is gone. */
+const SILENT_AFTER_MS = 45_000;
 
 /**
  * Sonora apps that offer themselves as a speaker to the other devices of the
@@ -56,7 +67,7 @@ export class RemotePlayerHub {
   private readonly now: () => number;
   private readonly answerTimeoutMs: number;
   private readonly graceMs: number;
-  private readonly keepAliveTimer: NodeJS.Timeout;
+  private readonly tickTimer: NodeJS.Timeout;
 
   constructor(options: {
     catalog: RemotePlayerCatalog;
@@ -70,12 +81,10 @@ export class RemotePlayerHub {
     this.now = options.now ?? Date.now;
     this.answerTimeoutMs = options.answerTimeoutMs ?? 6000;
     this.graceMs = options.graceMs ?? 12_000;
-    this.keepAliveTimer = setInterval(() => {
-      for (const player of this.players.values()) {
-        player.stream?.write(': still here\n\n');
-      }
-    }, 20_000);
-    this.keepAliveTimer.unref();
+    this.tickTimer = setInterval(() => {
+      this.tick();
+    }, TICK_MS);
+    this.tickTimer.unref();
   }
 
   /** The app `id` listens on this response from now on. */
@@ -85,6 +94,7 @@ export class RemotePlayerHub {
     name: string;
     ipAddress: string;
     stream: ServerResponse;
+    isSignedIn: () => boolean;
   }): void {
     const key = keyOf(app.userId, app.id);
     const known = this.players.get(key);
@@ -105,6 +115,8 @@ export class RemotePlayerHub {
       goneTimer: null,
       report: null,
       reportedAtMs: 0,
+      heardAtMs: 0,
+      isSignedIn: app.isSignedIn,
       queue: null,
       pending: new Map(),
     };
@@ -114,6 +126,8 @@ export class RemotePlayerHub {
     player.name = app.name;
     player.ipAddress = app.ipAddress;
     player.stream = app.stream;
+    player.isSignedIn = app.isSignedIn;
+    player.heardAtMs = this.now();
     this.players.set(key, player);
     replaced?.end();
 
@@ -144,20 +158,14 @@ export class RemotePlayerHub {
 
   /** The app says goodbye, so nobody has to wait for its connection to fail. */
   disconnect(userId: string, id: string): void {
-    const key = keyOf(userId, id);
-    const player = this.players.get(key);
-    if (!player) return;
-    this.players.delete(key);
-    if (player.goneTimer) clearTimeout(player.goneTimer);
-    const { stream } = player;
-    player.stream = null;
-    this.failPending(player);
-    stream?.end();
+    const player = this.players.get(keyOf(userId, id));
+    if (player) this.remove(player)?.end();
   }
 
   /** Returns true when the titles belonging to this report are not known here. */
   report(userId: string, id: string, report: RemotePlayerReport): boolean {
     const player = this.find(userId, id);
+    player.heardAtMs = this.now();
     if (report.queue) player.queue = report.queue;
     const needsQueue =
       report.queueRevision !== null &&
@@ -237,6 +245,9 @@ export class RemotePlayerHub {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         player.pending.delete(message.id);
+        // An unanswered order means a dead connection, unless the app has
+        // opened a new one in the meantime.
+        if (player.stream === stream) this.remove(player)?.destroy();
         reject(new UpstreamError(`${player.name} antwortet nicht`));
       }, this.answerTimeoutMs);
       player.pending.set(message.id, { resolve, reject, timer });
@@ -245,15 +256,35 @@ export class RemotePlayerHub {
   }
 
   close(): void {
-    clearInterval(this.keepAliveTimer);
+    clearInterval(this.tickTimer);
+    for (const player of this.players.values()) this.remove(player)?.end();
+  }
+
+  /** Drops apps that may no longer listen or went silent, pings the others. */
+  private tick(): void {
     for (const player of this.players.values()) {
-      if (player.goneTimer) clearTimeout(player.goneTimer);
-      const { stream } = player;
-      player.stream = null;
-      this.failPending(player);
-      stream?.end();
+      if (!player.isSignedIn()) {
+        this.remove(player)?.end();
+      } else if (
+        player.report?.transportState === 'PLAYING' &&
+        this.now() - player.heardAtMs > SILENT_AFTER_MS
+      ) {
+        this.remove(player)?.destroy();
+      } else {
+        player.stream?.write('event: ping\ndata: {}\n\n');
+      }
     }
-    this.players.clear();
+  }
+
+  /** Forgets the app and hands back its stream for the caller to close. */
+  private remove(player: RemotePlayer): ServerResponse | null {
+    this.players.delete(keyOf(player.userId, player.id));
+    if (player.goneTimer) clearTimeout(player.goneTimer);
+    player.goneTimer = null;
+    const { stream } = player;
+    player.stream = null;
+    this.failPending(player);
+    return stream;
   }
 
   private find(userId: string, id: string): RemotePlayer {
@@ -282,7 +313,9 @@ export class RemotePlayerHub {
       report.radioStationId === null && report.queueIndex !== null
         ? (player.queue?.trackIds[report.queueIndex] ?? null)
         : null;
-    const track = trackId ? this.catalog.describeTrack(trackId) : null;
+    const track = trackId
+      ? this.catalog.describeTrack(player.userId, trackId)
+      : null;
     const station = report.radioStationId
       ? this.catalog.describeStation(report.radioStationId)
       : null;

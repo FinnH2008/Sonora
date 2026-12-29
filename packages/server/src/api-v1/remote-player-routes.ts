@@ -15,6 +15,7 @@ import {
   ValidationError,
 } from '@sonora/core';
 import type { FastifyRequest } from 'fastify';
+import type { AuthContext } from '../auth.js';
 import { nameSender, type RemotePlayerCatalog } from '../remote-players.js';
 import {
   type ApiV1RouteContext,
@@ -31,11 +32,15 @@ export function createRemotePlayerCatalog(
   repos: ApiV1RouteContext['repos'],
 ): RemotePlayerCatalog {
   return {
-    describeTrack: (trackId) => {
+    describeTrack: (userId, trackId) => {
+      const allowed = resolveAllowedLibraries(
+        repos,
+        repos.users.getUserById(userId),
+      );
       const track = repos.catalog
         .getActiveEnabledTracksByIds([trackId])
         .get(trackId);
-      return track
+      return track && (!allowed || allowed.includes(track.libraryId))
         ? {
             title: track.title,
             artist: track.artistName ?? null,
@@ -59,6 +64,26 @@ function parseId(id: string): string {
   const parsed = RemotePlayerIdSchema.safeParse(id);
   if (!parsed.success) throw new ValidationError('Ungültige Kennung');
   return parsed.data;
+}
+
+/** Asks again whether the sign-in that opened a stream still holds. */
+function createSignInCheck(
+  { app, repos }: ApiV1RouteContext,
+  { user, session, apiKey }: AuthContext,
+): () => boolean {
+  return () => {
+    try {
+      const isValid = session
+        ? repos.sessions.findActiveByTokenHash(session.tokenHash) !== null
+        : apiKey !== undefined &&
+          repos.apiKeys.findActiveByKeyHash(apiKey.keyHash) !== null;
+      return isValid && repos.users.getUserById(user.id).isActive;
+    } catch (error) {
+      // Runs from a timer, where nothing may be thrown: When in doubt, end it.
+      app.log.warn({ err: error }, 'Could not check a speaker sign-in');
+      return false;
+    }
+  };
 }
 
 /** Titles in the given order, only when the user may hear all of them. */
@@ -167,16 +192,17 @@ export function registerRemotePlayerRoutes(ctx: ApiV1RouteContext): void {
     '/api/v1/remote-players/:id/orders',
     { preHandler: requireAuth },
     async (request, reply) => {
-      const { user } = authenticateRequest(request);
+      const auth = authenticateRequest(request);
       const id = parseId(request.params.id);
       const name = RemotePlayerNameSchema.safeParse(request.query.name);
       if (!name.success) throw new ValidationError('Es fehlt ein Name');
       remotePlayers.connect({
         id,
-        userId: user.id,
+        userId: auth.user.id,
         name: name.data,
         ipAddress: request.ip,
         stream: reply.raw,
+        isSignedIn: createSignInCheck(ctx, auth),
       });
       return reply.hijack();
     },

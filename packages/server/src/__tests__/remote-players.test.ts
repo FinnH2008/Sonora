@@ -1,3 +1,5 @@
+import { EventEmitter } from 'node:events';
+import type { ServerResponse } from 'node:http';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   getBuiltInAudioPresetEntry,
@@ -16,7 +18,7 @@ import {
 } from '@sonora/db';
 import { buildServer } from '../app.js';
 import { TEST_ARGON2ID_PARAMS } from '../crypto.js';
-import { nameSender } from '../remote-players.js';
+import { nameSender, RemotePlayerHub } from '../remote-players.js';
 
 const PC = 'sonora-app-wohnzimmer-pc';
 
@@ -40,6 +42,7 @@ const quiet: RemotePlayerReport = {
 
 describe('Andere Sonora-Apps als Lautsprecher', () => {
   let db: SqliteDatabase;
+  let repos: ReturnType<typeof createRepositories>;
   let app: Awaited<ReturnType<typeof buildServer>>;
   let origin: string;
   let trackIds: string[];
@@ -48,9 +51,11 @@ describe('Andere Sonora-Apps als Lautsprecher', () => {
   let streams: AbortController[];
 
   beforeEach(async () => {
+    // Lets a test decide when the hub looks after its streams.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     db = createDatabase(':memory:');
     runMigrations(db);
-    const repos = createRepositories(db);
+    repos = createRepositories(db);
     app = await buildServer({
       config: parseEnvConfig({ NODE_ENV: 'test', DATABASE_PATH: ':memory:' }),
       db,
@@ -132,13 +137,20 @@ describe('Andere Sonora-Apps als Lautsprecher', () => {
   /** Eine App, die sich anbietet und jeden Auftrag mit `answer` beantwortet. */
   async function openApp(
     answer: (message: RemotePlayerOrderMessage) => RemotePlayerReport | null,
-    { cookie = finn, name = 'Wohnzimmer-PC' } = {},
+    {
+      cookie = finn,
+      name = 'Wohnzimmer-PC',
+      apiKey = '',
+    }: { cookie?: string; name?: string; apiKey?: string } = {},
   ) {
     const abort = new AbortController();
     streams.push(abort);
     const response = await fetch(
       `${origin}/api/v1/remote-players/${PC}/orders?name=${encodeURIComponent(name)}`,
-      { headers: { cookie }, signal: abort.signal },
+      {
+        headers: apiKey ? { authorization: `Bearer ${apiKey}` } : { cookie },
+        signal: abort.signal,
+      },
     );
     expect(response.status).toBe(200);
     const report = async (next: RemotePlayerReport) => {
@@ -151,6 +163,8 @@ describe('Andere Sonora-Apps als Lautsprecher', () => {
       return (await result.json()) as { needsQueue: boolean };
     };
     const orders: RemotePlayerOrderMessage[] = [];
+    const received: string[] = [];
+    let hasEnded = false;
     const listen = async () => {
       if (!response.body) return;
       let rest = '';
@@ -158,11 +172,15 @@ describe('Andere Sonora-Apps als Lautsprecher', () => {
       const reader = response.body.getReader();
       for (;;) {
         const { done, value } = await reader.read();
-        if (done) return;
+        if (done) {
+          hasEnded = true;
+          return;
+        }
         rest += decoder.decode(value, { stream: true });
         const events = rest.split('\n\n');
         rest = events.pop() ?? '';
         for (const event of events) {
+          received.push(event);
           const data = /^event: order\ndata: (.*)$/.exec(event)?.[1];
           if (!data) continue;
           const message = JSON.parse(data) as RemotePlayerOrderMessage;
@@ -173,7 +191,13 @@ describe('Andere Sonora-Apps als Lautsprecher', () => {
       }
     };
     void listen().catch(() => undefined);
-    return { orders, report, close: () => abort.abort() };
+    return {
+      orders,
+      received,
+      report,
+      hasEnded: () => hasEnded,
+      close: () => abort.abort(),
+    };
   }
 
   async function renderers(cookie = finn) {
@@ -181,9 +205,9 @@ describe('Andere Sonora-Apps als Lautsprecher', () => {
     return ((await response.json()) as UpnpRenderersListResponse).renderers;
   }
 
-  async function status() {
+  async function status(cookie = finn) {
     const response = await call(
-      finn,
+      cookie,
       'GET',
       `/api/v1/upnp/renderers/${PC}/status`,
     );
@@ -384,6 +408,90 @@ describe('Andere Sonora-Apps als Lautsprecher', () => {
     ).toBe(400);
   });
 
+  it('verrät keine Titel aus gesperrten Bibliotheken', async () => {
+    const secret = repos.libraries.createLibrary({
+      name: 'Privat',
+      rootPath: '/private',
+    });
+    const hidden = repos.catalog.upsertTrack({
+      libraryId: secret.id,
+      title: 'Geheimer Titel',
+      filePath: '/private/geheim.flac',
+      fileSizeBytes: 1000,
+      fileMtimeMs: 1,
+      fileHashSha256: 'geheim',
+      durationMs: 100_000,
+      codec: 'flac',
+      container: 'FLAC',
+    });
+    const user = repos.users.findUserByUsername('mara');
+    const open = repos.libraries
+      .listLibraries()
+      .find(({ id }) => id !== secret.id);
+    repos.users.setLibraryAccess(user?.id ?? '', 'restricted', [
+      open?.id ?? '',
+    ]);
+    const pc = await openApp(() => null, { cookie: mara });
+    await pc.report({
+      ...playing(),
+      queue: { revision: 'r1', trackIds: [hidden.id, ...trackIds] },
+    });
+    expect((await status(mara)).body).toMatchObject({
+      currentTitle: null,
+      currentArtist: null,
+      currentAlbum: null,
+      durationSec: 0,
+    });
+    await pc.report({ ...playing(1), queue: undefined });
+    expect((await status(mara)).body).toMatchObject({
+      currentTitle: 'Titel 1',
+      durationSec: 200,
+    });
+  });
+
+  it('beendet den Strom, wenn die Anmeldung nicht mehr gilt', async () => {
+    const pc = await openApp(() => null, { cookie: mara });
+    await pc.report(quiet);
+    vi.advanceTimersByTime(10_000);
+    await vi.waitFor(() => {
+      expect(pc.received).toContain('event: ping\ndata: {}');
+    });
+    expect(pc.hasEnded()).toBe(false);
+
+    await call(mara, 'POST', '/api/auth/logout');
+    vi.advanceTimersByTime(10_000);
+    await vi.waitFor(() => {
+      expect(pc.hasEnded()).toBe(true);
+    });
+    const again = await fetch(`${origin}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'mara', password: 'Geheim!2026-Lang' }),
+    });
+    expect(await renderers(cookieOf(again))).toEqual([]);
+  });
+
+  it('beendet den Strom, wenn der Zugangsschlüssel gelöscht wird', async () => {
+    const created = await call(finn, 'POST', '/api/auth/api-keys', {
+      label: 'PC',
+    });
+    const { apiKey, record } = (await created.json()) as {
+      apiKey: string;
+      record: { id: string };
+    };
+    const pc = await openApp(() => null, { apiKey });
+    await pc.report(quiet);
+    vi.advanceTimersByTime(10_000);
+    expect(await renderers()).toHaveLength(1);
+
+    await call(finn, 'DELETE', `/api/auth/api-keys/${record.id}`);
+    vi.advanceTimersByTime(10_000);
+    await vi.waitFor(() => {
+      expect(pc.hasEnded()).toBe(true);
+    });
+    expect(await renderers()).toEqual([]);
+  });
+
   it('erkennt, welches Gerät steuert', () => {
     expect(nameSender('Mozilla/5.0 (Linux; Android 16) Mobile Safari')).toBe(
       'Handy',
@@ -391,5 +499,70 @@ describe('Andere Sonora-Apps als Lautsprecher', () => {
     expect(nameSender('Mozilla/5.0 (Linux; Android 16) Safari')).toBe('Tablet');
     expect(nameSender('Mozilla/5.0 (Windows NT 10.0)')).toBe('PC');
     expect(nameSender(undefined)).toBe('Browser');
+  });
+});
+
+describe('Tote Verbindungen zu Sonora-Apps', () => {
+  let hub: RemotePlayerHub;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    hub = new RemotePlayerHub({
+      catalog: { describeTrack: () => null, describeStation: () => null },
+    });
+  });
+
+  afterEach(() => {
+    hub.close();
+    vi.useRealTimers();
+  });
+
+  function connect(report: RemotePlayerReport) {
+    const stream = Object.assign(new EventEmitter(), {
+      writeHead: vi.fn(),
+      write: vi.fn(),
+      end: vi.fn(),
+      destroy: vi.fn(),
+    });
+    hub.connect({
+      id: PC,
+      userId: 'finn',
+      name: 'PC',
+      ipAddress: '127.0.0.1',
+      stream: stream as unknown as ServerResponse,
+      isSignedIn: () => true,
+    });
+    hub.report('finn', PC, report);
+    return stream;
+  }
+
+  it('trennt eine App, die auf einen Auftrag nicht antwortet', async () => {
+    const stream = connect(quiet);
+    const order = hub.order('finn', PC, 'Handy', {
+      type: 'command',
+      command: { command: 'play' },
+    });
+    const failed = expect(order).rejects.toThrow('PC antwortet nicht');
+    await vi.advanceTimersByTimeAsync(6000);
+    await failed;
+    expect(stream.destroy).toHaveBeenCalledOnce();
+    expect(hub.list('finn')).toEqual([]);
+  });
+
+  it('trennt eine spielende App, die verstummt', () => {
+    const stream = connect({ ...quiet, transportState: 'PLAYING' });
+    vi.advanceTimersByTime(40_000);
+    expect(stream.write).toHaveBeenCalledWith('event: ping\ndata: {}\n\n');
+    expect(hub.list('finn')).toHaveLength(1);
+    vi.advanceTimersByTime(10_000);
+    expect(stream.destroy).toHaveBeenCalledOnce();
+    expect(hub.list('finn')).toEqual([]);
+  });
+
+  it('lässt eine pausierte App auch ohne Meldungen verbunden', () => {
+    const stream = connect({ ...quiet, transportState: 'PAUSED_PLAYBACK' });
+    vi.advanceTimersByTime(120_000);
+    expect(stream.destroy).not.toHaveBeenCalled();
+    expect(hub.list('finn')).toHaveLength(1);
   });
 });

@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Der PC als Lautsprecher (`@sonora/core`, `@sonora/server`)**: Eine Sonora-App kann sich den anderen Geräten desselben Kontos als Lautsprecher anbieten. Sie hält dafür einen Ereignis-Strom offen (`GET /api/v1/remote-players/{id}/orders`), meldet, was sie spielt (`PUT …/report`), und steht dann in `GET /api/v1/upnp/renderers` mit dem Profil `sonora-app`. Alle Befehle für Lautsprecher gelten auch für sie, dazu kommt `sound` für den Filter. Andere Konten sehen sie nicht.
 - **PC vom Handy steuern (`@sonora/web`)**: Läuft auf dem PC die Windows-App, steht er unter „Wo spielt die Musik?“ mit eigener Zeichnung in der Liste. Spielt er, während es hier still ist, fährt oben aus der Leiste ein Streifen heraus: Ein Tipp auf „Steuern“ übernimmt Warteschlange, Stelle, Lautstärke, Schlaf-Timer und Filter. Das Klang-Labor verstellt dann den Filter am PC, der eigene kommt zurück, sobald die Musik wieder hier spielt. Der PC zeigt mit einem kleinen Zeichen, welches Gerät gerade mitsteuert.
+- **Leitung mit Netz (`@sonora/server`, `@sonora/web`)**: Antwortet eine App nicht mehr oder wird ihre Sitzung widerrufen, nimmt der Server sie aus der Liste, und die App verbindet sich nach Aussetzern von selbst neu. Titel aus Bibliotheken, die einem Konto nicht freigegeben sind, verrät auch der Status eines Lautsprechers nicht.
 
 ### Geändert
 
