@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.13.0] - 2026-12-30
+
+### Neu
+
+- **CDs einlesen (Windows-App)**: Eigene Musik-CDs ohne Kopierschutz als FLAC, MP3 oder AAC in die Sammlung holen, mit Namen und Cover von MusicBrainz.
+- **Nach dem Brennen prüfen (Windows-App)**: Die App liest die CD zurück und vergleicht Titel, Längen, Ton und CD-Text.
+
+### Geändert
+
+- Kann ein Brenner keine Titelnamen schreiben, sagt die App das jetzt.
+- Der helle Rand um den Party-Code ist nur noch halb so breit.
+
 ## [1.12.2] - 2026-12-29
 
 ### Geändert
