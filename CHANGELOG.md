@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Geändert
 
 - Kann ein Brenner keine Titelnamen schreiben, sagt die App das jetzt.
+- Die Galaxie hat einen sichtbaren Zurück-Knopf. Nach einem Besuch dort führt „Mediathek“ wieder zur Mediathek statt erneut in die Galaxie.
 - Der helle Rand um den Party-Code ist nur noch halb so breit.
 
 ## [1.12.2] - 2026-12-29

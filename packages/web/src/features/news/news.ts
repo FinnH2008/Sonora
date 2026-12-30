@@ -78,6 +78,11 @@ export const NEWS: readonly NewsRecord[] = [
     sideB: [
       {
         since: '1.13.0',
+        title: 'Aus der Galaxie zurück',
+        text: 'In der Galaxie gibt es jetzt „Zurück“, und der Knopf Mediathek führt wieder zu deinen Alben und Titeln.',
+      },
+      {
+        since: '1.13.0',
         title: 'Ehrlich bei Titelnamen',
         text: 'Kann dein Brenner keine Namen auf die CD schreiben, erfährst du es jetzt gleich nach dem Brennen.',
         only: 'desktop',
