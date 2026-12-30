@@ -244,6 +244,7 @@ describe('Party-Modell', () => {
 
 describe('Lichtwand', () => {
   it('legt eine Ruhezone um den Code', () => {
+    expect(QUIET_ZONE).toBe(2);
     const { size, dark } = codeGrid([
       [true, false],
       [false, true],
