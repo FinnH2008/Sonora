@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.15.0] - 2026-12-31
+
+### Neu
+
+- **Menü „Farbe“**: Die Leiste unten und das Profil oben wachsen zu einem Menü in den Farben des laufenden Covers. Unten liegt alles zum Hören, hinter dem Profil alles zum Einrichten.
+- Beide Menüs, auch das klassische, schließen sich mit einem kräftigen Wisch von überall.
+- **Konto**: Unter „Menü“ lässt sich wieder das klassische Blatt wählen.
+
+---
+
 ## [1.14.0] - 2026-12-31
 
 ### Neu
