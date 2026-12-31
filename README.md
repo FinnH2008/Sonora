@@ -402,6 +402,7 @@ Das Monorepo ist sauber in **6 `pnpm`-Workspace-Pakete** mit strikten Paketgrenz
 | Sicherheit & Betrieb      | [Security Architecture](./docs/architecture/security.md) · [Security Policy](./SECURITY.md) · [Operations & Backup](./docs/architecture/operations.md)                         |
 | Frontend & PWA            | [Design System v3](./docs/architecture/design-system.md) · [iOS/PWA Limits](./docs/pwa-limits.md)                                                                              |
 | API-Referenzen            | [REST API v1](./docs/api/rest-v1.md) · [OpenAPI 3.1 Spec](./docs/api/openapi.v1.json) · [OpenSubsonic Matrix](./docs/api/opensubsonic.md)                                      |
+| Rechtliches               | [Urheberrecht & Haftung](./docs/rechtliches.md)                                                                                                                                |
 | Projekt & Governance      | [Engineering Charter (`AGENTS.md`)](./AGENTS.md) · [Contributing](./CONTRIBUTING.md) · [Changelog](./CHANGELOG.md) · [Third-Party Licenses](./THIRD-PARTY.md)                  |
 
 ### Quality Gates
@@ -411,6 +412,14 @@ Vor jedem Release und Pull Request müssen alle 5 Prüfungen fehlerfrei durchlau
 ```bash
 pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build
 ```
+
+---
+
+## ⚖️ Rechtliches & Urheberrecht
+
+Sonora bringt **keine Musik** mit. Nutze nur Inhalte, die du verwenden darfst, kopiere nur eigene CDs ohne Kopierschutz für den privaten Gebrauch und gib Zugänge nicht an Fremde weiter. Die Software kommt ohne Gewähr; die Entwickler haften nicht für deine Nutzung, soweit das Gesetz das zulässt.
+
+➡️ Alles dazu: [**Rechtliches, Urheberrecht und Haftung**](./docs/rechtliches.md)
 
 ---
 

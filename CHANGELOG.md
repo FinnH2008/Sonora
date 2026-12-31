@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.16.3] - 2026-12-31
+
+### Neu
+
+- `docs/rechtliches.md` zu Urheberrecht, Kopierschutz, Teilen, Diensten und Haftung, verlinkt in README und Hilfe.
+
+---
+
 ## [1.16.2] - 2026-12-31
 
 ### Geändert
