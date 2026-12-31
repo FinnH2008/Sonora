@@ -1,6 +1,6 @@
 {
   "name": "@sonora/scanner",
-  "version": "1.17.0",
+  "version": "1.18.0",
   "license": "AGPL-3.0-only",
   "type": "module",
   "main": "./dist/index.js",
@@ -21,6 +21,7 @@
   "dependencies": {
     "@sonora/core": "workspace:*",
     "@sonora/db": "workspace:*",
-    "music-metadata": "^12.3.3"
+    "music-metadata": "^12.3.3",
+    "zod": "^4.6.7"
   }
 }

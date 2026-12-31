@@ -247,3 +247,7 @@ Every failure answers with `{ "error": { "code", "message" } }`. The message is 
 ## Last.fm
 
 `GET|PUT|DELETE /api/v1/lastfm`, `POST /api/v1/lastfm/connect|finish|flush`: Verbindung des eigenen Kontos. Die Schlüssel trägt der Verwalter unter den Einstellungen `lastfm.api_key` und `lastfm.shared.secret` ein; sie werden beim Lesen geschwärzt.
+
+## AcoustID
+
+`POST /api/v1/tracks/{id}/recognize` (Verwalter): bis zu fünf Vorschläge zum Klang der Datei. Braucht die Einstellung `acoustid.api_key`.

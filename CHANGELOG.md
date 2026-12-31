@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.18.0] - 2026-12-31
+
+### Neu
+
+- AcoustID: Titel am Klang erkennen (Chromaprint aus ffmpeg), auf Knopfdruck im Metadaten-Editor und beim Einlesen für Titel ohne jeden Künstler.
+
+---
+
 ## [1.17.0] - 2026-12-31
 
 ### Neu

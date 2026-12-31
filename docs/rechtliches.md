@@ -30,6 +30,7 @@ Je nach Einstellung fragt Sonora fremde Dienste. Für sie gelten deren Bedingung
 | [MusicBrainz](https://musicbrainz.org/doc/About/Data_License)                | Titel- und Albumdaten             | Datenlizenz des Projekts                        |
 | [Cover Art Archive](https://coverartarchive.org)                             | Cover                             | Rechte an den Bildern bleiben bei den Inhabern  |
 | [LRCLIB](https://lrclib.net)                                                 | Songtexte                         | Rechte an den Texten bleiben bei den Urhebern   |
+| [AcoustID](https://acoustid.org)                                             | Titel am Klang erkennen           | Ein Fingerabdruck des Klangs wird übertragen    |
 | [Last.fm](https://www.last.fm/api/tos)                                       | Hörverlauf, nur wenn verbunden    | Bedingungen des Dienstes                        |
 | [ListenBrainz](https://listenbrainz.org)                                     | Hörverlauf, nur wenn eingerichtet | Bedingungen des Dienstes                        |
 | [Radio Browser](https://www.radio-browser.info)                              | Internetradio                     | Inhalte stammen von den Sendern                 |
