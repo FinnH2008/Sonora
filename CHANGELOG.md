@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.16.0] - 2026-12-31
+
+### Geändert
+
+- **Neue Startanimation „Name aus Licht“**: Lichtspuren kreisen, bis die Mediathek geladen ist, werden zum Namen und fliegen in die App. Ein Tipp überspringt, beim Neuladen läuft eine kurze Fassung, bei abgeschalteter Bewegung steht nur der Name da.
+
+---
+
 ## [1.15.0] - 2026-12-31
 
 ### Neu

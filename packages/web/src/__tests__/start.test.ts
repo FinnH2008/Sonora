@@ -4,77 +4,93 @@ import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { UI_PREFS_KEY } from '../prefs.js';
 import {
-  GROOVE_RADII,
-  LABEL_RADIUS,
-  litGrooves,
-  revealFrame,
+  burstProgress,
+  FULL_TIMING,
+  letterPoints,
+  QUICK_TIMING,
+  tracePosition,
 } from '../studio/start/start-model.js';
 
 const read = (path: string) =>
   readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
 
-describe('Rillen beim Laden', () => {
-  const known = { isSessionKnown: true, isViewReady: true };
+describe('Lichtspuren beim Öffnen', () => {
+  const input = {
+    index: 11,
+    timing: FULL_TIMING,
+    target: { x: 120, y: 390 },
+    center: { x: 196, y: 392 },
+    scale: 1,
+    width: 393,
+  };
+  const formAt = 2;
+  const leave = formAt + FULL_TIMING.form + FULL_TIMING.hold;
 
-  it('leuchten mit jedem echten Schritt eine weiter', () => {
-    const none = { isSessionKnown: false, isViewReady: false };
-    expect(litGrooves({ ...none, settled: 0, total: 0 })).toBe(1);
-    expect(
-      litGrooves({ ...none, isSessionKnown: true, settled: 0, total: 4 }),
-    ).toBe(2);
-    expect(litGrooves({ ...known, settled: 1, total: 4 })).toBe(3);
-    expect(litGrooves({ ...known, settled: 2, total: 4 })).toBe(4);
-    expect(litGrooves({ ...known, settled: 4, total: 4 })).toBe(5);
+  it('kreisen, solange geladen wird', () => {
+    for (const time of [1, 5, 11]) {
+      const trace = tracePosition({ ...input, time, formAt: null });
+      expect(trace.formed).toBe(0);
+      expect(trace.gone).toBe(0);
+      expect(Math.hypot(trace.x - 196, trace.y - 392)).toBeLessThan(230);
+    }
+  });
+
+  it('fliegen beim Kreisen noch nirgendwohin', () => {
+    expect(burstProgress(9, null, FULL_TIMING)).toBe(0);
+    expect(burstProgress(leave, formAt, FULL_TIMING)).toBe(0);
+    expect(burstProgress(leave + 5, formAt, FULL_TIMING)).toBe(1);
+  });
+
+  it('stehen dann genau auf ihrem Punkt im Namen', () => {
+    const trace = tracePosition({
+      ...input,
+      time: formAt + FULL_TIMING.form,
+      formAt,
+    });
+    expect(trace.formed).toBe(1);
+    expect(trace.x).toBeCloseTo(120);
+    expect(trace.y).toBeCloseTo(390);
+  });
+
+  it('fliegen am Ende alle hinaus', () => {
+    for (let index = 0; index < 50; index += 1) {
+      const trace = tracePosition({
+        ...input,
+        index,
+        time: leave + FULL_TIMING.burst,
+        formAt,
+      });
+      expect(trace.gone).toBe(1);
+    }
+  });
+
+  it('sind beim Neuladen deutlich schneller durch', () => {
+    const total = (t: typeof FULL_TIMING) =>
+      t.gather + t.form + t.hold + t.burst;
+    expect(total(QUICK_TIMING)).toBeLessThan(total(FULL_TIMING) / 2);
   });
 });
 
-describe('Flug durch die Platte', () => {
-  const RADIUS = 120;
-  const REACH = 465;
-  const frames = Array.from({ length: 101 }, (_, index) =>
-    revealFrame(index / 100, RADIUS, REACH),
-  );
+describe('Punkte der Schrift', () => {
+  // 4 × 2 Bildpunkte, gedeckt sind (1,0), (3,0) und (0,1).
+  const data = new Uint8ClampedArray(32);
+  for (const pixel of [1, 3, 4]) data[pixel * 4 + 3] = 255;
 
-  it('beginnt genau dort, wo die Platte liegt', () => {
-    const first = revealFrame(0, RADIUS, REACH);
-    expect(first.disc).toBe(RADIUS);
-    expect(first.label).toBeCloseTo(RADIUS * LABEL_RADIUS);
-    expect(first.hole).toBeLessThan(RADIUS * 0.05);
-    expect(first.grooves.map(({ radius }) => radius / RADIUS)).toEqual(
-      GROOVE_RADII.map((radius) => expect.closeTo(radius) as number),
-    );
+  it('nimmt nur gedeckte Stellen', () => {
+    expect(letterPoints(data, 4, 2, 1, 100)).toEqual([
+      { x: 1, y: 0 },
+      { x: 3, y: 0 },
+      { x: 0, y: 1 },
+    ]);
   });
 
-  it('öffnet sich stetig, bis nichts mehr verdeckt ist', () => {
-    frames.slice(1).forEach((frame, index) => {
-      expect(frame.hole).toBeGreaterThanOrEqual(frames[index]?.hole ?? 0);
-      expect(frame.label).toBeGreaterThan(frame.hole);
-      // Das Loch holt keine Rille ein.
-      expect(Math.min(...frame.grooves.map((g) => g.radius))).toBeGreaterThan(
-        frame.label,
-      );
-    });
-    expect(frames.at(-1)?.hole).toBeGreaterThan(REACH);
-  });
-
-  it('passt auch für große Bildschirme', () => {
-    expect(revealFrame(1, 170, 2200).hole).toBeGreaterThan(2200);
+  it('dünnt auf die Obergrenze aus', () => {
+    expect(letterPoints(data, 4, 2, 1, 2)).toHaveLength(2);
   });
 });
 
 describe('Vorhang in der HTML-Datei', () => {
   const html = read('../../index.html');
-  const css = read('../studio/start/start.css');
-
-  it('hat so viele Rillen wie berechnet, an denselben Stellen', () => {
-    expect(html.match(/class="start__groove"/g)).toHaveLength(
-      GROOVE_RADII.length,
-    );
-    const radii = [...css.matchAll(/--r: ([\d.]+);/g)].map((m) => Number(m[1]));
-    expect(radii).toEqual([...GROOVE_RADII]);
-    const inset = /\.start__label \{[^}]*inset: (\d+)%/.exec(css)?.[1];
-    expect(1 - (Number(inset) * 2) / 100).toBeCloseTo(LABEL_RADIUS);
-  });
 
   it('kennt Helligkeit und Neuladen vor dem ersten Bild', () => {
     expect(html).toContain('<script src="/start.js"></script>');
