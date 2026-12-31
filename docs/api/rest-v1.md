@@ -243,3 +243,7 @@ Every failure answers with `{ "error": { "code", "message" } }`. The message is 
 | `429`  | `RATE_LIMITED`                                     | Too many attempts or a full render/transcode queue                                       |
 | `500`  | `INTERNAL_ERROR`, `DATABASE_ERROR`, `CONFIG_ERROR` | Sonora itself failed; details are only in the server log                                 |
 | `502`  | `UPSTREAM_ERROR`                                   | A radio station, the station directory, the local AI, or a speaker did not answer usably |
+
+## Last.fm
+
+`GET|PUT|DELETE /api/v1/lastfm`, `POST /api/v1/lastfm/connect|finish|flush`: Verbindung des eigenen Kontos. Die Schlüssel trägt der Verwalter unter den Einstellungen `lastfm.api_key` und `lastfm.shared.secret` ein; sie werden beim Lesen geschwärzt.

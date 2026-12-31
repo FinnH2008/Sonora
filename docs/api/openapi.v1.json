@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Sonora REST API",
-    "version": "1.16.3",
+    "version": "1.17.0",
     "description": "Native REST API v1 for Sonora multi-user audio streaming server.",
     "license": {
       "name": "GNU Affero General Public License v3.0 only",
@@ -3330,6 +3330,68 @@
         "responses": {
           "200": {
             "description": "Personal listening statistics"
+          }
+        }
+      }
+    },
+    "/api/v1/lastfm": {
+      "get": {
+        "tags": ["Scrobbling"],
+        "summary": "Get the Last.fm connection of the authenticated user",
+        "responses": {
+          "200": {
+            "description": "Last.fm status"
+          }
+        }
+      },
+      "put": {
+        "tags": ["Scrobbling"],
+        "summary": "Turn Last.fm scrobbling on or off",
+        "responses": {
+          "200": {
+            "description": "Last.fm status"
+          }
+        }
+      },
+      "delete": {
+        "tags": ["Scrobbling"],
+        "summary": "Disconnect Last.fm and drop queued listens",
+        "responses": {
+          "200": {
+            "description": "Last.fm status"
+          }
+        }
+      }
+    },
+    "/api/v1/lastfm/connect": {
+      "post": {
+        "tags": ["Scrobbling"],
+        "summary": "Start the Last.fm login and return the page to approve",
+        "responses": {
+          "200": {
+            "description": "Approval URL"
+          }
+        }
+      }
+    },
+    "/api/v1/lastfm/finish": {
+      "post": {
+        "tags": ["Scrobbling"],
+        "summary": "Finish the Last.fm login after approval",
+        "responses": {
+          "200": {
+            "description": "Last.fm status"
+          }
+        }
+      }
+    },
+    "/api/v1/lastfm/flush": {
+      "post": {
+        "tags": ["Scrobbling"],
+        "summary": "Send queued listens to Last.fm now",
+        "responses": {
+          "200": {
+            "description": "Sent and failed counts"
           }
         }
       }

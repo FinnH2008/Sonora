@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.17.0] - 2026-12-31
+
+### Neu
+
+- Last.fm: „Läuft gerade“ und Scrobbeln je Konto, mit Warteschlange und Wiederholung (Migration `025_lastfm.sql`).
+- Verwaltung „Dienste“: Schlüssel werden in der App eingetragen und nie wieder angezeigt.
+
+---
+
 ## [1.16.3] - 2026-12-31
 
 ### Neu

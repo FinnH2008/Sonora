@@ -96,7 +96,7 @@ Das Erklärvideo dauert rund zwei Minuten, führt von der Installation bis zur P
     </td>
     <td width="50%" valign="top">
       <h3>🔌 OpenSubsonic, Internet-Radio &amp; Sicherheit</h3>
-      Kompatibel mit <strong>OpenSubsonic <code>v1.16.1</code></strong> (<code>/rest/*</code>, JSON &amp; XML, API-Key- &amp; Argon2id-Auth — niemals unsicheres MD5). Dazu SSRF-geschütztes Live-Internet-Radio-Relay (inkl. Radio-Browser-Verzeichnis), LRC-Lyrics, ListenBrainz-Scrobbling, HMAC-Webhooks, Pro-Benutzer-Mediathek-Rechte und gehärteter Non-Root-Docker-Container.
+      Kompatibel mit <strong>OpenSubsonic <code>v1.16.1</code></strong> (<code>/rest/*</code>, JSON &amp; XML, API-Key- &amp; Argon2id-Auth — niemals unsicheres MD5). Dazu SSRF-geschütztes Live-Internet-Radio-Relay (inkl. Radio-Browser-Verzeichnis), LRC-Lyrics, Last.fm und ListenBrainz-Scrobbling, HMAC-Webhooks, Pro-Benutzer-Mediathek-Rechte und gehärteter Non-Root-Docker-Container.
     </td>
   </tr>
   <tr>

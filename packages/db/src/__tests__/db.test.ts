@@ -15,7 +15,7 @@ import {
 } from '../index.js';
 
 describe('@sonora/db migrations', () => {
-  it('applies forward-only migrations 001 through 023 against an empty database', () => {
+  it('applies forward-only migrations 001 through 025 against an empty database', () => {
     const db = createDatabase(':memory:');
     const applied = runMigrations(db);
 
@@ -44,6 +44,7 @@ describe('@sonora/db migrations', () => {
       '022_album_matching.sql',
       '023_one_row_per_play.sql',
       '024_spoken_word.sql',
+      '025_lastfm.sql',
     ]);
     expect(checkDatabaseHealth(db)).toBe(true);
 
@@ -73,6 +74,7 @@ describe('@sonora/db migrations', () => {
       '022_album_matching.sql',
       '023_one_row_per_play.sql',
       '024_spoken_word.sql',
+      '025_lastfm.sql',
     ]);
 
     const userTables = db
@@ -104,6 +106,7 @@ describe('@sonora/db migrations', () => {
       'jam_sessions',
       'jam_suggestions',
       'jam_votes',
+      'lastfm_queue',
       'libraries',
       'play_history',
       'play_history_repeats',
@@ -125,6 +128,7 @@ describe('@sonora/db migrations', () => {
       'track_lyrics_cache',
       'tracks',
       'user_audio_presets',
+      'user_lastfm',
       'user_library_access',
       'user_play_queues',
       'user_scrobble_settings',
