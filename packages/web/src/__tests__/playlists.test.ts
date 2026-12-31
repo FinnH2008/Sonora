@@ -190,9 +190,11 @@ describe('Der Wunsch an die KI', () => {
   });
 
   it('antwortet passend und hört mit jedem Wort besser', () => {
-    expect(replyTo('', names)).toBe('Ich bin ganz Ohr.');
-    expect(replyTo('Klavier im Regen', names)).toContain('Regen');
-    expect(replyTo('Starset im Regen', names)).toBe('Starset kenne ich.');
+    expect(replyTo('', names)).toBe('Beschreibe deinen Wunsch.');
+    expect(replyTo('Klavier im Regen', names)).toContain('regnerisch');
+    expect(replyTo('Starset im Regen', names)).toBe(
+      'Künstler erkannt: Starset',
+    );
     expect(receptionOf('')).toBe(0);
     expect(receptionOf('laut und schnell')).toBeCloseTo(1 / 3);
     expect(receptionOf('a b c d e f g h i j k')).toBe(1);

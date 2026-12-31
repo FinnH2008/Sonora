@@ -1771,7 +1771,7 @@ describe('@sonora/web api client, design system & playback engine', () => {
     expect(html).not.toContain('<h1');
     expect(html).toContain('Deine Favoriten');
     expect(html).toContain('Mitternacht');
-    expect(renderFavorites([])).toContain('Noch kein Herz vergeben');
+    expect(renderFavorites([])).toContain('Noch keine Favoriten');
   });
 
   it('verifies Etappe 3 theme parity, motion wrappers, hover token fixes, and AuthSetupView SSR render', async () => {

@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.14.0] - 2026-12-31
+
+### Neu
+
+- **Hilfe**: Unter „Mehr“ erklärt eine neue Seite alle Funktionen, mit Suche.
+- **Nur Symbole** (Einstellung): Leiste unten und Knöpfe zum Abspielen ohne Beschriftung, oben rechts eine gemeinsame Pille.
+- Schnee und Feuerwerk lassen sich direkt dort ausschalten, wo sie erscheinen.
+
+### Geändert
+
+- Alle Texte sind neutraler und erklärender formuliert.
+- Die Galaxie ruckelt weniger und flackert nicht mehr so stark. Die Achsen sind erklärt, jeder Stern zeigt seine Energie.
+- **Windows-App**: Das Menü zum Brennen ist aufgeräumt.
+
+### Behoben
+
+- **Windows-App**: „Nach Updates suchen“ zeigt jetzt bei jedem Drücken, dass gesucht wurde.
+
 ## [1.13.1] - 2026-12-30
 
 ### Geändert

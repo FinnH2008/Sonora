@@ -37,7 +37,7 @@ describe('KI in der Verwaltung', () => {
     expect(face({ awake: true }).title).toBe('Hellwach');
     expect(face({ download: { percent: 43 } })).toMatchObject({
       mood: 'loading',
-      title: 'Gemma 4 E2B zieht ein',
+      title: 'Gemma 4 E2B wird geladen',
       percent: 43,
     });
     expect(face({ problem: 'Kein Platz.' })).toMatchObject({
@@ -46,11 +46,11 @@ describe('KI in der Verwaltung', () => {
     });
     expect(face({ awake: true }, 1)).toMatchObject({
       mood: 'thinking',
-      title: 'Denkt nach',
+      title: 'Antwort wird berechnet',
       text: 'Seit 1 Sekunde',
     });
     // Das Laden von einer langsamen Platte ist kein Nachdenken.
-    expect(face({}, 5).title).toBe('Wacht auf');
+    expect(face({}, 5).title).toBe('Wird geladen');
   });
 
   it('tells how big the download gets before anyone turns the AI on', () => {

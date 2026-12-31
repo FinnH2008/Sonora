@@ -23,6 +23,7 @@ describe('Oberfläche ohne Server', () => {
       'alarm',
       'history',
       'account',
+      'help',
       'admin',
     ]);
     expect(destinations.map(({ hint }) => hint).join()).not.toMatch(
