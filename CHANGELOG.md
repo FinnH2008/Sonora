@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.16.2] - 2026-12-31
+
+### Geändert
+
+- Alle Blätter (Lautsprecherwahl, Titelmenüs, Auswahlen, Rückfragen, Suche) haben im Menü-Stil „Farbe“ denselben Look wie das Menü. „Klassisch“ lässt sie unverändert.
+
+---
+
 ## [1.16.1] - 2026-12-31
 
 ### Behoben
