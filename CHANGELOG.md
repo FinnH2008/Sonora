@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.16.1] - 2026-12-31
+
+### Behoben
+
+- Menü „Farbe“: Ein langer Gerätename kürzt „Lautsprecher“ nicht mehr ab, sondern steht vollständig darunter.
+
+---
+
 ## [1.16.0] - 2026-12-31
 
 ### Geändert
