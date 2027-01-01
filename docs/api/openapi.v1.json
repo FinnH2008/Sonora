@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Sonora REST API",
-    "version": "1.18.0",
+    "version": "1.19.0",
     "description": "Native REST API v1 for Sonora multi-user audio streaming server.",
     "license": {
       "name": "GNU Affero General Public License v3.0 only",
@@ -5197,7 +5197,7 @@
     "/api/v1/upnp/renderers/register": {
       "post": {
         "operationId": "registerUpnpRenderer",
-        "summary": "Manually register a LAN UPnP/DLNA MediaRenderer by its RFC1918 device description XML URL (admin only; for Docker bridge/VLAN setups where multicast SSDP is blocked)",
+        "summary": "Manually register a LAN speaker: a UPnP/DLNA MediaRenderer by its RFC1918 device description XML URL, or a Chromecast as cast://<private IPv4> (admin only; for Docker bridge/VLAN setups where multicast SSDP is blocked)",
         "security": [
           {
             "sessionCookie": []

@@ -251,3 +251,7 @@ Every failure answers with `{ "error": { "code", "message" } }`. The message is 
 ## AcoustID
 
 `POST /api/v1/tracks/{id}/recognize` (Verwalter): bis zu fünf Vorschläge zum Klang der Datei. Braucht die Einstellung `acoustid.api_key`.
+
+## Chromecast
+
+Cast-Geräte erscheinen unter `/api/v1/upnp/renderers` mit dem Profil `chromecast` und werden über dieselben Endpunkte gesteuert. `POST /api/v1/upnp/renderers/register` nimmt für sie `{"descriptionUrl": "cast://192.168.1.20"}` (nur private IPv4, nur Admins). Die Geräte selbst holen Musik über `GET /cast/media/:token` und Cover über `GET /cast/cover/:token`: ohne Anmeldung, nur aus dem Heimnetz, je Schlüssel genau ein Titel, verfällt nach einer Stunde ohne Zugriff.

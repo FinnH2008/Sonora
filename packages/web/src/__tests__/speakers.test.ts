@@ -60,13 +60,13 @@ describe('Lautsprecher', () => {
     expect(dragVolume(40, 55)).toBe(55);
   });
 
-  it('zeichnet sieben unterscheidbare Geräte ohne Herstellernamen', () => {
+  it('zeichnet acht unterscheidbare Geräte ohne Herstellernamen', () => {
     const bodies = SPEAKER_STYLE_LIST.map((style) =>
       renderToStaticMarkup(
         createElement(SpeakerBody, { profile: style.profile }),
       ),
     );
-    expect(new Set(bodies).size).toBe(7);
+    expect(new Set(bodies).size).toBe(8);
     for (const [index, style] of SPEAKER_STYLE_LIST.entries()) {
       expect(style.name).not.toMatch(MAKERS);
       const visible = bodies[index]?.replace(/data-[a-z-]+="[^"]*"/g, '');

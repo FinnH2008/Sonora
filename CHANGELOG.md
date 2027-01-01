@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.19.0] - 2027-01-01
+
+### Neu
+
+- Chromecast: Cast-Geräte im Heimnetz finden (mDNS) oder per IP-Adresse eintragen und wie andere Lautsprecher steuern, mit Warteschlange, Lautstärke und Schlaftimer. Ohne neue Abhängigkeit.
+
+### Sicherheit
+
+- Cast-Geräte weisen sich mit einem Zertifikat aus, das sich nicht prüfen lässt; Sonora verbindet sich deshalb nur mit Adressen aus dem Heimnetz. Die Geräte holen Titel über zufällige Adressen, die nur für genau ein Stück gelten und verfallen.
+
+---
+
 ## [1.18.0] - 2026-12-31
 
 ### Neu
