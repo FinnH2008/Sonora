@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.21.0] - 2027-01-01
+
+### Neu
+
+- Breitbild: Seiten nutzen die volle Breite, Cover werden größer, die Menüs füllen ab 1024 px den Bildschirm und der Player ordnet Cover und Regler nebeneinander.
+- KI-Felder haben einen umlaufenden Leuchtrand, ihre Knöpfe einen Flüssigmetall-Stil.
+- Die Bandmaschine in der Verwaltung ist neu gezeichnet (Metallspulen, Tonkopf, Pegelanzeigen).
+
+---
+
 ## [1.20.0] - 2027-01-01
 
 ### Neu
