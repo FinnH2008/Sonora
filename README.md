@@ -145,14 +145,14 @@ Das Erklärvideo dauert rund zwei Minuten, führt von der Installation bis zur P
 
 ### Plattenspieler, Party & Lautsprecher
 
-|                       Player als Plattenspieler                        |                       Party mit QR-Code                       |                                   Lautsprecher                                   |
-| :--------------------------------------------------------------------: | :-----------------------------------------------------------: | :------------------------------------------------------------------------------: |
+|                       Player als Plattenspieler                        |                       Party mit QR-Code                       |                                 Lautsprecher                                 |
+| :--------------------------------------------------------------------: | :-----------------------------------------------------------: | :--------------------------------------------------------------------------: |
 | ![Player als Plattenspieler](./docs/screenshots/mobile-turntable.webp) | ![Party mit QR-Code](./docs/screenshots/mobile-party-qr.webp) | ![Lautsprecher für die Musik wählen](./docs/screenshots/mobile-speaker.webp) |
 
 ### Galaxie, Karaoke, Wecker & Rundgang
 
-|                                             Galaxie                                              |                                         Karaoke                                         |                                 Wecker                                  |                                    Rundgang                                    |
-| :----------------------------------------------------------------------------------------------: | :-------------------------------------------------------------------------------------: | :---------------------------------------------------------------------: | :----------------------------------------------------------------------------: |
+|                                             Galaxie                                              |                                         Karaoke                                         |                                 Wecker                                  |                                        Rundgang                                        |
+| :----------------------------------------------------------------------------------------------: | :-------------------------------------------------------------------------------------: | :---------------------------------------------------------------------: | :------------------------------------------------------------------------------------: |
 | ![Galaxie: eine Linie durch die Sterne wird zur Playlist](./docs/screenshots/mobile-galaxy.webp) | ![Karaoke-Bühne mit Scheinwerfern und Publikum](./docs/screenshots/mobile-karaoke.webp) | ![Musik-Wecker mit Sonnenaufgang](./docs/screenshots/mobile-alarm.webp) | ![Rundgang: Schritt für Schritt durch den Player](./docs/screenshots/mobile-tour.webp) |
 
 ---
