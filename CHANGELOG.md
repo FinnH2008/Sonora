@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.20.0] - 2027-01-01
+
+### Neu
+
+- Neuer Look für Seiten, Player und Menüs, auch im hellen Design. „Klassisch“ (wie bisher) bleibt wählbar; beim ersten Start fragt eine Wisch-Vorschau, was man möchte. Ein Schalter ersetzt den bisherigen Menü-Schalter.
+
+---
+
 ## [1.19.0] - 2027-01-01
 
 ### Neu

@@ -106,7 +106,7 @@ Das Erklärvideo dauert rund zwei Minuten, führt von der Installation bis zur P
     </td>
     <td width="50%" valign="top">
       <h3>⏰ Wecker, Rundgang &amp; kleine Extras</h3>
-      Der <strong>Musik-Wecker</strong> spielt auf einem Lautsprecher im Haus und wird langsam lauter. Beim ersten Start führt ein <strong>Rundgang</strong> in sechs Kapiteln durch die App, vieles probierst du dabei gleich aus. Dazu Kleinigkeiten: Das Herz deiner Favoriten schlägt im Takt, die Platte knistert in der Auslaufrille, im Browser-Tab dreht sich das Cover, und an Weihnachten schneit es.
+      Der <strong>Musik-Wecker</strong> spielt auf einem Lautsprecher im Haus und wird langsam lauter. Seiten, Player und Menüs gibt es in zwei Looks, <strong>Neu</strong> und <strong>Klassisch</strong>, beide hell und dunkel; beim ersten Start wischt man zwischen den Vorschauen und wählt. Beim ersten Start führt ein <strong>Rundgang</strong> in sechs Kapiteln durch die App, vieles probierst du dabei gleich aus. Dazu Kleinigkeiten: Das Herz deiner Favoriten schlägt im Takt, die Platte knistert in der Auslaufrille, im Browser-Tab dreht sich das Cover, und an Weihnachten schneit es.
     </td>
   </tr>
   <tr>

@@ -93,9 +93,14 @@ describe('Menü „Farbe“', () => {
   });
 
   it('ist voreingestellt, „klassisch“ bleibt gemerkt', () => {
-    expect(DEFAULT_UI_PREFS.menuLook).toBe('farbe');
-    expect(parseUiPrefs({ menuLook: 'klassisch' }).menuLook).toBe('klassisch');
-    expect(parseUiPrefs({ menuLook: 'bunt' }).menuLook).toBe('farbe');
+    expect(DEFAULT_UI_PREFS.look).toBe('neu');
+    expect(DEFAULT_UI_PREFS.lookChosen).toBe(false);
+    // The former menu switch carries over to the one look switch.
+    expect(parseUiPrefs({ menuLook: 'klassisch' }).look).toBe('klassisch');
+    expect(parseUiPrefs({ look: 'neu', menuLook: 'klassisch' }).look).toBe(
+      'neu',
+    );
+    expect(parseUiPrefs({ look: 'bunt' }).look).toBe('neu');
   });
 });
 
