@@ -131,6 +131,12 @@ Das Erklärvideo dauert rund zwei Minuten, führt von der Installation bis zur P
 
 <img src="./docs/screenshots/desktop-login.webp" alt="Anmeldung: sechs Saiten schwingen beim Tippen" width="100%" />
 
+### Menüs: am Handy eine Fläche, am Computer eine Bühne
+
+<img src="./docs/screenshots/desktop-menu.webp" alt="Das Menü „Mehr“ füllt am Computer den ganzen Bildschirm mit großen Namen" width="100%" />
+
+<img src="./docs/screenshots/mobile-menu.webp" alt="Das Menü „Mehr“ am Handy" width="33%" />
+
 ### Start, Player & Klang-Labor
 
 |                            Start                            |                                  Player                                  |                                 Klang-Labor                                 |
@@ -141,13 +147,13 @@ Das Erklärvideo dauert rund zwei Minuten, führt von der Installation bis zur P
 
 |                       Player als Plattenspieler                        |                       Party mit QR-Code                       |                                   Lautsprecher                                   |
 | :--------------------------------------------------------------------: | :-----------------------------------------------------------: | :------------------------------------------------------------------------------: |
-| ![Player als Plattenspieler](./docs/screenshots/mobile-turntable.webp) | ![Party mit QR-Code](./docs/screenshots/mobile-party-qr.webp) | ![Musik auf einen Lautsprecher schicken](./docs/screenshots/mobile-speaker.webp) |
+| ![Player als Plattenspieler](./docs/screenshots/mobile-turntable.webp) | ![Party mit QR-Code](./docs/screenshots/mobile-party-qr.webp) | ![Lautsprecher für die Musik wählen](./docs/screenshots/mobile-speaker.webp) |
 
 ### Galaxie, Karaoke, Wecker & Rundgang
 
 |                                             Galaxie                                              |                                         Karaoke                                         |                                 Wecker                                  |                                    Rundgang                                    |
 | :----------------------------------------------------------------------------------------------: | :-------------------------------------------------------------------------------------: | :---------------------------------------------------------------------: | :----------------------------------------------------------------------------: |
-| ![Galaxie: eine Linie durch die Sterne wird zur Playlist](./docs/screenshots/mobile-galaxy.webp) | ![Karaoke-Bühne mit Scheinwerfern und Publikum](./docs/screenshots/mobile-karaoke.webp) | ![Musik-Wecker mit Sonnenaufgang](./docs/screenshots/mobile-alarm.webp) | ![Rundgang: eine Filterwelt ausprobieren](./docs/screenshots/mobile-tour.webp) |
+| ![Galaxie: eine Linie durch die Sterne wird zur Playlist](./docs/screenshots/mobile-galaxy.webp) | ![Karaoke-Bühne mit Scheinwerfern und Publikum](./docs/screenshots/mobile-karaoke.webp) | ![Musik-Wecker mit Sonnenaufgang](./docs/screenshots/mobile-alarm.webp) | ![Rundgang: Schritt für Schritt durch den Player](./docs/screenshots/mobile-tour.webp) |
 
 ---
 
