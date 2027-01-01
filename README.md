@@ -131,9 +131,9 @@ Das Erklärvideo dauert rund zwei Minuten, führt von der Installation bis zur P
 
 <img src="./docs/screenshots/desktop-login.webp" alt="Anmeldung: sechs Saiten schwingen beim Tippen" width="100%" />
 
-### Menüs: am Handy eine Fläche, am Computer eine Bühne
+### Menüs: am Handy eine Fläche, am Computer ein Feld am Knopf
 
-<img src="./docs/screenshots/desktop-menu.webp" alt="Das Menü „Mehr“ füllt am Computer den ganzen Bildschirm mit großen Namen" width="100%" />
+<img src="./docs/screenshots/desktop-menu.webp" alt="Das Menü „Mehr“ als kompaktes Feld am Computer" width="100%" />
 
 <img src="./docs/screenshots/mobile-menu.webp" alt="Das Menü „Mehr“ am Handy" width="33%" />
 

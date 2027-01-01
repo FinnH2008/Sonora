@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import {
   collectPlayableTracks,
   fanAngle,
+  openIdeas,
 } from '../features/collections/collection-helpers.js';
 import {
   folderAncestors,
@@ -88,5 +89,14 @@ describe('Senderskala', () => {
     expect(
       buildSpeakerStreamUrl({ id: 'a b', codec: 'unknown' }, 'http://nas'),
     ).toBe('http://nas/dlna/radio/a%20b.mp3');
+  });
+});
+
+describe('Vorschläge für Sammlungen', () => {
+  it('lässt weg, was es schon gibt', () => {
+    const all = openIdeas(new Set());
+    const rest = openIdeas(new Set(['Neu entdeckt']));
+    expect(rest).toHaveLength(all.length - 1);
+    expect(rest.map(({ name }) => name)).not.toContain('Neu entdeckt');
   });
 });

@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.22.0] - 2027-01-01
+
+### Neu
+
+- Sammlungen erklären sich selbst: eine bewegte leere Seite und Vorschläge, die ein Tipp anlegt.
+- „In Sammlung legen“ auf Album- und Künstlerseite und im Titelmenü, mit Flug-Animation und neuer Sammlung direkt im Blatt.
+
+### Geändert
+
+- Breitbild: „Mehr“ und Profil öffnen sich als kompaktes Feld am Knopf, das Cover im Player ist gedeckelt.
+- Handy: Die KI-Zeile schwebt ohne dunklen Kasten, solange nichts läuft; der Knopf für Feuerwerk und Schnee steht oben.
+- Albumseite: „Zufällig abspielen“ ist ein runder Knopf.
+
 ## [1.21.0] - 2027-01-01
 
 ### Neu
